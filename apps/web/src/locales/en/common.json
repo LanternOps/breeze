@@ -1951,7 +1951,8 @@
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",
           "saveEntryFailed": "Failed to save entry. Retry.",
-          "loadTimesheetFailed": "Failed to load timesheet. Retry.",
+          "loadTimesheetFailed": "The timesheet could not be loaded.",
+          "refreshTimesheetFailed": "The timesheet could not be refreshed. The entries below may be out of date.",
           "deleteEntryFailed": "Failed to delete entry. Retry."
         },
         "toasts": {

@@ -1951,7 +1951,8 @@
         "errors": {
           "bulkApprovalFailed": "Die Massengenehmigung ist fehlgeschlagen. Wiederholen.",
           "saveEntryFailed": "Eintrag konnte nicht gespeichert werden. Wiederholen.",
-          "loadTimesheetFailed": "Die Arbeitszeittabelle konnte nicht geladen werden. Wiederholen.",
+          "loadTimesheetFailed": "Der Stundenzettel konnte nicht geladen werden.",
+          "refreshTimesheetFailed": "Der Stundenzettel konnte nicht aktualisiert werden. Die Einträge unten sind möglicherweise veraltet.",
           "deleteEntryFailed": "Eintrag konnte nicht gelöscht werden. Wiederholen."
         },
         "toasts": {

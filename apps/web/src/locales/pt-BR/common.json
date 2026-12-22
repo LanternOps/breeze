@@ -1951,7 +1951,8 @@
         "errors": {
           "bulkApprovalFailed": "Falha na aprovação em massa. Tente novamente.",
           "saveEntryFailed": "Falha ao salvar entrada. Tente novamente.",
-          "loadTimesheetFailed": "Falha ao carregar folha de ponto. Tente novamente.",
+          "loadTimesheetFailed": "Não foi possível carregar a folha de ponto.",
+          "refreshTimesheetFailed": "Não foi possível atualizar a folha de ponto. As entradas abaixo podem estar desatualizadas.",
           "deleteEntryFailed": "Falha ao excluir entrada. Tente novamente."
         },
         "toasts": {

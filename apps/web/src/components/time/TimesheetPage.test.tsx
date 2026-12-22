@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 
 let canManageBilling = true;
 // #8133: time_entries:write gates the Delete action separately from billing.
@@ -627,5 +627,189 @@ describe('labour rule visibility (#9561)', () => {
   it('states the rule beside the week total when it carries money', async () => {
     render(<TimesheetPage />);
     expect((await screen.findByTestId('timesheet-labor-rule')).textContent).toMatch(/rounded to hours \(2 decimals\) × its rate/);
+  });
+});
+
+// #14909: a failed read must never leave another week's or technician's sheet
+// under the current heading.
+describe('TimesheetPage failed reads', () => {
+  type Answer = () => Response | Promise<Response>;
+  const failed = (status = 500) => ({ ok: false, status, json: async () => ({ error: 'x' }) }) as Response;
+  const sheetFor = (weekStart: string, rows: unknown[]) => ({
+    ...week, weekStart, days: [{ ...week.days[0], date: weekStart, entries: rows }, ...week.days.slice(1)],
+  });
+  const other = { ...entry, id: 'te-other' };
+  let answers: Record<string, Answer>;
+  let onMutation: Answer;
+  // Keys are "<week>" for the own sheet and "<week>:<tech>" for a technician's.
+  const install = () => {
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/time-entries/timesheet')) {
+        const q = new URLSearchParams(url.split('?')[1]);
+        const key = [q.get('weekStart'), q.get('userId')].filter(Boolean).join(':');
+        return (answers[key] ?? (() => jsonRes(sheetFor(q.get('weekStart')!, []))))();
+      }
+      if (init?.method) return onMutation();
+      if (url.startsWith('/users')) return jsonRes([{ id: 'u-1', name: 'Tech One', email: 'a@x' }, { id: 'u-2', name: 'Tech Two', email: 'b@x' }]);
+      return jsonRes({});
+    });
+  };
+  const deferred = () => {
+    let resolve: (r: Response) => void = () => {};
+    const promise = new Promise<Response>((r) => { resolve = r; });
+    return { promise, resolve: async (r: Response) => { await act(async () => { resolve(r); await promise; }); } };
+  };
+  const bulkCalls = () => fetchWithAuth.mock.calls.filter(([u]) => u === '/time-entries/bulk-approve');
+  const refresh = () => act(async () => { window.dispatchEvent(new CustomEvent('breeze:timer-changed')); });
+  /** Whatever approve control is still offered gets pressed: none of it may reach the old entries. */
+  const pressApprove = () => {
+    for (const id of ['timesheet-approve-selected', 'timesheet-unapprove-selected']) {
+      const button = screen.queryByTestId(id);
+      if (button) fireEvent.click(button);
+    }
+  };
+  const openAndTick = async () => {
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-te-1'));
+    expect(screen.getByTestId('timesheet-bulk-bar')).toBeInTheDocument();
+    await screen.findByTestId('timesheet-tech-select');
+  };
+  const expectOldSheetGone = () => {
+    expect(screen.queryByTestId('timesheet-entry-te-1')).toBeNull();
+    expect(screen.queryByTestId('timesheet-total')).toBeNull();
+    expect(screen.queryByTestId('timesheet-bulk-bar')).toBeNull();
+  };
+
+  beforeEach(() => {
+    showToast.mockReset();
+    answers = { '2026-06-08': () => jsonRes(sheetFor('2026-06-08', [entry])) };
+    onMutation = () => jsonRes({ updated: 1, skipped: 0, skippedReasons: {}, total: 1 });
+    install();
+  });
+
+  it.each([
+    ['a 500', () => failed()],
+    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('week change with %s: the old entries cannot be approved, and the error offers Retry', async (_name, answer) => {
+    answers['2026-06-01'] = answer as Answer;
+    await openAndTick();
+    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(expect.stringContaining('weekStart=2026-06-01')));
+    await act(async () => {});
+    pressApprove();
+    await act(async () => {});
+    expect(bulkCalls()).toEqual([]);
+    expectOldSheetGone();
+    expect(await screen.findByTestId('timesheet-error')).toHaveTextContent('The timesheet could not be loaded.');
+
+    answers['2026-06-01'] = () => jsonRes(sheetFor('2026-06-01', [other]));
+    fireEvent.click(screen.getByTestId('timesheet-retry'));
+    expect(await screen.findByTestId('timesheet-entry-te-other')).toBeInTheDocument();
+    expect(screen.queryByTestId('timesheet-error')).toBeNull();
+  });
+
+  it('technician change with a failing read: same, nothing of the earlier technician is left', async () => {
+    answers['2026-06-08:u-2'] = () => failed();
+    await openAndTick();
+    fireEvent.change(screen.getByTestId('timesheet-tech-select'), { target: { value: 'u-2' } });
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(expect.stringContaining('userId=u-2')));
+    await act(async () => {});
+    pressApprove();
+    await act(async () => {});
+    expect(bulkCalls()).toEqual([]);
+    expectOldSheetGone();
+    expect(await screen.findByTestId('timesheet-error')).toBeInTheDocument();
+  });
+
+  it('shows the loading state, not the old sheet, as soon as the week changes', async () => {
+    answers['2026-06-01'] = () => new Promise<Response>(() => {});
+    await openAndTick();
+    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    expectOldSheetGone();
+    expect(screen.getByTestId('timesheet-loading')).toBeInTheDocument();
+  });
+
+  it('a late answer for an earlier week changes nothing', async () => {
+    const late = deferred();
+    answers['2026-06-01'] = () => late.promise;
+    await openAndTick();
+    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    fireEvent.click(screen.getByTestId('timesheet-next-week'));
+    fireEvent.click(await screen.findByTestId('timesheet-select-te-1'));
+    await late.resolve(jsonRes(sheetFor('2026-06-01', [other])));
+    expect(screen.queryByTestId('timesheet-entry-te-other')).toBeNull();
+    expect(screen.getByTestId('timesheet-entry-te-1')).toBeInTheDocument();
+    expect(screen.getByTestId('timesheet-bulk-bar')).toBeInTheDocument();
+  });
+
+  it('an approval that settles after a week change neither unticks nor replaces the new week', async () => {
+    const late = deferred();
+    onMutation = () => late.promise;
+    answers['2026-06-01'] = () => jsonRes(sheetFor('2026-06-01', [other]));
+    await openAndTick();
+    fireEvent.click(screen.getByTestId('timesheet-approve-selected'));
+    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    fireEvent.click(await screen.findByTestId('timesheet-select-te-other'));
+    await late.resolve(jsonRes({ updated: 1, skipped: 0, skippedReasons: {}, total: 1 }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await act(async () => {});
+    expect(screen.queryByTestId('timesheet-entry-te-1')).toBeNull();
+    expect(screen.getByTestId('timesheet-select-te-other')).toBeChecked();
+  });
+
+  it('an edit that settles after a week change leaves the edit open in the new week alone', async () => {
+    const late = deferred();
+    onMutation = () => late.promise;
+    answers['2026-06-01'] = () => jsonRes(sheetFor('2026-06-01', [other]));
+    await openAndTick();
+    fireEvent.click(screen.getByTestId('timesheet-edit-te-1'));
+    fireEvent.click(screen.getByTestId('timesheet-edit-save-te-1'));
+    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    fireEvent.click(await screen.findByTestId('timesheet-edit-te-other'));
+    await late.resolve(jsonRes({}));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await act(async () => {});
+    expect(screen.getByTestId('timesheet-edit-description-te-other')).toBeInTheDocument();
+  });
+
+  it('an open edit does not come back after leaving the week and returning', async () => {
+    await openAndTick();
+    fireEvent.click(screen.getByTestId('timesheet-edit-te-1'));
+    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+    fireEvent.click(screen.getByTestId('timesheet-next-week'));
+    expect(await screen.findByTestId('timesheet-entry-te-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('timesheet-edit-description-te-1')).toBeNull();
+  });
+
+  it('a failed refresh of the same view keeps entries and ticks and says so; Retry clears it', async () => {
+    await openAndTick();
+    answers['2026-06-08'] = () => failed();
+    await refresh();
+    expect(await screen.findByTestId('timesheet-refresh-error')).toHaveTextContent('could not be refreshed');
+    expect(screen.getByTestId('timesheet-entry-te-1')).toBeInTheDocument();
+    expect(screen.getByTestId('timesheet-bulk-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('timesheet-error')).toBeNull();
+
+    answers['2026-06-08'] = () => jsonRes(sheetFor('2026-06-08', [entry, other]));
+    fireEvent.click(screen.getByTestId('timesheet-retry'));
+    expect(await screen.findByTestId('timesheet-entry-te-other')).toBeInTheDocument();
+    expect(screen.queryByTestId('timesheet-refresh-error')).toBeNull();
+  });
+
+  it('a refresh that is refused (403) removes the sheet and shows the refusal', async () => {
+    await openAndTick();
+    answers['2026-06-08'] = () => failed(403);
+    await refresh();
+    expect(await screen.findByTestId('timesheet-denied')).toBeInTheDocument();
+    expectOldSheetGone();
+  });
+
+  it.each([
+    ['no sheet', () => jsonRes(null)],
+    ['a sheet for another week', () => jsonRes(sheetFor('2026-05-25', [other]))],
+  ])('an answer that carries %s is a failed read, not a blank page', async (_name, answer) => {
+    answers['2026-06-08'] = answer;
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('timesheet-error')).toBeInTheDocument();
   });
 });
