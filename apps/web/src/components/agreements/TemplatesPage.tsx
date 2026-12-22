@@ -6,6 +6,7 @@ import { navigateTo } from '@/lib/navigation';
 import { getJwtClaims } from '@/lib/authScope';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { runAction, handleActionError } from '../../lib/runAction';
+import ReadFailed from '../shared/ReadFailed';
 import { StatusPill } from '../billing/shared/StatusPill';
 import {
   listContractTemplates,
@@ -40,6 +41,9 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
 
   const [templates, setTemplates] = useState<ContractTemplateWithLatest[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
+  // A failed read leaves the org column blank; the create dialog has to say so,
+  // because there an organization must be picked.
+  const [orgsStatus, setOrgsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -77,18 +81,18 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
     void load();
   }, [load]);
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
-        setOrgs(list);
-        setOrgNames(Object.fromEntries(list.map((o) => [o.id, o.name])));
-      } catch {
-        // Cosmetic org-name enrichment only — a failed GET just leaves the org
-        // column blank (and the create dialog without its org picker). No toast.
-      }
-    })();
+  const loadOrgs = useCallback(async () => {
+    setOrgsStatus('loading');
+    try {
+      const list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
+      setOrgs(list);
+      setOrgNames(Object.fromEntries(list.map((o) => [o.id, o.name])));
+      setOrgsStatus('ready');
+    } catch {
+      setOrgsStatus('error');
+    }
   }, []);
+  useEffect(() => { void loadOrgs(); }, [loadOrgs]);
 
   const openDialog = () => {
     setFormName('');
@@ -362,15 +366,23 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
                   value={formOrgId}
                   onChange={(e) => setFormOrgId(e.target.value)}
                   data-testid="contract-template-org"
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  disabled={orgsStatus !== 'ready'}
+                  className="disabled:opacity-50 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">{t('contracts.templatesTab.createDialog.selectOrg')}</option>
+                  <option value="">{orgsStatus === 'loading' ? t('common:states.loading') : t('contracts.templatesTab.createDialog.selectOrg')}</option>
                   {orgs.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.name}
                     </option>
                   ))}
                 </select>
+                {orgsStatus === 'error' && (
+                  <ReadFailed
+                    testId="contract-template-org-error"
+                    message={t('contracts.templatesTab.createDialog.orgsUnread')}
+                    onRetry={() => loadOrgs()}
+                  />
+                )}
               </div>
             )}
 

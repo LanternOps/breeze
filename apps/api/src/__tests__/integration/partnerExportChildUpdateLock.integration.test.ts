@@ -1,7 +1,7 @@
 import './setup';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { deviceDisks, deviceHardware, deviceIpHistory, deviceMemoryModules, devices, discoveredAssets, partnerExportSiteMaterialState } from '../../db/schema';
+import { deviceDisks, deviceHardware, deviceIpHistory, deviceMemoryModules, devices, discoveredAssets, flows, partnerExportSiteMaterialState } from '../../db/schema';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -149,6 +149,43 @@ describe('partner-export child UPDATE triggers lock only on material change', ()
         await tx.execute(sql`SET LOCAL lock_timeout = '300ms'`);
         await tx.update(deviceIpHistory).set({ isActive: false }).where(eq(deviceIpHistory.id, f.ipId));
       })).rejects.toMatchObject({ cause: expect.objectContaining({ code: '55P03' }) });
+    } finally {
+      release();
+      await reader;
+    }
+  });
+
+  // #12444: the runner, the schedule tick and the webhook route write flows
+  // rows at run time. Those writes must not queue behind an export reader.
+  runDb('a run-time flows update is not blocked by an open export reader; an exported change is', async () => {
+    const f = await seed();
+    const db = getTestDb();
+    const [flow] = await db.insert(flows).values({
+      orgId: f.orgId, slug: 'lock_flow', name: 'Lock flow', effectiveTier: 1,
+      definition: { version: 1, name: 'Lock flow', trigger: { type: 'manual' }, inputs: [], steps: [{ id: 'a', tool: 'wait', input: { minutes: 1 } }] },
+    }).returning();
+    if (!flow) throw new Error('flow insert failed');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let lockTaken!: () => void;
+    const taken = new Promise<void>((resolve) => { lockTaken = resolve; });
+    const reader = db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${ORG_LOCK_CLASS}, hashtext(${f.orgId}::text))`);
+      lockTaken();
+      await held;
+    });
+    await taken;
+    const write = (timeout: string, set: Partial<typeof flows.$inferInsert>) => db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('lock_timeout', ${timeout}, true)`);
+      await tx.update(flows).set(set).where(eq(flows.id, flow.id));
+    });
+    try {
+      await expect(write('1s', {
+        scheduleLastOccurrenceKey: '2026-07-14T03:00', lastAdmissionRefusalAt: new Date(),
+        lastAdmissionRefusalCode: 'flow_queue_full', webhookLastAuthFailureAt: new Date(),
+        webhookLastAuthFailureReason: 'bad_token', updatedAt: new Date(),
+      })).resolves.toBeUndefined();
+      await expect(write('300ms', { name: 'Renamed' })).rejects.toMatchObject({ cause: expect.objectContaining({ code: '55P03' }) });
     } finally {
       release();
       await reader;

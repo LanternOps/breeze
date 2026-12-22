@@ -595,12 +595,22 @@ func checkOpenedForContainment(verb, displayPath string, f *os.File) error {
 //     directory whose own final path was checked. O_EXCL also refuses a
 //     dangling link at the leaf, which would otherwise create the file
 //     wherever the link points.
-func openForWriteChecked(verb, cleanPath string, perm os.FileMode) (*os.File, error) {
+//
+// source is the open file a copy reads from, nil for any other write. When the
+// path opens that same file, under whatever name, it is refused: truncating it
+// would leave nothing to copy.
+func openForWriteChecked(verb, cleanPath string, perm os.FileMode, source *os.File) (*os.File, error) {
 	f, err := os.OpenFile(cleanPath, os.O_WRONLY, 0)
 	if err == nil {
 		if cerr := checkOpenedForContainment(verb, cleanPath, f); cerr != nil {
 			_ = f.Close()
 			return nil, cerr
+		}
+		if source != nil {
+			if serr := refuseSameFile(source, f, cleanPath); serr != nil {
+				_ = f.Close()
+				return nil, serr
+			}
 		}
 		if terr := f.Truncate(0); terr != nil {
 			_ = f.Close()
@@ -994,7 +1004,7 @@ func WriteFile(payload map[string]any) CommandResult {
 
 	// Write file through a handle whose final location has been cleared.
 	afterPathCheck(cleanPath)
-	f, err := openForWriteChecked("write", cleanPath, 0644)
+	f, err := openForWriteChecked("write", cleanPath, 0644, nil)
 	if err != nil {
 		if isContainmentDenied(err) {
 			return NewErrorResult(err, time.Since(start).Milliseconds())
@@ -2005,6 +2015,9 @@ func RenameFile(payload map[string]any) CommandResult {
 		return NewErrorResult(fmt.Errorf("failed to rename file: %w", err), time.Since(start).Milliseconds())
 	}
 	defer entry.close()
+	if movesOntoItself(cleanOldPath, cleanNewPath) {
+		return NewErrorResult(errorCodef(wire.ErrCodeCopyIntoSelf, "source and destination are the same file, nothing was moved: %s -> %s", cleanOldPath, cleanNewPath), time.Since(start).Milliseconds())
+	}
 	if err := entry.renameTo(cleanNewPath, true, true); err != nil {
 		if isContainmentDenied(err) {
 			return NewErrorResult(err, time.Since(start).Milliseconds())
@@ -2138,14 +2151,14 @@ func copyFile(src, dst string, mode os.FileMode, how copyMode) error {
 	var dstFile *os.File
 	switch how {
 	case copyOperator:
-		dstFile, err = openForWriteChecked("write", dst, mode)
+		dstFile, err = openForWriteChecked("write", dst, mode, srcFile)
 	case copyRestore:
 		dstFile, err = createExclusiveChecked("write", dst, mode)
 	default:
 		dstFile, err = os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	}
 	if err != nil {
-		if isContainmentDenied(err) {
+		if isContainmentDenied(err) || errorCodeOf(err) == wire.ErrCodeCopyIntoSelf {
 			return err
 		}
 		return fmt.Errorf("create destination: %w", err)
