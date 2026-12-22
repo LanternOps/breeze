@@ -24,7 +24,7 @@ import {
 } from '../services/drExecutionService';
 import { isBareMetalRebuildConfig } from '../services/drBareMetalRebuildStep';
 import { DR_STEP_TYPE_UNAVAILABLE } from '../services/drStepFeature';
-import { drExecutionView } from '../services/drExecutionView';
+import { drExecutionView, recordedDrExecutionGroups } from '../services/drExecutionView';
 import {
   addDrPlanGroup,
   createDrPlan,
@@ -716,20 +716,15 @@ drRoutes.get(
 
     if (!execution) return c.json({ error: 'Execution not found' }, 404);
 
-    // Include the plan and groups for context
     const [plan] = await db
       .select()
       .from(drPlans)
       .where(eq(drPlans.id, execution.planId))
       .limit(1);
 
-    const groups = plan
-      ? await db
-          .select()
-          .from(drPlanGroups)
-          .where(eq(drPlanGroups.planId, plan.id))
-          .orderBy(asc(drPlanGroups.sequence))
-      : [];
+    // The groups this execution was started with. The plan may have changed
+    // since, so its groups of today are never shown as part of the run.
+    const recordedGroups = recordedDrExecutionGroups(execution.results);
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const [visible] = await filterReadableDrExecutions(
@@ -738,7 +733,8 @@ drRoutes.get(
       orgId,
       permissions?.allowedSiteIds,
     );
-    if (!visible || !await drGroupsReadable(groups, auth, orgId, permissions?.allowedSiteIds)) {
+    const recordedRefs = (recordedGroups ?? []).map((group) => ({ planId: execution.planId, devices: group.devices }));
+    if (!visible || !await drGroupsReadable(recordedRefs, auth, orgId, permissions?.allowedSiteIds)) {
       return c.json({ error: 'Execution not found' }, 404);
     }
 
@@ -746,7 +742,8 @@ drRoutes.get(
       data: {
         ...drExecutionView(execution),
         plan: plan ?? null,
-        groups,
+        groups: recordedGroups ?? [],
+        groupsRecorded: recordedGroups !== null,
       },
     });
   }

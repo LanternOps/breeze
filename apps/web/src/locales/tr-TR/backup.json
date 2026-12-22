@@ -982,7 +982,6 @@
     "minEstimate": "dk tahmini",
     "deviceProgress": "Cihaz ilerleme durumu",
     "complete": "Tamamlanma yüzdesi",
-    "executionDetailsAreUnavailable": "Yürütme ayrıntıları mevcut değil.",
     "abortDisasterRecoveryExecution": "Olağanüstü durum kurtarma işlemi iptal edilsin mi?",
     "deviceCount_one": "{{count}} cihaz",
     "deviceCount_other": "{{count}} cihazlar",
@@ -1006,7 +1005,21 @@
     "recoveryCancelled": "Kurtarma iptal edildi",
     "codeShownOnce": "Bu kod yalnızca bir kez gösterilir ve 15 dakika içinde geçerliliğini yitirir. Kurtarma ortamı istemine girin.",
     "copyCode": "Kodu kopyala",
-    "copied": "Kopyalandı"
+    "copied": "Kopyalandı",
+    "progress": {
+      "pending": "Bekliyor",
+      "running": "Çalışıyor",
+      "completed": "Tamamlandı",
+      "failed": "Başarısız",
+      "stopped": "Durduruldu",
+      "notRun": "Çalıştırılmadı",
+      "unknown": "Kayıtlı sonuç yok"
+    },
+    "stoppedNote": "Çalıştırma, bu grup devam ederken sona erdi. Bir cihaza önceden gönderilen işler sürebilir.",
+    "groupsNotRecorded": "Bu çalıştırmanın grupları ve cihazları kaydedilmemiş. Plan o zamandan beri değişmiş olabileceğinden bugünkü grupları gösterilmiyor.",
+    "noGroups": "Bu çalıştırmada kurtarma grubu yoktu.",
+    "loadFailed": "Bu çalıştırma yüklenemedi.",
+    "refreshFailed": "Bu çalıştırma yenilenemedi. Gördükleriniz güncel olmayabilir."
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Kurtarma hedeflerini, sıra gruplarını tanımlayın ve cihazları geri yükleme sırasına göre atayın.",

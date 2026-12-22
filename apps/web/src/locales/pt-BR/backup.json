@@ -982,7 +982,6 @@
     "minEstimate": "estimativa em min",
     "deviceProgress": "Progresso do dispositivo",
     "complete": "% concluído",
-    "executionDetailsAreUnavailable": "Os detalhes da execução estão indisponíveis.",
     "abortDisasterRecoveryExecution": "Abortar execução de recuperação de desastre?",
     "deviceCount_one": "{{count}} dispositivo",
     "deviceCount_other": "{{count}} dispositivos",
@@ -1006,7 +1005,21 @@
     "recoveryCancelled": "Recuperação cancelada",
     "codeShownOnce": "Este código é exibido apenas uma vez e expira em 15 minutos. Digite-o no prompt da mídia de recuperação.",
     "copyCode": "Copiar código",
-    "copied": "Copiado"
+    "copied": "Copiado",
+    "progress": {
+      "pending": "Pendente",
+      "running": "Em execução",
+      "completed": "Concluído",
+      "failed": "Com falha",
+      "stopped": "Interrompido",
+      "notRun": "Não executado",
+      "unknown": "Nenhum resultado registrado"
+    },
+    "stoppedNote": "A execução terminou enquanto este grupo estava em andamento. O trabalho já enviado a um dispositivo pode continuar.",
+    "groupsNotRecorded": "Os grupos e dispositivos desta execução não foram registrados. O plano pode ter mudado desde então, por isso os grupos atuais não são exibidos.",
+    "noGroups": "Esta execução não tinha grupos de recuperação.",
+    "loadFailed": "Não foi possível carregar esta execução.",
+    "refreshFailed": "Não foi possível atualizar esta execução. O que você vê pode estar desatualizado."
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Defina objetivos de recuperação, sequencie grupos e atribua dispositivos na ordem de restauração.",

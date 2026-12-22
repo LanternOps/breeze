@@ -982,7 +982,6 @@
     "minEstimate": "Estimation minimale",
     "deviceProgress": "Évolution des dispositifs",
     "complete": "% de complétés",
-    "executionDetailsAreUnavailable": "Les détails de l’exécution ne sont pas disponibles.",
     "abortDisasterRecoveryExecution": "Annuler l’exécution de la reprise après sinistre ?",
     "deviceCount_one": "dispositif {{count}}",
     "deviceCount_other": "{{count}} dispositifs",
@@ -1006,7 +1005,21 @@
     "recoveryCancelled": "Récupération annulée",
     "codeShownOnce": "Ce code n'est affiché qu'une seule fois et expire dans 15 minutes. Saisissez-le à l'invite du support de récupération.",
     "copyCode": "Copier le code",
-    "copied": "Copié"
+    "copied": "Copié",
+    "progress": {
+      "pending": "En attente",
+      "running": "En cours",
+      "completed": "Terminé",
+      "failed": "Échec",
+      "stopped": "Arrêté",
+      "notRun": "Non exécuté",
+      "unknown": "Aucun résultat enregistré"
+    },
+    "stoppedNote": "L'exécution a pris fin alors que ce groupe était en cours. Les tâches déjà envoyées à un appareil peuvent se poursuivre.",
+    "groupsNotRecorded": "Les groupes et les appareils de cette exécution n'ont pas été enregistrés. Le plan a pu changer depuis : ses groupes actuels ne sont donc pas affichés.",
+    "noGroups": "Cette exécution ne comportait aucun groupe de récupération.",
+    "loadFailed": "Cette exécution n'a pas pu être chargée.",
+    "refreshFailed": "Cette exécution n'a pas pu être actualisée. Les informations affichées sont peut-être obsolètes."
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Définir les objectifs de récupération, les groupes de séquences et assigner les dispositifs dans l’ordre de restauration.",

@@ -548,6 +548,7 @@ describe('dr routes', () => {
       startedAt: new Date('2026-03-29T00:00:00.000Z'),
       initiatedBy: 'user-123',
       createdAt: new Date('2026-03-29T00:00:00.000Z'),
+      results: { definition: { version: 1, groups: [{ id: GROUP_ID, name: 'Tier 1 Apps', sequence: 0, devices: [DEVICE_ID] }] } },
     }]));
     // Second select returns the plan
     selectMock.mockReturnValueOnce(chainMock([{
@@ -555,14 +556,6 @@ describe('dr routes', () => {
       orgId: ORG_ID,
       name: 'Primary Site Failover',
       status: 'active',
-    }]));
-    // Third select returns the groups
-    selectMock.mockReturnValueOnce(chainMock([{
-      id: GROUP_ID,
-      planId: PLAN_ID,
-      orgId: ORG_ID,
-      name: 'Tier 1 Apps',
-      sequence: 1,
     }]));
 
     const res = await app.request(`/dr/executions/${EXECUTION_ID}`, {
@@ -574,7 +567,29 @@ describe('dr routes', () => {
     const body = await res.json();
     expect(body.data.id).toBe(EXECUTION_ID);
     expect(body.data.plan.id).toBe(PLAN_ID);
-    expect(body.data.groups).toHaveLength(1);
+    // The recorded groups, not the groups the plan has now.
+    expect(body.data.groupsRecorded).toBe(true);
+    expect(body.data.groups).toEqual([
+      { id: GROUP_ID, name: 'Tier 1 Apps', sequence: 0, dependsOnGroupId: null, devices: [DEVICE_ID], estimatedDurationMinutes: null },
+    ]);
+  });
+
+  it('hides an execution whose recorded group names a device outside the caller sites', async () => {
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    selectMock.mockImplementation(() => chainMock([{ id: OUT_OF_SITE_DEVICE_ID, siteId: SITE_B }]));
+    selectMock
+      .mockReturnValueOnce(chainMock([{
+        id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, status: 'completed',
+        results: {
+          plannedGroups: [], queuedCommands: [], failedDispatches: [], groupResults: [],
+          definition: { version: 1, groups: [{ id: GROUP_ID, name: 'Tier 1', sequence: 0, devices: [OUT_OF_SITE_DEVICE_ID] }] },
+        },
+      }]))
+      .mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID }]))
+      .mockReturnValueOnce(chainMock([])); // the plan has no groups now
+
+    const res = await app.request(`/dr/executions/${EXECUTION_ID}`, { headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(404);
   });
 
   it('should abort a running execution', async () => {
@@ -1301,8 +1316,7 @@ describe('dr routes', () => {
 
       selectMock
         .mockReturnValueOnce(chainMock([stored]))
-        .mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID }]))
-        .mockReturnValueOnce(chainMock([]));
+        .mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID }]));
       const detail = await (await app.request(`/dr/executions/${EXECUTION_ID}`, { headers: { Authorization: 'Bearer token' } })).json();
       expect(detail.data.results).toEqual({ dispatchStatus: 'running', groupResults: [] });
 

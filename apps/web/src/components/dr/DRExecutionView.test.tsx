@@ -14,10 +14,6 @@ vi.mock('../shared/Dialog', () => ({
   Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div>{children}</div> : null),
 }));
 
-vi.mock('../shared/ConfirmDialog', () => ({
-  ConfirmDialog: () => null,
-}));
-
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>

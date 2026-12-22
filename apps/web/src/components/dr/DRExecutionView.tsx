@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
   CheckCircle2,
+  CircleHelp,
+  CircleSlash,
   Clock3,
   Copy,
   KeyRound,
   Loader2,
+  OctagonX,
   Square,
   X,
   XCircle,
@@ -20,17 +23,11 @@ import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../share
 import { navigateTo } from '@/lib/navigation';
 import { useTranslation } from 'react-i18next';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { LoadFailed } from './LoadFailed';
+import { executionProgress, isActiveExecution, type ExecutionGroup, type ProgressStatus } from './drExecutionProgress';
 import '../../lib/i18n';
 
 type Device = { id: string; hostname?: string | null; displayName?: string | null };
-
-type ExecutionGroup = {
-  id: string;
-  name: string;
-  sequence: number;
-  devices: string[];
-  estimatedDurationMinutes: number | null;
-};
 
 type ExecutionRecord = {
   id: string;
@@ -43,6 +40,8 @@ type ExecutionRecord = {
   results?: Record<string, unknown> | null;
   plan?: { id: string; name: string } | null;
   groups?: ExecutionGroup[];
+  /** False when nothing was stored about the groups this execution ran. */
+  groupsRecorded?: boolean;
 };
 
 type DRExecutionViewProps = {
@@ -51,8 +50,6 @@ type DRExecutionViewProps = {
   onClose: () => void;
   onUpdated?: () => void;
 };
-
-type GroupStatus = 'pending' | 'running' | 'completed' | 'failed';
 
 type GroupFailure = {
   groupId: string;
@@ -124,20 +121,15 @@ function formatDuration(startedAt: string | null, completedAt: string | null): s
   return `${hours}h ${minutes}m`;
 }
 
-function normalizeStatus(value: string | null | undefined): GroupStatus {
-  const status = `${value ?? ''}`.toLowerCase();
-  if (status.includes('complete') || status === 'passed') return 'completed';
-  if (status.includes('fail') || status === 'aborted' || status === 'cancelled') return 'failed';
-  if (status.includes('run') || status.includes('progress')) return 'running';
-  return 'pending';
-}
-
-function statusMeta(status: GroupStatus) {
-  if (status === 'completed') return { icon: CheckCircle2, className: 'text-success bg-success/10' };
-  if (status === 'failed') return { icon: XCircle, className: 'text-destructive bg-destructive/10' };
-  if (status === 'running') return { icon: Loader2, className: 'text-primary bg-primary/10' };
-  return { icon: Clock3, className: 'text-muted-foreground bg-muted' };
-}
+const STATUS_META: Record<ProgressStatus, { icon: typeof Clock3; className: string; labelKey: string }> = {
+  pending: { icon: Clock3, className: 'text-muted-foreground bg-muted', labelKey: 'dRExecutionView.progress.pending' },
+  running: { icon: Loader2, className: 'text-primary bg-primary/10', labelKey: 'dRExecutionView.progress.running' },
+  completed: { icon: CheckCircle2, className: 'text-success bg-success/10', labelKey: 'dRExecutionView.progress.completed' },
+  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10', labelKey: 'dRExecutionView.progress.failed' },
+  stopped: { icon: OctagonX, className: 'text-warning bg-warning/10', labelKey: 'dRExecutionView.progress.stopped' },
+  not_run: { icon: CircleSlash, className: 'text-muted-foreground bg-muted', labelKey: 'dRExecutionView.progress.notRun' },
+  unknown: { icon: CircleHelp, className: 'text-muted-foreground bg-muted', labelKey: 'dRExecutionView.progress.unknown' },
+};
 
 function deviceName(device: Device | undefined, id: string): string {
   return device?.displayName ?? device?.hostname ?? id;
@@ -150,11 +142,22 @@ export default function DRExecutionView({
   onUpdated,
 }: DRExecutionViewProps) {
   const { t } = useTranslation('backup');
-  const [execution, setExecution] = useState<ExecutionRecord | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState<ExecutionRecord | null>(null);
+  // Only ever the execution that was asked for: one read earlier is not shown
+  // in its place while the next one is still being read.
+  const execution = loaded && loaded.id === executionId ? loaded : null;
+  // The execution whose last read failed.
+  const [failedReadId, setFailedReadId] = useState<string | null>(null);
+  const readFailed = !!executionId && failedReadId === executionId;
   const [aborting, setAborting] = useState(false);
   const [confirmAbort, setConfirmAbort] = useState(false);
-  const [error, setError] = useState<string>();
+  // A refused action, with the execution it was asked for.
+  const [actionError, setActionError] = useState<{ executionId: string | null; message: string }>();
+  const error = actionError?.executionId === executionId ? actionError.message : undefined;
+  const setError = useCallback(
+    (message: string | undefined) => setActionError(message === undefined ? undefined : { executionId, message }),
+    [executionId]
+  );
   // Codes are never persisted server-side (W05b): a reissued code lives only
   // in this component until the dialog closes or the row is reissued again.
   const [revealedCodes, setRevealedCodes] = useState<Record<string, string>>({});
@@ -173,30 +176,47 @@ export default function DRExecutionView({
     [deviceOptions.options]
   );
 
+  // Reads can overlap (polling, Refresh, switching): an answer counts only for
+  // the execution now asked for, and never over one that was asked for later.
+  const wantedId = useRef(executionId);
+  wantedId.current = executionId;
+  const reads = useRef({ started: 0, applied: 0 });
+
   const fetchExecution = useCallback(async () => {
     if (!executionId) return;
+    const read = ++reads.current.started;
+    const isCurrent = () => wantedId.current === executionId && read > reads.current.applied;
     try {
-      setLoading(true);
-      setError(undefined);
-      const executionResponse = await fetchWithAuth(`/dr/executions/${executionId}`);
-      if (!executionResponse.ok) throw new Error('Failed to load execution details');
-      const executionPayload = await executionResponse.json();
-      setExecution((executionPayload?.data ?? executionPayload) as ExecutionRecord);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load execution details');
-    } finally {
-      setLoading(false);
+      const response = await fetchWithAuth(`/dr/executions/${executionId}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      const record = (payload?.data ?? payload) as ExecutionRecord;
+      if (!isCurrent()) return;
+      reads.current.applied = read;
+      setLoaded(record);
+      setFailedReadId(null);
+    } catch {
+      if (!isCurrent()) return;
+      reads.current.applied = read;
+      setFailedReadId(executionId);
     }
   }, [executionId]);
 
+  const retryRead = () => {
+    if (!execution) setFailedReadId(null); // back to the spinner
+    void fetchExecution();
+  };
+
   useEffect(() => {
     if (!open || !executionId) return;
+    setFailedReadId(null);
+    setActionError(undefined);
     void fetchExecution();
   }, [executionId, fetchExecution, open]);
 
   useEffect(() => {
     if (!open || !execution) return;
-    if (!['pending', 'running'].includes(execution.status)) return;
+    if (!isActiveExecution(execution.status)) return;
     const timer = window.setInterval(() => {
       void fetchExecution();
       onUpdated?.();
@@ -204,71 +224,7 @@ export default function DRExecutionView({
     return () => window.clearInterval(timer);
   }, [execution, fetchExecution, onUpdated, open]);
 
-  const groupProgress = useMemo(() => {
-    const planGroups = Array.isArray(execution?.groups) ? execution.groups : [];
-    const resultBag = (execution?.results ?? {}) as Record<string, unknown>;
-    const rawGroups =
-      (Array.isArray(resultBag.groups) ? resultBag.groups : null) ??
-      (Array.isArray(resultBag.groupResults) ? resultBag.groupResults : null) ??
-      [];
-    const activeGroupId =
-      typeof resultBag.activeGroupId === 'string'
-        ? resultBag.activeGroupId
-        : typeof resultBag.currentGroupId === 'string'
-          ? resultBag.currentGroupId
-          : null;
-
-    const resultMap = new Map<string, Record<string, unknown>>();
-    rawGroups.forEach((group) => {
-      const record = group as Record<string, unknown>;
-      const key = (record.groupId ?? record.id) as string | undefined;
-      if (key) resultMap.set(key, record);
-    });
-
-    return planGroups.map((group, index) => {
-      const detail = resultMap.get(group.id);
-      let groupStatus = normalizeStatus(detail?.status as string | undefined);
-
-      if (!detail) {
-        const executionStatus = normalizeStatus(execution?.status);
-        if (executionStatus === 'completed') groupStatus = 'completed';
-        else if (executionStatus === 'failed') groupStatus = activeGroupId === group.id || index === 0 ? 'failed' : 'pending';
-        else if (executionStatus === 'running') groupStatus = activeGroupId === group.id || index === 0 ? 'running' : 'pending';
-        else groupStatus = 'pending';
-      }
-
-      const deviceResults =
-        (Array.isArray(detail?.devices) ? detail?.devices : null) ??
-        (Array.isArray(detail?.deviceResults) ? detail?.deviceResults : null) ??
-        [];
-      const deviceMap = new Map<string, Record<string, unknown>>();
-      deviceResults.forEach((deviceResult) => {
-        const record = deviceResult as Record<string, unknown>;
-        const key = (record.deviceId ?? record.id) as string | undefined;
-        if (key) deviceMap.set(key, record);
-      });
-
-      return {
-        ...group,
-        status: groupStatus,
-        startedAt: (detail?.startedAt as string | undefined) ?? null,
-        completedAt: (detail?.completedAt as string | undefined) ?? null,
-        groupError:
-          typeof detail?.error === 'string'
-            ? detail.error
-            : undefined,
-        devices: group.devices.map((deviceId) => ({
-          id: deviceId,
-          status: normalizeStatus((deviceMap.get(deviceId)?.status as string | undefined) ?? groupStatus),
-          error:
-            typeof deviceMap.get(deviceId)?.error === 'string'
-              ? deviceMap.get(deviceId)?.error as string
-              : undefined,
-          recovery: readDeviceRecovery(deviceMap.get(deviceId)),
-        })),
-      };
-    });
-  }, [devices, execution]);
+  const groupProgress = useMemo(() => (execution ? executionProgress(execution) : []), [execution]);
 
   const executionFailures = useMemo(() => {
     const resultBag = (execution?.results ?? {}) as Record<string, unknown>;
@@ -343,7 +299,7 @@ export default function DRExecutionView({
         });
       }
     },
-    [onUnauthorized, runWithSecondFactor, t]
+    [onUnauthorized, runWithSecondFactor, setError, t]
   );
 
   const handleCancelRecovery = useCallback(
@@ -374,7 +330,7 @@ export default function DRExecutionView({
         });
       }
     },
-    [fetchExecution, onUnauthorized, onUpdated, t]
+    [fetchExecution, onUnauthorized, onUpdated, setError, t]
   );
 
   const handleCopyCode = useCallback(async (recoveryId: string, code: string) => {
@@ -404,7 +360,7 @@ export default function DRExecutionView({
     } finally {
       setAborting(false);
     }
-  }, [executionId, fetchExecution, onUpdated]);
+  }, [executionId, fetchExecution, onUpdated, setError]);
 
   return (
     <>
@@ -433,13 +389,21 @@ export default function DRExecutionView({
             </div>
           ) : null}
 
-          {loading && !execution ? (
+          {!execution && !readFailed && executionId ? (
             <div className="py-12 text-center">
               <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" />
               <p className="mt-3 text-sm text-muted-foreground">{t('dRExecutionView.loadingExecutionData')}</p>
             </div>
           ) : execution ? (
             <>
+              {readFailed ? (
+                <LoadFailed
+                  variant="notice"
+                  testId="dr-execution-stale"
+                  message={t('dRExecutionView.refreshFailed')}
+                  onRetry={retryRead}
+                />
+              ) : null}
               <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-lg border bg-muted/20 p-4">
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('dRExecutionView.plan')}</p>
@@ -492,8 +456,16 @@ export default function DRExecutionView({
               </section>
 
               <section className="space-y-4">
+                {groupProgress.length === 0 ? (
+                  <p
+                    className="rounded-lg border border-dashed px-6 py-8 text-center text-sm text-muted-foreground"
+                    data-testid={execution.groupsRecorded === false ? 'dr-execution-groups-not-recorded' : 'dr-execution-no-groups'}
+                  >
+                    {execution.groupsRecorded === false ? t('dRExecutionView.groupsNotRecorded') : t('dRExecutionView.noGroups')}
+                  </p>
+                ) : null}
                 {groupProgress.map((group) => {
-                  const meta = statusMeta(group.status);
+                  const meta = STATUS_META[group.status];
                   const Icon = meta.icon;
                   const completedDevices = group.devices.filter((device) => device.status === 'completed').length;
                   const percent = group.devices.length > 0 ? Math.round((completedDevices / group.devices.length) * 100) : 0;
@@ -512,14 +484,20 @@ export default function DRExecutionView({
                               {t('dRExecutionView.deviceCount', { count: group.devices.length })} · {group.estimatedDurationMinutes ?? '—'} {t('dRExecutionView.minEstimate')} </p>
                           </div>
                         </div>
-                        <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium capitalize text-foreground">
-                          {group.status}
+                        <span
+                          className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground"
+                          data-testid="dr-group-status"
+                        >
+                          {t(/* i18n-dynamic */ meta.labelKey)}
                         </span>
                       </div>
                       <div className="space-y-4 p-4">
-                        {group.groupError ? (
+                        {group.status === 'stopped' ? (
+                          <p className="text-xs text-muted-foreground">{t('dRExecutionView.stoppedNote')}</p>
+                        ) : null}
+                        {group.error ? (
                           <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                            {group.groupError}
+                            {group.error}
                           </div>
                         ) : null}
                         {executionFailures
@@ -547,9 +525,9 @@ export default function DRExecutionView({
 
                         <div className="grid gap-2 md:grid-cols-2">
                           {group.devices.map((device) => {
-                            const deviceMeta = statusMeta(device.status);
+                            const deviceMeta = STATUS_META[device.status];
                             const DeviceIcon = deviceMeta.icon;
-                            const recovery = device.recovery;
+                            const recovery = readDeviceRecovery(device.result);
                             const recoveryStatus = recovery?.recoveryStatus ?? null;
                             const canReissue = !!recovery && !!recoveryStatus && RECOVERY_REISSUABLE.has(recoveryStatus);
                             const canCancel = !!recovery && (!recoveryStatus || !RECOVERY_TERMINAL.has(recoveryStatus));
@@ -565,9 +543,12 @@ export default function DRExecutionView({
                                       <p className="mt-1 text-xs text-destructive">{device.error}</p>
                                     ) : null}
                                   </div>
-                                  <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium capitalize', deviceMeta.className)}>
+                                  <span
+                                    className={cn('inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium', deviceMeta.className)}
+                                    data-testid="dr-device-status"
+                                  >
                                     <DeviceIcon className={cn('h-3.5 w-3.5', device.status === 'running' && 'animate-spin')} />
-                                    {device.status}
+                                    {t(/* i18n-dynamic */ deviceMeta.labelKey)}
                                   </span>
                                 </div>
                                 {recovery ? (
@@ -645,7 +626,7 @@ export default function DRExecutionView({
               </section>
             </>
           ) : (
-            <div className="py-12 text-center text-sm text-muted-foreground">{t('dRExecutionView.executionDetailsAreUnavailable')}</div>
+            <LoadFailed testId="dr-execution-load-failed" message={t('dRExecutionView.loadFailed')} onRetry={retryRead} />
           )}
         </div>
       </Dialog>

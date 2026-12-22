@@ -982,7 +982,6 @@
     "minEstimate": "min estimate",
     "deviceProgress": "Device progress",
     "complete": "% complete",
-    "executionDetailsAreUnavailable": "Execution details are unavailable.",
     "abortDisasterRecoveryExecution": "Abort disaster recovery execution?",
     "deviceCount_one": "{{count}} device",
     "deviceCount_other": "{{count}} devices",
@@ -1006,7 +1005,21 @@
     "recoveryCancelled": "Recovery cancelled",
     "codeShownOnce": "This code is shown once and expires in 15 minutes. Type it at the recovery media prompt.",
     "copyCode": "Copy code",
-    "copied": "Copied"
+    "copied": "Copied",
+    "progress": {
+      "pending": "Pending",
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed",
+      "stopped": "Stopped",
+      "notRun": "Not run",
+      "unknown": "No result recorded"
+    },
+    "stoppedNote": "The run ended while this group was under way. Work already sent to a device may go on.",
+    "groupsNotRecorded": "The groups and devices of this execution were not recorded. The plan may have changed since, so its groups of today are not shown.",
+    "noGroups": "This execution had no recovery groups.",
+    "loadFailed": "This execution could not be loaded.",
+    "refreshFailed": "This execution could not be refreshed. What you see may be out of date."
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Define recovery objectives, sequence groups, and assign devices in restore order.",

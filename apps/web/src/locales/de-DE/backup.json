@@ -982,7 +982,6 @@
     "minEstimate": "Mindestschätzung",
     "deviceProgress": "Gerätefortschritt",
     "complete": "% abgeschlossen",
-    "executionDetailsAreUnavailable": "Ausführungsdetails sind nicht verfügbar.",
     "abortDisasterRecoveryExecution": "Ausführung der Notfallwiederherstellung abbrechen?",
     "deviceCount_one": "{{count}} Gerät",
     "deviceCount_other": "{{count}} Geräte",
@@ -1006,7 +1005,21 @@
     "recoveryCancelled": "Wiederherstellung abgebrochen",
     "codeShownOnce": "Dieser Code wird nur einmal angezeigt und läuft in 15 Minuten ab. Geben Sie ihn an der Eingabeaufforderung des Wiederherstellungsmediums ein.",
     "copyCode": "Code kopieren",
-    "copied": "Kopiert"
+    "copied": "Kopiert",
+    "progress": {
+      "pending": "Ausstehend",
+      "running": "Wird ausgeführt",
+      "completed": "Abgeschlossen",
+      "failed": "Fehlgeschlagen",
+      "stopped": "Angehalten",
+      "notRun": "Nicht ausgeführt",
+      "unknown": "Kein Ergebnis aufgezeichnet"
+    },
+    "stoppedNote": "Die Ausführung endete, während diese Gruppe lief. Bereits an ein Gerät gesendete Aufgaben laufen möglicherweise weiter.",
+    "groupsNotRecorded": "Die Gruppen und Geräte dieser Ausführung wurden nicht aufgezeichnet. Der Plan kann sich seither geändert haben, daher werden seine heutigen Gruppen nicht angezeigt.",
+    "noGroups": "Diese Ausführung hatte keine Wiederherstellungsgruppen.",
+    "loadFailed": "Diese Ausführung konnte nicht geladen werden.",
+    "refreshFailed": "Diese Ausführung konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Definieren Sie Wiederherstellungsziele, ordnen Sie Gruppen zu und weisen Sie Geräte in der Wiederherstellungsreihenfolge zu.",

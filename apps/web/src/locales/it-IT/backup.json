@@ -982,7 +982,6 @@
     "minEstimate": "min stimati",
     "deviceProgress": "Avanzamento dispositivo",
     "complete": "% completato",
-    "executionDetailsAreUnavailable": "I dettagli dell'esecuzione non sono disponibili.",
     "abortDisasterRecoveryExecution": "Interrompere l'esecuzione di disaster recovery?",
     "deviceCount_one": "{{count}} dispositivo",
     "deviceCount_other": "{{count}} dispositivi",
@@ -1006,7 +1005,21 @@
     "recoveryCancelled": "Ripristino annullato",
     "codeShownOnce": "Questo codice viene mostrato una sola volta e scade tra 15 minuti. Digitalo al prompt del supporto di ripristino.",
     "copyCode": "Copia codice",
-    "copied": "Copiato"
+    "copied": "Copiato",
+    "progress": {
+      "pending": "In attesa",
+      "running": "In esecuzione",
+      "completed": "Completato",
+      "failed": "Non riuscito",
+      "stopped": "Interrotto",
+      "notRun": "Non eseguito",
+      "unknown": "Nessun risultato registrato"
+    },
+    "stoppedNote": "L'esecuzione è terminata mentre questo gruppo era in corso. Il lavoro già inviato a un dispositivo potrebbe continuare.",
+    "groupsNotRecorded": "I gruppi e i dispositivi di questa esecuzione non sono stati registrati. Il piano potrebbe essere cambiato da allora, quindi i suoi gruppi attuali non vengono mostrati.",
+    "noGroups": "Questa esecuzione non aveva gruppi di ripristino.",
+    "loadFailed": "Impossibile caricare questa esecuzione.",
+    "refreshFailed": "Impossibile aggiornare questa esecuzione. I dati mostrati potrebbero non essere aggiornati."
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Definisci obiettivi di ripristino, sequenzia i gruppi e assegna dispositivi in ordine di ripristino.",

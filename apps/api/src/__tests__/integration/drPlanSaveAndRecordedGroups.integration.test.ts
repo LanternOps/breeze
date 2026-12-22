@@ -7,8 +7,7 @@ import './setup';
 import { Hono } from 'hono';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { drExecutions, drPlanGroups, drPlans, organizationUsers } from '../../db/schema';
-import { devices } from '../../db/schema';
+import { devices, drExecutions, drPlanGroups, drPlans, organizationUsers } from '../../db/schema';
 import { drRoutes } from '../../routes/dr';
 import { clearPermissionCache } from '../../services/permissions';
 import { createSite, setupTestEnvironment } from './db-utils';
@@ -132,5 +131,82 @@ describe('a recovery plan is saved whole', () => {
     const { plans, groups } = await stored();
     expect(plans[0]).toMatchObject({ name: 'Head office', description: null, rpoTargetMinutes: null, rtoTargetMinutes: null });
     expect(groups.find((group) => group.name === 'Tier 2')).toMatchObject({ dependsOnGroupId: null, estimatedDurationMinutes: null });
+  });
+});
+
+describe('an execution answers the groups it was started with', () => {
+  const results = (deviceId: string, groups: Array<{ id: string; name: string; sequence: number }>, withDefinition = true) => ({
+    dispatchStatus: 'completed', queuedCommands: [], queuedRecoveries: [], failedDispatches: [],
+    plannedGroups: groups.map((group) => ({ ...group, deviceCount: 1, estimatedDurationMinutes: 15 })),
+    groupResults: groups.map((group) => ({
+      groupId: group.id, name: group.name, sequence: group.sequence, dependsOnGroupId: null, status: 'completed',
+      startedAt: null, completedAt: null, devices: [{ id: deviceId, status: 'completed' }],
+    })),
+    ...(withDefinition ? {
+      definition: {
+        version: 1,
+        groups: groups.map((group) => ({
+          ...group, dependsOnGroupId: null, devices: [deviceId], estimatedDurationMinutes: 15, restoreConfig: { marker: 'stored' },
+        })),
+      },
+    } : {}),
+  });
+
+  async function seedExecution(planId: string, orgId: string, stored: unknown) {
+    const [row] = await getTestDb().insert(drExecutions).values({
+      planId, orgId, executionType: 'rehearsal', status: 'completed', results: stored,
+      authorizationPrincipalKind: 'api_key', authorizationPrincipalId: crypto.randomUUID(),
+      authorizationGrantRevision: 'grant', authorizationState: 'authorized', authorizationCheckedAt: new Date(),
+    }).returning({ id: drExecutions.id });
+    return row!.id;
+  }
+
+  runDb('after the plan was changed, with or without a stored definition, and says when nothing was recorded', async () => {
+    const { env, send, addDevice } = await seed();
+    const orgId = env.organization.id;
+    const ran = await addDevice(env.site.id);
+    const later = await addDevice(env.site.id);
+    const created = await send('POST', '/plans', { name: 'Head office', groups: [{ name: 'Tier 1', devices: [ran] }] });
+    const planId = created.body.data.id as string;
+    const group = { id: created.body.data.groups[0].id as string, name: 'Tier 1', sequence: 0 };
+    const withDefinition = await seedExecution(planId, orgId, results(ran, [group]));
+    const withResults = await seedExecution(planId, orgId, results(ran, [group], false));
+    const withNothing = await seedExecution(planId, orgId, null);
+
+    // The plan of today: the group renamed and on another device, and one more group.
+    expect((await send('PATCH', `/plans/${planId}/groups/${group.id}`, { name: 'Renamed', devices: [later] })).status).toBe(200);
+    expect((await send('POST', `/plans/${planId}/groups`, { name: 'Added later', sequence: 1, devices: [later] })).status).toBe(201);
+
+    for (const id of [withDefinition, withResults]) {
+      const { body } = await send('GET', `/executions/${id}`);
+      expect(body.data.groupsRecorded).toBe(true);
+      expect(body.data.groups).toEqual([{
+        id: group.id, name: 'Tier 1', sequence: 0, dependsOnGroupId: null, devices: [ran], estimatedDurationMinutes: 15,
+      }]);
+      expect(body.data.results).not.toHaveProperty('definition');
+    }
+    const { body } = await send('GET', `/executions/${withNothing}`);
+    expect(body.data).toMatchObject({ groupsRecorded: false, groups: [], plan: { id: planId } });
+  });
+
+  runDb('only to a caller who can reach every recorded device', async () => {
+    const { env, send, addDevice } = await seed();
+    const hiddenSite = await createSite({ orgId: env.organization.id, name: 'Hidden DR site' });
+    const hidden = await addDevice(hiddenSite.id);
+    const own = await addDevice(env.site.id);
+    const created = await send('POST', '/plans', { name: 'Head office', groups: [{ name: 'Tier 1', devices: [own] }] });
+    const planId = created.body.data.id as string;
+    const group = { id: created.body.data.groups[0].id as string, name: 'Tier 1', sequence: 0 };
+    const visible = await seedExecution(planId, env.organization.id, results(own, [group]));
+    const recordedElsewhere = await seedExecution(planId, env.organization.id, {
+      ...results(own, [group]), definition: results(hidden, [group]).definition,
+    });
+    expect((await send('GET', `/executions/${recordedElsewhere}`)).status).toBe(200);
+
+    await getTestDb().update(organizationUsers).set({ siteIds: [env.site.id] })
+      .where(and(eq(organizationUsers.userId, env.user.id), eq(organizationUsers.orgId, env.organization.id)));
+    await clearPermissionCache(env.user.id);
+    expect((await send('GET', `/executions/${visible}`)).status).toBe(200);
+    expect((await send('GET', `/executions/${recordedElsewhere}`)).status).toBe(404);
   });
 });
