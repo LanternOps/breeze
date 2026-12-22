@@ -9455,6 +9455,7 @@
     "checkIssuer": "Revisa la URL del emisor. No se probó nada más.",
     "nothingTested": "No se probó nada",
     "noIssuer": "El proveedor no tiene URL de emisor. Escríbela, guarda y vuelve a probar.",
-    "savedSettingsTested": "Se probó la configuración guardada. Los cambios sin guardar no formaron parte de la prueba."
+    "savedSettingsTested": "Se probó la configuración guardada. Los cambios sin guardar no formaron parte de la prueba.",
+    "testNotRun": "La prueba no se ejecutó"
   }
 }

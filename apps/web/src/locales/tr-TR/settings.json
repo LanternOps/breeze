@@ -9455,6 +9455,7 @@
     "checkIssuer": "Yayımcı URL'sini denetleyin. Başka bir şey test edilmedi.",
     "nothingTested": "Hiçbir şey test edilmedi",
     "noIssuer": "Sağlayıcının yayımcı URL'si yok. URL'yi girip kaydedin, ardından yeniden test edin.",
-    "savedSettingsTested": "Kaydedilen ayarlar test edildi. Kaydetmediğiniz değişiklikler teste dahil değildi."
+    "savedSettingsTested": "Kaydedilen ayarlar test edildi. Kaydetmediğiniz değişiklikler teste dahil değildi.",
+    "testNotRun": "Test çalıştırılmadı"
   }
 }

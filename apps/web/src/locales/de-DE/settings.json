@@ -9455,6 +9455,7 @@
     "checkIssuer": "Prüfen Sie die Aussteller-URL. Sonst wurde nichts getestet.",
     "nothingTested": "Es wurde nichts getestet",
     "noIssuer": "Der Anbieter hat keine Aussteller-URL. Geben Sie sie ein, speichern Sie und testen Sie erneut.",
-    "savedSettingsTested": "Getestet wurden die gespeicherten Einstellungen. Nicht gespeicherte Änderungen waren nicht Teil des Tests."
+    "savedSettingsTested": "Getestet wurden die gespeicherten Einstellungen. Nicht gespeicherte Änderungen waren nicht Teil des Tests.",
+    "testNotRun": "Der Test wurde nicht ausgeführt"
   }
 }

@@ -834,7 +834,8 @@ describe('sso routes', () => {
     expect(res.status).toBe(200);
     expect((await res.json()).data).toEqual(rows);
     expect(Object.keys(selectSpy.mock.calls.at(-1)?.[0] ?? {})).toEqual(expect.arrayContaining(['orgId', 'orgName']));
-    expect(where.mock.calls[0]?.[0]).toBeDefined();
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    expect(new PgDialect().sqlToQuery(where.mock.calls[0]![0]).params.slice(-2)).toEqual([ORG_UUID, ORG_UUID_OTHER]);
   });
 
   it('lists nothing across organizations for a caller who can open none', async () => {
@@ -859,6 +860,14 @@ describe('sso routes', () => {
       const res = await app.request(`/sso/providers/${PROVIDER_UUID}/test`, { method: 'POST' });
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ success: true, checked: 'issuer', message: 'Issuer reached; sign-in not tested' });
+    });
+
+    it('an issuer that does not answer has its own code', async () => {
+      mockRow('https://issuer.example.com');
+      vi.mocked(discoverOIDCConfig).mockRejectedValueOnce(new Error('no answer'));
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}/test`, { method: 'POST' });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ success: false, code: 'sso_test_issuer_unreachable', error: 'no answer' });
     });
 
     it('without an issuer nothing was tested, so it is no success', async () => {

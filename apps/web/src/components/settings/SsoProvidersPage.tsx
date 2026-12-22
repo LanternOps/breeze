@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import SsoProviderList, { type SsoProvider } from './SsoProviderList';
 import SsoProviderForm, { type SsoProviderFormValues, type ProviderPreset, type Role } from './SsoProviderForm';
 import SsoCallbackAddressPanel from './SsoCallbackAddressPanel';
@@ -77,7 +77,14 @@ export default function SsoProvidersPage() {
   // API is guaranteed to refuse.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
 
+  // Only the latest read of each kind may write: an answer for the organization
+  // or the provider in view before must not appear under the one in view now.
+  const providersSeq = useRef(0);
+  const rolesSeq = useRef(0);
+  const dialogSeq = useRef(0);
+
   const fetchProviders = useCallback(async () => {
+    const seq = ++providersSeq.current;
     try {
       setLoading(true);
       setError(undefined);
@@ -123,6 +130,7 @@ export default function SsoProvidersPage() {
         }
       }
 
+      if (seq !== providersSeq.current) return;
       const byId = new Map<string, SsoProvider>();
       for (const p of [...orgProviders, ...partnerProviders]) byId.set(p.id, p);
       setProviders(Array.from(byId.values()));
@@ -131,9 +139,10 @@ export default function SsoProvidersPage() {
         setError(t('ssoProvidersPage.failedToFetchSSOProviders'));
       }
     } catch (err) {
+      if (seq !== providersSeq.current) return;
       setError(err instanceof Error ? err.message : t('ssoProvidersPage.anErrorOccurred'));
     } finally {
-      setLoading(false);
+      if (seq === providersSeq.current) setLoading(false);
     }
   }, [isPartnerScope]);
 
@@ -150,11 +159,13 @@ export default function SsoProvidersPage() {
   }, []);
 
   const fetchRoles = useCallback(async (orgId?: string) => {
+    const seq = ++rolesSeq.current;
+    setRoles([]);
     try {
       const response = await fetchWithAuth(orgId ? `/roles?orgId=${encodeURIComponent(orgId)}` : '/roles');
       if (response.ok) {
         const data = await response.json();
-        setRoles(data.roles ?? data.data ?? []);
+        if (seq === rolesSeq.current) setRoles(data.roles ?? data.data ?? []);
       }
     } catch {
       // Roles are optional for form, don't show error
@@ -187,46 +198,53 @@ export default function SsoProvidersPage() {
     fetchRoles();
   }, [fetchProviders, fetchPresets, fetchRoles, orgScope.scope, orgScope.orgId]);
 
+  /** Starts a new use of the dialogs: answers for an earlier one are dropped. */
+  const beginDialog = () => {
+    setTestResult(null);
+    setTestingConnection(false);
+    return ++dialogSeq.current;
+  };
+
   const handleAdd = () => {
+    beginDialog();
     setSelectedProvider(null);
     setSelectedProviderDetails(null);
-    setTestResult(null);
     setModalMode('add');
   };
 
   const handleEdit = async (provider: SsoProvider) => {
-    setSelectedProvider(provider);
-    setTestResult(null);
+    const seq = beginDialog();
     const details = await fetchProviderDetails(provider.id);
+    if (seq !== dialogSeq.current) return;
     // With all organizations in view the page holds no organization's roles,
     // and the default role of a customer's provider is one of them.
     if (details?.orgId && getOrgScope().scope === 'all') await fetchRoles(details.orgId);
+    if (seq !== dialogSeq.current) return;
+    setSelectedProvider(provider);
     setSelectedProviderDetails(details);
     setModalMode('edit');
   };
 
-  const handleTest = async (provider: SsoProvider) => {
-    setSelectedProvider(provider);
-    setTestResult(null);
-    setTestingConnection(true);
-
+  const requestTest = async (providerId: string): Promise<SsoTestOutcome> => {
     try {
       // runaction-exempt: read-only connection test — the outcome renders
-      // inline in the Test Result modal below, not as a toast.
-      const response = await fetchWithAuth(`/sso/providers/${provider.id}/test`, {
-        method: 'POST'
-      });
-      const data = await response.json();
-      setTestResult(data);
+      // inline (result dialog or form), not as a toast.
+      const response = await fetchWithAuth(`/sso/providers/${providerId}/test`, { method: 'POST' });
+      return await response.json();
     } catch (err) {
-      setTestResult({
-        success: false,
-        error: err instanceof Error ? err.message : t('ssoProvidersPage.testFailed')
-      });
-    } finally {
-      setTestingConnection(false);
-      setModalMode('test');
+      return { success: false, error: err instanceof Error ? err.message : t('ssoProvidersPage.testFailed') };
     }
+  };
+
+  const handleTest = async (provider: SsoProvider) => {
+    const seq = beginDialog();
+    setTestingConnection(true);
+    const outcome = await requestTest(provider.id);
+    if (seq !== dialogSeq.current) return;
+    setTestingConnection(false);
+    setSelectedProvider(provider);
+    setTestResult(outcome);
+    setModalMode('test');
   };
 
   // #4068: who loses sign-in if enforcement goes live for this change.
@@ -323,6 +341,7 @@ export default function SsoProvidersPage() {
   };
 
   const handleDelete = (provider: SsoProvider) => {
+    beginDialog();
     setSelectedProvider(provider);
     setModalMode('delete');
   };
@@ -331,31 +350,18 @@ export default function SsoProvidersPage() {
     setModalMode('closed');
     setSelectedProvider(null);
     setSelectedProviderDetails(null);
-    setTestResult(null);
+    beginDialog();
   };
 
   // The result is shown inside the form, which stays open with what was typed.
   const handleTestFromForm = async () => {
     if (!selectedProvider) return;
-
-    setTestResult(null);
+    const seq = beginDialog();
     setTestingConnection(true);
-    try {
-      // runaction-exempt: read-only connection test — the outcome renders
-      // inline in the form, not as a toast.
-      const response = await fetchWithAuth(`/sso/providers/${selectedProvider.id}/test`, {
-        method: 'POST'
-      });
-      const data = await response.json();
-      setTestResult(data);
-    } catch (err) {
-      setTestResult({
-        success: false,
-        error: err instanceof Error ? err.message : t('ssoProvidersPage.testFailed')
-      });
-    } finally {
-      setTestingConnection(false);
-    }
+    const outcome = await requestTest(selectedProvider.id);
+    if (seq !== dialogSeq.current) return;
+    setTestingConnection(false);
+    setTestResult(outcome);
   };
 
   const handleSubmit = async (values: SsoProviderFormValues) => {
@@ -418,7 +424,7 @@ export default function SsoProvidersPage() {
       payload.stepUpAcr = values.stepUpAcr?.trim() || null;
       // A partner-wide provider creates nobody and applies no default role, so
       // neither is saved as if it did.
-      const partnerWide = modalMode === 'edit' ? !!selectedProviderDetails?.partnerId : values.ownerScope === 'partner';
+      const partnerWide = modalMode === 'edit' ? !!(selectedProviderDetails?.partnerId ?? selectedProvider?.partnerId) : values.ownerScope === 'partner';
       if (partnerWide) {
         delete payload.defaultRoleId;
         if (modalMode === 'edit') delete payload.autoProvision;
@@ -635,7 +641,7 @@ export default function SsoProvidersPage() {
               onCancel={handleCloseModal}
               onTestConnection={modalMode === 'edit' ? handleTestFromForm : undefined}
               testResult={testResult}
-              partnerWide={modalMode === 'edit' && !!selectedProviderDetails?.partnerId}
+              partnerWide={modalMode === 'edit' && !!(selectedProviderDetails?.partnerId ?? selectedProvider?.partnerId)}
               presets={presets}
               roles={roles}
               defaultValues={
