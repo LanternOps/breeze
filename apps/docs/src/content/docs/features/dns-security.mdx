@@ -239,6 +239,8 @@ The job deletes in batches, and each batch commits on its own, so it never holds
   Before this job existed, events were pruned only during a successful sync and only when `retentionDays` was set, and daily statistics were never pruned. The first nightly run after upgrading starts removing everything older than the window.
 </Aside>
 
+If the Overview tab cannot load the query counts or the top blocked domains, it names the part that failed, offers **Retry** and shows a dash for each number it could not read.
+
 ### Deleting an Integration
 
 ```bash
