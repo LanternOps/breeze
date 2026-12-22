@@ -113,6 +113,7 @@ Lab checks owed before the next tag:
 - **CIS Benchmarks shows no score before the first scan** (#14912). The Average Score card says "Nothing scanned yet" instead of 100%, and a summary that cannot be read shows an error with Retry instead of zeros. API: `summary.averageScore` of `GET /cis/compliance`, and of the assistant tool `get_cis_compliance`, is now `null` when there are no results (it was `100`).
 - **Compliance rules no longer offer "Deploy software" as a remedy** (#14912). It installed nothing. A new rule that requires software now starts with **None**, which only reports. A stored rule that has it keeps its value and is shown as "Not available yet, only reports" until someone changes it. To install missing software, use a software policy.
 - **Maintenance settings no longer offer notifications** (#14912). "Notify before", "Notify on start" and "Notify on end" in a configuration policy could be saved, but no notification was ever sent. They are gone from the form; stored values are kept.
+- **"Issue & send" works when the billed-devices box is changed** (#14918). `POST /api/v1/invoices/:id/send` with `includeDeviceAppendix` waited for its own transaction until the database ended it: the user got an error, no email went out, and the invoice was issued with the partner's default instead of the choice made. The choice is now stored together with the issue, and a refused issue stores nothing. An invoice issued that way before this release carries a number but no sent date: open it and send it.
 
 ## Migrations
 
