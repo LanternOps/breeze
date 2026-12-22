@@ -14,6 +14,7 @@ import {
   isDeadlockError,
   persistDetections,
   persistInventory,
+  persistTenantHosts,
   pruneMissingTenantEndpoints,
   refreshDetectionDeviceLinks,
   upsertTenants,
@@ -658,5 +659,18 @@ describe('reread_open_on_inventory writers (A5)', () => {
     const { tx, ops } = makeTx();
     expect(await applyDetectionStatusUpdates(tx, { ...o, updates: [], attempted: [] })).toBe(0);
     expect(ops).toHaveLength(0);
+  });
+});
+
+describe('persistTenantHosts (#8169)', () => {
+  it('writes only api_host, one row per moved tenant', async () => {
+    const { tx, ops } = makeTx();
+    await persistTenantHosts(tx, [{ tenantId: T1, apiHost: null }, { tenantId: T2, apiHost: 'https://api-2.example.test' }], NOW);
+    expect(ops.map((op) => [op.kind, op.table, op.set])).toEqual([
+      ['update', 'edr_tenants', { apiHost: null, updatedAt: NOW }],
+      ['update', 'edr_tenants', { apiHost: 'https://api-2.example.test', updatedAt: NOW }],
+    ]);
+    expect(render(ops[0]!.where)).toContain(T1);
+    expect(render(ops[1]!.where)).toContain(T2);
   });
 });

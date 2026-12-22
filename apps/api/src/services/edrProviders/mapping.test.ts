@@ -268,6 +268,21 @@ describe('autoMapEdrTenants: claimed vendor tenants (#8169)', () => {
     expect(update).not.toContain('t-a');
   });
 
+  it('a tenant another connection maps does not hold the org back from this connection\'s other tenant', async () => {
+    // Both carry ORG_A's id. resolveAutoMappings gives an org to the first tenant only, so the taken
+    // one must be out of the way before it decides, or t-second would never be mapped.
+    const contested = [
+      { id: 't-first', vendorTenantId: 'v-first', vendorName: 'F', vendorExternalCode: ORG_A },
+      { id: 't-second', vendorTenantId: 'v-second', vendorName: 'S', vendorExternalCode: ORG_A },
+    ];
+    const { tx, ops } = makeTx({ selects: [contested, orgs, [{ vendorTenantId: 'v-first' }]], executes: [[{ id: 't-second' }]] });
+    expect(await autoMapEdrTenants(tx, CONN)).toMatchObject({ mapped: 1, skippedClaimed: 1 });
+    expect(guard.find.mock.calls.map((c) => (c[1] as { vendorTenantId: string }).vendorTenantId)).toEqual(['v-second']);
+    const update = ops.find((o) => o.kind === 'execute')!.sql!;
+    expect(update).toContain('t-second');
+    expect(update).not.toContain('t-first');
+  });
+
   it('writes nothing when every decision is claimed', async () => {
     guard.find.mockResolvedValue({ tenantId: 'x', connectionId: 'y', connectionName: 'z' });
     const { tx, ops } = makeTx({ selects: [rows, orgs] });

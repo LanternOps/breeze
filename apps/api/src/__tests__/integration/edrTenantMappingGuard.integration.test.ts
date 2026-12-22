@@ -97,13 +97,14 @@ describe('one live mapping per vendor tenant', () => {
     expect(await mappingOf(fx.tenantA)).toEqual({ org_id: fx.orgY, mapping_source: 'manual' });
   });
 
-  runDb('(a2) the guard sees the other connection under a partner request context, not only as system', async () => {
+  runDb('(a2) under a partner request context the guard sees the holder, even one mapped to an org the caller cannot see', async () => {
     const fx = await seedShared();
     await map(fx.partnerId, fx.tenantA, fx.orgX);
     const partnerContext: DbAccessContext = {
       scope: 'partner',
       orgId: null,
-      accessibleOrgIds: [fx.orgX, fx.orgY],
+      // orgX, where the holder is mapped, is out of reach (an inactive org, say).
+      accessibleOrgIds: [fx.orgY],
       accessiblePartnerIds: [fx.partnerId],
       userId: null,
     };
@@ -186,6 +187,19 @@ describe('one live mapping per vendor tenant', () => {
     // Left undecided, so it auto-maps once the other connection lets go.
     expect(await mappingOf(tenantB)).toEqual({ org_id: null, mapping_source: null });
     expect(await mappingOf(ownB)).toEqual({ org_id: p.orgY, mapping_source: 'auto_external_code' });
+  });
+
+  runDb('(d1b) a taken vendor tenant does not hold its org back from the connection\'s other tenant', async () => {
+    const p = await newPartner();
+    const a = await addConnection(p.partnerId, 'Partner key');
+    const b = await addConnection(p.partnerId, 'Customer key');
+    const shared = `company-${randomUUID()}`;
+    await map(p.partnerId, await addTenant(a, shared), p.orgY);
+    const taken = await addTenant(b, shared, { vendorExternalCode: p.orgX });
+    const other = await addTenant(b, `company-${randomUUID()}`, { vendorExternalCode: p.orgX });
+    expect(await withSystemDbAccessContext(() => autoMapEdrTenants(db as never, b))).toMatchObject({ mapped: 1, skippedClaimed: 1 });
+    expect((await mappingOf(taken)).org_id).toBeNull();
+    expect((await mappingOf(other)).org_id).toBe(p.orgX);
   });
 
   runDb('(d2) two concurrent auto-maps over the same tenants in opposite order: no deadlock, each mapped once', async () => {

@@ -41,7 +41,8 @@ export function createEdrRateLimiter(o: {
    * operation class: every other class is admitted while usage is below
    * `floor(limit * (1 - reserve))` (never below 1); `actions` may use the full
    * limit. The `actions` class's own window caps actions, so they cannot
-   * starve polling either (the polling floor).
+   * starve polling either (the polling floor). That cap is per credential: it
+   * is no floor in the provider-wide windows, which many credentials share.
    */
   actionReserveFraction?: number;
 }): EdrRateLimiter {
@@ -63,7 +64,7 @@ export function createEdrRateLimiter(o: {
           scope: 'connection',
         });
       }
-      const checks: Array<{ key: string; w: Window }> = windowsOf(o.budget).map((w) => ({
+      const checks: Array<{ key: string; w: Window; shared?: true }> = windowsOf(o.budget).map((w) => ({
         key: `edr:${o.fingerprint}:${w.name}`,
         w: { ...w, limit: sharedLimit(w.limit, operationClass) },
       }));
@@ -74,17 +75,19 @@ export function createEdrRateLimiter(o: {
       }
       // Last, so a call the connection's own budget refuses never touches the shared key.
       for (const w of providerWindows) {
-        checks.push({ key: `edr:provider:${o.providerKey}:${w.name}`, w: { ...w, limit: sharedLimit(w.limit, operationClass) } });
+        checks.push({ key: `edr:provider:${o.providerKey}:${w.name}`, w: { ...w, limit: sharedLimit(w.limit, operationClass) }, shared: true });
       }
 
       let waited = 0;
       for (;;) {
         let retryAfterMs = 0;
+        let refusedByShared = false;
         const charged: Array<{ key: string; entries: readonly string[] }> = [];
-        for (const { key, w } of checks) {
+        for (const { key, w, shared } of checks) {
           const res = await rateLimiter(o.redis, key, w.limit, w.seconds, 1, { refundOnReject: true });
           if (!res.allowed) {
             retryAfterMs = Math.max(retryAfterMs, res.resetAt.getTime() - Date.now(), 50);
+            refusedByShared = shared === true;
             break;
           }
           if (providerWindows.length > 0) charged.push({ key, entries: res.entries ?? [] });
@@ -92,7 +95,10 @@ export function createEdrRateLimiter(o: {
         if (retryAfterMs === 0) return;
         for (const { key, entries } of charged) await refundRateLimitEntries(o.redis, key, entries);
         if (waited + retryAfterMs > maxWaitMs) {
-          throw new EdrProviderRequestError('Vendor request budget exhausted', {
+          // An operator must be able to tell their own key's limit from everyone's.
+          throw new EdrProviderRequestError(refusedByShared
+            ? 'Vendor request budget shared by all connections of this provider exhausted'
+            : 'Vendor request budget exhausted', {
             code: 'rate_budget_exhausted',
             reauth: false,
             scope: 'connection',

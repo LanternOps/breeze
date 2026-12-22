@@ -127,6 +127,7 @@ const m = vi.hoisted(() => ({
   pollEdrActionStatus: vi.fn(),
   loadOpenDetectionRefs: vi.fn(),
   applyDetectionStatusUpdates: vi.fn(),
+  persistTenantHosts: vi.fn(),
   rereadDetectionStatus: vi.fn(),
 }));
 
@@ -163,6 +164,7 @@ vi.mock('../services/edrProviders/persist', () => ({
   clearExpiredTenantDenials: m.clearExpiredTenantDenials,
   loadOpenDetectionRefs: m.loadOpenDetectionRefs,
   applyDetectionStatusUpdates: m.applyDetectionStatusUpdates,
+  persistTenantHosts: (...a: unknown[]) => { events.push(`hosts@${contextDepth}`); return m.persistTenantHosts(...a); },
 }));
 vi.mock('../services/edrProviders/actionStatus', () => ({
   pollEdrActionStatus: m.pollEdrActionStatus,
@@ -547,6 +549,38 @@ describe('per-tenant host: this run\'s, validated, never the stored one (#8169)'
       expect(byId.get(id)).toEqual({ vendorTenantId: id, ok: false, scope: 'tenant', error: expect.stringMatching(/^api_host rejected/) });
     }
     expect(byId.get('v-mapped2')).toMatchObject({ ok: true });
+    // Phase 3 ran, so upsertTenants stored the hosts.
+    expect(m.persistTenantHosts).not.toHaveBeenCalled();
+  });
+
+  describe('when every tenant failed, Phase 3 does not run, but the stored hosts still move', () => {
+    // The detection stream and response actions call the STORED host.
+    it('a rejected host is cleared and a moved one replaced, then the run fails as before', async () => {
+      m.listTenants.mockResolvedValue([{ ...vt('v-mapped'), apiHost: 'http://evil.example' }, { ...vt('v-mapped2'), apiHost: FRESH }]);
+      m.listEndpoints.mockRejectedValue(new FakeEdrError('down', { code: 'vendor_error', reauth: false, scope: 'tenant' }));
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/^All 2 tenant fetch\(es\) failed: api_host rejected/);
+      expect(m.persistTenantHosts).toHaveBeenCalledTimes(1);
+      // The unlisted tenant (v-un) keeps its host: this run says nothing about it.
+      expect(m.persistTenantHosts.mock.calls[0]![1]).toEqual([
+        { tenantId: 't-mapped', apiHost: null }, { tenantId: 't-mapped2', apiHost: FRESH },
+      ]);
+      expect(events).toContain('hosts@1');
+      expect(m.upsertTenants).not.toHaveBeenCalled();
+      expect(m.persistInventory).not.toHaveBeenCalled();
+      expect(updatePayloads.some((u) => u.payload.lastInventorySyncStatus === 'error')).toBe(true);
+    });
+
+    it('nothing is written when no host changed, or when the connection changed mid-fetch (the fence)', async () => {
+      m.listTenants.mockResolvedValue([{ ...vt('v-mapped'), apiHost: OLD }]);
+      m.listEndpoints.mockRejectedValue(new Error('down'));
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/All 1/);
+      expect(m.persistTenantHosts).not.toHaveBeenCalled();
+
+      m.listTenants.mockResolvedValue([{ ...vt('v-mapped'), apiHost: FRESH }]);
+      reReadRow = { ...BASE_ROW, credentialsEncrypted: 'rotated' };
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/All 1/);
+      expect(m.persistTenantHosts).not.toHaveBeenCalled();
+    });
   });
 });
 

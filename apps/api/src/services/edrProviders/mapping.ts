@@ -8,7 +8,7 @@ import {
 import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
 import { managedOrgRefusalForType } from '../unassignedPool/protectedOrg';
 import { loadMappableOrgs } from '../mappableOrgs';
-import { EdrTenantClaimedError, lockAndFindOtherMapping } from './mappingGuard';
+import { EdrTenantClaimedError, lockAndFindOtherMapping, vendorTenantsMappedElsewhere } from './mappingGuard';
 import type { EdrSyncTx, PersistConnection } from './persist';
 
 export type { AutoMapNameSuggestion };
@@ -54,7 +54,18 @@ export async function autoMapEdrTenants(
   if (tenants.length === 0) return { mapped: 0, suggestions: [], skippedClaimed: 0 };
 
   const orgs = await loadMappableOrgs(tx, conn.partnerId);
-  const decisions = resolveAutoMappings(tenants, orgs);
+  let decisions = resolveAutoMappings(tenants, orgs);
+  let skippedClaimed = 0;
+  if (decisions.length > 0) {
+    // An org goes to at most one tenant per pass, so a tenant another connection
+    // already maps is set aside first: left in, it could win its org every run,
+    // be dropped every run, and keep this connection's other tenant from it.
+    const elsewhere = await vendorTenantsMappedElsewhere(tx, conn);
+    if (elsewhere.size > 0) {
+      decisions = resolveAutoMappings(tenants.filter((t) => !elsewhere.has(t.vendorTenantId)), orgs);
+      skippedClaimed = resolveAutoMappings(tenants.filter((t) => elsewhere.has(t.vendorTenantId)), orgs).length;
+    }
+  }
   const suggestions = resolveAutoMapNameSuggestions(
     tenants,
     orgs,
@@ -76,7 +87,9 @@ export async function autoMapEdrTenants(
       vendorTenantId,
       exceptTenantId: decision.tenantId,
     });
-    if (!other) free.push(decision);
+    // Mapped by another connection since the read above.
+    if (other) skippedClaimed += 1;
+    else free.push(decision);
   }
 
   let mapped = 0;
@@ -98,7 +111,7 @@ export async function autoMapEdrTenants(
     `);
     mapped = (updated as unknown as unknown[]).length;
   }
-  return { mapped, suggestions, skippedClaimed: decisions.length - free.length };
+  return { mapped, suggestions, skippedClaimed };
 }
 
 /** Name-based suggestions for the operator UI (never persisted). */

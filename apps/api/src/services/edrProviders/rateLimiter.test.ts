@@ -133,7 +133,10 @@ describe('edr rate limiter', () => {
       const used = windows();
       await limiter('fp-1').acquire();
       await limiter('fp-2').acquire();
-      await expect(limiter('fp-2').acquire()).rejects.toMatchObject({ code: 'rate_budget_exhausted', reauth: false, scope: 'connection' });
+      await expect(limiter('fp-2').acquire()).rejects.toMatchObject({
+        code: 'rate_budget_exhausted', reauth: false, scope: 'connection',
+        message: 'Vendor request budget shared by all connections of this provider exhausted',
+      });
       expect(used.get('edr:provider:examplevendor:s')).toBe(2);
     });
 
@@ -147,6 +150,8 @@ describe('edr rate limiter', () => {
       const sleep = vi.fn(async () => { used.set('edr:provider:examplevendor:s', 0); });
       await limiter('fp-1', { maxWaitMs: 60_000, sleep }).acquire();
       expect(sleep).toHaveBeenCalledTimes(1);
+      // The refused pass gave its credential slot back BEFORE waiting: one call, one slot.
+      expect(used.get('edr:fp-1:s')).toBe(1);
     });
 
     it('a pass the shared window refuses costs the credential nothing (its windows are given back)', async () => {
@@ -159,7 +164,7 @@ describe('edr rate limiter', () => {
 
     it('a call the credential budget refuses never touches the shared window', async () => {
       const used = windows({ 'edr:fp-1:s': 10 });
-      await expect(limiter('fp-1').acquire()).rejects.toMatchObject({ code: 'rate_budget_exhausted' });
+      await expect(limiter('fp-1').acquire()).rejects.toMatchObject({ code: 'rate_budget_exhausted', message: 'Vendor request budget exhausted' });
       expect(used.has('edr:provider:examplevendor:s')).toBe(false);
     });
 

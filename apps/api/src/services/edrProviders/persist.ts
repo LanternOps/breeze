@@ -617,6 +617,25 @@ export async function persistDetections(
   return { upserted, failedTenants, skipped };
 }
 
+/**
+ * Store the host the vendor lists now (`null` = rejected, or none) for tenants
+ * whose stored host differs. For the inventory run in which every tenant fetch
+ * failed: Phase 3 and its `upsertTenants` do not run then, but the detection
+ * stream and response actions call the STORED host and must not stay on an old one.
+ */
+export async function persistTenantHosts(
+  tx: EdrSyncTx,
+  moved: ReadonlyArray<{ tenantId: string; apiHost: string | null }>,
+  now: Date,
+): Promise<void> {
+  for (const { tenantId, apiHost } of moved) {
+    await tx
+      .update(edrTenants)
+      .set({ apiHost: clip(apiHost, 300), updatedAt: now })
+      .where(eq(edrTenants.id, tenantId));
+  }
+}
+
 // ---------------------------------------------------------------------------
 // reread_open_on_inventory (A5)
 // ---------------------------------------------------------------------------

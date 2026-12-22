@@ -17,6 +17,13 @@ import type { EdrSyncTx } from './persist';
  * mapping.writer.contract.test.ts pins that list.
  */
 
+/** Rows that map one of this partner's tenants of this vendor, whatever the state of their connection. */
+const mappedRowOf = (o: { partnerId: string; provider: string }) => and(
+  eq(edrTenants.partnerId, o.partnerId),
+  eq(edrConnections.provider, o.provider),
+  isNotNull(edrTenants.orgId),
+);
+
 export interface EdrTenantHolder {
   tenantId: string;
   connectionId: string;
@@ -65,13 +72,28 @@ export async function lockAndFindOtherMapping(
     .from(edrTenants)
     .innerJoin(edrConnections, eq(edrConnections.id, edrTenants.connectionId))
     .where(and(
-      eq(edrTenants.partnerId, o.partnerId),
-      eq(edrConnections.provider, o.provider),
+      mappedRowOf(o),
       eq(edrTenants.vendorTenantId, o.vendorTenantId),
-      isNotNull(edrTenants.orgId),
       ne(edrTenants.id, o.exceptTenantId),
     ))
     .orderBy(edrTenants.createdAt)
     .limit(1);
   return other ?? null;
+}
+
+/**
+ * Vendor tenant ids the partner already maps through its OTHER connections to
+ * this vendor. A plain read to choose candidates by; it decides nothing, since a
+ * mapping can commit right after it. Only `lockAndFindOtherMapping` does.
+ */
+export async function vendorTenantsMappedElsewhere(
+  tx: EdrSyncTx,
+  conn: { id: string; partnerId: string; provider: string },
+): Promise<Set<string>> {
+  const rows = await tx
+    .select({ vendorTenantId: edrTenants.vendorTenantId })
+    .from(edrTenants)
+    .innerJoin(edrConnections, eq(edrConnections.id, edrTenants.connectionId))
+    .where(and(mappedRowOf(conn), ne(edrTenants.connectionId, conn.id)));
+  return new Set(rows.map((r) => r.vendorTenantId));
 }

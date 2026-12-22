@@ -26,6 +26,7 @@ import {
   loadOpenDetectionRefs,
   persistDetections,
   persistInventory,
+  persistTenantHosts,
   pruneMissingTenantEndpoints,
   refreshDetectionDeviceLinks,
   upsertTenants,
@@ -694,6 +695,25 @@ async function runPhase3<T>(
   }
 }
 
+/**
+ * For a run in which every tenant fetch failed (Phase 3 will not run): move the
+ * stored hosts to the ones the vendor listed, behind the same fence. Writes
+ * nothing when no host changed, which is always so for a single-host vendor.
+ */
+async function persistMovedHosts(
+  loaded: LoadedConnection,
+  hosts: ReadonlyMap<string, ReturnType<typeof checkTenantHost>>,
+): Promise<void> {
+  const moved = loaded.tenants.flatMap((t) => {
+    const host = hosts.get(t.vendorTenantId);
+    if (!host) return []; // not listed this run: nothing new is known about it
+    const apiHost = host.ok ? host.apiHost : null;
+    return apiHost === t.apiHost ? [] : [{ tenantId: t.id, apiHost }];
+  });
+  if (moved.length === 0) return;
+  await runPhase3(loaded, 'edrProviderSync.persistHosts', (tx) => persistTenantHosts(tx, moved, new Date()));
+}
+
 async function recordSyncFailure(
   loaded: LoadedConnection,
   stream: EdrSyncStream,
@@ -884,9 +904,10 @@ export async function syncEdrInventory(
           }, now))
         : [];
       const installerOutcomes = await fetchInstallerOutcomes(adapter, ctx, pickInstallerFetches(installerDue));
-      return { vendorTenants, results, installerOutcomes };
+      return { vendorTenants, hosts, results, installerOutcomes };
     });
 
+    if (fetched.results.every((r) => !r.ok)) await persistMovedHosts(loaded, fetched.hosts);
     throwIfAllFailed(fetched.results);
     const results = dropUndeclaredClosures(adapter, connectionId, fetched.results);
 

@@ -109,6 +109,7 @@ vi.mock('../services/edrProviders/persist', () => ({
   clearExpiredTenantDenials: async () => 0,
   loadOpenDetectionRefs: async () => new Map(),
   applyDetectionStatusUpdates: async () => 0,
+  persistTenantHosts: async () => undefined,
 }));
 vi.mock('../services/edrProviders/actionStatus', () => ({ pollEdrActionStatus: vi.fn(), EDR_ACTION_UNKNOWN_GIVEUP_MS: 1 }));
 vi.mock('../services/edrProviders/mapping', () => ({ autoMapEdrTenants: async () => ({ mapped: 0, suggestions: [], skippedClaimed: 0 }) }));

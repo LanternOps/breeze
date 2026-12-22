@@ -11,8 +11,11 @@ import { describe, expect, it } from 'vitest';
 // that can set edr_tenants.org_id runs behind it. This sweep pins the writers:
 // a third one, or one that writes before it asks, fails here.
 //
-// Known limits: it reads one statement at a time, so a table alias
-// (`const t = edrTenants`) or a payload built in another function is invisible.
+// It reads one statement at a time, so another name for the table would hide a
+// write from it: that is refused below. A payload built in another function is
+// reported as unreadable and must be listed in OPAQUE_WRITERS. "Behind the
+// guard" means the call comes first in the same function; that a hit really
+// stops the write is proved by mapping.test.ts and the integration suite.
 // ============================================================================
 
 const API_SRC = path.resolve(__dirname, '../..');
@@ -124,6 +127,7 @@ function findTenantWrites(file: string, text: string): WriteSite[] {
     ) {
       let setsOrg = false;
       let opaque = false;
+      let payloads = 0;
       let link: ts.Node = node;
       while (ts.isPropertyAccessExpression(link.parent) && ts.isCallExpression(link.parent.parent)) {
         const call = link.parent.parent;
@@ -138,21 +142,25 @@ function findTenantWrites(file: string, text: string): WriteSite[] {
           payload = set?.initializer;
         }
         if (['set', 'values', 'onConflictDoUpdate'].includes(method)) {
+          payloads += 1;
           const read = payloadColumns(payload);
           setsOrg ||= read.columns.includes('orgId');
           opaque ||= read.opaque;
         }
         link = call;
       }
-      add(node, setsOrg, opaque);
+      // No payload in the chain: the statement is finished somewhere this sweep does not look.
+      add(node, setsOrg, opaque || payloads === 0);
     }
-    // Raw SQL naming the table, literally or as ${edrTenants}.
+    // Raw SQL naming the table, literally or as ${edrTenants}. Any assignment-shaped org_id counts
+    // (SET org_id =, a tuple, ON CONFLICT DO UPDATE); one inside a WHERE does not.
     if (ts.isTemplateExpression(node) || ts.isStringLiteralLike(node)) {
-      const raw = node.getText().replace(/\$\{(?:\w+\.)*edrTenants\}/g, 'edr_tenants');
-      const update = /UPDATE\s+(?:ONLY\s+)?"?edr_tenants"?[\s\S]*?\bSET\b([\s\S]*?)(?:\bFROM\b|\bWHERE\b|$)/i.exec(raw);
-      const insert = /INSERT\s+INTO\s+"?edr_tenants"?\s*(\([^)]*\))?/i.exec(raw);
-      if (update) add(node, /(^|[\s,("])org_id"?\s*=/.test(update[1]!), false);
-      if (insert) add(node, !insert[1] || /\borg_id\b/.test(insert[1]), false);
+      const raw = node.getText()
+        .replace(/\$\{(?:\w+\.)*edrTenants\}|\$\{sql\.identifier\(\s*['"`]edr_tenants['"`]\s*\)\}/g, 'edr_tenants');
+      const update = /UPDATE\s+(?:ONLY\s+)?(?:"?public"?\.)?"?edr_tenants"?[\s\S]*?\bSET\b([\s\S]*)/i.exec(raw);
+      const insert = /INSERT\s+INTO\s+(?:"?public"?\.)?"?edr_tenants"?\s*(\()?([\s\S]*)/i.exec(raw);
+      if (update) add(node, /(?:\bSET|[,(]|^)\s*"?org_id"?\s*[=,)]/i.test(update[1]!), false);
+      if (insert) add(node, !insert[1] || /(?:\bSET|[,(]|^)\s*"?org_id"?\s*[=,)]/i.test(insert[2]!), false);
     }
     ts.forEachChild(node, visit);
   };
@@ -184,7 +192,15 @@ describe('edr_tenants mapping writers', () => {
     expect(one('await tx.update(edrTenants).set({ endpointCount: 0 }).where(eq(edrTenants.orgId, v));')).toMatchObject({ setsOrg: false, opaque: false });
     expect(one('await tx.execute(sql`UPDATE edr_tenants AS t SET org_id = ${v} WHERE t.id = ${v}`);')).toMatchObject({ setsOrg: true });
     expect(one('await tx.execute(sql`UPDATE ${edrTenants} SET mapping_source = ${v}, org_id = ${v}`);')).toMatchObject({ setsOrg: true });
-    expect(one('await tx.execute(sql`UPDATE edr_tenants SET endpoint_count = 0 WHERE org_id = ${v}`);')).toMatchObject({ setsOrg: false });
+    expect(one('await tx.execute(sql`UPDATE edr_tenants SET endpoint_count = 0 WHERE org_id = ${v} AND org_id = ${v}`);')).toMatchObject({ setsOrg: false });
+    expect(one('await tx.execute(sql`UPDATE public.edr_tenants SET org_id = ${v}`);')).toMatchObject({ setsOrg: true });
+    expect(one("await tx.execute(sql`UPDATE ${sql.identifier('edr_tenants')} SET org_id = ${v}`);")).toMatchObject({ setsOrg: true });
+    expect(one('await tx.execute(sql`UPDATE edr_tenants SET (org_id, mapping_source) = (${v}, ${v})`);')).toMatchObject({ setsOrg: true });
+    expect(one('await tx.execute(sql`UPDATE edr_tenants SET n = (SELECT 1 FROM x WHERE y), org_id = ${v}`);')).toMatchObject({ setsOrg: true });
+    expect(one('await tx.execute(sql`INSERT INTO edr_tenants (id) VALUES (${v})`);')).toMatchObject({ setsOrg: false });
+    expect(one('await tx.execute(sql`INSERT INTO edr_tenants (id, org_id) VALUES (${v}, ${v})`);')).toMatchObject({ setsOrg: true });
+    expect(one('await tx.execute(sql`INSERT INTO edr_tenants (id) VALUES (${v}) ON CONFLICT (id) DO UPDATE SET org_id = ${v}`);')).toMatchObject({ setsOrg: true });
+    expect(one('const q = tx.update(edrTenants); await q.set({ orgId: v });')).toMatchObject({ opaque: true });
     expect(one(`await ${GUARD}(tx, v); await tx.update(edrTenants).set({ orgId: v });`)).toMatchObject({ guardedBefore: true });
     expect(one(`await tx.update(edrTenants).set({ orgId: v }); await ${GUARD}(tx, v);`)).toMatchObject({ guardedBefore: false });
 
@@ -206,7 +222,15 @@ describe('edr_tenants mapping writers', () => {
   it('a write the sweep cannot fully read is reviewed, and its function names no org_id column', () => {
     const opaque = SITES.filter((s) => s.opaque && !s.setsOrg);
     expect([...new Set(opaque.map((s) => s.key))].sort()).toEqual(Object.keys(OPAQUE_WRITERS).sort());
-    expect(opaque.filter((s) => /\borgId\s*:|\borg_id\s*=/.test(s.functionText)).map((s) => s.key)).toEqual([]);
+    expect(opaque.filter((s) => /(?<!\.)\borgId\s*[:,}]|\borg_id\s*=/.test(s.functionText)).map((s) => s.key)).toEqual([]);
+  });
+
+  it('nothing gives the table another name, which would hide a write from this sweep', () => {
+    const ALIASED = /\bedrTenants\s+as\s+\w|[=[]\s*(?:\w+\.)?edrTenants\s*[;,\]]|\balias\(\s*(?:\w+\.)?edrTenants\b/;
+    for (const shape of ["import { edrTenants as t } from 'x';", 'const t = edrTenants;', 'for (const t of [edrTenants]) {}', "alias(edrTenants, 't')"]) {
+      expect(ALIASED.test(shape), shape).toBe(true);
+    }
+    expect(FILES.filter((f) => ALIASED.test(read(f)))).toEqual([]);
   });
 
   it('only reviewed generic machinery sets org_id on a table named at run time', () => {
