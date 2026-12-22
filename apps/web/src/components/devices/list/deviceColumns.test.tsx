@@ -645,6 +645,7 @@ describe('warranty and disk usage (optional fields)', () => {
     cleanup();
     cell('diskUsage', row({ os: 'windows', disks: [disk('D:\\', 90, false)] }), { diskUsageScope: 'os' });
     expect(screen.getByTitle('The agent has not identified the system disk yet.')).toBeTruthy();
+    expect(screen.getByText('Not reported (The agent has not identified the system disk yet.)')).toHaveClass('sr-only');
   });
 
   it('shows the placeholder when disks are absent or the row is not an agent', () => {

@@ -3206,13 +3206,13 @@
     "error": {
       "title": "No se pudo cargar este contenido",
       "timeoutTitle": "La carga tardó demasiado",
-      "timeoutHint": "Vuelve a intentarlo en un momento.",
+      "timeoutHint": "Vuelva a intentarlo en un momento.",
       "retry": "Reintentar"
     },
     "noMatch": {
       "title": "Ningún resultado coincide",
       "titleFor": "Sin coincidencias: {{object}}",
-      "description": "Prueba a quitar un filtro o cambiar la búsqueda.",
+      "description": "Pruebe quitar un filtro o cambiar la búsqueda.",
       "clearFilters": "Borrar filtros"
     },
     "notFound": {

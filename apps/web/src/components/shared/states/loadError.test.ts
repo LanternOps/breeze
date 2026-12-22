@@ -15,6 +15,14 @@ describe('loadErrorFromStatus', () => {
     expect(loadErrorFromStatus(status)).toEqual({ kind: 'timeout', retryable: true });
   });
 
+  it("reads the API's own query timeout, sent as a 503, as a timeout", () => {
+    expect(loadErrorFromStatus(503, { error: 'The list took too long', code: 'LIST_QUERY_TIMEOUT' })).toEqual({
+      kind: 'timeout',
+      message: 'The list took too long',
+      retryable: true,
+    });
+  });
+
   it.each([400, 409, 422])('marks a %i as not retryable', (status) => {
     expect(loadErrorFromStatus(status)).toEqual({ kind: 'error', retryable: false });
   });

@@ -3222,7 +3222,7 @@
     },
     "missing": {
       "notReported": "Bildirilmedi",
-      "notApplicable": "Geçerli değil",
+      "notApplicable": "Uygulanamaz",
       "unknown": "Bilinmiyor",
       "none": "Yok"
     }
