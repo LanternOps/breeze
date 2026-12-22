@@ -353,9 +353,15 @@ function report(items: Array<{ name: string; vendor?: string; version?: string }
   };
 }
 
-async function ingest(deviceId: string, r: SoftwareInventoryObservationV2) {
+async function ingest(deviceId: string, r: SoftwareInventoryObservationV2, receivedAt = new Date()) {
   const [row] = await getTestDb().select({ orgId: devices.orgId, agentVersion: devices.agentVersion }).from(devices).where(eq(devices.id, deviceId));
-  return ingestSoftwareInventoryReport({ device: { id: deviceId, orgId: row!.orgId, agentVersion: row!.agentVersion }, report: r, receivedAt: new Date() });
+  return ingestSoftwareInventoryReport({ device: { id: deviceId, orgId: row!.orgId, agentVersion: row!.agentVersion }, report: r, receivedAt });
+}
+
+/** A report the agent collects and sends well after the uninstall, so a title it still lists is a failed removal. */
+async function ingestLater(deviceId: string, items: Parameters<typeof report>[0]) {
+  const at = new Date(Date.now() + 2 * 60_000);
+  return ingest(deviceId, report(items, { observedAt: at.toISOString() }), at);
 }
 
 async function uninstalledRun(deviceIds: string[]): Promise<string> {
@@ -383,7 +389,7 @@ describe('removed or still present (Task 3)', () => {
   it('one that still lists the title moves them to still_present', async () => {
     const runId = await uninstalledRun([f.one]);
 
-    await ingest(f.one, report([{ name: f.title.toUpperCase(), vendor: 'EXAMPLE', version: '1.0' }]));
+    await ingestLater(f.one, [{ name: f.title.toUpperCase(), vendor: 'EXAMPLE', version: '1.0' }]);
 
     expect((await target(runId, f.one)).status).toBe('still_present');
     expect(await run(runId)).toMatchObject({ devicesRemoved: 0, devicesFailed: 1 });
@@ -618,12 +624,147 @@ describe('inventory judgement follow-ups', () => {
     await markSent([cmd!.id]);
     await sendWsResult(f, f.one, cmd!.id, completed);
 
-    await ingest(f.one, report([{ name: f.title, vendor: f.vendor }]));
+    await ingestLater(f.one, [{ name: f.title, vendor: f.vendor }]);
 
     expect((await target(first, f.one)).status).toBe('still_present');
     expect((await target(second, f.one)).status).toBe('removed');
     expect(await run(first)).toMatchObject({ devicesRemoved: 0, devicesFailed: 1 });
     expect(await run(second)).toMatchObject({ devicesRemoved: 1, devicesFailed: 0 });
+  });
+});
+
+/**
+ * #14839. The agent re-reports inventory right after an uninstall. The report
+ * is stamped by the agent's clock (`observedAt`) and again when the server
+ * receives it (`receivedAt`); the target is stamped `uninstalled` by the
+ * server when the result is processed. Offsets are milliseconds from that
+ * stamp; LAB is what a real Windows agent and server did.
+ */
+describe('the report an agent sends right after an uninstall (#14839)', () => {
+  const LAB = { reported: -367, received: 25 };
+
+  async function uninstalledAt(deviceId: string): Promise<{ runId: string; at: number }> {
+    const runId = await uninstalledRun([deviceId]);
+    return { runId, at: (await target(runId, deviceId)).completedAt!.getTime() };
+  }
+
+  const reportAt = (at: number, offsets: { reported: number; received: number }, items: Parameters<typeof report>[0]) =>
+    ingest(f.one, report(items, { observedAt: new Date(at + offsets.reported).toISOString() }), new Date(at + offsets.received));
+
+  const listed = () => [{ name: f.title, vendor: f.vendor, version: '1.0' }];
+
+  it('settles the removal although it was collected 0.37 s before the server stamped the target', async () => {
+    const { runId, at } = await uninstalledAt(f.one);
+
+    expect((await reportAt(at, LAB, [{ name: 'Something Else' }])).reasonCode).toBe('accepted_complete');
+
+    expect((await target(runId, f.one)).status).toBe('removed');
+    expect(await run(runId)).toMatchObject({ status: 'completed', devicesRemoved: 1, devicesFailed: 0 });
+  });
+
+  it('a reinstall before the next report does not turn that removal into still present', async () => {
+    const { runId, at } = await uninstalledAt(f.one);
+    await reportAt(at, LAB, [{ name: 'Something Else' }]);
+
+    // Reinstalled by hand; the next scheduled report lists the title again.
+    expect((await reportAt(at, { reported: 15 * 60_000, received: 15 * 60_000 + 400 }, listed())).reasonCode).toBe('accepted_complete');
+
+    expect((await target(runId, f.one)).status).toBe('removed');
+    expect(await run(runId)).toMatchObject({ devicesRemoved: 1, devicesFailed: 0 });
+    // The read side says the application came back (#14796); it is not a failure.
+    expect((await summary([{ name: f.title, vendor: f.vendor }]))[softwareRemovalTitleKey(f.title, f.vendor)])
+      .toMatchObject({ recentFailures: 0 });
+  });
+
+  it.each([
+    ['the clocks agree', { reported: -500, received: 200 }],
+    ['the agent clock is five minutes ahead', { reported: 5 * 60_000, received: 200 }],
+    ['the agent clock is an hour behind', { reported: -60 * 60_000, received: 200 }],
+  ])('a report collected before the uninstall finished never reads as still present: %s', async (_label, offsets) => {
+    const { runId, at } = await uninstalledAt(f.one);
+
+    expect((await reportAt(at, offsets, listed())).reasonCode).toBe('accepted_complete');
+
+    expect((await target(runId, f.one)).status).toBe('uninstalled');
+    expect(await run(runId)).toMatchObject({ devicesRemoved: 1, devicesFailed: 0 });
+  });
+
+  it.each([
+    ['five minutes ahead', 5 * 60_000],
+    ['an hour behind', -60 * 60_000],
+  ])('an agent clock %s does not delay the removal', async (_label, skew) => {
+    const { runId, at } = await uninstalledAt(f.one);
+
+    await reportAt(at, { reported: LAB.reported + skew, received: LAB.received }, [{ name: 'Something Else' }]);
+
+    expect((await target(runId, f.one)).status).toBe('removed');
+  });
+
+  it('a title the device still lists more than a minute after the uninstall is still present', async () => {
+    const { runId, at } = await uninstalledAt(f.one);
+
+    await reportAt(at, { reported: 59_000, received: 59_400 }, listed());
+    expect((await target(runId, f.one)).status).toBe('uninstalled');
+
+    await reportAt(at, { reported: 60_000, received: 60_400 }, listed());
+    expect((await target(runId, f.one)).status).toBe('still_present');
+    expect(await run(runId)).toMatchObject({ devicesRemoved: 0, devicesFailed: 1 });
+  });
+
+  it('settles when the report is processed before the uninstall result', async () => {
+    const runId = await remove(f, [f.one]);
+    const [command] = await commandsOf(runId, f.one);
+    expect((await claimPendingCommandForDelivery(command!.id)).status).toBe('claimed');
+
+    expect((await ingest(f.one, report([{ name: 'Something Else' }]))).reasonCode).toBe('accepted_complete');
+    expect((await target(runId, f.one)).status).toBe('running');
+    await sendWsResult(f, f.one, command!.id, completed);
+
+    expect((await target(runId, f.one)).status).toBe('removed');
+    expect(await run(runId)).toMatchObject({ status: 'completed', devicesRemoved: 1, devicesFailed: 0 });
+  });
+
+  it('a report received before the uninstall was sent does not settle it', async () => {
+    const runId = await remove(f, [f.one]);
+    const [command] = await commandsOf(runId, f.one);
+    await ingest(f.one, report([{ name: 'Something Else' }]), new Date(Date.now() - 1000));
+    expect((await claimPendingCommandForDelivery(command!.id)).status).toBe('claimed');
+
+    await sendWsResult(f, f.one, command!.id, completed);
+
+    expect((await target(runId, f.one)).status).toBe('uninstalled');
+  });
+
+  it('settles when the report and the result are processed at the same moment', async () => {
+    const runId = await remove(f, [f.one]);
+    const [command] = await commandsOf(runId, f.one);
+    expect((await claimPendingCommandForDelivery(command!.id)).status).toBe('claimed');
+    const client = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
+    let ingested: ReturnType<typeof ingest> | undefined;
+    try {
+      await client.begin(async (tx) => {
+        // The result's transaction, not yet committed: the report reads the
+        // target as running until it is.
+        await tx`UPDATE device_commands SET status = 'completed', completed_at = now(), result = '{"status":"completed"}'::jsonb
+          WHERE id = ${command!.id}`;
+        await tx`SELECT id FROM software_removal_runs WHERE id = ${runId} FOR UPDATE`;
+        await tx`UPDATE software_removal_run_targets SET status = 'uninstalled', completed_at = now()
+          WHERE run_id = ${runId} AND target_device_uuid = ${f.one}`;
+        ingested = ingest(f.one, report([{ name: 'Something Else' }]));
+        for (let i = 0; i < 40; i++) {
+          const [w] = await getTestDb().execute<{ n: number }>(sql`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query ILIKE '%software_removal_runs%'`);
+          if ((w?.n ?? 0) > 0) break;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      });
+      expect((await ingested!).reasonCode).toBe('accepted_complete');
+    } finally {
+      await client.end();
+    }
+
+    expect((await target(runId, f.one)).status).toBe('removed');
   });
 });
 
