@@ -93,6 +93,23 @@ function hasDateFilter(filters: ActiveFilters): boolean {
   return filters.datePreset !== 'custom' || !!(filters.startDate || filters.endDate);
 }
 
+/** Whether something other than the dates narrows the list. */
+export function hasFiltersBesidesDates(filters: ActiveFilters | null): boolean {
+  return filters !== null && hasActiveFilters({ ...filters, datePreset: 'any' });
+}
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Whether "Last 7 days" covers less time than the dates of these filters. */
+export function lastSevenDaysIsShorter(filters: ActiveFilters | null): boolean {
+  if (!filters) return true;
+  if (filters.datePreset === 'today' || filters.datePreset === '7d') return false;
+  const { startDate, endDate } = filters;
+  if (filters.datePreset !== 'custom' || !startDate) return true;
+  const end = endDate ? Date.parse(endDate) : Date.now();
+  return end - Date.parse(startDate) > SEVEN_DAYS_MS;
+}
+
 /** How many kinds of filter narrow the list: dates, user, actions, resources, text. */
 export function countActiveFilters(filters: ActiveFilters | null): number {
   if (!filters) return 0;

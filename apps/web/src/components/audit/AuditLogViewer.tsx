@@ -17,7 +17,14 @@ import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
 import { AuditResultChip } from './AuditResultChip';
-import { appendFilterParams, countActiveFilters, hasActiveFilters, type ActiveFilters } from './auditFilterParams';
+import {
+  appendFilterParams,
+  countActiveFilters,
+  hasActiveFilters,
+  hasFiltersBesidesDates,
+  lastSevenDaysIsShorter,
+  type ActiveFilters
+} from './auditFilterParams';
 import { navigateTo } from '@/lib/navigation';
 import { formatAuditDetails, useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
@@ -25,7 +32,9 @@ import { downloadBlob } from '@/lib/downloadBlob';
 import { extractApiError } from '@/lib/apiError';
 import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
+import { ErrorState } from '../shared/states/ErrorState';
 import { NoMatchState } from '../shared/states/NoMatchState';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -94,7 +103,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
   const [selectedEntry, setSelectedEntry] = useState<AuditLogEntry | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [activeFilters, setActiveFilters] = useState<ActiveFilters | null>(null);
 
@@ -111,10 +120,10 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
       appendFilterParams(params, filters);
 
-      // Fast-path: on page 1 with no active filters, skip the slow count(*)
-      // and let the API use its LATERAL fast-path. From page 2 onward we
+      // Fast-path: on page 1 with no filter but dates, skip the slow count(*).
+      // Without dates too, the API uses its LATERAL fast-path. From page 2 onward we
       // pay the count once so pagination shows accurate totals.
-      const useSkipCount = page === 1 && !hasActiveFilters(filters);
+      const useSkipCount = page === 1 && !hasFiltersBesidesDates(filters);
       if (useSkipCount) {
         params.set('skipCount', 'true');
       }
@@ -128,7 +137,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       }
 
       if (!response.ok) {
-        throw new Error(stableT('audit.auditLogViewer.errors.fetch'));
+        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       }
 
       const data = await response.json();
@@ -141,11 +150,12 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         setTotalCount(data.pagination.total ?? 0);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('audit.auditLogViewer.errors.load'));
+      // Never no error at all: the page would then call the trail empty.
+      setError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
     } finally {
       setIsLoading(false);
     }
-  }, [stableT, orgId]);
+  }, [orgId]);
 
   useEffect(() => {
     fetchAuditLogs(currentPage, activeFilters);
@@ -160,6 +170,11 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const handleClearFilters = () => {
     setActiveFilters(null);
     setCurrentPage(1);
+  };
+
+  const handleLastSevenDays = () => {
+    const rest = activeFilters ?? { actions: [], resources: [], search: '' };
+    handleApplyFilters({ ...rest, datePreset: '7d', startDate: undefined, endDate: undefined });
   };
 
   const toggleExpanded = (id: string) => {
@@ -218,6 +233,48 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       ? t('audit.auditLogViewer.exportLimit', { limit: formatNumber(AUDIT_EXPORT_MAX_ROWS) })
       : null;
 
+  // Also beside an error: other filters are the way out of a search that takes too long.
+  const filterButtons = (
+    <>
+      <button
+        type="button"
+        onClick={() => setShowFilters(prev => !prev)}
+        className={cn(
+          'inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium',
+          showFilters || hasActiveFilters(activeFilters)
+            ? 'border-primary bg-primary/10 text-primary'
+            : 'bg-background text-muted-foreground hover:text-foreground'
+        )}
+      >
+        <Filter className="h-4 w-4" />
+        {t('audit.auditLogViewer.filters')}
+        {hasActiveFilters(activeFilters) && (
+          <span data-testid="audit-filter-count" className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
+            {countActiveFilters(activeFilters)}
+          </span>
+        )}
+      </button>
+      {hasActiveFilters(activeFilters) && (
+        <button
+          type="button"
+          onClick={handleClearFilters}
+          data-testid="audit-clear-filters"
+          className="inline-flex h-10 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 text-sm font-medium text-rose-600 hover:bg-rose-100"
+        >
+          <X className="h-3.5 w-3.5" />
+          {t('audit.auditLogViewer.clear')}
+        </button>
+      )}
+    </>
+  );
+  const filterPanel = showFilters && (
+    <AuditFilters
+      initialFilters={activeFilters}
+      onApply={handleApplyFilters}
+      onClear={handleClearFilters}
+    />
+  );
+
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -239,6 +296,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   }
 
   if (error) {
+    const timedOut = error.kind === 'timeout';
+    const offerSevenDays = timedOut && lastSevenDaysIsShorter(activeFilters);
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -248,19 +307,32 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
               {t('audit.auditLogViewer.description')}
             </p>
           </div>
+          <div className="flex items-center gap-2">{filterButtons}</div>
         </div>
-        <div className="overflow-hidden rounded-lg border bg-card">
-          <div className="flex h-48 flex-col items-center justify-center gap-2 text-muted-foreground">
-            <p>{error}</p>
-            <button
-              type="button"
-              onClick={() => fetchAuditLogs(currentPage, activeFilters)}
-              className="text-sm text-primary hover:underline"
-            >
-              {t('audit.auditLogViewer.retry')}
-            </button>
-          </div>
-        </div>
+        {filterPanel}
+        <ErrorState
+          kind={timedOut ? 'timeout' : 'error'}
+          title={timedOut ? undefined : t('audit.auditLogViewer.errors.fetch')}
+          // The timeout's own sentences say what the server's message says.
+          message={timedOut ? undefined : error.message}
+          hint={!timedOut
+            ? undefined
+            : offerSevenDays
+              ? t('audit.auditLogViewer.timeout.addDates')
+              : t('audit.auditLogViewer.timeout.shortenDates')}
+          onRetry={error.retryable ? () => void fetchAuditLogs(currentPage, activeFilters) : undefined}
+          testId="audit-error"
+        />
+        {offerSevenDays && (
+          <button
+            type="button"
+            onClick={handleLastSevenDays}
+            data-testid="audit-error-last-7-days"
+            className="inline-flex h-10 items-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
+          >
+            {t('audit.auditLogViewer.timeout.lastSevenDays')}
+          </button>
+        )}
       </div>
     );
   }
@@ -275,35 +347,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowFilters(prev => !prev)}
-            className={cn(
-              'inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium',
-              showFilters || hasActiveFilters(activeFilters)
-                ? 'border-primary bg-primary/10 text-primary'
-                : 'bg-background text-muted-foreground hover:text-foreground'
-            )}
-          >
-            <Filter className="h-4 w-4" />
-            {t('audit.auditLogViewer.filters')}
-            {hasActiveFilters(activeFilters) && (
-              <span data-testid="audit-filter-count" className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
-                {countActiveFilters(activeFilters)}
-              </span>
-            )}
-          </button>
-          {hasActiveFilters(activeFilters) && (
-            <button
-              type="button"
-              onClick={handleClearFilters}
-              data-testid="audit-clear-filters"
-              className="inline-flex h-10 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 text-sm font-medium text-rose-600 hover:bg-rose-100"
-            >
-              <X className="h-3.5 w-3.5" />
-              {t('audit.auditLogViewer.clear')}
-            </button>
-          )}
+          {filterButtons}
           <button
             type="button"
             onClick={handleExportLogs}
@@ -319,13 +363,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         <p className="text-sm text-muted-foreground" data-testid="audit-export-note">{exportNote}</p>
       )}
 
-      {showFilters && (
-        <AuditFilters
-          initialFilters={activeFilters}
-          onApply={handleApplyFilters}
-          onClear={handleClearFilters}
-        />
-      )}
+      {filterPanel}
 
       <div className="overflow-x-auto rounded-lg border bg-card">
         <table className="min-w-full divide-y">

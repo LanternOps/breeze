@@ -1373,13 +1373,13 @@
         "details": "Details:",
         "ip": "IP:",
         "userAgent": "User Agent:",
-        "session": "Session:"
+        "session": "Session:",
+        "result": "Result:"
       }
     },
     "auditLogViewer": {
       "title": "Audit Trail",
       "description": "Track user actions, sensitive operations, and system changes.",
-      "retry": "Try again",
       "filters": "Filters",
       "clear": "Clear",
       "exportLogs": "Export Logs",
@@ -1387,8 +1387,7 @@
       "viewDetails": "View details",
       "errors": {
         "export": "Failed to export audit logs",
-        "fetch": "Failed to fetch audit logs",
-        "load": "Failed to load audit logs"
+        "fetch": "Failed to fetch audit logs"
       },
       "columns": {
         "timestamp": "Timestamp",
@@ -1422,7 +1421,12 @@
       },
       "object": "audit logs",
       "exportCut": "{{total}} lines match. The export writes only the newest {{limit}} and says so in the file. Filter by a shorter date range to get the rest.",
-      "exportLimit": "An export writes at most the newest {{limit}} lines. If more match, the file says so."
+      "exportLimit": "An export writes at most the newest {{limit}} lines. If more match, the file says so.",
+      "timeout": {
+        "addDates": "A date range makes the search faster.",
+        "lastSevenDays": "Show the last 7 days",
+        "shortenDates": "Choose a shorter date range to make the search faster."
+      }
     },
     "userActivityReport": {
       "title": "User Activity Report",

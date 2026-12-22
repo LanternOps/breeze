@@ -3,6 +3,7 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, desc, eq, gte, lte, ilike, inArray, not, or, sql, SQL } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
+import { lockTimeoutWasChanged, tightenStatementTimeout } from '../db/lockTimeout';
 import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
 import { auditLogs as auditLogsTable, users, devices } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
@@ -592,6 +593,22 @@ async function countRows(where: SQL | undefined): Promise<number> {
   return row?.count ?? 0;
 }
 
+/** The count only completes a sentence in the file, so it may not hold the download for long. */
+const EXPORT_COUNT_TIMEOUT_MS = 5_000;
+
+/** `countRows` in its own savepoint, with its own time limit. The caller catches outside it. */
+function countRowsBounded(where: SQL | undefined): Promise<number> {
+  return withDbTransaction(async () => {
+    const priorMs = await tightenStatementTimeout(db, EXPORT_COUNT_TIMEOUT_MS);
+    const count = await countRows(where);
+    // A released savepoint keeps a local setting until the request ends; a rolled back one does not.
+    if (lockTimeoutWasChanged(priorMs, EXPORT_COUNT_TIMEOUT_MS)) {
+      await db.execute(sql`SELECT set_config('statement_timeout', ${`${priorMs}ms`}, true)`);
+    }
+    return count;
+  });
+}
+
 /**
  * The rows of one export, newest first, and how many lines the filters match.
  * One row past the limit is read, so a complete file costs no count. `matched`
@@ -603,19 +620,23 @@ async function queryExportRows(where: SQL | undefined): Promise<{ rows: DbRow[];
   let matched: number | null = null;
   try {
     // The trail grows while it is read, so the count is never taken below what was read.
-    matched = Math.max(await withDbTransaction(() => countRows(where)), read.length);
+    matched = Math.max(await countRowsBounded(where), read.length);
   } catch (err) {
     console.error('[audit-logs] the matching lines of a cut export could not be counted:', err);
   }
   return { rows: read.slice(0, AUDIT_EXPORT_MAX_ROWS), matched, cut: true };
 }
 
-/** Last line of a cut CSV. It stands after the rows, so the header stays the first line. */
-function csvCutNote(rowCount: number, matched: number | null): string {
+/**
+ * Last line of a cut CSV. It stands after the rows, so the header stays the
+ * first line, and has as many cells as the header, so strict readers take it.
+ */
+function csvCutNote(rowCount: number, matched: number | null, width: number): string {
   const holds = matched === null
     ? `newest ${rowCount} matching lines, and more match`
     : `newest ${rowCount} of ${matched} matching lines`;
-  return csvRow([`INCOMPLETE: this file holds the ${holds}. Export a shorter date range to get the rest.`]);
+  const note = `INCOMPLETE: this file holds the ${holds}. Export a shorter date range to get the rest.`;
+  return csvRow([note, ...Array<string>(Math.max(0, width - 1)).fill('')]);
 }
 
 async function fetchAllForReports(orgCond: SQL | undefined, filters: { from?: string; to?: string }): Promise<DbRow[]> {
@@ -668,7 +689,7 @@ function toCsv(rows: DbRow[], options: { columns?: AuditExportColumn[]; includeD
   });
 
   const lines = [csvRow(headers), ...csvRows];
-  if (options.cutOf !== undefined) lines.push(csvCutNote(rows.length, options.cutOf));
+  if (options.cutOf !== undefined) lines.push(csvCutNote(rows.length, options.cutOf, headers.length));
   return lines.join('\n');
 }
 

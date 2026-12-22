@@ -121,6 +121,10 @@ vi.mock('../services/logSearch', () => ({
     ...requestFilters,
     query: requestFilters.query ?? savedFilters.query ?? savedFilters.search,
   }),
+  resolveSavedTimeRange: ({ lastHours }: { lastHours: number }, now: Date) => ({
+    start: new Date(now.getTime() - lastHours * 3_600_000).toISOString(),
+    end: now.toISOString(),
+  }),
   resolveSingleOrgId: (auth: any, requestedOrgId?: string) => {
     if (requestedOrgId) {
       return auth.canAccessOrg(requestedOrgId) ? requestedOrgId : null;
@@ -768,6 +772,43 @@ describe('logs routes', () => {
     expect(searchFleetLogsMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ timeRange, offset: 100 }));
 
     expect(await search({ timeRange })).not.toHaveProperty('timeRange');
+  });
+
+  describe('POST /logs/search with lastHours', () => {
+    const post = (body: unknown) => app.request('/logs/search', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+
+    it('searches that many hours up to now, and gives the range for the next page', async () => {
+      const before = Date.now();
+      const res = await post({ lastHours: 48 });
+      expect(res.status).toBe(200);
+      const { timeRange } = await res.json();
+      const sent = searchFleetLogsMock.mock.calls.at(-1)![1];
+      expect(sent.timeRange).toEqual(timeRange);
+      expect(sent).not.toHaveProperty('lastHours');
+      expect(Date.parse(timeRange.end) - Date.parse(timeRange.start)).toBe(48 * 3_600_000);
+      expect(Date.parse(timeRange.end)).toBeGreaterThanOrEqual(before);
+    });
+
+    it('goes before the range of a saved search', async () => {
+      getSavedLogSearchQueryMock.mockResolvedValue({
+        filters: { timeRange: { start: '2026-01-01T00:00:00.000Z', end: '2026-01-02T00:00:00.000Z' } },
+      });
+      const { timeRange } = await (await post({ savedQueryId: '22222222-2222-4222-8222-222222222222', lastHours: 1 })).json();
+      expect(Date.parse(timeRange.end) - Date.parse(timeRange.start)).toBe(3_600_000);
+    });
+
+    it.each([
+      ['together with timeRange', { lastHours: 24, timeRange: { start: '2026-01-01T00:00:00.000Z', end: '2026-01-02T00:00:00.000Z' } }],
+      ['of no hours', { lastHours: 0 }],
+      ['over a year', { lastHours: 8_761 }],
+      ['inside "filters", as a saved search holds it', { filters: { lastHours: 24 } }],
+    ])('refuses one %s', async (_name, body) => {
+      searchFleetLogsMock.mockClear();
+      expect((await post(body)).status).toBe(400);
+      expect(searchFleetLogsMock).not.toHaveBeenCalled();
+    });
   });
 
   it('GET /logs/queries/:id returns 404 when query not found', async () => {

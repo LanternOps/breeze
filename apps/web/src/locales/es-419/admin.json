@@ -1373,13 +1373,13 @@
         "details": "Detalles:",
         "ip": "IP:",
         "userAgent": "Agente de usuario:",
-        "session": "Sesión:"
+        "session": "Sesión:",
+        "result": "Resultado:"
       }
     },
     "auditLogViewer": {
       "title": "Pista de auditoría",
       "description": "Realice un seguimiento de las acciones del usuario, operaciones confidenciales y cambios del sistema.",
-      "retry": "Intentar otra vez",
       "filters": "Filtros",
       "clear": "Limpiar",
       "exportLogs": "Exportar registros",
@@ -1387,8 +1387,7 @@
       "viewDetails": "Ver detalles",
       "errors": {
         "export": "No se pudieron exportar los registros de auditoría",
-        "fetch": "No se pudieron recuperar los registros de auditoría",
-        "load": "No se pudieron cargar los registros de auditoría"
+        "fetch": "No se pudieron recuperar los registros de auditoría"
       },
       "columns": {
         "timestamp": "Marca de tiempo",
@@ -1422,7 +1421,12 @@
       },
       "object": "registros de auditoría",
       "exportCut": "Coinciden {{total}} líneas. La exportación escribe solo las {{limit}} más recientes y lo indica en el archivo. Filtre por un período más corto para obtener el resto.",
-      "exportLimit": "Una exportación escribe como máximo las {{limit}} líneas más recientes. Si coinciden más, el archivo lo indica."
+      "exportLimit": "Una exportación escribe como máximo las {{limit}} líneas más recientes. Si coinciden más, el archivo lo indica.",
+      "timeout": {
+        "addDates": "Con un rango de fechas, la búsqueda es más rápida.",
+        "lastSevenDays": "Mostrar los últimos 7 días",
+        "shortenDates": "Elija un rango de fechas más corto para que la búsqueda sea más rápida."
+      }
     },
     "userActivityReport": {
       "title": "Informe de actividad del usuario",

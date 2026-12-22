@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   stored: 0,
   counted: 0,
   countFails: false,
+  // Every statement around the count, in order.
+  steps: [] as string[],
   limits: [] as number[],
   countWheres: [] as unknown[],
   rowWheres: [] as unknown[],
@@ -32,6 +34,7 @@ vi.mock('../db', () => {
     where: vi.fn((where: unknown) => ({
       then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
         state.counted += 1;
+        state.steps.push('count');
         state.countWheres.push(where);
         if (state.countFails) return Promise.reject(new Error('canceling statement')).then(resolve, reject);
         return Promise.resolve([{ count: state.stored }]).then(resolve, reject);
@@ -48,8 +51,18 @@ vi.mock('../db', () => {
     })),
   };
   return {
-    db: { select: vi.fn(() => ({ from: vi.fn(() => chain) })) },
-    withDbTransaction: vi.fn(async (fn: () => unknown) => fn()),
+    db: {
+      select: vi.fn(() => ({ from: vi.fn(() => chain) })),
+      execute: vi.fn(async (query: unknown) => {
+        const text = JSON.stringify(query);
+        state.steps.push(text.includes('prior_ms') ? `limit ${/5000/.test(text) ? 5000 : 'other'}` : `restore ${/60000ms/.test(text) ? 60000 : 'other'}`);
+        return [{ prior_ms: 60_000 }];
+      }),
+    },
+    withDbTransaction: vi.fn(async (fn: () => unknown) => {
+      state.steps.push('savepoint');
+      return fn();
+    }),
     withDbAccessContext: vi.fn(async (_c: unknown, fn: () => unknown) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: () => unknown) => fn()),
     runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
@@ -93,7 +106,7 @@ describe('audit export line limit', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    Object.assign(state, { stored: 0, counted: 0, countFails: false, limits: [], countWheres: [], rowWheres: [] });
+    Object.assign(state, { stored: 0, counted: 0, countFails: false, steps: [], limits: [], countWheres: [], rowWheres: [] });
     const { auditLogRoutes } = await import('./auditLogs');
     app = new Hono();
     app.route('/audit-logs', auditLogRoutes);
@@ -145,6 +158,32 @@ describe('audit export line limit', () => {
     expect(lines.at(-1)).toContain('newest 10000 matching lines, and more match');
     expect(withDbTransaction).toHaveBeenCalledTimes(1);
     expect(await (await post(app, 'json')).json()).toMatchObject({ matched: null, truncated: true });
+  });
+
+  it('counts under its own limit of 5 seconds, inside a savepoint, and puts the limit back', async () => {
+    state.stored = AUDIT_EXPORT_MAX_ROWS + 5;
+    expect((await get(app)).status).toBe(200);
+    expect(state.steps).toEqual(['savepoint', 'limit 5000', 'count', 'restore 60000']);
+  });
+
+  it.each([
+    ['the default columns', undefined, true, 14],
+    ['no details', undefined, false, 13],
+    ['three columns', ['id', 'result', 'details'], true, 3],
+    ['a column that is left out', ['id', 'action', 'details'], false, 2],
+    ['one column', ['id'], true, 1],
+  ])('the note has as many cells as the header: %s', async (_name, columns, includeDetails, width) => {
+    state.stored = AUDIT_EXPORT_MAX_ROWS + 1;
+    const res = await app.request('/audit-logs/export', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format: 'csv', columns, includeDetails }),
+    });
+    const lines = (await res.text()).split('\n');
+    // No cell of these two lines holds a quoted comma of the form `","`.
+    const cells = (line: string) => line.split('","').length;
+    expect(cells(lines[0]!)).toBe(width);
+    expect(cells(lines.at(-1)!)).toBe(width);
+    expect(lines.at(-1)).toMatch(/^"INCOMPLETE: /);
   });
 
   it('the audit entry of a cut export names both numbers', async () => {

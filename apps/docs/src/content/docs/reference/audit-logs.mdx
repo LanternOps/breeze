@@ -546,7 +546,7 @@ POST /audit-logs/export
 - `format`: `"csv"` or `"json"` (default: `"json"`)
 - `filters`: Optional object with `user`, `action`, and `resource` fields
 - `dateRange`: Optional object with `from` and `to` ISO 8601 timestamps
-- Maximum 10,000 rows per export, newest first. A cut CSV says so in its last line; a JSON answer carries `matched` (all matching rows, `null` when they could not be counted) and `truncated`
+- Maximum 10,000 rows per export, newest first. A cut CSV says so in the first cell of its last line, which has as many cells as the header; a JSON answer carries `matched` (all matching rows, `null` when they could not be counted) and `truncated`
 
 When `format` is `"csv"`, the response is returned with `Content-Type: text/csv` and a `Content-Disposition` header for file download. The CSV columns are: `id`, `timestamp`, `actorId`, `actorName`, `actorEmail`, `action`, `resourceType`, `resourceId`, `resourceName`, `category`, `result`, `ipAddress`, `userAgent`, `details`.
 
@@ -558,7 +558,7 @@ The export action itself is recorded as an audit event with action `audit_logs.e
 GET /audit-logs/export?from=<iso>&to=<iso>&action=<action>&q=<text>
 ```
 
-CSV-only export endpoint used by the **Export** button on the audit log page. From v0.123.0 it accepts the same filters as the list and search endpoints (`from`, `to`, `userId`, `user`, `action`, `resource`, `q`, `orgId`, `excludeActions`), so the file contains exactly what the filtered list shows; earlier releases ignored every filter except `userId`. An `orgId` you cannot access returns `403`. Maximum 10,000 rows, newest first; a cut file says so in its last line. The `audit_logs.export` event records the filters that were applied.
+CSV-only export endpoint used by the **Export** button on the audit log page. From v0.123.0 it accepts the same filters as the list and search endpoints (`from`, `to`, `userId`, `user`, `action`, `resource`, `q`, `orgId`, `excludeActions`), so the file contains exactly what the filtered list shows; earlier releases ignored every filter except `userId`. An `orgId` you cannot access returns `403`. Maximum 10,000 rows, newest first; a cut file says so in the first cell of its last line. The `audit_logs.export` event records the filters that were applied.
 
   </TabItem>
   <TabItem label="Reports">

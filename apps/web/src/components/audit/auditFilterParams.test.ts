@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appendFilterParams, computeDateRange, countActiveFilters, hasActiveFilters, type ActiveFilters } from './auditFilterParams';
+import { appendFilterParams, computeDateRange, countActiveFilters, hasActiveFilters, lastSevenDaysIsShorter, type ActiveFilters } from './auditFilterParams';
 
 const base: ActiveFilters = { datePreset: 'custom', actions: [], resources: [], search: '' };
 
@@ -113,5 +113,20 @@ describe('dates count as a filter', () => {
     const params = new URLSearchParams();
     appendFilterParams(params, { ...base, datePreset: 'any', actions: ['script'] });
     expect(params.toString()).toBe('action=script');
+  });
+});
+
+describe('lastSevenDaysIsShorter', () => {
+  it.each([
+    ['no filter', null, true],
+    ['any time', { ...base, datePreset: 'any' as const }, true],
+    ['the last 30 days', { ...base, datePreset: '30d' as const }, true],
+    ['the last 7 days', { ...base, datePreset: '7d' as const }, false],
+    ['today', { ...base, datePreset: 'today' as const }, false],
+    ['a custom range without a start', { ...base, endDate: '2026-10-20' }, true],
+    ['a custom range of a month', { ...base, startDate: '2026-09-20', endDate: '2026-10-20' }, true],
+    ['a custom range of three days', { ...base, startDate: '2026-10-17', endDate: '2026-10-20' }, false],
+  ])('%s', (_name, filters, shorter) => {
+    expect(lastSevenDaysIsShorter(filters)).toBe(shorter);
   });
 });

@@ -127,6 +127,100 @@ describe('AuditLogViewer tells what the trail is', () => {
     expect(await screen.findByTestId('audit-empty')).toBeInTheDocument();
   });
 
+  it('skips the count for a filter by date only, and for no other filter', async () => {
+    render(<AuditLogViewer />);
+    await openPanel();
+    fireEvent.click(screen.getByTestId('audit-date-preset-7d'));
+    apply();
+    await waitFor(() => expect(listQueries().at(-1)!.has('from')).toBe(true));
+    expect(listQueries().at(-1)!.get('skipCount')).toBe('true');
+
+    await openPanel();
+    fireEvent.click(within(screen.getByTestId('audit-action-option-script')).getByRole('checkbox'));
+    apply();
+    await waitFor(() => expect(listQueries().at(-1)!.get('action')).toBe('script'));
+    expect(listQueries().at(-1)!.has('skipCount')).toBe(false);
+  });
+
+  describe('when a read fails', () => {
+    const TIMEOUT = { error: 'The request took too long to complete', code: 'DB_STATEMENT_TIMEOUT' };
+    /** Reads that `fails` picks get `status`; every other one gets a line. */
+    const failWhen = (fails: (query: URLSearchParams) => boolean, status: number, body: unknown) => {
+      fetchMock.mockImplementation(async (url) => {
+        const [path, query] = String(url).split('?');
+        const failed = path!.startsWith('/audit-logs') && fails(new URLSearchParams(query));
+        return {
+          ok: !failed,
+          status: failed ? status : 200,
+          json: async () => (failed ? body : { data: [entry('a')], pagination: { total: 1, totalPages: 1 } }),
+        } as unknown as Response;
+      });
+    };
+    const search = async (text: string, preset?: string) => {
+      await openPanel();
+      if (preset) fireEvent.click(screen.getByTestId(`audit-date-preset-${preset}`));
+      fireEvent.change(screen.getByPlaceholderText('Search activity details'), { target: { value: text } });
+      apply();
+    };
+
+    it('a search over the whole trail that ran out of time offers the last 7 days', async () => {
+      failWhen((query) => query.has('q') && !query.has('from'), 503, TIMEOUT);
+      render(<AuditLogViewer />);
+      await search('printer');
+
+      const error = await screen.findByTestId('audit-error');
+      expect(error).toHaveTextContent('A date range makes the search faster.');
+      expect(screen.queryByTestId('audit-empty')).toBeNull();
+
+      fireEvent.click(screen.getByTestId('audit-error-last-7-days'));
+      expect(await screen.findByText('Person a')).toBeInTheDocument();
+      const query = listQueries().at(-1)!;
+      expect(query.get('q')).toBe('printer');
+      const from = new Date();
+      from.setDate(from.getDate() - 7);
+      expect(Math.abs(Date.parse(query.get('from')!) - from.getTime())).toBeLessThan(60_000);
+      expect(screen.getByTestId('audit-filter-count')).toHaveTextContent('2');
+    });
+
+    it('keeps Filters with its count, and Clear, beside the error', async () => {
+      failWhen((query) => query.has('q'), 503, TIMEOUT);
+      render(<AuditLogViewer />);
+      await search('printer');
+      await screen.findByTestId('audit-error');
+      expect(screen.getByTestId('audit-filter-count')).toHaveTextContent('1');
+
+      await openPanel();
+      expect(screen.getByPlaceholderText('Search activity details')).toHaveValue('printer');
+
+      fireEvent.click(screen.getByTestId('audit-clear-filters'));
+      expect(await screen.findByText('Person a')).toBeInTheDocument();
+      expect(screen.queryByTestId('audit-error')).toBeNull();
+      expect(listQueries().at(-1)!.has('q')).toBe(false);
+    });
+
+    it.each(['today', '7d'])('offers no 7 days when the range is already %s', async (preset) => {
+      failWhen((query) => query.has('q'), 503, TIMEOUT);
+      render(<AuditLogViewer />);
+      await search('printer', preset);
+      expect(await screen.findByTestId('audit-error')).toHaveTextContent('Choose a shorter date range');
+      expect(screen.queryByTestId('audit-error-last-7-days')).toBeNull();
+    });
+
+    it('speaks of dates only for a timeout, and keeps Filters for every failure', async () => {
+      failWhen(() => true, 500, { error: 'boom' });
+      render(<AuditLogViewer />);
+      const error = await screen.findByTestId('audit-error');
+      expect(error).toHaveTextContent('Failed to fetch audit logs');
+      expect(error).not.toHaveTextContent('date range');
+      expect(screen.queryByTestId('audit-error-last-7-days')).toBeNull();
+      expect(screen.getByRole('button', { name: /^Filters/ })).toBeInTheDocument();
+
+      const reads = listQueries().length;
+      fireEvent.click(screen.getByTestId('audit-error-retry'));
+      await waitFor(() => expect(listQueries().length).toBe(reads + 1));
+    });
+  });
+
   describe('before the export', () => {
     it('says how many of how many lines the file will hold', async () => {
       serve([entry('a')], { total: AUDIT_EXPORT_MAX_ROWS + 2_345, totalPages: 494 });
