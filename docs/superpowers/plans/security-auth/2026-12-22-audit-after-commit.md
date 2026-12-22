@@ -18,6 +18,16 @@ After a rollback one correcting entry is appended for each entry on it. No call 
 `apps/api/src/` unless they start with another root folder. **[V]** = read in the code. **[I]** = inferred from
 code that was read, not run. No test was run for this plan.
 
+**Design approved 2026-12-22.** The seven decisions of section 9 are settled as recommended. The work is split in two,
+because a failed commit is rare and most readers stay correct without a change:
+
+- **Wave 1:** tasks 1 to 4 (scope, ids, the correction, the proof on Postgres), and of the readers in 4.2 only these:
+  the audit page (list, search, single entry) with its mark, the CSV and JSON export column, `excludeActions`, and the
+  user risk score, which must not count a correction against a person.
+- **Later, on its own:** the other readers of 4.2 (reports and stats, device change history, the assistant's tools,
+  security events, the dashboard and organization feeds). Until then they show a correction as an ordinary entry with
+  its full sentence.
+
 ## 1. Problem
 
 `writeRouteAudit` starts its insert at the call and does not wait for it (`services/auditEvents.ts:219`, `:244`)
