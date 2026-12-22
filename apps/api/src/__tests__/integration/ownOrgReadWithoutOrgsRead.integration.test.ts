@@ -350,7 +350,11 @@ describe('organization users read their own organization without organizations:r
 
     const site = await f.siteAdmin('/backup/jobs/run-all/preview');
     expect(site.status).toBe(200);
-    expect(site.body.data).toEqual({ deviceCount: 1, deviceIds: [f.devA1], alreadyRunning: 1, offline: 1 });
+    const { leftOut, ...counts } = site.body.data;
+    expect(counts).toEqual({ deviceCount: 1, deviceIds: [f.devA1], alreadyRunning: 1, offline: 1 });
+    // The devices left out are named, and only those of site 1.
+    const reasons = (rows: { deviceId: string; reason: string }[]) => rows.map((d) => `${d.deviceId} ${d.reason}`).sort();
+    expect(reasons(leftOut)).toEqual([`${site1Running} already_running`, `${site1Offline} offline`].sort());
     // Three assigned devices sit in site 1; the buckets never add up to more.
     expect(site.body.data.deviceCount + site.body.data.alreadyRunning + site.body.data.offline).toBe(3);
     const siteText = JSON.stringify(site.body);
@@ -359,7 +363,11 @@ describe('organization users read their own organization without organizations:r
     // An unrestricted reader still sees all five.
     const all = await f.admin('/backup/jobs/run-all/preview');
     expect(all.status).toBe(200);
-    expect(all.body.data).toEqual({ deviceCount: 1, deviceIds: [f.devA1], alreadyRunning: 2, offline: 2 });
+    expect(all.body.data).toMatchObject({ deviceCount: 1, deviceIds: [f.devA1], alreadyRunning: 2, offline: 2 });
+    expect(reasons(all.body.data.leftOut)).toEqual([
+      `${site1Running} already_running`, `${site2Running} already_running`,
+      `${site1Offline} offline`, `${f.devA2} offline`,
+    ].sort());
   });
 
   it('backup SLA configs: own org only, full targets for an unrestricted reader', async () => {
