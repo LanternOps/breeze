@@ -170,7 +170,7 @@ async function assistantExport(orgId: string, frame: string[], sites?: string[])
   } as unknown as AuthContext;
   return withDbAccessContext({ scope: 'organization', orgId, accessibleOrgIds: [orgId], userId: null }, async () => {
     const pager = await DATASET_ADAPTERS.software_inventory.createPager({
-      auth, orgId, filters: {}, deviceIds: null, runTargets: frame, siteId: null, pageSize: 500,
+      auth, orgId, filters: {}, deviceIds: null, runTargets: frame, siteId: null, pageSize: 500, maxRows: 200_000,
       exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] }, notes: [],
     });
     const page = await pager(null);
