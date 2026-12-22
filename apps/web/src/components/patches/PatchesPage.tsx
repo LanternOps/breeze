@@ -9,6 +9,7 @@ import PatchList, {
 import PatchDetailsDrawer from './PatchDetailsDrawer';
 import PatchApprovalModal, { type PatchApprovalAction } from './PatchApprovalModal';
 import PatchComplianceView from './PatchComplianceView';
+import { PatchInstallChoice } from './PatchInstallChoice';
 import { queuePatchScan } from './patchBulkRequests';
 import VendorUpdatesView from './VendorUpdatesView';
 import MissingAppsTab from './MissingAppsTab';
@@ -857,19 +858,27 @@ export default function PatchesPage() {
     }
   };
 
-  // "Deploy" on an approved patch row: there is no single endpoint that pushes a
-  // catalog patch fleet-wide from this list — actual installation happens
-  // per-device on the Compliance tab (Select devices → Install) or on a device's
-  // own Patches tab. Wiring onDeploy here closes the dead-click (the button
-  // previously fired nothing because PatchesPage never passed onDeploy) by
-  // routing the user to where deployment is actually performed, with feedback.
-  const handleDeploy = useCallback(() => {
+  // "Deploy" on approved patches: installing happens on the Compliance tab
+  // (select devices → Install), so go there and keep the chosen patches in view.
+  // Nothing has been installed yet, hence the neutral toast.
+  const [installChoice, setInstallChoice] = useState<Patch[]>([]);
+  const handleDeploy = useCallback((chosen: Patch[]) => {
+    if (chosen.length === 0) return;
+    setInstallChoice(chosen);
     setActiveTab('compliance');
     showToast({
       message: t('patchesPage.toast.chooseDevicesForInstall'),
-      type: 'success',
+      type: 'info',
     });
   }, [setActiveTab, t]);
+  // Follows the loaded list: a patch declined since then is no longer installed,
+  // so it leaves the choice.
+  const chosenForInstall = useMemo(() => {
+    const current = new Map(patches.map((patch) => [patch.id, patch]));
+    return installChoice
+      .map((patch) => current.get(patch.id) ?? patch)
+      .filter((patch) => patch.approvalStatus === 'approved');
+  }, [installChoice, patches]);
 
   // ---- Derived ----
 
@@ -1075,7 +1084,22 @@ export default function PatchesPage() {
       )}
 
       {/* Compliance tab — merged device view with summary */}
-      {activeTab === 'compliance' && <PatchComplianceView ringId={selectedRingId} onOpenJob={setSelectedJobId} />}
+      {activeTab === 'compliance' && (
+        <>
+          {chosenForInstall.length > 0 && (
+            <PatchInstallChoice
+              patches={chosenForInstall}
+              loadDevices={selectedRingId ? undefined : loadPatchDevices}
+              onDismiss={() => setInstallChoice([])}
+            />
+          )}
+          <PatchComplianceView
+            ringId={selectedRingId}
+            onOpenJob={setSelectedJobId}
+            chosenPatchTitles={chosenForInstall.map((patch) => patch.title)}
+          />
+        </>
+      )}
 
       {/* Vendor updates tab: the fleet view of each maker's own update tool (#11074) */}
       {activeTab === 'vendor-updates' && vendorUpdatesEnabled && <VendorUpdatesView />}

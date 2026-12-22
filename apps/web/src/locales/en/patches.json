@@ -164,7 +164,8 @@
       "installAction": "Install patches",
       "messageOne": "{{action}} on {{count}} device in {{org}}?",
       "messageMany": "{{action}} on {{count}} devices in {{org}}?",
-      "messageMultiOrg": "{{action}} on {{count}} devices across {{orgCount}} organizations ({{orgNames}})?"
+      "messageMultiOrg": "{{action}} on {{count}} devices across {{orgCount}} organizations ({{orgNames}})?",
+      "chosen": "Chosen on the Patches tab: {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} of {{total}}",
@@ -444,7 +445,7 @@
       "ringSaved": "Update ring saved",
       "ringCreated": "Update ring created",
       "ringDeleted": "Update ring deleted",
-      "chooseDevicesForInstall": "Choose the devices to install this patch on from the Compliance tab."
+      "chooseDevicesForInstall": "Choose the devices for this installation."
     },
     "scan": {
       "confirmTitle": "Confirm patch scan",
@@ -476,6 +477,15 @@
       "messageOne": "1 policy will stop scheduled patching until you pick another ring.",
       "messageMany": "{{count}} policies will stop scheduled patching until you pick another ring.",
       "confirm": "Delete ring"
+    },
+    "installChoice": {
+      "headingOne": "Install {{patch}} on…",
+      "headingMany": "Install {{count}} patches on…",
+      "neededBy": "Still needed by",
+      "howTo": "Select the devices in the list below, then choose “{{action}}”.",
+      "installsAllApproved": "Each device gets every approved patch it is missing, not only this choice.",
+      "listNotNarrowed": "The list cannot be filtered by patch, so it also shows devices that do not need this choice.",
+      "dismiss": "Forget the chosen patches"
     }
   },
   "patchJobsList": {

@@ -297,6 +297,21 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
     expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
   });
 
+  it('repeats the patches chosen with Deploy in the install confirmation, never in the scan one', async () => {
+    serve();
+    render(<PatchComplianceView ringId={null} chosenPatchTitles={['Alpha Update', 'Beta Update']} />);
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    const chosen = await screen.findByTestId('patch-install-chosen');
+    expect(chosen).toHaveTextContent('Alpha Update, Beta Update');
+    expect(chosen).toHaveTextContent('Each device gets every approved patch it is missing');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
+    await screen.findByTestId('confirm-fleet-action');
+    expect(screen.queryByTestId('patch-install-chosen')).toBeNull();
+  });
+
   it('a device with nothing approved to install says why in its row menu', async () => {
     serve();
     render(<PatchComplianceView ringId={null} />);

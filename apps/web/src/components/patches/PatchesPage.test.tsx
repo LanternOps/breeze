@@ -592,7 +592,7 @@ describe('PatchesPage', () => {
     // Feedback toast fires and the Compliance tab content renders.
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'success', message: expect.stringMatching(/Compliance tab/i) })
+        expect.objectContaining({ type: 'info', message: expect.stringMatching(/Choose the devices/i) })
       );
     });
   });

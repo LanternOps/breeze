@@ -48,6 +48,8 @@ type PatchComplianceViewProps = {
   ringId?: string | null;
   /** Opens a patch job's per-device results (a bulk install links to them). */
   onOpenJob?: (jobId: string) => void;
+  /** Patches chosen with Deploy on the Patches tab; the install confirmation repeats them. */
+  chosenPatchTitles?: string[];
 };
 
 /**

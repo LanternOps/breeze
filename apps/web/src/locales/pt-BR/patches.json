@@ -164,7 +164,8 @@
       "installAction": "Instalar patches",
       "messageOne": "{{action}} em {{count}} dispositivo em {{org}}?",
       "messageMany": "{{action}} em {{count}} dispositivos em {{org}}?",
-      "messageMultiOrg": "{{action}} em {{count}} dispositivos em {{orgCount}} organizações ({{orgNames}})?"
+      "messageMultiOrg": "{{action}} em {{count}} dispositivos em {{orgCount}} organizações ({{orgNames}})?",
+      "chosen": "Escolhidos na aba Patches: {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} de {{total}}",
@@ -444,7 +445,7 @@
       "ringSaved": "Anel de atualização salvo",
       "ringCreated": "Anel de atualização criado",
       "ringDeleted": "Anel de atualização excluído",
-      "chooseDevicesForInstall": "Escolha os dispositivos para instalar este patch na aba Conformidade."
+      "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação."
     },
     "scan": {
       "confirmTitle": "Confirmar verificação de patches",
@@ -476,6 +477,15 @@
       "messageOne": "1 política deixará de aplicar patches agendados até que você escolha outro anel.",
       "messageMany": "{{count}} políticas deixarão de aplicar patches agendados até que você escolha outro anel.",
       "confirm": "Excluir anel"
+    },
+    "installChoice": {
+      "headingOne": "Instalar {{patch}} em…",
+      "headingMany": "Instalar {{count}} patches em…",
+      "neededBy": "Ainda necessário em",
+      "howTo": "Selecione os dispositivos na lista abaixo e depois escolha “{{action}}”.",
+      "installsAllApproved": "Cada dispositivo recebe todos os patches aprovados que faltam nele, não apenas esta seleção.",
+      "listNotNarrowed": "A lista não pode ser filtrada por patch, por isso também mostra dispositivos que não precisam desta seleção.",
+      "dismiss": "Descartar os patches escolhidos"
     }
   },
   "patchJobsList": {

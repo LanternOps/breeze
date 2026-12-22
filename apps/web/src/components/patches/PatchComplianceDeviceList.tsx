@@ -37,6 +37,8 @@ export interface PatchComplianceDeviceListProps {
   ringId?: string | null;
   /** Opens a patch job's per-device results. */
   onOpenJob?(jobId: string): void;
+  /** Patches chosen with Deploy on the Patches tab; the install confirmation repeats them. */
+  chosenPatchTitles?: string[];
 }
 
 /** Ticked rows waiting for the user's confirmation. */
@@ -56,7 +58,7 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
  * (resolved and confirmed by the list). The summary strip and the compliance
  * report export keep their own endpoints.
  */
-export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchComplianceDeviceListProps) {
+export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles = [] }: PatchComplianceDeviceListProps) {
   const { t } = useTranslation('patches');
   const { t: tDevices } = useTranslation('devices');
   const stableT = useStableT(t);
@@ -333,7 +335,14 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
                   orgNames: pending.orgNames.join(', '),
                 })
           }
-        />
+        >
+          {pending.id === 'patch-install' && chosenPatchTitles.length > 0 && (
+            <div data-testid="patch-install-chosen" className="mt-3 max-h-48 space-y-1 overflow-y-auto text-sm text-muted-foreground">
+              <p className="break-words">{t('patchComplianceView.confirm.chosen', { patches: chosenPatchTitles.join(', ') })}</p>
+              <p>{t('patchesPage.installChoice.installsAllApproved')}</p>
+            </div>
+          )}
+        </ConfirmDialog>
       )}
     </div>
   );

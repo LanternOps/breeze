@@ -80,7 +80,8 @@ export type Patch = {
 type PatchListProps = {
   patches: Patch[];
   onReview?: (patch: Patch) => void;
-  onDeploy?: (patch: Patch) => void;
+  /** Deploy on one approved row, or once for all ticked approved rows. */
+  onDeploy?: (patches: Patch[]) => void;
   onView?: (patch: Patch) => void;
   /** Unapprove/decline a single already-approved row (#5585) — opens the
    * approval modal preselected on 'decline', distinct from onReview (which
@@ -510,7 +511,7 @@ export default function PatchList({
         <>
           <button
             type="button"
-            onClick={() => onDeploy?.(patch)}
+            onClick={() => onDeploy?.([patch])}
             data-testid={`patch-row-${patch.id}-deploy`}
             className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
           >
@@ -713,12 +714,9 @@ export default function PatchList({
           {onDeploy && selectedApprovedIds.length > 0 && (
             <button
               type="button"
-              onClick={() => {
-                for (const p of selectedPatches.filter(p => p.approvalStatus === 'approved')) {
-                  onDeploy(p);
-                }
-              }}
+              onClick={() => onDeploy(selectedPatches.filter(p => p.approvalStatus === 'approved'))}
               disabled={bulkLoading}
+              data-testid="patch-bulk-deploy"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />

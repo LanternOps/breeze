@@ -164,7 +164,8 @@
       "installAction": "Patches installieren",
       "messageOne": "Aktion „{{action}}“ auf {{count}} Gerät in {{org}} ausführen?",
       "messageMany": "Aktion „{{action}}“ auf {{count}} Geräten in {{org}} ausführen?",
-      "messageMultiOrg": "Aktion „{{action}}“ auf {{count}} Geräten in {{orgCount}} Organisationen ({{orgNames}}) ausführen?"
+      "messageMultiOrg": "Aktion „{{action}}“ auf {{count}} Geräten in {{orgCount}} Organisationen ({{orgNames}}) ausführen?",
+      "chosen": "Auf der Registerkarte „Patches“ ausgewählt: {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} von {{total}}",
@@ -444,7 +445,7 @@
       "ringSaved": "Updatering gespeichert",
       "ringCreated": "Updatering erstellt",
       "ringDeleted": "Updatering gelöscht",
-      "chooseDevicesForInstall": "Auf der Registerkarte „Compliance“ die Geräte auswählen, auf denen dieser Patch installiert werden soll."
+      "chooseDevicesForInstall": "Wählen Sie die Geräte für diese Installation aus."
     },
     "scan": {
       "confirmTitle": "Patch-Scan bestätigen",
@@ -476,6 +477,15 @@
       "messageOne": "1 Richtlinie führt keine geplanten Patches mehr aus, bis Sie einen anderen Ring wählen.",
       "messageMany": "{{count}} Richtlinien führen keine geplanten Patches mehr aus, bis Sie einen anderen Ring wählen.",
       "confirm": "Ring löschen"
+    },
+    "installChoice": {
+      "headingOne": "{{patch}} installieren auf …",
+      "headingMany": "{{count}} Patches installieren auf …",
+      "neededBy": "Noch benötigt von",
+      "howTo": "Wählen Sie unten in der Liste die Geräte und dann „{{action}}“ aus.",
+      "installsAllApproved": "Jedes Gerät erhält alle freigegebenen Patches, die ihm fehlen, nicht nur diese Auswahl.",
+      "listNotNarrowed": "Die Liste lässt sich nicht nach Patch filtern und zeigt daher auch Geräte, die diese Auswahl nicht benötigen.",
+      "dismiss": "Ausgewählte Patches verwerfen"
     }
   },
   "patchJobsList": {
