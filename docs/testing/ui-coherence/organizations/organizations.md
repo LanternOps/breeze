@@ -24,18 +24,18 @@
 
 ## Findings
 
-### F1. When some organizations could not be checked, the figures and the filter counts leave them out and look complete, and a filter on them can say that no organization matches.
+### F1. When some organizations could not be checked, the figures and the filter counts leave them out without a mark on the numbers, and a filter on them can say that no organization matches.
 - Rule: 15. Mark: Partial.
-- Evidence: `components/organizations/board/OrganizationsBoardPage.tsx:258` treats a partial read as known, the counts follow at `:314-319`, the text is at `:630-638`; the filters drop unchecked rows at `lib/orgReadiness.ts:362-369`. The only sign is one line in the band, `components/organizations/board/RollupBand.tsx:89-96`, verified in code.
+- Evidence: `components/organizations/board/OrganizationsBoardPage.tsx:258` treats a partial read as known, the counts follow at `:314-319`, the text is at `:630-638`; the filters drop unchecked rows at `lib/orgReadiness.ts:362-369`. One line in the band says that some could not be checked, with Retry, `components/organizations/board/RollupBand.tsx:89-96`, verified in code.
 - Cost: A. Size: S.
-- Belongs to: S1.
+- Belongs to: wave S1.
 - Fix: show the counts as incomplete, and say in the empty result how many were not checked, with Retry. Filed: . Fixed: .
 
 ### F2. A shared link with a filter first says that no organization matches, while the check is still running.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/organizations/board/OrganizationsBoardPage.tsx:243-252` filters rows without data and `:630-638` does not look at the state of the check, verified in code.
 - Cost: B. Size: S.
-- Belongs to: S1.
+- Belongs to: wave S1.
 - Fix: `LoadingState` until the check is done. Filed: . Fixed: .
 
 ### F3. An organization that the check did not return reads "Unavailable", with no notice above the list and no Retry.
@@ -45,9 +45,9 @@
 - Belongs to: this area.
 - Fix: count missing organizations as a partial read. Filed: . Fixed: .
 
-### F4. The line under the list says "active accounts" but counts every listed organization, also trial, suspended and churned ones.
+### F4. The line under the list says "active accounts" but counts every listed organization, also trial ones and, for system users, suspended and churned ones.
 - Rule: 4. Mark: Partial.
-- Evidence: `components/organizations/board/OrganizationsBoardPage.tsx:546` and `:550`; the text is `orgBoard.footer.summary` in `locales/en/organizations.json`, verified in code.
+- Evidence: `components/organizations/board/OrganizationsBoardPage.tsx:546` and `:550`; the texts are `orgBoard.footer.summary` and `orgBoard.footer.summaryWithTickets` in `locales/en/organizations.json`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: count the active ones, or write "organizations". Filed: . Fixed: .
@@ -87,30 +87,30 @@
 - Belongs to: this area.
 - Fix: names a technician knows, such as devices, tickets and invoices. Filed: . Fixed: .
 
-### F10. If the preview of a merge fails, only a passing message says so: the dialog stays empty, without Retry.
+### F10. If the preview of a merge fails, only a passing message says so: the dialog shows the choice of organization again, without Retry.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/settings/MergeOrgModal.tsx:210-217`, verified in code.
 - Cost: B. Size: S.
-- Belongs to: S1.
+- Belongs to: wave S1.
 - Fix: `ErrorState` with Retry in the dialog. Filed: . Fixed: .
 
 ### F11. The archived organizations show a load error without Retry.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/organizations/board/OrganizationsBoardPage.tsx:576-578`, verified in code.
 - Cost: C. Size: S.
-- Belongs to: S1.
+- Belongs to: wave S1.
 - Fix: `ErrorState` with Retry. Filed: . Fixed: .
 
 ### F12. The search is lost on reload, and the search and the sorting are not in a shared link.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/organizations/board/OrganizationsBoardPage.tsx:143` for the search and `:285-288` for the sorting, which only this browser remembers, verified in code.
 - Cost: B. Size: S.
-- Belongs to: F1.
+- Belongs to: wave F1.
 - Fix: keep both in the hash, beside the filter that is there already. Filed: . Fixed: .
 
-### F13. The list is drawn by hand instead of `ObjectList`: one sortable column, in one direction, no paging and no choice of columns.
+### F13. The list is drawn by hand instead of `ObjectList`: only the name and the open tickets can be sorted, each in one direction, and there is no paging and no choice of columns.
 - Rule: 13. Mark: Partial.
-- Evidence: `components/organizations/board/AccountBoardTable.tsx:215-232`, verified in code.
+- Evidence: `components/organizations/board/AccountBoardTable.tsx:215-251`, verified in code.
 - Cost: C. Size: M.
 - Belongs to: this area.
 - Fix: `ObjectList`; no wave plans it yet. Filed: . Fixed: .
@@ -119,7 +119,7 @@
 - Rule: 6. Mark: Partial.
 - Evidence: `components/organizations/board/OrganizationsBoardPage.tsx:708-763`; the state holds one filter at `:267-273`, verified in code.
 - Cost: B. Size: M.
-- Belongs to: F1.
+- Belongs to: wave F1.
 - Fix: the shared filter bar. Filed: . Fixed: .
 
 ### F15. The numbers of devices, sites and open tickets in a row are plain text.
@@ -136,9 +136,9 @@
 - Belongs to: this area.
 - Fix: link to the integration's settings, with the reason as text. Filed: . Fixed: .
 
-### F17. The page calls the same thing organization and account: "Accounts", "Account readiness", "active accounts".
+### F17. The page calls the same thing organization and account: "Accounts", "Account readiness", "active accounts". The row menu says "Work in this org".
 - Rule: 4. Mark: Partial.
-- Evidence: `orgBoard.band.label`, `orgBoard.band.all` and `orgBoard.footer.summary` in `locales/en/organizations.json`, drawn at `components/organizations/board/OrganizationsBoardPage.tsx:545-550`, verified in code.
+- Evidence: `orgBoard.band.label`, `orgBoard.band.all`, `orgBoard.footer.summary` and `orgBoard.footer.summaryWithTickets` in `locales/en/organizations.json`, drawn at `components/organizations/board/OrganizationsBoardPage.tsx:545-550`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: write "organization". Filed: . Fixed: .

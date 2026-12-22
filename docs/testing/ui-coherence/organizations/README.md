@@ -6,7 +6,7 @@ How to mark: [index](../README.md). Page file: [template](../TEMPLATE.md).
 
 | Page | Component | Type | Marks in code | In the app | Open findings |
 |---|---|---|---|---|---|
-| [`/organizations/[id]`](organizations-id.md)<br>`pages/organizations/[id].astro` | `OrganizationRecordPage` | Record | done | not run | 29 |
+| [`/organizations/[id]`](organizations-id.md)<br>`pages/organizations/[id].astro` | `OrganizationRecordPage` | Record | done | not run | 30 |
 | [`/organizations`](organizations.md)<br>`pages/organizations/index.astro` | `OrganizationsBoardPage` | List | done | not run | 19 |
 | [`/settings/sites/[id]`](settings-sites-id.md)<br>`pages/settings/sites/[id].astro` | `SiteDetailPage` | Record | done | not run | 13 |
 | [`/settings/sites`](settings-sites.md)<br>`pages/settings/sites/index.astro` | `SitesPage` | List | done | not run | 9 |
@@ -15,7 +15,7 @@ How to mark: [index](../README.md). Page file: [template](../TEMPLATE.md).
 
 - The organization *settings* page is in [settings](../settings/README.md).
 - `SiteDetailPage` only draws `components/sites/record/SiteRecordPage.tsx`, which is what was marked.
-- `ContactsCard`, `SiteList` and the billing lists are used on more than one page. Each is marked where it is used, and its finding says so.
+- `AuditLogViewer`, `SiteList` and the billing lists are used on more than one page. Each is marked where it is used, and its finding says so.
 
 ## Types
 
@@ -27,7 +27,7 @@ Read from each component at `345ef930c0`. They match the types the plan inferred
 |---|---|---|---|---|---|---|
 | 1 | [`/organizations/[id]`](organizations-id.md) F3 | 15 | The Overview can say "No open critical alerts." next to a tile that counts one critical alert, because an acknowledged alert is in the tile and not in the list. | A | S | |
 | 2 | [`/organizations/[id]`](organizations-id.md) F7 | 15 | A filter on the Contacts tab without a match says "No contacts yet. Add one, or import a CSV", and there is no way to clear it. | A | S | |
-| 3 | [`/organizations`](organizations.md) F1 | 15 | When some organizations could not be checked, the figures and the filter counts leave them out and look complete, and a filter on them can say that no organization matches. | A | S | |
+| 3 | [`/organizations`](organizations.md) F1 | 15 | When some organizations could not be checked, the figures and the filter counts leave them out without a mark on the numbers, and a filter on them can say that no organization matches. | A | S | |
 | 4 | [`/organizations`](organizations.md) F6 | 10 | "No backup configured" says it opens backup for the organization, and "No policy assigned" is meant for it, but both links open the page without the organization. | A | S | |
 | 5 | [`/organizations`](organizations.md) F8 | 9 | If the progress of a merge cannot be read, the dialog asks again without end, says nothing, and cannot be closed. | A | S | |
 | 6 | [`/settings/sites/[id]`](settings-sites-id.md) F1 | 15 | The choice of policies to assign offers only the first 25 active policies, and is empty without a word when they cannot be read. | A | S | |
@@ -43,67 +43,68 @@ Read from each component at `345ef930c0`. They match the types the plan inferred
 | 16 | [`/organizations/[id]`](organizations-id.md) F16 | 2 | On the record a contact's e-mail, phone and site, the actor and the resource of an activity, and the primary contact are plain text. | B | S | |
 | 17 | [`/organizations/[id]`](organizations-id.md) F24 | 9 | After a merge from the record the organization switcher in the header still lists the organization that is gone; after an archive it does not. | B | S | |
 | 18 | [`/organizations/[id]`](organizations-id.md) F25 | 9 | When the figures cannot be read again after a change to a contact or a site, the header keeps the old values and nothing says so. | B | S | |
-| 19 | [`/organizations/[id]`](organizations-id.md) F26 | 15 | An organization the user may not open reads "Something went wrong" and "Check your connection". | B | S | |
+| 19 | [`/organizations/[id]`](organizations-id.md) F26 | 15 | A user whose role cannot read organizations sees "Something went wrong" and "Check your connection" on the record. | B | S | |
 | 20 | [`/organizations/[id]`](organizations-id.md) F27 | 15 | Reports of an inactive organization stop at 50 definitions and 25 runs without saying so, and a failed read has no Retry. | B | S | |
-| 21 | [`/organizations`](organizations.md) F2 | 15 | A shared link with a filter first says that no organization matches, while the check is still running. | B | S | |
-| 22 | [`/organizations`](organizations.md) F3 | 15 | An organization that the check did not return reads "Unavailable", with no notice above the list and no Retry. | B | S | |
-| 23 | [`/organizations`](organizations.md) F4 | 4 | The line under the list says "active accounts" but counts every listed organization, also trial, suspended and churned ones. | B | S | |
-| 24 | [`/organizations`](organizations.md) F7 | 9 | After a merge the organization switcher in the header still lists the organization that is gone, and after an import it lacks the new ones. | B | S | |
-| 25 | [`/organizations`](organizations.md) F10 | 15 | If the preview of a merge fails, only a passing message says so: the dialog stays empty, without Retry. | B | S | |
-| 26 | [`/organizations`](organizations.md) F12 | 12 | The search is lost on reload, and the search and the sorting are not in a shared link. | B | S | |
-| 27 | [`/organizations`](organizations.md) F15 | 5 | The numbers of devices, sites and open tickets in a row are plain text. | B | S | |
-| 28 | [`/organizations`](organizations.md) F16 | 2 | An integration in a row is not a link, and why it needs attention is only in a hover title. | B | S | |
-| 29 | [`/organizations`](organizations.md) F18 | 9 | The import drops rows that have no organization name and does not say how many. | B | S | |
-| 30 | [`/settings/sites/[id]`](settings-sites-id.md) F3 | 12 | Going to another tab and back loses the filter of the Devices tab. | B | S | |
-| 31 | [`/settings/sites/[id]`](settings-sites-id.md) F10 | 14 | Leaving the page with unsaved changes in Details loses them without a warning; a tab switch keeps them. | B | S | |
-| 32 | [`/settings/sites`](settings-sites.md) F2 | 9 | Delete is offered for a site that still has removed devices, and is then refused. | B | S | |
-| 33 | [`/settings/sites`](settings-sites.md) F5 | 2 | The names of the site and the organization in a row are plain text, so neither opens in a new tab. | B | S | |
-| 34 | [`/settings/sites`](settings-sites.md) F7 | 12 | The search is lost on reload and is not in a shared link. | B | S | |
-| 35 | [`/organizations/[id]`](organizations-id.md) F6 | 4 | Outstanding invoices on the Overview adds up amounts in different currencies and shows the sum in the organization's own currency. | B | M | |
-| 36 | [`/organizations/[id]`](organizations-id.md) F9 | 6 | Contacts cannot be searched by name, e-mail or phone; only site and role can be chosen. | B | M | |
-| 37 | [`/organizations/[id]`](organizations-id.md) F11 | 13 | Sorting the Activity tab by a column sorts only the 25 rows on screen, so the first row is not the first of the log. | B | M | |
-| 38 | [`/organizations/[id]`](organizations-id.md) F14 | 6 | The Tickets tab has three status choices and no search or filter, and tickets beyond the newest 100 cannot be reached from it. | B | M | |
-| 39 | [`/organizations/[id]`](organizations-id.md) F17 | 10 | The record has no way to the organization's custom fields, device groups, printers or backups. | B | M | |
-| 40 | [`/organizations/[id]`](organizations-id.md) F19 | 12 | The status choice on Tickets, the filters and page on Contacts, the category on Documents, and the filters, page and sorting on Activity are lost on reload. | B | M | |
-| 41 | [`/organizations`](organizations.md) F9 | 4 | The preview of a merge lists the names of database tables. | B | M | |
-| 42 | [`/organizations`](organizations.md) F14 | 6 | Search, filters and sorting are controls of this page alone, and two filters cannot be combined. | B | M | |
-| 43 | [`/settings/sites/[id]`](settings-sites-id.md) F2 | 13 | The Policies tab lists only policies assigned to the site itself; those that reach it from the organization or the partner are missing, and nothing says so. | B | M | |
-| 44 | [`/settings/sites`](settings-sites.md) F6 | 6 | The search finds only the name of the site or organization, not the address or the contact, and it is there only from six sites up. | B | M | |
-| 45 | [`/settings/sites`](settings-sites.md) F8 | 13 | The table is written by hand: no sorting, no paging and no choice of columns. | B | M | |
-| 46 | [`/settings/sites/[id]`](settings-sites-id.md) F6 | 10 | The site's custom fields cannot be reached from its record. | B | L | |
-| 47 | [`/organizations/[id]`](organizations-id.md) F5 | 4 | "Customer since" shows the day the record was created in Breeze, also for an internal organization. | C | S | |
-| 48 | [`/organizations/[id]`](organizations-id.md) F18 | 5 | The number of sites in the header is plain text. | C | S | |
-| 49 | [`/organizations/[id]`](organizations-id.md) F21 | 9 | After Restore the message is only "Restore", not that the organization was restored. | C | S | |
-| 50 | [`/organizations/[id]`](organizations-id.md) F22 | 14 | Deleting a contact or a document uses the browser's own confirmation. | C | S | |
-| 51 | [`/organizations/[id]`](organizations-id.md) F23 | 13 | The Activity tab shows a second page title inside the record. | C | S | |
-| 52 | [`/organizations/[id]`](organizations-id.md) F28 | 4 | The record says "Work in this org" and "org-level" where every other page says organization. | C | S | |
-| 53 | [`/organizations`](organizations.md) F11 | 15 | The archived organizations show a load error without Retry. | C | S | |
-| 54 | [`/organizations`](organizations.md) F17 | 4 | The page calls the same thing organization and account: "Accounts", "Account readiness", "active accounts". | C | S | |
-| 55 | [`/organizations`](organizations.md) F19 | 13 | The page header is written by hand instead of `PageHeader`. | C | S | |
-| 56 | [`/settings/sites/[id]`](settings-sites-id.md) F4 | 3 | The record has no Delete; only the lists of sites have it. | C | S | |
-| 57 | [`/settings/sites/[id]`](settings-sites-id.md) F5 | 2 | The contact's e-mail and phone on the Overview are plain text; the list of sites links the phone. | C | S | |
-| 58 | [`/settings/sites/[id]`](settings-sites-id.md) F8 | 4 | The time in "Saved at" is always written the American way. | C | S | |
-| 59 | [`/settings/sites/[id]`](settings-sites-id.md) F9 | 9 | Without the right to edit, Details is a form that is switched off and does not say why. | C | S | |
-| 60 | [`/settings/sites/[id]`](settings-sites-id.md) F11 | 9 | After assigning or removing a policy the message is only "Saved", and the field "Priority" does not say what a number does. | C | S | |
-| 61 | [`/settings/sites/[id]`](settings-sites-id.md) F12 | 15 | The responsible contacts on Details show a load error without Retry. | C | S | |
-| 62 | [`/settings/sites/[id]`](settings-sites-id.md) F13 | 13 | The header is written by hand and has a back arrow beside the breadcrumbs. | C | S | |
-| 63 | [`/settings/sites`](settings-sites.md) F3 | 15 | With all organizations in view, a failed read says "Couldn't load sites for this organization." | C | S | |
-| 64 | [`/settings/sites`](settings-sites.md) F4 | 15 | Before the first read starts, the page says "No sites yet" for a moment. | C | S | |
-| 65 | [`/settings/sites`](settings-sites.md) F9 | 13 | The page header is written by hand instead of `PageHeader`. | C | S | |
-| 66 | [`/organizations/[id]`](organizations-id.md) F20 | 13 | The contacts and the documents are tables written by hand: no sorting and no choice of columns. | C | M | |
-| 67 | [`/organizations/[id]`](organizations-id.md) F29 | 13 | The header is written by hand, Settings is a button instead of a link, and the More menu is not the shared menu. | C | M | |
-| 68 | [`/organizations`](organizations.md) F5 | 5 | The number on the Archived filter is the number of loaded rows: during a search it counts only the matches, and it stops at the page limit. | C | M | |
-| 69 | [`/organizations`](organizations.md) F13 | 13 | The list is drawn by hand instead of `ObjectList`: one sortable column, in one direction, no paging and no choice of columns. | C | M | |
-| 70 | [`/settings/sites/[id]`](settings-sites-id.md) F7 | 5 | Tickets, printers, network baselines, network changes and software have a link without a number on the Overview; the others have one. | C | M | |
+| 21 | [`/organizations/[id]`](organizations-id.md) F30 | 12 | Going to another tab and back loses the filter of the Devices tab. | B | S | |
+| 22 | [`/organizations`](organizations.md) F2 | 15 | A shared link with a filter first says that no organization matches, while the check is still running. | B | S | |
+| 23 | [`/organizations`](organizations.md) F3 | 15 | An organization that the check did not return reads "Unavailable", with no notice above the list and no Retry. | B | S | |
+| 24 | [`/organizations`](organizations.md) F4 | 4 | The line under the list says "active accounts" but counts every listed organization, also trial ones and, for system users, suspended and churned ones. | B | S | |
+| 25 | [`/organizations`](organizations.md) F7 | 9 | After a merge the organization switcher in the header still lists the organization that is gone, and after an import it lacks the new ones. | B | S | |
+| 26 | [`/organizations`](organizations.md) F10 | 15 | If the preview of a merge fails, only a passing message says so: the dialog shows the choice of organization again, without Retry. | B | S | |
+| 27 | [`/organizations`](organizations.md) F12 | 12 | The search is lost on reload, and the search and the sorting are not in a shared link. | B | S | |
+| 28 | [`/organizations`](organizations.md) F15 | 5 | The numbers of devices, sites and open tickets in a row are plain text. | B | S | |
+| 29 | [`/organizations`](organizations.md) F16 | 2 | An integration in a row is not a link, and why it needs attention is only in a hover title. | B | S | |
+| 30 | [`/organizations`](organizations.md) F18 | 9 | The import drops rows that have no organization name and does not say how many. | B | S | |
+| 31 | [`/settings/sites/[id]`](settings-sites-id.md) F3 | 12 | Going to another tab and back loses the filter of the Devices tab. | B | S | |
+| 32 | [`/settings/sites/[id]`](settings-sites-id.md) F10 | 14 | Leaving the page with unsaved changes in Details loses them without a warning; a tab switch keeps them. | B | S | |
+| 33 | [`/settings/sites`](settings-sites.md) F2 | 9 | Delete is offered for a site that still has removed devices, and is then refused. | B | S | |
+| 34 | [`/settings/sites`](settings-sites.md) F5 | 2 | The names of the site and the organization in a row are plain text, so neither opens in a new tab. | B | S | |
+| 35 | [`/settings/sites`](settings-sites.md) F7 | 12 | The search is lost on reload and is not in a shared link. | B | S | |
+| 36 | [`/organizations/[id]`](organizations-id.md) F6 | 4 | Outstanding invoices on the Overview adds up amounts in different currencies and shows the sum in the organization's own currency. | B | M | |
+| 37 | [`/organizations/[id]`](organizations-id.md) F9 | 6 | Contacts cannot be searched by name, e-mail or phone; only site and role can be chosen. | B | M | |
+| 38 | [`/organizations/[id]`](organizations-id.md) F11 | 13 | Sorting the Activity tab by a column sorts only the 25 rows on screen, so the first row is not the first of the log. | B | M | |
+| 39 | [`/organizations/[id]`](organizations-id.md) F14 | 6 | The Tickets tab has three status choices and no search or filter, and tickets beyond the newest 100 cannot be reached from it. | B | M | |
+| 40 | [`/organizations/[id]`](organizations-id.md) F17 | 10 | The record has no way to the organization's custom fields, printers or backups. | B | M | |
+| 41 | [`/organizations/[id]`](organizations-id.md) F19 | 12 | The status choice on Tickets, the filters on Billing, the filters and page on Contacts, the category on Documents, and the filters, page and sorting on Activity are lost on reload. | B | M | |
+| 42 | [`/organizations`](organizations.md) F9 | 4 | The preview of a merge lists the names of database tables. | B | M | |
+| 43 | [`/organizations`](organizations.md) F14 | 6 | Search, filters and sorting are controls of this page alone, and two filters cannot be combined. | B | M | |
+| 44 | [`/settings/sites/[id]`](settings-sites-id.md) F2 | 13 | The Policies tab lists only policies assigned to the site itself; those that reach it from the organization or the partner are not listed, and only the title and a link hint at it. | B | M | |
+| 45 | [`/settings/sites`](settings-sites.md) F6 | 6 | The search finds only the name of the site or organization, not the address or the contact, and it is there only from six sites up. | B | M | |
+| 46 | [`/settings/sites`](settings-sites.md) F8 | 13 | The table is written by hand: no sorting, no paging and no choice of columns. | B | M | |
+| 47 | [`/settings/sites/[id]`](settings-sites-id.md) F6 | 10 | The site's custom fields cannot be reached from its record. | B | L | |
+| 48 | [`/organizations/[id]`](organizations-id.md) F5 | 4 | "Customer since" shows the day the record was created in Breeze, also for an internal organization. | C | S | |
+| 49 | [`/organizations/[id]`](organizations-id.md) F18 | 5 | The number of sites in the header is plain text. | C | S | |
+| 50 | [`/organizations/[id]`](organizations-id.md) F21 | 9 | After Restore the message is only "Restore", not that the organization was restored. | C | S | |
+| 51 | [`/organizations/[id]`](organizations-id.md) F22 | 14 | Deleting a contact or a document uses the browser's own confirmation. | C | S | |
+| 52 | [`/organizations/[id]`](organizations-id.md) F23 | 13 | The Activity tab shows a second page title inside the record. | C | S | |
+| 53 | [`/organizations/[id]`](organizations-id.md) F28 | 4 | The record says "Work in this org" and "org-level" instead of organization. | C | S | |
+| 54 | [`/organizations`](organizations.md) F11 | 15 | The archived organizations show a load error without Retry. | C | S | |
+| 55 | [`/organizations`](organizations.md) F17 | 4 | The page calls the same thing organization and account: "Accounts", "Account readiness", "active accounts". The row menu says "Work in this org". | C | S | |
+| 56 | [`/organizations`](organizations.md) F19 | 13 | The page header is written by hand instead of `PageHeader`. | C | S | |
+| 57 | [`/settings/sites/[id]`](settings-sites-id.md) F4 | 3 | The record has no Delete; only the lists of sites have it. | C | S | |
+| 58 | [`/settings/sites/[id]`](settings-sites-id.md) F5 | 2 | The contact's e-mail and phone on the Overview are plain text; the list of sites links the phone. | C | S | |
+| 59 | [`/settings/sites/[id]`](settings-sites-id.md) F8 | 4 | The time in "Saved at" ignores the language of the user: only the 12 or 24 hour choice is followed. | C | S | |
+| 60 | [`/settings/sites/[id]`](settings-sites-id.md) F9 | 9 | Without the right to edit, Details is a form that is switched off and does not say why. | C | S | |
+| 61 | [`/settings/sites/[id]`](settings-sites-id.md) F11 | 9 | After assigning or removing a policy the message is only "Saved", and the field "Priority" does not say what a number does. | C | S | |
+| 62 | [`/settings/sites/[id]`](settings-sites-id.md) F12 | 15 | The responsible contacts on Details show a load error without Retry. | C | S | |
+| 63 | [`/settings/sites/[id]`](settings-sites-id.md) F13 | 13 | The header is written by hand and has a back arrow beside the breadcrumbs. | C | S | |
+| 64 | [`/settings/sites`](settings-sites.md) F3 | 15 | With all organizations in view, a failed read says "Couldn't load sites for this organization." | C | S | |
+| 65 | [`/settings/sites`](settings-sites.md) F4 | 15 | Before the first read starts, the page says "No sites yet" for a moment. | C | S | |
+| 66 | [`/settings/sites`](settings-sites.md) F9 | 13 | The page header is written by hand instead of `PageHeader`. | C | S | |
+| 67 | [`/organizations/[id]`](organizations-id.md) F20 | 13 | The contacts and the documents are tables written by hand: no sorting and no choice of columns. | C | M | |
+| 68 | [`/organizations/[id]`](organizations-id.md) F29 | 13 | The header is written by hand, Settings is a button instead of a link, and the More menu is not the shared menu. | C | M | |
+| 69 | [`/organizations`](organizations.md) F5 | 5 | The number on the Archived filter is the number of loaded rows: during a search it counts only the matches, and it stops at the page limit. | C | M | |
+| 70 | [`/organizations`](organizations.md) F13 | 13 | The list is drawn by hand instead of `ObjectList`: only the name and the open tickets can be sorted, each in one direction, and there is no paging and no choice of columns. | C | M | |
+| 71 | [`/settings/sites/[id]`](settings-sites-id.md) F7 | 5 | Tickets, printers, network baselines, network changes and software have a link without a number on the Overview; the others, except the network map, have one. | C | M | |
 
 ## Shared faults
 
-Each is described once here. The page files name it in one line.
+Each is described once here. The page files name it in one line. S1, F1 to F4 and C1 to C4 after "wave" are the waves of the [shared parts plan](../../../superpowers/plans/web-ui/2026-12-22-shared-ui-parts.md); `ErrorState`, `NoMatchState`, `LoadingState`, `RecordFacts` and the record shell come with them and are not on `main` at the marked commit.
 
-- **The page header is written by hand instead of `PageHeader` or the record shell:** [`/organizations/[id]`](organizations-id.md) F29, [`/organizations`](organizations.md) F19, [`/settings/sites/[id]`](settings-sites-id.md) F13, [`/settings/sites`](settings-sites.md) F9. The two records are part of C1 and C2.
-- **A load error has no Retry:** [`/organizations/[id]`](organizations-id.md) F12 and F27, [`/organizations`](organizations.md) F10 and F11, [`/settings/sites/[id]`](settings-sites-id.md) F12. The fix is `ErrorState` (S1).
-- **"No match" is drawn as "none yet":** [`/organizations/[id]`](organizations-id.md) F7, [`/settings/sites`](settings-sites.md) F1, which the organization's Sites tab shares. The fix is `NoMatchState` (S1).
-- **Search, filters or sorting are not in the address:** [`/organizations/[id]`](organizations-id.md) F19, [`/organizations`](organizations.md) F12, [`/settings/sites`](settings-sites.md) F7. They go with the filter bar (F1).
+- **The page header is written by hand instead of `PageHeader` or the record shell:** [`/organizations/[id]`](organizations-id.md) F29, [`/organizations`](organizations.md) F19, [`/settings/sites/[id]`](settings-sites-id.md) F13, [`/settings/sites`](settings-sites.md) F9. The two records are part of waves C1 and C2.
+- **A load error has no Retry:** [`/organizations/[id]`](organizations-id.md) F12 and F27, [`/organizations`](organizations.md) F10 and F11, [`/settings/sites/[id]`](settings-sites-id.md) F12. The fix is `ErrorState` (wave S1).
+- **"No match" is drawn as "none yet":** [`/organizations/[id]`](organizations-id.md) F7, [`/settings/sites`](settings-sites.md) F1, which the organization's Sites tab shares. The fix is `NoMatchState` (wave S1).
+- **Search, filters or sorting are not in the address:** [`/organizations/[id]`](organizations-id.md) F19 and F30, [`/organizations`](organizations.md) F12, [`/settings/sites/[id]`](settings-sites-id.md) F3, [`/settings/sites`](settings-sites.md) F7. They go with the filter bar (wave F1).
 - **A list or a choice is cut without saying so:** [`/organizations/[id]`](organizations-id.md) F1, F4, F8, F10 and F27, [`/settings/sites/[id]`](settings-sites-id.md) F1.
 - **A list is a table written by hand:** [`/organizations/[id]`](organizations-id.md) F20, [`/organizations`](organizations.md) F13, [`/settings/sites`](settings-sites.md) F8. `ObjectList` exists; no wave moves these lists yet.
 
