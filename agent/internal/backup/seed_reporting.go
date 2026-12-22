@@ -76,7 +76,7 @@ func (c *seedCheckpoint) excludeFingerprint() string {
 		patterns = append(patterns, fmt.Sprintf("%t/%s", m.anchored[i], strings.Join(segments, "/")))
 	}
 	slices.Sort(patterns)
-	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%t %q %q", m.caseInsensitive, c.roots, slices.Compact(patterns))))
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%t %q %q", m.caseInsensitive, c.selection, slices.Compact(patterns))))
 }
 
 // The normal seed join omits every covered live name. Count the attested

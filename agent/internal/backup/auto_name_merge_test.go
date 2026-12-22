@@ -93,11 +93,14 @@ func (m *nameMerge) run(t *testing.T, junctions ...SnapshotJunction) (*Snapshot,
 // Go on Windows reads a bare drive as the current folder of that drive and
 // cannot relate a rooted path to it. It ignores case in the root.
 func windowsRel(root, key string) (string, error) {
+	// Windows cleans "C:" to "C:." and leaves "C:/" as it is. This platform
+	// cleans "C:/" to "C:", which therefore stands for the root of the drive.
 	if vol := strings.TrimSuffix(root, "."); len(vol) == 2 && vol[1] == ':' {
-		if !strings.EqualFold(vol, key[:2]) || len(key) > 2 && os.IsPathSeparator(key[2]) {
+		rooted := len(key) > 2 && os.IsPathSeparator(key[2])
+		if !strings.EqualFold(vol, key[:2]) || rooted != (vol == root) {
 			return "", errors.New("Rel: can't make " + key + " relative to " + root)
 		}
-		return key[2:], nil
+		return filepath.Clean(strings.TrimPrefix(key[2:], "/")), nil
 	}
 	if len(key) >= len(root) && strings.EqualFold(key[:len(root)], root) {
 		return filepath.Rel(root, root+key[len(root):])
@@ -106,7 +109,7 @@ func windowsRel(root, key string) (string, error) {
 }
 
 func TestAutoNameBareDrive(t *testing.T) {
-	for _, root := range []string{"C:", "c:", "C:."} {
+	for _, root := range []string{"C:/", "c:/"} {
 		t.Run(root, func(t *testing.T) {
 			a := windowsSelection(t, root, "D:/New")
 			a.rel = windowsRel
@@ -123,27 +126,42 @@ func TestAutoNameBareDrive(t *testing.T) {
 			}
 		})
 	}
-	// Read without a shadow copy, a bare drive names files relative to the
-	// current folder of the drive. Those still belong to it.
 	a := windowsSelection(t, "C:")
 	a.rel = windowsRel
-	if rel, err := a.relative("C:", "C:drivers"); err != nil || rel != "drivers" {
-		t.Errorf("relative name %q: %v", rel, err)
+	for _, name := range []string{"D:/Data", "C:drivers"} {
+		if rel, err := a.relative("C:/", name); err == nil && filepath.IsLocal(rel) {
+			t.Errorf("%s belongs to C:", name)
+		}
 	}
-	if rel, err := a.relative("C:", "D:/Data"); err == nil && filepath.IsLocal(rel) {
-		t.Error("another drive belongs to C:")
+}
+
+// A closing backup keeps the order it always had: a bare drive letter puts
+// the entries of its drive under their full names, before the numbered folders.
+func TestAutoNameBareDriveOrder(t *testing.T) {
+	a := windowsSelection(t, "D:/New", "C:")
+	a.rel = windowsRel
+	m := newNameMerge(t, a, []string{"D:/New", "C:/"}, &Snapshot{ID: "base"}, "C:/Data/saved")
+	m.c.selection = []string{"D:/New", "C:."} // as Windows cleans it
+	m.c.reconcile.pending = false
+	m.uploaded(t, "D:/New/f")
+	m.walked(t, walkedPath, "C:/Data/saved")
+	s, got := m.run(t)
+	if s.CoverageKind != selectionComplete || !slices.Equal(got, []string{"old:C:/Data/saved", "new:D:/New/f"}) {
+		t.Errorf("%s holds %q", s.CoverageKind, got)
 	}
 }
 
 // A drive that cannot be read, or lists nothing, protects all of its files.
+// Names relative to its current folder come from an earlier agent that read
+// the wrong folder (#13810).
 func TestAutoNameBareDriveGap(t *testing.T) {
 	a := windowsSelection(t, "C:")
 	a.rel = windowsRel
-	m := newNameMerge(t, a, []string{"C:"}, &Snapshot{ID: "base"}, "C:/Data/f", "c:relative")
-	if err := m.c.unknownPath("C:."); err != nil {
+	m := newNameMerge(t, a, []string{"C:/"}, &Snapshot{ID: "base"}, "C:/Data/f", "c:relative")
+	if err := m.c.unknownPath("C:/"); err != nil {
 		t.Fatal(err)
 	}
-	if _, got := m.run(t); !slices.Equal(got, []string{"old:C:/Data/f", "old:c:relative"}) {
+	if _, got := m.run(t); !slices.Equal(got, []string{"old:C:/Data/f"}) {
 		t.Errorf("files %q", got)
 	}
 }
