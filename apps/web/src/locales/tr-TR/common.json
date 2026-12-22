@@ -1108,6 +1108,11 @@
           "action": "Monitör oluştur.",
           "prefix": "Henüz ağ denetimi yok."
         },
+        "emptySite": {
+          "filteredTitle": "Bu sitedeki hiçbir ağ denetimi diğer filtrelerle eşleşmiyor",
+          "hint": "Tüm organizasyonlar için çalışan denetimler ile sitesi ve varlığı olmayan denetimler burada listelenmez.",
+          "title": "Bu site için gösterilecek ağ denetimi yok"
+        },
         "errors": {
           "fetchMonitors": "Monitörler getirilemedi",
           "generic": "Bir hata oluştu",
@@ -2136,6 +2141,11 @@
         "snmp": "SNMP",
         "networkChecks": "Ağ Kontrolleri",
         "emptyAssets": "Hiçbir öğe bulunamadı.",
+        "emptySite": {
+          "allTitle": "Bu sitede ağ varlığı yok",
+          "monitoredHint": "Bu sitede bulunan ancak izlenmeyen varlıklar dahil değildir. Görmek için keşfedilen tüm varlıkları gösterin.",
+          "monitoredTitle": "Bu sitede izlenen varlık yok"
+        },
         "lastSeen": "Son görülme {{time}}",
         "activeRatio": "{{active}}/{{total}} aktif",
         "loadingDetails": "İzleme ayrıntıları yükleniyor...",

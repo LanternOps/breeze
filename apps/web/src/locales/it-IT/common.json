@@ -1108,6 +1108,11 @@
           "action": "Crea un monitor.",
           "prefix": "Nessun controllo di rete."
         },
+        "emptySite": {
+          "filteredTitle": "Nessun controllo di rete di questa sede corrisponde agli altri filtri",
+          "hint": "I controlli eseguiti per tutte le organizzazioni e quelli senza sede né risorsa non sono elencati qui.",
+          "title": "Nessun controllo di rete da mostrare per questa sede"
+        },
         "errors": {
           "fetchMonitors": "Impossibile recuperare i monitor",
           "generic": "Si è verificato un errore",
@@ -2136,6 +2141,11 @@
         "snmp": "SNMP",
         "networkChecks": "Controlli di rete",
         "emptyAssets": "Nessuna risorsa trovata.",
+        "emptySite": {
+          "allTitle": "Nessuna risorsa di rete in questa sede",
+          "monitoredHint": "Le risorse trovate in questa sede ma non monitorate non sono incluse. Mostra tutte le risorse scoperte per vederle.",
+          "monitoredTitle": "Nessuna risorsa monitorata in questa sede"
+        },
         "lastSeen": "Visto l'ultima volta {{time}}",
         "activeRatio": "{{active}}/{{total}} attivo",
         "loadingDetails": "Caricamento dei dettagli del monitoraggio...",

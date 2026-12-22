@@ -11,6 +11,7 @@ import { formatTopologyHash } from '@/components/topology/topologyHash';
 import { formatDiscoveryHash } from '@/components/discovery/discoveryHash';
 import { DEFAULT_PRINTER_FILTERS } from '@/components/monitoring/printers/printerFilters';
 import { writePrintersHash } from '@/components/monitoring/printers/printersHash';
+import { writeMonitoringHash } from '@/components/monitoring/monitoringHash';
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
 import { DEFAULT_LIST_STATE, serializeListHash } from '@/components/configurationPolicies/policyListQuery';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
@@ -137,6 +138,12 @@ export function discoveredAssets(siteId: string): string | null {
 export function sitePrinters(siteId: string): string | null {
   if (!isOrgIdForHash(siteId)) return null;
   return `/monitoring/printers${writePrintersHash('', { tab: 'supplies', filters: { ...DEFAULT_PRINTER_FILTERS, siteId } })}`;
+}
+
+/** The site's monitored network assets, on the Network page (`#assets&site=<id>`). */
+export function siteNetworkMonitoring(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/monitoring${writeMonitoringHash('', { view: 'assets', siteId })}`;
 }
 
 /** The site's network baselines (`#baselines/site/<id>`). */
