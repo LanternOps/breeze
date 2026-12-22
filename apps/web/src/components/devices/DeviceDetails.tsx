@@ -1,9 +1,11 @@
 import TopologyEntry from '../topology/TopologyEntry';
 import type { FeatureKey } from "@breeze/shared";
-import { useState, useEffect, useReducer, useRef, useCallback, type ReactNode } from "react";
+import { useState, useEffect, useMemo, useReducer, useRef, useCallback, type JSX, type ReactNode } from "react";
 import { parseHashGrammar, writeHashKeys } from "@/lib/hashParams";
 import { useHashState } from "@/lib/useHashState";
-import { eventLogFilterFromHash, type EventLogFilter } from "@/lib/deviceEventLogLink";
+import { eventLogFilterFromHash } from "@/lib/deviceEventLogLink";
+import { usePermissions } from "@/lib/permissions";
+import { seedRouterHistoryState } from "@/lib/replaceUrl";
 import { fetchWithAuth } from "../../stores/auth";
 import {
   Monitor,
@@ -41,14 +43,7 @@ import {
 import { formatPercent } from "@/lib/i18n/format";
 import { formatUptime } from "../../lib/utils";
 import type { Device, DeviceStatus } from "./deviceTypes";
-import { formatOsLabel } from "./formatOsLabel";
-import { formatTimeAgo } from "@/lib/formatTime";
-import { formatDateTime } from "@/lib/dateTimeFormat";
-import RebootScheduledBadge from "./RebootScheduledBadge";
-import UninstallStateBadge from "./UninstallStateBadge";
-import ReinstalledBadge from "./ReinstalledBadge";
-import { DeviceIsolationBadge } from "./networkIsolation/IsolationBadge";
-import DeviceBackupActivityBadge from "../backup/DeviceBackupActivityBadge";
+import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
 import DeviceActions, { type DeviceActionOptions } from "./DeviceActions";
 import DeviceInfoTab from "./DeviceInfoTab";
 import DeviceHardwareInventory from "./DeviceHardwareInventory";
@@ -77,18 +72,25 @@ import DevicePlaybookHistory from "./DevicePlaybookHistory";
 import DevicePeripheralsTab from "./DevicePeripheralsTab";
 import DeviceWorkloadsTab from "./DeviceWorkloadsTab";
 import DeviceRestorePointAttempts from "./DeviceRestorePointAttempts";
-import { EntityLink } from "@/components/shared/EntityLink";
 import WispTalkButton from "@/components/wisp/WispTalkButton";
 import DeviceUserIdleStat from "./DeviceUserIdleStat";
 import DeviceHeaderFacts from "./DeviceHeaderFacts";
 import DeviceAssetRecord from "./DeviceAssetRecord";
+import { DEVICE_HEADER_CLASS, deviceHeader, deviceName, hasLastSeen, useDeviceTitleFit } from "./DeviceRecordHeader";
 import { DEVICE_WARRANTY_SECTION_ID, revealDeviceTab } from "./revealDeviceTab";
-import MacOSPermissionsBanner from "./MacOSPermissionsBanner";
-import PossibleReplacementBanner from "./PossibleReplacementBanner";
 import { navigateTo } from "@/lib/navigation";
-import { usePageItemName } from "../layout/usePageItemName";
 import { decodeScriptExecutionId } from "@/lib/deviceScriptsLink";
-import { OverflowTabs, type OverflowTab } from "../shared/OverflowTabs";
+import {
+  RecordPage,
+  permittedTabs,
+  recordTabInHash,
+  useActiveRecordTab,
+  useRecordHash,
+  type RecordPageProps,
+  type RecordSource,
+  type RecordTab,
+} from "../shared/record";
+import { withRecordTab, type OwnKeys } from "../shared/record/recordTabHash";
 import DeviceBackupTab from "../backup/DeviceBackupTab";
 import DeviceTicketsTab from "../tickets/DeviceTicketsTab";
 import OperatorTaskActivityFeed from "../aiOperator/OperatorTaskActivityFeed";
@@ -100,7 +102,7 @@ import DeviceReliabilityPanel from "./DeviceReliabilityPanel";
 import DeviceMonitoringTab from "./DeviceMonitoringTab";
 import DeviceComplianceTab from "./DeviceComplianceTab";
 import DeviceLinkedProfilesTab from "./DeviceLinkedProfilesTab";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { Puzzle } from "lucide-react";
 import ExtensionSlotHost, {
@@ -156,6 +158,12 @@ type ExtTab = `ext:${string}`;
 
 type Tab = CoreTab | ExtTab;
 
+/** What this component describes of the record; the page that read the device adds its source and its home list. */
+export type DeviceRecordLayout = Omit<
+  Extract<RecordPageProps<Device>, { status: unknown; tabs: unknown }>,
+  keyof RecordSource<Device> | "home"
+>;
+
 type DeviceDetailsProps = {
   device: Device;
   timezone?: string;
@@ -174,13 +182,9 @@ type DeviceDetailsProps = {
   /** A field was saved in the Details tab; the page refetches the device in
    *  place so the header reflects it. */
   onDeviceUpdated?: () => void;
+  /** Mounts the shared layout with the page's own source. Without it the device is drawn as it was given. */
+  renderRecord?: (layout: DeviceRecordLayout) => JSX.Element;
 };
-
-// Sub-line record links: foreground colour plus a quiet resting underline, so
-// they are distinguishable from the plain OS / agent text beside them (#9026).
-// Below md they also get a 32px tap height (#9028).
-const SUBLINE_LINK =
-  "text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground max-md:inline-flex max-md:min-h-[32px] max-md:items-center";
 
 // A sample is written on every heartbeat that carries metrics (60s by
 // default, routes/agents/heartbeat.ts). Twice the API's 5-minute offline
@@ -202,31 +206,6 @@ export function metricsAreCurrent(
   return Number.isFinite(at) && now - at <= METRIC_SAMPLE_FRESH_MS;
 }
 
-const statusColors: Record<DeviceStatus, string> = {
-  online: "bg-success/15 text-success border-success/30",
-  offline: "bg-destructive/15 text-destructive border-destructive/30",
-  maintenance: "bg-warning/15 text-warning border-warning/30",
-  decommissioned: "bg-muted text-muted-foreground border-border",
-  quarantined: "bg-warning/15 text-warning border-warning/30",
-  updating: "bg-info/15 text-info border-info/30",
-  pending: "bg-muted text-muted-foreground border-border",
-  unknown: "bg-muted text-muted-foreground border-border",
-};
-
-const statusLabels: Record<DeviceStatus, string> = {
-  online: "Online",
-  offline: "Offline",
-  maintenance: "Maintenance",
-  decommissioned: "Removed",
-  quarantined: "Quarantined",
-  updating: "Updating",
-  pending: "Pending",
-  // No detail page exists for a manual asset in v1 (#4622 W04 spec), and
-  // `unknown` is only produced for unprobed network rows (#5213), so this
-  // never renders today — kept for the shared DeviceStatus exhaustiveness.
-  unknown: "Unknown",
-};
-
 function formatLastSeen(dateString: string, timezone?: string): string {
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return dateString;
@@ -241,10 +220,7 @@ function formatLastSeen(dateString: string, timezone?: string): string {
   if (diffMins < 60) return `${diffMins}m ago`;
   if (diffHours < 24) return `${diffHours}h ago`;
   if (diffDays < 7) return `${diffDays}d ago`;
-  return date.toLocaleDateString(
-    [],
-    timezone ? { timeZone: timezone } : undefined,
-  );
+  return formatDate(date, timezone ? { timeZone: timezone } : undefined);
 }
 
 const VALID_TABS: CoreTab[] = [
@@ -373,54 +349,42 @@ export default function DeviceDetails({
   workingOrgId,
   onSwitchToDeviceOrg,
   onDeviceUpdated,
+  renderRecord,
 }: DeviceDetailsProps) {
   // #9027: the record is in another org than the one the user is working in
   // (fleet view has no working org, so it never shows the cue).
   const scopeMismatch =
     workingOrgId != null && device.orgId !== "" && workingOrgId !== device.orgId;
   const { t } = useTranslation("devices");
-  usePageItemName(device.displayName || device.hostname);
-  const deviceName = device.displayName || device.hostname;
-  const showHostname = Boolean(device.hostname) && device.hostname !== deviceName;
+  useDeviceTitleFit(deviceName(device));
   const statsCurrent = metricsAreCurrent(device.status, metricsSampledAt);
   const formatStat = (value: number | null) =>
     statsCurrent && value !== null && Number.isFinite(value)
       ? formatPercent(value / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
       : "—";
-  // "Offline · last seen 25 minutes ago": state first when the machine is gone.
-  const lastSeenValid = !Number.isNaN(new Date(device.lastSeen).getTime()) && device.lastSeen !== "";
-  const statusText =
-    device.status === "offline" && lastSeenValid
-      ? t("deviceDetails.offlineLastSeen", { ago: formatTimeAgo(device.lastSeen) })
-      : statusLabels[device.status];
+  const lastSeenValid = hasLastSeen(device);
   // Enabled `device.detail.tabs` contributions, deterministically ordered.
   // Never throws — a registry failure or zero enabled contributions simply
   // appends no extension tabs (see useExtensionSlotDescriptors).
   const extensionTabDescriptors = useExtensionSlotDescriptors("device.detail.tabs", 1);
-  const [hashTab, setActiveTab] = useHashState<Tab>("overview", (hash) => {
-    // Normalize legacy links before Tickets reads its selection. replaceState
-    // does not emit hashchange, so do this on hash adoption, including reload.
+  // Old `#chat[/<id>]` links are Tickets links now. Before `useRecordHash`, so
+  // that it, and the Tickets tab after it, read the new form.
+  useHashState<undefined>(undefined, (hash) => {
     const legacy = parseHashGrammar(hash, ["chat"]);
     if (legacy.tab === "chat") {
       const next = writeHashKeys("#tickets", { chat: legacy.selection ? [legacy.selection] : null }, ["tickets"]);
       window.history.replaceState(window.history.state, "", next);
     }
-    return tabFromHash(hash);
+    return undefined;
   });
-  const [focusedAnomalyId, setFocusedAnomalyId] = useHashState<
-    string | undefined
-  >(undefined, anomalyIdFromHash);
-  const [highlightedExecutionId, setHighlightedExecutionId] = useHashState<
-    string | undefined
-  >(undefined, scriptExecutionIdFromHash);
-  const [performanceSection, setPerformanceSection] = useHashState<
-    "storage" | undefined
-  >(undefined, performanceSectionFromHash);
+  const place = useRecordHash();
+  const hashTab = tabFromHash(place.hash);
+  const focusedAnomalyId = anomalyIdFromHash(place.hash);
+  const highlightedExecutionId = scriptExecutionIdFromHash(place.hash);
+  const performanceSection = performanceSectionFromHash(place.hash);
   // Wave F (#9791): `#eventlog[/<source>]&from=&to=` hands the reliability
   // scoring window (and, where one exists, the exact source) to the Event log tab.
-  const [eventLogFilter, setEventLogFilter] = useHashState<
-    EventLogFilter | undefined
-  >(undefined, eventLogFilterFromHash);
+  const eventLogFilter = useMemo(() => eventLogFilterFromHash(place.hash), [place.hash]);
   // Whether the Overview Activity rail is collapsed to its thin vertical bar.
   // Starts collapsed so the page paints at full width during the async load and
   // never flashes a rail that then vanishes (the v0.85.0 stretch bug). Once the
@@ -453,15 +417,6 @@ export default function DeviceDetails({
   // Details tab; a save there bumps this so the header reloads them.
   const [factsVersion, bumpFactsVersion] = useReducer((n: number) => n + 1, 0);
 
-  const switchTab = (tab: Tab) => {
-    window.location.hash = tab;
-    setActiveTab(tab);
-    setFocusedAnomalyId(undefined);
-    setHighlightedExecutionId(undefined);
-    setEventLogFilter(undefined);
-    setPerformanceSection(undefined);
-  };
-
   // Use provided timezone or browser default
   const effectiveTimezone =
     timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -471,15 +426,6 @@ export default function DeviceDetails({
   // Everything else would land on a two-paragraph "not part of a linked group"
   // explainer, so the tab is omitted entirely rather than rendered dead.
   const isLinked = device.linkGroupId != null;
-
-  // `tabFromHash` validates against the static VALID_TABS list and cannot know
-  // about linkage, so a `#linked-profiles` deep link on an unlinked device
-  // would otherwise select a tab that has no button and no panel — a blank
-  // content area. Resolve it back to Overview here, where linkage is known.
-  const activeTab: Tab =
-    hashTab === "linked-profiles" && !isLinked
-      ? "overview"
-      : hashTab;
 
   // "Needs attention" counts per signal tab (GET /devices/:id/tab-counts).
   // Drives the badges and the promotion of by-default-empty tabs (Anomalies,
@@ -507,18 +453,6 @@ export default function DeviceDetails({
   useEffect(() => {
     setTabCounts(null);
   }, [device.id]);
-  useEffect(() => {
-    let cancelled = false;
-    fetchWithAuth(`/devices/${device.id}/tab-counts`)
-      .then(async (res) => (res.ok ? ((await res.json()) as { data?: DeviceTabCounts }).data ?? null : null))
-      .catch(() => null)
-      .then((data) => {
-        if (!cancelled && data) setTabCounts(data);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [device.id, activeTab, tabCountsNonce]);
 
   // Curated layout: only `primary` tabs sit in the row; everything else is
   // grouped inside "More" under these section headers. A `promoteOnCount`
@@ -532,19 +466,13 @@ export default function DeviceDetails({
     history: t("deviceDetails.tabGroups.history"),
     extensions: t("deviceDetails.tabGroups.extensions"),
   };
+  // A tab this device has no use for is not offered, but a link to it opens it:
+  // its panel says why there is nothing.
+  const offers = (tab: CoreTab, useful: boolean) => useful || hashTab === tab;
   const promoted = (count: number | undefined) => (count ?? 0) > 0;
 
-  const tabs: {
-    id: Tab;
-    label: string;
-    icon: React.ReactNode;
-    separator?: boolean;
-    title?: string;
-    primary?: boolean;
-    group?: string;
-    count?: number;
-    feature?: FeatureKey;
-  }[] = [
+  type DeviceTab = Omit<RecordTab<Device>, "id" | "render" | "secondary" | "separator"> & { id: Tab; primary?: boolean };
+  const offered: DeviceTab[] = [
     // --- Summary ---
     {
       id: "overview",
@@ -602,6 +530,7 @@ export default function DeviceDetails({
     },
     {
       id: "tickets",
+      hashKeys: ["chat"],
       primary: promoted(tabCounts?.tickets),
       group: groups.monitoring,
       count: tabCounts?.tickets,
@@ -620,21 +549,26 @@ export default function DeviceDetails({
     },
     {
       id: "eventlog",
+      hashKeys: ["from", "to", "source"],
       primary: true,
       group: groups.monitoring,
       label: t("deviceDetails.eventLog"),
       icon: <FileText className="h-4 w-4" />,
       title: t("deviceDetails.windowsMacosSystemEventLogs"),
     },
-    {
-      id: "topology",
-      // #9030: grouped, so it sits under the Monitoring header in "More"
-      // instead of orphaned above the first section.
-      group: groups.monitoring,
-      label: t("topology:title"),
-      icon: <Network className="h-4 w-4" />,
-      title: t("topology:title"),
-    },
+    ...(offers("topology", Boolean(device.siteId))
+      ? [
+          {
+            id: "topology" as Tab,
+            // #9030: grouped, so it sits under the Monitoring header in "More"
+            // instead of orphaned above the first section.
+            group: groups.monitoring,
+            label: t("topology:title"),
+            icon: <Network className="h-4 w-4" />,
+            title: t("topology:title"),
+          },
+        ]
+      : []),
     {
       id: "monitoring",
       group: groups.monitoring,
@@ -689,10 +623,9 @@ export default function DeviceDetails({
       title: t("deviceDetails.usbBluetoothAndConnectedDevices"),
     },
     // Workload hosts only (#8193): hostsWorkloads is true once any container
-    // or VM runtime is detected. A `#workloads` deep link still mounts the
-    // panel on other devices — it explains "no runtime" / "agent too old"
-    // rather than leaving a blank content area.
-    ...(device.hostsWorkloads
+    // or VM runtime is detected. A `#workloads` deep link still opens the
+    // panel on other devices: it explains "no runtime" / "agent too old".
+    ...(offers("workloads", Boolean(device.hostsWorkloads))
       ? [
           {
             id: "workloads" as Tab,
@@ -704,9 +637,9 @@ export default function DeviceDetails({
         ]
       : []),
     // Windows only (#4759): System Restore request ledger. A `#system-restore`
-    // deep link still mounts the panel on other devices, where the explicit
+    // deep link still opens the panel on other devices, where the explicit
     // empty state explains there is nothing recorded.
-    ...(device.os === "windows"
+    ...(offers("system-restore", device.os === "windows")
       ? [
           {
             id: "system-restore" as Tab,
@@ -815,7 +748,7 @@ export default function DeviceDetails({
     // Appended last, after every core tab; `extensionTabDescriptors` is
     // already deterministically ordered (order -> extension name ->
     // contribution id), so this preserves that order here too.
-    ...extensionTabDescriptors.map((descriptor, index) => ({
+    ...extensionTabDescriptors.map((descriptor) => ({
       id: `ext:${descriptor.key}` as ExtTab,
       label: descriptor.label ?? descriptor.extensionName,
       icon: <Puzzle className="h-4 w-4" />,
@@ -824,211 +757,67 @@ export default function DeviceDetails({
   ];
 
   // Primary tabs keep their declaration order in the row; separators only
-  // make sense between primaries, so re-derive them from group changes.
-  const visibleTabs = tabs.filter((tab) => tab.id !== "topology" || !!device.siteId);
-  const overflowTabs: OverflowTab[] = visibleTabs.map((tab, index) => {
-    const prev = visibleTabs[index - 1];
-    return {
-      id: tab.id,
-      label: tab.label,
-      icon: tab.icon,
-      title: tab.title,
-      count: tab.count,
-      feature: tab.feature,
-      group: tab.group,
-      secondary: !tab.primary,
-      separator: tab.primary ? Boolean(tab.group && prev?.group !== tab.group) : undefined,
-    };
+  // make sense between primaries, so derive them from group changes.
+  const tabs = offered.map(
+    ({ primary, ...tab }, index): RecordTab<Device> => ({
+      ...tab,
+      secondary: !primary,
+      separator: primary ? Boolean(tab.group && offered[index - 1]?.group !== tab.group) : undefined,
+      render: () => renderPanel(tab.id),
+    }),
+  );
+
+  // The selected tab is kept here and not by the shell: the panels read the rest
+  // of its segment, and a click on the open tab clears that.
+  const { permissions } = usePermissions();
+  const allIds = tabs.map((tab) => tab.id);
+  const visibleIds = permittedTabs(tabs, permissions).map((tab) => tab.id);
+  const ownKeys: OwnKeys = (hash) => tabs.find((tab) => tab.id === recordTabInHash(hash, allIds))?.hashKeys ?? [];
+  const resolvedTab = useActiveRecordTab(place, {
+    enabled: true,
+    settled: permissions !== undefined,
+    visibleIds,
+    allIds,
+    // An extension's tab arrives after the first render; its link waits for it.
+    resolveTab: (hash) => (hash.startsWith("ext:") ? tabFromHash(hash) : undefined),
+    ownKeys,
   });
+  // `#scripts/view=all`: the shell reads a first segment with a "=" as a key, not as a tab.
+  const activeTab = hashTab && visibleIds.includes(hashTab) ? hashTab : resolvedTab;
+  const switchTab = (tab: string) => {
+    // Without the selection inside the open tab, also when that is the tab chosen again.
+    const open = window.location.hash.replace(/^#([^/&=]+)\/[^&]*/, "#$1");
+    const next = withRecordTab(open, tab, ownKeys(open, tab));
+    place.rewritten.current = null;
+    if (next !== window.location.hash) {
+      window.location.hash = next;
+      seedRouterHistoryState();
+    }
+    place.setHash(next.slice(1));
+  };
 
-  return (
-    <div className="space-y-6">
-      {/* #9028: below md the card tightens (no icon tile, smaller padding),
-          the title clamps to two lines and the status pills wrap onto their own
-          line, so the header stays ~200px tall at 390px. md+ is unchanged. */}
-      {/* Title and actions sit side by side only from 2xl; below that the
-          action row stacks under the title. Side by side, the cluster is
-          capped at 70% so it wraps onto a second row instead of squeezing
-          the title down to an ellipsis. */}
-      <div className="rounded-lg border bg-card p-4 shadow-xs md:p-6">
-        <div className="flex flex-col gap-4 2xl:flex-row 2xl:flex-wrap 2xl:items-start 2xl:justify-between">
-          <div className="order-1 flex min-w-0 flex-1 items-start gap-4">
-            <div className="hidden h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-muted md:flex">
-              <Monitor className="h-7 w-7 text-muted-foreground" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 flex-col items-start gap-1.5 md:flex-row md:flex-wrap md:items-center md:gap-3">
-                <h1
-                  className="line-clamp-2 text-xl font-semibold tracking-tight [overflow-wrap:anywhere] md:line-clamp-1"
-                  title={deviceName}
-                >
-                  {deviceName}
-                </h1>
-                <div className="flex flex-wrap items-center gap-2 md:contents">
-                <span
-                  data-testid="device-status-pill"
-                  className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium ${statusColors[device.status]}`}
-                >
-                  {statusText}
-                </span>
-                {/* "Removed" says the record was offboarded; this says what
-                    happened to the agent on the actual machine (#3987).
-                    Renders nothing for any device that is not removed. */}
-                <UninstallStateBadge
-                  uninstall={device.uninstall}
-                  status={device.status}
-                />
-                {/* #8318: this record took over a reinstalled machine. */}
-                <ReinstalledBadge lastReattachedAt={device.lastReattachedAt} />
-                <DeviceIsolationBadge deviceId={device.id} />
-                <DeviceBackupActivityBadge deviceId={device.id} orgId={device.orgId || undefined} />
-                {device.pendingReboot && (
-                  <span
-                    data-testid="device-pending-reboot-badge"
-                    title={t("deviceDetails.theOsReportsAPendingReboot")}
-                    className="inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium bg-warning/15 text-warning border-warning/30"
-                  >
-                    {t("deviceDetails.rebootPending")}{" "}
-                  </span>
-                )}
-                {/* A restart BOOKED for a specific instant (#3207 W5) — the
-                    complement of the OS-level "reboot pending" flag beside it,
-                    not a replacement for it. Renders nothing when nothing is
-                    scheduled, which is the steady state for most devices. */}
-                <RebootScheduledBadge
-                  rebootScheduledAt={device.rebootScheduledAt}
-                  rebootDeadline={device.rebootDeadline}
-                  rebootSource={device.rebootSource}
-                  rebootDeferralsUsed={device.rebootDeferralsUsed}
-                  rebootMaxDeferrals={device.rebootMaxDeferrals}
-                />
-                </div>
-              </div>
-              {/* One name in the h1; the hostname appears once, here, only when
-                  it differs. Org/site links sit in the foreground colour with a
-                  resting underline so they read as links beside plain text. */}
-              <p
-                data-testid="device-header-subline"
-                className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground"
-              >
-                {/* Facts on one line, location on the next. Items are set
-                    apart by spacing rather than "·" separators: a separator
-                    strands itself at a line edge whenever the row wraps. */}
-                {showHostname && (
-                  <span data-testid="device-header-hostname" className="font-mono">
-                    {device.hostname}
-                  </span>
-                )}
-                <span>{formatOsLabel(device.os, device.osVersion, device.osBuild)}</span>
-                <span>
-                  {t("deviceDetails.agentV")}
-                  {device.agentVersion}
-                </span>
-              </p>
-              <p
-                data-testid="device-header-location"
-                className="mt-0.5 text-sm text-muted-foreground"
-              >
-                <span>
-                  <Trans
-                    t={t}
-                    i18nKey="deviceDetails.locatedIn"
-                    components={{
-                      org: (
-                        <EntityLink
-                          kind="org"
-                          id={device.orgId}
-                          name={device.orgName}
-                          className={device.orgId ? SUBLINE_LINK : undefined}
-                        />
-                      ),
-                      site: (
-                        <EntityLink
-                          kind="site"
-                          id={device.siteId}
-                          name={device.siteName}
-                          className={device.siteId ? SUBLINE_LINK : undefined}
-                        />
-                      ),
-                    }}
-                  />
-                </span>
-              </p>
-              {/* #9027: same idea as the org record's "Workspace: X" chip. Not
-                  a live region — it describes the page, it is not an event. */}
-              {scopeMismatch && (
-                <p
-                  data-testid="device-scope-cue"
-                  className="mt-2 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground"
-                >
-                  <span>{t("deviceDetails.scopeCue.viewing", { org: device.orgName })}</span>
-                  {onSwitchToDeviceOrg && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        data-testid="device-scope-switch"
-                        onClick={onSwitchToDeviceOrg}
-                        className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
-                      >
-                        {t("deviceDetails.scopeCue.switch", { org: device.orgName })}
-                      </button>
-                    </>
-                  )}
-                </p>
-              )}
-            </div>
-          </div>
-          {/* Identity strip: model, serial, LAN IP, warranty, contact,
-              placement and linked network assets (see DeviceHeaderFacts for
-              the test a fact must pass to live here). A full-width line of
-              the header, not part of the title column, which is too narrow
-              beside the 2xl action cluster. Below 2xl it sits between the
-              title and the actions; at 2xl it wraps under both. Indented to
-              the title text (icon 3.5rem + gap 1rem) from md. */}
-          <div className="order-2 -mt-2 empty:hidden md:pl-[4.5rem] 2xl:order-3 2xl:mt-0 2xl:basis-full">
-            <DeviceHeaderFacts
-              device={device}
-              factsVersion={factsVersion}
-              onOpenTab={(tab) => {
-                // Its only link is "Warranty details": land on that section,
-                // also when the Details tab is already open.
-                switchTab(tab);
-                revealDeviceTab(tab, DEVICE_WARRANTY_SECTION_ID);
-              }}
-            />
-          </div>
-          <div className="order-3 2xl:order-2 2xl:max-w-[70%] 2xl:shrink-0">
-            <DeviceActions
-              device={device}
-              onAction={onAction}
-              extraActions={<WispTalkButton kind="device" id={device.id} orgId={device.orgId} label={deviceName} />}
-            />
-          </div>
-        </div>
-      </div>
+  useEffect(() => {
+    let cancelled = false;
+    fetchWithAuth(`/devices/${device.id}/tab-counts`)
+      .then(async (res) => (res.ok ? ((await res.json()) as { data?: DeviceTabCounts }).data ?? null : null))
+      .catch(() => null)
+      .then((data) => {
+        if (!cancelled && data) setTabCounts(data);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [device.id, activeTab, tabCountsNonce]);
 
-      <MacOSPermissionsBanner deviceId={device.id} osType={device.os} />
-
-      {/* Collision enrollment review (#2764) — inert unless the row carries a
-          possible-replacement link. */}
-      <PossibleReplacementBanner
-        possibleReplacementOfDeviceId={device.possibleReplacementOfDeviceId}
-        sourceDeviceId={device.id}
-        sourceOrgId={device.orgId || undefined}
-      />
-
-      <OverflowTabs
-        tabs={overflowTabs}
-        activeTab={activeTab}
-        onTabChange={(id) => switchTab(id as Tab)}
-        testIdPrefix="device-tab-"
-        mobileMode="scroll"
-      />
-
-      {activeTab === "overview" && (
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          <div data-testid="device-overview-main" className="min-w-0 flex-1 space-y-6">
+  const renderPanel = (tab: string): ReactNode => (
+    <>
+      {tab === "overview" && (
+        <div
+          className={`grid gap-6 lg:items-start ${
+            activityCollapsed ? "lg:grid-cols-[minmax(0,1fr)_2.75rem]" : "lg:grid-cols-[minmax(0,1fr)_20rem]"
+          }`}
+        >
+          <div data-testid="device-overview-main" className="min-w-0 space-y-6">
             {/* #9029: blocks run in triage order — (1) state + what is open,
                 (2) health, (3) reliability, (4) the performance chart — and
                 Overview ENDS there. Contacts, warranty and placement surface
@@ -1104,9 +893,7 @@ export default function DeviceDetails({
           {/* #9030: the rail collapses instantly — animating `width` reflowed
               the whole Overview column on every frame. */}
           <div
-            className={`w-full shrink-0 overflow-hidden ${
-              activityCollapsed ? "lg:w-11 lg:self-stretch" : "lg:w-80"
-            }`}
+            className={`min-w-0 overflow-hidden ${activityCollapsed ? "lg:self-stretch" : ""}`}
           >
             {/* #5022 W02 — mounted above the activity feed; renders nothing
                 when there is no recorded AI activity in the window. */}
@@ -1122,22 +909,22 @@ export default function DeviceDetails({
         </div>
       )}
 
-      {activeTab === "details" && (
+      {tab === "details" && (
         <div className="space-y-8">
           <DeviceInfoTab deviceId={device.id} onSaved={onDeviceUpdated} onWarrantyChanged={bumpFactsVersion} />
           <DeviceAssetRecord device={device} onPlacementSaved={bumpFactsVersion} />
         </div>
       )}
 
-      {activeTab === "linked-profiles" && (
+      {tab === "linked-profiles" && (
         <DeviceLinkedProfilesTab deviceId={device.id} />
       )}
 
-      {activeTab === "hardware" && (
+      {tab === "hardware" && (
         <DeviceHardwareInventory deviceId={device.id} />
       )}
 
-      {activeTab === "software" && (
+      {tab === "software" && (
         <DeviceSoftwareInventory
           deviceId={device.id}
           timezone={effectiveTimezone}
@@ -1145,7 +932,7 @@ export default function DeviceDetails({
         />
       )}
 
-      {activeTab === "patches" && (
+      {tab === "patches" && (
         <DevicePatchStatusTab
           deviceId={device.id}
           timezone={effectiveTimezone}
@@ -1153,14 +940,14 @@ export default function DeviceDetails({
         />
       )}
 
-      {activeTab === "vulnerabilities" && (
+      {tab === "vulnerabilities" && (
         <DeviceVulnerabilitiesTab
           deviceId={device.id}
           timezone={effectiveTimezone}
         />
       )}
 
-      {activeTab === "filesystem" && (
+      {tab === "filesystem" && (
         <DeviceFilesystemTab
           deviceId={device.id}
           osType={device.os}
@@ -1175,7 +962,7 @@ export default function DeviceDetails({
         />
       )}
 
-      {activeTab === "security" && (
+      {tab === "security" && (
         <DeviceSecurityTab
           deviceId={device.id}
           orgId={device.orgId}
@@ -1183,41 +970,41 @@ export default function DeviceDetails({
         />
       )}
 
-      {activeTab === "workloads" && (
+      {tab === "workloads" && (
         <DeviceWorkloadsTab
           deviceId={device.id}
           timezone={effectiveTimezone}
         />
       )}
 
-      {activeTab === "system-restore" && (
+      {tab === "system-restore" && (
         <DeviceRestorePointAttempts deviceId={device.id} />
       )}
 
-      {activeTab === "peripherals" && (
+      {tab === "peripherals" && (
         <DevicePeripheralsTab
           deviceId={device.id}
           timezone={effectiveTimezone}
         />
       )}
 
-      {activeTab === "management" && (
+      {tab === "management" && (
         <DeviceManagementTab deviceId={device.id} />
       )}
 
-      {activeTab === "onedrive" && (
+      {tab === "onedrive" && (
         <DeviceOneDriveTab deviceId={device.id} />
       )}
 
-      {activeTab === "effective-config" && (
+      {tab === "effective-config" && (
         <DeviceEffectiveConfigTab deviceId={device.id} />
       )}
 
-      {activeTab === "alerts" && (
+      {tab === "alerts" && (
         <DeviceAlertHistory deviceId={device.id} timezone={effectiveTimezone} />
       )}
 
-      {activeTab === "anomalies" && (
+      {tab === "anomalies" && (
         <DeviceAnomaliesPanel
           deviceId={device.id}
           focusedAnomalyId={focusedAnomalyId}
@@ -1225,13 +1012,13 @@ export default function DeviceDetails({
         />
       )}
 
-      {activeTab === "tickets" && <DeviceTicketsTab deviceId={device.id} orgId={device.orgId || undefined} />}
+      {tab === "tickets" && <DeviceTicketsTab deviceId={device.id} orgId={device.orgId || undefined} />}
 
-      {activeTab === "operator-tasks" && (
+      {tab === "operator-tasks" && (
         <OperatorTaskActivityFeed deviceId={device.id} />
       )}
 
-      {activeTab === "scripts" && (
+      {tab === "scripts" && (
         <DeviceScriptHistory
           deviceId={device.id}
           orgId={device.orgId}
@@ -1241,7 +1028,7 @@ export default function DeviceDetails({
         />
       )}
 
-      {activeTab === "performance" && (
+      {tab === "performance" && (
         <div className="space-y-6">
           <DevicePerformanceGraphs
             deviceId={device.id}
@@ -1252,14 +1039,14 @@ export default function DeviceDetails({
         </div>
       )}
 
-      {activeTab === "boot-performance" && (
+      {tab === "boot-performance" && (
         <DeviceBootPerformanceTab
           deviceId={device.id}
           timezone={effectiveTimezone}
         />
       )}
 
-      {activeTab === "eventlog" && (
+      {tab === "eventlog" && (
         <DeviceLogsTab
           deviceId={device.id}
           timezone={effectiveTimezone}
@@ -1268,9 +1055,9 @@ export default function DeviceDetails({
         />
       )}
 
-      {activeTab === "topology" && <TopologyEntry siteId={device.siteId} deviceId={device.id} orgId={device.orgId} />}
+      {tab === "topology" && <TopologyEntry siteId={device.siteId} deviceId={device.id} orgId={device.orgId} />}
 
-      {activeTab === "monitoring" && (
+      {tab === "monitoring" && (
         <DeviceMonitoringTab
           deviceId={device.id}
           deviceName={device.displayName || device.hostname}
@@ -1278,40 +1065,40 @@ export default function DeviceDetails({
         />
       )}
 
-      {activeTab === "compliance" && (
+      {tab === "compliance" && (
         <DeviceComplianceTab
           deviceId={device.id}
           timezone={effectiveTimezone}
         />
       )}
 
-      {activeTab === "activities" && (
+      {tab === "activities" && (
         <DeviceEventLogViewer
           deviceId={device.id}
           timezone={effectiveTimezone}
         />
       )}
 
-      {activeTab === "connections" && (
+      {tab === "connections" && (
         <DeviceNetworkConnections deviceId={device.id} />
       )}
 
-      {activeTab === "ip-history" && (
+      {tab === "ip-history" && (
         <DeviceIpHistoryTab deviceId={device.id} />
       )}
 
-      {activeTab === "change-history" && (
+      {tab === "change-history" && (
         <DeviceChangeHistoryTab deviceId={device.id} />
       )}
 
-      {activeTab === "playbooks" && (
+      {tab === "playbooks" && (
         <DevicePlaybookHistory
           deviceId={device.id}
           timezone={effectiveTimezone}
         />
       )}
 
-      {activeTab === "backup" && (
+      {tab === "backup" && (
         <DeviceBackupTab
           deviceId={device.id}
           // 'unknown' (#5213 network rows, #4622 manual assets) never reaches
@@ -1323,7 +1110,7 @@ export default function DeviceDetails({
         />
       )}
 
-      {activeTab.startsWith("ext:") && (
+      {tab.startsWith("ext:") && (
         // Scoped to exactly the active extension's descriptor — never
         // mounts every enabled device.detail.tabs contribution at once.
         // CONTEXT: only the documented DeviceDetailTabContextV1 shape (no
@@ -1331,7 +1118,7 @@ export default function DeviceDetails({
         <ExtensionSlotHost
           slot="device.detail.tabs"
           contractVersion={1}
-          descriptorKey={activeTab.slice("ext:".length)}
+          descriptorKey={tab.slice("ext:".length)}
           context={{
             contractVersion: 1,
             deviceId: device.id,
@@ -1340,6 +1127,54 @@ export default function DeviceDetails({
           }}
         />
       )}
-    </div>
+    </>
+  );
+
+  const layout: DeviceRecordLayout = {
+    kind: "device",
+    id: device.id,
+    object: t("deviceRecord.object"),
+    testId: "device",
+    headerClassName: DEVICE_HEADER_CLASS,
+    // Drawn by the page, above the banner for active sessions.
+    breadcrumbs: () => [],
+    header: () =>
+      deviceHeader(t, device, {
+        scopeMismatch,
+        onSwitchToDeviceOrg,
+        identityStrip: (
+          <DeviceHeaderFacts
+            device={device}
+            factsVersion={factsVersion}
+            onOpenTab={(tab) => {
+              // Its only link is "Warranty details": land on that section,
+              // also when the Details tab is already open.
+              switchTab(tab);
+              revealDeviceTab(tab, DEVICE_WARRANTY_SECTION_ID);
+            }}
+          />
+        ),
+        actions: (
+          <DeviceActions
+            device={device}
+            onAction={onAction}
+            extraActions={<WispTalkButton kind="device" id={device.id} orgId={device.orgId} label={deviceName(device)} />}
+          />
+        ),
+      }),
+    tabs: () => tabs,
+    activeTab,
+    onTabChange: switchTab,
+  };
+
+  return renderRecord ? (
+    renderRecord(layout)
+  ) : (
+    <RecordPage<Device>
+      {...layout}
+      record={device}
+      status="ready"
+      home={{ href: "/devices", label: t("deviceDetailPage.backToDevices") }}
+    />
   );
 }

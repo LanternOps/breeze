@@ -5873,5 +5873,14 @@
     "presetLabel": "Standort: {{name}}",
     "empty": "Noch keine Geräte an {{name}}",
     "addDevice": "Gerät hinzufügen"
+  },
+  "deviceRecord": {
+    "object": "Gerät",
+    "hostname": "Hostname",
+    "os": "Betriebssystem",
+    "agent": "Agent",
+    "forbidden": "Sie haben keinen Zugriff auf dieses Gerät.",
+    "errorTitle": "Dieses Gerät konnte nicht geladen werden",
+    "notFoundDetail": "Gerät nicht gefunden. Möglicherweise wurde es gelöscht, oder der Link ist veraltet."
   }
 }

@@ -5873,5 +5873,14 @@
     "presetLabel": "Sitio: {{name}}",
     "empty": "Aún no hay dispositivos en {{name}}",
     "addDevice": "Agregar dispositivo"
+  },
+  "deviceRecord": {
+    "object": "dispositivo",
+    "hostname": "Nombre de host",
+    "os": "Sistema operativo",
+    "agent": "Agente",
+    "forbidden": "No tienes acceso a este dispositivo.",
+    "errorTitle": "No se pudo cargar este dispositivo",
+    "notFoundDetail": "No se encontró el dispositivo. Es posible que se haya eliminado o que el enlace esté desactualizado."
   }
 }

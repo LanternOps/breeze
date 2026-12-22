@@ -5873,5 +5873,14 @@
     "presetLabel": "Site: {{name}}",
     "empty": "No devices at {{name}} yet",
     "addDevice": "Add device"
+  },
+  "deviceRecord": {
+    "object": "device",
+    "hostname": "Hostname",
+    "os": "OS",
+    "agent": "Agent",
+    "forbidden": "You do not have access to this device.",
+    "errorTitle": "This device could not be loaded",
+    "notFoundDetail": "Device not found. It may have been deleted, or the link is out of date."
   }
 }

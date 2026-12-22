@@ -5873,5 +5873,14 @@
     "presetLabel": "Site : {{name}}",
     "empty": "Aucun appareil à {{name}} pour l'instant",
     "addDevice": "Ajouter un appareil"
+  },
+  "deviceRecord": {
+    "object": "appareil",
+    "hostname": "Nom d’hôte",
+    "os": "Système d’exploitation",
+    "agent": "Agent",
+    "forbidden": "Vous n’avez pas accès à cet appareil.",
+    "errorTitle": "Impossible de charger cet appareil",
+    "notFoundDetail": "Appareil introuvable. Il a peut-être été supprimé, ou le lien n’est plus à jour."
   }
 }
