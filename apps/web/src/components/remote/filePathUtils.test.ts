@@ -135,6 +135,11 @@ describe('joinRemotePath', () => {
     expect(() => joinRemotePath('C:\\Users', 'sub\\dir')).toThrow('Invalid path segment');
   });
 
+  it('takes a backslash in a POSIX name as a character like the rest', () => {
+    expect(joinRemotePath('/srv', 'logs\\old.txt')).toBe('/srv/logs\\old.txt');
+    expect(() => joinRemotePath('/srv', 'logs\\../old.txt')).toThrow('Invalid path segment');
+  });
+
   it('rejects empty name', () => {
     expect(() => joinRemotePath('/Users', '')).toThrow('Invalid path segment');
   });

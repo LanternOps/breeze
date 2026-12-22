@@ -119,7 +119,9 @@ export function getPathBaseName(path: string): string {
 }
 
 export function joinRemotePath(basePath: string, name: string): string {
-  if (!name || name === '.' || name === '..' || /[/\\]/.test(name) || name.includes('\0')) {
+  // In a POSIX name a backslash is a character like the rest.
+  const separators = isWindowsPath(basePath) ? /[/\\]/ : /\//;
+  if (!name || name === '.' || name === '..' || separators.test(name) || name.includes('\0')) {
     throw new Error(`Invalid path segment: ${JSON.stringify(name)}`);
   }
 
