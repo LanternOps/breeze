@@ -95,6 +95,8 @@ describe('command reconcile policy registry', () => {
   });
 
   it('ephemeral and rowless types are leave', () => {
+    // Some are not server command types at all, so they log as unknown.
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     // The agent's isEphemeralCommand list and backup_run (no device_commands row).
     for (const type of [
       'terminal_start',
@@ -113,10 +115,7 @@ describe('command reconcile policy registry', () => {
       'http_request',
       'backup_run',
     ]) {
-      const policy = Object.hasOwn(COMMAND_RECONCILE_POLICY_REGISTRY, type)
-        ? COMMAND_RECONCILE_POLICY_REGISTRY[type]
-        : 'leave';
-      expect(policy, type).toBe('leave');
+      expect(reconcilePolicyFor(type), type).toBe('leave');
     }
   });
 
