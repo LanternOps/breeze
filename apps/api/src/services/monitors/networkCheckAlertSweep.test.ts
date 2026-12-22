@@ -10,6 +10,9 @@ const {
   selectResults,
   selectMock,
   resolveAlertDeviceMock,
+  runWithAlertDevicesMock,
+  loadPoliciesMock,
+  resolveMonitorsMock,
   evaluateForDeviceMock,
   detachMock,
   captureExceptionMock,
@@ -31,6 +34,9 @@ const {
     selectResults,
     selectMock: vi.fn(() => ({ from: () => ({ where: () => chain() }) })),
     resolveAlertDeviceMock: vi.fn(),
+    runWithAlertDevicesMock: vi.fn((_chosen: unknown, fn: () => unknown) => fn()),
+    loadPoliciesMock: vi.fn(),
+    resolveMonitorsMock: vi.fn(),
     evaluateForDeviceMock: vi.fn(),
     detachMock: vi.fn(),
     captureExceptionMock: vi.fn(),
@@ -79,7 +85,12 @@ vi.mock('../../db/schema', () => ({
 }));
 vi.mock('../alertService', () => ({ evaluateNetworkCheckAlertsForDevice: evaluateForDeviceMock }));
 vi.mock('./episodeService', () => ({ detachMonitorFromDevice: detachMock }));
-vi.mock('./networkCheckAlertDevice', () => ({ resolveNetworkCheckAlertDeviceForMonitor: resolveAlertDeviceMock }));
+vi.mock('./networkCheckAlertDevice', () => ({
+  resolveNetworkCheckAlertDeviceForMonitor: resolveAlertDeviceMock,
+  runWithNetworkCheckAlertDevices: runWithAlertDevicesMock,
+}));
+vi.mock('../alertEvaluationPolicySet', () => ({ loadAlertEvaluationPolicies: loadPoliciesMock }));
+vi.mock('./monitorResolver', () => ({ resolveMonitorsForDevice: resolveMonitorsMock }));
 vi.mock('../sentry', () => ({ captureException: captureExceptionMock }));
 
 import { evaluateNetworkCheckAlertsForOrg, selectNetworkCheckOrgIds } from './networkCheckAlertSweep';
@@ -87,10 +98,18 @@ import { evaluateNetworkCheckAlertsForOrg, selectNetworkCheckOrgIds } from './ne
 const ORG = 'org-a';
 const PARTNER = 'partner-1';
 
+/** What the sweep hands the evaluation: the device's set with the resolution made from it. */
+const policiesOf = (deviceId: string) => ({
+  policySet: { deviceId }, monitorResolution: { kind: 'resolved', monitors: [], of: deviceId },
+});
+
 beforeEach(() => {
   selectResults.length = 0;
   vi.clearAllMocks();
   evaluateForDeviceMock.mockResolvedValue([]);
+  runWithAlertDevicesMock.mockImplementation((_chosen: unknown, fn: () => unknown) => fn());
+  loadPoliciesMock.mockImplementation(async (deviceId: string) => ({ policySet: { deviceId } }));
+  resolveMonitorsMock.mockImplementation(async (deviceId: string) => ({ kind: 'resolved', monitors: [], of: deviceId }));
   detachMock.mockResolvedValue(undefined);
 });
 
@@ -130,11 +149,52 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
 
     const result = await evaluateNetworkCheckAlertsForOrg(ORG);
 
-    expect(resolveAlertDeviceMock).toHaveBeenCalledWith({ orgId: ORG, assetId: null, monitorId: 'mon-1' });
+    expect(resolveAlertDeviceMock).toHaveBeenCalledWith({ orgId: ORG, assetId: null, monitorId: 'mon-1' }, expect.any(Function));
     expect(evaluateForDeviceMock).toHaveBeenCalledTimes(1);
-    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-b', new Set(['mon-1']));
+    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-b', new Set(['mon-1']), policiesOf('device-b'));
     expect(result.alertIds).toEqual(['alert-1']);
     expect(result.devicesEvaluated).toBe(1);
+  });
+
+  it('reads each device once for all checks, and hands the chosen devices to the evaluation (#14572)', async () => {
+    pushOrgAndChecks([
+      { id: 'nm-1', assetId: null, monitorId: 'mon-1' },
+      { id: 'nm-2', assetId: null, monitorId: 'mon-2' },
+    ]);
+    selectResults.push([]);
+    resolveAlertDeviceMock.mockImplementation(async (_check: unknown, read: (id: string) => Promise<unknown>) => {
+      await read('device-a');
+      expect(await read('device-b')).toEqual({ kind: 'resolved', monitors: [], of: 'device-b' });
+      return 'device-b';
+    });
+
+    await evaluateNetworkCheckAlertsForOrg(ORG);
+
+    expect(loadPoliciesMock.mock.calls).toEqual([['device-a'], ['device-b']]);
+    expect(resolveMonitorsMock).toHaveBeenCalledTimes(2);
+    expect(runWithAlertDevicesMock).toHaveBeenCalledExactlyOnceWith(
+      { orgId: ORG, byMonitor: new Map([['mon-1', 'device-b'], ['mon-2', 'device-b']]) }, expect.any(Function),
+    );
+  });
+
+  it('a device whose read failed is asked for again by the next check', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    pushOrgAndChecks([
+      { id: 'nm-1', assetId: null, monitorId: 'mon-1' },
+      { id: 'nm-2', assetId: null, monitorId: 'mon-2' },
+    ]);
+    selectResults.push([]);
+    loadPoliciesMock.mockRejectedValueOnce(new Error('read failed'));
+    resolveAlertDeviceMock.mockImplementation(async (_check: unknown, read: (id: string) => Promise<unknown>) => {
+      await read('device-b');
+      return 'device-b';
+    });
+
+    const result = await evaluateNetworkCheckAlertsForOrg(ORG);
+
+    expect(result).toMatchObject({ checksFailed: 1, devicesEvaluated: 1 });
+    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-b', new Set(['mon-2']), policiesOf('device-b'));
+    consoleErrorSpy.mockRestore();
   });
 
   it('evaluates the alert device whether or not it is online — the resolver never looks at status and neither does the sweep', async () => {
@@ -145,7 +205,7 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
 
     const result = await evaluateNetworkCheckAlertsForOrg(ORG);
 
-    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-offline', new Set(['mon-1']));
+    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-offline', new Set(['mon-1']), policiesOf('device-offline'));
     expect(result.alertIds).toEqual(['alert-1']);
     // No devices read at all in the sweep itself: org, checks, stale scan.
     expect(selectMock).toHaveBeenCalledTimes(3);
@@ -164,8 +224,8 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
     const result = await evaluateNetworkCheckAlertsForOrg(ORG);
 
     expect(evaluateForDeviceMock).toHaveBeenCalledTimes(2);
-    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-b', new Set(['mon-1', 'mon-2']));
-    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-linked', new Set(['mon-3']));
+    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-b', new Set(['mon-1', 'mon-2']), policiesOf('device-b'));
+    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-linked', new Set(['mon-3']), policiesOf('device-linked'));
     expect(result.checks).toBe(3);
     expect(result.devicesEvaluated).toBe(2);
   });
@@ -267,7 +327,7 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
     const result = await evaluateNetworkCheckAlertsForOrg(ORG);
 
     expect(result.checksFailed).toBe(1);
-    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-b', new Set(['mon-2']));
+    expect(evaluateForDeviceMock).toHaveBeenCalledWith('device-b', new Set(['mon-2']), policiesOf('device-b'));
     expect(result.alertIds).toEqual(['alert-2']);
     expect(captureExceptionMock).toHaveBeenCalledWith(
       expect.any(Error),

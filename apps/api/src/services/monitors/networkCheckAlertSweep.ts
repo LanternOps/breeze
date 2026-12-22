@@ -3,7 +3,9 @@ import { db, withDbTransactionIfHeld } from '../../db';
 import { monitorDeviceState, networkMonitors, organizations } from '../../db/schema';
 import { evaluateNetworkCheckAlertsForDevice } from '../alertService';
 import { detachMonitorFromDevice } from './episodeService';
-import { resolveNetworkCheckAlertDeviceForMonitor } from './networkCheckAlertDevice';
+import { loadAlertEvaluationPolicies, type AlertEvaluationPolicies } from '../alertEvaluationPolicySet';
+import { resolveMonitorsForDevice, type MonitorResolution } from './monitorResolver';
+import { resolveNetworkCheckAlertDeviceForMonitor, runWithNetworkCheckAlertDevices } from './networkCheckAlertDevice';
 import { captureException } from '../sentry';
 import { alertEligibleOrgCondition, isAlertEligibleOrg } from '../alertSweepEligibility';
 
@@ -34,6 +36,11 @@ import { alertEligibleOrgCondition, isAlertEligibleOrg } from '../alertSweepElig
  *   4. any open episode a check still holds on a device that is no longer its
  *      alert device is closed as `monitor_detached`, so the alert device can
  *      move (a newer device enrolls) without a stranded episode.
+ *
+ * Each device is resolved ONCE per org per tick (#14572), whichever check asks
+ * first: the choice of the alert device, the evaluation on it and the verdict
+ * handler all use that one resolution. Nothing is kept for the next tick or
+ * shared with another org.
  *
  * Runs under the same system DB context the alert worker already uses for
  * `evaluate-device`; nothing here escalates further.
@@ -72,6 +79,26 @@ export async function selectNetworkCheckOrgIds(): Promise<string[]> {
     ));
 
   return orgs.map((o) => o.id);
+}
+
+interface SweptDevice {
+  resolution: MonitorResolution;
+  /** For the evaluation; undefined when the device is gone (it then finds that itself). */
+  policies: AlertEvaluationPolicies | undefined;
+}
+
+/** Reads each device's policy and monitors once. For ONE org's pass; a failed read is not kept, so the next check asks again. */
+function createDeviceReader(): (deviceId: string) => Promise<SweptDevice> {
+  const read = new Map<string, SweptDevice>();
+  return async (deviceId) => {
+    const known = read.get(deviceId);
+    if (known) return known;
+    const loaded = await loadAlertEvaluationPolicies(deviceId);
+    const resolution = await resolveMonitorsForDevice(deviceId, db, loaded);
+    const device: SweptDevice = { resolution, policies: loaded && { ...loaded, monitorResolution: resolution } };
+    read.set(deviceId, device);
+    return device;
+  };
 }
 
 export interface NetworkCheckOrgSweepResult {
@@ -144,13 +171,17 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
   // ONE alert device per check. Group by device so an org whose checks all
   // land on the same device (the common case: no asset binding) costs one
   // resolution pass, not one per check.
+  const readDevice = createDeviceReader();
   const alertDeviceByMonitor = new Map<string, string>();
   const monitorsByDevice = new Map<string, Set<string>>();
   for (const check of checks) {
     const monitorId = check.monitorId as string;
     let deviceId: string | null;
     try {
-      deviceId = await resolveNetworkCheckAlertDeviceForMonitor({ orgId, assetId: check.assetId, monitorId });
+      deviceId = await resolveNetworkCheckAlertDeviceForMonitor(
+        { orgId, assetId: check.assetId, monitorId },
+        async (id) => (await readDevice(id)).resolution,
+      );
     } catch (error) {
       // One check's resolution failure must not cost the org's other checks
       // their evaluation this tick.
@@ -184,7 +215,11 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
   const evaluatedMonitorIds = new Set<string>();
   for (const [deviceId, monitorIds] of monitorsByDevice) {
     try {
-      const created = await evaluateNetworkCheckAlertsForDevice(deviceId, monitorIds);
+      const { policies } = await readDevice(deviceId);
+      const created = await runWithNetworkCheckAlertDevices(
+        { orgId, byMonitor: alertDeviceByMonitor },
+        () => evaluateNetworkCheckAlertsForDevice(deviceId, monitorIds, policies),
+      );
       result.devicesEvaluated++;
       result.alertIds.push(...created);
       for (const id of monitorIds) evaluatedMonitorIds.add(id);

@@ -55,9 +55,8 @@ import { isDeviceEligibleForAlertEvaluation } from './alertSweepEligibility';
 import { runWithDiskRunwayDay } from './alertConditions/handlers/diskRunway';
 import { refreshOpenDiskRunwayAlertMessages } from './monitors/diskRunway/messageRefresh';
 import { resolveMaintenanceConfigForDevice, isInMaintenanceWindow } from './featureConfigResolver';
-import { loadAlertEvaluationPolicies } from './alertEvaluationPolicySet';
+import { loadAlertEvaluationPolicies, type AlertEvaluationPolicies } from './alertEvaluationPolicySet';
 import { hierarchyFor } from './deviceHierarchy';
-import type { DevicePolicySetOpts } from './devicePolicySet';
 import {
   readClosedCursors, readOpenCursors, advanceOpenCursors, advanceOpenRuleCursors,
   mergeCursors, freezeRecoveryCursor, resolveSideCursors, contextWithCursorSql,
@@ -1102,7 +1101,7 @@ function alertRuleOwnershipCondition(orgId: string, partnerId: string | null): S
  * settings. The alert evaluation passes the policies it loaded
  * (`loadAlertEvaluationPolicies`, #14571); every other caller reads here.
  */
-export async function getApplicableRules(deviceId: string, policies?: DevicePolicySetOpts): Promise<RuleWithTemplate[]> {
+export async function getApplicableRules(deviceId: string, policies?: AlertEvaluationPolicies): Promise<RuleWithTemplate[]> {
   const hierarchy = hierarchyFor(deviceId, policies);
   // Get device info
   const [device] = hierarchy
@@ -1157,7 +1156,7 @@ export async function getApplicableRules(deviceId: string, policies?: DevicePoli
   // here) contributes no monitor-target rules either — same as a genuine zero,
   // since this function already returned [] earlier if the device never
   // existed for the `device` lookup above (#5677).
-  const monitorResolution = await resolveMonitorsForDevice(deviceId, db, policies);
+  const monitorResolution = policies?.monitorResolution ?? await resolveMonitorsForDevice(deviceId, db, policies);
   const effectiveMonitors = monitorResolution.kind === 'resolved' ? monitorResolution.monitors : [];
   const enabledMonitorIds = effectiveMonitors.filter((m) => m.enabled).map((m) => m.monitorId);
   if (enabledMonitorIds.length > 0) {
@@ -1305,7 +1304,7 @@ export async function getApplicableRules(deviceId: string, policies?: DevicePoli
  */
 type DeviceEvaluationMode =
   | { kind: 'device_sweep' }
-  | { kind: 'network_check'; monitorIds: ReadonlySet<string> }
+  | { kind: 'network_check'; monitorIds: ReadonlySet<string>; policies?: AlertEvaluationPolicies }
   | { kind: 'disk_runway' };
 
 /**
@@ -1348,13 +1347,17 @@ export async function evaluateDeviceAlerts(deviceId: string): Promise<string[]> 
  * sweep (episode seam, cooldown, flapping, dedupe per rule+device) so the alert
  * is indistinguishable from any other monitor alert; only the rule selection
  * and the detach scan differ. The device may be OFFLINE — that is the point.
+ *
+ * `policies` is what the sweep read to choose this device (#14572); the
+ * evaluation acts on it instead of reading the device's policy again.
  */
 export async function evaluateNetworkCheckAlertsForDevice(
   deviceId: string,
   monitorIds: ReadonlySet<string>,
+  policies?: AlertEvaluationPolicies,
 ): Promise<string[]> {
   if (monitorIds.size === 0) return [];
-  return evaluateDeviceAlertsInMode(deviceId, { kind: 'network_check', monitorIds });
+  return evaluateDeviceAlertsInMode(deviceId, { kind: 'network_check', monitorIds, policies });
 }
 
 /**
@@ -1419,7 +1422,8 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     // by the maintenance check, the rule lookup and the monitor resolution.
     // For this evaluation only: a change made after this read counts from the
     // next one.
-    const policies = await loadAlertEvaluationPolicies(deviceId);
+    const policies = (mode.kind === 'network_check' ? mode.policies : undefined)
+      ?? await loadAlertEvaluationPolicies(deviceId);
 
     // Match policy maintenance semantics before any monitor evaluation can
     // create an alert, subject alert, episode or escalation. Component recovery
