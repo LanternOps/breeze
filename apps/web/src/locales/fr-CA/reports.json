@@ -64,7 +64,9 @@
           "title": "Disponibilité"
         }
       },
-      "dateRangeSelectLabel": "Plage de dates"
+      "dateRangeSelectLabel": "Plage de dates",
+      "valueNotLoaded": "Ce chiffre n'a pas pu être chargé",
+      "nothingToMeasure": "Aucun appareil inscrit à mesurer"
     },
     "chartWidget": {
       "noData": "Aucune donnée disponible"
@@ -88,12 +90,14 @@
       "operationalHealth": "Santé opérationnelle",
       "totalDevices": "Nombre total d’appareils",
       "uptime": "Disponibilité",
-      "warnings": "Avertissements",
       "weeklyTrend": "Tendance hebdomadaire"
     },
     "gaugeWidget": {
+      "criticalBelow": "Critique en dessous de {{value}}",
       "criticalValue": "Critique {{value}}",
+      "loadFailed": "Le taux de conformité n'a pas pu être chargé",
       "noData": "Aucun contrôle de conformité à évaluer",
+      "warnBelow": "Avertissement en dessous de {{value}}",
       "warnValue": "Avertir {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +109,7 @@
         "sum": "Somme"
       },
       "coverageNote": "Les requêtes ne couvrent que les {{count}} premiers appareils en ligne. Les appareils hors ligne et le reste d’un parc plus important ne sont pas inclus.",
+      "customRangeIncomplete": "Choisissez une date de début et une date de fin, le début d'abord, pour lancer la requête.",
       "description": "Choisissez une métrique et une agrégation pour interroger vos appareils en ligne",
       "errors": {
         "failedToExecuteQuery": "Impossible d’exécuter une requête",
@@ -137,6 +142,12 @@
         "last7Days": "Les 7 derniers jours"
       },
       "title": "Constructeur de requêtes"
+    },
+    "slaAgreements": {
+      "label": "Accord",
+      "loadFailed": "Le chiffre de cet accord n'a pas pu être chargé",
+      "shown": "1 accord affiché sur {{total}}",
+      "shownCut": "1 accord affiché sur {{total}}. La liste propose les {{shown}} modifiés en dernier."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "30 derniers jours",
@@ -515,9 +526,13 @@
         "deleteReport": "Impossible de supprimer le rapport",
         "downloadFailed": "Téléchargement échoué",
         "fetchReports": "Impossible de récupérer des rapports",
+        "fetchRuns": "Les exécutions récentes n'ont pas pu être chargées",
         "generateReport": "Impossible de générer un rapport",
         "generic": "Une erreur s’est produite",
         "noCompletedRun": "Aucune exécution terminée à ouvrir pour le moment"
+      },
+      "notes": {
+        "pdfTooLarge": "Le rapport a été enregistré au format CSV : il est trop volumineux pour un PDF."
       },
       "formats": {
         "csv": "CSV",
@@ -528,11 +543,12 @@
       "never": "Jamais",
       "notGeneratedYet": "Pas encore généré",
       "success": {
-        "generated": "Rapport « {{name}} » généré."
+        "generated": "Rapport « {{name}} » généré.",
+        "deleted": "Rapport « {{name}} » supprimé."
       },
       "visibleInPortal": "Visible dans le portail client",
       "newReport": "Nouveau rapport",
-      "nextOccurrence": "Suite : {{next}}",
+      "nextOccurrence": "Prochaine exécution : {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Conception de flotte",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
@@ -607,8 +623,15 @@
         "noRecipients": "Aucun destinataire",
         "noRecipientsHint": "La dernière exécution planifiée n’avait aucun destinataire. Ajoutez des destinataires pour livrer ce rapport.",
         "partial": "Partiellement livré",
-        "failed": "Courriel non envoyé"
-      }
+        "failed": "Courriel non envoyé",
+        "partialHint": "Le courriel de la dernière exécution planifiée n'a atteint qu'une partie de ses destinataires.",
+        "failedHint": "Le courriel de la dernière exécution planifiée n'a pas été envoyé."
+      },
+      "nextZoneUnknown": "La prochaine exécution n'est pas affichée : son fuseau horaire ne vous est pas accessible.",
+      "shownOfTotal": "{{shown}} affichés sur {{total}}.",
+      "loadMore": "Charger plus",
+      "filterOnShown": "Le filtre ne porte que sur les rapports affichés.",
+      "runsAllOrganizations": "Exécutions de toutes les organisations, pas seulement de celle sélectionnée en haut."
     },
     "reportBuilder": {
       "actions": {

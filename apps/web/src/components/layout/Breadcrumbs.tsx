@@ -6,9 +6,11 @@ import { useTranslation } from 'react-i18next';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 
-interface BreadcrumbItem {
+export interface BreadcrumbItem {
   label: string;
   href?: string;
+  /** Accessible name of the link, when it says more than the label ("Back to sites"); it must contain the label. */
+  linkLabel?: string;
   /** Hover text, e.g. the hostname behind a device's display name. */
   title?: string;
   /** Extra context for assistive tech (rendered as `aria-description`). */
@@ -50,6 +52,7 @@ export default function Breadcrumbs({ items }: BreadcrumbsProps) {
               <a
                 href={item.href}
                 title={item.title}
+                aria-label={item.linkLabel}
                 aria-description={item.description}
                 onClick={
                   item.onClick

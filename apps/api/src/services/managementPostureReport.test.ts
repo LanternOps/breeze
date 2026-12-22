@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 vi.mock('../db', () => ({
   db: {
@@ -16,6 +17,8 @@ import {
   getPostureDevices,
   isManagementPostureCategory,
 } from './managementPostureReport';
+import { scannedAtSql } from './deviceListQuery/projections/managementPosture';
+import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { withHostTimeZone } from '../testUtils/hostTimeZone';
 
 const executeMock = vi.mocked(db.execute);
@@ -68,6 +71,18 @@ describe('getManagementPostureSummary', () => {
     expect(second).not.toContain('JOIN');
     expect(second).toContain('never_scanned');
     expect(second).toContain('scanned_none_detected');
+  });
+
+  it('counts the scan ages on the value the device list filters, and leaves parked devices out', async () => {
+    executeMock.mockResolvedValue([] as never);
+    await getManagementPostureSummary({ category: 'rmm', stalenessDays: 7, scope: undefined });
+    const dialect = new PgDialect();
+    const scannedAt = dialect.sqlToQuery(scannedAtSql()).sql.replace(/\$\d+/g, '?');
+    const parked = dialect.sqlToQuery(notParkedDeviceCondition()).sql.replace(/\$\d+/g, '?');
+    const coverage = dialect.sqlToQuery(executeMock.mock.calls[1]![0] as SQL).sql.replace(/\$\d+/g, '?');
+    expect(coverage).toContain(`FILTER (WHERE ${scannedAt} IS NULL))::int AS never_scanned`);
+    expect(coverage).toContain(`FILTER (WHERE ${scannedAt} < now() - make_interval(days => ?::int)))::int AS stale`);
+    expect(coverage).toContain(parked);
   });
 
   it('scopes both queries with the caller-supplied conditions', async () => {
