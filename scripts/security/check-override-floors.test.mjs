@@ -454,3 +454,78 @@ test('regression (#3690): the real overrides pass when their optional-peer-only 
   });
   assert.deepEqual(violations.map((v) => `${v.kind} ${v.key}`), []);
 });
+
+// ---------------------------------------------------------------------------
+// parents an override was reviewed for
+// ---------------------------------------------------------------------------
+
+/** Names of the packages and workspace importers whose resolved deps include `dep`. */
+function lockParentsOf(lockText, dep) {
+  const parents = new Set();
+  let section = null;
+  let parent = null;
+  for (const line of lockText.split('\n')) {
+    const top = /^(\w+):/.exec(line);
+    if (top) {
+      section = top[1];
+      parent = null;
+      continue;
+    }
+    if (section !== 'importers' && section !== 'snapshots') continue;
+    const entry = /^ {2}'?(\S[^']*?)'?:(?: \{\})?$/.exec(line);
+    if (entry) {
+      // A snapshot key is name@version(peers); an importer key is a path.
+      parent = section === 'importers' ? entry[1] : /^(@?[^@]+)@/.exec(entry[1])[1];
+      continue;
+    }
+    const child = /^ {6}'?([^\s':]+)'?:/.exec(line);
+    if (parent && child?.[1] === dep) parents.add(parent);
+  }
+  return [...parents].sort();
+}
+
+test('lockParentsOf reads importers and snapshots, scoped names and peer suffixes', () => {
+  const lock = `importers:
+
+  apps/web:
+    dependencies:
+      target:
+        specifier: ^1.0.0
+        version: 1.0.0
+
+packages:
+
+  not-a-parent@1.0.0:
+    peerDependencies:
+      target: ^1.0.0
+
+snapshots:
+
+  '@scope/a@1.0.0(react@19.0.0)':
+    dependencies:
+      target: 1.0.0
+
+  b@2.0.0:
+    optionalDependencies:
+      other: 1.0.0
+      target: 1.0.0
+
+  c@1.0.0: {}
+`;
+  assert.deepEqual(lockParentsOf(lock, 'target'), ['@scope/a', 'apps/web', 'b']);
+  assert.deepEqual(lockParentsOf(lock, 'absent'), []);
+});
+
+test('the domutils 3.x -> 4.x override only reaches the parents it was reviewed for (#15060)', () => {
+  // domutils has no fixed 3.x release, so the override crosses a major that
+  // these parents do not declare. domutils 4 no longer re-exports isTag,
+  // hasChildren and the other domhandler helpers, and has no findOneChild.
+  //  - htmlparser2 only imports getFeed (its DomUtils re-export is unused here).
+  //  - css-select uses domutils as its DEFAULT adapter, which calls isTag: with
+  //    domutils 4 that default throws. svgo and react-native-svg both pass their
+  //    own adapter, so they never reach it.
+  // A new name in either list needs that check done for it first.
+  const lockText = readFileSync(resolve(REPO_ROOT, 'pnpm-lock.yaml'), 'utf8');
+  assert.deepEqual(lockParentsOf(lockText, 'domutils'), ['css-select', 'htmlparser2']);
+  assert.deepEqual(lockParentsOf(lockText, 'css-select'), ['react-native-svg', 'svgo']);
+});
