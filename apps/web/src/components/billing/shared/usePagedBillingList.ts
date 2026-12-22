@@ -45,6 +45,20 @@ interface Options {
   onReplaced: () => void;
 }
 
+/** Adds the records of a page that the list does not show yet, each where the server has it. */
+function mergePage<T extends { id: string }>(rows: T[], page: T[], after: string | undefined): T[] {
+  const out = [...rows];
+  const known = new Set(rows.map((r) => r.id));
+  // The server answers from the top when the cursor row is gone.
+  const fromTop = after === undefined || page.some((r) => r.id === rows[0]?.id);
+  let at = fromTop ? -1 : out.findIndex((r) => r.id === after);
+  for (const r of page) {
+    if (known.has(r.id)) at = Math.max(at, out.findIndex((o) => o.id === r.id));
+    else out.splice(++at, 0, r);
+  }
+  return out;
+}
+
 /**
  * The rows behind the invoice, quote and contract lists: the first page, further
  * pages by cursor, and the number of records there are in all.
@@ -66,6 +80,8 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
   // also retires a "load more" that is still under way.
   const seq = useRef(0);
   const rowsRef = useRef<T[]>([]);
+  /** The cursor of the next page; undefined = the top of the list. */
+  const nextRef = useRef<string | undefined>(undefined);
   // Messages and handlers may change identity (language); only `request` reloads.
   const latest = useRef({ loadError, onUnauthorized, onReplaced });
   latest.current = { loadError, onUnauthorized, onReplaced };
@@ -86,6 +102,7 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
       if (mine !== seq.current) return;
       if (!body) throw new Error(latest.current.loadError);
       rowsRef.current = body.data ?? [];
+      nextRef.current = rowsRef.current.at(-1)?.id;
       setRows(rowsRef.current);
       setTotal(body.total ?? null);
       topTotal.current = body.total ?? 0;
@@ -105,37 +122,50 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
   }, [reload]);
 
   const loadMore = useCallback(async () => {
-    const cursor = rowsRef.current.at(-1)?.id;
-    if (!cursor) return;
+    if (rowsRef.current.length === 0) return;
     const mine = ++seq.current;
     setLoadingMore(true);
     setMoreError(false);
     try {
-      const res = await request({ cursor, includeTotal: true });
-      if (mine !== seq.current) return;
-      if (res.status === 401) return latest.current.onUnauthorized();
-      const body = res.ok ? (await res.json().catch(() => null)) as { data?: T[]; total?: number } | null : null;
-      if (mine !== seq.current) return;
-      if (!body?.data) { setMoreError(true); return; }
-      const known = new Set(rowsRef.current.map((r) => r.id));
-      const added = body.data.filter((r) => !known.has(r.id));
-      // The end, although a shown row is gone by now.
-      if (body.data.length === 0 && rowsRef.current.length >= (body.total ?? 0)) { setTailOpen(false); return; }
-      // Records changed under the list (the last row was deleted, or a new one
-      // landed above it). Nothing further can be reached from here: start over.
-      if (added.length === 0) { void reload(); return; }
-      rowsRef.current = [...rowsRef.current, ...added];
-      setRows(rowsRef.current);
-      setTotal(body.total === undefined ? null : Math.max(body.total, rowsRef.current.length));
-      // Fewer records than at the start: some shown rows are gone, so as many rows as
-      // there are records does not mean all were reached. A full page says: ask again.
-      setTailOpen(body.data.length >= PAGE_SIZE && (body.total ?? 0) < topTotal.current);
+      // One page, as a rule. Records created or deleted since the list was read can
+      // leave a gap above its end: then the pages are read again from the top until
+      // one holds a record the list does not show. Shown rows are never taken away.
+      for (let fromTop = nextRef.current === undefined, reads = 1; ; reads += 1) {
+        const after = nextRef.current;
+        const res = await request({ cursor: after, includeTotal: true });
+        if (mine !== seq.current) return;
+        if (res.status === 401) return latest.current.onUnauthorized();
+        const body = res.ok ? (await res.json().catch(() => null)) as { data?: T[]; total?: number } | null : null;
+        if (mine !== seq.current) return;
+        if (!body?.data) { setMoreError(true); return; }
+        const before = rowsRef.current.length;
+        rowsRef.current = mergePage(rowsRef.current, body.data, after);
+        const count = rowsRef.current.length;
+        const atEnd = body.data.length < PAGE_SIZE;
+        const recorded = body.total ?? 0;
+        // From the end, a further read starts at the top.
+        nextRef.current = atEnd ? undefined : body.data.at(-1)!.id;
+        setRows(rowsRef.current);
+        setTotal(body.total === undefined ? null : Math.max(recorded, count));
+        // Fewer records than at the start: some shown rows are gone, so as many rows as
+        // there are records does not mean all were reached. A full page says: ask again.
+        const tail = !atEnd && recorded < topTotal.current;
+        setTailOpen(tail);
+        if (count > before || (count >= recorded && !tail)) return;
+        // More reads than the rest of the list and one full pass take: stop, Load more stays.
+        if (reads > 2 * (recorded / PAGE_SIZE + 1)) return;
+        if (atEnd) {
+          // Every page was read and holds only shown records: this is all there is.
+          if (fromTop) { setTotal(count); return; }
+          fromTop = true;
+        }
+      }
     } catch {
       if (mine === seq.current) setMoreError(true);
     } finally {
       if (mine === seq.current) setLoadingMore(false);
     }
-  }, [request, reload]);
+  }, [request]);
 
   return {
     rows, total, loading, error, forbidden, loadingMore, moreError,

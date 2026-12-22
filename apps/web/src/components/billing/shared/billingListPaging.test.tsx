@@ -143,14 +143,65 @@ describe.each(PAGES)('$name list', ({ name, Page, prefix, row, rowId, select, so
     expect(screen.getByTestId(`${prefix}-search`)).toHaveAttribute('maxlength', '200');
   });
 
-  it('starts over when the last row is gone and no new record can be reached', async () => {
+  const loadMore = () => fireEvent.click(screen.getByTestId(`${prefix}-load-more`));
+  const order = () => screen.getAllByTestId(/-row-r\d+$/).map((el) => el.dataset.testid!.replace(/^.*-row-/, ''));
+
+  it('brings in a record created while paging, and keeps the rows and the selection', async () => {
     await open();
-    // The server restarts from the top when it cannot find the cursor row.
-    intercept = (q) => (q.get('cursor') ? json({ data: book.slice(0, 50), total: 119 }) : json({ data: book.slice(1, 51), total: 119 }));
-    fireEvent.click(screen.getByTestId(`${prefix}-load-more`));
-    await waitFor(() => expect(shown()).toBe('Showing 50 of 119'));
-    expect(screen.queryByTestId(rowId('r0'))).not.toBeInTheDocument();
-    expect(screen.getByTestId(rowId('r50'))).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(select('r3')));
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 100 of 120'));
+    book = [row(500), ...book];
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 120 of 121'));
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 121 of 121'));
+    expect(order()).toEqual(book.map((r) => r.id));
+    expect(screen.getByTestId(select('r3'))).toBeChecked();
+    expect(screen.queryByTestId(`${prefix}-load-more`)).not.toBeInTheDocument();
+  });
+
+  it('finds a new record in the middle of the order with one click', async () => {
+    await open();
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 100 of 120'));
+    book = [...book.slice(0, 70), row(500), ...book.slice(70)];
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 120 of 121'));
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 121 of 121'));
+    expect(order()).toEqual(book.map((r) => r.id));
+  });
+
+  it('goes on from what the server still has when the last shown row is gone', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId(select('r3')));
+    // The server answers from the top when it cannot find the cursor row.
+    book = book.filter((r) => r.id !== 'r49');
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 51 of 119'));
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 101 of 119'));
+    loadMore();
+    await waitFor(() => expect(screen.queryByTestId(`${prefix}-load-more`)).not.toBeInTheDocument());
+    for (const r of book) expect(screen.getByTestId(rowId(r.id))).toBeInTheDocument();
+    expect(screen.getByTestId(select('r3'))).toBeChecked();
+  });
+
+  it('stops asking when a full pass finds nothing the list does not show', async () => {
+    await open();
+    // The count says one more than the pages ever hold.
+    intercept = (q) => {
+      const from = q.get('cursor') ? book.findIndex((r) => r.id === q.get('cursor')) + 1 : 0;
+      return json({ data: book.slice(from, from + 50), total: 121 });
+    };
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 100 of 121'));
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 120 of 121'));
+    loadMore();
+    await waitFor(() => expect(shown()).toBe('Showing 120 of 120'));
+    expect(screen.queryByTestId(`${prefix}-load-more`)).not.toBeInTheDocument();
   });
 });
 
