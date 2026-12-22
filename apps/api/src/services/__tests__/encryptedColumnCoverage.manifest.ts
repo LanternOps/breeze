@@ -73,7 +73,6 @@ export const SEAL_FUNCTIONS: Record<string, { calls: number; holds: Hold[] }> = 
   'apps/api/src/services/trustPage/attestationKeys.ts#generateTrustKey': { calls: 1, holds: ['trust_signing_keys.private_key_enc'] },
   'apps/api/src/services/unifi/unifiCollectorService.ts#upsertCollector': { calls: 1, holds: ['unifi_collectors.local_api_key_encrypted'] },
   'apps/api/src/services/unifi/unifiCollectorService.ts#upsertSelfHostedController': { calls: 1, holds: ['unifi_collectors.local_api_key_encrypted'] },
-  // A replacement also mirrors the first key into the legacy column until the switchover.
   'apps/api/src/services/unifi/unifiKeyService.ts#sealUnifiKey': { calls: 1, holds: ['unifi_integration_keys.api_key_encrypted'] },
   'ee/workspace/src/services/credentialService.ts#createCredentialService': { calls: 1, holds: ['workspace_sources.credential_enc'] },
   'packages/extension-sdk/src/server.ts#<top-level>': { calls: 1, holds: ['excluded:sdk-interface'] },

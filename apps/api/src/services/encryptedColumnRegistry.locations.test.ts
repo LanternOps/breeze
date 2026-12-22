@@ -33,6 +33,7 @@ import { decryptMfaTotpSecret, encryptMfaTotpSecret } from './mfaSecretCrypto';
 import { signBytesWithActiveKey } from './manifestSigning';
 import { getSupersededStripeCredential } from './stripeCredentialArchive';
 import { decryptConnectionKey } from './googleHelpers';
+import { openUnifiKey } from './unifi/unifiKeyService';
 
 /**
  * Every durable column sealed with the general application key must be
@@ -145,6 +146,14 @@ const LOCATIONS: Location[] = [
     writerAad: 'unifi_collectors.local_api_key_encrypted',
     read: (v) => decryptForColumn('unifi_collectors', 'local_api_key_encrypted', v),
     shape: { kind: 'text', alwaysAad: true },
+  },
+  {
+    // Moved out of unifi_integrations.api_key_encrypted (dropped in #12279); keeps that tag.
+    table: 'unifi_integration_keys',
+    column: 'api_key_encrypted',
+    writerAad: 'unifi_integrations.api_key_encrypted',
+    read: (v) => openUnifiKey(v),
+    shape: { kind: 'text', alwaysAad: true, aadTag: 'unifi_integrations.api_key_encrypted' },
   },
   {
     table: 'huntress_integrations',
