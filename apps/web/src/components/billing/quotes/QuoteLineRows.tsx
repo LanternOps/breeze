@@ -339,7 +339,7 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
       {editable && pickerList?.status === 'error' && (
         <ReadFailed
           testId={`quote-line-device-set-picker-error-${line.id}`}
-          message={t(line.contractLineType === 'per_device_group' ? 'quotes.editor.deviceSet.groupsUnread' : 'quotes.editor.deviceSet.sitesUnread')}
+          message={line.contractLineType === 'per_device_group' ? t('quotes.editor.deviceSet.groupsUnread') : t('quotes.editor.deviceSet.sitesUnread')}
           onRetry={pickerList.retry}
         />
       )}

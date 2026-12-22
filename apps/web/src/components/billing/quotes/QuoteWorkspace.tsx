@@ -274,7 +274,7 @@ export default function QuoteWorkspace({ id }: Props) {
           <ReadFailed
             variant="warning"
             testId="quote-stale"
-            message={t(stale === 'done' ? 'quotes.workspace.stale.done' : 'quotes.workspace.stale.unknown')}
+            message={stale === 'done' ? t('quotes.workspace.stale.done') : t('quotes.workspace.stale.unknown')}
             onRetry={() => retryReload()}
             retrying={retrying}
           />

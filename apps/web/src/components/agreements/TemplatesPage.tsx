@@ -369,7 +369,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
                   disabled={orgsStatus !== 'ready'}
                   className="disabled:opacity-50 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 >
-                  <option value="">{t(orgsStatus === 'loading' ? 'common:states.loading' : 'contracts.templatesTab.createDialog.selectOrg')}</option>
+                  <option value="">{orgsStatus === 'loading' ? t('common:states.loading') : t('contracts.templatesTab.createDialog.selectOrg')}</option>
                   {orgs.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.name}
