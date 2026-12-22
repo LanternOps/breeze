@@ -2521,7 +2521,12 @@
         "discovery": "rilevamento",
         "policy": "policy",
         "manual": "manuale"
-      }
+      },
+      "added": "Regola aggiunta",
+      "updated": "Regola aggiornata",
+      "deleted": "Regola eliminata",
+      "deleteTitle": "Eliminare questa regola?",
+      "deleteMessage": "Questa regola non consentirà più la destinazione {{pattern}}."
     },
     "tunnels": {
       "title": "Tunnel attivi",
@@ -2539,7 +2544,10 @@
         "target": "Destinazione",
         "duration": "Durata"
       },
-      "openDevice": "Apri dispositivo"
+      "openDevice": "Apri dispositivo",
+      "closed": "Tunnel chiuso",
+      "closeTitle": "Chiudere questo tunnel?",
+      "closeMessage": "La connessione a {{target}} termina subito per chi la sta usando."
     },
     "errors": {
       "loadAllowlist": "Impossibile caricare l'allowlist",

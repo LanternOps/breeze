@@ -2521,7 +2521,12 @@
         "discovery": "Entdeckung",
         "policy": "Richtlinie",
         "manual": "Manuell"
-      }
+      },
+      "added": "Regel hinzugefügt",
+      "updated": "Regel aktualisiert",
+      "deleted": "Regel gelöscht",
+      "deleteTitle": "Diese Regel löschen?",
+      "deleteMessage": "Das Ziel {{pattern}} wird durch diese Regel nicht mehr zugelassen."
     },
     "tunnels": {
       "title": "Aktive Tunnel",
@@ -2539,7 +2544,10 @@
         "target": "Ziel",
         "duration": "Dauer"
       },
-      "openDevice": "Gerät öffnen"
+      "openDevice": "Gerät öffnen",
+      "closed": "Tunnel geschlossen",
+      "closeTitle": "Diesen Tunnel schließen?",
+      "closeMessage": "Die Verbindung zu {{target}} endet sofort für die Person, die sie nutzt."
     },
     "errors": {
       "loadAllowlist": "Die Zulassungsliste konnte nicht geladen werden",

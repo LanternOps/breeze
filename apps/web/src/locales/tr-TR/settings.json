@@ -2521,7 +2521,12 @@
         "discovery": "keşif",
         "policy": "politikası",
         "manual": "manuel"
-      }
+      },
+      "added": "Kural eklendi",
+      "updated": "Kural güncellendi",
+      "deleted": "Kural silindi",
+      "deleteTitle": "Bu kural silinsin mi?",
+      "deleteMessage": "{{pattern}} hedefine bu kuralla artık izin verilmeyecek."
     },
     "tunnels": {
       "title": "Aktif Tüneller",
@@ -2539,7 +2544,10 @@
         "target": "Hedef",
         "duration": "Süre"
       },
-      "openDevice": "Cihazı aç"
+      "openDevice": "Cihazı aç",
+      "closed": "Tünel kapatıldı",
+      "closeTitle": "Bu tünel kapatılsın mı?",
+      "closeMessage": "{{target}} bağlantısı, onu kullanan kişi için hemen sona erer."
     },
     "errors": {
       "loadAllowlist": "İzin verilenler listesi yüklenemedi",

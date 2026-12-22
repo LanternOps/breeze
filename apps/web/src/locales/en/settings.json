@@ -2521,7 +2521,12 @@
         "discovery": "discovery",
         "policy": "policy",
         "manual": "manual"
-      }
+      },
+      "added": "Rule added",
+      "updated": "Rule updated",
+      "deleted": "Rule deleted",
+      "deleteTitle": "Delete this rule?",
+      "deleteMessage": "The destination {{pattern}} is no longer allowed by this rule."
     },
     "tunnels": {
       "title": "Active Tunnels",
@@ -2539,7 +2544,10 @@
         "target": "Target",
         "duration": "Duration"
       },
-      "openDevice": "Open device"
+      "openDevice": "Open device",
+      "closed": "Tunnel closed",
+      "closeTitle": "Close this tunnel?",
+      "closeMessage": "The connection to {{target}} ends at once for the person who uses it."
     },
     "errors": {
       "loadAllowlist": "Failed to load allowlist",

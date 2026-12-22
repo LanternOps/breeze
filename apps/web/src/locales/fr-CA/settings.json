@@ -2521,7 +2521,12 @@
         "discovery": "Découverte",
         "policy": "Politique",
         "manual": "manuel"
-      }
+      },
+      "added": "Règle ajoutée",
+      "updated": "Règle mise à jour",
+      "deleted": "Règle supprimée",
+      "deleteTitle": "Supprimer cette règle ?",
+      "deleteMessage": "Cette règle n'autorisera plus la destination {{pattern}}."
     },
     "tunnels": {
       "title": "Tunnels actifs",
@@ -2539,7 +2544,10 @@
         "target": "Cible",
         "duration": "Durée"
       },
-      "openDevice": "Ouvrir l'appareil"
+      "openDevice": "Ouvrir l'appareil",
+      "closed": "Tunnel fermé",
+      "closeTitle": "Fermer ce tunnel ?",
+      "closeMessage": "La connexion à {{target}} se termine immédiatement pour la personne qui l'utilise."
     },
     "errors": {
       "loadAllowlist": "Impossible de charger la liste des autorisations",

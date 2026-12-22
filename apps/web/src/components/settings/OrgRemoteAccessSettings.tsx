@@ -9,6 +9,10 @@ import { makeOrgFetch } from '../organizations/record/orgRecordFetch';
 import { asList } from '@/lib/asList';
 import { buildRemoteProxyPageUrl } from '@/lib/remoteTunnelUrls';
 import { fetchAllSites } from '@/lib/fetchAllSites';
+import { navigateTo } from '@/lib/navigation';
+import { ActionError, runAction } from '@/lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { showToast } from '../shared/Toast';
 import { EntityLink, entityHref } from '../shared/EntityLink';
 import { ErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 
@@ -68,7 +72,9 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
   const [editDesc, setEditDesc] = useState('');
   const [loadingSites, setLoadingSites] = useState<Set<string>>(new Set());
   const [tunnelsLoading, setTunnelsLoading] = useState(false);
-  const [error, setError] = useState<string>();
+  // What the open question is about: the rule to delete or the tunnel to close.
+  const [question, setQuestion] = useState<{ rule: AllowlistRule } | { tunnel: ActiveTunnel } | null>(null);
+  const [writing, setWriting] = useState(false);
 
   // Every site: `/orgs/sites` answers in pages, and a site past the first one
   // could not be given a rule.
@@ -128,41 +134,62 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
     });
   };
 
+  /** One change: true when the server made it. The outcome is a toast either way. */
+  const change = async (request: () => Promise<Response>, successMessage: string, errorFallback: string): Promise<boolean> => {
+    if (writing) return false;
+    setWriting(true);
+    try {
+      await runAction({ request, successMessage, errorFallback, onUnauthorized: () => void navigateTo('/login', { replace: true }) });
+      return true;
+    } catch (err) {
+      if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
+      return false;
+    } finally {
+      setWriting(false);
+    }
+  };
+
   const addRule = async (siteId: string) => {
     if (!rulePattern.trim()) return;
-    try {
-      const res = await orgFetch('/tunnels/allowlist', {
+    const added = await change(
+      () => orgFetch('/tunnels/allowlist', {
         method: 'POST',
         body: JSON.stringify({ direction: 'destination', siteId, pattern: rulePattern.trim(), description: ruleDesc.trim(), source: 'manual' }),
-      });
-      if (!res.ok) throw new Error(t('orgRemoteAccessSettings.errors.addRule'));
-      setAddFor(null); setRulePattern(''); setRuleDesc('');
-      await fetchAllowlist(siteId);
-    } catch (err) { setError(err instanceof Error ? err.message : t('orgRemoteAccessSettings.errors.addRule')); }
+      }),
+      t('orgRemoteAccessSettings.allowlist.added'),
+      t('orgRemoteAccessSettings.errors.addRule'),
+    );
+    if (!added) return;
+    setAddFor(null); setRulePattern(''); setRuleDesc('');
+    await fetchAllowlist(siteId);
   };
 
   const updateRule = async (rule: AllowlistRule, patch: Partial<AllowlistRule>) => {
-    try {
-      const res = await orgFetch(`/tunnels/allowlist/${rule.id}`, { method: 'PUT', body: JSON.stringify(patch) });
-      if (!res.ok) throw new Error(t('orgRemoteAccessSettings.errors.updateRule'));
-      await fetchAllowlist(rule.siteId); setEditId(null);
-    } catch (err) { setError(err instanceof Error ? err.message : t('orgRemoteAccessSettings.errors.updateRule')); }
+    const updated = await change(
+      () => orgFetch(`/tunnels/allowlist/${rule.id}`, { method: 'PUT', body: JSON.stringify(patch) }),
+      t('orgRemoteAccessSettings.allowlist.updated'),
+      t('orgRemoteAccessSettings.errors.updateRule'),
+    );
+    if (!updated) return;
+    await fetchAllowlist(rule.siteId); setEditId(null);
   };
 
-  const deleteRule = async (rule: AllowlistRule) => {
-    try {
-      const res = await orgFetch(`/tunnels/allowlist/${rule.id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error(t('orgRemoteAccessSettings.errors.deleteRule'));
-      await fetchAllowlist(rule.siteId);
-    } catch (err) { setError(err instanceof Error ? err.message : t('orgRemoteAccessSettings.errors.deleteRule')); }
-  };
-
-  const closeTunnel = async (id: string) => {
-    try {
-      const res = await orgFetch(`/tunnels/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error(t('orgRemoteAccessSettings.errors.closeTunnel'));
-      await fetchTunnels();
-    } catch (err) { setError(err instanceof Error ? err.message : t('orgRemoteAccessSettings.errors.closeTunnel')); }
+  const confirmQuestion = async () => {
+    if (!question) return;
+    const done = 'rule' in question
+      ? await change(
+        () => orgFetch(`/tunnels/allowlist/${question.rule.id}`, { method: 'DELETE' }),
+        t('orgRemoteAccessSettings.allowlist.deleted'),
+        t('orgRemoteAccessSettings.errors.deleteRule'),
+      )
+      : await change(
+        () => orgFetch(`/tunnels/${question.tunnel.id}`, { method: 'DELETE' }),
+        t('orgRemoteAccessSettings.tunnels.closed'),
+        t('orgRemoteAccessSettings.errors.closeTunnel'),
+      );
+    setQuestion(null);
+    if (!done) return;
+    await ('rule' in question ? fetchAllowlist(question.rule.siteId) : fetchTunnels());
   };
 
   const search = siteSearch.trim().toLowerCase();
@@ -177,12 +204,21 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
         </p>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-          <button type="button" onClick={() => setError(undefined)} className="ml-2 underline">{t('common:shared.toast.dismiss')}</button>
-        </div>
-      )}
+      <ConfirmDialog
+        open={question !== null}
+        onClose={() => setQuestion(null)}
+        onConfirm={() => void confirmQuestion()}
+        isLoading={writing}
+        dialogTestId="remote-access-confirm-dialog"
+        confirmTestId="remote-access-confirm"
+        title={question && 'tunnel' in question
+          ? t('orgRemoteAccessSettings.tunnels.closeTitle')
+          : t('orgRemoteAccessSettings.allowlist.deleteTitle')}
+        message={question === null ? '' : 'tunnel' in question
+          ? t('orgRemoteAccessSettings.tunnels.closeMessage', { target: tunnelTarget(question.tunnel) })
+          : t('orgRemoteAccessSettings.allowlist.deleteMessage', { pattern: question.rule.pattern })}
+        confirmLabel={question && 'tunnel' in question ? t('orgRemoteAccessSettings.tunnels.close') : t('common:actions.delete')}
+      />
 
       {/* Per-site accordion */}
       <div className="space-y-2">
@@ -349,7 +385,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                                               className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:text-foreground">
                                               {rule.enabled ? t('common:actions.disable') : t('common:actions.enable')}
                                             </button>
-                                            <button type="button" title={t('common:actions.delete')} onClick={() => deleteRule(rule)}
+                                            <button type="button" title={t('common:actions.delete')} onClick={() => setQuestion({ rule })}
                                               className="rounded p-1 text-muted-foreground hover:text-destructive">
                                               <Trash2 className="h-3.5 w-3.5" />
                                             </button>
@@ -432,7 +468,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                                       })()}
                                     </td>
                                     <td className="py-2">
-                                      <button type="button" onClick={() => closeTunnel(tunnel.id)} title={t('orgRemoteAccessSettings.tunnels.close')}
+                                      <button type="button" onClick={() => setQuestion({ tunnel })} title={t('orgRemoteAccessSettings.tunnels.close')}
                                         className="rounded p-1 text-muted-foreground hover:text-destructive">
                                         <X className="h-3.5 w-3.5" />
                                       </button>
