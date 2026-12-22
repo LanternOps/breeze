@@ -37,6 +37,7 @@ import {
   type ChatRunState,
 } from './processStreamEvent';
 import { randomUuid } from '@/lib/randomUuid';
+import { restoredDraft } from './restoredDraft';
 import { decideChatPlan, decideChatToolExecution } from '@/lib/chatToolApproval';
 
 interface M365Connection {
@@ -922,7 +923,7 @@ function attachAfterTurnInProgress(
   set((s) => ({
     messages: refused.dropMessageId ? s.messages.filter((m) => m.id !== refused.dropMessageId) : s.messages,
     isStreaming: false,
-    ...(refused.restoreDraft !== undefined ? { composerDraft: refused.restoreDraft } : {}),
+    ...(refused.restoreDraft !== undefined ? { composerDraft: restoredDraft(refused.restoreDraft, s.composerDraft) } : {}),
   }));
   void get().attachCurrent({ afterClosedOr409: true });
 }
@@ -1484,9 +1485,10 @@ export const useAiStore = create<AiState>()(
             return;
           }
           // The failed create already said why (keep it); otherwise the 410's own text.
+          const composerDraft = restoredDraft(trimmedContent, get().composerDraft);
           set(get().error
-            ? { composerDraft: trimmedContent }
-            : { composerDraft: trimmedContent, error: extractApiError(data, 'Failed to send message'), errorCode: code });
+            ? { composerDraft }
+            : { composerDraft, error: extractApiError(data, 'Failed to send message'), errorCode: code });
           return;
         }
 
@@ -1498,7 +1500,7 @@ export const useAiStore = create<AiState>()(
           if (!ownsStream()) return;
           set((s) => ({
             messages: s.messages.filter((m) => m.id !== userMsgId),
-            composerDraft: trimmedContent,
+            composerDraft: restoredDraft(trimmedContent, s.composerDraft),
             error: i18n.t('ai:sessionClosed.message'),
             errorCode: code,
             isStreaming: false,
@@ -1530,7 +1532,7 @@ export const useAiStore = create<AiState>()(
         const failureCode = code ?? classifyHttpFailure(res.status);
         set((s) => ({
           messages: retry ? s.messages : s.messages.filter((m) => m.id !== userMsgId),
-          ...(retry ? {} : { composerDraft: trimmedContent }),
+          ...(retry ? {} : { composerDraft: restoredDraft(trimmedContent, s.composerDraft) }),
           error: extractApiError(data, 'Failed to send message'),
           errorCode: failureCode,
           isStreaming: false,

@@ -23,8 +23,10 @@ import { inSystemContext, type GrantCeiling } from './grantAuthority';
 
 /** Names looked up per request. */
 const MAX_CANDIDATES = 60;
-/** Rows read per kind; also bounds how many objects are authorized one by one. */
-const MAX_ROWS_PER_KIND = 40;
+/** Rows read per kind. At the limit a namesake may be among the unread rows, so that kind links nothing. */
+const MAX_ROWS_PER_KIND = 200;
+/** A name this many objects share cannot be linked, so they are not authorized one by one. */
+const MAX_SAME_NAME = 5;
 const NAME_MAX_CHARS = 80;
 /** A one- or two-letter customer name would match inside ordinary prose. */
 const ORG_NAME_MIN_CHARS = 3;
@@ -55,6 +57,13 @@ export function mentionCandidates(text: string): string[] {
   return [...names];
 }
 
+/** What was read, or nothing when the read was cut off: half the matches could make a shared name look unique. */
+function whole<T>(rows: T[], kind: WispMentionKind): T[] {
+  if (rows.length < MAX_ROWS_PER_KIND) return rows;
+  console.warn('[wisp] mentions: too many matches; leaving the names as text', { kind });
+  return [];
+}
+
 type Hit = { name: string; kind: WispMentionKind; id: string };
 
 /** Objects whose name appears in the text, inside the partner and the ceiling's orgs. Not yet authorized. */
@@ -74,7 +83,7 @@ async function findHits(ceiling: GrantCeiling, text: string): Promise<Hit[]> {
         or(inArray(sql`lower(${devices.hostname})`, lowered), inArray(sql`lower(${devices.displayName})`, lowered)),
       ))
       .limit(MAX_ROWS_PER_KIND);
-    for (const d of deviceRows) {
+    for (const d of whole(deviceRows, 'device')) {
       for (const own of new Set([d.displayName, d.hostname])) {
         const written = own ? byLower.get(own.toLowerCase()) : undefined;
         if (written) hits.push({ name: written, kind: 'device', id: d.id });
@@ -85,7 +94,7 @@ async function findHits(ceiling: GrantCeiling, text: string): Promise<Hit[]> {
       .from(tickets)
       .where(and(inArray(tickets.orgId, orgIds), or(inArray(tickets.internalNumber, names), inArray(tickets.ticketNumber, names))))
       .limit(MAX_ROWS_PER_KIND);
-    for (const t of ticketRows) {
+    for (const t of whole(ticketRows, 'ticket')) {
       for (const own of new Set([t.internalNumber, t.ticketNumber])) {
         if (own && names.includes(own)) hits.push({ name: own, kind: 'ticket', id: t.id });
       }
@@ -103,7 +112,7 @@ async function findHits(ceiling: GrantCeiling, text: string): Promise<Hit[]> {
       sql`position(${organizations.name} in ${text}::text) > 0`,
     ))
     .limit(MAX_ROWS_PER_KIND);
-  for (const o of orgRows) hits.push({ name: o.name, kind: 'organization', id: o.id });
+  for (const o of whole(orgRows, 'organization')) hits.push({ name: o.name, kind: 'organization', id: o.id });
   return hits;
 }
 
@@ -115,7 +124,10 @@ export async function resolveMentions(
   if (ctx.ceiling.orgIds.size === 0 || text.trim() === '') return [];
   const found = await inSystemContext(() => findHits(ctx.ceiling, text));
   // One object can match a name twice: a display name is often the hostname in capitals.
-  const hits = [...new Map(found.map((hit) => [`${hit.kind}:${hit.id}:${hit.name}`, hit])).values()];
+  const distinct = [...new Map(found.map((hit) => [`${hit.kind}:${hit.id}:${hit.name}`, hit])).values()];
+  const sharing = new Map<string, number>();
+  for (const { name } of distinct) sharing.set(name, (sharing.get(name) ?? 0) + 1);
+  const hits = distinct.filter(({ name }) => sharing.get(name)! <= MAX_SAME_NAME);
   const resolve = createEntityResolver(ctx);
   const visible = new Map<string, WispMention[]>();
   for (const hit of hits) {

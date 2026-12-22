@@ -8,6 +8,8 @@ interface AiChatInputProps {
   disabled?: boolean;
   isStreaming?: boolean;
   isInterrupting?: boolean;
+  /** The last turn ended in an error: an armed message would meet the same one, so it is held. */
+  turnFailed?: boolean;
   /**
    * Controlled text (#9427): the side panel keeps its draft in aiStore so a
    * refused send can put it back. Pass both or neither; without them the
@@ -35,6 +37,7 @@ export default function AiChatInput({
   disabled,
   isStreaming,
   isInterrupting,
+  turnFailed = false,
   value: controlledValue,
   onValueChange,
   placeholder,
@@ -57,15 +60,17 @@ export default function AiChatInput({
   }, [focusRequest, disabled, isStreaming]);
 
   // Enter while a reply is on its way arms the message: it goes out when the
-  // reply ends. Editing it, Escape or another conversation disarms it, text kept.
-  const [armedFor, setArmedFor] = useState<{ conversationId: string | null } | null>(null);
-  const armed = armedFor !== null && armedFor.conversationId === conversationId;
+  // reply ends. Editing it, Escape, Stop, a failed turn or another conversation
+  // disarms it, text kept. A refused send puts its text back in this box, so
+  // only the very text that was armed may go out.
+  const [armedFor, setArmedFor] = useState<{ conversationId: string | null; text: string } | null>(null);
+  const armed = armedFor !== null && armedFor.conversationId === conversationId && armedFor.text === value.trim();
 
   const handleSubmit = useCallback(() => {
     const trimmed = value.trim();
     if (!trimmed || disabled) return;
     if (isStreaming) {
-      setArmedFor({ conversationId });
+      setArmedFor({ conversationId, text: trimmed });
       return;
     }
     setArmedFor(null);
@@ -77,10 +82,15 @@ export default function AiChatInput({
   }, [value, setValue, disabled, isStreaming, onSend, conversationId]);
 
   useEffect(() => {
-    if (armedFor === null || isStreaming || disabled) return;
-    if (armed) handleSubmit();
-    else setArmedFor(null);
-  }, [armedFor, armed, isStreaming, disabled, handleSubmit]);
+    if (armedFor === null) return;
+    if (!armed || (turnFailed && !isStreaming)) setArmedFor(null);
+    else if (!isStreaming && !disabled) handleSubmit();
+  }, [armedFor, armed, isStreaming, disabled, turnFailed, handleSubmit]);
+
+  // Stop, from this button or another: the technician wants quiet, not the next message.
+  useEffect(() => {
+    if (isInterrupting) setArmedFor(null);
+  }, [isInterrupting]);
 
   // Wisp companion W01 (spec §4.1): Enter sends, Shift+Enter is a newline,
   // Cmd/Ctrl+Enter still sends. An Enter that confirms an IME candidate
@@ -141,7 +151,10 @@ export default function AiChatInput({
           {isStreaming ? (
             <button
               type="button"
-              onClick={onInterrupt}
+              onClick={() => {
+                setArmedFor(null);
+                onInterrupt?.();
+              }}
               disabled={isInterrupting || !onInterrupt}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-destructive text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:opacity-50"
               title={t("aiChatInput.stopResponse")}

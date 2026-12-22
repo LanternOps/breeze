@@ -454,6 +454,8 @@ describe('seedContextForSession', () => {
     expect(WISP_BEHAVIOUR_BLOCK).toMatch(/never (claim|say)[^.]*remembered/i);
     expect(WISP_BEHAVIOUR_BLOCK.split('\n').length).toBeLessThanOrEqual(40);
     // #10427: no promise to check back without a follow-up scheduled this turn.
+    // A person's No, or a standing instruction, is an answer: only other refusals have a next route.
+    expect(WISP_BEHAVIOUR_BLOCK).toMatch(/take the next one[^\n]*unless a person denied it or a standing instruction refused it/);
     expect(WISP_BEHAVIOUR_BLOCK).toContain('- Never promise to check back unless you scheduled a check-in (`schedule_check_in`) or a watch (`create_watch`) in this turn.');
     expect(WISP_BEHAVIOUR_BLOCK).toContain('`launch_specialist`');
     expect(WISP_BEHAVIOUR_BLOCK).toContain('device_troubleshooting');
