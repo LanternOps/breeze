@@ -2,7 +2,7 @@
 
 - Component: `components/configurationPolicies/ConfigPolicyDetailPage.tsx`. Type: Record; `/new` is an Editor on the same component.
 - Marked in code at `059e574d530953e5bf9fa5b23495d54d43cb270a`, 2026-12-22. In the app: not run.
-- Not looked at: the page in a browser and the read-only role. `AutomationRunHistory`, `ConversionLedger`, `UpdateRingForm` and `TimezoneSelect` were not opened, `NeedsConversionPanel` only in part. The tabs marked "searched" below were read by a search agent, and nothing it reported there is cited.
+- Not looked at: the page in a browser and the read-only role. `AutomationRunHistory`, `ConversionLedger`, `UpdateRingForm` and `TimezoneSelect` were not opened, `NeedsConversionPanel` only in part. The tabs marked "searched" below were searched, not read line by line.
 - Paths are relative to `apps/web/src/`, unless they start with `apps/` or `agent/`.
 
 | # | Rule | Mark | Checked |
@@ -129,7 +129,7 @@
 - Belongs to: S1.
 - Fix: keep the stored choice, marked as not read, with Retry. Filed: . Fixed: .
 
-### F10. The list of policies to link stops at 50 software policies or 100 peripheral policies without saying so, and a linked policy outside the list looks as if nothing is chosen.
+### F10. The list of policies to link stops at 50 software policies or 100 peripheral policies without saying so, and for a linked policy outside the list the picker says "Select a policy" while the card below names it.
 
 - Rule: 13. Mark: Fail.
 - Evidence: `components/configurationPolicies/featureTabs/PolicyLinkSelector.tsx:38,99-121`; `apps/api/src/routes/softwarePolicies.ts:302,305`; `apps/api/src/routes/peripheralControl.ts:603`. Verified in code.
@@ -145,7 +145,7 @@
 - Belongs to: this area.
 - Fix: send the search to the server, and always include the stored choice. Filed: . Fixed: .
 
-### F12. Any failure of the Microsoft 365 check is shown as "No Microsoft 365 connection", and the library picker shows only the first 100 sites.
+### F12. Any error answer to the Microsoft 365 check is shown as "No Microsoft 365 connection", and the library picker shows only the first 100 sites.
 
 - Rule: 15. Mark: Fail.
 - Evidence: `lib/api/onedrive.ts:42-49`; `components/configurationPolicies/featureTabs/OneDriveLibraryPicker.tsx:90-96,219-228`; `apps/api/src/services/onedriveGraph.ts:44`. Verified in code.
@@ -161,7 +161,7 @@
 - Belongs to: this area.
 - Fix: keep the typed text, split it on save. Filed: . Fixed: .
 
-### F14. When the backup destinations could not be read, Save does nothing and does not say why.
+### F14. For a policy on the organization's default destination, Save does nothing and does not say why when the destinations could not be read.
 
 - Rule: 9. Mark: Fail.
 - Evidence: `components/configurationPolicies/featureTabs/BackupTab.tsx:1209-1218`; the message is drawn only when the destinations were read (:2195-2226). Verified in code.
@@ -257,7 +257,7 @@
 - Belongs to: this area.
 - Fix: compare as the label says. Filed: . Fixed: .
 
-### F26. No access, not found and a server fault show one error box without Retry; the first load is a spinner.
+### F26. No access, not found and a server fault show one error box without Retry (shared fault 3); the first load is a spinner.
 
 - Rule: 15. Mark: Fail.
 - Evidence: `components/configurationPolicies/ConfigPolicyDetailPage.tsx:630-658`. Verified in code.
@@ -265,7 +265,7 @@
 - Belongs to: C1 to C4.
 - Fix: the record states of the shared shell. Filed: . Fixed: .
 
-### F27. What the policy applies to is plain text: the group, site and organization names, the owning organization, linked software and peripheral policies, scripts, rule sets, and the devices of the wake status.
+### F27. What the policy applies to is plain text: the group, site and organization names, the owning organization, linked software and peripheral policies, scripts, rule sets, and the devices of the wake status (shared fault 5).
 
 - Rule: 2. Mark: Fail.
 - Evidence: `components/configurationPolicies/AppliesToStrip.tsx:49-61`; `components/configurationPolicies/appliesTo/TargetRow.tsx:69-71`; `components/configurationPolicies/page/PolicyHeader.tsx:156-158`; `components/configurationPolicies/featureTabs/SoftwarePolicyTab.tsx:143`; `components/configurationPolicies/featureTabs/PeripheralControlTab.tsx:159-161`; `components/configurationPolicies/featureTabs/ComplianceTab.tsx:1128,1184`; `components/configurationPolicies/featureTabs/RuleSetPicker.tsx:252`; `components/configurationPolicies/featureTabs/WakeStatusPanel.tsx:198`. Verified in code.

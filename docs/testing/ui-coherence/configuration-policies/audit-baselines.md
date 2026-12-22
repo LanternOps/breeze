@@ -65,7 +65,7 @@
 - Belongs to: this area.
 - Fix: say it in a confirmation, and name the baseline that goes off. Filed: . Fixed: .
 
-### F5. When the approvals cannot be read, the tab shows an error and, below it, that there are no requests.
+### F5. When the approvals cannot be read, the tab shows an error and, below it, that there are no requests (shared fault 3).
 
 - Rule: 15. Mark: Fail.
 - Evidence: `components/auditBaselines/BaselineApplyTab.tsx:109-112,233-239,412-422`; no Retry. Verified in code.
@@ -81,7 +81,7 @@
 - Belongs to: this area.
 - Fix: count distinct devices, or name the number "Results". Filed: . Fixed: .
 
-### F7. None of the numbers opens the devices it counts, and there is no list of failing devices anywhere.
+### F7. None of the numbers opens the devices it counts, and there is no list of failing devices anywhere (shared fault 5).
 
 - Rule: 5. Mark: Fail.
 - Evidence: `components/auditBaselines/ComplianceDashboard.tsx:126,138-143,155,209`; `components/auditBaselines/BaselineApplyTab.tsx:510`; see F1 of `/audit-baselines/[id]`. Verified in code.
@@ -97,7 +97,7 @@
 - Belongs to: S1.
 - Fix: `EmptyState` with "New baseline". Filed: . Fixed: .
 
-### F9. With all organizations in view, no table says whose baseline or request it is.
+### F9. With all organizations in view, no table says whose baseline or request it is (shared fault 7).
 
 - Rule: 10. Mark: Fail.
 - Evidence: `components/auditBaselines/BaselineList.tsx:155-163`; `components/auditBaselines/ComplianceDashboard.tsx:179-187`; `components/auditBaselines/BaselineApplyTab.tsx:428-438`. Verified in code.

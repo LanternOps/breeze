@@ -9,15 +9,15 @@
 |---|---|---|---|
 | 1 | One object, one view | Fail | code |
 | 2 | Everything named is a link | Pass | code |
-| 3 | An object carries its actions | Fail | code |
+| 3 | An object carries its actions | Partial | code |
 | 4 | One name per thing | Partial | code |
 | 5 | Act on the set you see | Fail | code |
 | 6 | One filter language | n/a (no list to filter; the device picker is the shared `DeviceOptionPicker`) | code |
-| 7 | A view before a page | Fail | code |
-| 8 | One action, one dialog | n/a (applying a baseline is started only here) | code |
+| 7 | A view before a page | Partial | code |
+| 8 | One action, one dialog | n/a (a baseline is applied through one form; its approvals table is shared) | code |
 | 9 | Every action answers | Fail | code |
 | 10 | The customer is the spine | Fail | code |
-| 11 | One home, reachable by search | Fail | code |
+| 11 | One home, reachable by search | Partial | code |
 | 12 | State lives in the URL | Fail | code |
 | 13 | One skeleton per page type | Partial | code |
 | 14 | One overlay grammar | Pass | code |
@@ -36,7 +36,7 @@
 ### F1. The Compliance tab says how many devices fail but never which: under "Device Results" there is one sentence and no list.
 
 - Rule: 1. Mark: Fail.
-- Evidence: `components/auditBaselines/BaselineComplianceTab.tsx:131-159`. The sentence sends the user to the Devices page for the details, and no device page shows them: a search for `audit-baselines` in `apps/web/src` finds, outside this feature, only the sidebar, the palette and the scope table. The API has the answer per device (`GET /audit-baselines/devices/:deviceId`). Verified in code.
+- Evidence: `components/auditBaselines/BaselineComplianceTab.tsx:131-159`. The sentence sends the user to the Devices page for the details, and no device page shows them: a search for `audit-baselines` in `apps/web/src` finds, outside this feature, only the sidebar, the palette, the scope table and a style rule of the layout. The API has the answer per device (`GET /audit-baselines/devices/:deviceId`). Verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
 - Fix: list the failing devices with `DeviceListView`, plus a score column. Filed: . Fixed: .
@@ -49,7 +49,7 @@
 - Belongs to: this area.
 - Fix: filter the list of F1, or remove the buttons until it exists. Filed: . Fixed: .
 
-### F3. The compliant and non-compliant numbers do not open the devices they count.
+### F3. The compliant and non-compliant numbers do not open the devices they count (shared fault 5).
 
 - Rule: 5. Mark: Fail.
 - Evidence: `components/auditBaselines/BaselineComplianceTab.tsx:125-158`, plain text. Verified in code.
@@ -65,11 +65,11 @@
 - Belongs to: this area.
 - Fix: draw the steps as text, and show the requests of this baseline on the tab. Filed: . Fixed: .
 
-### F5. Request, approve, reject and execute give no message when they work.
+### F5. Approve, reject and execute give no message when they work.
 
 - Rule: 9. Mark: Fail.
 - Evidence: `components/auditBaselines/BaselineApplyTab.tsx:178-228`: plain requests, not `runAction`; see F3 of `/audit-baselines`. Verified in code.
-- Cost: B. Size: S.
+- Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: `runAction` with a success message. Filed: . Fixed: .
 
@@ -89,25 +89,25 @@
 - Belongs to: C1 to C4.
 - Fix: read the one baseline by its id, and show its organization with `ScopeBadge`. Filed: . Fixed: .
 
-### F8. The header has no actions: Edit is inside the Overview tab, and making the baseline active is possible only on the list.
+### F8. The header has no actions; Edit, which also holds Active, is inside the Overview tab.
 
-- Rule: 3. Mark: Fail.
-- Evidence: `components/auditBaselines/BaselineDetailPage.tsx:101-122`; `components/auditBaselines/BaselineOverviewTab.tsx:27-37`. Verified in code.
+- Rule: 3. Mark: Partial.
+- Evidence: `components/auditBaselines/BaselineDetailPage.tsx:101-122`; `components/auditBaselines/BaselineOverviewTab.tsx:27-37`; `components/auditBaselines/BaselineFormModal.tsx:188-202`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: C1 to C4.
 - Fix: the record header with Edit as the primary action. Filed: . Fixed: .
 
-### F9. A baseline that does not exist, no access and a server fault look the same, and all three offer "Try again".
+### F9. No access and a server fault look the same, and a baseline that does not exist also offers "Try again"; the approvals on the Apply tab have shared fault 3.
 
 - Rule: 15. Mark: Partial.
-- Evidence: `components/auditBaselines/BaselineDetailPage.tsx:70-91`. Verified in code.
+- Evidence: `components/auditBaselines/BaselineDetailPage.tsx:40,44,70-91`; `components/auditBaselines/BaselineApplyTab.tsx:109-112,399,412-422`. Verified in code.
 - Cost: C. Size: S.
 - Belongs to: C1 to C4.
 - Fix: the record states of the shared shell. Filed: . Fixed: .
 
 ### F10. "Which devices drift from this baseline" cannot be asked on the Devices list or saved as a device group.
 
-- Rule: 7. Mark: Fail.
+- Rule: 7. Mark: Partial.
 - Evidence: searched `auditBaseline` and `audit_baseline` in `components/filters/`: nothing found. Verified in code.
 - Cost: B. Size: L.
 - Belongs to: needs a spec.
@@ -115,7 +115,7 @@
 
 ### F11. The tabs of the record cannot be found by search.
 
-- Rule: 11. Mark: Fail.
+- Rule: 11. Mark: Partial.
 - Evidence: `lib/paletteIndex.ts:67` knows only the list page. Verified in code.
 - Cost: C. Size: M.
 - Belongs to: C1 to C4.

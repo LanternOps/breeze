@@ -57,11 +57,11 @@
 - Belongs to: this area.
 - Fix: read `deviceCount`: say how many devices will be scanned, or that none matched. Filed: . Fixed: .
 
-### F4. Saving a baseline deletes its excluded checks: the form neither shows nor sends them.
+### F4. Saving a baseline deletes excluded checks that were set through the API: the form neither shows nor sends them.
 
 - Rule: 9. Mark: Fail.
-- Evidence: `components/cisHardening/CisBaselineForm.tsx:61-71`; `apps/api/src/routes/cisHardening.ts:463` (`body.customExclusions ?? []`); the next scan uses the emptied list (`apps/api/src/jobs/cisJobs.ts:367`). Verified in code.
-- Cost: A. Size: S.
+- Evidence: `components/cisHardening/CisBaselineForm.tsx:61-71`; `apps/api/src/routes/cisHardening.ts:463` (`body.customExclusions ?? []`); the next scan uses the emptied list (`apps/api/src/jobs/cisJobs.ts:367`). `customExclusions` does not occur in `apps/web/src`. Verified in code.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: keep the stored list when the field is absent; show the exclusions in the form. Filed: . Fixed: .
 
@@ -105,7 +105,7 @@
 - Belongs to: this area.
 - Fix: `useHashTab` and `useHashState`. Filed: . Fixed: .
 
-### F10. With all organizations in view, the results and the remediations do not say whose device it is.
+### F10. With all organizations in view, the results and the remediations do not say whose device it is (shared fault 7).
 
 - Rule: 10. Mark: Fail.
 - Evidence: `components/cisHardening/CisComplianceRow.tsx:45-48` and `components/cisHardening/CisRemediationsTab.tsx:301` (`showOrg={false}`). Verified in code.
@@ -113,7 +113,7 @@
 - Belongs to: this area.
 - Fix: an Organization column while all organizations are in view. Filed: . Fixed: .
 
-### F11. Baseline names are plain text everywhere, and a baseline has no page to link to.
+### F11. Baseline names are plain text everywhere, and a baseline has no page to link to (shared fault 5).
 
 - Rule: 2. Mark: Fail.
 - Evidence: `components/cisHardening/CisBaselinesTab.tsx:198`; `components/cisHardening/CisComplianceRow.tsx:50`; `components/cisHardening/CisRemediationsTab.tsx:303`. Verified in code.

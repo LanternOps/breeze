@@ -29,11 +29,11 @@
 
 - Rule: 2. Mark: Fail.
 - Evidence: `components/configurationPolicies/ConfigPolicyList.tsx:473,566-575`; `components/configurationPolicies/ConfigurationPoliciesPage.tsx:223-225`. The pencil is a button, so a policy cannot be opened in a new browser tab. Verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: `EntityLink` on the name. Filed: . Fixed: .
 
-### F2. The groups, sites and organizations a policy applies to are plain text, and so are the policies that block a delete.
+### F2. The groups, sites and organizations a policy applies to are plain text, and so are the policies that block a delete (shared fault 5).
 
 - Rule: 2. Mark: Fail.
 - Evidence: `components/configurationPolicies/ConfigPolicyList.tsx:139-146,476-491`; `components/configurationPolicies/ConfigurationPoliciesPage.tsx:491-493`. Verified in code.
@@ -113,7 +113,7 @@
 - Belongs to: this area.
 - Fix: `ActionMenu` with the actions of the record. Filed: . Fixed: .
 
-### F12. Whose policy it is stands in small print under the name, not in a column.
+### F12. Whose policy it is stands in small print under the name, not in a column (shared fault 7).
 
 - Rule: 10. Mark: Partial.
 - Evidence: `components/configurationPolicies/ConfigPolicyList.tsx:476-491`. Verified in code.
@@ -121,15 +121,7 @@
 - Belongs to: this area.
 - Fix: an Organization column while all organizations are in view. Filed: . Fixed: .
 
-### F13. The sidebar says "Config Policies", the page "Configuration Policies".
-
-- Rule: 4. Mark: Partial.
-- Evidence: `components/layout/Sidebar.tsx:410`; `components/configurationPolicies/ConfigurationPoliciesPage.tsx:326-330`. Verified in code.
-- Cost: C. Size: S.
-- Belongs to: this area.
-- Fix: "Configuration policies", as the glossary has it. Filed: . Fixed: .
-
-### F14. The date, "Page 1 of 2" and one error text are written in the component (shared faults 2 and 6).
+### F13. The date and one error text are written in the component, and "Page 1 of 2" is joined from translated fragments (shared faults 2 and 6).
 
 - Rule: 4. Mark: Partial.
 - Evidence: `components/configurationPolicies/ConfigPolicyList.tsx:198-203,610-615`; `components/configurationPolicies/ConfigurationPoliciesPage.tsx:204`. Verified in code.
@@ -137,7 +129,7 @@
 - Belongs to: this area.
 - Fix: `formatDateTime`, one translated sentence. Filed: . Fixed: .
 
-### F15. The header and the table are written by hand (shared faults 1 and 4).
+### F14. The header and the table are written by hand (shared faults 1 and 4).
 
 - Rule: 13. Mark: Fail.
 - Evidence: `components/configurationPolicies/ConfigurationPoliciesPage.tsx:324-357`; `components/configurationPolicies/ConfigPolicyList.tsx:404-606`. Verified in code.
@@ -145,7 +137,7 @@
 - Belongs to: this area.
 - Fix: `PageHeader`, `ObjectList`. Filed: . Fixed: .
 
-### F16. The delete question is an overlay written by hand (shared fault 4).
+### F15. The delete question is an overlay written by hand (shared fault 4).
 
 - Rule: 14. Mark: Partial.
 - Evidence: `components/configurationPolicies/ConfigurationPoliciesPage.tsx:459-522`. Verified in code.
