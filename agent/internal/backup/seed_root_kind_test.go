@@ -231,6 +231,32 @@ func TestSeedRootLinkReplaced(t *testing.T) {
 	})
 }
 
+// A selected link can lead to a volume that is not available. The backup
+// keeps the last copy of the file behind it and says so.
+func TestSeedRootLinkVolumeGone(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		volume, name := t.TempDir(), filepath.Join(t.TempDir(), "selected")
+		linkKind(t, settledFile(t, volume, "data", "on the volume"), name)
+		s := kindSeries(t, name, auto, false)
+		s.startKind(t, auto)
+		mustKind(t, os.RemoveAll(volume))
+		check := func(j *BackupJob, m *Snapshot) {
+			t.Helper()
+			if entryFor(t, m, name).Size != 13 || j.ErrorCount != 1 || j.SeedResult.UnknownSubtrees != 1 {
+				t.Errorf("errors %d unknown %d files %q", j.ErrorCount, j.SeedResult.UnknownSubtrees, autoNames(m))
+			}
+		}
+		check(s.pendingPart(t, "part"))
+		j, err := s.run(t, 100, "")
+		mustKind(t, err)
+		closed := s.promote(t, j)
+		if closed == nil || closed.CoverageKind != selectionComplete {
+			t.Fatalf("closing %+v", j.SeedResult)
+		}
+		check(j, closed)
+	})
+}
+
 // The item is also part of another selected folder.
 func TestSeedRootFileReplacedNested(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
