@@ -83,6 +83,10 @@
     "deleteHasHistory": "Ce flux a été activé ou déplacé depuis une tâche, il ne peut donc plus être supprimé. Désactivez-le à la place.",
     "deleteHasHistoryLink": "Ouvrir la tâche"
   },
+  "flowRecord": {
+    "object": "flux",
+    "slug": "Identifiant"
+  },
   "step": {
     "tool": "Outil",
     "tier": "Niveau {{tier}}",
@@ -816,6 +820,10 @@
       "convertAll": "Démarrer le mode fantôme pour toutes les tâches convertibles",
       "converting": "Démarrage…",
       "bulkSummary": "{{created}} démarré(s), {{skipped}} ignoré(s).",
+      "bulkFailedJobs_one": "Échec de {{count}} tâche. Réessayez.",
+      "bulkFailedJobs_other": "Échec de {{count}} tâches. Réessayez.",
+      "bulkNotAttempted_one": "{{count}} tâche n'a pas été tentée, car les données sont en cours d'utilisation. Réessayez plus tard.",
+      "bulkNotAttempted_other": "{{count}} tâches n'ont pas été tentées, car les données sont en cours d'utilisation. Réessayez plus tard.",
       "newJobOpensFlows": "Nouveau flux"
     }
   },

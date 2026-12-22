@@ -4,7 +4,8 @@ import M365ActionsStaleManifestTable from "./M365ActionsStaleManifestTable";
 import { fetchWithAuth } from "../../stores/auth";
 
 const state = vi.hoisted(() => ({
-  selectOrganization: vi.fn(),
+  applyOrgSwitch: vi.fn(async () => undefined),
+  currentOrgId: null as string | null,
   toasts: [] as unknown[],
 }));
 
@@ -14,10 +15,12 @@ vi.mock("../../stores/auth", () => ({
 }));
 
 vi.mock("../../stores/orgStore", () => ({
-  useOrgStore: vi.fn((selector: (value: { selectOrganization: (id: string) => void }) => unknown) =>
-    selector({ selectOrganization: state.selectOrganization }),
+  useOrgStore: vi.fn((selector: (value: { currentOrgId: string | null }) => unknown) =>
+    selector({ currentOrgId: state.currentOrgId }),
   ),
 }));
+
+vi.mock("../../lib/orgSwitch", () => ({ applyOrgSwitch: state.applyOrgSwitch }));
 
 vi.mock("../shared/Toast", () => ({
   showToast: vi.fn((toast: unknown) => { state.toasts.push(toast); }),
@@ -63,6 +66,7 @@ describe("M365ActionsStaleManifestTable", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.toasts = [];
+    state.currentOrgId = null;
     window.history.replaceState({}, "", "/integrations#m365");
   });
 
@@ -153,15 +157,22 @@ describe("M365ActionsStaleManifestTable", () => {
     expect(screen.queryByTestId("m365-stale-connection-row")).not.toBeInTheDocument();
   });
 
-  it("selecting a row opens the organization and writes the URL hash, never a query param", async () => {
+  it("selecting a row switches the organization the normal way, which loads the cards again", async () => {
     fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: [row()] }));
 
     render(<M365ActionsStaleManifestTable />);
     fireEvent.click(await screen.findByTestId("m365-stale-connection-row"));
 
-    expect(window.location.hash).toBe(`#m365-reconsent-${ORG_A}`);
-    expect(window.location.search).toBe("");
-    expect(state.selectOrganization).toHaveBeenCalledWith(ORG_A);
-    expect(screen.getByTestId("m365-stale-connection-row")).toHaveAttribute("aria-current", "true");
+    expect(state.applyOrgSwitch).toHaveBeenCalledTimes(1);
+    expect(state.applyOrgSwitch).toHaveBeenCalledWith(ORG_A, expect.stringContaining("Acme Corp"));
+    // The hash names the tab, which the switch keeps.
+    expect(window.location.hash).toBe("#m365");
+  });
+
+  it("marks the row of the organization in view", async () => {
+    state.currentOrgId = ORG_A;
+    fetchWithAuthMock.mockResolvedValue(response({ currentManifestVersion: 3, connections: [row()] }));
+    render(<M365ActionsStaleManifestTable />);
+    expect(await screen.findByTestId("m365-stale-connection-row")).toHaveAttribute("aria-current", "true");
   });
 });

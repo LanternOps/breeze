@@ -285,3 +285,68 @@ describe('TdSynnexEcExpressPanel', () => {
     });
   });
 });
+
+describe('TdSynnexEcExpressPanel: settings that were not read', () => {
+  const puts = () => fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+  const stored = {
+    data: {
+      ...statusPayload.data,
+      credentials: { email: '********', password: '********', customerNo: '********' },
+    },
+  };
+  let status: Response;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    status = jsonResponse({ error: 'Boom' }, 500);
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes('/orgs/partners/me')) return Promise.resolve(jsonResponse({}));
+      if (url.includes('/config')) return Promise.resolve(jsonResponse(stored));
+      if (url.includes('/test')) return Promise.resolve(jsonResponse({ error: 'no' }, 422));
+      return Promise.resolve(status);
+    });
+  });
+
+  it('shows the error with Retry and no form, and Retry brings the stored values', async () => {
+    render(<TdSynnexEcExpressPanel />);
+    expect(await screen.findByTestId('td-synnex-ec-load-error')).toHaveTextContent('Boom');
+    expect(screen.queryByTestId('td-synnex-ec-save')).toBeNull();
+    expect(screen.queryByTestId('td-synnex-ec-customer-no')).toBeNull();
+    expect(screen.queryByTestId('td-synnex-ec-status-label')).toBeNull();
+
+    status = jsonResponse(stored);
+    fireEvent.click(screen.getByTestId('td-synnex-ec-load-error-retry'));
+    expect(await screen.findByTestId('td-synnex-ec-customer-no')).toHaveValue('********');
+    expect(screen.getByTestId('td-synnex-ec-enabled')).toBeChecked();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('treats a 200 without settings as a failed read', async () => {
+    status = jsonResponse({});
+    render(<TdSynnexEcExpressPanel />);
+    expect(await screen.findByTestId('td-synnex-ec-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('td-synnex-ec-save')).toBeNull();
+  });
+
+  it('sends only the credential that was changed', async () => {
+    status = jsonResponse(stored);
+    render(<TdSynnexEcExpressPanel />);
+    fireEvent.change(await screen.findByTestId('td-synnex-ec-email'), { target: { value: 'new@msp.test' } });
+    fireEvent.click(screen.getByTestId('td-synnex-ec-save'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({
+      enabled: true, region: 'US', credentials: { email: 'new@msp.test' },
+    });
+  });
+
+  it('keeps unsaved edits when the read after a failed test fails', async () => {
+    status = jsonResponse(stored);
+    render(<TdSynnexEcExpressPanel />);
+    fireEvent.change(await screen.findByTestId('td-synnex-ec-email'), { target: { value: 'new@msp.test' } });
+    status = jsonResponse({ error: 'Boom' }, 500);
+    fireEvent.click(screen.getByTestId('td-synnex-ec-test'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/status'))).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('td-synnex-ec-test')).toBeEnabled());
+    expect(screen.getByTestId('td-synnex-ec-email')).toHaveValue('new@msp.test');
+  });
+});

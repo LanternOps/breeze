@@ -149,7 +149,11 @@ vi.mock('../services/rate-limit', () => ({
 const assertTtlWithinCapMock = vi.fn(
   async (_orgId: string, _ttlMinutes: number | undefined) => null as string | null,
 );
+const getEnrollmentDefaultsForOrgMock = vi.fn(async (_orgId: string) => ({
+  ttlConfigured: false, ttlMinutes: 0, maxTtlMinutes: 525_600,
+}));
 vi.mock('../services/enrollmentDefaults', () => ({
+  getEnrollmentDefaultsForOrg: (orgId: string) => getEnrollmentDefaultsForOrgMock(orgId),
   assertTtlWithinCap: (...args: [string, number | undefined]) =>
     assertTtlWithinCapMock(...args),
 }));
@@ -595,6 +599,43 @@ describe('enrollment key routes — get, rotate, delete', () => {
         }),
       }));
     });
+    describe('the end date', () => {
+      const rotate = async (existing: Record<string, any>) => {
+        mockSelectFromWhereLimit([makeEnrollmentKey(existing)]);
+        const set = vi.fn((values: Record<string, any>) => ({
+          where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([makeEnrollmentKey({ ...existing, expiresAt: values.expiresAt, credentialGeneration: 2 })]) })),
+        }));
+        vi.mocked(db.update).mockReturnValue({ set } as any);
+        mockRevokedDerivedKeys();
+        const res = await app.request(`/enrollment-keys/${KEY_ID}/rotate`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        });
+        expect(res.status).toBe(200);
+        return { stored: set.mock.calls[0]![0].expiresAt as Date | null, body: await res.json() };
+      };
+      const minutesFromNow = (d: Date | null) => Math.round((d!.getTime() - Date.now()) / 60_000);
+
+      it('an expired key gets a new one from the organization default, and the answer carries it', async () => {
+        getEnrollmentDefaultsForOrgMock.mockResolvedValueOnce({ ttlConfigured: true, ttlMinutes: 120, maxTtlMinutes: 525_600 });
+        const { stored, body } = await rotate({ expiresAt: new Date(Date.now() - 1000) });
+        expect(minutesFromNow(stored)).toBe(120);
+        expect(new Date(body.expiresAt).getTime()).toBe(stored!.getTime());
+      });
+
+      it('an expired key without a configured default stays inside the partner maximum', async () => {
+        getEnrollmentDefaultsForOrgMock.mockResolvedValueOnce({ ttlConfigured: false, ttlMinutes: 0, maxTtlMinutes: 60 });
+        const { stored } = await rotate({ expiresAt: new Date(Date.now() - 1000) });
+        expect(minutesFromNow(stored)).toBe(60);
+      });
+
+      it('a key that is still valid, or never ends, keeps its own', async () => {
+        const expiresAt = new Date(Date.now() + 5 * 60_000);
+        expect((await rotate({ expiresAt })).stored).toEqual(expiresAt);
+        expect((await rotate({ expiresAt: null })).stored).toBeNull();
+        expect(getEnrollmentDefaultsForOrgMock).not.toHaveBeenCalled();
+      });
+    });
+
     it('rotates key material and resets usage count', async () => {
       const existing = makeEnrollmentKey({ usageCount: 5 });
       mockSelectFromWhereLimit([existing]);
@@ -1129,6 +1170,63 @@ describe('enrollment key routes — get, rotate, delete', () => {
 
       expect(res.status).toBe(403);
       expect(db.delete).not.toHaveBeenCalled();
+    });
+
+    describe('for one organization', () => {
+      const ORG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      const ORG_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+      const OTHER = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      const asPartner = async () => {
+        const { authMiddleware } = await import('../middleware/auth');
+        vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+          c.set('auth', {
+            user: { id: 'user-1', email: 'test@example.com' },
+            scope: 'partner',
+            orgId: null,
+            accessibleOrgIds: [ORG_A, ORG_B],
+            canAccessOrg: (id: string) => [ORG_A, ORG_B].includes(id),
+          });
+          return next();
+        });
+      };
+
+      it('deletes only its keys and names it in the audit record', async () => {
+        await asPartner();
+        const getCaptured = mockDeleteWhereReturningCapture([{ id: 'key-1' }]);
+        const res = await app.request(`/enrollment-keys/purge-expired?orgId=${ORG_A}`, { method: 'POST' });
+        expect(res.status).toBe(200);
+        const conditionJson = JSON.stringify(getCaptured());
+        expect(conditionJson).toContain(ORG_A);
+        expect(conditionJson).not.toContain(ORG_B);
+        expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_A }));
+      });
+
+      it.each(['GET', 'POST'])('%s refuses an organization the caller cannot reach', async (method) => {
+        await asPartner();
+        const res = await app.request(`/enrollment-keys/purge-expired?orgId=${OTHER}`, { method });
+        expect(res.status).toBe(403);
+        expect(db.delete).not.toHaveBeenCalled();
+      });
+
+      it.each(['GET', 'POST'])('%s refuses another organization to an organization caller', async (method) => {
+        const res = await app.request(`/enrollment-keys/purge-expired?orgId=${OTHER}`, { method });
+        expect(res.status).toBe(403);
+        expect(db.delete).not.toHaveBeenCalled();
+      });
+
+      it('holds a cutoff that lies ahead to now, and keeps an earlier one', async () => {
+        const cutoffFor = async (ms: number) => {
+          const getCaptured = mockDeleteWhereReturningCapture([]);
+          const at = new Date(Date.now() + ms).toISOString();
+          expect((await app.request(`/enrollment-keys/purge-expired?expiredBefore=${at}`, { method: 'POST' })).status).toBe(200);
+          const used = /\d{4}-\d\d-\d\dT[\d:.]+Z/.exec(sqlText(getCaptured()))![0];
+          return { at, used };
+        };
+        const ahead = await cutoffFor(3_600_000);
+        expect(new Date(ahead.used).getTime()).toBeLessThanOrEqual(Date.now());
+        const earlier = await cutoffFor(-3_600_000);
+        expect(earlier.used).toBe(earlier.at);
+      });
     });
   });
 });

@@ -15,12 +15,12 @@ import {
 } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
+import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { Drawer } from '../shared/Drawer';
 import PromptVariantsCard from './PromptVariantsCard';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 type ThinkingMode = 'adaptive' | 'budget' | 'none' | 'unknown';
 
@@ -156,11 +156,11 @@ function displayChoices(mode: ThinkingMode): readonly ThinkingDisplay[] {
 
 export default function AiModels() {
   const { t } = useTranslation('admin');
-  const stableT = useStableT(t); // effect-safe translator; JSX keeps `t`
-  const [models, setModels] = useState<AdminPlatformModel[]>([]);
+  /** null until a read succeeds. */
+  const [models, setModels] = useState<AdminPlatformModel[] | null>(null);
   const [planOptions, setPlanOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [requiresPlatformAdmin, setRequiresPlatformAdmin] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [editing, setEditing] = useState<AdminPlatformModel | null>(null);
@@ -170,27 +170,29 @@ export default function AiModels() {
 
   const fetchModels = useCallback(async () => {
     setLoading(true);
-    setError(undefined);
+    setLoadError(null);
     try {
       const response = await fetchWithAuth('/admin/ai-models');
       if (!response.ok) {
         if (response.status === 403) {
           setRequiresPlatformAdmin(true);
-          setModels([]);
+          setModels(null);
           return;
         }
-        throw new Error(stableT('admin.aiModels.errors.load'));
+        setLoadError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+        return;
       }
       setRequiresPlatformAdmin(false);
       const data = (await response.json()) as { models?: AdminPlatformModel[]; planOptions?: string[] };
-      setModels(Array.isArray(data.models) ? data.models : []);
+      if (!Array.isArray(data.models)) throw new Error('The answer has no list of models');
+      setModels(data.models);
       setPlanOptions(Array.isArray(data.planOptions) ? data.planOptions : []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('admin.aiModels.errors.load'));
+      setLoadError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
-  }, [stableT]);
+  }, []);
 
   useEffect(() => {
     void fetchModels();
@@ -313,17 +315,22 @@ export default function AiModels() {
         </button>
       </div>
 
-      {error && (
-        <div data-testid="ai-models-error" role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
+      <StateRegion label={t('admin.aiModels.title')} className="space-y-4">
+      {!loading && loadError && (
+        <ErrorState
+          testId="ai-models-error"
+          kind={loadError.kind === 'timeout' ? 'timeout' : 'error'}
+          title={t('admin.aiModels.errors.load')}
+          message={loadError.message}
+          onRetry={loadError.retryable ? () => void fetchModels() : undefined}
+        />
       )}
 
-      {loading ? (
+      {loading || (!models && !loadError) ? (
         <div data-testid="ai-models-loading" className="flex justify-center p-8">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
         </div>
-      ) : models.length === 0 ? (
+      ) : !models ? null : models.length === 0 ? (
         <div data-testid="ai-models-empty" className="rounded-lg border bg-card text-card-foreground p-6 text-sm text-muted-foreground">
           {t('admin.aiModels.empty')}
         </div>
@@ -393,6 +400,7 @@ export default function AiModels() {
           </table>
         </div>
       )}
+      </StateRegion>
 
       <PromptVariantsCard />
 

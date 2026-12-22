@@ -1014,7 +1014,10 @@
         },
         "noResults": "Nenhum item de catálogo correspondente.",
         "placeholder": "Pesquisar catálogo por nome ou SKU",
-        "noPriceInCurrency": "Sem preço em {{currency}}"
+        "noPriceInCurrency": "Sem preço em {{currency}}",
+        "searching": "Pesquisando no catálogo…",
+        "searchFailed": "Não foi possível pesquisar no catálogo.",
+        "more": "Mostrando os primeiros {{count}} resultados: continue digitando para refinar a pesquisa."
       },
       "PolishButton": {
         "actions": {
@@ -1117,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "Falha ao buscar monitores",
-          "generic": "Ocorreu um erro",
           "triggerCheck": "Falha ao acionar verificação"
         },
         "filters": {
@@ -1152,7 +1154,8 @@
           "icmpPing": "Ping ICMP",
           "tcpPort": "Porta TCP"
         },
-        "notConverted": "Não convertido"
+        "notConverted": "Não convertido",
+        "regionLabel": "Resultados das verificações de rede"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} verificação de rede precisa de revisão.",
@@ -1395,7 +1398,8 @@
           "saveConnection": "Falha ao salvar conexão",
           "startSync": "Falha ao iniciar sincronização",
           "testFailed": "Teste falhou",
-          "updateStatus": "Falha ao atualizar status da conexão"
+          "updateStatus": "Falha ao atualizar status da conexão",
+          "loadDetails": "Não foi possível carregar os detalhes de {{name}}, por isso não é possível editar"
         },
         "loading": "Carregando conexões PSA...",
         "modal": {
@@ -2037,7 +2041,6 @@
         },
         "oidList": "Lista de OIDs",
         "oidListDescription": "Configure os OIDs que alimentam métricas e limites.",
-        "importFromFile": "Importar de arquivo",
         "addOid": "Adicionar OID",
         "emptyOids": "Nenhum OID configurado. Clique em \"Adicionar OID\" para começar.",
         "oid": "OID",
@@ -2063,9 +2066,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Falha ao buscar modelos SNMP",
           "loadTemplates": "Falha ao carregar modelos SNMP",
-          "deleteTemplate": "Falha ao excluir modelo"
+          "deleteTemplate": "Falha ao excluir modelo",
+          "loadUsage": "Não foi possível ler o uso dos modelos",
+          "templateInUse": "\"{{name}}\" não foi excluído: dispositivos SNMP ainda o usam. Escolha primeiro outro modelo para eles."
         },
         "toasts": {
           "templateDeleted": "Modelo \"{{name}}\" excluído"
@@ -2084,7 +2088,9 @@
           "title": "Excluir Modelo SNMP",
           "message": "Tem certeza de que deseja excluir \"{{name}}\"? Todos os dispositivos que usam este modelo precisarão ser reatribuídos.",
           "confirmLabel": "Excluir Modelo"
-        }
+        },
+        "usageUnknown": "Não foi possível ler o uso",
+        "deleteHeld": "Não se sabe quantos dispositivos usam este modelo, por isso ele não pode ser excluído agora"
       }
     },
     "monitoring": {
@@ -3245,6 +3251,38 @@
       "notApplicable": "Não aplicável",
       "unknown": "Desconhecido",
       "none": "Nenhum"
+    }
+  },
+  "filterBar": {
+    "addFilter": "Adicionar filtro",
+    "advanced": "Avançado",
+    "clear": "Limpar filtros",
+    "filters": "Filtros",
+    "filtersActive_one": "Filtros ({{formatted}} ativo)",
+    "filtersActive_other": "Filtros ({{formatted}} ativos)",
+    "quickFilters": "Filtros rápidos",
+    "scrollLeft": "Rolar filtros para a esquerda",
+    "scrollRight": "Rolar filtros para a direita",
+    "remove": "Remover filtro: {{filter}}",
+    "operator": "Como {{field}} é comparado",
+    "or": "ou",
+    "values_one": "{{formatted}} valor",
+    "values_other": "{{formatted}} valores",
+    "nested_one": "Grupo com {{formatted}} condição",
+    "nested_other": "Grupo com {{formatted}} condições",
+    "openInAdvanced": "Abrir em Avançado",
+    "notApplied": "{{field}}: ainda sem valor",
+    "unknownField": "Campo desconhecido: {{field}}",
+    "refused": "Não disponível aqui:",
+    "announce": {
+      "added": "Filtro adicionado: {{filter}}",
+      "removed": "Filtro removido",
+      "cleared": "Filtros limpos"
+    },
+    "unreadable": {
+      "title": "O filtro deste link não pode ser aplicado aqui",
+      "description": "Nada foi carregado, para não mostrar linhas que o filtro exclui. Limpe-o para carregar a lista ou defina um novo filtro.",
+      "chip": "Não é possível ler o filtro"
     }
   },
   "recordPage": {

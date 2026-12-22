@@ -10,6 +10,7 @@ export * from './clipboardChunk';
 export * from './clipboardSync';
 export { default as DesktopViewer } from './components/DesktopViewer';
 export * from './compositionCapture';
+export * from './connectionInput';
 export * from './desktopAccess';
 export * from './devicePrefs';
 export * from './displayScaling';

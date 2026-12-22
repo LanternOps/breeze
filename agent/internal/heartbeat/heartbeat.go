@@ -209,6 +209,7 @@ type HeartbeatPayload struct {
 	// manifest read capability. A failed probe explicitly clears it with null.
 	BackupManifestProtocolVersion *int `json:"backupManifestProtocolVersion"`
 	BackupSeedProtocolVersion     *int `json:"backupSeedProtocolVersion"`
+	BackupSeedAutoSlice           bool `json:"backupSeedAutoSlice,omitempty"`
 	// ServerURL is the control-plane base URL this heartbeat is POSTed to
 	// (#2288). Set per-attempt in postHeartbeat, so a backup probe reports
 	// the backup URL and the device row shows real fleet position.
@@ -6946,7 +6947,7 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 		c.session = response.agentSession
 		// A worker can run before the upgrade branch below. Give only
 		// seed commands the admission decision from this same response.
-		if c.Type == tools.CmdBackupRun && c.Payload["seed"] != nil {
+		if c.needsSeedDrain() {
 			c.upgradeOffered = seedOffer != ""
 		}
 		polled = append(polled, c)

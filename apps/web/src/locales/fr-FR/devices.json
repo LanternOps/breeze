@@ -3772,7 +3772,8 @@
       },
       "noTemplate": "SNMP est activé, mais aucun modèle n’est attribué : aucune donnée n’est donc interrogée.",
       "pickTemplate": "Choisir un modèle",
-      "viewAllOids": "Afficher les {{count}} OID"
+      "viewAllOids": "Afficher les {{count}} OID",
+      "loadFailed": "Les données de supervision n’ont pas pu être chargées"
     },
     "printer": {
       "low": "Faible",

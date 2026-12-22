@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { supportsAnyFilter } from '../filter/types';
 import { ObjectList } from '../list/ObjectList';
 import type { ListColumn, ListQueryState, Page } from '../list/types';
 import { RecordPage } from './RecordPage';
@@ -16,6 +17,7 @@ const FILTER = { operator: 'AND' as const, conditions: [{ field: 'name', operato
 const queries: ListQueryState[] = [];
 const source = {
   kind: 'server' as const,
+  supports: supportsAnyFilter,
   toServerQuery: (state: ListQueryState) => state,
   load: async (query: ListQueryState): Promise<Page<Fruit>> => {
     queries.push(query);

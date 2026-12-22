@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { MAX_DASHBOARD_GROUPS, type FilterConditionGroup } from '@breeze/shared';
 import { useDashboardGroups } from '../../lib/dashboardGroups';
 import '../../lib/i18n';
+import type { SetListFilter } from '../shared/filter/types';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { AllOrgsBadge } from './PartnerGroupDetails';
 import { GroupEvaluationStatus, useGroupRefresh } from './GroupEvaluationStatus';
@@ -58,11 +59,16 @@ export interface DeviceGroupMenuProps {
   /** The list's current filter. */
   value: FilterConditionGroup | null;
   /** Replace the list's filter (a group reference, a rule, or null). */
-  onApply(filter: FilterConditionGroup | null): void;
+  onApply: SetListFilter;
   /** Save as group: opens the shared group dialog with the current filter. */
   onSaveAsGroup?(): void;
   /** Why the list's filter cannot be a group's rule (it uses fields only this list reads). */
   ruleBlockedReason?: string;
+  /**
+   * The link's filter cannot be read: `value` is null, which is not "no filter",
+   * so the default group does not take its place.
+   */
+  unreadable?: boolean;
   /** Bumped by the toolbar after it saves a group, so the menu re-reads the list. */
   reloadKey?: number;
 }
@@ -98,7 +104,7 @@ function GroupDashboardToggle({ groupId }: { groupId: string }) {
   );
 }
 
-export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, reloadKey = 0 }: DeviceGroupMenuProps) {
+export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, unreadable = false, reloadKey = 0 }: DeviceGroupMenuProps) {
   const { t } = useTranslation('devices');
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   // The group routes' write check (devices.write): create, update, Refresh and
@@ -165,9 +171,9 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
   useEffect(() => {
     if (autoAppliedRef.current || status !== 'ready') return;
     autoAppliedRef.current = true;
-    if (value !== null || !defaultId) return;
+    if (value !== null || unreadable || !defaultId) return;
     if (groups.some((group) => group.id === defaultId)) onApply(groupReference(defaultId));
-  }, [status, groups, defaultId, value, onApply]);
+  }, [status, groups, defaultId, value, unreadable, onApply]);
 
   const needle = query.trim().toLocaleLowerCase();
   const visible = useMemo(
@@ -215,7 +221,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
 
   const editRule = (group: MenuGroup) => {
     if (!group.filterConditions) return;
-    onApply(group.filterConditions);
+    onApply(group.filterConditions, { stored: true });
     setEditing({ id: group.id, rule: group.filterConditions, updatedAt: group.updatedAt });
     close();
   };
@@ -441,7 +447,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
                           type="button"
                           data-testid={`device-group-menu-saved-filter-${filter.id}`}
                           onClick={() => {
-                            onApply(filter.conditions);
+                            onApply(filter.conditions, { stored: true });
                             // The list no longer shows the edited group's rule.
                             setEditing(null);
                             close();

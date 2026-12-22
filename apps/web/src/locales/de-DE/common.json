@@ -1014,7 +1014,10 @@
         },
         "noResults": "Keine passenden Katalogartikel.",
         "placeholder": "Katalog nach Name oder SKU durchsuchen",
-        "noPriceInCurrency": "Kein Preis in {{currency}}"
+        "noPriceInCurrency": "Kein Preis in {{currency}}",
+        "searching": "Katalog wird durchsucht…",
+        "searchFailed": "Der Katalog konnte nicht durchsucht werden.",
+        "more": "Die ersten {{count}} Treffer werden angezeigt – geben Sie mehr ein, um die Suche einzugrenzen."
       },
       "PolishButton": {
         "actions": {
@@ -1117,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "Monitore konnten nicht abgerufen werden",
-          "generic": "Ein Fehler ist aufgetreten",
           "triggerCheck": "Prüfung konnte nicht ausgelöst werden"
         },
         "filters": {
@@ -1152,7 +1154,8 @@
           "icmpPing": "ICMP-Ping",
           "tcpPort": "TCP-Port"
         },
-        "notConverted": "Nicht konvertiert"
+        "notConverted": "Nicht konvertiert",
+        "regionLabel": "Ergebnisse der Netzwerkprüfungen"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} Netzwerkprüfung erfordert eine Prüfung.",
@@ -1395,7 +1398,8 @@
           "saveConnection": "Verbindung konnte nicht gespeichert werden",
           "startSync": "Synchronisierung konnte nicht gestartet werden",
           "testFailed": "Test fehlgeschlagen",
-          "updateStatus": "Verbindungsstatus konnte nicht aktualisiert werden"
+          "updateStatus": "Verbindungsstatus konnte nicht aktualisiert werden",
+          "loadDetails": "Die Details von {{name}} konnten nicht geladen werden, daher ist keine Bearbeitung möglich"
         },
         "loading": "PSA-Verbindungen werden geladen...",
         "modal": {
@@ -2037,7 +2041,6 @@
         },
         "oidList": "OID-Liste",
         "oidListDescription": "Konfigurieren Sie die OIDs, die Metriken und Schwellenwerte unterstützen.",
-        "importFromFile": "Aus Datei importieren",
         "addOid": "Fügen Sie OID hinzu",
         "emptyOids": "Keine OIDs konfiguriert. Klicken Sie auf „OID hinzufügen“, um zu beginnen.",
         "oid": "OID",
@@ -2063,9 +2066,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Es konnten SNMP Vorlagen nicht abgerufen werden",
           "loadTemplates": "Das Laden von SNMP Vorlagen ist fehlgeschlagen",
-          "deleteTemplate": "Vorlage konnte nicht gelöscht werden"
+          "deleteTemplate": "Vorlage konnte nicht gelöscht werden",
+          "loadUsage": "Die Verwendung der Vorlagen konnte nicht gelesen werden",
+          "templateInUse": "„{{name}}“ wurde nicht gelöscht: SNMP-Geräte verwenden die Vorlage noch. Wählen Sie zuerst eine andere Vorlage für diese Geräte."
         },
         "toasts": {
           "templateDeleted": "Vorlage „{{name}}“ gelöscht"
@@ -2084,7 +2088,9 @@
           "title": "SNMP Vorlage löschen",
           "message": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten? Alle Geräte, die diese Vorlage verwenden, müssen neu zugewiesen werden.",
           "confirmLabel": "Vorlage löschen"
-        }
+        },
+        "usageUnknown": "Die Verwendung konnte nicht gelesen werden",
+        "deleteHeld": "Es ist nicht bekannt, wie viele Geräte diese Vorlage verwenden, daher kann sie jetzt nicht gelöscht werden"
       }
     },
     "monitoring": {
@@ -3245,6 +3251,38 @@
       "notApplicable": "Nicht zutreffend",
       "unknown": "Unbekannt",
       "none": "Keine"
+    }
+  },
+  "filterBar": {
+    "addFilter": "Filter hinzufügen",
+    "advanced": "Erweitert",
+    "clear": "Filter zurücksetzen",
+    "filters": "Filter",
+    "filtersActive_one": "Filter ({{formatted}} aktiv)",
+    "filtersActive_other": "Filter ({{formatted}} aktiv)",
+    "quickFilters": "Schnellfilter",
+    "scrollLeft": "Filter nach links scrollen",
+    "scrollRight": "Filter nach rechts scrollen",
+    "remove": "Filter entfernen: {{filter}}",
+    "operator": "Vergleich für {{field}}",
+    "or": "oder",
+    "values_one": "{{formatted}} Wert",
+    "values_other": "{{formatted}} Werte",
+    "nested_one": "Gruppe mit {{formatted}} Bedingung",
+    "nested_other": "Gruppe mit {{formatted}} Bedingungen",
+    "openInAdvanced": "In „Erweitert“ öffnen",
+    "notApplied": "{{field}}: noch kein Wert",
+    "unknownField": "Unbekanntes Feld: {{field}}",
+    "refused": "Hier nicht verfügbar:",
+    "announce": {
+      "added": "Filter hinzugefügt: {{filter}}",
+      "removed": "Filter entfernt",
+      "cleared": "Filter zurückgesetzt"
+    },
+    "unreadable": {
+      "title": "Der Filter dieses Links kann hier nicht angewendet werden",
+      "description": "Es wurde nichts geladen, damit Sie keine Zeilen sehen, die der Filter ausschließt. Setzen Sie ihn zurück, um die Liste zu laden, oder legen Sie einen neuen Filter fest.",
+      "chip": "Filter nicht lesbar"
     }
   },
   "recordPage": {

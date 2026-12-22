@@ -127,3 +127,36 @@ func (q RootIdentity) Mount(rel string) bool {
 	_, ok := q.mounts[rel]
 	return ok
 }
+
+// VolumeLog uses the inventory queue format so a continuation can check
+// volumes even when the first walk was an ordinary incremental comparison.
+// Only roots and mount boundaries are needed. The caller holds the layout
+// lock and installs the log only when publishing a checkpoint.
+type VolumeLog []byte
+
+func (log *VolumeLog) Observe(root int, rel, path string, info os.FileInfo, parent uint64) (uint64, error) {
+	q := queuedDirectory{root: root, rel: rel}
+	if info.IsDir() {
+		id, err := observedDirectory(nil, path, info)
+		if err != nil {
+			return 0, err
+		}
+		if rel != "" && id.volume == parent {
+			return parent, nil
+		}
+		q.id = id
+	} else if rel == "" {
+		q.fileRoot = true
+		q.id.file[0] = rootFile
+		if info.Mode()&os.ModeSymlink != 0 {
+			q.id.file[0] = rootLink
+		}
+	} else {
+		return 0, errors.New("directory changed during backup")
+	}
+	if len(q.rel) > maxPathBytes || len(*log)+queueHeader+len(q.rel) > 4<<20 {
+		return 0, errors.New("seed mount limit exceeded")
+	}
+	*log = append(*log, encodeDirectory(q)...)
+	return q.id.volume, nil
+}
