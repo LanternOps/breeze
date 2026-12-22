@@ -50,7 +50,9 @@ export interface ActionMenuProps {
  * menu-button pattern: trigger carries `aria-haspopup="menu"` + `aria-expanded`,
  * the popup is `role="menu"` of `role="menuitem"`s, the first item takes focus
  * on open, Arrow/Home/End move between items, Tab and an outside click close,
- * and Escape closes and returns focus to the trigger. Renders nothing when there
+ * and Escape closes and returns focus to the trigger. On the trigger itself
+ * ArrowDown opens the menu too, except in a list row, where the arrow keys move
+ * between the rows (`useRovingRows`). Renders nothing when there
  * are no items, so callers can pass a permission-filtered list without
  * guarding the trigger themselves.
  *
@@ -144,6 +146,23 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
     onMenuKeyDown(event);
   };
 
+  // Enter and Space reach the trigger as its click. A key taken here is not for
+  // the page around it: one that opens the menu itself would close it again.
+  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === 'Escape' && open) {
+      setOpen(false);
+    } else if (event.key === 'ArrowDown' && !event.currentTarget.closest('tr[data-row-index]')) {
+      // An open menu took focus when it opened; it is asked for again.
+      if (open) onMenuKeyDown(event);
+      else setOpen(true);
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   if (items.length === 0) return null;
 
   const itemClass = (item: ActionMenuItem) =>
@@ -178,6 +197,7 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
         title={label}
         tabIndex={triggerTabIndex}
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={handleTriggerKeyDown}
         className={
           triggerClassName ??
           'inline-flex h-9 items-center justify-center rounded-md border bg-background px-2.5 text-sm font-medium transition hover:bg-muted'
