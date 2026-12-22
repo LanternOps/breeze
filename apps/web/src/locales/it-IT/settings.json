@@ -4945,6 +4945,7 @@
           "clear": "Azzerare una decisione sul software",
           "deny": "Bloccare un software",
           "devices": "Dispositivi con un software",
+          "keep_removing_off": "Disattiva \"Continua a rimuovere\"",
           "list": "Elencare l'inventario software",
           "names": "Cercare nomi di software",
           "remove": "Rimuovi software dai dispositivi",
@@ -7456,6 +7457,7 @@
       "generic": "Si è verificato un errore",
       "notFound": "Sito non trovato o impossibile da caricare.",
       "loadAssignments": "Impossibile caricare le assegnazioni dei criteri",
+      "loadAppliedPolicies": "Impossibile caricare i criteri che si applicano anche qui",
       "saveSite": "Impossibile salvare il sito",
       "assignPolicy": "Impossibile assegnare il criterio",
       "removeAssignment": "Impossibile rimuovere l'assegnazione del criterio"
@@ -7491,7 +7493,19 @@
       "assign": "Assegna criterio",
       "remove": "Rimuovi l'assegnazione della policy",
       "allOrgPolicies": "Tutti i criteri di {{organization}}",
-      "removeConfirmMessage": "«{{policy}}» smette di applicarsi ai dispositivi di questo sito, a meno che non sia assegnato anche a un altro livello."
+      "removeConfirmMessage": "«{{policy}}» smette di applicarsi ai dispositivi di questo sito, a meno che non sia assegnato anche a un altro livello.",
+      "appliedTitle": "Si applicano anche qui",
+      "appliedHelp": "Per la maggior parte delle funzionalità prevale il livello più vicino. Apri un dispositivo per vedere cosa è in vigore, compresi i criteri assegnati solo a quel dispositivo.",
+      "appliedEmpty": "Nessun altro criterio di configurazione si applica qui.",
+      "configurationPolicy": "Criterio di configurazione",
+      "level": "Livello",
+      "devicesHere": "Dispositivi qui",
+      "features": "Funzionalità",
+      "allDevices_one": "{{total}} su {{total}}",
+      "allDevices_other": "Tutti i {{total}}",
+      "someDevices": "{{matching}} su {{total}}",
+      "noDevices": "Nessun dispositivo",
+      "filterOnly": "Solo {{names}}"
     },
     "devices": {
       "title": "Dispositivi",

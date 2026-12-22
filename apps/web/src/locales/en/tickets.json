@@ -264,6 +264,8 @@
   },
   "ticketPartsCard": {
     "title": "Parts",
+    "loadFailed": "Parts could not be loaded.",
+    "refreshFailed": "Parts could not be refreshed. The list may be out of date.",
     "empty": "No parts.",
     "nonBillableSuffix": " · non-billable",
     "marginTitle": "Margin",
@@ -292,6 +294,8 @@
   },
   "ticketTimeBilling": {
     "title": "Time & Billing",
+    "loadFailed": "Time and billing could not be loaded.",
+    "refreshFailed": "Some of the time and billing could not be loaded. What is shown may be incomplete or out of date.",
     "totalTime": "Total time",
     "billable": "Billable",
     "timeAmount": "Time amount",
@@ -559,6 +563,8 @@
     },
     "invoice": {
       "create": "Create invoice",
+      "totalsLoading": "The ticket's time and billing totals are still loading.",
+      "totalsNotLoaded": "The ticket's time and billing totals could not be loaded. Retry above first.",
       "creating": "Creating…",
       "createFailed": "Could not create an invoice from this ticket.",
       "created": "Draft invoice created",

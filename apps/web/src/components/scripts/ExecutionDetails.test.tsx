@@ -385,3 +385,45 @@ describe('ExecutionDetails cancelled runs (#13159)', () => {
     expect(screen.getByText('137')).toBeInTheDocument();
   });
 });
+
+describe('ExecutionDetails output states', () => {
+  it('without output, "No output" is for a finished run only', () => {
+    const { unmount } = renderExecution({ status: 'completed', stdout: undefined });
+    expect(screen.getByText('No output')).toBeInTheDocument();
+    unmount();
+
+    renderExecution({ status: 'running', stdout: undefined });
+    expect(screen.queryByText('No output')).toBeNull();
+    expect(screen.getByTestId('execution-output-waiting')).toBeInTheDocument();
+  });
+
+  it('shows output that is already there while the run goes on', () => {
+    renderExecution({ status: 'running', stdout: 'half way' });
+    expect(screen.getByText('half way')).toBeInTheDocument();
+    expect(screen.getByTestId('execution-output-waiting')).toBeInTheDocument();
+    expect(screen.queryByText('(empty)')).toBeNull();
+  });
+
+  it('says that a read failed also when some output is already there', () => {
+    renderExecution({ stdout: 'half way' }, { outputState: 'error' });
+    expect(screen.getByText('half way')).toBeInTheDocument();
+    expect(screen.getByTestId('execution-output-error')).toBeInTheDocument();
+  });
+
+  it('a purged run still says its output was removed', () => {
+    renderExecution({ stdout: undefined, outputPurgedAt: '2026-10-01T00:00:00.000Z' });
+    expect(screen.getByText(/Output removed after the retention window/)).toBeInTheDocument();
+  });
+
+  it('offers Retry on a failed read only where the host can read again', () => {
+    const { unmount } = renderExecution({ stdout: undefined }, { outputState: 'error' });
+    expect(screen.getByTestId('execution-output-error')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    unmount();
+
+    const onRetryOutput = vi.fn();
+    renderExecution({ stdout: undefined }, { outputState: 'error', onRetryOutput });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryOutput).toHaveBeenCalledTimes(1);
+  });
+});

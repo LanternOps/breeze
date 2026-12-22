@@ -184,3 +184,14 @@ describe('AutomationList empty state (#7155)', () => {
     expect(emptyMessage.closest('table')).toBeNull();
   });
 });
+
+describe('AutomationList — the state of the last run', () => {
+  // The list read answers no state for the last run, so the list claims none.
+  it('has no Status column and no "Idle"', () => {
+    render(<AutomationList automations={[{ ...baseAutomation, lastRunAt: '2026-08-24T12:00:00.000Z' }]} />);
+    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
+    expect(headers).toEqual(['Name', 'Trigger', 'Last Run', 'Enabled', 'Actions']);
+    expect(screen.queryByText('Idle')).toBeNull();
+    expect(screen.getAllByRole('cell')).toHaveLength(headers.length);
+  });
+});

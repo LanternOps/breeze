@@ -1,11 +1,17 @@
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '../../stores/auth';
 import NetworkMonitorList from './NetworkMonitorList';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
-vi.mock('./NetworkCheckConversionBanner', () => ({ default: () => <div data-testid="conversion-banner" /> }));
+const banner = vi.hoisted(() => ({ onConverted: () => {} }));
+vi.mock('./NetworkCheckConversionBanner', () => ({
+  default: ({ onConverted }: { onConverted: () => void }) => {
+    banner.onConverted = onConverted;
+    return <div data-testid="conversion-banner" />;
+  },
+}));
 const json = (data: unknown) => new Response(JSON.stringify(data));
 const row = (over = {}) => ({ id: 'nm-1', orgId: 'org-1', assetId: null, name: 'Gateway', monitorType: 'icmp_ping', target: '10.0.0.1', config: {}, pollingInterval: 60, timeout: 5, isActive: true, lastChecked: null, lastStatus: 'unknown', lastResponseMs: null, lastError: null, consecutiveFailures: 0, managedByMonitorId: null, retiredAt: null, createdAt: '', updatedAt: '', ...over });
 
@@ -30,5 +36,46 @@ describe('NetworkMonitorList read-only results', () => {
     expect(screen.getByTestId('conversion-banner')).toBeInTheDocument();
     await screen.findByText(/No network/i);
     expect(screen.getByTestId('conversion-banner')).toBeInTheDocument();
+  });
+  it('the refresh after Run check reads the list as it is by then, not the site it was started under (#14512)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [row()] }));
+    const { rerender } = render(<NetworkMonitorList siteId="site-1" />);
+    await screen.findByText('Gateway');
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(screen.getByTitle('Run check now')); });
+      await act(async () => { rerender(<NetworkMonitorList />); });
+      vi.mocked(fetchWithAuth).mockClear();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toEqual(['/monitors?orgId=org-1']);
+  });
+  it('offers no conversion under a site filter: it covers the whole organization (#14512)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [row()] }));
+    const { rerender } = render(<NetworkMonitorList siteId="site-1" />);
+    await screen.findByText('Gateway');
+    expect(screen.queryByTestId('conversion-banner')).toBeNull();
+    await act(async () => { rerender(<NetworkMonitorList />); });
+    expect(screen.getByTestId('conversion-banner')).toBeInTheDocument();
+  });
+  it('a conversion that finishes after a site filter was set refreshes the list of that site (#14512)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [row()] }));
+    const { rerender } = render(<NetworkMonitorList />);
+    await screen.findByText('Gateway');
+    const startedWithoutSite = banner.onConverted;
+    await act(async () => { rerender(<NetworkMonitorList siteId="site-1" />); });
+    vi.mocked(fetchWithAuth).mockClear();
+    await act(async () => startedWithoutSite());
+    expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toEqual(['/monitors?orgId=org-1&siteId=site-1']);
+  });
+  it('under a site, blames the other filters when one is set (#14512)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [] }));
+    render(<NetworkMonitorList siteId="site-1" />);
+    expect(await screen.findByTestId('network-monitors-site-empty')).toHaveTextContent('No network checks to show at this site');
+    expect(screen.getByTestId('network-monitors-site-empty')).toHaveTextContent(/all organizations.*neither a site nor an asset/);
+    fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'offline' } });
+    expect(await screen.findByText('No network checks at this site match the other filters')).toBeInTheDocument();
   });
 });

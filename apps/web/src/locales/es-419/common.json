@@ -1108,6 +1108,11 @@
           "action": "Crear un monitor.",
           "prefix": "Aún no hay verificaciones de red."
         },
+        "emptySite": {
+          "filteredTitle": "Ninguna verificación de red de este sitio coincide con los demás filtros",
+          "hint": "Las verificaciones que se ejecutan para todas las organizaciones y las que no tienen sitio ni activo no aparecen aquí.",
+          "title": "No hay verificaciones de red para mostrar en este sitio"
+        },
         "errors": {
           "fetchMonitors": "No se pudieron recuperar los monitores",
           "generic": "Se produjo un error",
@@ -1951,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "La aprobación masiva falló. Reintentar.",
           "saveEntryFailed": "No se pudo guardar la entrada. Reintentar.",
-          "loadTimesheetFailed": "No se pudo cargar la hoja de horas. Reintentar.",
+          "loadTimesheetFailed": "No se pudo cargar la hoja de horas.",
+          "refreshTimesheetFailed": "No se pudo actualizar la hoja de horas. Es posible que las entradas de abajo estén desactualizadas.",
           "deleteEntryFailed": "No se pudo eliminar la entrada. Reintentar."
         },
         "toasts": {
@@ -2136,6 +2142,11 @@
         "snmp": "SNMP",
         "networkChecks": "Comprobaciones de red",
         "emptyAssets": "No se encontraron activos.",
+        "emptySite": {
+          "allTitle": "No hay activos de red en este sitio",
+          "monitoredHint": "No se incluyen los activos encontrados en este sitio que no están monitoreados. Muestra todos los activos descubiertos para verlos.",
+          "monitoredTitle": "No hay activos monitoreados en este sitio"
+        },
         "lastSeen": "Visto por última vez {{time}}",
         "activeRatio": "{{active}}/{{total}} activo",
         "loadingDetails": "Cargando detalles de seguimiento...",

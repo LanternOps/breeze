@@ -4945,6 +4945,7 @@
           "clear": "Bir yazılım kararını temizle",
           "deny": "Yazılımı engelle",
           "devices": "Yazılım bulunan cihazlar",
+          "keep_removing_off": "\"Kaldırmaya devam et\" seçeneğini kapat",
           "list": "Yazılım envanterini listele",
           "names": "Yazılım adlarında ara",
           "remove": "Yazılımı cihazlardan kaldır",
@@ -7466,6 +7467,7 @@
       "generic": "Bir hata oluştu",
       "notFound": "Site bulunamadı veya yüklenemedi.",
       "loadAssignments": "Politika atamaları yüklenemedi",
+      "loadAppliedPolicies": "Burada da geçerli olan politikalar yüklenemedi",
       "saveSite": "Site kaydedilemedi",
       "assignPolicy": "Politika atanamadı",
       "removeAssignment": "Politika ataması kaldırılamadı"
@@ -7501,7 +7503,19 @@
       "assign": "Politika Ata",
       "remove": "İlke atamasını kaldır",
       "allOrgPolicies": "{{organization}} için tüm politikalar",
-      "removeConfirmMessage": "“{{policy}}”, başka bir düzeyde de atanmadıkça bu sitenin cihazlarına uygulanmaz."
+      "removeConfirmMessage": "“{{policy}}”, başka bir düzeyde de atanmadıkça bu sitenin cihazlarına uygulanmaz.",
+      "appliedTitle": "Burada da geçerli olanlar",
+      "appliedHelp": "Çoğu özellikte en yakın düzey geçerli olur. Bir cihazda nelerin yürürlükte olduğunu, yalnızca o cihaza atanan politikalar dahil görmek için cihazı açın.",
+      "appliedEmpty": "Burada geçerli olan başka yapılandırma politikası yok.",
+      "configurationPolicy": "Yapılandırma politikası",
+      "level": "Düzey",
+      "devicesHere": "Buradaki cihazlar",
+      "features": "Özellikler",
+      "allDevices_one": "{{total}} / {{total}}",
+      "allDevices_other": "{{total}} cihazın tümü",
+      "someDevices": "{{matching}} / {{total}}",
+      "noDevices": "Cihaz yok",
+      "filterOnly": "Yalnızca {{names}}"
     },
     "devices": {
       "title": "Cihazlar\nBu siteye atanmış ",

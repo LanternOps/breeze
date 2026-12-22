@@ -1944,7 +1944,8 @@
     "failingDevices": "Dispositivi non conformi",
     "activeBaselines": "Baseline attive",
     "pendingRemediations": "Remediation in sospeso",
-    "pendingRemediationsTooltip": "Correzioni automatiche in attesa di approvazione. Rivedile prima di applicarle -- alcune modifiche possono influire sul comportamento del sistema."
+    "pendingRemediationsTooltip": "Correzioni automatiche in attesa di approvazione. Rivedile prima di applicarle -- alcune modifiche possono influire sul comportamento del sistema.",
+    "notScannedYet": "Nessuna scansione eseguita"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Cerca hostname o baseline...",
@@ -2187,7 +2188,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossibile recuperare le baseline",
-      "deleteFailed": "Impossibile eliminare la baseline",
       "toggleFailed": "Impossibile attivare/disattivare la baseline",
       "genericError": "Si è verificato un errore"
     },
@@ -2195,10 +2195,7 @@
     "actions": {
       "tryAgain": "Riprova",
       "newBaseline": "Nuova baseline",
-      "edit": "Modifica",
-      "delete": "Elimina",
-      "cancel": "Annulla",
-      "deleting": "Eliminazione..."
+      "edit": "Modifica"
     },
     "baselineCount": "{{count}} baseline",
     "baselineCount_one": "{{count}} baseline",
@@ -2225,11 +2222,6 @@
     "status": {
       "active": "Attiva",
       "inactive": "Inattiva"
-    },
-    "deleteModal": {
-      "title": "Elimina baseline",
-      "confirmPrefix": "Vuoi davvero eliminare",
-      "confirmSuffix": "? Verranno rimossi anche tutti i risultati di conformità. Questa azione non può essere annullata."
     }
   },
   "auditBaselinesBaselineDetailPage": {

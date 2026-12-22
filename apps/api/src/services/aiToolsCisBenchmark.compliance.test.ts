@@ -103,7 +103,7 @@ describe('get_cis_compliance', () => {
     mockDb.select.mockImplementation(() => {
       call += 1;
       if (call === 1) return chain(null); // ranked subquery -> .as()
-      if (call === 2) return chain([{ total: 0, averageScore: 100, failingDevices: 0 }]);
+      if (call === 2) return chain([{ total: 0, averageScore: null, failingDevices: 0 }]);
       return chain([]); // no rows
     });
 
@@ -115,7 +115,7 @@ describe('get_cis_compliance', () => {
     expect(parsed.totalMatched).toBe(0);
     expect(parsed.results).toEqual([]);
     expect(parsed.summary).toEqual({
-      averageScore: 100,
+      averageScore: null,
       devicesAudited: 0,
       failingDevices: 0,
       compliantDevices: 0,

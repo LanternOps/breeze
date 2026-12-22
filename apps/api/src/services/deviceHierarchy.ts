@@ -97,72 +97,32 @@ export function parseGroupIds(raw: unknown): string[] {
   return value;
 }
 
-const hierarchyColumns = () => ({
-  deviceId: devices.id,
-  orgId: devices.orgId,
-  siteId: devices.siteId,
-  deviceRole: devices.deviceRole,
-  osType: devices.osType,
-  orgPartnerId: organizations.partnerId,
-  orgType: organizations.type,
-  siteRowId: sites.id,
-  siteName: sites.name,
-  siteTimezone: sites.timezone,
-  groupIds: sql<unknown>`coalesce((
+function hierarchyQuery(executor: DbExecutor) {
+  return executor
+    .select({
+      deviceId: devices.id,
+      orgId: devices.orgId,
+      siteId: devices.siteId,
+      deviceRole: devices.deviceRole,
+      osType: devices.osType,
+      orgPartnerId: organizations.partnerId,
+      orgType: organizations.type,
+      siteRowId: sites.id,
+      siteName: sites.name,
+      siteTimezone: sites.timezone,
+      groupIds: sql<unknown>`coalesce((
         select jsonb_agg(${deviceGroupMemberships.groupId})
         from ${deviceGroupMemberships}
         where ${deviceGroupMemberships.deviceId} = ${devices.id}
       ), '[]'::jsonb)`,
-  admittedGroupIds: admittedGroupIdsAggregate(),
-});
-
-/**
- * One statement: the device, LEFT JOINed to its org and site, with its group
- * ids (and its admitted groups) aggregated in correlated subqueries. LEFT joins keep the device row when
- * the org or site is not visible in the caller's context (the resolvers' own
- * reads then see "no org" / "no site", and so do they here). RLS applies to
- * every table in the statement exactly as it does to the three separate reads.
- */
-export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor = db): Promise<DeviceHierarchy | null> {
-  const [row] = await executor
-    .select(hierarchyColumns())
+      admittedGroupIds: admittedGroupIdsAggregate(),
+    })
     .from(devices)
     .leftJoin(organizations, eq(organizations.id, devices.orgId))
-    .leftJoin(sites, eq(sites.id, devices.siteId))
-    .where(eq(devices.id, deviceId))
-    .limit(1);
-
-  return row ? toHierarchy(row) : null;
+    .leftJoin(sites, eq(sites.id, devices.siteId));
 }
 
-/** {@link loadDeviceHierarchy} for many devices, in one statement. A device that is not visible is absent. */
-export async function loadDeviceHierarchies(deviceIds: readonly string[], executor: DbExecutor = db): Promise<DeviceHierarchy[]> {
-  if (deviceIds.length === 0) return [];
-  const rows = await executor
-    .select(hierarchyColumns())
-    .from(devices)
-    .leftJoin(organizations, eq(organizations.id, devices.orgId))
-    .leftJoin(sites, eq(sites.id, devices.siteId))
-    .where(inArray(devices.id, [...deviceIds]));
-  return rows.map(toHierarchy);
-}
-
-interface HierarchyRow {
-  deviceId: string;
-  orgId: string;
-  siteId: string;
-  deviceRole: string;
-  osType: string;
-  orgPartnerId: string | null;
-  orgType: string | null;
-  siteRowId: string | null;
-  siteName: string | null;
-  siteTimezone: string | null;
-  groupIds: unknown;
-  admittedGroupIds: unknown;
-}
-
-function toHierarchy(row: HierarchyRow): DeviceHierarchy {
+function toHierarchy(row: Awaited<ReturnType<typeof hierarchyQuery>>[number]): DeviceHierarchy {
   return Object.freeze({
     deviceId: row.deviceId,
     orgId: row.orgId,
@@ -178,4 +138,27 @@ function toHierarchy(row: HierarchyRow): DeviceHierarchy {
     groupIds: Object.freeze(parseGroupIds(row.groupIds)),
     admittedGroupIds: Object.freeze(parseGroupIds(row.admittedGroupIds)),
   });
+}
+
+/**
+ * One statement: the device, LEFT JOINed to its org and site, with its group
+ * ids (and its admitted groups) aggregated in correlated subqueries. LEFT joins keep the device row when
+ * the org or site is not visible in the caller's context (the resolvers' own
+ * reads then see "no org" / "no site", and so do they here). RLS applies to
+ * every table in the statement exactly as it does to the three separate reads.
+ */
+export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor = db): Promise<DeviceHierarchy | null> {
+  const [row] = await hierarchyQuery(executor).where(eq(devices.id, deviceId)).limit(1);
+  return row ? toHierarchy(row) : null;
+}
+
+/**
+ * {@link loadDeviceHierarchy} for many devices in one statement, for a worker
+ * that resolves a fleet per tick (#14572). A device that does not exist (or is
+ * not visible in the caller's context) is absent from the result. The caller
+ * bounds the list (`devicePolicySetBatch.ts` chunks it).
+ */
+export async function loadDeviceHierarchies(deviceIds: readonly string[], executor: DbExecutor = db): Promise<DeviceHierarchy[]> {
+  if (deviceIds.length === 0) return [];
+  return (await hierarchyQuery(executor).where(inArray(devices.id, [...deviceIds]))).map(toHierarchy);
 }
