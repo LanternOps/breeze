@@ -28,6 +28,8 @@ import AssetCircuitCard from './AssetCircuitCard';
 import { NetworkDeviceHeader } from './networkDevice/NetworkDeviceHeader';
 import { ReachabilityCard } from './networkDevice/ReachabilityCard';
 import { resolveHealthCard } from './networkDevice/health';
+import { Section } from './networkDevice/primitives';
+import { LoadErrorState, LoadingState, StateRegion } from '../shared/states';
 import { MonitoringTab } from './networkDevice/MonitoringTab';
 import { useAssetMonitoring } from './networkDevice/useAssetMonitoring';
 import { useAssetProbe } from './networkDevice/useAssetProbe';
@@ -57,7 +59,9 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     fetchDevices,
   } = useNetworkAsset(assetId);
 
-  const { collection, snmpDevice } = useAssetMonitoring(assetId);
+  const {
+    collection, snmpDevice, loaded: monitoringLoaded, loadError: monitoringError, reload: reloadMonitoring,
+  } = useAssetMonitoring(assetId);
   usePageItemName(asset ? asset.label || asset.hostname || asset.ip : undefined);
   const probeState = useAssetProbe({
     assetId,
@@ -292,16 +296,38 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         >
           <div className="grid gap-5 lg:grid-cols-3">
             <div className="min-w-0 lg:col-span-2">
-              <HealthCard
-                assetId={asset.id}
-                assetType={asset.type}
-                collection={collection}
-                snmpEnabled={!!extras.snmpMonitoringEnabled}
-                hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
-                timezone={timezone}
-                onSetUpMonitoring={() => openSettings('monitoring')}
-                onViewMonitoring={handleViewMonitoring}
-              />
+              <StateRegion label={t('networkDeviceDetailPage.sections.deviceHealth')}>
+                {monitoringLoaded ? (
+                  <HealthCard
+                    assetId={asset.id}
+                    assetType={asset.type}
+                    collection={collection}
+                    snmpEnabled={!!extras.snmpMonitoringEnabled}
+                    hasNetworkCheck={!!extras.reachability?.detail.networkCheck}
+                    timezone={timezone}
+                    onSetUpMonitoring={() => openSettings('monitoring')}
+                    onViewMonitoring={handleViewMonitoring}
+                  />
+                ) : (
+                  <Section title={t('networkDeviceDetailPage.sections.deviceHealth')} testId="network-detail-health">
+                    {monitoringError ? (
+                      <LoadErrorState
+                        error={monitoringError}
+                        onRetry={() => void reloadMonitoring()}
+                        title={t('networkDeviceDetailPage.health.loadFailed')}
+                        size="sm"
+                        testId="network-detail-health-error"
+                      />
+                    ) : (
+                      <LoadingState
+                        layout="block"
+                        label={t('networkDeviceDetailPage.loadingMonitoring')}
+                        testId="network-detail-health-loading"
+                      />
+                    )}
+                  </Section>
+                )}
+              </StateRegion>
             </div>
             <div className="min-w-0">
               <ReachabilityCard

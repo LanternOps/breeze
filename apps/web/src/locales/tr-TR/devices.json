@@ -3772,7 +3772,8 @@
       },
       "noTemplate": "SNMP açık, ancak bir şablon atanmamış; bu nedenle hiçbir şey sorgulanmıyor.",
       "pickTemplate": "Şablon seç",
-      "viewAllOids": "{{count}} OID’nin tümünü görüntüle"
+      "viewAllOids": "{{count}} OID’nin tümünü görüntüle",
+      "loadFailed": "İzleme verileri yüklenemedi"
     },
     "printer": {
       "low": "Düşük",

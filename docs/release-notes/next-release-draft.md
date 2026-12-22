@@ -116,6 +116,7 @@ Lab checks owed before the next tag:
 - **Maintenance settings no longer offer notifications** (#14912). "Notify before", "Notify on start" and "Notify on end" in a configuration policy could be saved, but no notification was ever sent. They are gone from the form; stored values are kept.
 - **Editing a discovery profile changes only what was edited** (#14916). A profile that is started by hand stays manual, a schedule the form has no fields for stays as it is, and every stored SNMP community and passphrase is kept unless someone replaces or removes it. The form says how many communities are stored and names the settings it does not show. A new subnet or another site asks for the stored SNMP secrets again before the save, as the API already required.
 - **Discovery: all network changes can be reached, and the subnet chips go by address** (#14916). The Changes tab says how many events there are and loads the rest page by page, instead of stopping at 200 without a word; a bulk acknowledgement takes any number of selected events. In Assets, a subnet chip counts and shows the assets whose address is in that subnet. Assets without an address, and assets outside every scanned subnet, have a chip of their own. Changes and Baselines that could not be read show the failure with Retry instead of zeros and an empty list.
+- **Network asset: health says "Nothing is being monitored yet" only when that is known** (#14916). While the monitoring data loads, the health card shows that it is loading; when the read failed, it says so and offers Retry.
 
 ## Migrations
 

@@ -3772,7 +3772,8 @@
       },
       "noTemplate": "SNMP is on, but no template is assigned — so nothing is being polled.",
       "pickTemplate": "Choose a template",
-      "viewAllOids": "View all {{count}} OIDs"
+      "viewAllOids": "View all {{count}} OIDs",
+      "loadFailed": "The monitoring data could not be loaded"
     },
     "printer": {
       "low": "Low",
