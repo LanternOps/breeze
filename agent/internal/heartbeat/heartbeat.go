@@ -895,6 +895,9 @@ type Heartbeat struct {
 	bannerUISessionFn     func(targetWinSession string) *sessionbroker.Session
 	bannerHideRetryDelays []time.Duration
 	desktopOwners         sync.Map // desktop session ID -> helper session ID
+	// desktopLogout keeps the helpers of a user who logged out of a Mac open
+	// until their viewers have moved on (desktop_handoff_order.go).
+	desktopLogout desktopLogoutHandoff
 	// endedDesktopOwners: desktopOwnerKey(desktop session ID, helper session
 	// ID) -> desktopOwnerTombstone, so a helper's teardown report that lands
 	// just after it stopped owning the session is still attributed (see

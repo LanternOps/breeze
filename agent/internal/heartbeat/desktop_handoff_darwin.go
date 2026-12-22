@@ -75,11 +75,8 @@ func (h *Heartbeat) handleDarwinSessionEvent(event sessionbroker.SessionEvent) {
 		// User logged out — console returns to login window.
 		newConsoleUser = "loginwindow"
 		h.sessionBroker.SetConsoleUser(newConsoleUser)
-		// Tear down stale user_session helpers so they don't linger.
-		if n := h.sessionBroker.CloseSessionsByDesktopContext(ipc.DesktopContextUserSession); n > 0 {
-			log.Info("closed stale user_session helpers after logout", "count", n, "user", event.Username)
-		}
 	case sessionbroker.SessionLogin:
+		h.desktopLogout.end()
 		newConsoleUser = event.Username
 		h.sessionBroker.SetConsoleUser(newConsoleUser)
 	case sessionbroker.SessionSwitch:
@@ -90,10 +87,29 @@ func (h *Heartbeat) handleDarwinSessionEvent(event sessionbroker.SessionEvent) {
 	}
 
 	// Notify desktop helpers of console user change so they can switch
-	// input injection method (CGEvent vs IOHIDPostEvent).
-	if newConsoleUser != "" {
-		h.sessionBroker.BroadcastToDesktopSessions(ipc.TypeConsoleUserChanged,
-			ipc.ConsoleUserChangedPayload{Username: newConsoleUser})
+	// input injection method (CGEvent vs IOHIDPostEvent) and tell their
+	// viewers the new desktop state.
+	announce := func() {
+		if newConsoleUser != "" {
+			h.sessionBroker.BroadcastToDesktopSessions(ipc.TypeConsoleUserChanged,
+				ipc.ConsoleUserChangedPayload{Username: newConsoleUser})
+		}
+	}
+	if event.Type == sessionbroker.SessionLogout {
+		// Tear down stale user_session helpers so they don't linger, but only
+		// after their viewers were told and could move to VNC (#15058).
+		var leaving []leavingHelper
+		for _, session := range h.sessionBroker.SessionsByDesktopContext(ipc.DesktopContextUserSession) {
+			leaving = append(leaving, leavingHelper{id: session.SessionID, close: func() {
+				if err := session.Close(); err != nil {
+					log.Debug("failed to close helper after logout",
+						"sessionId", session.SessionID, "error", err.Error())
+				}
+			}})
+		}
+		h.desktopLogout.begin(leaving, announce, h.ownsAnyDesktop, h.stopChan)
+	} else {
+		announce()
 	}
 
 	go func() {
@@ -117,7 +133,10 @@ func (h *Heartbeat) reconcileDarwinDesktopOwners(reason string) {
 		return
 	}
 
-	preferred := h.sessionBroker.PreferredDesktopSession()
+	preferredID := ""
+	if preferred := h.sessionBroker.PreferredDesktopSession(); preferred != nil {
+		preferredID = preferred.SessionID
+	}
 	h.desktopOwners.Range(func(key, value any) bool {
 		desktopSessionID, ok := key.(string)
 		if !ok || desktopSessionID == "" {
@@ -125,14 +144,16 @@ func (h *Heartbeat) reconcileDarwinDesktopOwners(reason string) {
 		}
 
 		owner := h.desktopOwnerSession(desktopSessionID)
-		switch {
-		case owner == nil:
+		ownerID := ""
+		if owner != nil {
+			ownerID = owner.SessionID
+		}
+		switch reconcileDesktopOwnerStep(ownerID, preferredID, h.desktopLogout.isLeaving(ownerID)) {
+		case desktopOwnerReport:
 			h.forgetDesktopOwner(desktopSessionID)
 			// Handoff disconnect, not a capture failure — no #5300 reason.
 			go h.sendDesktopDisconnectNotification(desktopSessionID, "")
-		case preferred == nil:
-			h.disconnectDarwinDesktopOwner(desktopSessionID, owner, reason)
-		case preferred.SessionID != owner.SessionID:
+		case desktopOwnerDisconnect:
 			h.disconnectDarwinDesktopOwner(desktopSessionID, owner, reason)
 		}
 

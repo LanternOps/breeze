@@ -2021,8 +2021,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
                 userJustSwitchedAt: lastUserTransportChoiceAtRef.current,
               })
             ) {
-              stopReconnect();
-              setCredentialsPrompt(null);
+              // #15058: a drop of the old peer, before or after this message,
+              // waits for the switch: a grant ends its outage, a refusal goes on
+              // with it. So nothing is stopped here.
               void switchTransportRef.current?.('vnc', 'auto');
             }
             break;

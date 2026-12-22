@@ -399,6 +399,83 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
   });
 });
 
+describe('the login window hands a Mac off to VNC (#15058)', () => {
+  const dropped = { status: 401, body: { error: 'Session ended' } };
+
+  it('the drop after the message: one switch, no reconnect', async () => {
+    const s = await desktop('macos');
+    const sessions = stubVnc();
+    const grant = pending();
+    serve({ 'downgrade-to-vnc': grant.promise, 'ice-servers': dropped, 'viewer/session': dropped });
+    await act(async () => { s.peers[0].control.receive(LOGIN_WINDOW); });
+    await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+    await act(async () => { s.peers[0].callbacks.onFailed(); });
+    await grant.answer(GRANT_VNC);
+    expect(requests('downgrade')).toHaveLength(1);
+    expect(requests('ice-servers')).toHaveLength(0);
+    expect(sessions).toHaveLength(1);
+    expect(s.peers).toHaveLength(1);
+    await act(async () => { sessions[0].deps.onStatus('connected'); });
+    expect(screen.queryByText('Reconnecting...')).toBeNull();
+    expect(screen.queryByText('Session ended')).toBeNull();
+  });
+
+  it('the drop before the message: the reconnect stops and the switch goes on', async () => {
+    const s = await desktop('macos');
+    const sessions = stubVnc();
+    const mark = pending();
+    serve({ 'downgrade-to-vnc': GRANT_VNC, 'ice-servers': mark.promise });
+    await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+    expect(screen.getByText('Reconnecting...')).toBeTruthy();
+    // The old channel still delivers what was sent before the drop.
+    await act(async () => { s.peers[0].control.receive(LOGIN_WINDOW); });
+    await mark.answer({ body: {} });
+    expect(requests('downgrade')).toHaveLength(1);
+    expect(sessions).toHaveLength(1);
+    await act(async () => { sessions[0].deps.onStatus('connected'); });
+    expect(s.peers).toHaveLength(1);
+    expect(screen.queryByText('Reconnecting...')).toBeNull();
+  });
+
+  it('VNC is refused after the drop: the reconnect goes on within the limit it had', async () => {
+    const s = await desktop('macos');
+    const grant = pending();
+    serve({ 'downgrade-to-vnc': grant.promise, 'ice-servers': {} });
+    mocks.connectWebRTC.mockResolvedValue(null);
+    vi.useFakeTimers();
+    await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+    await wait(10_000);
+    await act(async () => { s.peers[0].control.receive(LOGIN_WINDOW); });
+    await act(async () => { grant.answer({ status: 400, body: { error: 'Agent is not connected' } }); await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.getByText('Reconnecting...')).toBeTruthy();
+    expect(requests('downgrade')).toHaveLength(1);
+    await wait(24_000);
+    // The limit, not a second full one: VNC is asked once more.
+    expect(requests('downgrade')).toHaveLength(2);
+  });
+
+  it('the login prompt of VNC is not taken down by a late message', async () => {
+    const s = await desktop('macos');
+    const sessions = stubVnc();
+    serve({ 'downgrade-to-vnc': GRANT_VNC });
+    await act(async () => { s.peers[0].control.receive(LOGIN_WINDOW); });
+    await settle();
+    await act(async () => { sessions[0].deps.onCredentialsRequired!(true, vi.fn()); });
+    await act(async () => { s.peers[0].control.receive(LOGIN_WINDOW); });
+    expect(document.querySelector('input[type="password"]')).toBeTruthy();
+    expect(requests('downgrade')).toHaveLength(1);
+  });
+
+  it('a manual choice still blocks it for a minute', async () => {
+    const s = await desktop('macos');
+    serve({ 'downgrade-to-vnc': { status: 500 } });
+    await pick('VNC');
+    await settle();
+    await act(async () => { s.peers[0].control.receive(LOGIN_WINDOW); });
+    expect(requests('downgrade')).toHaveLength(1);
+  });
+});
+
 describe('one outage has one limit (#15056)', () => {
   const drop = (peer: FakePeer) => act(async () => { peer.callbacks.onDisconnected(); });
   /** Every offer is answered; its peer fails 19 s later. */
