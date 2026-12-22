@@ -270,6 +270,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { emsisoftAdapter } from '../services/edrProviders/emsisoft/adapter';
 import { sophosAdapter } from '../services/edrProviders/sophos/adapter';
+import { createEdrRateLimiter } from '../services/edrProviders/rateLimiter';
+import { planCadence } from '../services/edrProviders/scheduler';
 import {
   FAKE_CREDS, FAKE_TOKEN, GLOBAL, HOST_A, HOST_B, PARTNER_ID, TENANT_A, TENANT_B, TOKEN_ROUTE, fakeSophos, fixture, page, uid,
 } from '../services/edrProviders/sophos/__fixtures__/fakeSophos';
@@ -1434,5 +1436,117 @@ describe('Sophos Central through the real sync job (#8169)', () => {
     expect(updatePayloads.some((u) => typeof u.payload.lastInventorySyncError === 'string')).toBe(true);
     expect(JSON.stringify(updatePayloads)).not.toMatch(SECRETS);
     expect(logged.join('\n')).not.toMatch(SECRETS);
+  });
+});
+
+describe('Sophos Central: a partner with 1,500 tenants, 600 of them mapped (#8169)', () => {
+  const TENANTS = 1500;
+  const MAPPED_TENANTS = 600;
+  const LATENCY_MS = 200;
+  const tenantId = (i: number) => uid(100_000 + i);
+  const alertId = (i: number, n: number) => uid(1_000_000 + i * 10 + n);
+
+  /** The sorted-set commands the limiter uses, over arrays that are appended to in time order. */
+  function memoryRedis() {
+    const sets = new Map<string, Array<[number, string]>>();
+    const of = (k: string) => sets.get(k) ?? sets.set(k, []).get(k)!;
+    return {
+      multi() {
+        const out: Array<[null, unknown]> = [];
+        const c = {
+          zremrangebyscore(k: string, _min: string, max: number) { const z = of(k); while (z.length > 0 && z[0]![0] <= max) z.shift(); out.push([null, 0]); return c; },
+          zadd(k: string, ...a: Array<string | number>) { for (let i = 0; i < a.length; i += 2) of(k).push([a[i] as number, a[i + 1] as string]); out.push([null, 1]); return c; },
+          zcard(k: string) { out.push([null, of(k).length]); return c; },
+          zrange(k: string) { const z = of(k); out.push([null, z.length > 0 ? [z[0]![1], String(z[0]![0])] : []]); return c; },
+          expire() { out.push([null, 1]); return c; },
+          exec: async () => out,
+        };
+        return c;
+      },
+      async zrem(k: string, ...members: string[]) { sets.set(k, of(k).filter(([, x]) => !members.includes(x))); return members.length; },
+    };
+  }
+
+  /** `openAlerts` per mapped tenant; `gone` = they left the list, so each is confirmed by id. */
+  async function run(o: { openAlerts: number; gone: boolean }) {
+    const base = fixture('tenants-page.json').items[0];
+    const tenants = Array.from({ length: TENANTS }, (_, i) => ({ ...base, id: tenantId(i), name: `Example ${i}` }));
+    const sent: number[] = [];
+    const fetch = async (raw: string, init: { headers: Record<string, string> }) => {
+      const url = new URL(raw);
+      const reply = (status: number, body: unknown) => ({ status, headers: new Headers(), text: async () => JSON.stringify(body) });
+      if (url.hostname !== 'id.sophos.com') sent.push(Date.now());
+      await new Promise((r) => setTimeout(r, LATENCY_MS));
+      if (url.hostname === 'id.sophos.com') return reply(200, fixture('token.json'));
+      if (url.pathname === '/whoami/v1') return reply(200, fixture('whoami-partner.json'));
+      if (url.pathname === '/partner/v1/tenants') {
+        const n = Number(url.searchParams.get('page') ?? 1);
+        return reply(200, { items: tenants.slice((n - 1) * 100, n * 100), pages: { current: n, size: 100, total: TENANTS / 100, maxSize: 100 } });
+      }
+      const tenant = { id: init.headers['X-Tenant-ID'] };
+      const items = url.pathname === '/endpoint/v1/endpoints' ? [{ ...fixture('endpoints-page.json').items[0], tenant }]
+        : url.pathname === '/common/v1/alerts' && url.searchParams.has('ids') && !o.gone
+          ? url.searchParams.get('ids')!.split(',').map((id) => ({ ...fixture('alerts-page.json').items[0], id, tenant })) : [];
+      if (url.pathname.startsWith('/common/v1/alerts/')) return reply(404, {});
+      return reply(200, { items, pages: { size: items.length, total: 1, items: items.length, maxSize: 100 } });
+    };
+    const redis = memoryRedis();
+    m.real = sophosAdapter;
+    connectionRow = { ...BASE_ROW, provider: 'sophos', vendorRootId: PARTNER_ID };
+    tenantRows = tenants.map((t, i) => ({
+      id: `t-${i}`, vendorTenantId: t.id, orgId: i < MAPPED_TENANTS ? `org-${i}` : null, apiHost: HOST_A,
+      detectionCursor: JSON.stringify({ v: 1, from: new Date().toISOString() }),
+    }));
+    m.loadOpenDetectionRefs.mockResolvedValue(new Map(tenantRows.slice(0, MAPPED_TENANTS).map((t, i) => [t.id, Array.from(
+      { length: o.openAlerts }, (_, n) => ({ vendorDetectionId: alertId(i, n), vendorKind: 'alert', vendorRef: null, groupKey: null }),
+    )])));
+    m.buildEdrAdapterContext.mockImplementation(() => ({
+      creds: FAKE_CREDS, baseUrl: null, region: null, runCache: new Map(), fetch,
+      limiter: createEdrRateLimiter({
+        redis: redis as never, fingerprint: 'fp', budget: sophosAdapter.capabilities.requestBudget,
+        operationBudgets: sophosAdapter.capabilities.operationBudgets,
+        providerKey: 'sophos', providerBudget: sophosAdapter.capabilities.providerBudget,
+      }),
+    }));
+
+    vi.useFakeTimers({ now: new Date('2026-12-22T12:00:00Z'), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    try {
+      const started = Date.now();
+      let done = false;
+      const job = syncEdrInventory(CONNECTION_ID).then(() => null, (e: unknown) => e).finally(() => { done = true; });
+      while (!done) await vi.advanceTimersToNextTimerAsync();
+      const error = await job;
+      const busiest = Math.max(...sent.map((t, i) => { let n = 0; while (i + n < sent.length && sent[i + n]! < t + 60_000) n += 1; return n; }));
+      return { error, minutes: (Date.now() - started) / 60_000, calls: sent.length, busiest };
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  const saved = () => (m.persistInventory.mock.calls[0]?.[2] ?? []) as Array<{ ok: boolean }>;
+
+  it.each([
+    ['one open alert per mapped tenant', { openAlerts: 1, gone: false }, 16 + 900 + 600 + 600, 27],
+    ['the most calls a run can make: five closures to confirm in every mapped tenant', { openAlerts: 5, gone: true }, 16 + 900 + 600 * 7, 65],
+  ] as const)('completes an inventory inside the enforced minute limit: %s', async (_l, o, calls, withinMinutes) => {
+    const r = await run(o);
+    expect(r.error).toBeNull();
+    expect(saved()).toHaveLength(TENANTS);
+    expect(saved().every((t) => t.ok)).toBe(true);
+    expect(r.calls).toBe(calls);
+    expect(r.busiest).toBeLessThanOrEqual(100);
+    expect(r.minutes).toBeLessThanOrEqual(withinMinutes);
+  }, 30_000);
+
+  it('is planned at the recommended 1,000 calls an hour, and still inside the 24 hours after which a tenant reads as stale', () => {
+    const { capabilities } = sophosAdapter;
+    const plan = planCadence({
+      tenants: TENANTS, mappedTenants: MAPPED_TENANTS, capabilities, requested: { detectionsMinutes: null, inventoryMinutes: null },
+      estimatedCalls: capabilities.estimatedCalls!,
+    });
+    expect(plan).toEqual({ detectionsMinutes: 120, inventoryMinutes: 480, lengthened: true });
+    const perHour = (MAPPED_TENANTS + 16) / (plan.detectionsMinutes / 60) + (16 + 900 + 600 * 2) / (plan.inventoryMinutes / 60);
+    expect(perHour).toBeLessThanOrEqual(1000);
+    expect(plan.inventoryMinutes * 60_000).toBeLessThan(24 * 60 * 60_000); // EDR_TENANT_STALE_MS
   });
 });

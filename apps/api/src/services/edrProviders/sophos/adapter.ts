@@ -33,6 +33,15 @@ const OVERLAP_MS = 15 * 60_000;
 const FIRST_SYNC_LOOKBACK_DAYS = 30;
 /** By-id reads per re-read call that may confirm an absent alert; the rest wait for the next run. */
 export const SOPHOS_MAX_CLOSURE_CONFIRMATIONS = 5;
+/** What Sophos enforces: these are hard limits. */
+const ENFORCED = { perMinute: 100, perDay: 200_000 };
+/**
+ * Sophos only recommends this one, so it never stops a run (one inventory of a large partner needs
+ * more). It paces how often runs are planned: the scheduler sees each call as this many, which makes
+ * the enforced minute limit fill up at the recommended hourly rate.
+ */
+const RECOMMENDED_PER_HOUR = 1000;
+const PACE = (ENFORCED.perMinute * 60) / RECOMMENDED_PER_HOUR;
 const ACTIONS: readonly EdrActionKey[] = ['isolate', 'unisolate', 'scan'];
 
 function clientFor(ctx: EdrAdapterContext): SophosClient {
@@ -109,8 +118,8 @@ export const sophosAdapter: EdrProviderAdapter = {
     actions: ACTIONS,
     endpointIdentifiers: ['hostname', 'fqdn', 'mac', 'ip'], // serial: Macs only, so not an identifier
     installer: 'none',
-    requestBudget: { perSecond: 10, perMinute: 100, perHour: 1000, perDay: 200_000 },
-    providerBudget: { perMinute: 100 }, // Sophos also meters per calling IP [U: how it adds up]
+    requestBudget: { perSecond: 10, ...ENFORCED },
+    providerBudget: { perMinute: ENFORCED.perMinute }, // Sophos also meters per calling IP [U: how it adds up]
     // Our own ceiling. Declaring the class also turns on the limiter's action reserve. No `incidents`
     // class: alerts are read per tenant, and the scheduler takes that class as one call per run.
     operationBudgets: { actions: { perMinute: 30 } },
@@ -118,9 +127,10 @@ export const sophosAdapter: EdrProviderAdapter = {
     maxActionTargets: 1,
     firstSyncLookbackDays: FIRST_SYNC_LOOKBACK_DAYS,
     tenantFetchConcurrency: 2,
-    // inventory: ~1 endpoint page + 1 re-read by ids + up to 5 confirmations; detection: ~1 alert page;
-    // overhead: token + whoami + tenant page
-    estimatedCalls: { perTenantDetection: 1, perTenantInventory: 7, perConnectionOverhead: 3 },
+    // Planning only. inventory: 1 endpoint page + 1 re-read by ids (an unmapped tenant: 1 count);
+    // detection: 1 alert page; overhead: token + whoami + tenant page. Closures to confirm are rare
+    // and left out: the enforced limits hold a run that has many.
+    estimatedCalls: { perTenantDetection: PACE, perTenantInventory: 2 * PACE, perConnectionOverhead: 3 * PACE },
     rereadOpenPerRun: 50,
   },
 
