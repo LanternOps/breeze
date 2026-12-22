@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,16 @@ func reconcileOf(rec *Recorder) ReconcileReport {
 		return *r
 	}
 	return ReconcileReport{}
+}
+
+// holdable is a channel to hold requests on. It is released at the latest when
+// the test ends, or the fake server's Close would wait for them for ever. Call
+// it after newFakeAPI: cleanups run last in, first out.
+func holdable(t *testing.T) (hold chan struct{}, release func()) {
+	hold = make(chan struct{})
+	release = sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release)
+	return hold, release
 }
 
 func TestSessionHeaderOnUpgradeAndHeartbeat(t *testing.T) {
@@ -172,13 +183,13 @@ func TestDuplicateDeliveryIsAnsweredWithTheStoredResult(t *testing.T) {
 // not end up with a live connection for its session.
 func TestSocketDialledByAKilledProcessIsNotUsed(t *testing.T) {
 	f := newFakeAPI(t)
-	hold := make(chan struct{})
+	hold, release := holdable(t)
 	f.setHoldUpgrade(hold)
 	a, id, _, _ := runAgent(t, f, nil)
 	eventually(t, 2*time.Second, func() bool { return f.count(RouteWSUpgrade) == 1 }, "no upgrade")
 	a.restart(false)
 	f.setHoldUpgrade(nil)
-	close(hold)
+	release()
 	eventually(t, 2*time.Second, func() bool {
 		ws := f.sessions(id.AgentID, "ws")
 		return len(ws) == 2 && ws[1] == a.store.session()
@@ -328,7 +339,7 @@ func TestModelSurvivesSocketDrop(t *testing.T) {
 // response, with the commands in it, reaches nobody.
 func TestHeartbeatResponseOfAKilledProcessIsNotDelivered(t *testing.T) {
 	f := newFakeAPI(t)
-	hold := make(chan struct{})
+	hold, release := holdable(t)
 	a, id, rec, _ := runAgent(t, f, func(c *Config) { c.WSEnabled = false })
 	eventually(t, 2*time.Second, func() bool { return f.count(RouteHeartbeat) >= 1 }, "no heartbeat")
 	f.setHoldHeartbeat(hold)
@@ -338,7 +349,7 @@ func TestHeartbeatResponseOfAKilledProcessIsNotDelivered(t *testing.T) {
 	time.Sleep(20 * ms) // it is past the fake's hold check
 	a.restart(false)
 	f.setHoldHeartbeat(nil)
-	close(hold)
+	release()
 	eventually(t, 2*time.Second, func() bool { return rec.Ledger().has(idA) }, "the lost command is not in the ledger")
 	time.Sleep(150 * ms)
 	if d, e := rec.Ledger().Counts(idA); d != 0 || e != 0 || a.store.commands[idA] != nil {
@@ -404,27 +415,29 @@ func TestFullQueueAnswersWithAFailure(t *testing.T) {
 
 // The commander stops LedgerDrain before the end, so the last commands can
 // finish; the default gives way in a short run.
-func TestCommanderStopsBeforeTheRunEnds(t *testing.T) {
-	for name, c := range map[string]struct{ drain, want time.Duration }{
-		"as configured":                  {200 * ms, 200 * ms},
-		"the default is at most a tenth": {defaultLedgerDrain, 400 * ms},
-		"longer, as configured":          {time.Second, time.Second},
+func TestCommanderDrain(t *testing.T) {
+	for name, c := range map[string]struct{ drain, run, want time.Duration }{
+		"the default":                    {defaultLedgerDrain, time.Hour, defaultLedgerDrain},
+		"the default is at most a tenth": {defaultLedgerDrain, time.Minute, 6 * time.Second},
+		"as configured":                  {5 * time.Minute, 20 * time.Minute, 5 * time.Minute},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newFakeAPI(t)
-			cfg := runnerConfig(f, t.TempDir())
-			cfg.Agents, cfg.Commander.PerMinute = 1, 6000 // one every 10 ms
-			cfg.Duration, cfg.LedgerDrain = 4*time.Second, c.drain
-			rep, err := Run(context.Background(), cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			quiet := rep.StartedAt.Add(cfg.Duration).Sub(f.lastDispatchAt())
-			if quiet < c.want-100*ms || quiet > c.want+1500*ms {
-				t.Fatalf("the last command was queued %s before the end, want about %s", quiet, c.want)
-			}
-		})
+		if got := (Config{LedgerDrain: c.drain, Duration: c.run}).commanderDrain(); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}
+
+func TestCommanderStopsBeforeTheRunEnds(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := runnerConfig(f, t.TempDir())
+	cfg.Duration, cfg.LedgerDrain = 5*time.Second, 3*time.Second
+	rep, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Loose: a slow machine handles a dispatch well after it was sent.
+	if quiet := rep.StartedAt.Add(cfg.Duration).Sub(f.lastDispatchAt()); rep.Commands.Dispatched == 0 || quiet < time.Second {
+		t.Fatalf("%d commands, the last one %s before the end of the run", rep.Commands.Dispatched, quiet)
 	}
 }
 
@@ -528,7 +541,7 @@ func TestResolutionCountsACommandTheStoreNeverListed(t *testing.T) {
 				push()
 			}
 			f.dropSockets()
-			eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no reconnect")
+			eventually(t, 2*time.Second, func() bool { return f.frameCount(agentws.ReconcileHelloType) == 2 }, "no reconnect")
 			if !queuedBefore {
 				push()
 			}

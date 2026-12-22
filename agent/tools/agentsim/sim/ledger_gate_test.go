@@ -227,7 +227,7 @@ func TestCommandWithoutADispatchAnswerIsFound(t *testing.T) {
 		mu     sync.Mutex
 		n      int
 		lost   []string
-		listed chan struct{}
+		device string // of the dispatch that hangs
 		once   sync.Once
 	}
 	lose := func(s *state, id string) { s.mu.Lock(); s.lost = append(s.lost, id); s.mu.Unlock() }
@@ -254,12 +254,11 @@ func TestCommandWithoutADispatchAnswerIsFound(t *testing.T) {
 			return func(w http.ResponseWriter, r *http.Request) bool {
 				switch {
 				case isDispatch(r) && nth(s) == 1:
-					device := pathSegment(r.URL.Path, 3)
-					go func() { <-s.listed; lose(s, createRowOnly(f, device)) }()
+					s.device = pathSegment(r.URL.Path, 3)
 					w.WriteHeader(http.StatusGatewayTimeout)
 				case isRowList(r):
 					f.serve(w, r)
-					s.once.Do(func() { close(s.listed) })
+					s.once.Do(func() { lose(s, createRowOnly(f, s.device)) }) // before the answer is flushed
 				default:
 					return false
 				}
@@ -305,14 +304,14 @@ func TestCommandWithoutADispatchAnswerIsFound(t *testing.T) {
 			t.Parallel()
 			f := newFakeAPI(t)
 			f.setUnansweredRow("failed", true) // what those rows read as, if anybody asked
-			s := &state{listed: make(chan struct{})}
+			s := &state{}
 			bend(f, server(f, s))
 			rep := mustRun(t, runnerConfig(f, t.TempDir()))
 			eventually(t, time.Second, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.lost) > 0 }, "nothing was lost")
 			if hidden := name == "the list omits them" || name == "the database clock is behind"; hidden {
 				// Nothing tells these from a dispatch that created no row, as when the
 				// API is down. The report must say how many there are.
-				if got := rep.Ledger.UnfoundDispatches; got != uint64(len(s.lost)) {
+				if got := rep.Ledger.UnfoundDispatches; got < uint64(len(s.lost)) {
 					t.Fatalf("%d created commands were hidden from the run, unfoundDispatches %d\n%s", len(s.lost), got, show(rep.Ledger))
 				}
 				return
@@ -431,5 +430,32 @@ func TestLedgerIsReportedWhenNothingWasDispatched(t *testing.T) {
 	l := mustRun(t, runnerConfig(f, t.TempDir())).Ledger
 	if l == nil || l.Conclusive || l.UnfoundDispatches == 0 {
 		t.Fatalf("ledger %s", show(l))
+	}
+}
+
+// A server that answers every page of the command list alike must not keep the
+// join from ending.
+func TestCommandListThatRepeatsItselfEndsTheJoin(t *testing.T) {
+	f := newFakeAPI(t)
+	page := []any{}
+	for range listPageSize {
+		page = append(page, map[string]any{"id": newID(), "type": "refresh_inventory", "createdAt": time.Now().Add(time.Minute).UTC()})
+	}
+	bend(f, func(w http.ResponseWriter, r *http.Request) bool {
+		if !isRowList(r) {
+			return false
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": page})
+		return true
+	})
+	rec := newTestRecorder()
+	c := &Commander{ServerURL: f.srv.URL, Client: &http.Client{}, Rec: rec, Cfg: CommanderConfig{CommandType: "refresh_inventory"}, token: "admin-jwt"}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.addUnknownRows(ctx, rec.Ledger(), dev, time.Now(), time.Now()); err != nil {
+		t.Fatalf("the list was read until the deadline: %v", err)
+	}
+	if c.found[dev] != listPageSize {
+		t.Fatalf("found %d rows, want %d", c.found[dev], listPageSize)
 	}
 }

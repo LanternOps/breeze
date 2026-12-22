@@ -102,11 +102,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			Rec: rec, DeviceIDs: devices.snapshot}
 	}
 	if commander != nil && cfg.Commander.PerMinute > 0 {
-		drain := cfg.LedgerDrain
-		if drain == defaultLedgerDrain {
-			drain = min(drain, cfg.Duration/10)
-		}
-		cmdCtx, cmdCancel := context.WithDeadline(runCtx, start.Add(cfg.Duration-drain))
+		cmdCtx, cmdCancel := context.WithDeadline(runCtx, start.Add(cfg.Duration-cfg.commanderDrain()))
 		defer cmdCancel()
 		wg.Go(func() {
 			if err := commander.Run(cmdCtx); err != nil && cmdCtx.Err() == nil {

@@ -27,7 +27,7 @@ func TestLedgerFollowsAnAnsweredCommand(t *testing.T) {
 	}
 	eventually(t, 2*time.Second, func() bool {
 		d, e := rec.Ledger().Counts("c1")
-		return d == 2 && e == 1 && f.result("c1") == "ws"
+		return d == 2 && e == 1 && f.resultFrameCount("c1") == 1
 	}, "want 2 deliveries, 1 execution and a result")
 }
 

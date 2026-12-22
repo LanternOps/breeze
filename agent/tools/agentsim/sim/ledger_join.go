@@ -102,6 +102,7 @@ func (c *Commander) addUnknownRows(ctx context.Context, l *Ledger, deviceID stri
 	if c.found == nil {
 		c.found = map[string]uint64{}
 	}
+	seen := map[string]bool{}
 	for page := 1; ; page++ {
 		var out struct {
 			Data []struct {
@@ -114,8 +115,10 @@ func (c *Commander) addUnknownRows(ctx context.Context, l *Ledger, deviceID stri
 		if err != nil || status != http.StatusOK {
 			return fmt.Errorf("list commands: HTTP %d: %v", status, err)
 		}
-		older := false // newest first
+		older, news := false, false // newest first
 		for _, row := range out.Data {
+			news = news || !seen[row.ID]
+			seen[row.ID] = true
 			// The Date header has whole seconds.
 			if row.CreatedAt.Before(since.Add(-2 * time.Second)) {
 				older = true
@@ -124,7 +127,7 @@ func (c *Commander) addUnknownRows(ctx context.Context, l *Ledger, deviceID stri
 				c.found[deviceID]++
 			}
 		}
-		if older || len(out.Data) < listPageSize {
+		if older || !news || len(out.Data) < listPageSize { // no news: the server repeats itself
 			return nil
 		}
 	}

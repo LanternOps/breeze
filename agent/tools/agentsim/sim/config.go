@@ -299,6 +299,14 @@ func (c Config) SteadyWindow() (open, closeAt time.Duration) {
 	return ramp + c.Warmup, c.Duration
 }
 
+// commanderDrain is how long before the end of the run the commander stops.
+func (c Config) commanderDrain() time.Duration {
+	if c.LedgerDrain == defaultLedgerDrain {
+		return min(c.LedgerDrain, c.Duration/10)
+	}
+	return c.LedgerDrain
+}
+
 // Validate reports every invalid field at once.
 func (c Config) Validate() error {
 	var errs []error
