@@ -706,7 +706,9 @@
       "openTicketsSub": "{{count}} SLA breached",
       "pending": "Checking organizations…",
       "partial": "Some organizations could not be checked.",
-      "unlinked": "Unlinked"
+      "unlinked": "Unlinked",
+      "atLeast": "{{value}}+",
+      "partialMark": "Numbers with a + leave them out."
     },
     "chips": {
       "noSite": "No site",
@@ -735,7 +737,7 @@
     "repair": {
       "sites": "Open the Sites tab for {{orgName}}",
       "devices": "Open the Devices tab for {{orgName}}",
-      "policies": "Open configuration policies",
+      "policies": "Open configuration policies for {{orgName}}",
       "contacts": "Open the Contacts tab for {{orgName}}",
       "settings": "Open settings for {{orgName}}",
       "billing": "Open the Billing tab for {{orgName}}",
@@ -806,7 +808,8 @@
     "empty": {
       "title": "No organizations yet",
       "description": "Add your first customer to start tracking setup and account data.",
-      "noMatches": "No organizations match your search or filter."
+      "noMatches": "No organizations match your search or filter.",
+      "noCheckedMatches": "None of the checked organizations match."
     },
     "archived": {
       "loading": "Loading archived organizations…",
@@ -837,6 +840,16 @@
       "saveOrder": "Failed to save organization order",
       "saveOrganization": "Failed to save organization",
       "readiness": "Could not check account readiness for some organizations."
+    },
+    "unchecked": {
+      "title_one": "{{count}} organization could not be checked",
+      "title_other": "{{count}} organizations could not be checked",
+      "hint": "They are not in this list, although they may belong in it."
+    },
+    "mergeNotice": {
+      "text": "The progress of merging {{loser}} into {{survivor}} could not be read. The merge goes on; refresh the list to see when it is done.",
+      "refresh": "Refresh list",
+      "dismiss": "Dismiss"
     }
   },
   "shared": {

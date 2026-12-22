@@ -706,7 +706,9 @@
       "openTicketsSub": "{{count}} SLA violati",
       "pending": "Verifica delle organizzazioni…",
       "partial": "Non è stato possibile verificare alcune organizzazioni.",
-      "unlinked": "Non collegati"
+      "unlinked": "Non collegati",
+      "atLeast": "{{value}}+",
+      "partialMark": "I numeri con un + non le includono."
     },
     "chips": {
       "noSite": "Nessun sito",
@@ -735,7 +737,7 @@
     "repair": {
       "sites": "Apri la scheda Siti di {{orgName}}",
       "devices": "Apri la scheda Dispositivi di {{orgName}}",
-      "policies": "Apri i criteri di configurazione",
+      "policies": "Apri i criteri di configurazione di {{orgName}}",
       "contacts": "Apri la scheda Contatti di {{orgName}}",
       "settings": "Apri le impostazioni di {{orgName}}",
       "billing": "Apri la scheda Fatturazione di {{orgName}}",
@@ -800,7 +802,8 @@
     "empty": {
       "title": "Ancora nessuna organizzazione",
       "description": "Aggiungi il tuo primo cliente per iniziare a monitorare configurazione e dati anagrafici.",
-      "noMatches": "Nessuna organizzazione corrisponde alla ricerca o al filtro."
+      "noMatches": "Nessuna organizzazione corrisponde alla ricerca o al filtro.",
+      "noCheckedMatches": "Nessuna delle organizzazioni verificate corrisponde."
     },
     "archived": {
       "loading": "Caricamento delle organizzazioni archiviate…",
@@ -831,6 +834,16 @@
       "saveOrder": "Impossibile salvare l'ordine delle organizzazioni",
       "saveOrganization": "Impossibile salvare l'organizzazione",
       "readiness": "Impossibile verificare la completezza di alcune organizzazioni."
+    },
+    "unchecked": {
+      "title_one": "Non è stato possibile verificare {{count}} organizzazione",
+      "title_other": "Non è stato possibile verificare {{count}} organizzazioni",
+      "hint": "Non compaiono in questo elenco, anche se potrebbero farne parte."
+    },
+    "mergeNotice": {
+      "text": "Impossibile leggere l’avanzamento dell’unione di {{loser}} con {{survivor}}. L’unione continua; aggiorna l’elenco per vedere quando è terminata.",
+      "refresh": "Aggiorna elenco",
+      "dismiss": "Ignora"
     }
   },
   "shared": {

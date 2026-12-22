@@ -7412,6 +7412,10 @@
         "payment_in_flight": "Birleştirilerek kapatılacak kuruluşun işlemdeki bir ödemesi var. Ödemenin tamamlanmasını bekleyin, ardından birleştirmeyi yeniden deneyin.",
         "lineage_depth": "Bu kuruluşlar zaten çok kez birleştirildi ve bu birleştirme azami birleştirme geçmişi derinliğini aşacak.",
         "entra_tenant_conflict": "Birleştirilerek kapatılacak kuruluşun kanıtlanmış bir Microsoft kiracısı var ve kalan kuruluş da bir Microsoft kiracısına bağlı. Kiracı bağlantılarından birini kaldırın, ardından birleştirmeyi yeniden deneyin."
+      },
+      "progressUnknown": {
+        "title": "Birleştirmenin ilerlemesi okunamadı",
+        "hint": "Birleştirme bu pencere olmadan da sürer. Pencereyi kapatabilir veya ilerlemeyi yeniden okumayı deneyebilirsiniz."
       }
     },
     "archive": {

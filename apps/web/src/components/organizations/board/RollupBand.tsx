@@ -8,6 +8,8 @@ export interface RollupCell {
   key: BoardFilter;
   /** null → dash: the readiness batches have not all landed yet. */
   count: number | null;
+  /** Some organizations could not be checked, so the count is a lower bound: "12+". */
+  atLeast?: boolean;
   sub?: string | null;
   subTone?: 'muted' | 'destructive';
   pressed: boolean;
@@ -55,7 +57,7 @@ export function RollupBand({ cells, status, onRetry, connectors }: RollupBandPro
                 {t(/* i18n-dynamic */ `orgBoard.band.${cell.key}`)}
               </span>
               <span className="mt-1 block text-2xl font-semibold tabular-nums" data-testid={`org-board-band-${cell.key}-count`}>
-                {cell.count === null ? '—' : formatNumber(cell.count)}
+                {cell.count === null ? '—' : cell.atLeast ? t('orgBoard.band.atLeast', { value: formatNumber(cell.count) }) : formatNumber(cell.count)}
               </span>
               {cell.sub && (
                 <span className={`mt-0.5 block text-xs ${cell.subTone === 'destructive' ? 'text-destructive' : 'text-muted-foreground'}`}>
@@ -88,7 +90,9 @@ export function RollupBand({ cells, status, onRetry, connectors }: RollupBandPro
       )}
       {status === 'partial' && (
         <p role="status" data-testid="org-board-band-partial" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-          <span>{t('orgBoard.band.partial')}</span>
+          <span>
+            {t('orgBoard.band.partial')} {cells.some((cell) => cell.atLeast) && t('orgBoard.band.partialMark')}
+          </span>
           <button type="button" data-testid="org-board-band-retry" onClick={onRetry} className="font-medium text-primary hover:underline">
             {t('orgBoard.actions.tryAgain')}
           </button>

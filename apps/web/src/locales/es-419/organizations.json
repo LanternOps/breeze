@@ -706,7 +706,9 @@
       "openTicketsSub": "{{count}} SLA incumplidos",
       "pending": "Verificando organizaciones…",
       "partial": "No se pudieron verificar algunas organizaciones.",
-      "unlinked": "Sin vincular"
+      "unlinked": "Sin vincular",
+      "atLeast": "{{value}}+",
+      "partialMark": "Los números con + no los incluyen."
     },
     "chips": {
       "noSite": "Sin sitio",
@@ -735,7 +737,7 @@
     "repair": {
       "sites": "Abrir la pestaña Sitios de {{orgName}}",
       "devices": "Abrir la pestaña Dispositivos de {{orgName}}",
-      "policies": "Abrir las políticas de configuración",
+      "policies": "Abrir las políticas de configuración de {{orgName}}",
       "contacts": "Abrir la pestaña Contactos de {{orgName}}",
       "settings": "Abrir la configuración de {{orgName}}",
       "billing": "Abrir la pestaña Facturación de {{orgName}}",
@@ -800,7 +802,8 @@
     "empty": {
       "title": "Aún no hay organizaciones",
       "description": "Agregue su primer cliente para empezar a seguir la configuración y los datos de la cuenta.",
-      "noMatches": "Ninguna organización coincide con tu búsqueda o filtro."
+      "noMatches": "Ninguna organización coincide con tu búsqueda o filtro.",
+      "noCheckedMatches": "Ninguna de las organizaciones verificadas coincide."
     },
     "archived": {
       "loading": "Cargando organizaciones archivadas…",
@@ -831,6 +834,16 @@
       "saveOrder": "No se pudo guardar el orden de la organización",
       "saveOrganization": "No se pudo guardar la organización",
       "readiness": "No se pudo verificar la preparación de algunas organizaciones."
+    },
+    "unchecked": {
+      "title_one": "No se pudo verificar {{count}} organización",
+      "title_other": "No se pudieron verificar {{count}} organizaciones",
+      "hint": "No aparecen en esta lista, aunque podrían corresponder a ella."
+    },
+    "mergeNotice": {
+      "text": "No se pudo leer el progreso de la fusión de {{loser}} con {{survivor}}. La fusión continúa; actualice la lista para ver cuándo termina.",
+      "refresh": "Actualizar lista",
+      "dismiss": "Descartar"
     }
   },
   "shared": {

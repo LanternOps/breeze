@@ -7412,6 +7412,10 @@
         "payment_in_flight": "Há um pagamento da organização que será mesclada ainda em andamento. Aguarde a conclusão e tente a mesclagem novamente.",
         "lineage_depth": "Estas organizações já foram mescladas vezes demais, e esta mesclagem excederia a profundidade máxima do histórico de mesclagens.",
         "entra_tenant_conflict": "A organização que será mesclada tem um locatário da Microsoft comprovado, e a organização que permanece também está vinculada a um locatário da Microsoft. Remova um dos vínculos de locatário e tente a mesclagem novamente."
+      },
+      "progressUnknown": {
+        "title": "Não foi possível ler o andamento da mesclagem",
+        "hint": "A mesclagem continua sem esta janela. Você pode fechá-la ou tentar ler o andamento novamente."
       }
     },
     "archive": {

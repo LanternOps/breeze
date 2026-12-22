@@ -7349,6 +7349,10 @@
         "payment_in_flight": "Hay un pago de la organización que se fusionará que aún está en proceso. Espere a que se complete y vuelva a intentar la fusión.",
         "lineage_depth": "Estas organizaciones ya se fusionaron demasiadas veces, y esta fusión superaría la profundidad máxima del historial de fusiones.",
         "entra_tenant_conflict": "La organización que se fusionará tiene un inquilino de Microsoft comprobado, y la organización que permanece también está vinculada a un inquilino de Microsoft. Elimine uno de los vínculos de inquilino y vuelva a intentar la fusión."
+      },
+      "progressUnknown": {
+        "title": "No se pudo leer el progreso de la fusión",
+        "hint": "La fusión continúa sin esta ventana. Puede cerrarla o intentar leer el progreso otra vez."
       }
     },
     "archive": {

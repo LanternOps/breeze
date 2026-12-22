@@ -7402,6 +7402,10 @@
         "payment_in_flight": "Un paiement de l'organisation absorbée par la fusion est encore en cours. Attendez qu'il soit réglé, puis relancez la fusion.",
         "lineage_depth": "Ces organisations ont déjà été fusionnées trop de fois; cette fusion dépasserait la profondeur maximale de l'historique de fusions.",
         "entra_tenant_conflict": "L'organisation absorbée par la fusion possède un locataire Microsoft prouvé, et l'organisation conservée est elle aussi liée à un locataire Microsoft. Supprimez l'un des liens de locataire, puis relancez la fusion."
+      },
+      "progressUnknown": {
+        "title": "Impossible de lire la progression de la fusion",
+        "hint": "La fusion se poursuit sans cette fenêtre. Vous pouvez la fermer ou essayer de lire à nouveau la progression."
       }
     },
     "archive": {
