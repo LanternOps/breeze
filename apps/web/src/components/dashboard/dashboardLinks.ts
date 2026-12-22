@@ -14,6 +14,7 @@
 import type { FilterCondition } from '@breeze/shared';
 import { deviceGroupDevicesHref, devicesListHref } from '../devices/list/devicesHref';
 import { encodeAlertsHash } from '../alerts/alertsHash';
+import type { AlertSeverity, AlertStatus } from '../alerts/alertConfig';
 import { encodeVulnHash, type VulnHashInput } from '../vulnerabilities/vulnHash';
 import { encodeThreatsHash } from '../security/threatsHash';
 import { encodePatchesHash, type ComplianceStatusFilter } from '../patches/patchesHash';
@@ -87,12 +88,14 @@ function otherStatuses(d: DashboardData): string[] {
 
 const DEVICES_GATE = gatedBy('/devices');
 
-/** Alerts page: the same active critical+high / medium sets the KPI numbers
- *  count (`/alerts/summary` bySeverity counts active alerts only). */
-const alertsCriticalHref = (): string =>
-  `/alerts${encodeAlertsHash({ status: ['active'], severity: ['critical', 'high'] })}`;
-const alertsWarningHref = (): string =>
-  `/alerts${encodeAlertsHash({ status: ['active'], severity: ['medium'] })}`;
+/** An open alert: nobody has closed it, whether or not someone acknowledged it.
+ *  Every alert number on the dashboard and in analytics counts this set
+ *  (`/alerts/summary` openBySeverity), and so do the feed's rows. */
+export const OPEN_ALERT_STATUSES = ['active', 'acknowledged'] as const satisfies readonly AlertStatus[];
+
+/** Alerts page over the open alerts, optionally of one severity. */
+const openAlertsHref = (severity?: AlertSeverity) => (): string =>
+  `/alerts${encodeAlertsHash({ status: [...OPEN_ALERT_STATUSES], severity: severity ? [severity] : [] })}`;
 
 /** Vulnerabilities page, CVE tab, over open findings. */
 const vulnCvesHref = (filters: Omit<VulnHashInput, 'tab' | 'status'>): string =>
@@ -122,12 +125,17 @@ export const DASHBOARD_METRICS = {
   },
   'kpi.critical': {
     kind: 'count',
-    href: alertsCriticalHref,
+    href: openAlertsHref('critical'),
     visible: alertsGate,
   },
-  'kpi.warnings': {
+  'kpi.high': {
     kind: 'count',
-    href: alertsWarningHref,
+    href: openAlertsHref('high'),
+    visible: alertsGate,
+  },
+  'kpi.medium': {
+    kind: 'count',
+    href: openAlertsHref('medium'),
     visible: alertsGate,
   },
   'kpi.tickets': {
@@ -150,15 +158,28 @@ export const DASHBOARD_METRICS = {
   // --- Alerts feed header --------------------------------------------------
   'alerts.criticalCount': {
     kind: 'count',
-    href: alertsCriticalHref,
+    href: openAlertsHref('critical'),
     visible: alertsGate,
     testId: 'dashboard-alerts-critical-count-link',
   },
-  'alerts.warningCount': {
+  'alerts.highCount': {
     kind: 'count',
-    href: alertsWarningHref,
+    href: openAlertsHref('high'),
     visible: alertsGate,
-    testId: 'dashboard-alerts-warning-count-link',
+    testId: 'dashboard-alerts-high-count-link',
+  },
+  'alerts.mediumCount': {
+    kind: 'count',
+    href: openAlertsHref('medium'),
+    visible: alertsGate,
+    testId: 'dashboard-alerts-medium-count-link',
+  },
+  'alerts.shownOfTotal': {
+    // The total of the read the rows come from.
+    kind: 'count',
+    href: openAlertsHref(),
+    visible: alertsGate,
+    testId: 'dashboard-alerts-shown-link',
   },
 
   // --- Fleet card ----------------------------------------------------------

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import SegmentedBar from './SegmentedBar';
 import { DashboardMetric } from './DashboardMetric';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
-import type { DeviceStats, OfflineDevice } from './types';
+import type { AlertsSummary, DeviceStats, OfflineDevice } from './types';
 
 /**
  * Fleet availability at a glance: online/offline/other split as a status
@@ -13,9 +13,12 @@ import type { DeviceStats, OfflineDevice } from './types';
 export default function FleetStatusCard({
   devices,
   offline,
+  alerts,
 }: {
   devices: DashboardQueryState<DeviceStats>;
   offline: DashboardQueryState<OfflineDevice[]>;
+  /** "Healthy" is said only when these counts are known and show no critical or high alert. */
+  alerts: DashboardQueryState<AlertsSummary>;
 }) {
   const { t } = useTranslation('common');
 
@@ -61,6 +64,10 @@ export default function FleetStatusCard({
     .slice(0, 5);
 
   const allOnline = stats.online === stats.total;
+  // Counts of the organization the user has just left, or kept from before a
+  // refresh that failed, prove nothing here.
+  const open = alerts.staleScope || alerts.error ? undefined : alerts.data?.openBySeverity;
+  const noSeriousAlert = open !== undefined && open.critical === 0 && open.high === 0;
 
   return (
     <div className="rounded-lg border bg-card p-5 shadow-xs" data-testid="dashboard-fleet-status">
@@ -96,7 +103,11 @@ export default function FleetStatusCard({
             <CheckCircle2 className="h-5 w-5 text-success" />
           </div>
           <p className="text-sm font-medium text-foreground">{t('dashboard.fleetStatus.allOnline')}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t('dashboard.fleetStatus.healthy')}</p>
+          {noSeriousAlert && (
+            <p className="mt-0.5 text-xs text-muted-foreground" data-testid="dashboard-fleet-healthy">
+              {t('dashboard.fleetStatus.healthy')}
+            </p>
+          )}
         </div>
       ) : (
         <div className="mt-4 space-y-0.5">
