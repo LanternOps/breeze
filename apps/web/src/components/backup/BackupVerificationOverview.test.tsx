@@ -225,6 +225,22 @@ describe('BackupVerificationOverview verification state (F5)', () => {
     expect(screen.queryByText(/All checks passing/)).toBeNull();
   });
 
+  it.each(['status=passed', 'status=failed', '/backup/recovery-readiness'])('claims nothing about what could not be read: %s', async (part) => {
+    serve({ status: 'healthy', verification: { total: 5 }, readiness: { averageScore: 0, lowReadinessCount: 0 }, escalations: { verificationFailures: 0 } });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (!String(input).includes(part)) return base(input, init);
+      return makeJsonResponse(part.startsWith('status') ? { data: [], readFailed: true } : { data: { devices: [], readFailed: true } });
+    });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-unknown')).toBeTruthy();
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+    expect(screen.queryByTestId('verification-never')).toBeNull();
+    expect(screen.queryByText(/No devices have a readiness score yet/)).toBeNull();
+    expect(screen.queryByText(/All devices meet/)).toBeNull();
+    expect(screen.getByTestId('verification-high-readiness')).toHaveTextContent('--');
+  });
+
   it('claims no state when the API could not work it out', async () => {
     serve({ status: 'unknown', readFailed: true, verification: { total: 0 }, escalations: { verificationFailures: 0 } });
     render(<BackupVerificationOverview />);

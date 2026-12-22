@@ -206,7 +206,9 @@ backupVerificationRoutes.get('/verifications', requireOrgReadOrOwnOrgRead(BACKUP
   const query = c.req.valid('query');
   const siteIds = allowedSiteIds(auth, c);
   if (siteIds?.length === 0) return c.json({ data: [] });
+  let readFailed = false;
   const rows = await listBackupVerifications(orgId, {
+    onDbReadFailure: () => { readFailed = true; },
     deviceId: query.deviceId,
     backupJobId: query.backupJobId,
     verificationType: query.verificationType,
@@ -220,7 +222,9 @@ backupVerificationRoutes.get('/verifications', requireOrgReadOrOwnOrgRead(BACKUP
   return c.json({
     // Keep the HTTP serialization boundary explicit even though the shared
     // list service also projects for its internal callers.
-    data: await attachDeviceNames(orgId, rows.map(toVerificationListItem))
+    data: await attachDeviceNames(orgId, rows.map(toVerificationListItem)),
+    // The list is then incomplete or empty for another reason than "none".
+    ...(readFailed ? { readFailed } : {}),
   });
 });
 
@@ -239,7 +243,8 @@ backupVerificationRoutes.get('/recovery-readiness', requireOrgReadOrOwnOrgRead(B
   if (query.refresh === true) {
     await recalculateReadinessScores(orgId, siteIds);
   }
-  let rows = await listRecoveryReadiness(orgId, siteIds);
+  let readFailed = false;
+  let rows = await listRecoveryReadiness(orgId, siteIds, () => { readFailed = true; });
   if (query.deviceId) {
     rows = rows.filter((row) => row.deviceId === query.deviceId);
   }
@@ -247,7 +252,8 @@ backupVerificationRoutes.get('/recovery-readiness', requireOrgReadOrOwnOrgRead(B
   return c.json({
     data: {
       summary: summarizeRecoveryReadiness(rows),
-      devices: await attachDeviceNames(orgId, rows)
+      devices: await attachDeviceNames(orgId, rows),
+      ...(readFailed ? { readFailed } : {}),
     }
   });
 });

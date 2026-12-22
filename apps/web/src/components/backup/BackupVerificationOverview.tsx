@@ -87,6 +87,7 @@ export default function BackupVerificationOverview() {
   const [devices, setDevices] = useState<DeviceReadiness[]>([]);
   const [failures, setFailures] = useState<Verification[]>([]);
   const [hasPassed, setHasPassed] = useState(false);
+  const [listReadFailed, setListReadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
 
@@ -97,10 +98,12 @@ export default function BackupVerificationOverview() {
 
       // By status: a page of the newest results of every kind can hold no
       // failure while older ones exist.
+      let incomplete = false;
       const readByStatus = async (status: 'failed' | 'partial' | 'passed'): Promise<Verification[]> => {
         const response = await fetchWithAuth(`/backup/verifications?status=${status}&limit=50`);
         if (!response.ok) throw new Error('Failed to load verification history');
         const payload = await response.json();
+        if (payload?.readFailed === true) incomplete = true;
         const rows: Verification[] = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload) ? payload : [];
         return rows.filter((v) => v.status === status && v.details?.simulated !== true);
       };
@@ -134,6 +137,7 @@ export default function BackupVerificationOverview() {
       // A partial check found files it could not verify: not a pass.
       setFailures([...failed, ...partial].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)));
       setHasPassed(passed.length > 0);
+      setListReadFailed(incomplete || readinessPayload?.data?.readFailed === true);
     } catch (err) {
       console.error('[BackupVerificationOverview] fetchData:', err);
       setError(friendlyFetchError(err));
@@ -177,7 +181,7 @@ export default function BackupVerificationOverview() {
   const highReadiness = devices.filter((device) => device.readinessScore >= BACKUP_HIGH_READINESS_THRESHOLD).length;
   const lowReadiness = health?.readiness?.lowReadinessCount ?? 0;
   const recentFailures = health?.escalations?.verificationFailures ?? failures.length;
-  const readFailed = health?.readFailed === true;
+  const readFailed = health?.readFailed === true || listReadFailed;
   // A count from a failed read can only be too low, so a zero says nothing.
   const countOrUnknown = (value: number) => (readFailed && value === 0 ? '--' : value);
   const verificationState = failures.length > 0 || recentFailures > 0
@@ -220,7 +224,7 @@ export default function BackupVerificationOverview() {
             <CheckCircle2 className="h-4 w-4" />
             {t('backupVerificationOverview.highReadiness')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-success">{highReadiness}</span>
+            <span className="text-2xl font-semibold text-success" data-testid="verification-high-readiness">{countOrUnknown(highReadiness)}</span>
           </div>
         </div>
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -300,7 +304,7 @@ export default function BackupVerificationOverview() {
       <div data-testid="low-readiness-devices" className="rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="text-base font-semibold text-foreground">{t('backupVerificationOverview.lowReadinessDevices')}</h3>
         <p className="text-sm text-muted-foreground">{t('backupVerificationOverview.lowReadinessDevicesDescription', { threshold: BACKUP_LOW_READINESS_THRESHOLD })}</p>
-        {lowDevices.length === 0 ? (
+        {lowDevices.length === 0 ? readFailed ? null : (
           <div className="mt-4 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
             {hasReadinessData
               ? t('backupVerificationOverview.allDevicesMeetTheReadinessThreshold')

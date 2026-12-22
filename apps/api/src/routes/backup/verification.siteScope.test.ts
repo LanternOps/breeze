@@ -130,6 +130,7 @@ describe('backup verification read site scope', () => {
     expect(listRecoveryReadinessMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       state.allowedSiteIds,
+      expect.any(Function),
     );
     expect(getBackupHealthSummaryMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -141,6 +142,16 @@ describe('backup verification read site scope', () => {
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       state.allowedSiteIds,
     );
+  });
+
+  it('says when a list could not be read, instead of answering with an empty one', async () => {
+    listBackupVerificationsMock.mockImplementationOnce(async (_org: unknown, filters: any) => { filters.onDbReadFailure(); return []; });
+    listRecoveryReadinessMock.mockImplementationOnce(async (_org: unknown, _sites: unknown, failed: any) => { failed(); return []; });
+    expect(await (await app.request('/backup/verifications')).json()).toEqual({ data: [], readFailed: true });
+    expect((await (await app.request('/backup/recovery-readiness')).json()).data.readFailed).toBe(true);
+
+    expect(await (await app.request('/backup/verifications')).json()).not.toHaveProperty('readFailed');
+    expect((await (await app.request('/backup/recovery-readiness')).json()).data).not.toHaveProperty('readFailed');
   });
 
   it('returns zero-safe shapes for an empty ceiling without service or DB work', async () => {
@@ -178,6 +189,7 @@ describe('backup verification read site scope', () => {
     expect(listRecoveryReadinessMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       undefined,
+      expect.any(Function),
     );
     expect(getBackupHealthSummaryMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -200,6 +212,7 @@ describe('backup verification read site scope', () => {
     expect(listRecoveryReadinessMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       state.allowedSiteIds,
+      expect.any(Function),
     );
     expect(getBackupHealthSummaryMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
