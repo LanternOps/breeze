@@ -563,7 +563,7 @@ func TestSeedRootFileBelowReplacedFolder(t *testing.T) {
 // the walk of another selected folder takes that file.
 func TestSeedRootFileBelowFileNotTaken(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
-		for _, mode := range []string{"taken", "behind a link", "behind a selected link", "excluded there", "left out for a folder"} {
+		for _, mode := range []string{"taken", "behind a link", "behind a selected link", "excluded there", "folder on the way excluded", "left out for a folder"} {
 			t.Run(mode, func(t *testing.T) {
 				s := kindSeries(t, "", auto, true)
 				volume := t.TempDir()
@@ -585,6 +585,8 @@ func TestSeedRootFileBelowFileNotTaken(t *testing.T) {
 					link := filepath.Join(s.root, "link")
 					linkKind(t, volume, link)
 					outer, others = filepath.Join(link, "sub", "deep", "outer"), []string{filepath.Join(link, "sub")}
+				case "folder on the way excluded":
+					newFolder(t, filepath.Join(volume, "keep"), "other", "data")
 				case "left out for a folder":
 					others = append(others, filepath.Join(folder, "inner"))
 					newFolder(t, others[1], "child", "data")
@@ -595,8 +597,11 @@ func TestSeedRootFileBelowFileNotTaken(t *testing.T) {
 				s.startKind(t, auto)
 				mustKind(t, os.RemoveAll(folder))
 				settledFile(t, filepath.Dir(folder), "outer", "one file")
-				if mode == "excluded there" {
+				switch mode {
+				case "excluded there":
 					s.excludes, s.next.FilterFingerprint = []string{"deep/outer"}, "outer"
+				case "folder on the way excluded":
+					s.excludes, s.next.FilterFingerprint = []string{"sub"}, "sub"
 				}
 				taken := mode == "taken"
 				s.pendingPart(t, "part")
