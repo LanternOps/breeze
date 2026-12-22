@@ -43,8 +43,7 @@ const NO_GROUP_NAMES = { keys: () => ({ size: () => 0 }) };
 
 function loadLibrary(): Compile {
   const load = createRequire(typeof __filename === 'string' ? __filename : import.meta.url);
-  // A copy apart from the module cache: this heap can be replaced without
-  // touching a pattern that belongs to another user of the library.
+  // A copy apart from the module cache, so this heap can be replaced on its own.
   const entry = load.resolve('re2-wasm');
   const root = entry.slice(0, entry.lastIndexOf('re2-wasm') + 're2-wasm'.length);
   const kept = Object.entries(load.cache).filter(([file]) => file.startsWith(root));
