@@ -23,6 +23,7 @@ import { capabilitiesFor, type TransportCapabilities } from '../transports/types
 import type { VncSessionWrapper } from '../transports/vnc';
 import { createVncTunnel, closeTunnel, retryVncTunnel, type VncTunnelInfo, TunnelRequestError } from '../tunnel';
 import { pollDesktopAccess } from '../desktopAccess';
+import { endUnusedTunnel } from '../unusedTunnel';
 import { createAttemptGeneration } from '../attemptGeneration';
 import {
   mapKey,
@@ -905,7 +906,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     };
     // A session granted to a switch that is over: nothing else would end it.
     const release = (grant: Grant) => {
-      if (grant.tunnel) void closeTunnel(grant.tunnel.tunnelId, grant.auth);
+      if (grant.tunnel) endUnusedTunnel(grant.tunnel.wsUrl);
       else if (grant.auth.sessionId !== auth.sessionId) void hangUpRef.current(grant.auth);
     };
 
@@ -1021,7 +1022,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       stopReconnect();
       if (grant.tunnel) {
         if (activeVncTunnelIdRef.current === grant.tunnel.tunnelId) activeVncTunnelIdRef.current = null;
-        void closeTunnel(grant.tunnel.tunnelId, grant.auth);
+        endUnusedTunnel(grant.tunnel.wsUrl);
         // Retry must come back as VNC: there is no desktop session to offer to.
         setTransportState('vnc');
       }
@@ -1475,7 +1476,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
           accessToken: auth.accessToken,
         });
         if (isOver()) {
-          void closeTunnel(tunnel.tunnelId, auth);
+          endUnusedTunnel(tunnel.wsUrl);
           return;
         }
         activeVncTunnelIdRef.current = tunnel.tunnelId;
@@ -1652,7 +1653,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         const exchange = await exchangeVncConnectCode(params.apiUrl, params.code);
         if (cancelled) return;
         if (tornDownRef.current) {
-          if (exchange) void closeTunnel(exchange.tunnelId, { apiUrl: params.apiUrl, accessToken: exchange.accessToken });
+          if (exchange) endUnusedTunnel(exchange.wsUrl);
           return;
         }
         if (!exchange) {
@@ -1678,10 +1679,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
           // Viewer stays mounted on error; close the tunnel we own so it doesn't
           // linger on the server until idle-reaper TTL.
           if (activeVncTunnelIdRef.current) {
-            void closeTunnel(activeVncTunnelIdRef.current, {
-              apiUrl: params.apiUrl,
-              accessToken: exchange.accessToken,
-            });
+            endUnusedTunnel(exchange.wsUrl);
             activeVncTunnelIdRef.current = null;
           }
           setStatus('error');

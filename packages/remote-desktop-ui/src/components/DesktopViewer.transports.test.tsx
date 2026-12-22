@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  API_URL, authorized, connected, deepLink, fakeHost, nextSessionId, press, renderViewer, stubWebRTC, type FakePeer, type Log,
+  API_URL, authorized, connected, deepLink, fakeHost, fakeLifecycle, nextSessionId, press, renderViewer, stubWebRTC, type FakePeer, type Log,
 } from '../__tests__/viewerHarness';
 
 // Behaviour of the reconnect limit, the switch between WebRTC and VNC, and the
@@ -31,6 +31,7 @@ vi.mock('../transports/websocket', async (importOriginal) => ({
 }));
 vi.mock('../transports/vnc', () => ({ connectVnc: mocks.connectVnc }));
 
+import { FakeSocket } from '../__tests__/fakeSocket';
 import DesktopViewer from './DesktopViewer';
 
 let log: Log;
@@ -42,6 +43,8 @@ beforeEach(() => {
   mocks.connectWebSocket.mockResolvedValue(null);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.stubGlobal('RTCPeerConnection', class {});
+  FakeSocket.all = [];
+  vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
 });
 
@@ -122,6 +125,16 @@ async function pick(name: 'WebRTC' | 'VNC') {
 }
 const GRANT_WEBRTC = { body: { sessionId: 'desk-2', accessToken: 'desk-2-token' } };
 const GRANT_VNC = { body: { tunnelId: 'tun-2', wsUrl: 'wss://x/tun-2', accessToken: 'tun-2-token' } };
+/** DELETE /tunnels/:id refuses a viewer token. */
+const NO_DELETE = { 'tunnels/': { status: 401, body: { error: 'Invalid or expired token' } } };
+/** The granted tunnel is opened and, once the server has taken it up, closed: that ends it. */
+function expectTunnelEnded(wsUrl = GRANT_VNC.body.wsUrl) {
+  const sockets = FakeSocket.all.filter((w) => w.url === wsUrl);
+  expect(sockets).toHaveLength(1);
+  sockets[0].open();
+  sockets[0].receive('{"type":"connected","tunnelId":"tun-2"}');
+  expect(sockets[0].close).toHaveBeenCalledTimes(1);
+}
 const LOGIN_WINDOW = { type: 'desktop_state', state: 'loginwindow' };
 /** What the server and the peers saw, without the polls. */
 const steps = () => log.filter((l) => !/desktop-access|revocation-lease|lease|control:/.test(l));
@@ -219,12 +232,11 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
   it('a granted tunnel that does not come up never leads to an offer without a session id', async () => {
     const s = await desktop('macos');
     mocks.connectVnc.mockRejectedValue(new Error('no VNC here'));
-    serve({ 'downgrade-to-vnc': GRANT_VNC });
+    serve({ 'downgrade-to-vnc': GRANT_VNC, ...NO_DELETE });
     await pick('VNC');
     await settle();
     expect(s.peers[0].close).toHaveBeenCalledTimes(1);
-    const del = vi.mocked(fetch).mock.calls.find(([url, init]) => init?.method === 'DELETE' && String(url).endsWith('tun-2'))!;
-    expect(JSON.stringify(del[1])).toContain('tun-2-token');
+    expectTunnelEnded();
     await act(async () => { fireEvent.click(screen.getByText('Retry')); });
     await settle();
     expect(mocks.connectWebRTC).toHaveBeenCalledTimes(1);
@@ -270,12 +282,12 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
     it.each(['closes', 'unmounts'] as const)('the window %s, WebRTC to VNC: both sessions are closed', async (how) => {
       const s = await desktop('macos');
       const grant = pending();
-      serve({ 'downgrade-to-vnc': grant.promise });
+      serve({ 'downgrade-to-vnc': grant.promise, ...NO_DELETE });
       await pick('VNC');
       s.track.mockClear();
       if (how === 'closes') await s.closeWindow(); else await s.unmount();
       await grant.answer(GRANT_VNC);
-      expect(requests('DELETE /tunnels/tun-2')).toHaveLength(1);
+      expectTunnelEnded();
       expect(mocks.connectVnc).not.toHaveBeenCalled();
       // The native close hook still holds the old session.
       expect(s.track).not.toHaveBeenCalled();
@@ -379,7 +391,7 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
   it('a request nobody answers ends, and a grant after that is closed', async () => {
     const s = await desktop('macos');
     const grant = pending();
-    serve({ 'downgrade-to-vnc': grant.promise });
+    serve({ 'downgrade-to-vnc': grant.promise, ...NO_DELETE });
     vi.useFakeTimers();
     await pick('VNC');
     expect(screen.getByText(/Switching to VNC/)).toBeTruthy();
@@ -388,7 +400,7 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
     expect(screen.getByRole('alert').textContent).toContain('did not answer');
     vi.useRealTimers();
     await grant.answer(GRANT_VNC);
-    expect(requests('DELETE /tunnels/tun-2')).toHaveLength(1);
+    expectTunnelEnded();
     expect(mocks.connectVnc).not.toHaveBeenCalled();
     expect(s.peers[0].close).not.toHaveBeenCalled();
   });
@@ -396,13 +408,13 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
   it('the session ends while the request is under way: the card stays, the grant is closed', async () => {
     const s = await desktop('macos');
     const grant = pending();
-    serve({ 'downgrade-to-vnc': grant.promise });
+    serve({ 'downgrade-to-vnc': grant.promise, ...NO_DELETE });
     await pick('VNC');
     await act(async () => { s.peers[0].control.receive({ type: 'session_ending', reason: 'idle_timeout_exceeded' }); });
     expect(screen.queryByText(/Switching to/)).toBeNull();
     await grant.answer(GRANT_VNC);
     expect(screen.getByText('Session ended')).toBeTruthy();
-    expect(requests('DELETE /tunnels/tun-2')).toHaveLength(1);
+    expectTunnelEnded();
     expect(mocks.connectVnc).not.toHaveBeenCalled();
   });
 
@@ -491,6 +503,36 @@ describe('the login window hands a Mac off to VNC (#15058)', () => {
     await settle();
     await act(async () => { s.peers[0].control.receive(LOGIN_WINDOW); });
     expect(requests('downgrade')).toHaveLength(1);
+  });
+});
+
+describe('a tunnel of the first connection that is not used', () => {
+  const EXCHANGE = { accessToken: 'vnc-token', tunnelId: 'tun-1', wsUrl: 'wss://x/tun-1', deviceId: 'd1' };
+  const open = (over = {}) => renderViewer(DesktopViewer, {
+    connection: { kind: 'deepLink', params: { mode: 'vnc', tunnelId: 'tun-1', deviceId: 'd1', apiUrl: API_URL, code: 'c' } },
+    host: fakeHost({ ...NATIVE, ...over }).host,
+  });
+
+  it('is ended when VNC cannot be started', async () => {
+    mocks.exchangeVnc.mockResolvedValue(EXCHANGE);
+    mocks.connectVnc.mockRejectedValue(new Error('no VNC here'));
+    serve(NO_DELETE);
+    await open();
+    await settle();
+    expectTunnelEnded(EXCHANGE.wsUrl);
+  });
+
+  it('is ended when the viewer was torn down before the code was exchanged', async () => {
+    let exchanged!: (e: typeof EXCHANGE) => void;
+    mocks.exchangeVnc.mockReturnValue(new Promise((r) => { exchanged = r; }));
+    serve(NO_DELETE);
+    const { lifecycle, emit } = fakeLifecycle();
+    await open({ lifecycle });
+    await emit({ kind: 'signed-out' });
+    await act(async () => { exchanged(EXCHANGE); });
+    await settle();
+    expect(mocks.connectVnc).not.toHaveBeenCalled();
+    expectTunnelEnded(EXCHANGE.wsUrl);
   });
 });
 
