@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import VMRestoreWizard from './VMRestoreWizard';
@@ -93,6 +93,77 @@ describe('VMRestoreWizard', () => {
     expect(screen.getByText('1. Snapshot')).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options?'))).toBe(true);
     expect(fetchMock.mock.calls.some(([url]) => /^\/devices(?:\?|$)/.test(String(url)))).toBe(false);
+  });
+
+  it('says that the snapshots could not be loaded, with Retry, not that there are none (F11)', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let broken = true;
+    fetchMock.mockImplementation(async (input, init) => (
+      broken && String(input) === '/backup/snapshots' ? makeJsonResponse({}, false) : base(input, init)
+    ));
+    render(<VMRestoreWizard />);
+    const failed = await screen.findByTestId('vm-restore-snapshots-error');
+    expect(screen.queryByText('No snapshots available.')).toBeNull();
+    broken = false;
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Nightly Snapshot')).toBeTruthy();
+  });
+
+  describe('says when the VM size is only a suggestion (F12)', () => {
+    const profile = { cpuCores: 6, totalMemoryMB: 12288, disks: [{ sizeBytes: 180 * 1024 ** 3 }] };
+    const estimates = (byId: Record<string, () => Response | Promise<Response>>, hardwareProfile: unknown = profile) => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url === '/backup/snapshots') {
+          return makeJsonResponse({ data: Object.keys(byId).map((id) => ({ id, label: `Backup ${id}`, hardwareProfile })) });
+        }
+        const id = url.split('/as-vm/estimate/')[1];
+        return id ? byId[id]!() : base(input, init);
+      });
+    };
+    const good = () => makeJsonResponse({ memoryMb: 12288, cpuCount: 6, diskSizeGb: 180 });
+    const pick = async (id: string) => {
+      fireEvent.click(screen.getByRole('button', { name: /1\. Snapshot/i }));
+      fireEvent.click(await screen.findByRole('button', { name: new RegExp(`Backup ${id}`) }));
+      fireEvent.click(screen.getByRole('button', { name: /4\. VM Specs/i }));
+    };
+
+    it('claims measured values only when the hardware was read', async () => {
+      estimates({ a: good });
+      render(<VMRestoreWizard />);
+      await screen.findByText('Select backup snapshot');
+      await pick('a');
+      expect(await screen.findByText(/Pre-filled from the backup hardware profile/)).toBeTruthy();
+      expect(screen.queryByTestId('vm-specs-suggested')).toBeNull();
+    });
+
+    it.each([
+      ['the estimate failed', () => makeJsonResponse({}, false), profile],
+      ['the backup holds no hardware', good, null],
+    ])('says it is a suggestion when %s, also in the review', async (_name, answer, hardware) => {
+      estimates({ a: answer }, hardware);
+      render(<VMRestoreWizard />);
+      await screen.findByText('Select backup snapshot');
+      await pick('a');
+      expect(await screen.findByTestId('vm-specs-suggested')).toHaveTextContent('only a suggestion');
+      expect(screen.queryByText(/Pre-filled from the backup hardware profile/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+      expect(screen.getByTestId('vm-specs-suggested')).toBeTruthy();
+    });
+
+    it('does not carry the values of one snapshot to the next, nor take a late answer for it', async () => {
+      let late!: (r: Response) => void;
+      estimates({ a: () => new Promise<Response>((resolve) => { late = resolve; }), b: () => makeJsonResponse({}, false) });
+      render(<VMRestoreWizard />);
+      await screen.findByText('Select backup snapshot');
+      await pick('a');
+      await pick('b');
+      await screen.findByTestId('vm-specs-suggested');
+      await act(async () => late(good()));
+      expect(screen.getByLabelText(/Memory/)).toHaveValue(4096);
+      expect(screen.getByTestId('vm-specs-suggested')).toBeTruthy();
+    });
   });
 
   it('names the device on each snapshot card', async () => {
