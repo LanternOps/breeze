@@ -2,8 +2,8 @@
  * Printer supplies fleet and usage read model (#13018 W02, spec §6 and §7).
  *
  * Runs in the CALLER's db access context: every statement here is an ordinary
- * read on the request's connection, in sequence. No system-context escalation,
- * no savepoints.
+ * read on the request's connection, in sequence. No system-context escalation.
+ * One savepoint: the supply history, whose read may run into the time limit.
  *
  * Tenancy: RLS is the backstop, not the filter. Every statement carries the
  * caller's org predicate (`scope.orgCondition`, plus equality on `scope.orgId`
@@ -38,7 +38,8 @@ import {
   type PrinterUsageResponse,
   type PrinterUsageRow,
 } from '@breeze/shared';
-import { db } from '../db';
+import { db, withDbTransactionIfHeld } from '../db';
+import { isStatementTimeoutError } from '../db/requestStatementTimeout';
 import {
   discoveredAssets,
   networkPrinterDailyReadings,
@@ -382,7 +383,13 @@ export async function loadPrinterFleet(
 
   // 4. Supply history over the estimate window, for the slots read above only. Without it no supply gets an
   //    estimate or a replacement date.
-  const supplyRuns = canonicalIds.length === 0 ? [] : await readSupplyRuns(scope, canonicalIds, today, maxHistoryRows);
+  const supplyRuns = canonicalIds.length === 0 ? [] : await withDbTransactionIfHeld(
+    () => readSupplyRuns(scope, canonicalIds, today, maxHistoryRows),
+  ).catch((err: unknown) => {
+    // Cancelled by the time limit: the printers still stand, without estimates.
+    if (isStatementTimeoutError(err)) return null;
+    throw err;
+  });
   const supplyHistoryTruncated = supplyRuns === null;
   const runBySupply = new Map((supplyRuns ?? []).map((r) => [`${r.snmpDeviceId}\u0000${r.supplyInstance}`, r]));
 

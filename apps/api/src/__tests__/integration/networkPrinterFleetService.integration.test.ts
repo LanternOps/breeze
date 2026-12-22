@@ -4,8 +4,8 @@
  * underneath the explicit org predicates the service carries.
  */
 import './setup';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { inArray } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { inArray, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   detectReplacements,
@@ -15,7 +15,7 @@ import {
   type PrinterFleetResponse,
   type PrinterUsageResponse,
 } from '@breeze/shared';
-import { withDbAccessContext, type DbAccessContext } from '../../db';
+import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   discoveredAssets,
   networkPrinterDailyReadings,
@@ -30,6 +30,7 @@ import {
   PrinterUsageRangeTooLargeError,
   type PrinterReadScope,
 } from '../../services/networkPrinterFleet';
+import { clearStatementFaults, failStatementsOn } from './caughtQueryFaults';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 import { orgContext } from './topology-fixtures';
@@ -417,6 +418,38 @@ describe('networkPrinterFleet service, bounded reads', () => {
     // State without estimates: 30 % alone is ok.
     expect(row.state).toBe('ok');
     expect(capped.summary.runsOutSoon).toBe(0);
+  });
+
+  describe('with the supply history not read', () => {
+    beforeEach(async () => {
+      const e = await enroll(orgId, await asset(orgId, siteId, 'Fast Burner'));
+      await printer(orgId, e, { serial: 'FB1', lifeCount: 1300 });
+      await supply(orgId, e, '1.1', { description: 'Black Toner', colorant: 'black', level: 30 });
+      await levels(orgId, e, '1.1', [[-14, 90], [-7, 60], [0, 30]]);
+      await counts(orgId, e, 'FB1', [[-30, 1000], [0, 1300]]);
+    });
+    afterEach(clearStatementFaults);
+
+    it('cancelled by the statement timeout: the printers stand without estimates, and the transaction goes on', async () => {
+      // Another session holds the history table, so only the statement that reads it runs into the limit.
+      const result = await getTestDb().transaction(async (other) => {
+        await other.execute(sql`LOCK TABLE network_printer_supply_daily_readings IN ACCESS EXCLUSIVE MODE`);
+        return asAcme(async () => {
+          await db.execute(sql`SELECT set_config('statement_timeout', '500', true)`);
+          const loaded = await loadPrinterFleet(scopeFor([orgId]));
+          await db.execute(sql`SELECT 1`);
+          return loaded;
+        });
+      });
+      expect(result).toMatchObject({ truncated: false, supplyHistoryTruncated: true });
+      expect(result.printers[0]).toMatchObject({ name: 'Fast Burner', pages30d: 300 });
+      expect(result.printers[0]!.supplies[0]).toMatchObject({ percent: 30, runsOutInDays: null, lastReplacedOn: null });
+    });
+
+    it('any other failure still fails the read', async () => {
+      await failStatementsOn('network_printer_supply_daily_readings');
+      await expect(asAcme(() => loadPrinterFleet(scopeFor([orgId])))).rejects.toThrow();
+    });
   });
 
   it('usage refuses a range whose daily counts exceed the history cap, and drops replacements past it', async () => {
