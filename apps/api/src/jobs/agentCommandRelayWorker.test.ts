@@ -234,13 +234,27 @@ describe('processAgentCommandRelayJob', () => {
     expect(markRelaySendComplete).not.toHaveBeenCalled();
   });
 
-  it.each(['superseded', 'refused', 'not_recorded'] as const)('a write that wrote nothing (%s) acks offline after the claim, unmarked, and releases it', async (written) => {
+  it.each(['superseded', 'refused'] as const)('a write that wrote nothing (%s) acks offline after the claim, unmarked, and releases it', async (written) => {
     vi.mocked(writeCommandToLocalSocket).mockReturnValue(written);
 
     await processAgentCommandRelayJob(fakeJob());
 
     expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'offline' });
     expect(releaseRelaySendClaim).toHaveBeenCalledWith('agent-1', 'cmd-1');
+  });
+
+  // As the local send answers it (`dispatchUnguarded`). `offline` would read as
+  // a socket that is gone, which executeCommand tries again under the same claim.
+  it('a write without its delivery record acks infrastructure_error, unmarked, and releases the claim once (#14948)', async () => {
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('not_recorded');
+
+    await processAgentCommandRelayJob(fakeJob());
+
+    expect(vi.mocked(writeRelayAckPayload).mock.calls).toEqual([
+      ['relay-1', { status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' }],
+    ]);
+    expect(vi.mocked(releaseRelaySendClaim).mock.calls).toEqual([['agent-1', 'cmd-1']]);
+    expect(markRelaySendComplete).not.toHaveBeenCalled();
   });
 
   it('a command that is recorded first is not written after the deadline: expired, claim released (#14621)', async () => {

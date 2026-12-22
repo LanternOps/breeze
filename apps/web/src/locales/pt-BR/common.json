@@ -3169,17 +3169,11 @@
       "pageSize": "Linhas por página"
     },
     "states": {
-      "loading": "Carregando…",
       "emptyTitle": "Ainda não há nada aqui",
-      "noMatchTitle": "Nenhum resultado corresponde",
-      "noMatchDescription": "Tente outro filtro ou outra busca.",
       "clearFilters": "Limpar filtros",
       "errorTitle": "Não foi possível carregar a lista",
-      "retry": "Tentar novamente",
       "timeoutTitle": "A lista demorou demais para carregar",
-      "timeoutDescription": "Restrinja o filtro ou tente novamente.",
-      "orgRequiredTitle": "Escolha uma organização",
-      "orgRequiredDescription": "Esta lista mostra uma organização por vez. Escolha uma no seletor de organização, no topo da página."
+      "timeoutDescription": "Restrinja o filtro ou tente novamente."
     },
     "sort": {
       "label": "Ordenar por",
@@ -3213,6 +3207,32 @@
       "unchanged": "{{formatted}} já estavam assim",
       "unchanged_one": "{{formatted}} já estava assim",
       "unchanged_other": "{{formatted}} já estavam assim"
+    }
+  },
+  "stateParts": {
+    "loading": "Carregando…",
+    "error": {
+      "title": "Não foi possível carregar este conteúdo",
+      "timeoutTitle": "O carregamento demorou demais",
+      "timeoutHint": "Tente novamente em instantes.",
+      "retry": "Tentar novamente"
+    },
+    "noMatch": {
+      "title": "Nenhum resultado corresponde",
+      "titleFor": "Nenhuma correspondência: {{object}}",
+      "description": "Tente remover um filtro ou alterar a busca.",
+      "clearFilters": "Limpar filtros"
+    },
+    "notFound": {
+      "title": "Não encontrado: {{object}}",
+      "description": "O item pode ter sido excluído ou o link está desatualizado.",
+      "home": "Ir para a lista"
+    },
+    "missing": {
+      "notReported": "Não informado",
+      "notApplicable": "Não aplicável",
+      "unknown": "Desconhecido",
+      "none": "Nenhum"
     }
   }
 }
