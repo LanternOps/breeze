@@ -48,7 +48,9 @@ function json(body: unknown, status = 200): Response {
 }
 
 function summary(over: Partial<SoftwareRemovalTitleSummary> = {}): SoftwareRemovalTitleSummary {
-  return { activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 0, ...over };
+  return {
+    activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...over,
+  };
 }
 
 /** Answers every summary request with `byName[title.name]` (an empty summary when absent). */
@@ -224,11 +226,53 @@ describe('TitleRemovalStatus', () => {
     });
   });
 
+  const drawerFilter = () => parseListHash(window.location.hash, { hashPrefix: SOFTWARE_APP_DEVICES_HASH_PREFIX }).filter;
+
+  it('the removed count is text, not a link: the drawer lists only devices that report the title (#14796)', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 1, removed: 3, found_again: 1 } }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const removed = await screen.findByTestId('software-title-removal-count-removed');
+    expect(removed).toHaveTextContent('3 removed');
+    expect(removed.tagName).toBe('SPAN');
+    expect(within(removed).queryByRole('button')).toBeNull();
+
+    const again = screen.getByTestId('software-title-removal-count-found_again');
+    expect(again).toHaveTextContent('1 found again');
+    fireEvent.click(again);
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.status', operator: 'in', value: ['found_again'] }] });
+  });
+
+  it('a stopped removal keeps its waiting devices on the line and says it was stopped (#14796)', async () => {
+    serveSummaries({ Zoom: summary({ stoppedCounts: { uninstalled: 6 }, recentFailures: 1 }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const stopped = await screen.findByTestId('software-title-removal-stopped');
+    expect(stopped).toHaveTextContent('Removal stopped:6 uninstalled, waiting for inventory');
+    expect(screen.getByTestId('software-title-removal-failures')).toHaveTextContent('1 failed in the last 24 hours');
+    expect(screen.queryByTestId('software-title-removal-stop')).toBeNull();
+    fireEvent.click(within(stopped).getByRole('button'));
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.status', operator: 'in', value: ['uninstalled'] }] });
+  });
+
+  it('automatic uninstalls have their own line, apart from a person\'s removal (#14796)', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 5 }, automatic: { queued: 2, running: 1, failed: 3 }, keepRemoving: true }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const automatic = await screen.findByTestId('software-title-removal-automatic');
+    expect(automatic).toHaveTextContent('Automatic:2 queued·1 running·3 failed in the last 24 hours');
+    fireEvent.click(within(automatic).getByTestId('software-title-removal-automatic-queued'));
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.automatic', operator: 'in', value: ['queued'] }] });
+  });
+
+  it('draws the line for automatic uninstalls alone', async () => {
+    serveSummaries({ Zoom: summary({ automatic: { queued: 2 } }) });
+    render(<TitleRemovalStatus row={row()} />);
+    expect(await screen.findByTestId(`software-title-removal-${titleRowId(row())}`)).toHaveTextContent('Automatic:2 queued');
+  });
+
   it("Stop removal asks first, then stops the row's active runs and reads the line again", async () => {
     serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 2 } }) });
     render(<TitleRemovalStatus row={row()} />);
     fireEvent.click(await screen.findByTestId('software-title-removal-stop'));
-    expect(screen.getByTestId('software-title-removal-stop-dialog')).toHaveTextContent('Stop removing "Zoom"?');
+    expect(screen.getByTestId('software-title-removal-stop-dialog')).toHaveTextContent('Stop the removal of "Zoom"?');
 
     const stop = vi.fn(async (_url: string, _init: { body: string }) => json({ runs: [{ runId: RUN, cancelled: 2, stopped: true }] }));
     const summaries = fetchMock.getMockImplementation()!;

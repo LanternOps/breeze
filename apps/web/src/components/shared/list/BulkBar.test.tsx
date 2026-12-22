@@ -56,6 +56,15 @@ describe('gateBulkAction (ids mode, from row facts)', () => {
     );
   });
 
+  it('with nothing eligible, explainIneligible shows the rows\' shared reason, and the generic one when they differ', () => {
+    const rocks = { mode: 'ids' as const, rows: ticked(2, 'rock') };
+    expect(gateBulkAction(action({ id: 'Peel', explainIneligible: true }), rocks)).toEqual({ eligible: 0, selected: 2, reason: 'Apples only' });
+    const generic = gateBulkAction(action({ id: 'Peel' }), rocks).reason;
+    expect(generic).not.toBe('Apples only');
+    const each = action({ id: 'Peel', explainIneligible: true, appliesTo: (row) => ({ reason: `Not ${row.id}` }) });
+    expect(gateBulkAction(each, rocks).reason).toBe(generic);
+  });
+
   it('below minTargets, or with nothing eligible, the action is disabled', () => {
     expect(gateBulkAction(action({ id: 'Compare', minTargets: 2 }), { mode: 'ids', rows: ticked(1) }).reason).toBe(
       'Compare needs at least 2 eligible.',

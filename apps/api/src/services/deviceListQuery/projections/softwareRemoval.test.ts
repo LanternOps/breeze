@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { SOFTWARE_REMOVAL_TARGET_STATUSES } from '@breeze/shared';
+import { SOFTWARE_REMOVAL_DEVICE_STATES } from '@breeze/shared';
 
 vi.mock('../../../db', () => ({ db: {} }));
 
@@ -12,6 +12,7 @@ import { FilterValueError } from '../../filterEngine';
 const dialect = new PgDialect();
 const render = (part: Parameters<PgDialect['sqlToQuery']>[0]) => dialect.sqlToQuery(part);
 const statusField = softwareRemovalProjection.filterFields!['softwareRemoval.status']!;
+const automaticField = softwareRemovalProjection.filterFields!['softwareRemoval.automatic']!;
 const args = { name: 'Browser', vendor: 'Example Corp' };
 
 describe('softwareRemoval registry and args', () => {
@@ -51,14 +52,22 @@ describe('softwareRemoval lateral', () => {
   });
 
   it('empty value is all null', () => {
-    expect(softwareRemovalProjection.empty).toEqual({ status: null, runId: null, reason: null, completedAt: null });
-    expect(Object.keys(softwareRemovalProjection.select).sort()).toEqual(['completedAt', 'reason', 'runId', 'status']);
+    expect(softwareRemovalProjection.empty).toEqual({ status: null, runId: null, reason: null, completedAt: null, automatic: null });
+    expect(Object.keys(softwareRemovalProjection.select).sort()).toEqual(['automatic', 'completedAt', 'reason', 'runId', 'status']);
   });
 });
 
 describe('softwareRemoval filter', () => {
-  it('is server-recorded, not device-reported', () => {
-    expect(statusField.deviceReported).toBe(false);
+  it('the status reads the device\'s inventory (found_again), so it is device-reported; the automatic uninstall is not', () => {
+    expect(statusField.deviceReported).toBe(true);
+    expect(automaticField.deviceReported).toBe(false);
+  });
+
+  it('the automatic field takes its own states only', () => {
+    expect(render(automaticField.compile('in', ['queued', 'failed'], args)).sql).toContain('"device_commands"');
+    expect(render(automaticField.compile('isNotNull', undefined, args)).sql).toContain('IS NOT NULL');
+    expect(() => automaticField.compile('equals', 'removed', args)).toThrow(FilterValueError);
+    expect(() => automaticField.compile('contains', 'queued', args)).toThrow(FilterValueError);
   });
 
   it('compiles equals, notEquals, in, notIn and isNull self-contained on devices', () => {
@@ -75,7 +84,7 @@ describe('softwareRemoval filter', () => {
   });
 
   it('every known status is accepted; a bad value or operator throws', () => {
-    for (const s of SOFTWARE_REMOVAL_TARGET_STATUSES) expect(() => statusField.compile('equals', s, args)).not.toThrow();
+    for (const s of SOFTWARE_REMOVAL_DEVICE_STATES) expect(() => statusField.compile('equals', s, args)).not.toThrow();
     expect(() => statusField.compile('equals', 'bogus', args)).toThrow(FilterValueError);
     expect(() => statusField.compile('in', ['failed', 'bogus'], args)).toThrow(FilterValueError);
     expect(() => statusField.compile('in', [], args)).toThrow(FilterValueError);
@@ -84,12 +93,14 @@ describe('softwareRemoval filter', () => {
 });
 
 describe('softwareRemoval RLS context', () => {
-  it('reads under the request context: no system-context import, only the two tables plus devices', () => {
+  it('reads under the request context: no system-context import, only the run, inventory, command and compliance tables plus devices', () => {
     const source = readFileSync(new URL('./softwareRemoval.ts', import.meta.url), 'utf8');
     expect(source).not.toMatch(/import[^;]*withSystemDbAccessContext/);
     expect(source).not.toMatch(/withSystemDbAccessContext\(/);
     const out = render(softwareRemovalProjection.lateral(args)).sql;
-    const tables = [...out.matchAll(/(?:FROM|JOIN) "([a-z_]+)"/g)].map((m) => m[1]).sort();
-    expect(tables).toEqual(['software_removal_run_targets', 'software_removal_runs']);
+    const tables = [...new Set([...out.matchAll(/(?:FROM|JOIN) "([a-z_]+)"/g)].map((m) => m[1]))].sort();
+    expect(tables).toEqual([
+      'device_commands', 'software_compliance_status', 'software_inventory', 'software_removal_run_targets', 'software_removal_runs',
+    ]);
   });
 });
