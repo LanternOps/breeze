@@ -500,6 +500,43 @@ describe('media.attach', () => {
     expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
   });
 
+  describe('with frame callbacks, media that arrives late', () => {
+    const decoded = (s: number) => ({ packetsReceived: s, framesDecoded: s });
+    async function arriveAfterFiveSeconds() {
+      const attached = attach();
+      await attached.run(5, () => ({ packetsReceived: 0, framesDecoded: 0 }));
+      Object.assign(attached.video, { videoWidth: 1920, readyState: 4 });
+      await attached.run(1, decoded);
+      expect(attached.ctx.markFirstFrame).not.toHaveBeenCalled();
+      return attached;
+    }
+
+    it('gets the whole grace from the moment there is a picture', async () => {
+      const { ctx, run } = await arriveAfterFiveSeconds();
+      await run(1, decoded);
+      expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
+    });
+
+    it('is opened by a frame callback within the grace', async () => {
+      const { ctx, present, run } = await arriveAfterFiveSeconds();
+      present();
+      expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
+      await run(5, decoded);
+      expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
+    });
+
+    it.each([['data', { readyState: 1 }], ['size', { videoWidth: 0 }]])('starts the grace again when the picture loses its %s', async (_what, lost) => {
+      const { ctx, video, run } = await arriveAfterFiveSeconds();
+      Object.assign(video, lost);
+      await run(1, decoded);
+      Object.assign(video, { videoWidth: 1920, readyState: 4 });
+      await run(1, decoded);
+      expect(ctx.markFirstFrame).not.toHaveBeenCalled();
+      await run(1, decoded);
+      expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
+    });
+  });
+
   it.each([[{ framesDecoded: 5 }], [{}]])('without frame callbacks a frozen picture is still a stall (%o)', async (decoded) => {
     const { ctx, video, run } = attach({ callbacks: false });
     Object.assign(video, { videoWidth: 1920, readyState: 4, currentTime: 5 });

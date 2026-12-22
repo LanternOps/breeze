@@ -16,7 +16,7 @@ const AUTH_STORAGE_KEY = 'breeze-auth';
 const PREFS_PREFIX = 'breeze-remote-desktop-prefs:';
 const CHANNEL_PREFIX = 'breeze-remote-desktop:';
 const STATS_INTERVAL_MS = 1_000;
-/** Readings without a frame callback before the video itself is looked at. */
+/** Readings in a row with a picture and no frame callback before the picture itself counts. */
 const SILENT_POLLS = 2;
 
 /**
@@ -144,6 +144,7 @@ function watchMedia(ctx: PeerMediaContext): () => void {
   // Frame callbacks say when a frame is shown. Some browsers have none, and some
   // WebKit views offer them but never call for a WebRTC stream (#5292), so a
   // video that has a picture while they stay silent is taken at its word.
+  // The accepted price: a picture that is decoded and never displayed still opens input after the grace.
   const hasFrameCallback = typeof video.requestVideoFrameCallback === 'function';
   let pictureSeen = false;
   let silentPolls = 0;
@@ -156,8 +157,9 @@ function watchMedia(ctx: PeerMediaContext): () => void {
     watchdog.onFramePresented({ width });
   };
   const checkPicture = () => {
-    silentPolls = document.hidden ? 0 : silentPolls + 1;
-    if (silentPolls < (hasFrameCallback ? SILENT_POLLS : 1) || video.readyState < 2 || !video.videoWidth) return;
+    const hasPicture = video.readyState >= 2 && video.videoWidth > 0;
+    silentPolls = hasPicture && !document.hidden ? silentPolls + 1 : 0;
+    if (silentPolls < (hasFrameCallback ? SILENT_POLLS : 1)) return;
     // A frozen video keeps its picture; only its clock tells.
     const moved = video.currentTime !== lastTime;
     lastTime = video.currentTime;
