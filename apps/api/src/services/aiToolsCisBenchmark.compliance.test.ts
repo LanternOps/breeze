@@ -145,6 +145,28 @@ describe('get_cis_compliance', () => {
     expect(parsed.results[0].hostname).toBe('h1');
   });
 
+  it('has no average, but does list the device, when its scan evaluated nothing', async () => {
+    const summaries: Record<string, unknown>[] = [];
+    let call = 0;
+    mockDb.select.mockImplementation((cols: Record<string, unknown>) => {
+      call += 1;
+      if (call === 1) return chain(cols);
+      if (call === 2) {
+        summaries.push(cols);
+        return chain([{ total: 1, averageScore: null, failingDevices: 0 }]);
+      }
+      return chain([{ orgId: 'org-1', deviceId: 'd1', deviceHostname: 'h1', checkedAt: new Date(), score: 100, totalChecks: 0 }]);
+    });
+
+    const parsed = JSON.parse(await handlerFor('get_cis_compliance')({}, makeAuth()));
+
+    expect(parsed.summary).toMatchObject({ averageScore: null, devicesAudited: 1 });
+    expect(parsed.results).toHaveLength(1);
+    // The stored 100 of such a scan stays out of the average.
+    const average = summaries[0]!.averageScore as { queryChunks: Array<{ value?: string[] }> };
+    expect(average.queryChunks.flatMap((chunk) => chunk?.value ?? []).join(' ')).toMatch(/filter \(where .* > 0\)/);
+  });
+
   /**
    * The second half of #2603: even if a tool does throw, the raw driver text must
    * not reach the chat. Every tool result passes through compactToolResultForChat,
