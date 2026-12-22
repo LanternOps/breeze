@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
@@ -73,6 +74,15 @@ describe('the Removal column', () => {
     expect(cell(row({ status: 'found_again', automatic: 'failed' })).text).toBe('Found againAutomatic uninstall failed');
   });
 
+  it('says the automatic uninstall waits for a maintenance window, and until when (#14841)', () => {
+    const automaticUntil = '2026-12-22T14:00:00.000Z';
+    expect(cell(row({ status: null, automatic: 'waiting', automaticUntil })).text)
+      .toBe(`Automatic uninstall waiting for a maintenance windowWindow ends ${formatDateTime(automaticUntil)}`);
+    expect(cell(row({ status: null, automatic: 'waiting', automaticUntil: null })).text).toBe('Automatic uninstall waiting for a maintenance window');
+    const [, automatic] = softwareRemovalFilterFields(i18n.t.bind(i18n) as never);
+    expect(automatic!.enumLabels?.waiting).toBe('Waiting for a maintenance window');
+  });
+
   it('derives a hint only from reasons it recognizes', () => {
     expect(removalHint('failed', 'Access is denied.')).toBe('accessDenied');
     expect(removalHint('failed', 'removed the machine-wide Uninstall entries for "Zoom", but it is still present in this device\'s software inventory')).toBe('stillPresent');
@@ -99,8 +109,8 @@ describe('the Removal column', () => {
     // The list holds devices that report the application, so "removed" never matches one.
     expect(state!.enumValues).toEqual(SOFTWARE_REMOVAL_DEVICE_STATES.filter((s) => s !== 'removed'));
     expect(automatic).toMatchObject({ key: 'softwareRemoval.automatic', type: 'enum', label: 'Automatic uninstall' });
-    expect(automatic!.enumValues).toEqual(['queued', 'running', 'failed']);
-    for (const [field, values] of [[state!, SOFTWARE_REMOVAL_DEVICE_STATES], [automatic!, ['queued', 'running', 'failed']]] as const) {
+    expect(automatic!.enumValues).toEqual(['queued', 'waiting', 'running', 'failed']);
+    for (const [field, values] of [[state!, SOFTWARE_REMOVAL_DEVICE_STATES], [automatic!, ['queued', 'waiting', 'running', 'failed']]] as const) {
       for (const value of values) {
         expect(field.enumLabels?.[value]).toBeTruthy();
         expect(field.enumLabels?.[value]).not.toContain('software.removal');
