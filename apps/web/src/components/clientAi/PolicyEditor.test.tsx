@@ -130,10 +130,8 @@ describe('PolicyEditor', () => {
 
   it('asks before unsaved edits are left, and not once they are saved', async () => {
     mockApi();
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const onBack = vi.fn();
     const onDirtyChange = vi.fn();
-    render(<PolicyEditor orgId={ORG_ID} onBack={onBack} onDirtyChange={onDirtyChange} />);
+    render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} onDirtyChange={onDirtyChange} />);
     await screen.findByTestId('ai-office-policy-editor');
     const leave = () => {
       const e = new Event('beforeunload', { cancelable: true });
@@ -145,16 +143,10 @@ describe('PolicyEditor', () => {
     change('ai-office-policy-org-rate', '70');
     expect(leave()).toBe(true);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
-    fireEvent.click(screen.getByTestId('ai-office-policy-back'));
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(onBack).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('ai-office-policy-save'));
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
-    fireEvent.click(screen.getByTestId('ai-office-policy-back'));
-    expect(onBack).toHaveBeenCalledTimes(1);
-    expect(confirm).toHaveBeenCalledTimes(1);
-    confirm.mockRestore();
+    expect(leave()).toBe(false);
   });
 
   beforeEach(() => {

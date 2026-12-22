@@ -414,7 +414,10 @@
     "patternError": "Erreur de motif : {{error}}",
     "savePolicy": "Enregistrer la stratégie",
     "titleFor": "Politique pour {{organization}}",
-    "unsavedConfirm": "Cette politique contient des modifications non enregistrées. Quitter et les abandonner?"
+    "unsavedConfirm": "Cette politique contient des modifications non enregistrées. Quitter et les abandonner?",
+    "discardTitle": "Abandonner les modifications de cette politique?",
+    "discardMessage": "Vos modifications n’ont pas été enregistrées. Quitter la politique les abandonne.",
+    "discardConfirm": "Abandonner les modifications"
   },
   "sessionsTab": {
     "toolStatus": {

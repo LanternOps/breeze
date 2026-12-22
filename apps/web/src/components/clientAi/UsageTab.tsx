@@ -4,7 +4,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 import { navigateTo } from "@/lib/navigation";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
-import { orgFilterInit, useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
+import { useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 
@@ -101,7 +101,7 @@ export default function UsageTab() {
       if (orgFilter) qs.set("orgId", orgFilter);
       const res = await fetchWithAuth(
         `/client-ai/admin/usage?${qs.toString()}`,
-        orgFilterInit(orgFilter),
+        { skipOrgIdInjection: !orgFilter },
       );
       if (seq !== readSeq.current) return;
       if (res.status === 401) {
@@ -177,7 +177,7 @@ export default function UsageTab() {
       if (orgFilter) qs.set("orgId", orgFilter);
       const res = await fetchWithAuth(
         `/client-ai/admin/usage.csv?${qs.toString()}`,
-        orgFilterInit(orgFilter),
+        { skipOrgIdInjection: !orgFilter },
       );
       if (!res.ok) {
         const body = await res.json().catch(() => null);

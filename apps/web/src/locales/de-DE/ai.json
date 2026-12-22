@@ -414,7 +414,10 @@
     "patternError": "Musterfehler: {{error}}",
     "savePolicy": "Richtlinie speichern",
     "titleFor": "Richtlinie für {{organization}}",
-    "unsavedConfirm": "Diese Richtlinie enthält nicht gespeicherte Änderungen. Verlassen und verwerfen?"
+    "unsavedConfirm": "Diese Richtlinie enthält nicht gespeicherte Änderungen. Verlassen und verwerfen?",
+    "discardTitle": "Änderungen an dieser Richtlinie verwerfen?",
+    "discardMessage": "Ihre Änderungen wurden nicht gespeichert. Beim Verlassen der Richtlinie gehen sie verloren.",
+    "discardConfirm": "Änderungen verwerfen"
   },
   "sessionsTab": {
     "toolStatus": {

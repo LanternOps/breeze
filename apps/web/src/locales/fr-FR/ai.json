@@ -414,7 +414,10 @@
     "patternError": "Erreur de motif : {{error}}",
     "savePolicy": "Enregistrer la stratégie",
     "titleFor": "Stratégie pour {{organization}}",
-    "unsavedConfirm": "Cette stratégie contient des modifications non enregistrées. Quitter et les abandonner ?"
+    "unsavedConfirm": "Cette stratégie contient des modifications non enregistrées. Quitter et les abandonner ?",
+    "discardTitle": "Abandonner les modifications de cette stratégie ?",
+    "discardMessage": "Vos modifications n’ont pas été enregistrées. Quitter la stratégie les abandonne.",
+    "discardConfirm": "Abandonner les modifications"
   },
   "sessionsTab": {
     "toolStatus": {

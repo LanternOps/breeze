@@ -414,7 +414,10 @@
     "patternError": "Errore pattern: {{error}}",
     "savePolicy": "Salva criterio",
     "titleFor": "Criteri per {{organization}}",
-    "unsavedConfirm": "Questi criteri contengono modifiche non salvate. Uscire e annullarle?"
+    "unsavedConfirm": "Questi criteri contengono modifiche non salvate. Uscire e annullarle?",
+    "discardTitle": "Eliminare le modifiche a questi criteri?",
+    "discardMessage": "Le modifiche non sono state salvate. Uscendo dai criteri andranno perse.",
+    "discardConfirm": "Elimina modifiche"
   },
   "sessionsTab": {
     "toolStatus": {

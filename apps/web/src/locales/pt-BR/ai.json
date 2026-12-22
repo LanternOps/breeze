@@ -414,7 +414,10 @@
     "patternError": "Erro no padrão: {{error}}",
     "savePolicy": "Salvar política",
     "titleFor": "Política de {{organization}}",
-    "unsavedConfirm": "Esta política tem alterações não salvas. Sair e descartá-las?"
+    "unsavedConfirm": "Esta política tem alterações não salvas. Sair e descartá-las?",
+    "discardTitle": "Descartar as alterações desta política?",
+    "discardMessage": "Suas alterações não foram salvas. Sair da política as descarta.",
+    "discardConfirm": "Descartar alterações"
   },
   "sessionsTab": {
     "toolStatus": {

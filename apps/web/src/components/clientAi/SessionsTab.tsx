@@ -13,7 +13,7 @@ import { runAction, handleActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { formatCurrency } from "@/lib/i18n/format";
-import { orgFilterInit, useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
+import { useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import TranscriptPurgedNotice from "../ai/TranscriptPurgedNotice";
@@ -233,7 +233,7 @@ export default function SessionsTab() {
       if (flaggedOnly) qs.set("flagged", "true");
       const res = await fetchWithAuth(
         `/client-ai/admin/sessions?${qs.toString()}`,
-        orgFilterInit(orgFilter),
+        { skipOrgIdInjection: !orgFilter },
       );
       if (seq !== readSeq.current) return;
       if (res.status === 401) {

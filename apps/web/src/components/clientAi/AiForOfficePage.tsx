@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useHashState } from "@/lib/useHashState";
 import { usePermissions } from "@/lib/permissions";
 import MaturityBadge from "@/components/shared/MaturityBadge";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import OrgsTab from "./OrgsTab";
 import PolicyEditor from "./PolicyEditor";
 import SessionsTab from "./SessionsTab";
@@ -48,11 +49,8 @@ export default function AiForOfficePage() {
   const onPolicyDirtyChange = useCallback((dirty: boolean) => {
     policyDirtyRef.current = dirty;
   }, []);
-  const mayLeavePolicy = () => {
-    if (policyDirtyRef.current && !window.confirm(t("policyEditor.unsavedConfirm"))) return false;
-    policyDirtyRef.current = false;
-    return true;
-  };
+  // Where the user was going when the edits stopped them.
+  const [pendingLeave, setPendingLeave] = useState<TabState | null>(null);
   const stateRef = useRef<TabState>({ tab: "orgs" });
   const [state, setState] = useHashState<TabState>(
     { tab: "orgs" },
@@ -60,7 +58,8 @@ export default function AiForOfficePage() {
       const next = getStateFromHash(hash);
       const open = stateRef.current;
       if (open.tab !== "policy" || (next.tab === "policy" && next.orgId === open.orgId)) return next;
-      if (mayLeavePolicy()) return next;
+      if (!policyDirtyRef.current) return next;
+      setPendingLeave(next);
       window.history.replaceState(
         window.history.state,
         "",
@@ -94,16 +93,16 @@ export default function AiForOfficePage() {
     setState({ tab: "orgs" });
   }, [templatesDenied, setState]);
 
+  const goTo = (next: TabState) => {
+    window.location.hash = next.tab === "policy" ? `policy/${next.orgId}` : next.tab;
+    setState(next);
+  };
   const switchTab = (tab: SimpleTab) => {
-    if (!mayLeavePolicy()) return;
-    window.location.hash = tab;
-    setState({ tab });
+    if (policyDirtyRef.current) setPendingLeave({ tab });
+    else goTo({ tab });
   };
 
-  const openPolicy = (orgId: string) => {
-    window.location.hash = `policy/${orgId}`;
-    setState({ tab: "policy", orgId });
-  };
+  const openPolicy = (orgId: string) => goTo({ tab: "policy", orgId });
 
   return (
     <div className="space-y-6">
@@ -143,16 +142,27 @@ export default function AiForOfficePage() {
         </nav>
       </div>
 
+      <ConfirmDialog
+        open={pendingLeave !== null}
+        onClose={() => setPendingLeave(null)}
+        onConfirm={() => {
+          policyDirtyRef.current = false;
+          if (pendingLeave) goTo(pendingLeave);
+          setPendingLeave(null);
+        }}
+        variant="warning"
+        title={t("policyEditor.discardTitle")}
+        message={t("policyEditor.discardMessage")}
+        confirmLabel={t("policyEditor.discardConfirm")}
+        confirmTestId="ai-office-policy-discard-confirm"
+      />
+
       {view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
       {view.tab === "policy" && (
         <PolicyEditor
           key={view.orgId}
           orgId={view.orgId}
-          onBack={() => {
-            // The editor has asked already.
-            policyDirtyRef.current = false;
-            switchTab("orgs");
-          }}
+          onBack={() => switchTab("orgs")}
           onDirtyChange={onPolicyDirtyChange}
         />
       )}

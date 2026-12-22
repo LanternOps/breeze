@@ -414,7 +414,10 @@
     "patternError": "Pattern error: {{error}}",
     "savePolicy": "Save policy",
     "titleFor": "Policy for {{organization}}",
-    "unsavedConfirm": "This policy has unsaved changes. Leave and discard them?"
+    "unsavedConfirm": "This policy has unsaved changes. Leave and discard them?",
+    "discardTitle": "Discard changes to this policy?",
+    "discardMessage": "Your changes have not been saved. Leaving the policy discards them.",
+    "discardConfirm": "Discard changes"
   },
   "sessionsTab": {
     "toolStatus": {

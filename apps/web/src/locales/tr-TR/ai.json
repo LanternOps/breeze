@@ -414,7 +414,10 @@
     "patternError": "Desen hatası: {{error}}",
     "savePolicy": "Kaydetme politikası",
     "titleFor": "{{organization}} için ilke",
-    "unsavedConfirm": "Bu ilkede kaydedilmemiş değişiklikler var. Çıkılsın ve değişiklikler atılsın mı?"
+    "unsavedConfirm": "Bu ilkede kaydedilmemiş değişiklikler var. Çıkılsın ve değişiklikler atılsın mı?",
+    "discardTitle": "Bu ilkedeki değişiklikler atılsın mı?",
+    "discardMessage": "Değişiklikleriniz kaydedilmedi. İlkeden çıkmak bunları atar.",
+    "discardConfirm": "Değişiklikleri at"
   },
   "sessionsTab": {
     "toolStatus": {

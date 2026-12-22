@@ -140,7 +140,7 @@ export default function PolicyEditor({
 }: {
   orgId: string;
   onBack: () => void;
-  /** Tells the page there are unsaved edits, so its tabs can ask before leaving. */
+  /** Tells the page there are unsaved edits: it asks before Back or a tab leaves them. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation("ai");
@@ -445,9 +445,7 @@ export default function PolicyEditor({
       <div className="flex items-center gap-3">
         <button
           type="button"
-          onClick={() => {
-            if (!isDirty || window.confirm(t("policyEditor.unsavedConfirm"))) onBack();
-          }}
+          onClick={onBack}
           className="inline-flex items-center gap-1 rounded-md border px-2 py-1.5 text-sm hover:bg-muted"
           data-testid="ai-office-policy-back"
         >

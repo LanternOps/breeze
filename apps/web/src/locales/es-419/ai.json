@@ -414,7 +414,10 @@
     "patternError": "Error de patrón: {{error}}",
     "savePolicy": "Guardar política",
     "titleFor": "Política de {{organization}}",
-    "unsavedConfirm": "Esta política tiene cambios sin guardar. ¿Salir y descartarlos?"
+    "unsavedConfirm": "Esta política tiene cambios sin guardar. ¿Salir y descartarlos?",
+    "discardTitle": "¿Descartar los cambios de esta política?",
+    "discardMessage": "Los cambios no se han guardado. Al salir de la política se descartan.",
+    "discardConfirm": "Descartar cambios"
   },
   "sessionsTab": {
     "toolStatus": {
