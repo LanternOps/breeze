@@ -250,5 +250,19 @@ describe('getOrCreate: the stored pause (#11990 W01)', () => {
       await create(manager, ID);
       expect(session.isPaused).toBe(false);
     });
+
+    it('does not lift a pause under a turn that started while the state was read', async () => {
+      const session = await create(manager, ID);
+      readRow.mockRejectedValueOnce(new Error('db down'));
+      await create(manager, ID);
+      expect(session).toMatchObject({ isPaused: true, pauseStateUnknown: true });
+
+      readRow.mockImplementationOnce(async () => {
+        session.state = 'processing'; // another request won the turn
+        return RUNNING;
+      });
+      await create(manager, ID);
+      expect(session.isPaused).toBe(true);
+    });
   });
 });
