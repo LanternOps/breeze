@@ -7403,6 +7403,7 @@
       "generic": "Se produjo un error",
       "notFound": "Sitio no encontrado o no se pudo cargar.",
       "loadAssignments": "No se pudieron cargar las asignaciones de políticas",
+      "loadAppliedPolicies": "No se pudieron cargar las políticas que también se aplican aquí",
       "saveSite": "No se pudo guardar el sitio",
       "assignPolicy": "No se pudo asignar la política",
       "removeAssignment": "No se pudo eliminar la asignación de política"
@@ -7438,7 +7439,19 @@
       "assign": "Asignar política",
       "remove": "Quitar la asignación de política",
       "allOrgPolicies": "Todas las políticas de {{organization}}",
-      "removeConfirmMessage": "«{{policy}}» deja de aplicarse a los dispositivos de este sitio, salvo que también esté asignada en otro nivel."
+      "removeConfirmMessage": "«{{policy}}» deja de aplicarse a los dispositivos de este sitio, salvo que también esté asignada en otro nivel.",
+      "appliedTitle": "También se aplican aquí",
+      "appliedHelp": "En la mayoría de las características prevalece el nivel más cercano. Abra un dispositivo para ver qué está vigente en él, incluidas las políticas asignadas solo a ese dispositivo.",
+      "appliedEmpty": "No se aplican otras políticas de configuración aquí.",
+      "configurationPolicy": "Política de configuración",
+      "level": "Nivel",
+      "devicesHere": "Dispositivos aquí",
+      "features": "Características",
+      "allDevices_one": "{{total}} de {{total}}",
+      "allDevices_other": "Los {{total}}",
+      "someDevices": "{{matching}} de {{total}}",
+      "noDevices": "Sin dispositivos",
+      "filterOnly": "Solo {{names}}"
     },
     "devices": {
       "title": "Dispositivos",

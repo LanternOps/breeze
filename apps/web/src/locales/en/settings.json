@@ -7461,6 +7461,7 @@
       "generic": "An error occurred",
       "notFound": "Site not found or could not be loaded.",
       "loadAssignments": "Could not load policy assignments",
+      "loadAppliedPolicies": "Could not load the policies that also apply here",
       "saveSite": "Failed to save site",
       "assignPolicy": "Failed to assign policy",
       "removeAssignment": "Failed to remove policy assignment"
@@ -7496,7 +7497,19 @@
       "assign": "Assign Policy",
       "remove": "Remove policy assignment",
       "allOrgPolicies": "All policies for {{organization}}",
-      "removeConfirmMessage": "“{{policy}}” stops applying to this site's devices unless it is also assigned at another level."
+      "removeConfirmMessage": "“{{policy}}” stops applying to this site's devices unless it is also assigned at another level.",
+      "appliedTitle": "Also applies here",
+      "appliedHelp": "For most features the closest level wins. Open a device to see what is in effect on it, including policies assigned to that device alone.",
+      "appliedEmpty": "No other configuration policies apply here.",
+      "configurationPolicy": "Configuration policy",
+      "level": "Level",
+      "devicesHere": "Devices here",
+      "features": "Features",
+      "allDevices_one": "{{total}} of {{total}}",
+      "allDevices_other": "All {{total}}",
+      "someDevices": "{{matching}} of {{total}}",
+      "noDevices": "No devices",
+      "filterOnly": "{{names}} only"
     },
     "devices": {
       "title": "Devices",

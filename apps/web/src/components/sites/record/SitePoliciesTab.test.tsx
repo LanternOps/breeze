@@ -25,9 +25,19 @@ const ASSIGNMENT = {
 const json = (status: number, body: unknown): Response =>
   ({ ok: status < 300, status, json: async () => body }) as Response;
 
-function route(opts: { assignments?: Response; mutation?: Response } = {}) {
+const APPLIED = {
+  siteId: SITE_ID,
+  deviceCount: 4,
+  rows: [{
+    assignmentId: 'as-9', policy: { id: 'pol-9', name: 'From above' }, level: 'partner', group: null,
+    roleFilter: null, osFilter: null, matchingDevices: 4, features: ['patch'],
+  }],
+};
+
+function route(opts: { assignments?: Response; mutation?: Response; applied?: Response } = {}) {
   fetchMock.mockImplementation(async (url, init) => {
     const u = String(url);
+    if (u.endsWith('/applied-policies')) return opts.applied ?? json(200, { ...APPLIED, rows: [] });
     if (u.includes('assignments/target')) return opts.assignments ?? json(200, { data: [ASSIGNMENT] });
     if (init?.method === 'POST' || init?.method === 'DELETE') return opts.mutation ?? json(200, { success: true });
     return json(200, { data: [{ id: 'pol-2', name: 'Extra', status: 'active' }] });
@@ -69,6 +79,35 @@ describe('SitePoliciesTab', () => {
     fireEvent.click(screen.getByTestId('site-policies-load-retry'));
     await waitFor(() => expect(screen.queryByTestId('site-policies-load-error')).toBeNull());
     expect((await screen.findAllByText('Baseline')).length).toBeGreaterThan(0);
+  });
+
+  it('a failed read of the second list leaves the first list, its Remove and the assign form usable', async () => {
+    granted.add('devices:write');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    route({ applied: json(500, {}) });
+    render(<SitePoliciesTab site={site} />);
+    expect(await screen.findByTestId('site-applied-policies-state-error')).toBeInTheDocument();
+    expect((await screen.findAllByText('Baseline')).length).toBeGreaterThan(0);
+    expect(document.querySelector('[data-testid*="-menu-"]')).not.toBeNull();
+    expect(screen.getByTestId('site-policy-assign')).toBeInTheDocument();
+    expect(screen.queryByTestId('site-policies-load-error')).toBeNull();
+  });
+
+  it('a failed read of the first list leaves the second one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    route({ assignments: json(500, {}), applied: json(200, APPLIED) });
+    render(<SitePoliciesTab site={site} />);
+    expect(await screen.findByTestId('site-policies-load-error')).toBeInTheDocument();
+    expect((await screen.findAllByText('From above')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('site-applied-policies-state-error')).toBeNull();
+  });
+
+  it('only the first list has row actions', async () => {
+    granted.add('devices:write');
+    route({ assignments: json(200, { data: [] }), applied: json(200, APPLIED) });
+    render(<SitePoliciesTab site={site} />);
+    await screen.findAllByText('From above');
+    expect(document.querySelector('[data-testid*="-menu-"]')).toBeNull();
   });
 
   it('Assign and Remove show only with devices:write', async () => {
