@@ -42,9 +42,12 @@ import {
   COMMAND_DELIVERY_RECORD_WAIT_MS,
   deviceHasOpenSentCommands,
   readCommandDeliveries,
+  recordedUnderClaim,
 } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
+import { executeCommand } from '../../services/commandQueue';
 import { getCommandTimeoutMs } from '../../services/commandTimeouts';
+import { dispatchDeviceCommandWithSystemPrecheck } from '../../services/dispatchDeviceCommand';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { getRedis } from '../../services/redis';
 import { createOrganization, createPartner, createSite } from './db-utils';
@@ -56,6 +59,8 @@ const ORG = '11111111-aaaa-4111-8111-111111111111';
 const OTHER_ORG = '22222222-bbbb-4222-8222-222222222222';
 const SESSION = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 const EPOCH = 1_790_000_000_000_123;
+/** The `executed_at` of the claim the commands below go out under. */
+const CLAIM = { claimedAt: new Date('2027-03-01T10:00:00.123Z') };
 
 let agentId: string;
 let frames: string[];
@@ -146,12 +151,12 @@ describe('the socket write', () => {
   it('records the connection\'s session and epoch, before the frame is written', async () => {
     openSocket();
     const cmd = command();
-    expect(await agentWs.writeCommandToLocalSocket(agentId, cmd)).toBe('written');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM)).toBe('written');
 
     expect(frames).toEqual([JSON.stringify(cmd)]);
     expect(await recordedAtSend[0]).toHaveLength(1);
     expect(await readCommandDeliveries(cmd.id)).toEqual([
-      { sessionId: SESSION, epoch: EPOCH, transport: 'ws', atMs: expect.any(Number) },
+      { sessionId: SESSION, epoch: EPOCH, transport: 'ws', claimedAtMs: CLAIM.claimedAt.getTime(), atMs: expect.any(Number) },
     ]);
     expect(await getTestRedis().hkeys(`cmd-reconcile:session:${agentId}:${SESSION}`)).toEqual([`open:${EPOCH}`]);
   });
@@ -159,7 +164,7 @@ describe('the socket write', () => {
   it('the record expires at the command\'s deadline plus one hour', async () => {
     openSocket();
     const cmd = command({ type: 'script', payload: { timeoutSeconds: 600 } });
-    await agentWs.writeCommandToLocalSocket(agentId, cmd);
+    await agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM);
     const expected = getCommandTimeoutMs('script', { timeoutSeconds: 600 }) + HOUR;
     const ttl = await getTestRedis().pttl(deliveryKey(cmd.id));
     expect(ttl).toBeGreaterThan(expected - 60_000);
@@ -169,19 +174,19 @@ describe('the socket write', () => {
   it('a connection without the session header records sessionId null', async () => {
     openSocket({ agentSessionId: null });
     const cmd = command();
-    expect(await agentWs.writeCommandToLocalSocket(agentId, cmd)).toBe('written');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM)).toBe('written');
     expect(await readCommandDeliveries(cmd.id)).toEqual([
-      { sessionId: null, epoch: EPOCH, transport: 'ws', atMs: expect.any(Number) },
+      { sessionId: null, epoch: EPOCH, transport: 'ws', claimedAtMs: CLAIM.claimedAt.getTime(), atMs: expect.any(Number) },
     ]);
   });
 
   it('a second write appends a second delivery', async () => {
     const cmd = command();
     openSocket();
-    await agentWs.writeCommandToLocalSocket(agentId, cmd);
+    await agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM);
     const next = randomUUID();
     openSocket({ agentSessionId: next, presenceEpoch: EPOCH + 5 });
-    await agentWs.writeCommandToLocalSocket(agentId, cmd);
+    await agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM);
     expect((await readCommandDeliveries(cmd.id))!.map((d) => [d.sessionId, d.epoch])).toEqual([[SESSION, EPOCH], [next, EPOCH + 5]]);
   });
 
@@ -189,7 +194,7 @@ describe('the socket write', () => {
     const socket = openSocket();
     breakRecords(how);
     const started = performance.now();
-    expect(await agentWs.writeCommandToLocalSocket(agentId, command())).toBe('not_recorded');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM)).toBe('not_recorded');
     expect(performance.now() - started).toBeLessThan(COMMAND_DELIVERY_RECORD_WAIT_MS + 1_000);
     expect(frames).toEqual([]);
     expect(socket.close).not.toHaveBeenCalled();
@@ -201,7 +206,7 @@ describe('the socket write', () => {
     ['replaced by a newer socket', () => { openSocket({ connectionToken: 'token-2', agentSessionId: randomUUID() }); }],
   ])('a socket %s while the record was written gets no frame', async (_name, change) => {
     const socket = openSocket();
-    const pending = agentWs.writeCommandToLocalSocket(agentId, command());
+    const pending = agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM);
     change(socket);
     expect(await pending).toBe('not_connected');
     expect(frames).toEqual([]);
@@ -210,7 +215,7 @@ describe('the socket write', () => {
   it('a caller that gave up while the record was written gets no frame', async () => {
     openSocket();
     let wanted = true;
-    const pending = agentWs.writeCommandToLocalSocket(agentId, command(), () => wanted);
+    const pending = agentWs.writeCommandToLocalSocket(agentId, command(), { ...CLAIM, stillWanted: () => wanted });
     wanted = false;
     expect(await pending).toBe('withdrawn');
     expect(frames).toEqual([]);
@@ -235,7 +240,7 @@ describe('the socket write', () => {
     breakRecords('hang');
     const cmd = command();
     const { result, commands } = await redisCommandsOf(() => {
-      const written = agentWs.writeCommandToLocalSocket(agentId, cmd);
+      const written = agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM);
       expect(written).toBe('written'); // not a promise
       return written;
     });
@@ -251,9 +256,9 @@ describe('the socket write', () => {
     vi.stubEnv('COMMAND_RECONCILE_ORG_IDS', ORG);
     const [listed, unlisted] = [command(), command()];
     openSocket({ orgId: ORG });
-    await agentWs.writeCommandToLocalSocket(agentId, listed);
+    await agentWs.writeCommandToLocalSocket(agentId, listed, CLAIM);
     openSocket({ orgId: OTHER_ORG });
-    expect(agentWs.writeCommandToLocalSocket(agentId, unlisted)).toBe('written');
+    expect(agentWs.writeCommandToLocalSocket(agentId, unlisted, CLAIM)).toBe('written');
     expect(await readCommandDeliveries(listed.id)).toHaveLength(1);
     expect(await readCommandDeliveries(unlisted.id)).toBeNull();
   });
@@ -263,23 +268,23 @@ describe('the paths to the socket write', () => {
   it('the facade: a failed record is an infrastructure error, nothing sent', async () => {
     openSocket();
     const cmd = command();
-    await expect(dispatchCommandToAgent(agentId, cmd)).resolves.toEqual({ status: 'sent', via: 'local' });
+    await expect(dispatchCommandToAgent(agentId, cmd, CLAIM)).resolves.toEqual({ status: 'sent', via: 'local' });
     expect(await recordedAtSend[0]).toHaveLength(1);
     breakRecords('fail');
-    await expect(dispatchCommandToAgent(agentId, command())).resolves.toMatchObject({ status: 'infrastructure_error' });
+    await expect(dispatchCommandToAgent(agentId, command(), CLAIM)).resolves.toMatchObject({ status: 'infrastructure_error' });
     expect(frames).toHaveLength(1);
   });
 
   it('one API process: the routed sends record too', async () => {
     openSocket();
     const [routed, connected] = [command(), command()];
-    await expect(routedDispatch(agentId, routed)).resolves.toEqual({ status: 'sent', via: 'local' });
-    await expect(sendIfConnected(agentId, connected)).resolves.toBe('delivered');
+    await expect(routedDispatch(agentId, routed, CLAIM)).resolves.toEqual({ status: 'sent', via: 'local' });
+    await expect(sendIfConnected(agentId, connected, CLAIM)).resolves.toBe('delivered');
     expect(await readCommandDeliveries(routed.id)).toHaveLength(1);
     expect(await readCommandDeliveries(connected.id)).toHaveLength(1);
     breakRecords('fail');
-    await expect(routedDispatch(agentId, command())).resolves.toMatchObject({ status: 'infrastructure_error' });
-    await expect(sendIfConnected(agentId, command())).resolves.toBe('not_delivered');
+    await expect(routedDispatch(agentId, command(), CLAIM)).resolves.toMatchObject({ status: 'infrastructure_error' });
+    await expect(sendIfConnected(agentId, command(), CLAIM)).resolves.toBe('not_delivered');
     expect(frames).toHaveLength(2);
   });
 
@@ -290,7 +295,7 @@ describe('the paths to the socket write', () => {
     const sealedCommand = sealRelayCommand(cmd, { agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, expiresAt });
     await processAgentCommandRelayJob({
       name: 'relay-send',
-      data: { relayId, agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, connectionToken: 'token-1', expiresAt, sealedCommand },
+      data: { relayId, agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, connectionToken: 'token-1', expiresAt, sealedCommand, claimedAtMs: CLAIM.claimedAt.getTime() },
     } as never);
     return pollRelayAck(relayId, 1_000);
   };
@@ -300,7 +305,7 @@ describe('the paths to the socket write', () => {
     const sent = command();
     expect(await relay(sent)).toMatchObject({ status: 'sent' });
     expect(await recordedAtSend[0]).toHaveLength(1);
-    expect((await readCommandDeliveries(sent.id))![0]).toMatchObject({ sessionId: SESSION, epoch: EPOCH });
+    expect((await readCommandDeliveries(sent.id))![0]).toMatchObject({ sessionId: SESSION, epoch: EPOCH, claimedAtMs: CLAIM.claimedAt.getTime() });
 
     breakRecords('fail');
     const refused = command();
@@ -366,10 +371,11 @@ async function seed(types: string[] = ['time_resync'], targetRole: 'agent' | 'wa
 describe('the HTTP claims', () => {
   it('records the session from the request for every claimed command', async () => {
     const t = await seed(['time_resync', 'refresh_inventory']);
-    expect((await t.claim()).map((c) => c.id).sort()).toEqual([...t.ids].sort());
-    for (const id of t.ids) {
+    const claimed = await t.claim();
+    expect(claimed.map((c) => c.id).sort()).toEqual([...t.ids].sort());
+    for (const { id, executedAt } of claimed) {
       expect(await readCommandDeliveries(id)).toEqual([
-        { sessionId: SESSION, epoch: null, transport: 'heartbeat', atMs: expect.any(Number) },
+        { sessionId: SESSION, epoch: null, transport: 'heartbeat', claimedAtMs: executedAt!.getTime(), atMs: expect.any(Number) },
       ]);
     }
   });
@@ -436,11 +442,28 @@ describe('the HTTP claims', () => {
     agentId = claimed.agentId;
     openSocket({ orgId: t.orgId });
     breakRecords('fail');
-    expect(await dispatchCommandToAgent(agentId, command({ id: claimed.id }))).toMatchObject({ status: 'infrastructure_error' });
+    expect(await dispatchCommandToAgent(agentId, command({ id: claimed.id }), { claimedAt: claimed.executedAt })).toMatchObject({ status: 'infrastructure_error' });
     await releaseClaimedCommandDelivery(claimed.id, claimed.executedAt);
     vi.mocked(getRedis()!.eval).mockRestore();
     expect(await readCommandDeliveries(claimed.id)).toBeNull();
     expect((await t.claim()).map((c) => c.id)).toEqual([claimed.id]);
+  });
+});
+
+describe('a push names the claim it goes out under', () => {
+  it.each(['dispatchDeviceCommand', 'executeCommand'])('%s', async (path) => {
+    const t = await seed([]);
+    await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, t.deviceId));
+    agentId = t.agentId;
+    openSocket({ orgId: t.orgId });
+    if (path === 'dispatchDeviceCommand') await dispatchDeviceCommandWithSystemPrecheck({ deviceId: t.deviceId, expectedOrgId: t.orgId, type: 'refresh_inventory' });
+    else await withSystemDbAccessContext(() => executeCommand(t.deviceId, 'list_services', {}, { timeoutMs: 1 }));
+
+    const id = JSON.parse(frames[0]!).id as string;
+    const [row] = await getTestDb().select({ executedAt: deviceCommands.executedAt }).from(deviceCommands).where(eq(deviceCommands.id, id));
+    const deliveries = (await readCommandDeliveries(id))!;
+    expect(deliveries).toHaveLength(1);
+    expect(recordedUnderClaim(deliveries, row!.executedAt!)).toBe(true);
   });
 });
 
@@ -490,8 +513,8 @@ describe('a real connection', () => {
     await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`open:${epoch}`]));
 
     const cmd = command();
-    await expect(dispatchCommandToAgent(t.agentId, cmd)).resolves.toMatchObject({ status: 'sent' });
-    expect(await readCommandDeliveries(cmd.id)).toEqual([{ sessionId: SESSION, epoch, transport: 'ws', atMs: expect.any(Number) }]);
+    await expect(dispatchCommandToAgent(t.agentId, cmd, CLAIM)).resolves.toMatchObject({ status: 'sent' });
+    expect(await readCommandDeliveries(cmd.id)).toEqual([{ sessionId: SESSION, epoch, transport: 'ws', claimedAtMs: CLAIM.claimedAt.getTime(), atMs: expect.any(Number) }]);
 
     await socket.close();
     await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${epoch}`, `open:${epoch}`]));
@@ -529,7 +552,7 @@ describe('a real connection', () => {
     const t = await seed([]);
     const socket = await connect(t, header);
     const cmd = command();
-    await dispatchCommandToAgent(t.agentId, cmd);
+    await dispatchCommandToAgent(t.agentId, cmd, CLAIM);
     expect((await readCommandDeliveries(cmd.id))![0]!.sessionId).toBeNull();
     await socket.close();
     expect(await getTestRedis().keys('cmd-reconcile:session:*')).toEqual([]);
@@ -591,9 +614,9 @@ describe('a real connection', () => {
     frames = [];
     const { release } = holdRecords();
     const cmd = command();
-    const pending = agentWs.writeCommandToLocalSocket(t.agentId, cmd);
+    const pending = agentWs.writeCommandToLocalSocket(t.agentId, cmd, CLAIM);
     await here.pong();
-    await vi.waitFor(() => expect(agentWs.writeCommandToLocalSocket(t.agentId, command())).toBe('superseded'));
+    await vi.waitFor(() => expect(agentWs.writeCommandToLocalSocket(t.agentId, command(), CLAIM)).toBe('superseded'));
     release();
     expect(await pending).toBe('superseded');
     expect(frames.filter((frame) => frame.includes(cmd.id))).toEqual([]);

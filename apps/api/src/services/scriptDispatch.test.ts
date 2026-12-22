@@ -1055,6 +1055,7 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
     expect(r.delivered).toBe(true);
     expect(r.deliveryOutcome).toBe('sent');
     expect(db.update).toHaveBeenCalled();
+    expect(vi.mocked(dispatchCommandToAgent).mock.lastCall![2]).toEqual({ claimedAt: executedAt }); // for its delivery record (#14621)
   });
 
   it.each(['offline', 'expired', 'owner_mismatch', 'infrastructure_error'])(

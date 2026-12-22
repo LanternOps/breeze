@@ -215,7 +215,7 @@ describe('deliverWorkstation', () => {
     m.dispatch.mockResolvedValue({ status: 'sent', via: 'local' });
     await deliverWorkstation(ID);
     expect(m.claim).toHaveBeenCalledWith(CMD);
-    expect(m.dispatch).toHaveBeenCalledWith('agent-1', { id: CMD, type: 'caller_verify', payload: loaded.payload });
+    expect(m.dispatch).toHaveBeenCalledWith('agent-1', { id: CMD, type: 'caller_verify', payload: loaded.payload }, { claimedAt: executedAt });
     expect(m.release).not.toHaveBeenCalled();
     expect(m.contexts[0]).toBe('outside');
   });
@@ -227,7 +227,7 @@ describe('deliverWorkstation', () => {
     m.dispatch.mockResolvedValue({ status: 'sent', via: 'local' });
     await deliverWorkstation(ID);
     expect(m.dispatch).toHaveBeenCalledTimes(1);
-    expect(m.dispatch).toHaveBeenCalledWith('agent-after-reattach', { id: CMD, type: 'caller_verify', payload: loaded.payload });
+    expect(m.dispatch).toHaveBeenCalledWith('agent-after-reattach', { id: CMD, type: 'caller_verify', payload: loaded.payload }, { claimedAt: executedAt });
   });
 
   it('pushes a stored payload that carries the absolute deadline unchanged (#8668)', async () => {
@@ -236,7 +236,7 @@ describe('deliverWorkstation', () => {
     m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status: 'sent', via: 'local' });
     await deliverWorkstation(ID);
-    expect(m.dispatch).toHaveBeenCalledWith('agent-1', { id: CMD, type: 'caller_verify', payload: withDeadline.payload });
+    expect(m.dispatch).toHaveBeenCalledWith('agent-1', { id: CMD, type: 'caller_verify', payload: withDeadline.payload }, { claimedAt: executedAt });
   });
 
   it.each(['held', 'not_claimable', 'cancelled'])('never pushes a %s claim', async (status) => {

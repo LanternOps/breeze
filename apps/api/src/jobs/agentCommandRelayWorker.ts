@@ -237,7 +237,10 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
   }
   // A command that needs a delivery record (#14621) waits for it here, and the
   // write is then made only on this same connection, before the deadline.
-  const written = await writeCommandToLocalSocket(d.agentId, command, () => Date.now() < d.expiresAt);
+  const written = await writeCommandToLocalSocket(d.agentId, command, {
+    claimedAt: d.claimedAtMs === undefined ? undefined : new Date(d.claimedAtMs),
+    stillWanted: () => Date.now() < d.expiresAt,
+  });
   switch (written) {
     case 'written':
       await markRelaySendComplete(d.agentId, d.commandId);

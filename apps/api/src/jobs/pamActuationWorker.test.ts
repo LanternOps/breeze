@@ -115,7 +115,7 @@ describe('processPamActuationEvent', () => {
     expect(dispatchMock).toHaveBeenCalledTimes(1);
     expect(dispatchMock).toHaveBeenCalledWith(current.agent_id, {
       id: expect.any(String), type: 'pam_apply_v2', payload: canonical.apply,
-    });
+    }, { claimedAt: new Date(canonical.apply.serverTime) });
     expect(claimMock).toHaveBeenCalledWith(dispatchMock.mock.calls[0]![1].id);
 
     executeMock.mockReset().mockResolvedValueOnce({
@@ -237,7 +237,7 @@ describe('processPamActuationEvent', () => {
     // The pre-claim id only gates whether a claim is worth taking.
     expect(connectedMock).toHaveBeenCalledWith(current.agent_id);
     expect(dispatchMock).toHaveBeenCalledTimes(1);
-    expect(dispatchMock).toHaveBeenCalledWith('agent-after-reattach', expect.objectContaining({ type: 'pam_apply_v2' }));
+    expect(dispatchMock).toHaveBeenCalledWith('agent-after-reattach', expect.objectContaining({ type: 'pam_apply_v2' }), { claimedAt: expect.any(Date) });
     expect(dispatchMock).not.toHaveBeenCalledWith(current.agent_id, expect.anything());
     expect(releaseMock).not.toHaveBeenCalled();
   });

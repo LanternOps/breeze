@@ -680,7 +680,7 @@ export async function dispatchWake(
       id: command.id,
       type: CommandTypes.WAKE_ON_LAN,
       payload,
-    });
+    }, { claimedAt: claimed.executedAt });
 
     if (result === 'uncertain') {
       // The command may have reached the relay agent. Not a failure: a caller

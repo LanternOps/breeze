@@ -703,7 +703,8 @@ async function recordClaimedDeliveries(
   deviceOrgId: string | undefined,
 ): Promise<DeviceCommandRow[]> {
   if (claimed.length === 0 || targetRole !== 'agent' || !commandReconcileEnabledForOrg(deviceOrgId)) return claimed;
-  const deliveries = claimed.map(({ id, type, payload }) => ({ id, ttlMs: commandDeliveryRecordTtlMs(type, payload) }));
+  const deliveries = claimed.map(({ id, type, payload, executedAt }) =>
+    ({ id, ttlMs: commandDeliveryRecordTtlMs(type, payload), claimedAt: executedAt! }));
   try {
     await recordCommandDeliveries(
       caller.agentId,

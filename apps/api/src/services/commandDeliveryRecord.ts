@@ -24,9 +24,14 @@ export type CommandDelivery = {
   /** The connection's presence epoch. Null for a heartbeat, or while Redis has not given one. */
   epoch: number | null;
   transport: 'ws' | 'heartbeat';
-  /** When it was recorded, by the Redis clock. */
+  /** The claim it was made under: the row's `executed_at` in epoch ms. Null when the caller named none. */
+  claimedAtMs: number | null;
+  /** When it was recorded, by the Redis clock. Can be late: a record that timed out may still land. */
   atMs: number;
 };
+
+/** One command of a hand-off. `claimedAt` is what the claim wrote to `executed_at`. */
+export type RecordedCommand = { id: string; ttlMs: number; claimedAt?: Date };
 
 /** How long a hand-off waits for its record. A healthy Redis answers in one round trip. */
 export const COMMAND_DELIVERY_RECORD_WAIT_MS = 500;
@@ -64,19 +69,21 @@ export function commandDeliveryRecordTtlMs(type: string, payload: unknown): numb
 }
 
 // KEYS[1] the session's markers, KEYS[2..] one list per command. ARGV: the
-// marker field ('' for none), the markers' TTL, the entry without its time,
-// then one TTL per list. The connection is marked open together with the
-// delivery, so an open marker that was lost earlier cannot hide it.
+// marker field ('' for none), the markers' TTL, the part of the entry the
+// commands share, then per list its TTL and its claim ('null' for none). The
+// connection is marked open together with the delivery, so an open marker that
+// was lost earlier cannot hide it.
 const RECORD_LUA = `
 local t = redis.call('TIME')
-local entry = ARGV[3] .. ',"atMs":' .. string.format('%.0f', tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)) .. '}'
+local at = string.format('%.0f', tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000))
 if ARGV[1] ~= '' then
   redis.call('HSET', KEYS[1], ARGV[1], '1')
   redis.call('PEXPIRE', KEYS[1], ARGV[2])
 end
 for i = 2, #KEYS do
-  redis.call('RPUSH', KEYS[i], entry)
-  if redis.call('PTTL', KEYS[i]) < tonumber(ARGV[i + 2]) then redis.call('PEXPIRE', KEYS[i], ARGV[i + 2]) end
+  local ttl, claim = ARGV[2 * i], ARGV[2 * i + 1]
+  redis.call('RPUSH', KEYS[i], ARGV[3] .. ',"claimedAtMs":' .. claim .. ',"atMs":' .. at .. '}')
+  if redis.call('PTTL', KEYS[i]) < tonumber(ttl) then redis.call('PEXPIRE', KEYS[i], ttl) end
 end
 return #KEYS - 1
 `;
@@ -117,8 +124,8 @@ async function withinBound<T>(work: Promise<T>): Promise<T> {
  */
 export async function recordCommandDeliveries(
   agentId: string,
-  commands: ReadonlyArray<{ id: string; ttlMs: number }>,
-  delivery: Omit<CommandDelivery, 'atMs'>,
+  commands: ReadonlyArray<RecordedCommand>,
+  delivery: Omit<CommandDelivery, 'claimedAtMs' | 'atMs'>,
 ): Promise<void> {
   if (commands.length === 0) return;
   const { sessionId, epoch, transport } = delivery;
@@ -128,7 +135,7 @@ export async function recordCommandDeliveries(
       RECORD_LUA, commands.length + 1,
       sessionKey(agentId, sessionId ?? 'unknown'), ...commands.map(({ id }) => deliveryKey(id)),
       marker, String(SESSION_TTL_MS), JSON.stringify({ sessionId, epoch, transport }).slice(0, -1),
-      ...commands.map(({ ttlMs }) => String(Math.ceil(ttlMs))),
+      ...commands.flatMap(({ ttlMs, claimedAt }) => [String(Math.ceil(ttlMs)), String(claimedAt?.getTime() ?? null)]),
     ));
     recordsTotal.inc({ result: 'recorded' }, commands.length);
   } catch (err) {
@@ -142,6 +149,16 @@ export async function recordCommandDeliveries(
 export async function readCommandDeliveries(commandId: string): Promise<CommandDelivery[] | null> {
   const entries = await withinBound(redisClient().lrange(deliveryKey(commandId), 0, -1));
   return entries.length === 0 ? null : entries.map((entry) => JSON.parse(entry) as CommandDelivery);
+}
+
+/**
+ * Whether one of the deliveries was made under the row's current claim. Matched
+ * exactly, never by time: a record that timed out can land after a later claim,
+ * and a process or organization with the switch off hands a claim over without
+ * a record. Without one for this claim, where the command went is not known.
+ */
+export function recordedUnderClaim(deliveries: readonly CommandDelivery[], executedAt: Date): boolean {
+  return deliveries.some(({ claimedAtMs }) => claimedAtMs === executedAt.getTime());
 }
 
 /** Mark that a connection of the session opened or closed. One field per connection and event, so order does not matter. */

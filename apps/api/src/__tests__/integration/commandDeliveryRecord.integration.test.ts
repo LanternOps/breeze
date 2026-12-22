@@ -19,6 +19,7 @@ import {
   markAgentSessionConnection,
   readCommandDeliveries,
   recordCommandDeliveries,
+  recordedUnderClaim,
   trackAgentSessionConnection,
 } from '../../services/commandDeliveryRecord';
 import { getRedis } from '../../services/redis';
@@ -48,7 +49,7 @@ describe('delivery records', () => {
     await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR }], { sessionId: null, epoch: 43, transport: 'ws' });
 
     const deliveries = (await readCommandDeliveries(id))!;
-    expect(deliveries.map(({ atMs: _atMs, ...rest }) => rest)).toEqual([
+    expect(deliveries.map(({ atMs: _atMs, claimedAtMs: _claim, ...rest }) => rest)).toEqual([
       { sessionId: first, epoch: 41, transport: 'ws' },
       { sessionId: second, epoch: null, transport: 'heartbeat' },
       { sessionId: null, epoch: 43, transport: 'ws' },
@@ -110,6 +111,35 @@ describe('delivery records', () => {
     const waited = performance.now() - started;
     expect(waited).toBeGreaterThanOrEqual(COMMAND_DELIVERY_RECORD_WAIT_MS - 20);
     expect(waited).toBeLessThan(COMMAND_DELIVERY_RECORD_WAIT_MS + 1_000);
+  });
+});
+
+describe('the claim a delivery was made under', () => {
+  /** The first claim's record times out on the caller and is written by Redis afterwards. */
+  async function lateRecord(agent: string, id: string, claimedAt: Date) {
+    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR }], { sessionId: null, epoch: 1, transport: 'ws' });
+    await getTestRedis().call('CLIENT', 'PAUSE', String(COMMAND_DELIVERY_RECORD_WAIT_MS + 300), 'ALL');
+    await expect(recordCommandDeliveries(agent, [{ id, ttlMs: HOUR, claimedAt }], { sessionId: randomUUID(), epoch: 1, transport: 'ws' }))
+      .rejects.toThrow(/did not answer/);
+  }
+
+  it('a record that lands after a second claim still names the first one', async () => {
+    const [agent, id] = [newAgent(), randomUUID()];
+    const firstClaim = new Date();
+    await lateRecord(agent, id, firstClaim);
+    const secondClaim = new Date();
+    await vi.waitFor(async () => expect(await readCommandDeliveries(id)).toHaveLength(1), { timeout: 5_000 });
+
+    const deliveries = (await readCommandDeliveries(id))!;
+    expect(deliveries[0]!.atMs).toBeGreaterThan(secondClaim.getTime()); // its time says nothing
+    expect(recordedUnderClaim(deliveries, firstClaim)).toBe(true);
+    expect(recordedUnderClaim(deliveries, secondClaim)).toBe(false);
+  });
+
+  it('a delivery without a claim is of no claim', async () => {
+    const id = randomUUID();
+    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: HOUR }], { sessionId: randomUUID(), epoch: 1, transport: 'ws' });
+    expect(recordedUnderClaim((await readCommandDeliveries(id))!, new Date())).toBe(false);
   });
 });
 

@@ -187,7 +187,7 @@ describe('processAgentCommandRelayJob', () => {
   });
 
   it('sends the decrypted command, marks the claim complete, and acks sent/relay', async () => {
-    await processAgentCommandRelayJob(fakeJob());
+    await processAgentCommandRelayJob(fakeJob({ claimedAtMs: 1_800_000_000_123 }));
 
     expect(openRelayCommand).toHaveBeenCalledWith('sealed-blob', {
       agentId: 'agent-1',
@@ -195,7 +195,9 @@ describe('processAgentCommandRelayJob', () => {
       targetInstanceId: 'inst-1',
       expiresAt: BASE_DATA.expiresAt,
     });
-    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND, expect.any(Function));
+    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND, {
+      claimedAt: new Date(1_800_000_000_123), stillWanted: expect.any(Function),
+    });
     expect(markRelaySendComplete).toHaveBeenCalledWith('agent-1', 'cmd-1');
     expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
   });
@@ -243,10 +245,10 @@ describe('processAgentCommandRelayJob', () => {
 
   it('a command that is recorded first is not written after the deadline: expired, claim released (#14621)', async () => {
     const expiresAt = Date.now() + 5_000;
-    vi.mocked(writeCommandToLocalSocket).mockImplementation(async (_agentId, _command, stillWanted) => {
-      expect(stillWanted!()).toBe(true);
+    vi.mocked(writeCommandToLocalSocket).mockImplementation(async (_agentId, _command, opts) => {
+      expect(opts!.stillWanted!()).toBe(true);
       vi.spyOn(Date, 'now').mockReturnValue(expiresAt);
-      return stillWanted!() ? 'written' : 'withdrawn';
+      return opts!.stillWanted!() ? 'written' : 'withdrawn';
     });
     try {
       await processAgentCommandRelayJob(fakeJob({ expiresAt }));
@@ -310,7 +312,7 @@ describe('processAgentCommandRelayJob: a wait for a follow-up holds no slot', ()
       expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
     });
     expect(readAgentPresence).toHaveBeenCalledWith('agent-1');
-    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND, expect.any(Function));
+    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND, { claimedAt: undefined, stillWanted: expect.any(Function) });
   });
 
   it('an eviction for an agent with a follow-up under way never waits for it', async () => {

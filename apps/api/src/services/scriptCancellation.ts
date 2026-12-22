@@ -559,7 +559,7 @@ export async function deliverCancelCommand(
   if (deliverable) {
     try {
       const disposition = dispatchDisposition(
-        await dispatchCommandToAgent(claimed.agentId, toAgentCommandFrame(deliverable)),
+        await dispatchCommandToAgent(claimed.agentId, toAgentCommandFrame(deliverable), { claimedAt: claimed.executedAt }),
       );
       if (disposition !== 'not_delivered') return true;
     } catch (err) {

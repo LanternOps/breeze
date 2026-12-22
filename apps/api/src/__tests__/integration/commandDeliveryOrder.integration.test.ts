@@ -105,7 +105,7 @@ describe('two restart schedules while Redis stalls longer than a record waits', 
     await vi.waitFor(() => expect(failOnce).toBe(false), { interval: 1 });
     const newer = await agentWs.writeCommandToLocalSocket(agentId, {
       id: '11111111-1111-4111-8111-111111111111', type: 'schedule_reboot', payload: { n: 'newer' },
-    });
+    }, { claimedAt: new Date() });
     expect(newer).toBe('not_recorded');
     await older;
     await heartbeat();

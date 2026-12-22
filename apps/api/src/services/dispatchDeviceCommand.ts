@@ -472,7 +472,9 @@ async function deliverPreparedDeviceCommand(
   let disposition: DispatchDisposition = 'not_delivered';
   if (prepared) {
     try {
-      disposition = dispatchDisposition(await dispatchCommandToAgent(claimed.agentId, toAgentCommandFrame(prepared)));
+      disposition = dispatchDisposition(await dispatchCommandToAgent(
+        claimed.agentId, toAgentCommandFrame(prepared), { claimedAt: claimed.executedAt },
+      ));
     } catch (err) {
       // The facade never rejects; if it does, the frame may have gone out, so
       // the claim is kept (a release could deliver the command twice).

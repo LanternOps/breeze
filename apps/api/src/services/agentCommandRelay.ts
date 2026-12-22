@@ -41,7 +41,7 @@ import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { captureException } from './sentry';
 import { INSTANCE_ID } from './instanceIdentity';
 import { instanceOwnerKey, provenPeerInstances, readInstanceLiveness } from './instanceRegistry';
-import type { AgentCommand, AgentWsDisconnectResult, LocalCommandWrite } from '../routes/agentWs';
+import type { AgentCommand, AgentWsDisconnectResult, LocalCommandWrite, LocalWriteOptions } from '../routes/agentWs';
 import { recordAgentRelayOutcome, type AgentRelayOutcome } from './agentRelayMetrics';
 import {
   databaseTimeUpperBound,
@@ -58,7 +58,7 @@ import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
 
 interface SocketLocal {
   isAgentConnected: (agentId: string) => boolean;
-  writeCommandToLocalSocket: (agentId: string, command: AgentCommand, stillWanted?: () => boolean) => LocalCommandWrite | Promise<LocalCommandWrite>;
+  writeCommandToLocalSocket: (agentId: string, command: AgentCommand, opts?: LocalWriteOptions) => LocalCommandWrite | Promise<LocalCommandWrite>;
   sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome | Promise<OneShotWriteOutcome>;
   disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
 }
@@ -339,6 +339,8 @@ export interface RelayJobData {
   connectionToken: string;
   expiresAt: number;
   sealedCommand: string;
+  /** The claim the command goes out under, for its delivery record (#14621): `executed_at` in epoch ms. */
+  claimedAtMs?: number;
 }
 
 // The BullMQ payload persists in Redis (and its AOF/snapshots, failed-job
@@ -676,7 +678,16 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-type DispatchOptions = { priority?: 'probe' | 'normal'; forceRelay?: boolean };
+export type DispatchOptions = {
+  priority?: 'probe' | 'normal';
+  forceRelay?: boolean;
+  /**
+   * For a command that has a `device_commands` row: the `executed_at` its claim
+   * wrote. The delivery record names it (#14621). A caller that leaves it out
+   * only keeps the command from ever being sent a second time.
+   */
+  claimedAt?: Date;
+};
 
 /**
  * Cross-process-safe agent command dispatch (wave 3.5b, #4084).
@@ -737,7 +748,7 @@ async function dispatchUnguarded(
     if (local.isAgentConnected(agentId)) {
       const turn = ownFollowUpTurn();
       if (turn?.expired) return followUpExpired(command);
-      switch (await local.writeCommandToLocalSocket(agentId, command, () => !turn?.expired)) {
+      switch (await local.writeCommandToLocalSocket(agentId, command, { claimedAt: opts.claimedAt, stillWanted: () => !turn?.expired })) {
         case 'written':
           return { status: 'sent', via: 'local' };
         case 'superseded':
@@ -903,6 +914,7 @@ async function relayToOwner(
     relayId, agentId, commandId: command.id,
     targetInstanceId: target.instanceId, connectionToken: target.connectionToken,
     expiresAt, sealedCommand,
+    ...(opts.claimedAt ? { claimedAtMs: opts.claimedAt.getTime() } : {}),
   };
   if (ownFollowUpTurn()?.expired) return answer(followUpExpired(command));
   let added: Promise<unknown>;

@@ -43,10 +43,11 @@ describe('deliverTopologyDiagnosticCommand', () => {
   });
 
   it('pushes a claimed command', async () => {
-    mocks.claim.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-1' });
+    const executedAt = new Date('2027-03-01T10:00:00.123Z');
+    mocks.claim.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' });
     expect(await deliverTopologyDiagnosticCommand(input)).toBe(true);
     expect(mocks.dispatch).toHaveBeenCalledTimes(1);
-    expect(mocks.dispatch).toHaveBeenCalledWith('agent-1', { id: 'cmd-1', type: 'network_diagnostic', payload: {} });
+    expect(mocks.dispatch).toHaveBeenCalledWith('agent-1', { id: 'cmd-1', type: 'network_diagnostic', payload: {} }, { claimedAt: executedAt });
   });
 
   it('pushes to the agent id read in the claim, not the one bound before it (#8318 §6.4)', async () => {
@@ -55,7 +56,7 @@ describe('deliverTopologyDiagnosticCommand', () => {
     mocks.claim.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-after-reattach' });
     expect(await deliverTopologyDiagnosticCommand(input)).toBe(true);
     expect(mocks.dispatch).toHaveBeenCalledTimes(1);
-    expect(mocks.dispatch).toHaveBeenCalledWith('agent-after-reattach', { id: 'cmd-1', type: 'network_diagnostic', payload: {} });
+    expect(mocks.dispatch).toHaveBeenCalledWith('agent-after-reattach', { id: 'cmd-1', type: 'network_diagnostic', payload: {} }, { claimedAt: expect.any(Date) });
   });
 
   it('never pushes a command the claim cancelled, and does not release it', async () => {

@@ -6062,22 +6062,28 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
 export type LocalCommandWrite =
   | 'written' | 'not_connected' | 'superseded' | 'refused' | 'write_failed' | 'not_recorded' | 'withdrawn';
 
+export interface LocalWriteOptions {
+  /** The `executed_at` of the claim a row's command goes out under, for its delivery record (#14621). */
+  claimedAt?: Date;
+  /** The caller's own check, made again once the record is written: its deadline. */
+  stillWanted?: () => boolean;
+}
+
 /**
  * Write a command to the agent's socket here. In the caller's tick, unless the
  * command needs a delivery record (#14621): then the record is written first
  * (bounded by COMMAND_DELIVERY_RECORD_WAIT_MS), and every check that was true
  * before the wait is made again, with nothing awaited between it and the write.
- * `stillWanted` is the caller's own check of that kind: its deadline.
  */
 export function writeCommandToLocalSocket(
   agentId: string,
   command: AgentCommand,
-  stillWanted: () => boolean = () => true,
+  opts: LocalWriteOptions = {},
 ): LocalCommandWrite | Promise<LocalCommandWrite> {
   const found = connectionForWrite(agentId, command);
   if (typeof found === 'string') return found;
   return needsDeliveryRecord(found, command)
-    ? recordThenWrite(agentId, found, command, stillWanted)
+    ? recordThenWrite(agentId, found, command, opts)
     : writeAdmittedCommand(agentId, found, command);
 }
 
@@ -6085,13 +6091,13 @@ async function recordThenWrite(
   agentId: string,
   conn: ActiveAgentConnection,
   command: AgentCommand,
-  stillWanted: () => boolean,
+  opts: LocalWriteOptions,
 ): Promise<LocalCommandWrite> {
-  if (!(await recordInTurn(agentId, conn, command))) return 'not_recorded';
+  if (!(await recordInTurn(agentId, conn, command, opts.claimedAt))) return 'not_recorded';
   if (conn.superseded) return 'superseded';
   // The record names this connection's session. A socket that took its place has its own.
   if (activeConnections.get(agentId) !== conn || !isSocketOpen(conn)) return 'not_connected';
-  if (!stillWanted()) return 'withdrawn';
+  if (opts.stillWanted?.() === false) return 'withdrawn';
   return writeAdmittedCommand(agentId, conn, command);
 }
 
@@ -6121,11 +6127,11 @@ const RECORD_FAILURE_HOLD_MS = 2_000;
  * or setting it receives. Given back together, the heartbeat hands both over in
  * the order they were created.
  */
-function recordInTurn(agentId: string, conn: ActiveAgentConnection, command: AgentCommand): Promise<boolean> {
+function recordInTurn(agentId: string, conn: ActiveAgentConnection, command: AgentCommand, claimedAt?: Date): Promise<boolean> {
   if (conn.recordHeldUntil !== undefined && performance.now() < conn.recordHeldUntil) return Promise.resolve(false);
   const ahead = conn.recordTurn;
   const turn = (async () => {
-    const recorded = await recordSocketDelivery(agentId, conn, command);
+    const recorded = await recordSocketDelivery(agentId, conn, command, claimedAt);
     const settled = (await ahead) !== false && recorded;
     if (!settled) conn.recordHeldUntil = performance.now() + RECORD_FAILURE_HOLD_MS;
     if (conn.recordTurn === turn) conn.recordTurn = undefined;
@@ -6135,8 +6141,13 @@ function recordInTurn(agentId: string, conn: ActiveAgentConnection, command: Age
   return turn;
 }
 
-async function recordSocketDelivery(agentId: string, conn: ActiveAgentConnection, command: AgentCommand): Promise<boolean> {
-  const deliveries = [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload) }];
+async function recordSocketDelivery(
+  agentId: string,
+  conn: ActiveAgentConnection,
+  command: AgentCommand,
+  claimedAt: Date | undefined,
+): Promise<boolean> {
+  const deliveries = [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload), claimedAt }];
   try {
     await recordCommandDeliveries(
       agentId,
