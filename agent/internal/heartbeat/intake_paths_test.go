@@ -15,7 +15,6 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/cmdstore"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
-	"github.com/breeze-rmm/agent/internal/secmem"
 	"github.com/breeze-rmm/agent/internal/websocket"
 	"github.com/breeze-rmm/agent/internal/workerpool"
 )
@@ -519,12 +518,7 @@ func TestSessionIsWithdrawnWhileTheStoreCannotRecord(t *testing.T) {
 func TestOldServerIgnoringHeaderChangesNothing(t *testing.T) {
 	api := newFakeAPI(t, true, restStatus(200, `{}`)) // does not look at the header
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-	window := time.Duration(0)
-	ws := websocket.New(&websocket.Config{ServerURL: api.URL, AgentID: "a", AuthToken: secmem.NewSecureString("t"),
-		StartDialWindow: noStartDialJitter(), FirstReconnectWindow: &window}, p.HandleCommand)
-	p.SetWebSocketClient(ws)
-	go ws.Start()
-	t.Cleanup(ws.Stop)
+	connectWS(t, p.Heartbeat, api.URL)
 	awaitCond(t, "the socket", func() bool { return api.connections() == 1 })
 	id := uuid.NewString()
 	for range 2 {
@@ -571,7 +565,9 @@ func saturateWorker(t *testing.T, p *workerpool.Pool) (release func()) {
 		t.Fatal("setup")
 	}
 	<-busy
-	return sync.OnceFunc(func() { close(resume) })
+	release = sync.OnceFunc(func() { close(resume) })
+	t.Cleanup(release)
+	return release
 }
 
 // Nor is a second delivery of a command that is queued or running refused while

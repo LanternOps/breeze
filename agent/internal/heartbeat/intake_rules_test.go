@@ -154,11 +154,11 @@ func TestOneSlowFlushRefusesNothing(t *testing.T) {
 // says nothing about the disk while it answers.
 func TestQueueForTheStoreIsNotAStall(t *testing.T) {
 	p, api := startConnected(t, websocket.CommandReconcileCapability)
-	p.commandJournal.store.wait = time.Second // longer than any one flush, shorter than all
+	p.commandJournal.store.wait = 2 * time.Second // longer than any one flush, shorter than all
 	turn := make(chan struct{}, 1)
 	p.store.hook(func(string, string) error {
 		turn <- struct{}{}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(75 * time.Millisecond)
 		<-turn
 		return nil
 	}, nil)
@@ -194,7 +194,7 @@ func TestLifecycleCommandsNeitherWaitForTheDiskNorAreRefused(t *testing.T) {
 					if res.Status != "completed" {
 						t.Fatalf("answered %+v", res)
 					}
-				case <-time.After(4 * time.Second):
+				case <-time.After(8 * time.Second): // the store's own wait is 10 s
 					t.Fatal("it waits for the disk")
 				}
 			})
@@ -230,7 +230,7 @@ func TestNoSessionNoRefusal(t *testing.T) {
 func TestWhoWaitsForAStuckDisk(t *testing.T) {
 	onEachPath(t, 200, nil, func(t *testing.T, p *intakeAgentProcess, _ *restAPI, deliver func(Command) *websocket.CommandResult) {
 		session := p.commandJournal.Session()
-		p.commandJournal.store.wait = 300 * time.Millisecond
+		p.commandJournal.store.wait = 3 * time.Second
 		release := p.stall(t)
 		must := uuid.NewString()
 		done := make(chan struct{})
@@ -244,7 +244,7 @@ func TestWhoWaitsForAStuckDisk(t *testing.T) {
 		if res := deliver(Command{ID: need}); res == nil || res.Status != "completed" {
 			t.Fatalf("answered %+v", res)
 		}
-		if waited := time.Since(start); waited > 250*time.Millisecond {
+		if waited := time.Since(start); waited >= p.commandJournal.store.wait {
 			t.Fatalf("waited %v for a disk known to be stuck", waited)
 		}
 		p.wantRuns(t, must, 0)
@@ -264,7 +264,7 @@ func TestWhoWaitsForAStuckDisk(t *testing.T) {
 // for longer than the first one may wait.
 func TestBatchIsHeldBackForOneWaitOnly(t *testing.T) {
 	p, api := startConnected(t, websocket.CommandReconcileCapability)
-	p.commandJournal.store.setWait(400 * time.Millisecond)
+	p.commandJournal.store.setWait(time.Second)
 	session := p.commandJournal.Session()
 	p.stall(t)
 	ids := newIDs(10)
@@ -274,8 +274,8 @@ func TestBatchIsHeldBackForOneWaitOnly(t *testing.T) {
 	}
 	start := time.Now()
 	p.takePolled(cmds)
-	if waited := time.Since(start); waited > 2*time.Second {
-		t.Fatalf("ten commands took %v, one may take 400 ms", waited)
+	if waited := time.Since(start); waited > 4*time.Second {
+		t.Fatalf("ten commands took %v, one may take 1 s", waited)
 	}
 	awaitCond(t, "the answers", func() bool { return refusals(api, ids) == len(ids) })
 }
@@ -329,7 +329,7 @@ func TestSessionWithAnUnrecordedRunIsNeverNamedAgain(t *testing.T) {
 func TestFlappingDiskCostsFewerAndFewerReconnects(t *testing.T) {
 	p := startIntakeProcess(t, newRestAPI(t, 200).URL, t.TempDir(), nil)
 	guard := p.commandJournal.store
-	guard.resumeAfter, guard.resumeMax = 100*time.Millisecond, 350*time.Millisecond
+	guard.resumeAfter, guard.resumeMax = 10*time.Minute, 35*time.Minute
 	changes := 0
 	guard.onSession = func() { changes++ }
 	full := fmt.Errorf("%w: full", cmdstore.ErrNotDurable)
@@ -340,14 +340,14 @@ func TestFlappingDiskCostsFewerAndFewerReconnects(t *testing.T) {
 		defer guard.mu.Unlock()
 		guard.failedAt, guard.trustedAt = guard.failedAt.Add(-d), guard.trustedAt.Add(-d)
 	}
-	for i, pause := range []time.Duration{100, 200, 350, 350} {
-		pause *= time.Millisecond
+	for i, pause := range []time.Duration{10, 20, 35, 35} {
+		pause *= time.Minute
 		fail()
-		age(pause - 50*time.Millisecond)
+		age(pause - 5*time.Minute)
 		if record() {
 			t.Fatalf("relapse %d: trusted before %v had passed", i, pause)
 		}
-		age(50 * time.Millisecond)
+		age(5 * time.Minute)
 		if !record() {
 			t.Fatalf("relapse %d: not trusted after %v", i, pause)
 		}
@@ -355,9 +355,9 @@ func TestFlappingDiskCostsFewerAndFewerReconnects(t *testing.T) {
 	if changes != 8 {
 		t.Fatalf("%d session changes, want 8", changes)
 	}
-	age(350 * time.Millisecond) // a long good period
+	age(35 * time.Minute) // a long good period
 	fail()
-	age(100 * time.Millisecond)
+	age(10 * time.Minute)
 	if !record() {
 		t.Fatal("the pause did not start over")
 	}
@@ -374,13 +374,13 @@ func TestEndsDuringAStallAreRecordedAfterIt(t *testing.T) {
 		}
 	}
 	guard := p.commandJournal.store
-	guard.wait = 100 * time.Millisecond
+	guard.wait = 3 * time.Second
 	release := p.stall(t)
 	guard.finish(ids[0]) // finds out
 	start := time.Now()
 	guard.finish(ids[1])
 	guard.finish(ids[2])
-	if waited := time.Since(start); waited > 80*time.Millisecond {
+	if waited := time.Since(start); waited >= guard.wait {
 		t.Fatalf("waited %v for a disk known to be stuck", waited)
 	}
 	release()

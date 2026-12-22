@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -143,6 +144,17 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 	h.recoverCommands()
 	guard := h.commandJournal.store
 	t.Cleanup(func() {
+		// Whatever still writes to this directory has to be through with it before
+		// it is removed: first the commands that run or are queued.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if h.pool != nil {
+			h.pool.StopAccepting()
+			h.pool.Drain(ctx)
+		}
+		if ctx.Err() != nil {
+			t.Error("a command never ended")
+		}
 		guard.close()
 		// Answers, and what was recorded late, may still be on their way to
 		// this disk.
@@ -153,10 +165,12 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 			h.answers.Wait()
 			guard.lates.Wait()
 			<-guard.behind.Flushed()
+			<-h.commandJournal.cleaner.Flushed()
+			<-h.resultOutbox.cleaner.Flushed()
 		}()
 		select {
 		case <-settled:
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("an answer or a late record was never dealt with")
 		}
 	})

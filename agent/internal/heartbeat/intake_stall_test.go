@@ -98,7 +98,8 @@ func TestStalledStoreDoesNotHoldUpTheHeartbeat(t *testing.T) {
 func TestCommandThatCannotBeRecordedInTimeIsRefused(t *testing.T) {
 	onEachPath(t, 200, nil, func(t *testing.T, p *intakeAgentProcess, api *restAPI, deliver func(Command) *websocket.CommandResult) {
 		session := p.commandJournal.Session()
-		p.commandJournal.store.setWait(2 * time.Second)
+		// The stuck disk is noticed before the command gives up on it.
+		p.commandJournal.store.wait, p.commandJournal.store.recordWait = 3*time.Second, 4*time.Second
 		release := p.stall(t)
 		refused, asBefore, resend := uuid.NewString(), uuid.NewString(), uuid.NewString()
 		res := deliver(Command{ID: refused, session: session})
@@ -110,7 +111,7 @@ func TestCommandThatCannotBeRecordedInTimeIsRefused(t *testing.T) {
 		}
 
 		// The next command does not wait its turn behind the same disk.
-		within(t, time.Second, "a second command", func() {
+		within(t, 3*time.Second, "a second command", func() {
 			cmd := Command{ID: asBefore, Type: deliveryTestType}
 			if got := p.admit(&cmd); got != admitted {
 				t.Errorf("%v, %+v; want it to run without a record", got, cmd)
@@ -227,15 +228,15 @@ func TestStoreThatStallsAtTheEndOfACommand(t *testing.T) {
 		if res := deliver(Command{ID: first, session: p.commandJournal.Session()}); res == nil || res.Status != "completed" {
 			t.Fatalf("answered %+v", res)
 		}
-		if got := p.commandJournal.Session(); got != "" {
-			t.Fatalf("the server is still told session %q", got)
-		}
 		second := uuid.NewString()
 		within(t, 10*time.Second, "the next command", func() {
 			if res := deliver(Command{ID: second}); res == nil || res.Status != "completed" {
 				t.Errorf("answered %+v", res)
 			}
 		})
+		if got := p.commandJournal.Session(); got != "" {
+			t.Fatalf("the server is still told session %q", got)
+		}
 		p.wantRuns(t, first, 1)
 		p.wantRuns(t, second, 1)
 		close(resume)

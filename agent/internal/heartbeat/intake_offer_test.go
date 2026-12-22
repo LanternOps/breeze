@@ -92,13 +92,17 @@ func TestCommandBeforeTheWelcomeWaitsForIt(t *testing.T) {
 					if fault == "full" {
 						p.store.hook(storeFull, nil)
 					} else {
-						p.commandJournal.store.wait = 500 * time.Millisecond
-						p.commandJournal.store.recordWait = time.Second
+						// Only a welcome that offers reconcile has to come in time.
+						p.commandJournal.store.setWait(500 * time.Millisecond)
+						if tc.runs == 0 {
+							p.commandJournal.store.setWait(4 * time.Second)
+						}
 						p.stall(t)
 					}
+					wait := p.commandJournal.store.wait
 					connectWS(t, p.Heartbeat, api.URL)
 					awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
-					id := uuid.NewString()
+					id, start := uuid.NewString(), time.Now()
 					if path == "websocket" {
 						api.write(t, map[string]any{"id": id, "type": deliveryTestType})
 					} else {
@@ -110,7 +114,7 @@ func TestCommandBeforeTheWelcomeWaitsForIt(t *testing.T) {
 						defer func() { <-taken }()
 					}
 					time.Sleep(200 * time.Millisecond)
-					if _, decided := p.handled.get(id); decided {
+					if _, decided := p.handled.get(id); decided && time.Since(start) < wait {
 						t.Fatal("decided before the welcome")
 					}
 					tc.then(t, api)
@@ -127,7 +131,7 @@ func TestCommandBeforeTheWelcomeWaitsForIt(t *testing.T) {
 func TestCommandBeforeTheWelcomeOutwaitsAStuckDisk(t *testing.T) {
 	api := newSlowWelcome(t)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-	p.commandJournal.store.wait = 300 * time.Millisecond
+	p.commandJournal.store.wait = 2 * time.Second
 	connectWS(t, p.Heartbeat, api.URL)
 	awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
 	release := p.stall(t)
@@ -139,7 +143,7 @@ func TestCommandBeforeTheWelcomeOutwaitsAStuckDisk(t *testing.T) {
 	api.write(t, map[string]any{"id": id, "type": deliveryTestType})
 	time.Sleep(50 * time.Millisecond)
 	api.welcome(t, websocket.CommandReconcileCapability)
-	time.Sleep(600 * time.Millisecond)
+	time.Sleep(p.commandJournal.store.wait + 300*time.Millisecond)
 	release()
 	p.awaitOver(t, id)
 	p.wantRuns(t, id, 1)

@@ -169,19 +169,55 @@ func newDeliveryHeartbeat(t *testing.T, url, root string, run func() tools.Comma
 // newDeliveryClient returns a real websocket client for h that dials url without
 // delay once started.
 func newDeliveryClient(h *Heartbeat, url string) *websocket.Client {
+	return newDeliveryClientFor(h, url, h.HandleCommand)
+}
+
+func newDeliveryClientFor(h *Heartbeat, url string, handle websocket.CommandHandler) *websocket.Client {
 	window := time.Duration(0)
 	ws := websocket.New(&websocket.Config{ServerURL: url, AgentID: "a", AuthToken: secmem.NewSecureString("t"),
-		StartDialWindow: noStartDialJitter(), FirstReconnectWindow: &window}, h.HandleCommand)
+		StartDialWindow: noStartDialJitter(), FirstReconnectWindow: &window}, handle)
 	h.SetWebSocketClient(ws)
+	return ws
+}
+
+// connectTracked is connectWS for a client of its own handler, whose commands it
+// follows to their end: the client is through with one when it has handed its
+// result off, which comes after any write to the outbox. When the test ends, it
+// stops the client and waits for all of that, so that nothing is written to the
+// test's directory while it is removed.
+func connectTracked(t *testing.T, h *Heartbeat, url string) *websocket.Client {
+	t.Helper()
+	var mu sync.Mutex
+	open := 0
+	add := func(n int) { mu.Lock(); defer mu.Unlock(); open += n }
+	ws := newDeliveryClientFor(h, url, func(cmd websocket.Command) websocket.CommandResult {
+		add(1)
+		res := h.HandleCommand(cmd)
+		if res.Status == "duplicate" || res.Status == tools.StatusResultHandedOff {
+			add(-1) // the client drops these
+		}
+		return res
+	})
+	handedOff := ws.OnResultHandedOff
+	ws.OnResultHandedOff = func(res websocket.CommandResult) {
+		defer add(-1)
+		handedOff(res)
+	}
+	ended := make(chan struct{})
+	go func() { defer close(ended); ws.Start() }()
+	t.Cleanup(func() {
+		ws.Stop()
+		<-ended
+		awaitCond(t, "the client to be through with its commands", func() bool { mu.Lock(); defer mu.Unlock(); return open == 0 })
+		<-ws.UndeliveredStored()
+	})
 	return ws
 }
 
 // connectWS starts a real websocket client for h and waits for the socket.
 func connectWS(t *testing.T, h *Heartbeat, url string) *websocket.Client {
 	t.Helper()
-	ws := newDeliveryClient(h, url)
-	go ws.Start()
-	t.Cleanup(ws.Stop)
+	ws := connectTracked(t, h, url)
 	awaitCond(t, "the websocket to connect", ws.IsConnected)
 	return ws
 }

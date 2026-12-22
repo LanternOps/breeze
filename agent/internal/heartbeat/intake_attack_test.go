@@ -319,11 +319,12 @@ func TestStalledStoreStillKnowsItsCommands(t *testing.T) {
 		t.Helper()
 		p.commandJournal.store.setWait(50 * time.Millisecond)
 		release = p.stall(t)
-		// The first command after the disk hangs has the session withdrawn.
-		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
-		if p.commandJournal.Session() != "" {
-			t.Fatal("setup: still a session")
-		}
+		// The first command after the disk hangs has the session withdrawn, or the
+		// second, if the first gives up in the moment before the disk counts as stuck.
+		awaitCond(t, "the session to be withdrawn", func() bool {
+			p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
+			return p.commandJournal.Session() == ""
+		})
 		return release
 	}
 	for name, prepare := range map[string]func(t *testing.T, p *intakeAgentProcess, id string){
