@@ -14,6 +14,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
+import BackupLoadError from "./BackupLoadError";
 import { runAction, ActionError, handleActionError } from "@/lib/runAction";
 import { scrollErrorIntoView } from "@/lib/scrollToError";
 import { i18n } from "@/lib/i18n";
@@ -639,9 +640,7 @@ export default function BackupProfilesTab() {
         </div>
 
         {loadError && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {loadError}
-          </div>
+          <BackupLoadError testId="backup-profiles-error" message={loadError} onRetry={() => void fetchProfiles()} />
         )}
 
         {loading ? (
@@ -650,7 +649,7 @@ export default function BackupProfilesTab() {
               <div key={n} className="h-16 animate-pulse rounded-md border bg-muted/30" />
             ))}
           </div>
-        ) : profiles.length === 0 ? (
+        ) : profiles.length === 0 ? (loadError ? null : (
           <div className="rounded-md border border-dashed p-6">
             <p className="text-sm font-medium">
               {i18n.t("backup:profiles.emptyTitle")}
@@ -680,7 +679,7 @@ export default function BackupProfilesTab() {
               })}
             </div>
           </div>
-        ) : (
+        )) : (
           <div className="space-y-2">
             {profiles.map((profile) => (
               <div
