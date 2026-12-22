@@ -7,7 +7,7 @@ import { isFeatureVisibleForPage } from '../../lib/featureMaturity.server';
 import { resetPartnerPreviewsCache, setPartnerPreviewsSignedIn } from '../../lib/partnerPreviewsCache';
 import { PREVIEW_HINT_COOKIE, clearPreviewHintCookie } from '../../lib/previewHintCookie';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 // The previewable list is pinned here so these cases do not depend on which keys ship as previewable.
 vi.mock('@breeze/shared', async (importOriginal) => {
@@ -115,11 +115,8 @@ describe('DeviceCompare option source', () => {
 
 describe('DeviceCompare metrics time-range select accessible name (#7156)', () => {
   beforeEach(() => {
-    // The component reads/writes `?ids=` via window.history on mount/selection
-    // change, and jsdom's window.location persists across tests in this file —
-    // reset it so a prior test's single-device selection doesn't leak in and
-    // short-circuit this test's two-device auto-select.
-    window.history.replaceState({}, '', '/');
+    // jsdom's window.location persists across tests in this file, so each case sets its own `?ids=`.
+    window.history.replaceState({}, '', '/devices/compare?ids=device-1,device-2');
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
@@ -130,14 +127,14 @@ describe('DeviceCompare metrics time-range select accessible name (#7156)', () =
         ],
         page: { nextCursor: null, returned: 2, total: 2, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' },
       });
-      if (url.startsWith('/devices/device-1') || url.startsWith('/devices/device-2')) {
-        return response({ data: { id: url.includes('device-1') ? 'device-1' : 'device-2', hostname: 'device', osType: 'windows', status: 'online' } });
+      if (/^\/devices\/device-[12]$/.test(url)) {
+        return response({ id: url.slice('/devices/'.length), hostname: 'device', osType: 'windows', status: 'online' });
       }
       return response({ data: [] });
     });
   });
 
-  it('gives the metrics time-range select a real accessible name once two devices auto-select', async () => {
+  it('gives the metrics time-range select a real accessible name once two devices are compared', async () => {
     render(<DeviceCompare />);
     expect(await screen.findByRole('combobox', { name: 'Time range' })).toBeInTheDocument();
   });

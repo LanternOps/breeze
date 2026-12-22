@@ -1,6 +1,7 @@
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans } from '../db/schema';
+import { failSensitiveDataScanWithoutResult } from './sensitiveDataScanClose';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { captureException } from './sentry';
@@ -40,8 +41,8 @@ export type DeviceCommandCancelSubject = {
   /** Reason for the owning `patch_job_results` rows; default `cancelled` (#12493). */
   patchCancelReason?: ClaimCancelReason;
   /**
-   * The claim-time re-check's reason, for a type whose claim cancel is
-   * audited: named in the message the deployment result and the automation
+   * The claim-time re-check's reason, for a cancel that is audited (the type
+   * registered for it, or `authorization_revoked`): named in the message the deployment result and the automation
    * action show (see {@link cancelledMessage}).
    */
   claimCancelReason?: ClaimCancelReason;
@@ -53,6 +54,7 @@ const CANCELLED_BEFORE_DELIVERY = 'Cancelled before the device received it';
 const CLAIM_CANCEL_REASON_TEXT: Partial<Record<ClaimCancelReason, string>> = {
   scope_changed: 'the person it runs as no longer holds devices:execute for this device, its organization or its site',
   requester_inactive: 'the person it runs as is no longer an active member of this tenant',
+  authorization_revoked: 'the person who requested it no longer has the permission it needs for this device, its organization or its site',
 };
 
 /**
@@ -370,6 +372,30 @@ export async function propagateCancelledDeviceCommand(params: {
       .update(securityScans)
       .set({ status: 'cancelled', completedAt })
       .where(and(eq(securityScans.commandId, commandId), inArray(securityScans.status, ['queued', 'running'])));
+  }
+
+  // #5137 — a cancelled sensitive_data_scan leaves its scan row `running`
+  // otherwise, holding a scan slot. In the caller's transaction, like every
+  // branch above.
+  if (type === 'sensitive_data_scan') {
+    await failSensitiveDataScanWithoutResult(executor, { payload, error: errorMessage, completedAt });
+  }
+
+  // #5137 — a cancelled filesystem_analysis stays registered as its volume's
+  // newest scan otherwise, and an earlier scan's good result is dropped as
+  // superseded. Released only while this command still owns the registration.
+  // DYNAMIC import to keep this module a leaf; in the caller's transaction and
+  // not try/caught, like every branch above.
+  if (type === 'filesystem_analysis') {
+    const [row] = await executor
+      .select({ deviceId: deviceCommands.deviceId })
+      .from(deviceCommands)
+      .where(eq(deviceCommands.id, commandId))
+      .limit(1);
+    if (row) {
+      const { releaseFilesystemScanGenerationForCommand } = await import('./filesystemScanGenerationRelease');
+      await releaseFilesystemScanGenerationForCommand({ id: commandId, deviceId: row.deviceId, payload }, 'cancelled', executor);
+    }
   }
 
   // #11905 — a cancelled vault_sync leaves its vault `pending` forever

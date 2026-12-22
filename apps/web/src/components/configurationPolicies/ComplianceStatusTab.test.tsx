@@ -178,6 +178,7 @@ describe('ComplianceStatusTab', () => {
 
     expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.queryByRole('link', { name: 'DESKTOP-1' })).toBeNull();
+    expect(screen.getByText('DESKTOP-1')).toHaveAttribute('title', 'DESKTOP-1');
     expect(screen.getByRole('link', { name: 'DESKTOP-2' })).toHaveAttribute('href', '/devices/dev-2');
     expect(screen.getByRole('link', { name: 'dev-3' })).toHaveAttribute('href', '/devices/dev-3');
   });

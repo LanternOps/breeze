@@ -5,11 +5,13 @@
 //
 // Every function returns null for an id that is not a uuid, so nothing but
 // known fragments reaches an anchor (ids can originate from a pasted hash).
+import type { SiteAppliedPolicyRow } from '@breeze/shared';
 import { inventorySiteHash } from '@/components/software/softwareDeviceList';
 import { formatTopologyHash } from '@/components/topology/topologyHash';
 import { formatDiscoveryHash } from '@/components/discovery/discoveryHash';
 import { DEFAULT_PRINTER_FILTERS } from '@/components/monitoring/printers/printerFilters';
 import { writePrintersHash } from '@/components/monitoring/printers/printersHash';
+import { writeMonitoringHash } from '@/components/monitoring/monitoringHash';
 import { EMPTY_LIST_HASH_STATE, writeListHash } from '@/components/shared/list/useListHashState';
 import { DEFAULT_LIST_STATE, serializeListHash } from '@/components/configurationPolicies/policyListQuery';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
@@ -39,6 +41,41 @@ export function siteDevicesTab(site: { id: string; orgId: string }): string | nu
     {
       ...EMPTY_LIST_HASH_STATE,
       filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: site.id }] },
+    },
+    { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS },
+  );
+  return `${recordPath(site.id)}${hash}`;
+}
+
+/**
+ * The site's Devices tab on the devices one configuration policy covers here
+ * (#14513): the site preset plus the assignment's group, operating systems and
+ * roles, in the agent class. The list's total is the row's `matchingDevices`;
+ * `site-applied-policy-links.json` in `@breeze/shared` holds both sides to it.
+ * Null when no filter states those devices: a withheld group, or an empty
+ * operating system or role list, which matches no device.
+ */
+export function siteDevicesMatching(
+  site: { id: string; orgId: string },
+  row: Pick<SiteAppliedPolicyRow, 'level' | 'group' | 'roleFilter' | 'osFilter'>,
+): string | null {
+  if (!isOrgIdForHash(site.id) || !isOrgIdForHash(site.orgId)) return null;
+  if (row.level === 'device_group' && !(row.group && isOrgIdForHash(row.group.id))) return null;
+  if (row.osFilter?.length === 0 || row.roleFilter?.length === 0) return null;
+  const hash = writeListHash(
+    '#devices',
+    {
+      ...EMPTY_LIST_HASH_STATE,
+      cls: 'agent',
+      filter: {
+        operator: 'AND',
+        conditions: [
+          { field: 'siteId', operator: 'equals', value: site.id },
+          ...(row.group ? [{ field: 'groupId', operator: 'equals' as const, value: row.group.id }] : []),
+          ...(row.osFilter ? [{ field: 'osType', operator: 'in' as const, value: row.osFilter }] : []),
+          ...(row.roleFilter ? [{ field: 'deviceRole', operator: 'in' as const, value: row.roleFilter }] : []),
+        ],
+      },
     },
     { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS },
   );
@@ -101,6 +138,12 @@ export function discoveredAssets(siteId: string): string | null {
 export function sitePrinters(siteId: string): string | null {
   if (!isOrgIdForHash(siteId)) return null;
   return `/monitoring/printers${writePrintersHash('', { tab: 'supplies', filters: { ...DEFAULT_PRINTER_FILTERS, siteId } })}`;
+}
+
+/** The site's monitored network assets, on the Network page (`#assets&site=<id>`). */
+export function siteNetworkMonitoring(siteId: string): string | null {
+  if (!isOrgIdForHash(siteId)) return null;
+  return `/monitoring${writeMonitoringHash('', { view: 'assets', siteId })}`;
 }
 
 /** The site's network baselines (`#baselines/site/<id>`). */

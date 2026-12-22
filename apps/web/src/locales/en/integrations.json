@@ -1405,6 +1405,7 @@
     "errorSync": "Could not queue a sync.",
     "errorDelete": "Could not delete the connection.",
     "errorMap": "Could not update the tenant mapping.",
+    "errorMappedElsewhere": "This tenant is already mapped through the connection \"{{connection}}\". Unmap it there first.",
     "errorLink": "Could not link the endpoint.",
     "errorLoadTenants": "Could not load the vendor tenants. Try again.",
     "errorLoadEndpoints": "Could not load the endpoints. Try again.",

@@ -6,6 +6,8 @@ interface SiteScopeChipProps {
   scope: SiteScope;
   onRemove: () => void;
   onRetry: () => void;
+  /** False where the list below stays visible while the site is in a problem state: no hint that it is held back. */
+  holdsRows?: boolean;
 }
 
 const PILL = 'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium';
@@ -13,7 +15,7 @@ const NEUTRAL = 'bg-muted';
 const PROBLEM = 'border-destructive/40 bg-destructive/10 text-destructive-ink';
 
 /** The site filter a destination's hash names: its state, and the way to drop it. */
-export default function SiteScopeChip({ scope, onRemove, onRetry }: SiteScopeChipProps) {
+export default function SiteScopeChip({ scope, onRemove, onRetry, holdsRows = true }: SiteScopeChipProps) {
   const { t } = useTranslation('common');
   if (scope.status === 'reading' || scope.status === 'none') return null;
 
@@ -71,7 +73,7 @@ export default function SiteScopeChip({ scope, onRemove, onRetry }: SiteScopeChi
           <X className="h-3 w-3" aria-hidden="true" />
         </button>
       </div>
-      {problem && (
+      {problem && holdsRows && (
         <p data-testid="site-scope-chip-no-rows" className="text-xs text-muted-foreground">
           {t('shared.siteScope.noRows')}
         </p>

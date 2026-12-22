@@ -29,6 +29,7 @@ import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
+import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
 import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
 import EdrSummaryPanel from "./EdrSummaryPanel";
 import { encodeVulnHash } from "../vulnerabilities/vulnHash";
@@ -42,6 +43,7 @@ type Recommendation = {
 type AdminDevice = {
   id: string;
   name: string;
+  hostname?: string;
   issue?: string;
 };
 type SecurityOverview = {
@@ -287,7 +289,12 @@ const normalizeAdminAudit = (raw: unknown) => {
   const devices = deviceList
     .map((entry, index) => {
       const item = getRecord(entry);
-      const name = item.name ?? item.deviceName ?? item.hostname ?? item.asset;
+      // `name` is the hostname; the display name travels beside it.
+      const hostname = item.name ?? item.deviceName ?? item.hostname ?? item.asset;
+      const name = deviceDisplayLabel(
+        typeof item.displayName === "string" ? item.displayName : null,
+        hostname == null ? null : String(hostname),
+      );
       if (!name) return null;
       const issue =
         typeof item.issue === "string"
@@ -298,9 +305,14 @@ const normalizeAdminAudit = (raw: unknown) => {
               ? item.summary
               : undefined;
       const device: AdminDevice = {
-        id: String(item.id ?? name ?? index),
-        name: String(name),
+        id: String(item.id ?? hostname ?? index),
+        name,
       };
+      const secondaryHostname = deviceSecondaryHostname(
+        name,
+        hostname == null ? null : String(hostname),
+      );
+      if (secondaryHostname) device.hostname = secondaryHostname;
       if (issue !== undefined) {
         device.issue = issue;
       }
@@ -1337,8 +1349,16 @@ export default function SecurityDashboard({
                             href={`/devices/${device.id}`}
                             className="-mx-2 flex items-center justify-between gap-2 rounded-md px-2 py-2 text-xs hover:bg-muted/50"
                           >
-                            <div>
+                            <div className="min-w-0">
                               <p className="font-medium">{device.name}</p>
+                              {device.hostname && (
+                                <p
+                                  className="truncate text-muted-foreground"
+                                  title={device.hostname}
+                                >
+                                  {device.hostname}
+                                </p>
+                              )}
                               {device.issue && (
                                 <p className="text-muted-foreground">
                                   {device.issue}

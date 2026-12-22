@@ -284,6 +284,17 @@ describe('POST /endpoint-messages (#8741)', () => {
     expect(options.offlinePolicy.deliverWithinMs).toBeLessThanOrEqual(60 * 60_000);
   });
 
+  it.each([
+    ['user_session', true],
+    ['api_key', false],
+    ['oauth_grant', false],
+    ['ai_agent', false],
+  ])('#5137: a send by a %s principal is queued with requesterSession %s', async (kind, expected) => {
+    h.auth = { ...h.auth, principal: { kind }, aiOrigin: { kind: 'ai_assistant' } };
+    await post(baseBody());
+    expect(h.queue.mock.calls[0]![3].requesterSession).toBe(expected);
+  });
+
   it('"until closed" (expiresInMinutes null) is capped at the 168 h standard TTL', async () => {
     await post(baseBody({ expiresInMinutes: null }));
     const [, , payload, options] = h.queue.mock.calls[0]!;

@@ -1426,6 +1426,7 @@
     "errorSync": "Não foi possível enfileirar a sincronização.",
     "errorDelete": "Não foi possível excluir a conexão.",
     "errorMap": "Não foi possível atualizar o mapeamento do locatário.",
+    "errorMappedElsewhere": "Este locatário já está mapeado pela conexão \"{{connection}}\". Remova primeiro o mapeamento nela.",
     "errorLink": "Não foi possível vincular o endpoint.",
     "errorLoadTenants": "Não foi possível carregar os locatários do provedor. Tente novamente.",
     "errorLoadEndpoints": "Não foi possível carregar os endpoints. Tente novamente.",

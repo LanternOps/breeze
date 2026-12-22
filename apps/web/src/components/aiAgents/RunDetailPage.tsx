@@ -997,7 +997,7 @@ function SweepFindingDevice({ finding, className }: { finding: AiAgentRunSweepFi
   );
   if (!name) return <>—</>;
   if (!finding.deviceId) return <>{name}</>;
-  return <DeviceCell device={{ id: finding.deviceId, name }} showOrg={false} className={className} />;
+  return <DeviceCell device={{ id: finding.deviceId, name, hostname: finding.deviceHostname }} showOrg={false} className={className} />;
 }
 
 /**

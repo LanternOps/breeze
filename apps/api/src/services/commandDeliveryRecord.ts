@@ -8,11 +8,13 @@
  * for a hand-off that then failed is harmless: it only makes the server more
  * careful.
  *
- * Callers ask `commandReconcileEnabledForOrg` first; nothing here is called
- * while the switch is off. Every call is bounded by
+ * Whether a command's deliveries are recorded is settled by the process that
+ * claims it (`commandReconcileEnabledForOrg`), once for the whole claim. Nothing
+ * here is called for a claim made with the switch off. Every call is bounded by
  * COMMAND_DELIVERY_RECORD_WAIT_MS and rejects when Redis fails or is late.
  */
 import { sql, type SQL } from 'drizzle-orm';
+import type { ChainableCommander } from 'ioredis';
 import { Counter } from 'prom-client';
 import { getCommandTimeoutMs } from './commandTimeouts';
 import { metricsRegistry } from './metricsRegistry';
@@ -24,17 +26,24 @@ export type CommandDelivery = {
   /** The connection's presence epoch. Null for a heartbeat, or while Redis has not given one. */
   epoch: number | null;
   transport: 'ws' | 'heartbeat';
-  /** When it was recorded, by the Redis clock. */
+  /** The claim it was made under: the row's `executed_at` in epoch ms. */
+  claimedAtMs: number;
+  /** When it was recorded, by the Redis clock. Can be late: a record that timed out may still land. */
   atMs: number;
 };
+
+/** One command of a hand-off. `claimedAt` is what the claim wrote to `executed_at`. */
+export type RecordedCommand = { id: string; ttlMs: number; claimedAt: Date };
 
 /** How long a hand-off waits for its record. A healthy Redis answers in one round trip. */
 export const COMMAND_DELIVERY_RECORD_WAIT_MS = 500;
 const HOUR_MS = 3_600_000;
 const MAX_RECORD_TTL_MS = 25 * HOUR_MS;
-/** Longer than any record, so a delivery never outlives what is known about its session. */
+/** Longer than any record. Every delivery to the session starts it again, over either transport. */
 const SESSION_TTL_MS = 26 * HOUR_MS;
 const OPEN_MARKER_RETRY_MS = 30_000;
+/** A live socket writes its open marker again this often, so a connection that lasts for days stays on record. */
+const OPEN_MARKER_RENEW_MS = 6 * HOUR_MS;
 
 const deliveryKey = (commandId: string) => `cmd-reconcile:delivery:${commandId.toLowerCase()}`;
 const sessionKey = (agentId: string, sessionId: string) => `cmd-reconcile:session:${agentId}:${sessionId}`;
@@ -48,15 +57,6 @@ export function parseAgentSessionHeader(value: string | undefined): string | nul
   return value !== undefined && UUID_RE.test(value) ? value.toLowerCase() : null;
 }
 
-/**
- * Whether a command can have a server row an agent could be asked about. Rows
- * have UUID ids; session-bound frames (terminal, desktop, tunnel, proxy) and
- * probes have prefixed ones and are never recorded.
- */
-export function isRecordableCommandId(commandId: string): boolean {
-  return UUID_RE.test(commandId);
-}
-
 /** The command's own deadline plus one hour, at most 25 hours. */
 export function commandDeliveryRecordTtlMs(type: string, payload: unknown): number {
   const fields = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : null;
@@ -64,26 +64,27 @@ export function commandDeliveryRecordTtlMs(type: string, payload: unknown): numb
 }
 
 // KEYS[1] the session's markers, KEYS[2..] one list per command. ARGV: the
-// marker field ('' for none), the markers' TTL, the entry without its time,
-// then one TTL per list. The connection is marked open together with the
-// delivery, so an open marker that was lost earlier cannot hide it.
+// marker field ('' for none), the markers' TTL, the part of the entry the
+// commands share, then per list its TTL and its claim. The
+// connection is marked open together with the delivery, so an open marker that
+// was lost earlier cannot hide it. PEXPIRE makes no key where there is none.
 const RECORD_LUA = `
 local t = redis.call('TIME')
-local entry = ARGV[3] .. ',"atMs":' .. string.format('%.0f', tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)) .. '}'
-if ARGV[1] ~= '' then
-  redis.call('HSET', KEYS[1], ARGV[1], '1')
-  redis.call('PEXPIRE', KEYS[1], ARGV[2])
-end
+local at = string.format('%.0f', tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000))
+if ARGV[1] ~= '' then redis.call('HSETNX', KEYS[1], ARGV[1], at) end
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
 for i = 2, #KEYS do
-  redis.call('RPUSH', KEYS[i], entry)
-  if redis.call('PTTL', KEYS[i]) < tonumber(ARGV[i + 2]) then redis.call('PEXPIRE', KEYS[i], ARGV[i + 2]) end
+  local ttl, claim = ARGV[2 * i], ARGV[2 * i + 1]
+  redis.call('RPUSH', KEYS[i], ARGV[3] .. ',"claimedAtMs":' .. claim .. ',"atMs":' .. at .. '}')
+  if redis.call('PTTL', KEYS[i]) < tonumber(ttl) then redis.call('PEXPIRE', KEYS[i], ttl) end
 end
 return #KEYS - 1
 `;
 
-// KEYS[1] the session's markers. ARGV: field, TTL.
+// KEYS[1] the session's markers, each with the Redis time (ms) it was first set. ARGV: field, TTL.
 const MARK_LUA = `
-redis.call('HSET', KEYS[1], ARGV[1], '1')
+local t = redis.call('TIME')
+redis.call('HSETNX', KEYS[1], ARGV[1], string.format('%.0f', tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)))
 return redis.call('PEXPIRE', KEYS[1], ARGV[2])
 `;
 
@@ -117,8 +118,8 @@ async function withinBound<T>(work: Promise<T>): Promise<T> {
  */
 export async function recordCommandDeliveries(
   agentId: string,
-  commands: ReadonlyArray<{ id: string; ttlMs: number }>,
-  delivery: Omit<CommandDelivery, 'atMs'>,
+  commands: ReadonlyArray<RecordedCommand>,
+  delivery: Omit<CommandDelivery, 'claimedAtMs' | 'atMs'>,
 ): Promise<void> {
   if (commands.length === 0) return;
   const { sessionId, epoch, transport } = delivery;
@@ -128,7 +129,7 @@ export async function recordCommandDeliveries(
       RECORD_LUA, commands.length + 1,
       sessionKey(agentId, sessionId ?? 'unknown'), ...commands.map(({ id }) => deliveryKey(id)),
       marker, String(SESSION_TTL_MS), JSON.stringify({ sessionId, epoch, transport }).slice(0, -1),
-      ...commands.map(({ ttlMs }) => String(Math.ceil(ttlMs))),
+      ...commands.flatMap(({ ttlMs, claimedAt }) => [String(Math.ceil(ttlMs)), String(claimedAt.getTime())]),
     ));
     recordsTotal.inc({ result: 'recorded' }, commands.length);
   } catch (err) {
@@ -144,6 +145,61 @@ export async function readCommandDeliveries(commandId: string): Promise<CommandD
   return entries.length === 0 ? null : entries.map((entry) => JSON.parse(entry) as CommandDelivery);
 }
 
+/** What Redis holds about some commands of one agent, all it takes to judge a "never accepted". */
+export interface DeliveryEvidence {
+  /** The Redis clock when this was read (ms), the one `atMs` is on. */
+  nowMs: number;
+  /** By command id in lower case, oldest delivery first. A command without a record is missing. */
+  deliveries: ReadonlyMap<string, CommandDelivery[]>;
+  /** The markers of every session named in those deliveries but the one asking. */
+  sessions: ReadonlyMap<string, Readonly<Record<string, string>>>;
+}
+
+/** Two round trips however many commands. Rejects when Redis cannot say. */
+export async function readDeliveryEvidence(
+  agentId: string,
+  ownSessionId: string,
+  commandIds: readonly string[],
+): Promise<DeliveryEvidence> {
+  const pipeline = redisClient().pipeline().time();
+  for (const id of commandIds) pipeline.lrange(deliveryKey(id), 0, -1);
+  const [time, ...lists] = await answersOf(pipeline) as [[string, string], ...string[][]];
+  const deliveries = new Map(commandIds.flatMap((id, i) =>
+    (lists[i]!.length === 0 ? [] : [[id.toLowerCase(), lists[i]!.map((entry) => JSON.parse(entry) as CommandDelivery)]])));
+
+  const others = new Set([...deliveries.values()].flat().map(({ sessionId }) => sessionId));
+  others.delete(ownSessionId);
+  others.delete(null);
+  const sessionIds = [...others] as string[];
+  const sessions = new Map<string, Record<string, string>>();
+  if (sessionIds.length > 0) {
+    const markers = redisClient().pipeline();
+    for (const id of sessionIds) markers.hgetall(sessionKey(agentId, id));
+    (await answersOf(markers) as Array<Record<string, string>>).forEach((fields, i) => sessions.set(sessionIds[i]!, fields));
+  }
+  return { nowMs: Number(time[0]) * 1_000 + Math.floor(Number(time[1]) / 1_000), deliveries, sessions };
+}
+
+/** Every answer of the pipeline; rejects when one of them is an error, or late. */
+async function answersOf(pipeline: ChainableCommander): Promise<unknown[]> {
+  const replies = await withinBound(pipeline.exec());
+  if (!replies) throw new Error('Redis did not run the pipeline');
+  return replies.map(([err, value]) => {
+    if (err) throw err;
+    return value;
+  });
+}
+
+/**
+ * Whether one of the deliveries was made under the row's current claim. Matched
+ * exactly, never by time: a record that timed out can land after a later claim,
+ * and a claim made with the switch off is handed over without a record. Without
+ * one for this claim, where the command went is not known.
+ */
+export function recordedUnderClaim(deliveries: readonly CommandDelivery[], executedAt: Date): boolean {
+  return deliveries.some(({ claimedAtMs }) => claimedAtMs === executedAt.getTime());
+}
+
 /** Mark that a connection of the session opened or closed. One field per connection and event, so order does not matter. */
 export async function markAgentSessionConnection(
   agentId: string,
@@ -157,50 +213,69 @@ export async function markAgentSessionConnection(
 }
 
 /**
- * Whether every known connection of the session closed, and all of them were
- * accepted before `epoch`. False when nothing is known: a process that died
- * writes no `closed`, so its sessions are never taken to have ended. Rejects
- * when Redis cannot say.
+ * Whether these markers of a session say that it had ended when the connection
+ * `epoch` was accepted: every connection of it on record opened, closed, and had
+ * closed by then, and the last close came after the last delivery to it. An
+ * epoch is the Redis time of its accept in microseconds (agentPresence.ts), so
+ * one clock decides. A close that came after it says nothing: taking an agent's
+ * place is what closes the other one, which may live on. Nor does a delivery
+ * after the last close: that session's heartbeats went on without a socket.
+ * False when nothing is known, so a process that died, and wrote no `closed`,
+ * leaves its sessions open.
  */
-export async function agentSessionEndedBefore(agentId: string, sessionId: string, epoch: number | null): Promise<boolean> {
+export function sessionEndedBefore(
+  markers: Readonly<Record<string, string>>,
+  epoch: number | null,
+  lastDeliveryAtMs: number,
+): boolean {
   if (epoch === null) return false;
-  const fields = new Set(await withinBound(redisClient().hkeys(sessionKey(agentId, sessionId))));
-  if (fields.size === 0) return false;
-  return [...fields].every((field) => {
-    const connection = field.slice(field.indexOf(':') + 1);
-    return Number(connection) < epoch && fields.has(`closed:${connection}`);
-  });
+  const connections = new Set(Object.keys(markers).map((field) => field.slice(field.indexOf(':') + 1)));
+  let lastCloseAtMs = -Infinity;
+  for (const connection of connections) {
+    const closedAtMs = Number(markers[`closed:${connection}`]); // NaN when it has not closed
+    // A close alone: what else was known about the session has expired.
+    if (!(`open:${connection}` in markers) || !Number.isFinite(closedAtMs)) return false;
+    lastCloseAtMs = Math.max(lastCloseAtMs, closedAtMs);
+  }
+  // The markers have whole milliseconds, rounded down.
+  return lastCloseAtMs > lastDeliveryAtMs && (lastCloseAtMs + 1) * 1_000 <= epoch;
 }
 
 /**
  * The markers of one socket. The connect does not wait for `opened`; it is
- * retried while the socket lives. `closed` is written once; losing it only
- * leaves the session looking open.
+ * retried, and later renewed, while the socket lives. `closed` is written once,
+ * and only for a socket that opened: one that was turned away says nothing
+ * about the session. Losing it only leaves the session looking open.
  */
 export function trackAgentSessionConnection(
   agentId: string,
   sessionId: string,
   socket: { readonly epoch: number | null },
 ): { opened(): void; closed(): void } {
-  let done = false;
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  let state: 'new' | 'open' | 'closed' = 'new';
+  let next: ReturnType<typeof setTimeout> | undefined;
   const open = async (): Promise<void> => {
+    let delayMs = OPEN_MARKER_RENEW_MS;
     try {
       await markAgentSessionConnection(agentId, sessionId, socket.epoch, 'open');
     } catch (err) {
       warnFailure('session open marker', err);
-      if (done) return;
-      retry = setTimeout(() => void open(), OPEN_MARKER_RETRY_MS);
-      retry.unref?.();
+      delayMs = OPEN_MARKER_RETRY_MS;
     }
+    if (state !== 'open') return;
+    next = setTimeout(() => void open(), delayMs);
+    next.unref?.();
   };
   return {
-    opened: () => void open(),
+    opened: () => {
+      state = 'open';
+      void open();
+    },
     closed: () => {
-      if (done) return;
-      done = true;
-      clearTimeout(retry);
-      if (socket.epoch === null) return;
+      const opened = state === 'open';
+      state = 'closed';
+      clearTimeout(next);
+      if (!opened || socket.epoch === null) return;
       markAgentSessionConnection(agentId, sessionId, socket.epoch, 'closed')
         .catch((err: unknown) => warnFailure('session closed marker', err));
     },
@@ -245,8 +320,10 @@ const recordsTotal: Counter<'result'> =
   (metricsRegistry.getSingleMetric(COMMAND_DELIVERY_RECORDS_METRIC) as Counter<'result'> | undefined)
   ?? new Counter({
     name: COMMAND_DELIVERY_RECORDS_METRIC,
-    help: 'Command hand-offs recorded for command reconcile; failed means the command was not handed over on that path (#14621)',
+    help: 'Command hand-offs recorded for command reconcile (#14621). failed: not handed over on that path. withheld: not handed over either, to keep its place behind one that failed',
     labelNames: ['result'],
     registers: [metricsRegistry],
   });
-for (const result of ['recorded', 'failed'] as const) recordsTotal.inc({ result }, 0);
+for (const result of ['recorded', 'failed', 'withheld'] as const) recordsTotal.inc({ result }, 0);
+
+export const countWithheldDelivery = (): void => recordsTotal.inc({ result: 'withheld' });

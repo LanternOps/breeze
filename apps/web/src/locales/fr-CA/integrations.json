@@ -1426,6 +1426,7 @@
     "errorSync": "Impossible de mettre la synchronisation en file d'attente.",
     "errorDelete": "Impossible de supprimer la connexion.",
     "errorMap": "Impossible de mettre à jour l'association du locataire.",
+    "errorMappedElsewhere": "Ce locataire est déjà associé par la connexion « {{connection}} ». Supprimez d'abord l'association à cet endroit.",
     "errorLink": "Impossible de lier le terminal.",
     "errorLoadTenants": "Impossible de charger les locataires du fournisseur. Réessayez.",
     "errorLoadEndpoints": "Impossible de charger les terminaux. Réessayez.",

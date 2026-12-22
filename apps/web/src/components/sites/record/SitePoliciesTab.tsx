@@ -12,6 +12,7 @@ import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { ObjectList, type ListColumn, type ObjectAction } from '@/components/shared/list';
 import { useStableT } from '@/lib/i18n/useStableT';
+import SiteAppliedPoliciesList from './SiteAppliedPoliciesList';
 
 type PolicyAssignment = {
   assignment: {
@@ -39,8 +40,9 @@ const LIST_ID = 'sites.policies';
 /**
  * The site record's Policies tab (#14517): the policies assigned at this site on
  * the shared list, a picker pinned to the site's organization, and a link to
- * all of the organization's policies. Policies assigned to the organization or
- * to a group are not listed here; they are not assignments at this site.
+ * all of the organization's policies. Those that reach the site from the
+ * partner, the organization or a device group are the read-only list below
+ * (`SiteAppliedPoliciesList`, #14513).
  */
 export default function SitePoliciesTab({ site }: { site: { id: string; orgId: string } }) {
   const siteId = site.id;
@@ -334,6 +336,8 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
           </div>
         </div>
       )}
+
+      <SiteAppliedPoliciesList site={site} />
 
       <ConfirmDialog
         open={removing !== null}

@@ -41,7 +41,15 @@ function isRecognizedListShape(body: unknown, aliasKeys: string[]): boolean {
 
 export async function fetchAllPages<T = unknown>(
   fetchPage: (page: number, limit: number) => Promise<unknown>,
-  options: { pageSize?: number; maxPages?: number; aliasKeys?: string[]; strictShape?: boolean } = {},
+  options: {
+    pageSize?: number;
+    maxPages?: number;
+    aliasKeys?: string[];
+    strictShape?: boolean;
+    /** Called when the walk stopped at `maxPages` with more rows possibly left,
+     *  so the caller can say on screen that the list is not complete. */
+    onTruncated?: () => void;
+  } = {},
 ): Promise<T[] | null> {
   const pageSize = options.pageSize ?? LIST_PAGE_SIZE;
   const maxPages = options.maxPages ?? LIST_MAX_PAGES;
@@ -67,10 +75,13 @@ export async function fetchAllPages<T = unknown>(
     // Stop on a short page rather than trusting `total` alone: a legacy or
     // unpaginated response is a bare array with no pagination block and must
     // still terminate.
-    if (batch.length < pageSize) break;
+    if (batch.length < pageSize) return all;
     const total = (body as { pagination?: { total?: unknown } })?.pagination?.total;
-    if (typeof total === 'number' && all.length >= total) break;
+    if (typeof total === 'number' && all.length >= total) return all;
   }
+
+  console.warn(`[fetchAllPages] stopped at ${maxPages} pages of ${pageSize}; the list may be incomplete.`);
+  options.onTruncated?.();
 
   return all;
 }

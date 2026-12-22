@@ -3208,6 +3208,15 @@ describe('TicketWorkbench move-org action', () => {
 describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
+  // Create invoice is offered only once the billing totals were read (#14905).
+  const otherwise = (url: string) => (url === '/tickets/tk-1/billing-summary'
+    ? makeJsonResponse({ data: { time: { totalMinutes: 60, billableMinutes: 60, billableAmounts: [] }, parts: { partsCount: 0, billableTotals: [] } } })
+    : makeJsonResponse({ success: true }));
+  const clickCreateInvoice = async () => {
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-create-invoice')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+  };
+
   const invoiceCalls = () =>
     fetchMock.mock.calls.filter(([url, init]) => init?.method === 'POST' && String(url).includes('/invoice'));
 
@@ -3230,12 +3239,12 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
         }
         return makeJsonResponse({ data: { invoice: { id: 'inv-eur' }, lines: [], blockedByCurrency: [] } });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
 
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     const btn = await screen.findByTestId('ticket-assemble-in-EUR');
     expect(navigateTo).not.toHaveBeenCalled();
     expect(invoiceCalls()[0][0]).toBe('/tickets/tk-1/invoice');
@@ -3270,12 +3279,12 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
         }
         return makeJsonResponse({ data: { invoice: { id: 'inv-eur' }, lines: [], blockedByCurrency: [], missingRate: [] } });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
 
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     const panel = await screen.findByTestId('ticket-invoice-blocked');
     expect(navigateTo).not.toHaveBeenCalled();
     expect(panel.textContent).toContain('EUR');
@@ -3294,11 +3303,11 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
       if (init?.method === 'POST' && url === '/tickets/tk-1/invoice') {
         return makeJsonResponse({ data: { invoice: { id: 'inv-1' }, lines: [], blockedByCurrency: [], missingRate: [] } });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-1'));
     expect(screen.queryByTestId('ticket-invoice-blocked')).toBeNull();
   });
@@ -3311,11 +3320,11 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
       if (init?.method === 'POST' && url === '/tickets/tk-1/invoice') {
         return makeJsonResponse({ data: { invoice: { id: 'inv-1' }, lines: [], blockedByCurrency: [], missingRate: [], heldForHourBlock: { count: 1, hours: 0.5 } } });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-1'));
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'warning', message: expect.stringContaining('1 time entry (0.5 hours) is held'),
@@ -3337,11 +3346,11 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
           },
         });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     const row = await screen.findByTestId('ticket-invoice-missing-rate-te-9');
     expect(row.textContent).toContain('Unrated work');
     expect(row.textContent).toContain('1.50');
@@ -3362,11 +3371,11 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
           details: { missingRate: [{ timeEntryId: 'te-9', ticketId: 'tk-1', description: 'Unrated work', hours: '0.25' }] },
         }, false, 409);
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
     expect(screen.getByTestId('ticket-invoice-set-rate')).toBeTruthy();
     expect(screen.queryByTestId('ticket-invoice-open-draft')).toBeNull();
@@ -3389,11 +3398,11 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
           },
         }, false, 409);
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     await screen.findByTestId('ticket-assemble-in-EUR');
     expect(screen.getByTestId('ticket-invoice-missing-rate-te-9')).toBeTruthy();
   });

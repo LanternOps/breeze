@@ -4,6 +4,7 @@ import { COMMAND_OFFLINE_POLICY_REGISTRY } from './commandOfflinePolicy';
 import {
   COMMAND_RECONCILE_POLICY_REGISTRY,
   reconcilePolicyFor,
+  typesSupersedingRedelivery,
   type ReconcilePolicy,
 } from './commandReconcilePolicy';
 import { CommandTypes } from './commandTypes';
@@ -62,6 +63,20 @@ describe('command reconcile policy registry', () => {
     expect(typesWith('resend')).toEqual(APPROVED.resend);
     expect(typesWith('resend_unless_superseded')).toEqual(APPROVED.resend_unless_superseded);
     expect(typesWith('fail_fast')).toEqual(APPROVED.fail_fast);
+  });
+
+  it('a newer command of the type makes a re-send wrong only where the newest wins; the two peripheral syncs count as one', () => {
+    const superseding = Object.fromEntries(Object.keys(COMMAND_RECONCILE_POLICY_REGISTRY)
+      .map((type) => [type, typesSupersedingRedelivery(type)] as const)
+      .filter(([, types]) => types.length > 0));
+    expect(superseding).toEqual({
+      apply_browser_policy: ['apply_browser_policy'],
+      set_auto_update: ['set_auto_update'],
+      set_log_level: ['set_log_level'],
+      peripheral_policy_sync: ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+      peripheral_policy_sync_v2: ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+    });
+    expect(typesSupersedingRedelivery('no_such_type')).toEqual([]);
   });
 
   it('a type missing from the registry reads leave, and is logged once', () => {
