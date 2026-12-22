@@ -1,7 +1,7 @@
 /**
  * UniFi multi-key W4 step 1 (#12279): code no longer uses
  * `unifi_integrations.api_key_encrypted`, and
- * 2027-02-28-140000-unifi-integrations-copy-legacy-only-keys.sql copies a key
+ * 2027-02-28-155000-unifi-integrations-copy-legacy-only-keys.sql copies a key
  * that exists ONLY there into `unifi_integration_keys`, then clears every old
  * value that a key row of the same connection also holds. The column itself stays
  * for one release, because v0.133.0 names it in its queries.
@@ -31,7 +31,7 @@ import {
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
-const MIGRATION = '2027-02-28-140000-unifi-integrations-copy-legacy-only-keys.sql';
+const MIGRATION = '2027-02-28-155000-unifi-integrations-copy-legacy-only-keys.sql';
 
 describe('unifi_integrations legacy-only key copy (#12279)', () => {
   runDb('the legacy column stays for one release and is nullable without a default', async () => {
