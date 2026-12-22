@@ -558,7 +558,8 @@ sessionRoutes.get(
   }
 );
 
-const readableDate = z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid date').optional();
+/** Empty means no date, as before; other text that is no date is refused, not ignored. */
+const readableDate = z.string().refine((value) => value === '' || !Number.isNaN(Date.parse(value)), 'Invalid date').optional();
 const sessionHistoryQuerySchema = sessionHistorySchema.extend({
   startDate: readableDate,
   endDate: readableDate,

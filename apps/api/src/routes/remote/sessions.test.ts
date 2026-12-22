@@ -842,6 +842,12 @@ describe('remote sessions — site-scope enforcement', () => {
       expect(res.status).toBe(400);
     });
 
+    it('reads an empty date as no date', async () => {
+      rigSessionHistoryUnrestricted([]);
+      const res = await app.request('/remote/sessions/history?startDate=&endDate=', { headers: { Authorization: 'Bearer t' } });
+      expect(res.status).toBe(200);
+    });
+
     // #5537 — this is the endpoint SessionHistory.tsx renders, so
     // a pending teardown must reach the wire distinctly from a confirmed end.
     it('serializes terminationPhase on every history row', async () => {
