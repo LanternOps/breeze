@@ -368,8 +368,8 @@ interface ScopeLineProps {
 
 function ScopeLine({ id, text, action, testId }: ScopeLineProps): JSX.Element {
   return (
-    <p id={id} data-testid={testId} className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-      <span>{text}</span>
+    <p data-testid={testId} className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+      <span id={id}>{text}</span>
       {action && (
         <button
           type="button"

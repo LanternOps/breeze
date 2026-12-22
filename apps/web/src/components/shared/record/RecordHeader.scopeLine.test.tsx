@@ -25,7 +25,13 @@ beforeEach(() => store(KNOWN));
 describe('describes the primary action', () => {
   it('when the action asks for it', () => {
     render(header({ actions: [action({ describedByScopeLine: true })] }));
-    expect(screen.getByTestId('rec-scope-line').id).not.toBe('');
+    expect(primary()).toHaveAccessibleDescription(LINE);
+  });
+
+  it('by the sentence, without the button beside it', () => {
+    const line = { action: { label: 'Switch', run: () => undefined } };
+    render(header({ scope: { orgId: ORG, line }, actions: [action({ describedByScopeLine: true })] }));
+    expect(screen.getByTestId('rec-scope-line')).toHaveTextContent('Switch');
     expect(primary()).toHaveAccessibleDescription(LINE);
   });
 
