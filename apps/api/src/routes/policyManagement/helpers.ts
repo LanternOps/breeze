@@ -3,6 +3,7 @@ import { db } from '../../db';
 import {
   automationPolicies,
   automationPolicyCompliance,
+  configPolicyEffectiveFeatureLinks,
   configPolicyFeatureLinks,
   configPolicyComplianceRules,
   configurationPolicies,
@@ -383,6 +384,15 @@ export function complianceDeviceCondition(
   return inArray(automationPolicyCompliance.deviceId, [...allowedDeviceIds]);
 }
 
+/** Results on the devices of one organization, for a query that does not join devices. */
+export function complianceDeviceInOrg(orgId: string | typeof configurationPolicies.orgId): SQL {
+  return sql`exists (
+    select 1 from ${devices}
+    where ${devices.id} = ${automationPolicyCompliance.deviceId}
+      and ${devices.orgId} = ${orgId}
+  )`;
+}
+
 /**
  * Per-policy compliance summaries for legacy automation policies.
  * @param allowedSiteIds Site allowlist from the caller's permissions; only
@@ -446,8 +456,7 @@ export async function getDistinctDeviceCompliance(
   }
   if (featureLinkIds.length > 0) {
     sources.push(and(
-      isNull(automationPolicyCompliance.policyId),
-      isNotNull(automationPolicyCompliance.configPolicyId),
+      currentConfigRuleResult(),
       inArray(automationPolicyCompliance.configPolicyId, featureLinkIds)
     ) as SQL);
   }
@@ -576,8 +585,7 @@ export async function getConfigPolicyComplianceStats(
     .from(automationPolicyCompliance)
     .where(
       and(
-        isNull(automationPolicyCompliance.policyId),
-        isNotNull(automationPolicyCompliance.configPolicyId),
+        currentConfigRuleResult(),
         inArray(automationPolicyCompliance.configPolicyId, featureLinkIds),
         complianceSiteCondition(allowedSiteIds),
         complianceDeviceCondition(allowedDeviceIds)
@@ -616,6 +624,61 @@ export async function getConfigPolicyComplianceStats(
 }
 
 /**
+ * Compliance per configuration policy, keyed by policy id, with the rules the
+ * policy inherits (`config_policy_effective_feature_links`). An inherited link
+ * is shared with the sibling policies of its parent, so for a policy of one
+ * organization its results count only on that organization's devices, as on the
+ * policy's own tab.
+ * @param allowedSiteIds null/undefined = unrestricted, [] = none.
+ * @param allowedDeviceIds Exact-device allowlist, intersected with the sites.
+ */
+export async function getConfigPolicyComplianceByPolicy(
+  policyIds: string[],
+  allowedSiteIds?: string[] | null,
+  allowedDeviceIds?: readonly string[] | null
+): Promise<Map<string, ReturnType<typeof buildComplianceSummary>>> {
+  if (policyIds.length === 0 || allowedSiteIds?.length === 0 || allowedDeviceIds?.length === 0) {
+    return new Map();
+  }
+
+  const rows = await db
+    .select({
+      policyId: configPolicyEffectiveFeatureLinks.configPolicyId,
+      status: automationPolicyCompliance.status,
+      count: sql<number>`count(*)`,
+    })
+    .from(automationPolicyCompliance)
+    .innerJoin(
+      configPolicyEffectiveFeatureLinks,
+      eq(configPolicyEffectiveFeatureLinks.id, automationPolicyCompliance.configPolicyId)
+    )
+    .innerJoin(
+      configurationPolicies,
+      eq(configurationPolicies.id, configPolicyEffectiveFeatureLinks.configPolicyId)
+    )
+    .where(and(
+      inArray(configPolicyEffectiveFeatureLinks.configPolicyId, policyIds),
+      currentConfigRuleResult(),
+      or(
+        eq(configPolicyEffectiveFeatureLinks.inherited, false),
+        isNull(configurationPolicies.orgId),
+        complianceDeviceInOrg(configurationPolicies.orgId)
+      ),
+      complianceSiteCondition(allowedSiteIds),
+      complianceDeviceCondition(allowedDeviceIds)
+    ))
+    .groupBy(configPolicyEffectiveFeatureLinks.configPolicyId, automationPolicyCompliance.status);
+
+  const grouped = new Map<string, Array<{ status: string; count: number }>>();
+  for (const row of rows) {
+    const policyRows = grouped.get(row.policyId) ?? [];
+    policyRows.push({ status: row.status, count: Number(row.count) });
+    grouped.set(row.policyId, policyRows);
+  }
+  return new Map(Array.from(grouped, ([policyId, policyRows]) => [policyId, buildComplianceSummary(policyRows)]));
+}
+
+/**
  * Fetches non-compliant config policy compliance rows with device info, scoped to featureLinkIds.
  * @param allowedSiteIds Site allowlist from the caller's permissions; only
  *   devices in these sites are returned. null/undefined = unrestricted, [] = none.
@@ -644,8 +707,7 @@ export async function getConfigPolicyNonCompliantDevices(
     .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
     .where(
       and(
-        isNull(automationPolicyCompliance.policyId),
-        isNotNull(automationPolicyCompliance.configPolicyId),
+        currentConfigRuleResult(),
         inArray(automationPolicyCompliance.configPolicyId, featureLinkIds),
         eq(automationPolicyCompliance.status, 'non_compliant'),
         allowedSiteIds ? inArray(devices.siteId, allowedSiteIds) : undefined
@@ -751,6 +813,24 @@ export function configComplianceResultNotStale(): SQL {
 }
 
 /**
+ * The one condition for "a result of a configuration policy's current rule".
+ * Every total and list of config-policy results uses it, so they agree. The
+ * caller adds which feature links, organizations and sites it covers.
+ *
+ * It does not ask whether the policy still covers the device: which policy wins
+ * on a device is resolved per device (`resolveComplianceAssignmentForDevice`),
+ * not in SQL. The last result of a device that left the policy still counts,
+ * and the policy page and the docs say so.
+ */
+export function currentConfigRuleResult(): SQL {
+  return and(
+    isNull(automationPolicyCompliance.policyId),
+    isNotNull(automationPolicyCompliance.configPolicyId),
+    configComplianceResultNotStale()
+  ) as SQL;
+}
+
+/**
  * Gets config policy compliance results for a specific device. Results of
  * rules removed or renamed in a readable policy are left out (#12187).
  */
@@ -783,9 +863,7 @@ export async function getConfigPolicyComplianceForDevice(
     .where(
       and(
         eq(automationPolicyCompliance.deviceId, deviceId),
-        isNull(automationPolicyCompliance.policyId),
-        isNotNull(automationPolicyCompliance.configPolicyId),
-        configComplianceResultNotStale()
+        currentConfigRuleResult()
       )
     );
 

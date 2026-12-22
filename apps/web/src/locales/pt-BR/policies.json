@@ -26,6 +26,7 @@
       "loadingComplianceStatus": "Carregando o status de conformidade...",
       "complianceStatus": "Status de conformidade",
       "perDeviceEvaluationOfThisPolicyS": "Avaliação por dispositivo das regras de conformidade desta política (reavaliada automaticamente).",
+      "coverageNote": "Os números são os últimos resultados das regras atuais da política. Um dispositivo que saiu da política mantém aqui o seu último resultado.",
       "total": "Total",
       "compliant": "Em conformidade",
       "nonCompliant": "Não conforme",

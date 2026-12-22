@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   automationPolicies,
@@ -31,7 +31,7 @@ import {
   getConfigPolicyComplianceStats,
   getConfigPolicyNonCompliantDevices,
   getConfigPolicyComplianceForDevice,
-  configComplianceResultNotStale,
+  currentConfigRuleResult,
 } from './helpers';
 
 export const complianceRoutes = new Hono();
@@ -807,13 +807,11 @@ complianceRoutes.get(
 
     // Build conditions for config policy compliance rows
     const configConditions: SQL[] = [
-      isNull(automationPolicyCompliance.policyId),
-      isNotNull(automationPolicyCompliance.configPolicyId),
+      // Results of a removed or renamed rule stay in the table (#12187).
+      currentConfigRuleResult(),
       // An inherited link is shared with the sibling policies of its parent, so
       // the link alone does not say whose devices the results belong to.
       eq(devices.orgId, configPolicy.orgId),
-      // Results of a removed or renamed rule stay in the table (#12187).
-      configComplianceResultNotStale(),
     ];
 
     if (featureLinkIds.length > 0) {

@@ -26,6 +26,7 @@
       "loadingComplianceStatus": "Loading compliance status...",
       "complianceStatus": "Compliance Status",
       "perDeviceEvaluationOfThisPolicyS": "Per-device evaluation of this policy's compliance rules (re-evaluated automatically).",
+      "coverageNote": "The numbers are the last results of the policy's current rules. A device that left the policy keeps its last result here.",
       "total": "Total",
       "compliant": "Compliant",
       "nonCompliant": "Non-compliant",

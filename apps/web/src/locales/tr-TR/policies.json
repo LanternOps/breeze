@@ -26,6 +26,7 @@
       "loadingComplianceStatus": "Uyumluluk durumu yükleniyor...",
       "complianceStatus": "Uyumluluk Durumu",
       "perDeviceEvaluationOfThisPolicyS": "Bu politikanın uyumluluk kurallarına ilişkin cihaz başına değerlendirme (otomatik olarak yeniden değerlendirilir).",
+      "coverageNote": "Sayılar, politikanın geçerli kurallarının son sonuçlarıdır. Politikadan çıkan bir cihaz son sonucunu burada korur.",
       "total": "Toplam",
       "compliant": "Uyumlu",
       "nonCompliant": "Uyumlu değil",
