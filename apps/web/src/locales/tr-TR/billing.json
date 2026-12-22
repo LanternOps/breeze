@@ -449,7 +449,8 @@
         "ORPHANED_BILLING_PERIOD": "Bir faturalama döneminin erişilebilir faturası yok",
         "BROKEN_CONTRACT_LINEAGE": "Fatura soy zinciri denetimi başarısız oldu",
         "UNBILLED_MONETARY_ROWS": "Taslak faturalar bu sözleşmede faturalanan tutarları hâlâ tutuyor"
-      }
+      },
+      "loadMoreError": "Diğer sözleşmeler yüklenemedi."
     },
     "currency": {
       "actions": {

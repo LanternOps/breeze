@@ -449,7 +449,8 @@
         "ORPHANED_BILLING_PERIOD": "Un periodo di fatturazione non ha una fattura raggiungibile",
         "BROKEN_CONTRACT_LINEAGE": "Il controllo della provenienza della fattura non è riuscito",
         "UNBILLED_MONETARY_ROWS": "Le fatture in bozza contengono ancora importi di questo contratto"
-      }
+      },
+      "loadMoreError": "Impossibile caricare altri contratti."
     },
     "currency": {
       "actions": {

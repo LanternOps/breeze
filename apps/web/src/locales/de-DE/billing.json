@@ -449,7 +449,8 @@
         "ORPHANED_BILLING_PERIOD": "Ein Abrechnungszeitraum hat keine erreichbare Rechnung",
         "BROKEN_CONTRACT_LINEAGE": "Prüfung der Rechnungsherkunft fehlgeschlagen",
         "UNBILLED_MONETARY_ROWS": "Rechnungsentwürfe enthalten noch Beträge aus diesem Vertrag"
-      }
+      },
+      "loadMoreError": "Weitere Verträge konnten nicht geladen werden."
     },
     "currency": {
       "actions": {

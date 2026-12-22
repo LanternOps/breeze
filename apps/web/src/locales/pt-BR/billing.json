@@ -449,7 +449,8 @@
         "ORPHANED_BILLING_PERIOD": "Um período de faturamento não tem fatura acessível",
         "BROKEN_CONTRACT_LINEAGE": "A verificação de origem da fatura falhou",
         "UNBILLED_MONETARY_ROWS": "Faturas em rascunho ainda retêm valores faturados neste contrato"
-      }
+      },
+      "loadMoreError": "Não foi possível carregar mais contratos."
     },
     "currency": {
       "actions": {

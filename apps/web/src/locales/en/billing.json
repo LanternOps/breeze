@@ -449,7 +449,8 @@
         "ORPHANED_BILLING_PERIOD": "A billing period has no reachable invoice",
         "BROKEN_CONTRACT_LINEAGE": "Invoice lineage check failed",
         "UNBILLED_MONETARY_ROWS": "Draft invoices still hold money billed under this contract"
-      }
+      },
+      "loadMoreError": "Could not load more contracts."
     },
     "currency": {
       "actions": {

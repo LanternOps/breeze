@@ -449,7 +449,8 @@
         "ORPHANED_BILLING_PERIOD": "Une période de facturation n'a aucune facture accessible",
         "BROKEN_CONTRACT_LINEAGE": "La vérification de la filiation des factures a échoué",
         "UNBILLED_MONETARY_ROWS": "Des factures en brouillon contiennent encore des montants de ce contrat"
-      }
+      },
+      "loadMoreError": "Impossible de charger d'autres contrats."
     },
     "currency": {
       "actions": {
