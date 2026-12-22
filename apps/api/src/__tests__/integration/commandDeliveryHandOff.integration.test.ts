@@ -224,6 +224,66 @@ describe('the socket write', () => {
     expect(frames).toEqual([]);
   });
 
+  it('one whose socket was replaced can be tried again at once on the new socket; one that waited behind it cannot', async () => {
+    openSocket({ connectionToken: 'token-0' });
+    const { release, waiting } = holdRecords();
+    const [first, second] = [command(), command()];
+    const pending = [first, second].map((cmd) => agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM));
+    await waiting;
+    openSocket();
+    release();
+    expect(await Promise.all(pending)).toEqual(['not_connected', 'not_recorded']);
+    expect(await agentWs.writeCommandToLocalSocket(agentId, second, CLAIM)).toBe('not_recorded');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, first, CLAIM)).toBe('written');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, second, CLAIM)).toBe('not_recorded');
+    expect(frames.map((frame) => JSON.parse(frame).id)).toEqual([first.id]);
+  });
+
+  describe('while a command given back waits for the heartbeat', () => {
+    const write = (type: string) => agentWs.writeCommandToLocalSocket(agentId, command({ type }), CLAIM);
+    /** The agent reconnects while the first of these waits for its record; the others are queued behind it. */
+    async function givenBack(...types: string[]): Promise<agentWs.LocalCommandWrite[]> {
+      openSocket({ connectionToken: 'token-0' });
+      const { release, waiting } = holdRecords();
+      const written = types.map(async (type) => write(type));
+      await waiting;
+      openSocket();
+      release();
+      const answers = await Promise.all(written);
+      vi.mocked(getRedis()!.eval).mockRestore();
+      return answers;
+    }
+
+    it.each([
+      ['refresh_inventory', 'list_processes', 'a read holds up nothing'],
+      ['refresh_inventory', 'refresh_inventory', 'a read holds up nothing'],
+      ['refresh_inventory', 'schedule_reboot', 'a read holds up nothing'],
+      ['schedule_reboot', 'file_list', 'nothing holds up a read'],
+      ['script', 'file_list', 'nothing holds up a read'],
+      ['set_auto_update', 'script', 'a setting holds up only itself'],
+      ['set_auto_update', 'apply_browser_policy', 'a setting holds up only itself'],
+      ['script', 'set_auto_update', 'a setting is held up only by itself'],
+    ])('after %s, %s is written: %s', async (first, next) => {
+      expect(await givenBack(first)).toEqual(['not_connected']);
+      expect(await write(next)).toBe('written');
+    });
+
+    it.each([
+      ['schedule_reboot', 'schedule_reboot'],
+      ['set_auto_update', 'set_auto_update'],
+      ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+      // Not of one type, but the later one is wrong without the earlier one before it.
+      ['script', 'script_cancel'],
+      ['software_install', 'schedule_reboot'],
+      ['stop_service', 'start_service'],
+      ['a_type_of_tomorrow', 'script'],
+    ])('after %s, %s waits too, whether it was behind it or comes now', async (first, next) => {
+      expect(await givenBack(first, 'file_list', next)).toEqual(['not_connected', 'not_connected', 'not_recorded']);
+      expect(await write(next)).toBe('not_recorded');
+      expect(frames).toEqual([]);
+    });
+  });
+
   it('a caller that gave up while the record was written gets no frame', async () => {
     openSocket();
     let wanted = true;
@@ -334,6 +394,34 @@ describe('a write bound to one connection (a reconcile re-send)', () => {
     expect(frames).toEqual([]);
   });
 
+  it.each([
+    ['its record failed', () => breakRecords('fail'), async () => true, 'not_recorded'],
+    ['its connection was replaced', () => {}, async () => { openSocket({ connectionToken: 'token-2' }); return true; }, 'not_connected'],
+    ['the word was no', () => {}, async () => false, 'withdrawn'],
+  ])('holds up no other command when %s: its own row stays as it is', async (_name, before, confirm, why) => {
+    openSocket();
+    before();
+    expect(await resend(confirm).written).toBe(why);
+    vi.restoreAllMocks();
+    expect(await agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM)).toBe('written');
+  });
+
+  it('is not held up by a command that was given back when the connection before this one ended', async () => {
+    openSocket({ connectionToken: 'token-0' });
+    const { release, waiting } = holdRecords();
+    const lost = agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM);
+    await waiting;
+    openSocket();
+    const behind = resend(async () => true);
+    const behindBoth = agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM);
+    release();
+    expect(await Promise.all([lost, behind.written, behindBoth])).toEqual(['not_connected', 'written', 'not_recorded']);
+    const after = resend(async () => true);
+    expect(await after.written).toBe('written');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM)).toBe('not_recorded');
+    expect(frames.map((frame) => JSON.parse(frame).id)).toEqual([behind.cmd.id, after.cmd.id]);
+  });
+
   it('a command behind it waits for the word, so it never overtakes', async () => {
     openSocket();
     let say!: (yes: boolean) => void;
@@ -386,8 +474,10 @@ describe('the paths to the socket write', () => {
     expect(frames).toHaveLength(1);
     expect(await getTestRedis().exists(`agent-relay-claim:${agentId}:${refused.id}`)).toBe(0);
     vi.mocked(getRedis()!.eval).mockRestore();
-    openSocket(); // a new connection: the old one writes nothing for a moment after a failed record
+    // For a moment nothing else goes out before it. It can go itself.
+    expect(await relay(command())).toMatchObject({ status: 'infrastructure_error' });
     expect(await relay(refused)).toMatchObject({ status: 'sent' });
+    expect(frames.map((frame) => JSON.parse(frame).id)).toEqual([sent.id, refused.id]);
   });
 
   it('a one-shot makes no record, so its command can never be sent again, and an outage does not stop it', async () => {
@@ -546,6 +636,20 @@ describe('whether a claim\'s deliveries are recorded is settled once, when it is
     await dispatchCommandToAgent(agentId, command({ id: claimed.id }), { recordUnder: claimed.recordUnder });
     expect(await readCommandDeliveries(claimed.id)).toHaveLength(1);
   });
+});
+
+it('executeCommand, which waits for the answer, tries again when the agent reconnected while the record was written', async () => {
+  const t = await seed([]);
+  await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, t.deviceId));
+  agentId = t.agentId;
+  openSocket({ orgId: t.orgId, connectionToken: 'token-0' });
+  const { release, waiting } = holdRecords();
+  const answered = withSystemDbAccessContext(() => executeCommand(t.deviceId, 'list_services', {}, { timeoutMs: 1 }));
+  await waiting;
+  openSocket({ orgId: t.orgId });
+  release();
+  await answered;
+  expect(frames.map((frame) => JSON.parse(frame).type)).toEqual(['list_services']);
 });
 
 describe('a push names the claim it goes out under', () => {
