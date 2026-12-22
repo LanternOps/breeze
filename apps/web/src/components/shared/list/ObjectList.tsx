@@ -131,6 +131,13 @@ export interface ObjectListProps<Row, Q = unknown> {
    * "all matching" selection is left as it is. Absent: the page as loaded.
    */
   arrangeRows?(rows: Row[]): ArrangedRow<Row>[];
+  /**
+   * The text for `count` rows of the page that `arrangeRows` left out and an
+   * "all matching" selection still includes (#14316): the server's set does not
+   * know what the browser folds away. Shown beside the "all matching" offer,
+   * and in the bulk bar once it is chosen. Absent: neither says anything.
+   */
+  hiddenMatchingNote?(count: number): string;
   /** Counts each bulk action's eligible rows for an all-matching selection. */
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
   /**
@@ -190,6 +197,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     openRowOnEnter,
     liveRow,
     arrangeRows,
+    hiddenMatchingNote,
     onForbiddenChange,
     defaultSort,
     sortAllowed,
@@ -514,6 +522,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     : undefined;
 
   const selectableOnPage = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
+  // Rows of the page not drawn that "all matching" includes: all of them when offered, less those unticked once chosen.
+  const hiddenMatching =
+    selection.selection.mode === 'matching' ? leftOut.filter((row) => selection.isSelected(getRowId(row))).length : leftOut.length;
+  const matchingNote = hiddenMatching > 0 ? hiddenMatchingNote?.(hiddenMatching) : undefined;
   const offerMatching =
     rowSelection &&
     source.kind === 'server' &&
@@ -576,6 +588,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           >
             {t('list.selection.selectAllMatching', { count: data.total ?? 0, formatted: formatNumber(data.total ?? 0) })}
           </button>
+          {matchingNote && <span data-testid={`${testId}-matching-note`}>{matchingNote}</span>}
         </p>
       )}
 
@@ -588,6 +601,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
           emptyHint={bulkEmptyHint}
+          note={selection.selection.mode === 'matching' ? matchingNote : undefined}
           inlineCount={bulkInlineCount}
           testId={`${testId}-bulk`}
         />

@@ -204,7 +204,8 @@ Run on a viewer built from the branch head (`cd apps/viewer && pnpm tauri build`
 - [ ] Clipboard text and image both ways.
 - [ ] Screenshot saves to the chosen location.
 - [ ] Window title shows the hostname.
-- [ ] The quit prompt appears on close with a live session. After closing, session history shows the session ended by the operator (#12129), not as a dropped connection.
+- [ ] macOS only: Cmd+Q with a live session shows the quit prompt. Closing the window shows no prompt on any OS.
+- [ ] After closing the window with a live session, session history shows the session ended by the operator (#12129), not as a dropped connection.
 - [ ] WebSocket fallback (block UDP or use a device without WebRTC) and the in-session VNC switch and back (macOS agent with VNC relay).
 
 **W2a PR:** the body lists the smoke results per OS. CI: `test-viewer`, `test-remote-desktop-ui`, `typecheck`. **Rollback:** revert; binary-affecting, so a full release.
@@ -542,7 +543,7 @@ CI: `test-api`, `test-web`, `docs-check`. **Rollback:** revert. Nothing reads th
   - `setTitle`: `document.title`
   - `registerSession`/`registerDevice`: a `BroadcastChannel('breeze-remote-desktop:' + deviceId)`; a newer tab posts `{ type: 'claim', at }`, and an older tab emits `lifecycle` `replaced`. The message carries no ids beyond the channel name.
   - `sessionEnd` (Decision 1, mirrors the native close since #12129): `track(auth)` remembers the current viewer auth; on `pagehide` while armed it sends `apiFetch(auth.apiUrl, '/api/v1/desktop-ws/<id>/viewer/end', auth.accessToken, { method: 'POST', keepalive: true })` once (token in the `Authorization` header, never the URL); `disarm(id)` clears it after the page has sent End itself, so End is not sent twice. Best effort: if the request does not get out, the agent's peer-loss path still ends the session (§6.4). Whether a keepalive request survives a CORS preflight when the API is on another origin is *not checked*; W6 measures it.
-  - `onCloseRequested`: registers `beforeunload` (`preventDefault` while connected), so a reload or close asks first
+  - `onWindowClosing` (called `onCloseRequested` until W2b): registers `beforeunload` (`preventDefault` while connected), so a reload or close asks first
   - `saveScreenshot`: Blob URL download, revoked after the click
   - `media.attach`: wires the watchdog to the context (Task 5 "Wiring")
   - `lifecycle`: emits `signed-out` on the logout hook, on a `storage` event with `key === 'breeze-auth'` and `newValue === null`, or when `getUserId()` changes from the value at connect

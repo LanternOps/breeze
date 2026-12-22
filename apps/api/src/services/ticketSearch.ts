@@ -2,6 +2,27 @@ import { and, ilike, inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import { ticketExternalRefs, tickets } from '../db/schema';
 import { escapeLike } from '../utils/sql';
 
+/** What the two ticket numbers are compared with: the term without ONE leading `#`. */
+export function ticketNumberTerm(search: string): string {
+  return search.trim().replace(/^#/, '').trim();
+}
+
+/**
+ * True for a ticket whose WHOLE imported source number is `search`, looked up in
+ * `visibleOrgIds` only (see {@link ticketSearchCondition}). Shared by the search
+ * condition and the global search rank, so the two cannot disagree.
+ */
+export function ticketSourceNumberMatch(search: string, visibleOrgIds: readonly string[] | null): SQL {
+  const refOrgs = visibleOrgIds === null
+    ? undefined
+    : visibleOrgIds.length > 0 ? inArray(ticketExternalRefs.orgId, [...visibleOrgIds]) : sql`false`;
+  return sql`${tickets.id} IN (SELECT ${ticketExternalRefs.ticketId} FROM ${ticketExternalRefs} WHERE ${and(
+    refOrgs,
+    isNotNull(ticketExternalRefs.externalNumber),
+    sql`lower(${ticketExternalRefs.externalNumber}) = lower(${search.trim()})`,
+  )})`;
+}
+
 /**
  * The staff ticket search box (routes/tickets/tickets.ts): a substring of the
  * subject, the Breeze number (`internal_number`, T-2026-0001, which customers
@@ -27,21 +48,13 @@ export function ticketSearchCondition(search: string, visibleOrgIds: readonly st
   // tickets' mail and bookmarks as `#CODE`, so both number matches ignore ONE
   // leading `#` (and the space after it). The subject keeps it: a subject may
   // legitimately contain a `#`.
-  const number = whole.replace(/^#/, '').trim();
+  const number = ticketNumberTerm(whole);
   const numberTerm = number ? `%${escapeLike(number)}%` : undefined;
-  const refOrgs = visibleOrgIds === null
-    ? undefined
-    : visibleOrgIds.length > 0 ? inArray(ticketExternalRefs.orgId, [...visibleOrgIds]) : sql`false`;
-  const bySourceNumber = sql`${tickets.id} IN (SELECT ${ticketExternalRefs.ticketId} FROM ${ticketExternalRefs} WHERE ${and(
-    refOrgs,
-    isNotNull(ticketExternalRefs.externalNumber),
-    sql`lower(${ticketExternalRefs.externalNumber}) = lower(${whole})`,
-  )})`;
   return or(
     ilike(tickets.subject, term),
     // A lone `#` keeps the literal internal-number match it always had.
     ilike(tickets.internalNumber, numberTerm ?? term),
     numberTerm ? ilike(tickets.ticketNumber, numberTerm) : undefined,
-    bySourceNumber,
+    ticketSourceNumberMatch(whole, visibleOrgIds),
   )!;
 }
