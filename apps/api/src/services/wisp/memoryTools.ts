@@ -202,7 +202,7 @@ export function registerWispMemoryTools(aiTools: Map<string, AiTool>): void {
     searchHint: 'save a preference, instruction, customer fact, decision or session work summary to Wisp memory',
     definition: {
       name: 'remember',
-      description: 'Save a Wisp memory block; it stays unconfirmed until its owner confirms or retracts it. user = the technician\'s own preferences only; customer facts belong to that org, and one the user just typed needs no approval when content is {said: <their whole sentence, copied>} and the key uses their words (hours:fridays). After work on one customer, write one org-owned work_summary citing the Breeze records touched. Credentials are never stored.',
+      description: 'Save a Wisp memory, unconfirmed until its owner confirms or retracts it. user = the technician\'s own preferences only; customer facts belong to that org: {said: <their sentence, copied>}. After work on a customer, write one org-owned work_summary citing records touched. Credentials are never stored.',
       input_schema: inputSchemaFor(rememberShape),
     },
     handler: rememberHandler,
