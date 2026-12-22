@@ -2592,7 +2592,20 @@
         "empty": "No logs matched the current filters.",
         "pageCount": "Page {{page}} of {{totalPages}}",
         "currentPage": "Page {{page}}",
-        "previous": "Previous"
+        "previous": "Previous",
+        "timeRange": "Time range",
+        "endIsNow": "Now, until you set an end",
+        "ranges": {
+          "lastHour": "Last hour",
+          "last24Hours": "Last 24 hours",
+          "last7Days": "Last 7 days",
+          "last30Days": "Last 30 days",
+          "custom": "Custom"
+        },
+        "resultsCountEstimate": "{{shown}} shown of about {{total}} (estimate)",
+        "pageCountEstimate": "Page {{page}} of about {{totalPages}}",
+        "exportShown_one": "Export the {{formattedCount}} line shown (CSV)",
+        "exportShown_other": "Export the {{formattedCount}} lines shown (CSV)"
       }
     },
     "oauth": {

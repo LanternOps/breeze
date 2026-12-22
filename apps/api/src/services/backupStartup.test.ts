@@ -63,6 +63,16 @@ it('appends the terminal reason and records a restart while clearing a writer wa
   expect(result).toContain("- 'seedPhase'");
 });
 
+it('offers a rerun after restart when a stamped first run has not opened a series', async () => {
+  const {tx, run} = fixture();
+  await run('[]');
+  const patch = tx.set.mock.calls[tx.update.mock.calls.findIndex(([t]) => t === backupJobs)]![0];
+  const message = new PgDialect().sqlToQuery(patch.errorLog).sql.replace(/\s+/g, ' ');
+  expect(message).toContain('case when "backup_jobs"."seed_ordinal" is null or "backup_jobs"."seed_series_id" is null '
+    + "then ' Run the backup again or wait for the next scheduled run.' "
+    + "else ' The next eligible run resumes from the last available checkpoint.' end");
+});
+
 it('distinguishes interrupted verification from a timeout', async () => {
   const {tx, run} = fixture();
   await run('[]');

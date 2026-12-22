@@ -276,13 +276,37 @@ export function buildLogSearchKeysetCondition(
   return condition;
 }
 
+/**
+ * The time range a saved search covers when it runs at `now`. A search saved as
+ * "the last N hours", or with a start and no end, moves on with the clock.
+ */
+export function resolveSavedTimeRange(
+  savedFilters: Pick<SavedLogSearchFilters, 'timeRange' | 'lastHours'>,
+  now: Date,
+): LogSearchInput['timeRange'] {
+  if (savedFilters.lastHours !== undefined) {
+    return {
+      start: new Date(now.getTime() - savedFilters.lastHours * 60 * 60 * 1000).toISOString(),
+      end: now.toISOString(),
+    };
+  }
+  if (savedFilters.timeRange?.start && !savedFilters.timeRange.end) {
+    return { start: savedFilters.timeRange.start, end: now.toISOString() };
+  }
+  return savedFilters.timeRange ?? {
+    start: new Date(now.getTime() - DEFAULT_TIME_RANGE_MS).toISOString(),
+    end: now.toISOString(),
+  };
+}
+
 export function mergeSavedLogSearchFilters(
   savedFilters: SavedLogSearchFilters,
   requestFilters: LogSearchInput,
+  now: Date = new Date(),
 ): LogSearchInput {
   return {
     query: requestFilters.query ?? savedFilters.query ?? savedFilters.search,
-    timeRange: requestFilters.timeRange ?? savedFilters.timeRange,
+    timeRange: requestFilters.timeRange ?? resolveSavedTimeRange(savedFilters, now),
     level: requestFilters.level ?? savedFilters.level,
     category: requestFilters.category ?? savedFilters.category,
     source: requestFilters.source ?? savedFilters.source,
@@ -525,6 +549,8 @@ async function runFleetSearch(
     total = Number(totalRows[0]?.count ?? 0);
   } else if (countMode === 'estimated') {
     total = await estimateCount();
+    // A range no longer than the sample was counted in full.
+    if (timeRange.end.getTime() - timeRange.start.getTime() <= ESTIMATED_COUNT_SAMPLE_RANGE_MS) totalMode = 'exact';
   }
 
   if (total !== null && !usingCursor) {

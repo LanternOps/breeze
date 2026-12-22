@@ -199,7 +199,7 @@ describe('DeviceListView: review list of a reviewed group', () => {
   it('adds the Admission column and the five-state filter with counts', async () => {
     const server = serve();
     renderView();
-    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposed 1'));
+    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposal 1'));
     expect(await screen.findByRole('columnheader', { name: 'Admission' })).toBeTruthy();
     expect(screen.getByTestId('admission-filter-all')).toHaveTextContent('All members');
     for (const [state, label] of [
@@ -246,7 +246,7 @@ describe('DeviceListView: review list of a reviewed group', () => {
     serve();
     window.history.replaceState(null, '', reviewListHref(GROUP, 'proposed'));
     renderView();
-    await waitFor(() => expect(cell(2)).toHaveTextContent('Proposed'));
+    await waitFor(() => expect(cell(2)).toHaveTextContent('Proposal'));
     expect(cell(1)).toBeNull();
     expect(screen.getByTestId('admission-filter-proposed')).toHaveAttribute('aria-pressed', 'true');
     expect(window.location.hash).toContain('admission=proposed');
@@ -350,7 +350,7 @@ describe('DeviceListView: review list of a reviewed group', () => {
     expect(screen.getByTestId('admission-filter-proposed')).not.toHaveTextContent(/\d/);
     reviewAnswer = () => reviewPage();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposed 1'));
+    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposal 1'));
   });
 
   it('does not infer an owner from a group detail with no orgId', async () => {
@@ -693,7 +693,7 @@ describe('DeviceListView: review list of a partner-wide group', () => {
   it.each([true, false])('adds the column when the server answers the list (group listed: %s)', async (known) => {
     serve();
     renderView(known ? [PARTNER_GROUP] : []);
-    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposed 2'));
+    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposal 2'));
     expect(await screen.findByRole('columnheader', { name: 'Admission' })).toBeTruthy();
   });
 
@@ -738,8 +738,8 @@ describe('DeviceListView: review list of a partner-wide group', () => {
     const server = serve();
     renderView([PARTNER_GROUP]);
     const counts = await screen.findByTestId('admission-org-counts');
-    expect(within(counts).getByTestId(`admission-org-${ORG_A}`)).toHaveTextContent(/Org A.*Admitted 1.*Proposed 1/);
-    expect(within(counts).getByTestId(`admission-org-${ORG_B}`)).toHaveTextContent(/Org B.*Proposed 1/);
+    expect(within(counts).getByTestId(`admission-org-${ORG_A}`)).toHaveTextContent(/Org A.*Admitted 1.*Proposal 1/);
+    expect(within(counts).getByTestId(`admission-org-${ORG_B}`)).toHaveTextContent(/Org B.*Proposal 1/);
     fireEvent.click(within(counts).getByTestId(`admission-org-${ORG_B}-proposed`));
     await reviewed(3);
     await waitFor(() => expect(cell(2)).toBeNull());
