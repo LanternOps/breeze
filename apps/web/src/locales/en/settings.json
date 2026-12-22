@@ -7463,6 +7463,14 @@
         "payment_in_flight": "A payment for the organization being merged away is still in flight. Wait for it to settle, then try the merge again.",
         "lineage_depth": "These organizations have been merged too many times already, and this merge would exceed the maximum merge history depth.",
         "entra_tenant_conflict": "The organization being merged away has a proven Microsoft tenant, and the surviving organization is also linked to a Microsoft tenant. Remove one of the tenant links, then try the merge again."
+      },
+      "progressUnknown": {
+        "title": "The progress of the merge could not be read",
+        "hint": "The merge goes on without this window. You can close it, or try to read the progress again."
+      },
+      "progressNotFound": {
+        "title": "The result of the merge is not known",
+        "hint": "The server has no record of this merge any more. Close this window and check the organization list."
       }
     },
     "archive": {
@@ -7521,7 +7529,8 @@
       "loadAppliedPolicies": "Could not load the policies that also apply here",
       "saveSite": "Failed to save site",
       "assignPolicy": "Failed to assign policy",
-      "removeAssignment": "Failed to remove policy assignment"
+      "removeAssignment": "Failed to remove policy assignment",
+      "loadPolicyChoices": "The policies to choose from could not be loaded"
     },
     "saveStatus": {
       "unsaved": "Unsaved changes",

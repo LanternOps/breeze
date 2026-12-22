@@ -7405,6 +7405,14 @@
         "payment_in_flight": "Eine Zahlung der aufzulösenden Organisation ist noch in Bearbeitung. Warten Sie, bis sie abgeschlossen ist, und versuchen Sie die Zusammenführung dann erneut.",
         "lineage_depth": "Diese Organisationen wurden bereits zu oft zusammengeführt; diese Zusammenführung würde die maximale Tiefe des Zusammenführungsverlaufs überschreiten.",
         "entra_tenant_conflict": "Die aufzulösende Organisation hat einen nachgewiesenen Microsoft-Mandanten, und die verbleibende Organisation ist ebenfalls mit einem Microsoft-Mandanten verknüpft. Entfernen Sie eine der Mandantenverknüpfungen und versuchen Sie die Zusammenführung dann erneut."
+      },
+      "progressUnknown": {
+        "title": "Der Fortschritt der Zusammenführung konnte nicht gelesen werden",
+        "hint": "Die Zusammenführung läuft ohne dieses Fenster weiter. Sie können es schließen oder erneut versuchen, den Fortschritt zu lesen."
+      },
+      "progressNotFound": {
+        "title": "Das Ergebnis der Zusammenführung ist nicht bekannt",
+        "hint": "Der Server hat keine Aufzeichnung dieser Zusammenführung mehr. Schließen Sie dieses Fenster und prüfen Sie die Organisationsliste."
       }
     },
     "archive": {
@@ -7463,7 +7471,8 @@
       "loadAppliedPolicies": "Die Richtlinien, die hier ebenfalls gelten, konnten nicht geladen werden",
       "saveSite": "Standort konnte nicht gespeichert werden",
       "assignPolicy": "Richtlinie konnte nicht zugewiesen werden",
-      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden"
+      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden",
+      "loadPolicyChoices": "Die auswählbaren Richtlinien konnten nicht geladen werden"
     },
     "saveStatus": {
       "unsaved": "Nicht gespeicherte Änderungen",

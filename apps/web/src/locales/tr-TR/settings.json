@@ -7468,6 +7468,14 @@
         "payment_in_flight": "Birleştirilerek kapatılacak kuruluşun işlemdeki bir ödemesi var. Ödemenin tamamlanmasını bekleyin, ardından birleştirmeyi yeniden deneyin.",
         "lineage_depth": "Bu kuruluşlar zaten çok kez birleştirildi ve bu birleştirme azami birleştirme geçmişi derinliğini aşacak.",
         "entra_tenant_conflict": "Birleştirilerek kapatılacak kuruluşun kanıtlanmış bir Microsoft kiracısı var ve kalan kuruluş da bir Microsoft kiracısına bağlı. Kiracı bağlantılarından birini kaldırın, ardından birleştirmeyi yeniden deneyin."
+      },
+      "progressUnknown": {
+        "title": "Birleştirmenin ilerlemesi okunamadı",
+        "hint": "Birleştirme bu pencere olmadan da sürer. Pencereyi kapatabilir veya ilerlemeyi yeniden okumayı deneyebilirsiniz."
+      },
+      "progressNotFound": {
+        "title": "Birleştirmenin sonucu bilinmiyor",
+        "hint": "Sunucuda bu birleştirmenin kaydı artık yok. Bu pencereyi kapatın ve kuruluş listesini denetleyin."
       }
     },
     "archive": {
@@ -7526,7 +7534,8 @@
       "loadAppliedPolicies": "Burada da geçerli olan politikalar yüklenemedi",
       "saveSite": "Site kaydedilemedi",
       "assignPolicy": "Politika atanamadı",
-      "removeAssignment": "Politika ataması kaldırılamadı"
+      "removeAssignment": "Politika ataması kaldırılamadı",
+      "loadPolicyChoices": "Seçilebilecek politikalar yüklenemedi"
     },
     "saveStatus": {
       "unsaved": "Kaydedilmemiş değişiklikler",
