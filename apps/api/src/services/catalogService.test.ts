@@ -588,3 +588,45 @@ describe('getCatalogItem', () => {
     expect(columns).toHaveProperty('componentName');
   });
 });
+
+describe('listCatalogItems search', () => {
+  beforeEach(() => { results.length = 0; vi.clearAllMocks(); });
+
+  const whereSql = async (query: Partial<Parameters<typeof svc.listCatalogItems>[0]>) => {
+    queueResult([]);
+    await svc.listCatalogItems({ limit: 50, ...query }, actor);
+    const where = (db as unknown as { where: Mock }).where.mock.calls[0]![0] as SQL;
+    return new PgDialect().sqlToQuery(where);
+  };
+
+  it('finds an item by name or SKU, always inside the partner', async () => {
+    const { sql, params } = await whereSql({ search: 'NV-1', isActive: true });
+    expect(sql).toMatch(/"catalog_items"\."partner_id" = \$1 and .*\("catalog_items"\."name" ilike \$\d+ or "catalog_items"\."sku" ilike \$\d+\)/);
+    expect(params).toEqual(['p1', true, '%NV-1%', '%NV-1%']);
+  });
+
+  it('escapes the wildcards %, _ and \\', async () => {
+    const { params } = await whereSql({ search: '50%_\\' });
+    expect(params).toEqual(['p1', '%50\\%\\_\\\\%', '%50\\%\\_\\\\%']);
+  });
+
+  it('ranks an exact name or SKU first only for order=relevance', async () => {
+    const orderSql = async (query: Partial<Parameters<typeof svc.listCatalogItems>[0]>) => {
+      vi.clearAllMocks();
+      queueResult([]);
+      await svc.listCatalogItems({ limit: 50, ...query }, actor);
+      return (db as unknown as { orderBy: Mock }).orderBy.mock.calls[0]!.map((o) => new PgDialect().sqlToQuery(o as SQL));
+    };
+    const ranked = await orderSql({ search: 'do_k', order: 'relevance' });
+    expect(ranked).toHaveLength(3);
+    expect(ranked[0]!.sql).toMatch(/^CASE\s+WHEN lower/);
+    expect(ranked[0]!.params).toEqual(['do_k', 'do_k', 'do\\_k%', 'do\\_k%']);
+    expect(await orderSql({ search: 'do_k' })).toHaveLength(1);
+    expect(await orderSql({ order: 'relevance' })).toHaveLength(1);
+  });
+
+  it('adds no name or SKU condition without a search', async () => {
+    const { sql } = await whereSql({});
+    expect(sql).not.toContain('ilike');
+  });
+});

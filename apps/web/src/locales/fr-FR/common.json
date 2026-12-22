@@ -1014,7 +1014,10 @@
         },
         "noResults": "Aucun article de catalogue assorti.",
         "placeholder": "Rechercher dans le catalogue par nom ou SKU",
-        "noPriceInCurrency": "Aucun prix en {{currency}}"
+        "noPriceInCurrency": "Aucun prix en {{currency}}",
+        "searching": "Recherche dans le catalogue…",
+        "searchFailed": "La recherche dans le catalogue a échoué.",
+        "more": "Affichage des {{count}} premiers résultats : continuez à taper pour affiner la recherche."
       },
       "PolishButton": {
         "actions": {

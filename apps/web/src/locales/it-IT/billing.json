@@ -106,7 +106,8 @@
         "outcomeDevicesEvaluated": "Dispositivi valutati: {{count}}",
         "outcomeBilledOverage": "Eccedenza fatturata: {{count}}",
         "empty": "Non è stata ancora generata alcuna fattura.",
-        "viewInvoice": "Visualizza fattura"
+        "viewInvoice": "Visualizza fattura",
+        "outcomeLoadError": "Impossibile caricare l'esito di questo periodo."
       },
       "summary": {
         "active": "Questo contratto è attivo e genererà fatture secondo la sua cadenza.",
@@ -280,7 +281,9 @@
         "resolvingPrice": "Ricerca del prezzo in {{currency}}…",
         "priceLookupFailed": "Impossibile recuperare il prezzo in {{currency}}.",
         "priceNotRepresentable": "Il prezzo in {{currency}} salvato per questo articolo non è valido in {{currency}}: correggilo nel catalogo oppure rimuovi il collegamento al catalogo e inserisci una riga manuale.",
-        "priceSourceOrgOverride": "Prezzo specifico per l’organizzazione {{org}}"
+        "priceSourceOrgOverride": "Prezzo specifico per l’organizzazione {{org}}",
+        "catalogUnread": "Non è stato possibile leggere il catalogo.",
+        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura."
       },
       "editLine": {
         "save": "Salva riga",
@@ -447,7 +450,8 @@
         "ORPHANED_BILLING_PERIOD": "Un periodo di fatturazione non ha una fattura raggiungibile",
         "BROKEN_CONTRACT_LINEAGE": "Il controllo della provenienza della fattura non è riuscito",
         "UNBILLED_MONETARY_ROWS": "Le fatture in bozza contengono ancora importi di questo contratto"
-      }
+      },
+      "loadMoreError": "Impossibile caricare altri contratti."
     },
     "currency": {
       "actions": {
@@ -523,7 +527,8 @@
         "nameRequired": "Inserisci un nome per il template.",
         "cancel": "Annulla",
         "create": "Crea modello di accordo",
-        "creating": "Creazione…"
+        "creating": "Creazione…",
+        "orgsUnread": "Non è stato possibile leggere le organizzazioni."
       }
     },
     "documentsTab": {
@@ -600,7 +605,11 @@
       "publishSuccess": "Versione pubblicata",
       "warnings": {
         "markupRemoved": "Salvato, ma è stata rimossa una formattazione non supportata: {{tags}}. Il corpo degli accordi supporta titoli, grassetto, corsivo, sottolineato, elenchi e collegamenti."
-      }
+      },
+      "unsavedConfirm": "Questo modello contiene testo non salvato. Lasciare questa pagina e scartarlo?",
+      "stale": "Non è stato possibile rileggere questo modello, quindi le versioni potrebbero non essere aggiornate. Il testo è ancora qui.",
+      "archiveUnsaved": "Il testo non salvato nell'editor andrà perso.",
+      "regionLabel": "Modello di accordo"
     },
     "hourBlock": {
       "form": {
@@ -930,7 +939,6 @@
         "driftChip": "conteggio cambiato: {{stored}} → {{live}}",
         "refresh": "Aggiorna conteggi",
         "estimateError": "Impossibile verificare il conteggio attuale dei dispositivi.",
-        "pickerError": "Impossibile caricare i gruppi di dispositivi o i siti. Aggiorna la pagina e riprova.",
         "groupDeleted": "Il gruppo di dispositivi “{{name}}” è stato eliminato — scegline un altro",
         "siteDeleted": "La sede “{{name}}” è stata eliminata — scegline un'altra",
         "typeLocked": "Un insieme di dispositivi non può essere modificato dopo la creazione della riga — rimuovi la riga e aggiungila di nuovo.",
@@ -942,7 +950,9 @@
         "overageFlag": "Segnala per revisione",
         "overagePriceLabel": "Prezzo eccedenza",
         "driftToast": "{{count}} riga/righe non corrispondono più al conteggio dispositivi attuale: {{lines}}",
-        "retargetToast": "{{count}} riga/righe richiedono di riselezionare un gruppo di dispositivi o una sede per questa organizzazione"
+        "retargetToast": "{{count}} riga/righe richiedono di riselezionare un gruppo di dispositivi o una sede per questa organizzazione",
+        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura.",
+        "groupsUnread": "Non è stato possibile leggere i gruppi di dispositivi. La scelta sarà possibile dopo la lettura."
       },
       "actions": {
         "addImage": "Aggiungi immagine",
@@ -1031,9 +1041,8 @@
       "catalog": {
         "addSome": "Aggiungine alcuni nel Catalogo prodotti",
         "empty": "Nessun elemento di catalogo.",
-        "loadError": "Impossibile caricare il catalogo. Riapri l'editor per riprovare: gli elementi esistenti sono al sicuro.",
-        "searchPlaceholder": "Cerca nel catalogo per nome o SKU",
-        "capNote": "Vengono mostrati i primi {{count}} articoli del catalogo — cerca per trovare gli altri."
+        "loadError": "Non è stato possibile leggere il catalogo. Gli articoli esistenti sono al sicuro.",
+        "searchPlaceholder": "Cerca nel catalogo per nome o SKU"
       },
       "categories": {
         "hardware": "Hardware",
@@ -1276,7 +1285,8 @@
         "updateToVersion": "Aggiorna a v{{version}}",
         "saveVariables": "Salva variabili",
         "unresolvedWarning": "Variabili non risolte (bloccheranno l'invio): {{names}}",
-        "placementHint": "I clienti lo vedono dopo i totali, compresso finché non lo aprono. Nel PDF segue il prezzo."
+        "placementHint": "I clienti lo vedono dopo i totali, compresso finché non lo aprono. Nel PDF segue il prezzo.",
+        "templatesUnread": "Non è stato possibile leggere i modelli di accordo."
       },
       "coverPage": {
         "title": "Copertina",
@@ -1532,7 +1542,9 @@
         "submit": "Segna come rifiutato",
         "success": "Preventivo segnato come rifiutato.",
         "error": "Impossibile registrare il rifiuto."
-      }
+      },
+      "staleHint": "In sospeso finché non sarà possibile rileggere questo preventivo: il cliente o lo stato potrebbero essere cambiati, oppure potrebbe essere già stato inviato.",
+      "sentMeanwhile": "Questo preventivo è già in fase di invio o è stato inviato: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
     },
     "detail": {
       "addContentInEditor": "Aggiungi contenuto nell'Editor",
@@ -1796,7 +1808,11 @@
         "title": "Nuovo preventivo",
         "titleOptional": "Titolo (facoltativo)",
         "titlePlaceholder": "es. Rinnovo rete ufficio",
-        "working": "Elaborazione…"
+        "working": "Elaborazione…",
+        "sourceSearch": "Cerca numero, titolo o cliente…",
+        "sourceSearching": "Ricerca in corso…",
+        "sourceNoMatch": "Nessun preventivo corrispondente.",
+        "sourceFailed": "Impossibile cercare i preventivi."
       },
       "deposit": {
         "deposit": "Acconto",
@@ -1853,7 +1869,10 @@
       "searchFailed": "Ricerca non riuscita.",
       "searching": "Ricerca…",
       "sellPrice": "Prezzo di vendita",
-      "term": "Termine"
+      "term": "Termine",
+      "noResults": "Nessun prodotto corrispondente.",
+      "pricingUnread": "Non è stato possibile leggere i prezzi di questo prodotto.",
+      "noPrices": "Pax8 non riporta prezzi per questo prodotto."
     },
     "recurrence": {
       "one_time": "Una tantum",
@@ -1886,7 +1905,11 @@
         "detail": "Dettaglio"
       },
       "loading": "Caricamento del preventivo…",
-      "revisionBanner": "Questa è una revisione di {{number}}. Inviarla sostituirà l’originale e disattiverà il link che il cliente possiede già."
+      "revisionBanner": "Questa è una revisione di {{number}}. Inviarla sostituirà l’originale e disattiverà il link che il cliente possiede già.",
+      "stale": {
+        "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questo preventivo. I dati mostrati potrebbero non essere aggiornati.",
+        "unknown": "Non è stato possibile rileggere questo preventivo. I dati mostrati potrebbero non essere aggiornati."
+      }
     }
   },
   "billingUi": {
@@ -1912,6 +1935,17 @@
       "searchPlaceholder": "Cerca organizzazioni…",
       "noResults": "Nessuna organizzazione corrispondente.",
       "capNote": "Vengono mostrate le prime {{count}} corrispondenze — continua a digitare per restringere."
+    },
+    "listFooter": {
+      "shown": "{{shown}} di {{total}} visualizzati",
+      "shownOnly": "{{shown}} visualizzati",
+      "loadMore": "Carica altri",
+      "loadingMore": "Caricamento…",
+      "moreFailed": "Impossibile caricarne altri. I dati qui sopra restano corretti.",
+      "retry": "Riprova"
+    },
+    "totals": {
+      "failed": "Impossibile caricare il totale."
     }
   },
   "bulk": {
@@ -2077,7 +2111,8 @@
       "tooManyRecipients": "Fino a {{max}} indirizzi.",
       "recipientRequired": "Aggiungi almeno un destinatario.",
       "noBillingContactHint": "Questa azienda non ha ancora un contatto di fatturazione — <orgLink>aggiungine uno</orgLink> o digita un indirizzo sopra.",
-      "payLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare, scaricare e pagare questa fattura — senza accesso."
+      "payLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare, scaricare e pagare questa fattura — senza accesso.",
+      "deviceAppendixUnread": "Non è stato possibile leggere l'impostazione predefinita. La fattura viene inviata esattamente come indicato da questa casella."
     },
     "copyInvoiceLink": "Copia link fattura",
     "copyInvoiceLinkTitle": "Copia il link del cliente per visualizzare e pagare — senza accesso",
@@ -2125,7 +2160,9 @@
     },
     "sourceHeldForHourBlock": "Parte del tempo in questa bozza è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore. Rimuovi quelle righe, poi emetti la fattura.",
     "unsavedHint": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata.",
-    "unsavedTitle": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata."
+    "unsavedTitle": "\"{{field}}\" contiene una modifica non salvata — l'emissione si sblocca una volta salvata.",
+    "staleHint": "In sospeso finché non sarà possibile rileggere questa fattura: potrebbe essere già stata emessa o inviata, oppure essere cambiata.",
+    "sentMeanwhile": "Questa fattura è stata inviata nel frattempo: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
   },
   "invoiceDetail": {
     "currency": {
@@ -2187,7 +2224,8 @@
       "showing": "Visualizzati {{shown}} di {{total}}",
       "flaggedHeading": "Segnalati, non fatturati",
       "empty": "Nessun dispositivo è stato conteggiato per questa riga.",
-      "loadError": "Impossibile caricare l'elenco dei dispositivi."
+      "loadError": "Impossibile caricare l'elenco dei dispositivi.",
+      "loadMoreError": "Impossibile caricare altri dispositivi."
     },
     "paymentMethods": {
       "cash": "Contanti",
@@ -2243,7 +2281,9 @@
       "overpayment": "L'importo supera il saldo dovuto ({{balance}}).",
       "fillLabel": "Compila importo",
       "fillDeposit": "Acconto ({{amount}})",
-      "fillBalance": "Saldo totale ({{amount}})"
+      "fillBalance": "Saldo totale ({{amount}})",
+      "refreshFailed": "Non è stato possibile rileggere i pagamenti. Questo elenco potrebbe non essere aggiornato.",
+      "staleBalance": "Il saldo di {{balance}} potrebbe non essere aggiornato: non è stato possibile rileggere questa fattura. Verifica che il pagamento non sia già registrato."
     },
     "requestPayment": {
       "invoiceSent": "Fattura inviata",
@@ -2328,6 +2368,10 @@
       "editor": "Editor",
       "preview": "Anteprima",
       "detail": "Dettaglio"
+    },
+    "stale": {
+      "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati.",
+      "unknown": "Non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati."
     }
   },
   "invoicesPage": {
@@ -2977,7 +3021,14 @@
     "invalidCapCurrency": "Inserisci un codice valuta di tre lettere.",
     "invalidCardFee": "Inserisci punti base interi da 0 a 300 oppure lascia vuoto per ereditare.",
     "invalidAchFee": "Inserisci un importo da 0.00 a 25.00 con due decimali oppure lascia vuoto per ereditare.",
-    "invalidAttestation": "Seleziona entrambe le dichiarazioni oppure nessuna."
+    "invalidAttestation": "Seleziona entrambe le dichiarazioni oppure nessuna.",
+    "listUnread": "Non è stato possibile leggere l'elenco.",
+    "listStale": "Non è stato possibile rileggere l'elenco. Gli stati qui sotto potrebbero non essere aggiornati.",
+    "sendNowConfirm": {
+      "title": "Inviare ora le richieste?",
+      "message_one": "{{count}} cliente riceverà un'e-mail con la richiesta di pagamento automatico:",
+      "message_other": "{{count}} clienti riceveranno un'e-mail con la richiesta di pagamento automatico:"
+    }
   },
   "reminders": {
     "title": "Promemoria di pagamento",

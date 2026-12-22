@@ -170,6 +170,9 @@ export const listCatalogQuerySchema = z.object({
   isActive: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   isBundle: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   search: z.string().max(200).optional(),
+  // `relevance` ranks the matches of `search` (exact name or SKU first) and gives
+  // one page only: the cursor walks the id order.
+  order: z.enum(['id', 'relevance']).optional(),
   currencyCode: currencyCodeSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z.string().guid().optional(),
@@ -178,7 +181,7 @@ export const listCatalogQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional(),
   sort: z.enum(['name', 'unitPrice', 'margin']).optional(),
   dir: z.enum(['asc', 'desc']).optional()
-});
+}).refine((q) => !(q.order === 'relevance' && q.cursor), { message: 'cursor needs the id order', path: ['cursor'] });
 export type ListCatalogQuery = z.infer<typeof listCatalogQuerySchema>;
 
 export const enrichRequestSchema = z.object({

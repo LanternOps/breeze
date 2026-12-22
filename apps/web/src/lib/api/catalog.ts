@@ -171,6 +171,8 @@ export interface ListCatalogQuery {
   isActive?: boolean;
   isBundle?: boolean;
   search?: string;
+  /** `relevance`: exact name or SKU first. One page only, no cursor. */
+  order?: 'id' | 'relevance';
   limit?: number;
   cursor?: string;
   /** Numbered pages: the answer then carries `pagination.total`. */
@@ -191,6 +193,7 @@ function buildQuery(q: ListCatalogQuery): string {
   if (q.isActive != null) params.set('isActive', String(q.isActive));
   if (q.isBundle != null) params.set('isBundle', String(q.isBundle));
   if (q.search) params.set('search', q.search);
+  if (q.order) params.set('order', q.order);
   if (q.limit != null) params.set('limit', String(q.limit));
   if (q.cursor) params.set('cursor', q.cursor);
   if (q.page != null) params.set('page', String(q.page));

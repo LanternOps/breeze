@@ -290,7 +290,9 @@
       "deleteFailed": "Impossibile eliminare la parte",
       "deleted": "Parte eliminata",
       "deleteFailedSentence": "Impossibile eliminare la parte."
-    }
+    },
+    "linkedUnnamed": "articolo collegato",
+    "catalogUnread": "Non è stato possibile leggere il catalogo. È comunque possibile inserire il componente a mano."
   },
   "ticketTimeBilling": {
     "title": "Tempo e fatturazione",

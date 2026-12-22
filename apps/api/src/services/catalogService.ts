@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, gt, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gt, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { tightenLockTimeout, tightenStatementTimeout, lockTimeoutWasChanged } from '../db/lockTimeout';
 import {
@@ -601,6 +601,8 @@ function catalogListConditions(query: ListCatalogQuery, partnerId: string) {
   if (query.isBundle !== undefined) conditions.push(eq(catalogItems.isBundle, query.isBundle));
   const search = query.search?.trim();
   if (search) {
+    // Name or SKU: the pickers promise both, and search here instead of in the
+    // page of items they happen to hold.
     const pattern = `%${escapeLikePattern(search)}%`;
     conditions.push(or(ilike(catalogItems.name, pattern), ilike(catalogItems.sku, pattern))!);
   }
@@ -627,8 +629,20 @@ export async function listCatalogItems(query: ListCatalogQuery, actor: CatalogAc
   const partnerId = requirePartner(actor);
   const conditions = catalogListConditions(query, partnerId);
   if (query.cursor) conditions.push(gt(catalogItems.id, query.cursor));
+  const orderBy: SQL[] = [asc(catalogItems.id)];
+  const search = query.search?.trim();
+  if (query.order === 'relevance' && search) {
+    const prefix = `${escapeLikePattern(search)}%`;
+    orderBy.unshift(
+      sql`CASE
+        WHEN lower(${catalogItems.name}) = lower(${search}::text) OR lower(${catalogItems.sku}) = lower(${search}::text) THEN 0
+        WHEN ${catalogItems.name} ILIKE ${prefix} OR ${catalogItems.sku} ILIKE ${prefix} THEN 1
+        ELSE 2 END`,
+      asc(catalogItems.name),
+    );
+  }
   return db.select(catalogListColumns()).from(catalogItems)
-    .where(and(...conditions)).orderBy(asc(catalogItems.id)).limit(query.limit);
+    .where(and(...conditions)).orderBy(...orderBy).limit(query.limit);
 }
 
 /**

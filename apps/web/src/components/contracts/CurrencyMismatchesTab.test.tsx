@@ -1,0 +1,65 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+const api = vi.hoisted(() => ({ listContractCurrencyMismatches: vi.fn() }));
+vi.mock('../../lib/api/contracts', async (orig) => ({ ...(await orig<typeof import('../../lib/api/contracts')>()), ...api }));
+
+import CurrencyMismatchesTab from './CurrencyMismatchesTab';
+
+const resp = (payload: unknown, status = 200) =>
+  ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+const row = (id: string) => ({
+  contractId: id, contractName: id, orgId: 'org-1', orgName: 'Acme', status: 'active',
+  contractCurrencyCode: 'USD', orgCurrencyCode: 'EUR', nextBillingAt: '2026-09-01T00:00:00Z',
+  draftMonetaryInvoiceCount: 0, blockingDraftInvoiceIds: [], orphanedBillingPeriodCount: 0,
+  activeChangeEligible: true, ineligibleReason: null,
+});
+const page = (ids: string[], nextCursor: string | null = null) => resp({ data: { items: ids.map(row), nextCursor } });
+
+beforeEach(() => { vi.clearAllMocks(); });
+
+describe('CurrencyMismatchesTab when the report could not be read', () => {
+  it.each([
+    ['a refusal', () => api.listContractCurrencyMismatches.mockResolvedValue(resp({}, 500))],
+    ['a lost connection', () => api.listContractCurrencyMismatches.mockRejectedValue(new Error('Failed to fetch'))],
+    ['an answer without a list', () => api.listContractCurrencyMismatches.mockResolvedValue(resp({ data: {} }))],
+  ])('shows only the error after %s, never "no mismatches"', async (_name, fail) => {
+    fail();
+    render(<CurrencyMismatchesTab />);
+    const error = await screen.findByTestId('currency-mismatches-error');
+    // The page's own words, not the browser's.
+    expect(error).toHaveTextContent('Could not load the currency mismatch report');
+    expect(error).toHaveAttribute('role', 'alert');
+    expect(screen.queryByTestId('currency-mismatches-empty')).toBeNull();
+
+    api.listContractCurrencyMismatches.mockResolvedValue(page(['ct-1']));
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('currency-mismatch-row-ct-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('currency-mismatches-error')).toBeNull();
+  });
+
+  it('keeps the rows when a later page fails, and Retry reads that page', async () => {
+    api.listContractCurrencyMismatches.mockResolvedValueOnce(page(['ct-1'], 'c2'));
+    render(<CurrencyMismatchesTab />);
+    await screen.findByTestId('currency-mismatch-row-ct-1');
+    api.listContractCurrencyMismatches.mockResolvedValueOnce(resp({}, 500));
+    fireEvent.click(screen.getByTestId('currency-mismatches-load-more'));
+    const error = await screen.findByTestId('currency-mismatches-error');
+    expect(screen.getByTestId('currency-mismatch-row-ct-1')).toBeInTheDocument();
+
+    api.listContractCurrencyMismatches.mockResolvedValueOnce(page(['ct-2']));
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    await screen.findByTestId('currency-mismatch-row-ct-2');
+    expect(screen.getByTestId('currency-mismatch-row-ct-1')).toBeInTheDocument();
+    expect(api.listContractCurrencyMismatches).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'c2' }));
+    await waitFor(() => expect(screen.queryByTestId('currency-mismatches-error')).toBeNull());
+  });
+
+  it('says that there are no mismatches after an empty answer', async () => {
+    api.listContractCurrencyMismatches.mockResolvedValue(page([]));
+    render(<CurrencyMismatchesTab />);
+    expect(await screen.findByTestId('currency-mismatches-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('currency-mismatches-error')).toBeNull();
+  });
+});

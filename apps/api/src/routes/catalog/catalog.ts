@@ -51,8 +51,10 @@ catalogItemRoutes.get('/', scopes, readPerm, zValidator('query', listCatalogQuer
     const rows = await listCatalogItems(query, catalogActorFrom(c));
     // A full page implies there may be more rows; expose the last id as the cursor so
     // the documented `cursor` query param is usable. `data` shape is unchanged (web reads body.data).
-    const nextCursor = rows.length === query.limit ? rows[rows.length - 1]!.id : null;
-    return c.json({ data: rows, nextCursor });
+    // The cursor walks the id order, so a page in relevance order has none.
+    const hasMore = rows.length === query.limit;
+    const nextCursor = hasMore && query.order !== 'relevance' ? rows[rows.length - 1]!.id : null;
+    return c.json({ data: rows, nextCursor, hasMore });
   } catch (err) { return handleServiceError(c, err); }
 });
 

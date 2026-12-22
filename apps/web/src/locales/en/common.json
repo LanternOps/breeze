@@ -1014,7 +1014,10 @@
         },
         "noResults": "No matching catalog items.",
         "placeholder": "Search catalog by name or SKU",
-        "noPriceInCurrency": "No {{currency}} price"
+        "noPriceInCurrency": "No {{currency}} price",
+        "searching": "Searching the catalog…",
+        "searchFailed": "The catalog could not be searched.",
+        "more": "Showing the first {{count}} matches — keep typing to narrow."
       },
       "PolishButton": {
         "actions": {

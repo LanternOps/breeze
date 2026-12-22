@@ -110,6 +110,7 @@ const STORED_MEMBER_READERS: Record<string, { use: StoredUse; why: string }> = {
   'services/contacts/responsibilities.ts': { use: 'shows', why: 'finds the contacts responsible for a device through its groups' },
   'services/monitors/conversion/convert.ts': { use: 'shows', why: 'previews what converting legacy alert rules to monitors changes per device' },
   'services/monitors/conversion/legacyBaseline.ts': { use: 'shows', why: 'reads the legacy alerting baseline a conversion is compared against' },
+  'services/contractEstimateSql.ts': { use: 'shows', why: 'counts a group\'s billable devices for the contract estimates the contract list sorts by and adds up; runs nothing' },
   // Authorizing.
   'services/configPolicyCodeAuthoring.ts': { use: 'authorizes', why: 'checks which assignments a policy being authored could take over' },
   // Protective features and detection.
