@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { mockDb, dispatchMock, resolveMonitorsMock, txState, neSpy, eqSpy } = vi.hoisted(() => ({
-  mockDb: { select: vi.fn() },
+  mockDb: { select: vi.fn(), execute: vi.fn() },
   dispatchMock: vi.fn(),
   resolveMonitorsMock: vi.fn(),
   // How many system transactions are open right now (#3445).
@@ -201,6 +201,7 @@ function minutesAgo(minutes: number): Date {
 describe('processScriptMonitorTick', () => {
   beforeEach(() => {
     mockDb.select.mockReset();
+    mockDb.execute.mockReset().mockResolvedValue([{ locked: true }]);
     dispatchMock.mockReset();
     resolveMonitorsMock.mockReset();
     vi.useFakeTimers();
@@ -476,7 +477,7 @@ describe('processScriptMonitorTick', () => {
 
     expect(eqSpy).toHaveBeenCalledWith(devices.status, 'online');
     expect(resolveMonitorsMock.mock.calls.map(([id]) => id)).toEqual([DEVICE_ID, 'device-2']);
-    expect(result).toEqual({ monitorsConsidered: 2, devicesConsidered: 4, dispatched: 4, skipped: 0, errors: 0 });
+    expect(result).toEqual({ overlapped: false, monitorsConsidered: 2, devicesConsidered: 4, dispatched: 4, skipped: 0, errors: 0 });
   });
 
   it('a device moved between two device reads of one tick is probed once, in its new organization (#14572)', async () => {
@@ -513,6 +514,21 @@ describe('processScriptMonitorTick', () => {
     consoleErrorSpy.mockRestore();
   });
 
+  it('reads and sends nothing while another tick holds the lock, and logs it at debug level only (#14572)', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockDb.execute.mockResolvedValue([{ locked: false }]);
+
+    expect(await processScriptMonitorTick()).toEqual({
+      overlapped: true, monitorsConsidered: 0, devicesConsidered: 0, dispatched: 0, skipped: 0, errors: 0,
+    });
+    expect(mockDb.select).not.toHaveBeenCalled();
+    expect(debug).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+    debug.mockRestore();
+    warn.mockRestore();
+  });
+
   it('never dispatches when no monitor rows are due for consideration', async () => {
     setupDb(
       new Map<TableRef, unknown[]>([
@@ -526,7 +542,7 @@ describe('processScriptMonitorTick', () => {
     const result = await processScriptMonitorTick();
 
     expect(dispatchMock).not.toHaveBeenCalled();
-    expect(result).toEqual({ monitorsConsidered: 0, devicesConsidered: 0, dispatched: 0, skipped: 0, errors: 0 });
+    expect(result).toEqual({ overlapped: false, monitorsConsidered: 0, devicesConsidered: 0, dispatched: 0, skipped: 0, errors: 0 });
   });
 
   it('excludes the hidden quick_support org from a partner-wide script monitor fan-out', async () => {

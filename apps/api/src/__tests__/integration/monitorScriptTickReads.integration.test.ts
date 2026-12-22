@@ -3,10 +3,11 @@
  *
  * The first suite pins the statements of a tick against real Postgres, the
  * second that the tick probes exactly the devices the monitor resolver names,
- * the third what an offline device costs and gets.
+ * the third what an offline device costs and gets, the last that two ticks
+ * running at the same time probe a due device once.
  */
 import './setup';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const recorder = vi.hoisted(() => ({ recording: false, statements: [] as Array<{ query: string; params: unknown }> }));
 
@@ -34,6 +35,7 @@ import { monitorDefinitions, scripts } from '../../db/schema';
 import { processScriptMonitorTick } from '../../jobs/monitorScriptWorker';
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
 import { alertDevice, alertMonitor, alertPolicy, alertTenant, orgOwned, type PolicyOwner } from './alertEvaluationFixtures';
+import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
 import { policyWinnerFleet, setOnline } from './policyWinnerFleet';
 import { sys } from './policySetFixtures';
 import { getTestDb } from './setup';
@@ -86,8 +88,11 @@ async function ageProbes(deviceId: string, minutes: number): Promise<void> {
 }
 
 beforeEach(() => { recorder.recording = false; });
+afterEach(clearStatementFaults);
 
 describe('statements of one script-monitor tick (#14572)', () => {
+  // The single-flight lock, the monitors, their online devices, the three reads
+  // of the resolution, and each monitor's newest probes.
   /** `monitors` org-wide monitors over `devices` online devices, all probed once already: the ordinary minute, nothing due. */
   async function quietTick(monitors: number, devices: number) {
     const t = await alertTenant();
@@ -107,7 +112,7 @@ describe('statements of one script-monitor tick (#14572)', () => {
   }
 
   runDb('2 monitors over 10 devices', async () => {
-    expect(await quietTick(2, 10)).toEqual({ statements: 7, policy: 3 });
+    expect(await quietTick(2, 10)).toEqual({ statements: 8, policy: 3 });
   });
 
   runDb.each([[1, 10], [2, 3]])('%i monitor(s) over %i devices: the same policy reads', async (monitors, devices) => {
@@ -203,5 +208,87 @@ describe('an offline device (#14572)', () => {
     await getTestDb().execute(sql`UPDATE configuration_policies SET status = 'active'`);
     await processScriptMonitorTick();
     expect(await probesOf(online)).toBe(1);
+  });
+});
+
+describe('two ticks at the same time (#14572)', () => {
+  /**
+   * Run `during` while a first tick has read its due devices and is stopped at its first probe:
+   * SHARE mode lets the ticks read `script_executions` but not write it.
+   */
+  async function whileTickIsStopped(during: () => Promise<void>) {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+    const holder = getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`LOCK TABLE script_executions IN SHARE MODE`);
+      locked();
+      await released;
+    });
+    await isLocked;
+    const first = processScriptMonitorTick();
+    try {
+      await waitingWrites(1);
+      await during();
+    } finally {
+      release();
+      await holder;
+    }
+    return first;
+  }
+
+  /** Wait until `count` transactions are stopped at the table. */
+  async function waitingWrites(count: number) {
+    await vi.waitFor(async () => {
+      const [row] = Array.from(await getTestDb().execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM pg_locks WHERE relation = 'script_executions'::regclass AND NOT granted
+      `));
+      expect(row!.n).toBe(count);
+    }, { timeout: 5_000, interval: 25 });
+  }
+
+  runDb('probe each due device once; the tick after the skipped one catches up without a burst', async () => {
+    const t = await alertTenant();
+    const due = [await alertDevice(t), await alertDevice(t), await alertDevice(t)];
+    const late = await alertDevice(t);
+    await setOnline(due);
+    const attach = [{ monitorId: await scriptMonitor(orgOwned(t)) }, { monitorId: await scriptMonitor(orgOwned(t)) }];
+    await alertPolicy(orgOwned(t), { monitors: { attach }, assignments: [{ level: 'organization', targetId: t.orgId }] });
+    const perDevice = async () => {
+      const sent = await probes();
+      return [...due, late].map((id) => attach.map(({ monitorId }) =>
+        sent.filter((p) => p.device_id === id && p.monitor_id === monitorId).length));
+    };
+
+    let second!: ReturnType<typeof processScriptMonitorTick>;
+    const first = await whileTickIsStopped(async () => {
+      // Due since the first tick read its devices: only a later tick can probe it.
+      await setOnline([late]);
+      second = processScriptMonitorTick();
+      // Either it gives way, or it stops at its own first probe.
+      await Promise.race([second, waitingWrites(2)]);
+    });
+
+    const secondResult = await second;
+    expect(await perDevice()).toEqual([[1, 1], [1, 1], [1, 1], [0, 0]]);
+    expect(first).toMatchObject({ overlapped: false, dispatched: 6, errors: 0 });
+    expect(secondResult).toEqual({ overlapped: true, monitorsConsidered: 0, devicesConsidered: 0, dispatched: 0, skipped: 0, errors: 0 });
+
+    expect(await processScriptMonitorTick()).toMatchObject({ overlapped: false, dispatched: 2, errors: 0 });
+    expect(await perDevice()).toEqual([[1, 1], [1, 1], [1, 1], [1, 1]]);
+  });
+
+  runDb('a tick that fails gives the lock back', async () => {
+    const t = await alertTenant();
+    const device = await alertDevice(t);
+    await setOnline([device]);
+    await alertPolicy(orgOwned(t), {
+      monitors: { attach: [{ monitorId: await scriptMonitor(orgOwned(t)) }] }, assignments: [{ level: 'organization', targetId: t.orgId }],
+    });
+    await failWritesOn('script_executions');
+    await expect(processScriptMonitorTick()).rejects.toThrow();
+    await clearStatementFaults();
+    expect(await processScriptMonitorTick()).toMatchObject({ overlapped: false, dispatched: 1 });
   });
 });

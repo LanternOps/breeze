@@ -31,6 +31,13 @@
  * probed on the next tick if its interval has passed (once, however many
  * intervals it missed) and otherwise when the rest of it has.
  *
+ * SINGLE FLIGHT: a tick reads every due device first and sends afterwards, so
+ * two ticks at the same time would both find, and probe, the same devices. Each
+ * takes `pg_try_advisory_xact_lock('monitor-script-tick')` first and gives way
+ * when it is held (a tick may outlast its schedule, and several worker
+ * processes may run one). A tick that gave way is a skipped tick like the one
+ * above: the next one probes what is due then, once.
+ *
  * OVERRIDES: a config-policy attachment can override `intervalMinutes` /
  * `timeoutSeconds` per device (scriptKind.overridableKeys) — see
  * `alertService.ts`'s own `applyOverrides(spec, base, effective.overrides)`
@@ -81,6 +88,8 @@ const PARTNER_FANOUT_ORG_LIMIT = 500;
 const LAST_PROBE_BATCH_SIZE = 500;
 
 export interface ScriptMonitorTickResult {
+  /** Another tick was still running, so this one did nothing. */
+  overlapped: boolean;
   monitorsConsidered: number;
   /** Online devices only (#14572), once per monitor whose organizations hold them. */
   devicesConsidered: number;
@@ -218,12 +227,22 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
   const pendingDeliveries: Array<{ commandId: string; deviceId: string; deliver: () => Promise<unknown> }> = [];
   const tick = await runWithSystemDbAccess(async () => {
     const result: ScriptMonitorTickResult = {
+      overlapped: false,
       monitorsConsidered: 0,
       devicesConsidered: 0,
       dispatched: 0,
       skipped: 0,
       errors: 0,
     };
+
+    // Held until this transaction ends, when its probes are visible to the next tick.
+    const [lock] = (await db.execute(
+      sql`SELECT pg_try_advisory_xact_lock(hashtext('monitor-script-tick')) AS locked`,
+    )) as unknown as Array<{ locked: boolean }>;
+    if (!lock?.locked) {
+      console.debug('[monitorScriptWorker] Another script-monitor tick is still running; skipping this one');
+      return { ...result, overlapped: true };
+    }
 
     const monitorRows = await db
       .select()
