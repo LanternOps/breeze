@@ -321,3 +321,44 @@ describe('InboundEmailCard', () => {
     },
   );
 });
+
+describe('InboundEmailCard: changing the address', () => {
+  async function askToChange(cfg: Partial<CfgShape>, value: string) {
+    const nativeConfirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fetchWithAuth.mockReset().mockImplementation(async (url: string) =>
+      jsonRes(url === '/ticket-config' ? { data: { inbound: { ...CFG, ...cfg } } } : { data: [] }));
+    render(<InboundEmailCard />);
+    fireEvent.change(await screen.findByTestId('inbound-localpart'), { target: { value } });
+    fireEvent.click(screen.getByTestId('inbound-localpart-save'));
+    const dialog = await screen.findByTestId('inbound-address-dialog');
+    expect(nativeConfirm).not.toHaveBeenCalled();
+    return dialog;
+  }
+  const patches = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+
+  it('says that a chosen address stops working, and which one never does', async () => {
+    const dialog = await askToChange({ inboundLocalPart: 'help', address: 'help@tickets.example.com' }, 'support');
+    expect(dialog).toHaveTextContent('Mail to help@tickets.example.com stops reaching you');
+    expect(dialog).toHaveTextContent('acme@tickets.example.com always keeps working');
+    expect(dialog).not.toHaveTextContent('will still reach you');
+    expect(patches()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('inbound-address-confirm'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(JSON.parse(patches()[0]![1].body)).toEqual({ inboundLocalPart: 'support' });
+  });
+
+  it.each([
+    ['the first change', { inboundLocalPart: null }],
+    ['the original address chosen by hand', { inboundLocalPart: 'acme' }],
+  ])('promises that the current address keeps working for %s', async (_name, cfg) => {
+    const dialog = await askToChange(cfg, 'support');
+    expect(dialog).toHaveTextContent('acme@tickets.example.com will still reach you');
+    expect(dialog).not.toHaveTextContent('stops');
+  });
+
+  it('changes nothing when the question is cancelled', async () => {
+    await askToChange({}, 'support');
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(patches()).toHaveLength(0);
+  });
+});

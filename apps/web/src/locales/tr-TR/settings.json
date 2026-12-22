@@ -1816,7 +1816,7 @@
     "saveError": "Gelen e-posta ayarları kaydedilemedi — oturumunuzun MFA'nın yeniden doğrulanması gerekebilir. Tekrar dene.",
     "orgNotAccessible": "Bu organizasyon ortağınızın bünyesinde mevcut değil.",
     "saved": "Gelen e-posta ayarları kaydedildi",
-    "changeAddressConfirm": "Mevcut adresinizi kullanan müşteriler size ulaşmaya devam edecek. Yeni yanıtlar yeni adresten gönderilecektir. Değiştirmek mi?",
+    "changeAddressConfirm": "{{current}} adresini kullanan müşteriler size ulaşmaya devam edecek. Yeni yanıtlar {{next}} adresinden gönderilecek.",
     "addressUpdated": "Gelen adresi güncellendi",
     "addressCopied": "Gelen adresi kopyalandı",
     "loadFailed": "Gelen e-posta ayarları yüklenemedi.",
@@ -1868,7 +1868,10 @@
       "ticketSubject": "E-posta senkronize edilmiyor",
       "requesterName": "Örnek Talep Eden Kişi",
       "partnerName": "Şirketiniz"
-    }
+    },
+    "changeAddressTitle": "Gelen e-posta adresi değiştirilsin mi?",
+    "changeAddress": "Adresi değiştir",
+    "changeAddressStops": "Adresi değiştirdiğiniz anda {{current}} adresine gönderilen e-postalar size ulaşmaz. Önce bu adresi kullanan müşterilere haber verin. {{permanent}} her zaman çalışmaya devam eder. Yeni yanıtlar {{next}} adresinden gönderilecek."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Onay tamamlanmadı",
@@ -6689,7 +6692,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Bunlar iş ortağı çapındaki SLA varsayılanlarınızdır. Her bilet, geçerli olan en spesifik SLA değerini kullanır - bilet başına geçersiz kılma, ardından kategorisi, ardından organizasyon geçersiz kılma - ve aksi takdirde bu varsayılanlara geri döner. Yerleşik varsayılanı (yalnızca Acil ve Yüksek) kullanmak için bir alanı boş bırakın.",
     "couldnTSavePrioritiesAndSLAsRetry": "Öncelikler ve SLA'lar kaydedilemedi. Tekrar dene.",
     "saving": "Kaydediliyor…",
-    "save": "Kaydet"
+    "save": "Kaydet",
+    "slaTimeFormat": "Hedefleri dakika olarak veya 4h ya da 1h 30m gibi saatle girin.",
+    "slaTimeInvalid": "Bu bir süre değil. Dakika ya da 4h veya 1h 30m gibi saat ve dakika girin; en fazla bir yıl."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Durum güncellendi",

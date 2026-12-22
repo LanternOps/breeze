@@ -1816,7 +1816,7 @@
     "saveError": "Não foi possível salvar as configurações de e-mail de entrada — talvez sua sessão precise de nova verificação MFA. Tente novamente.",
     "orgNotAccessible": "Essa organização não está disponível no seu parceiro.",
     "saved": "Configurações de e-mail de entrada salvas",
-    "changeAddressConfirm": "Os clientes que usam seu endereço atual ainda conseguirão entrar em contato. Novas respostas serão enviadas pelo novo endereço. Alterá-lo?",
+    "changeAddressConfirm": "Os clientes que usam {{current}} ainda conseguirão entrar em contato. As novas respostas serão enviadas de {{next}}.",
     "addressUpdated": "Endereço de entrada atualizado",
     "addressCopied": "Endereço de entrada copiado",
     "loadFailed": "Falha ao carregar as configurações de e-mail de entrada.",
@@ -1868,7 +1868,10 @@
       "ticketSubject": "E-mail não sincroniza",
       "requesterName": "Solicitante de exemplo",
       "partnerName": "Sua empresa"
-    }
+    },
+    "changeAddressTitle": "Alterar o endereço de entrada?",
+    "changeAddress": "Alterar endereço",
+    "changeAddressStops": "Os e-mails para {{current}} deixam de chegar a você assim que o endereço for alterado. Avise antes os clientes que o usam. {{permanent}} sempre continua funcionando. As novas respostas serão enviadas de {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consentimento não concluído",
@@ -6689,7 +6692,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Estes são os padrões de SLA do parceiro. Cada chamado usa o SLA aplicável mais específico (substituição do chamado, da categoria e depois da organização); caso contrário, usa estes padrões. Deixe um campo em branco para usar o padrão integrado (somente Urgente e Alta).",
     "couldnTSavePrioritiesAndSLAsRetry": "Não foi possível salvar prioridades e SLAs. Tente novamente.",
     "saving": "Salvando…",
-    "save": "Salvar"
+    "save": "Salvar",
+    "slaTimeFormat": "Informe as metas em minutos ou com horas, por exemplo 4h ou 1h 30m.",
+    "slaTimeInvalid": "Não é um tempo. Informe minutos, ou horas e minutos como 4h ou 1h 30m, até um ano."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status atualizado",

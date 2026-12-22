@@ -1816,7 +1816,7 @@
     "saveError": "Die Einstellungen für eingehende E-Mails konnten nicht gespeichert werden – Ihre Sitzung erfordert möglicherweise eine erneute Bestätigung für MFA. Wiederholen.",
     "orgNotAccessible": "Diese Organisation ist bei Ihrem Partner nicht verfügbar.",
     "saved": "Einstellungen für eingehende E-Mails gespeichert",
-    "changeAddressConfirm": "Kunden, die Ihre aktuelle Adresse verwenden, werden Sie weiterhin erreichen. Neue Antworten werden von der neuen Adresse gesendet. Ändern?",
+    "changeAddressConfirm": "Kunden, die {{current}} verwenden, erreichen Sie weiterhin. Neue Antworten werden von {{next}} gesendet.",
     "addressUpdated": "Eingehende Adresse aktualisiert",
     "addressCopied": "Eingehende Adresse kopiert",
     "loadFailed": "Die Einstellungen für eingehende E-Mails konnten nicht geladen werden.",
@@ -1868,7 +1868,10 @@
       "ticketSubject": "E-Mail wird nicht synchronisiert",
       "requesterName": "Beispiel-Anfragender",
       "partnerName": "Ihr Unternehmen"
-    }
+    },
+    "changeAddressTitle": "Eingangsadresse ändern?",
+    "changeAddress": "Adresse ändern",
+    "changeAddressStops": "E-Mails an {{current}} erreichen Sie nicht mehr, sobald Sie die Adresse ändern. Informieren Sie vorher die Kunden, die sie verwenden. {{permanent}} funktioniert immer weiter. Neue Antworten werden von {{next}} gesendet."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Zustimmung nicht abgeschlossen",
@@ -6626,7 +6629,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Dies sind Ihre partnerweiten SLA-Standardwerte. Jedes Ticket verwendet den spezifischsten SLA, der gilt – eine Überschreibung pro Ticket, dann seine Kategorie, dann eine Überschreibung der Organisation – und greift ansonsten auf diese Standardwerte zurück. Lassen Sie ein Feld leer, um die integrierte Standardeinstellung zu verwenden (nur „Dringend“ und „Hoch“).",
     "couldnTSavePrioritiesAndSLAsRetry": "Prioritäten und SLAs konnten nicht gespeichert werden. Wiederholen.",
     "saving": "Speichern…",
-    "save": "Speichern"
+    "save": "Speichern",
+    "slaTimeFormat": "Geben Sie Ziele in Minuten oder mit Stunden an, z. B. 4h oder 1h 30m.",
+    "slaTimeInvalid": "Keine Zeitangabe. Geben Sie Minuten oder Stunden und Minuten ein, z. B. 4h oder 1h 30m, höchstens ein Jahr."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status aktualisiert",

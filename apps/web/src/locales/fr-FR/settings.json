@@ -1816,7 +1816,7 @@
     "saveError": "Impossible d’enregistrer les paramètres des e-mails entrants : votre session peut nécessiter une nouvelle vérification MFA. Réessayez.",
     "orgNotAccessible": "Cette organisation n’est pas disponible sous le nom de votre partenaire.",
     "saved": "Paramètres des emails entrants enregistrés",
-    "changeAddressConfirm": "Les clients utilisant votre adresse actuelle vous contacteront toujours. De nouvelles réponses seront envoyées depuis la nouvelle adresse. Changer ?",
+    "changeAddressConfirm": "Les clients qui utilisent {{current}} pourront toujours vous joindre. Les nouvelles réponses seront envoyées depuis {{next}}.",
     "addressUpdated": "Adresse entrante mise à jour",
     "addressCopied": "Adresse entrante copiée",
     "loadFailed": "Les paramètres des emails entrants n’ont pas réussi à se charger.",
@@ -1868,7 +1868,10 @@
       "ticketSubject": "Email qui ne se synchronise pas",
       "requesterName": "Demandeur d’exemple",
       "partnerName": "Votre entreprise"
-    }
+    },
+    "changeAddressTitle": "Modifier l’adresse de réception ?",
+    "changeAddress": "Modifier l’adresse",
+    "changeAddressStops": "Les e-mails envoyés à {{current}} ne vous parviennent plus dès que vous modifiez l’adresse. Prévenez d’abord les clients qui l’utilisent. {{permanent}} fonctionne toujours. Les nouvelles réponses seront envoyées depuis {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consentement non finalisé",
@@ -6626,7 +6629,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Ce sont vos valeurs par défaut pour tous vos partenaires SLA. Chaque ticket utilise le SLA le plus spécifique qui s’applique — un override par ticket, puis sa catégorie, puis un override d’organisation — et revient à ces paramètres par défaut sinon. Laissez un champ vide pour utiliser le code par défaut intégré (Urgent et Élevé uniquement).",
     "couldnTSavePrioritiesAndSLAsRetry": "Impossible d’enregistrer les priorités et les SLA. Réessayez.",
     "saving": "Enregistrement...",
-    "save": "Enregistrer"
+    "save": "Enregistrer",
+    "slaTimeFormat": "Saisissez les objectifs en minutes ou avec des heures, par exemple 4h ou 1h 30m.",
+    "slaTimeInvalid": "Ce n’est pas une durée. Saisissez des minutes, ou des heures et des minutes comme 4h ou 1h 30m, un an au maximum."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Statut mis à jour",

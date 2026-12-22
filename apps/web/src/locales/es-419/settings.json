@@ -1816,7 +1816,7 @@
     "saveError": "No se pudo guardar la configuración del correo electrónico entrante; es posible que su sesión necesite una nueva verificación MFA. Reintentar.",
     "orgNotAccessible": "Esa organización no está disponible bajo su socio.",
     "saved": "Configuración de correo electrónico entrante guardada",
-    "changeAddressConfirm": "Los clientes que utilicen su dirección actual seguirán comunicándose con usted. Las nuevas respuestas se enviarán desde la nueva dirección. ¿Cambiarlo?",
+    "changeAddressConfirm": "Los clientes que usen {{current}} seguirán comunicándose con usted. Las nuevas respuestas se enviarán desde {{next}}.",
     "addressUpdated": "Dirección entrante actualizada",
     "addressCopied": "Dirección entrante copiada",
     "loadFailed": "La configuración del correo electrónico entrante no se pudo cargar.",
@@ -1868,7 +1868,10 @@
       "ticketSubject": "El correo electrónico no se sincroniza",
       "requesterName": "Solicitante de muestra",
       "partnerName": "Su Empresa"
-    }
+    },
+    "changeAddressTitle": "¿Cambiar la dirección de entrada?",
+    "changeAddress": "Cambiar dirección",
+    "changeAddressStops": "El correo enviado a {{current}} deja de llegarle en cuanto cambie la dirección. Avise antes a los clientes que la usan. {{permanent}} siempre sigue funcionando. Las nuevas respuestas se enviarán desde {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consentimiento no completado",
@@ -6626,7 +6629,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Estos son los valores predeterminados de SLA en todo el socio. Cada ticket utiliza el SLA más específico que se aplica (una anulación por ticket, luego su categoría y luego una anulación de organización) y, de lo contrario, recurre a estos valores predeterminados. Deje un campo en blanco para utilizar el valor predeterminado integrado (solo Urgente y Alto).",
     "couldnTSavePrioritiesAndSLAsRetry": "No se pudieron guardar prioridades y SLA. Reintentar.",
     "saving": "Guardando…",
-    "save": "Guardar"
+    "save": "Guardar",
+    "slaTimeFormat": "Escriba los objetivos en minutos o con horas, por ejemplo 4h o 1h 30m.",
+    "slaTimeInvalid": "No es un tiempo. Escriba minutos, u horas y minutos como 4h o 1h 30m, hasta un año."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Estado actualizado",

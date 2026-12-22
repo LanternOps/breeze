@@ -1816,7 +1816,7 @@
     "saveError": "Impossibile salvare le impostazioni email in ingresso: la sessione potrebbe richiedere una nuova verifica MFA. Riprova.",
     "orgNotAccessible": "Questa organizzazione non è disponibile sotto il tuo partner.",
     "saved": "Impostazioni email in ingresso salvate",
-    "changeAddressConfirm": "I clienti che usano il tuo indirizzo attuale continueranno a raggiungerti. Le nuove risposte verranno inviate dal nuovo indirizzo. Vuoi cambiarlo?",
+    "changeAddressConfirm": "I clienti che usano {{current}} continueranno a raggiungerti. Le nuove risposte verranno inviate da {{next}}.",
     "addressUpdated": "Indirizzo in ingresso aggiornato",
     "addressCopied": "Indirizzo in ingresso copiato",
     "loadFailed": "Impossibile caricare le impostazioni email in ingresso.",
@@ -1868,7 +1868,10 @@
       "ticketSubject": "email non sincronizzata",
       "requesterName": "Richiedente di esempio",
       "partnerName": "La tua azienda"
-    }
+    },
+    "changeAddressTitle": "Cambiare l’indirizzo di ricezione?",
+    "changeAddress": "Cambia indirizzo",
+    "changeAddressStops": "Le e-mail inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consenso non completato",
@@ -6679,7 +6682,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Questi sono gli SLA predefiniti a livello partner. Ogni ticket usa lo SLA più specifico applicabile — una sovrascrittura per-ticket, poi la sua categoria, poi una sovrascrittura dell'organizzazione — e altrimenti usa questi valori predefiniti. Lascia un campo vuoto per usare il valore predefinito integrato (solo Urgente e Alta).",
     "couldnTSavePrioritiesAndSLAsRetry": "Impossibile salvare priorità e SLA. Riprova.",
     "saving": "Salvataggio in corso…",
-    "save": "Salva"
+    "save": "Salva",
+    "slaTimeFormat": "Inserisci gli obiettivi in minuti o con le ore, ad esempio 4h o 1h 30m.",
+    "slaTimeInvalid": "Non è una durata. Inserisci i minuti, oppure ore e minuti come 4h o 1h 30m, al massimo un anno."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Stato aggiornato",
