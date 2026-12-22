@@ -332,6 +332,18 @@ func (a *autoSelection) driveKey(name string) string {
 	return name[:i] + foldVolumeKey(vol[i:]) + name[i+2:]
 }
 
+// A bare drive without a separator selects the whole drive when it is read
+// through a shadow copy, but Windows path functions (which clean it to
+// `C:.`) read it as the current folder of that drive. In the extended
+// namespace (`\\?\C:`) they already treat it as the whole drive.
+func (a *autoSelection) bareDrive(root string) (string, bool) {
+	if a == nil || a.volumeName == nil {
+		return "", false
+	}
+	vol := a.volumeName(root)
+	return vol, len(vol) == 2 && vol[1] == ':' && (root == vol || root == vol+".")
+}
+
 func (a *autoSelection) relative(root, key string) (string, error) {
 	if a == nil || len(a.windowsRoots) == 0 {
 		return filepath.Rel(root, key)
@@ -341,6 +353,11 @@ func (a *autoSelection) relative(root, key string) (string, error) {
 	// A failed lookup still permits a gap to protect the last known copy.
 	if len(key) >= len(root) && a.aliases[root][key[:len(root)]] == distinctRoot {
 		return "", os.ErrNotExist
+	}
+	// Without a shadow copy the walk names files relative to the current
+	// folder. Leave those names to the bare drive as it is.
+	if drive, ok := a.bareDrive(root); ok && len(key) > len(drive) && os.IsPathSeparator(key[len(drive)]) {
+		root = drive + string(os.PathSeparator)
 	}
 	if a.rel != nil {
 		return a.rel(root, key)

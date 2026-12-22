@@ -100,6 +100,9 @@ func (c *seedCheckpoint) protectPath(name string, skipped bool) error {
 	}
 	// Descendants form one contiguous interval only AFTER the separator.
 	prefix := strings.TrimSuffix(name, string(os.PathSeparator)) + string(os.PathSeparator)
+	if drive, ok := c.names.bareDrive(name); ok {
+		prefix = drive // both rooted names and those relative to its current folder
+	}
 	return r.folded.Add(append(spoolKey(prefix), descendants))
 }
 
