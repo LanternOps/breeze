@@ -28,20 +28,33 @@ import (
 // rules are covered by bare_drive_root_windows_test.go.
 func bareDriveMachine(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("a drive letter is real here, see bare_drive_root_windows_test.go")
-	}
+	skipOnWindows(t)
 	withWindowsVolumeName(t)
 	t.Chdir(t.TempDir())
 	settledFile(t, mkdirs(t, `C:`), "System32file", "wrong folder")
 	bareDriveTree(t, `C:\`)
 }
 
+// skipOnWindows runs before any subtest: a parent whose subtests all skip
+// still counts as passed.
+func skipOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("a drive letter is real here, see bare_drive_root_windows_test.go")
+	}
+}
+
 // bareDriveTree fills the root of a drive, or the shadow copy of one.
 func bareDriveTree(t *testing.T, root string) {
 	t.Helper()
-	settledFile(t, mkdirs(t, filepath.Join(root, "Data")), "f", "data")
-	settledFile(t, mkdirs(t, filepath.Join(root, "Users", "a")), "g", "users")
+	for _, name := range []string{
+		settledFile(t, mkdirs(t, filepath.Join(root, "Data")), "f", "data"),
+		settledFile(t, mkdirs(t, filepath.Join(root, "Users", "a")), "g", "users"),
+	} {
+		if err := os.Chmod(name, 0o644); err != nil { // whatever the umask
+			t.Fatal(err)
+		}
+	}
 }
 
 func mkdirs(t *testing.T, dir string) string {
@@ -82,6 +95,7 @@ func storedManifest(t *testing.T, store *mockProvider, job *BackupJob) *Snapshot
 }
 
 func TestBareDriveSelectionCoversTheDriveWithoutAShadowCopy(t *testing.T) {
+	skipOnWindows(t)
 	for _, pass := range eachFilePass {
 		for name, vssProvider := range map[string]*fakeVSSProvider{
 			"VSS off":               nil,
@@ -113,6 +127,9 @@ func TestBareDriveSelectionCoversTheDriveWithoutAShadowCopy(t *testing.T) {
 				if vssProvider != nil && !slices.Equal(vssProvider.requestedVolumes, []string{"C:"}) {
 					t.Errorf("requested volumes %q", vssProvider.requestedVolumes)
 				}
+				if vssProvider != nil && vssProvider.session != nil && !strings.Contains(job.Warning, `read from the live volume, not the VSS shadow copy: C:\`) {
+					t.Errorf("no live read warning: %q", job.Warning)
+				}
 			})
 		}
 	}
@@ -122,6 +139,7 @@ func TestBareDriveSelectionCoversTheDriveWithoutAShadowCopy(t *testing.T) {
 // base, and the interrupted run after it left a journal. Neither may stand in
 // for a file of the drive, and none of the old names may survive.
 func TestBareDriveSelectionReplacesABackupOfTheWrongFolder(t *testing.T) {
+	skipOnWindows(t)
 	for _, pass := range eachFilePass {
 		t.Run(pass, func(t *testing.T) {
 			bareDriveMachine(t)
@@ -189,6 +207,7 @@ func TestBareDriveSelectionWithAShadowCopyIsUnchanged(t *testing.T) {
 ` + wantG + `
 {"headerUpdate":{"snapshotId":"ID","createdAt":"TIME","identity":"*backup.mockProvider|C:","formatVersion":2,"baseDecided":true,"publishedObjects":[{"role":"manifest","key":"snapshots/ID/manifest.json","sha256":"DIGEST","size":SIZE}],"verificationAware":true}}
 `
+	skipOnWindows(t)
 	for _, pass := range eachFilePass {
 		t.Run(pass, func(t *testing.T) {
 			bareDriveMachine(t)
@@ -238,7 +257,7 @@ func TestBareDriveSelectionWithAShadowCopyIsUnchanged(t *testing.T) {
 func TestDriveRoot(t *testing.T) {
 	defer SetVolumeNameForTest(windowsVolumeName2)()
 	for in, want := range map[string]string{
-		`C:`: `C:\`, `c:`: `c:\`, `\\?\C:`: `\\?\C:\`, `\\?\c:`: `\\?\c:\`, `//?/C:`: `//?/C:\`,
+		`C:`: `C:\`, `c:`: `c:\`, `\\?\C:`: `\\?\C:\`, `\\?\c:`: `\\?\c:\`, `\\.\C:`: `\\.\C:\`, `//?/C:`: `//?/C:\`,
 		// Everything else stays as configured.
 		`C:\`: `C:\`, `C:/`: `C:/`, `C:\Users`: `C:\Users`, `C:foo`: `C:foo`, `C:foo\bar`: `C:foo\bar`, `C:.`: `C:.`,
 		`\\?\C:\`: `\\?\C:\`, `\\?\C:\Users`: `\\?\C:\Users`, `\\h\c:`: `\\h\c:`, `\\server\share`: `\\server\share`,
@@ -253,9 +272,7 @@ func TestDriveRoot(t *testing.T) {
 
 // Off Windows `C:` is an ordinary folder name.
 func TestDriveRootIsWindowsOnly(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has drive letters")
-	}
+	skipOnWindows(t)
 	paths := []string{"C:", `\\?\C:`, "/srv/C:"}
 	if got, _ := walkRoots(paths, nil); !slices.Equal(got, paths) {
 		t.Errorf("roots %q, want %q", got, paths)
@@ -313,6 +330,7 @@ func TestBareDriveSeedInventoryListsTheDrive(t *testing.T) {
 	req := &inventoryRequest{ctx: t.Context(), stateDir: filepath.Join(t.TempDir(), "state"), layout: "L", filter: "F",
 		visit: func(r seedinventory.Record) error { got = append(got, r.Path); return nil }}
 	restore := SetVolumeNameForTest(filepath.VolumeName) // an earlier agent
+	defer restore()
 	err := m.collectInventory(req)
 	restore()
 	if want := []string{"path_0/System32file"}; err != nil || !slices.Equal(got, want) {
@@ -340,6 +358,7 @@ func TestBareDriveSeedSeriesCoversTheDrive(t *testing.T) {
 	s := newSeriesServer(t, 0)
 	s.root = "C:"
 	restore := SetVolumeNameForTest(filepath.VolumeName) // an earlier agent
+	defer restore()
 	first := s.slice(t, 10, "", "")
 	restore()
 	if got := fileNames(first.Files); len(got) != 1 || !strings.HasSuffix(got[0], "System32file") {
@@ -375,5 +394,19 @@ func TestBareDriveSeedProtectsAnEmptyDrive(t *testing.T) {
 	last := s.slice(t, 10, "", "")
 	if got := fileNames(last.Files); !slices.Equal(got, bareDriveLive) || !slices.Contains(last.Coverage.UnknownSubtrees, `C:\`) {
 		t.Errorf("holds %q, unknown %q; want the earlier files kept", got, last.Coverage.UnknownSubtrees)
+	}
+}
+
+// A slice that reads a shadow copy lists the whole drive too.
+func TestBareDriveSeedSliceWithAShadowCopy(t *testing.T) {
+	bareDriveMachine(t)
+	s := newSeriesServer(t, 0)
+	s.root = "C:"
+	shadow := t.TempDir()
+	bareDriveTree(t, shadow)
+	s.vss = &fakeVSSProvider{session: &vss.VSSSession{ShadowPaths: map[string]string{"C:": shadow}}}
+	first := s.slice(t, 10, "", "")
+	if got, want := fileNames(first.Files), []string{"C:/Data/f", "C:/Users/a/g"}; !slices.Equal(got, want) || first.Coverage.RootViews["path_0"] != "shadow" {
+		t.Errorf("slice holds %q, %v; want %q from the shadow copy", got, first.Coverage.RootViews, want)
 	}
 }

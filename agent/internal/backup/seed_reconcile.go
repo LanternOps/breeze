@@ -157,8 +157,8 @@ func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunc
 // pre-seeding carry under an unknown subtree may predate those labels.
 func (c *seedCheckpoint) stageClosing(f SnapshotFile) error {
 	key := journalEntryKey(f)
-	// By the configured strings: a bare drive letter matches nothing here and
-	// keeps the order such a manifest has always had, by live name.
+	// By the configured strings, so that the entries keep the order they have
+	// always had. `C:` matches nothing here, which leaves them by live name.
 	for i, root := range c.selection {
 		label := fmt.Sprintf("path_%d", i)
 		if f.SeedRoot != "" && f.SeedRoot != label {

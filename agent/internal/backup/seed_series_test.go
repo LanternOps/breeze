@@ -27,6 +27,7 @@ type seriesServer struct {
 	defaultState              bool
 	extraRoots                []string
 	excludes                  []string
+	vss                       *fakeVSSProvider // nil reads the live volume
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -218,6 +219,9 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 		m.config.JobID = brokeredOtherJob
 	}
 	m.config.Paths = append(m.config.Paths, s.extraRoots...)
+	if s.vss != nil {
+		m.config.VSSEnabled, m.config.VSSProvider = true, s.vss
+	}
 	base := s.base
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att

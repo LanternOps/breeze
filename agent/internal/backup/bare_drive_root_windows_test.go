@@ -124,6 +124,7 @@ func TestBareDriveOnWindowsReplacesABackupOfTheCurrentDirectory(t *testing.T) {
 			store := newMockProvider()
 			m := NewBackupManager(BackupConfig{Provider: store, Paths: []string{drive}, StagingDir: t.TempDir(), AgentID: "agent"})
 			restore := earlierAgent()
+			defer restore()
 			job, err := m.RunBackupContext(t.Context(), nil)
 			restore()
 			if err != nil {
@@ -175,6 +176,7 @@ func TestBareDriveOnWindowsSeedSeriesCoversTheDrive(t *testing.T) {
 	s := newSeriesServer(t, 0)
 	s.root = drive
 	restore := earlierAgent()
+	defer restore()
 	first := s.slice(t, 10, "", "")
 	restore()
 	if got, want := fileNames(first.Files), []string{drive + "System32file"}; !slices.Equal(got, want) {
@@ -201,4 +203,21 @@ func TestBareDriveOnWindowsSeedSeriesCoversTheDrive(t *testing.T) {
 	if !slices.Equal(order, want) {
 		t.Errorf("entries in order %q, want %q", order, want)
 	}
+}
+
+// A slice without a shadow copy continues one that had it: every file goes
+// up once.
+func TestBareDriveOnWindowsSeedSeriesContinuesWithoutAShadowCopy(t *testing.T) {
+	drive, dir := bareDrive(t)
+	s := newSeriesServer(t, 0)
+	s.root = drive
+	s.vss = &fakeVSSProvider{session: &vss.VSSSession{ShadowPaths: map[string]string{drive: dir}}}
+	if got := fileNames(s.slice(t, 1, "", "").Files); len(got) != 1 {
+		t.Fatalf("first slice holds %q, want one file", got)
+	}
+	s.vss = nil
+	if got, want := fileNames(s.slice(t, 10, "", "").Files), bareDriveNames(drive); !slices.Equal(got, want) {
+		t.Errorf("series holds %q, want %q", got, want)
+	}
+	s.once(t, 3)
 }
