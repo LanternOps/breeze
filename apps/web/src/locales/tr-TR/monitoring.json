@@ -166,7 +166,8 @@
       "generic": "Bir şeyler ters gitti",
       "invalidCondition": "Bazı koşul değerleri eksik veya aralık dışında. Hiçbir şey kaydedilmedi.",
       "invalidResponses": "Bazı yanıt ayarları eksik veya aralık dışında. Hiçbir şey kaydedilmedi.",
-      "restartServiceRequiresName": "Hizmeti yeniden başlatmak bir hizmet adı gerektirir."
+      "restartServiceRequiresName": "Hizmeti yeniden başlatmak bir hizmet adı gerektirir.",
+      "attachments": "Politika listesi yenilenemedi."
     },
     "saved": "Monitör kaydedildi",
     "deleted": "Monitör silindi",
@@ -430,7 +431,8 @@
       "attach": "Monitör eklenemedi",
       "detach": "Monitör kaldırılamadı",
       "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
-      "loadMonitors": "Monitörler yüklenemedi."
+      "loadMonitors": "Monitörler yüklenemedi.",
+      "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },
     "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
     "organizationGroups": "Kuruluş grupları"

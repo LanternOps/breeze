@@ -166,7 +166,8 @@
       "generic": "Algo deu errado",
       "invalidCondition": "Alguns valores da condição estão ausentes ou fora do intervalo. Nada foi salvo.",
       "invalidResponses": "Algumas configurações de resposta estão ausentes ou fora do intervalo. Nada foi salvo.",
-      "restartServiceRequiresName": "Reiniciar o serviço exige um nome de serviço."
+      "restartServiceRequiresName": "Reiniciar o serviço exige um nome de serviço.",
+      "attachments": "Não foi possível atualizar a lista de políticas."
     },
     "saved": "Monitor salvo",
     "deleted": "Monitor excluído",
@@ -430,7 +431,8 @@
       "attach": "Falha ao anexar o monitor",
       "detach": "Falha ao desanexar o monitor",
       "linkedFeature": "Os monitores desta política vêm de uma política de recurso compartilhada. Edite essa política ou escolha outra.",
-      "loadMonitors": "Não foi possível carregar os monitores."
+      "loadMonitors": "Não foi possível carregar os monitores.",
+      "loadPolicies": "Não foi possível carregar as políticas de configuração."
     },
     "partnerWideGroups": "Todas as org. (de todo o parceiro)",
     "organizationGroups": "Grupos da organização"

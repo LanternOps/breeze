@@ -166,7 +166,8 @@
       "generic": "Quelque chose a mal tourné",
       "invalidCondition": "Certaines valeurs de la condition sont manquantes ou hors limites. Rien n'a été enregistré.",
       "invalidResponses": "Certains paramètres de réponse sont manquants ou hors limites. Rien n'a été enregistré.",
-      "restartServiceRequiresName": "Le redémarrage du service nécessite un nom de service."
+      "restartServiceRequiresName": "Le redémarrage du service nécessite un nom de service.",
+      "attachments": "Impossible d’actualiser la liste des politiques."
     },
     "saved": "Moniteur enregistré",
     "deleted": "Moniteur supprimé",
@@ -430,7 +431,8 @@
       "attach": "Impossible de joindre le moniteur",
       "detach": "Impossible de détacher le moniteur",
       "linkedFeature": "Les moniteurs de cette politique proviennent d'une politique de fonctionnalité partagée. Modifiez cette politique ou choisissez-en une autre.",
-      "loadMonitors": "Impossible de charger les moniteurs."
+      "loadMonitors": "Impossible de charger les moniteurs.",
+      "loadPolicies": "Impossible de charger les politiques de configuration."
     },
     "partnerWideGroups": "Toutes les org. (à l’échelle du partenaire)",
     "organizationGroups": "Groupes d’organisation"

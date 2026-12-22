@@ -325,6 +325,9 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const softwareCatalog = useListLoad(loadSoftware);
   const aiAgents = useListLoad(loadAiAgents);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachmentsFailed, setAttachmentsFailed] = useState(false);
+  // Changes after an attach, so the affected devices are read again.
+  const [attachmentsVersion, setAttachmentsVersion] = useState(0);
   const [builtinKey, setBuiltinKey] = useState<string | null>(null);
   const [loadedName, setLoadedName] = useState<string | undefined>();
   // Null for a partner-wide monitor — DeployMonitorDialog falls back to the
@@ -486,6 +489,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       // A 200 without a monitor is not a read; `reset` would fill in defaults.
       if (typeof monitor?.kind !== 'string') throw new Error('monitor response has no monitor');
       setAttachments(Array.isArray(monitor.attachments) ? monitor.attachments : []);
+      setAttachmentsFailed(false);
       setBuiltinKey(typeof monitor.builtinKey === 'string' ? monitor.builtinKey : null);
       setMonitorOrgId(typeof monitor.orgId === 'string' ? monitor.orgId : null);
       setMonitorPartnerId(typeof monitor.partnerId === 'string' ? monitor.partnerId : null);
@@ -530,6 +534,21 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       setLoading(false);
     }
   }, [isNew, monitorId, reset]);
+
+  /** After an attach: the form, with its unsaved changes, is not touched (#14905). */
+  const fetchAttachments = useCallback(async () => {
+    try {
+      const response = await fetchWithAuth(`/monitor-definitions/${monitorId}`);
+      if (!response.ok) throw new Error(`attachments read failed (status ${response.status})`);
+      const monitor = (await response.json())?.data;
+      if (!Array.isArray(monitor?.attachments)) throw new Error('monitor response has no attachments');
+      setAttachments(monitor.attachments);
+      setAttachmentsFailed(false);
+    } catch (err) {
+      console.error('[monitor-editor] could not read the attachments', err);
+      setAttachmentsFailed(true);
+    }
+  }, [monitorId]);
 
   useEffect(() => {
     void fetchKinds();
@@ -1354,7 +1373,20 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   {t('monitoring:editor.actions.deploy')}
                 </button>
               </div>
-              {attachments.length === 0 ? (
+              {attachmentsFailed && (
+                <p role="alert" className="text-sm text-destructive">
+                  {t('monitoring:editor.errors.attachments')}{' '}
+                  <button
+                    type="button"
+                    data-testid="monitor-editor-attachments-retry"
+                    onClick={() => void fetchAttachments()}
+                    className="font-medium underline"
+                  >
+                    {t('common:actions.retry')}
+                  </button>
+                </p>
+              )}
+              {attachments.length === 0 ? !attachmentsFailed && (
                 <p className="text-sm text-muted-foreground">{t('monitoring:editor.noAttachments')}</p>
               ) : (
                 <ul className="space-y-2">
@@ -1379,7 +1411,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   ))}
                 </ul>
               )}
-              <MonitorDevicesTable monitorId={monitorId!} />
+              <MonitorDevicesTable key={attachmentsVersion} monitorId={monitorId!} />
             </section>
           )}
 
@@ -1417,7 +1449,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             onClose={() => setDeployOpen(false)}
             onDeployed={() => {
               setDeployOpen(false);
-              void fetchMonitor();
+              setAttachmentsVersion((version) => version + 1);
+              void fetchAttachments();
             }}
           />
         )}

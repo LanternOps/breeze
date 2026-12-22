@@ -37,7 +37,9 @@ function install(reads: Array<() => Response | Promise<Response>>) {
   let read = 0;
   fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
     if (input === '/monitor-definitions/m1' && init?.method === 'PATCH') return json({ data: { id: 'm1' } });
+    if (input === '/monitor-definitions/m1/attachments' && init?.method === 'POST') return json({ data: {} }, 201);
     if (input === '/monitor-definitions/m1') return reads[Math.min(read++, reads.length - 1)]();
+    if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp1', name: 'Site policy' }] });
     return json({ data: [] });
   });
 }
@@ -109,5 +111,46 @@ describe('MonitorEditor: a failed reload keeps the form (#14908)', () => {
     fireEvent.click(screen.getByTestId('monitor-editor-save'));
     fireEvent.click(await screen.findByTestId('monitor-editor-reload-retry'));
     await waitFor(() => expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Name on the server'));
+  });
+});
+
+describe('MonitorEditor: attaching reloads only the attachments (#14905)', () => {
+  const attach = async () => {
+    fireEvent.click(screen.getByTestId('monitor-editor-deploy'));
+    const select = await screen.findByTestId('deploy-monitor-existing-select');
+    await waitFor(() => expect(select).toHaveTextContent('Site policy'));
+    fireEvent.change(select, { target: { value: 'cp1' } });
+    fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+  };
+  const attached = ok({ attachments: [{ id: 'a1', configPolicyId: 'cp1', policyName: 'Site policy', enabled: true, overrides: null }] });
+
+  it('keeps unsaved text and lists the new policy', async () => {
+    install([ok(), attached]);
+    render(<MonitorEditor monitorId="m1" />);
+    fireEvent.change(await nameField(), { target: { value: 'Unsaved name' } });
+    await attach();
+    expect(await screen.findByTestId('monitor-editor-attachment-a1')).toBeInTheDocument();
+    expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Unsaved name');
+  });
+
+  it('reads the affected devices again', async () => {
+    install([ok(), attached]);
+    render(<MonitorEditor monitorId="m1" />);
+    await nameField();
+    const deviceReads = () => fetchMock.mock.calls.filter(([url]) => url === '/monitor-definitions/m1/devices').length;
+    await waitFor(() => expect(deviceReads()).toBe(1));
+    await attach();
+    await waitFor(() => expect(deviceReads()).toBe(2));
+  });
+
+  it('says so with Retry when the attachments cannot be read again', async () => {
+    install([ok(), () => json({}, 500), attached]);
+    render(<MonitorEditor monitorId="m1" />);
+    fireEvent.change(await nameField(), { target: { value: 'Unsaved name' } });
+    await attach();
+    fireEvent.click(await screen.findByTestId('monitor-editor-attachments-retry'));
+    expect(await screen.findByTestId('monitor-editor-attachment-a1')).toBeInTheDocument();
+    expect(screen.queryByTestId('monitor-editor-attachments-retry')).toBeNull();
+    expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Unsaved name');
   });
 });

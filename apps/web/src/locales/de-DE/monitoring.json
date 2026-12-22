@@ -166,7 +166,8 @@
       "generic": "Ein Fehler ist aufgetreten",
       "invalidCondition": "Einige Bedingungswerte fehlen oder liegen außerhalb des zulässigen Bereichs. Es wurde nichts gespeichert.",
       "invalidResponses": "Einige Reaktionseinstellungen fehlen oder liegen außerhalb des zulässigen Bereichs. Es wurde nichts gespeichert.",
-      "restartServiceRequiresName": "Der Dienstneustart erfordert einen Dienstnamen."
+      "restartServiceRequiresName": "Der Dienstneustart erfordert einen Dienstnamen.",
+      "attachments": "Die Liste der Richtlinien konnte nicht aktualisiert werden."
     },
     "saved": "Monitor gespeichert",
     "deleted": "Monitor gelöscht",
@@ -430,7 +431,8 @@
       "attach": "Monitor konnte nicht angehängt werden",
       "detach": "Monitor konnte nicht gelöst werden",
       "linkedFeature": "Die Monitore dieser Richtlinie stammen aus einer gemeinsamen Funktionsrichtlinie. Bearbeiten Sie diese oder wählen Sie eine andere Richtlinie.",
-      "loadMonitors": "Monitore konnten nicht geladen werden."
+      "loadMonitors": "Monitore konnten nicht geladen werden.",
+      "loadPolicies": "Konfigurationsrichtlinien konnten nicht geladen werden."
     },
     "partnerWideGroups": "Alle Org. (partnerweit)",
     "organizationGroups": "Organisationsgruppen"

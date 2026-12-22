@@ -166,7 +166,8 @@
       "generic": "Qualcosa è andato storto",
       "invalidCondition": "Alcuni valori della condizione mancano o sono fuori intervallo. Non è stato salvato nulla.",
       "invalidResponses": "Alcune impostazioni di risposta mancano o sono fuori intervallo. Non è stato salvato nulla.",
-      "restartServiceRequiresName": "Il riavvio del servizio richiede un nome di servizio."
+      "restartServiceRequiresName": "Il riavvio del servizio richiede un nome di servizio.",
+      "attachments": "Impossibile aggiornare l'elenco dei criteri."
     },
     "saved": "Monitor salvato",
     "deleted": "Monitor eliminato",
@@ -430,7 +431,8 @@
       "attach": "Impossibile collegare il monitor",
       "detach": "Impossibile scollegare il monitor",
       "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
-      "loadMonitors": "Impossibile caricare i monitor."
+      "loadMonitors": "Impossibile caricare i monitor.",
+      "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },
     "partnerWideGroups": "Tutte le org. (a livello di partner)",
     "organizationGroups": "Gruppi dell’organizzazione"
