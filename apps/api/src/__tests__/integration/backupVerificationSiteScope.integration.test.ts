@@ -118,6 +118,13 @@ describe('backup verification current-site visibility', () => {
     await check(otherDev!, 'test_restore', 'passed', 7, part);
     expect(await current()).toEqual([]);
 
+    // A check that never got its result carries no such mark; its job does.
+    await check(otherDev!, 'test_restore', 'failed', 6);
+    await check(otherDev!, 'test_restore', 'passed', 5, part);
+    expect(await current()).toEqual(['b:test_restore:failed']);
+    await db.execute(sql`UPDATE backup_jobs SET status = 'checkpointed' WHERE id = ${otherJob}`);
+    expect(await current()).toEqual([]);
+
     await check(dev!, 'integrity', 'partial', 3);
     await check(otherDev!, 'integrity', 'failed', 2);
     await check(otherDev!, 'integrity', 'failed', 1, { simulated: true });

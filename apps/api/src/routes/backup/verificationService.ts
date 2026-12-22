@@ -289,7 +289,9 @@ function listBackupVerificationsFromMemory(orgId: string, filters: VerificationF
         && later.deviceId === item.deviceId
         && later.verificationType === item.verificationType
         && toEpoch(later.startedAt) > toEpoch(item.startedAt)
-        && (later.details?.coverageKind !== 'seed_checkpoint' || item.details?.coverageKind === 'seed_checkpoint')));
+        && (later.details?.coverageKind !== 'seed_checkpoint'
+          || item.details?.coverageKind === 'seed_checkpoint'
+          || backupJobs.some((job) => job.id === item.backupJobId && String(job.status) === 'checkpointed'))));
   }
 
   rows.sort((a, b) => toEpoch(b.completedAt ?? b.startedAt) - toEpoch(a.completedAt ?? a.startedAt));
@@ -374,7 +376,14 @@ function verificationConditions(orgId: string, filters: VerificationFilters): SQ
           and ${later.startedAt} > ${failed.startedAt}
           and coalesce(${later.details}->>'simulated', 'false') <> 'true'
           and (${later.details}->>'coverageKind' is distinct from 'seed_checkpoint'
-            or ${failed.details}->>'coverageKind' = 'seed_checkpoint')
+            or ${failed.details}->>'coverageKind' = 'seed_checkpoint'
+            -- A check that got no result carries no mark, but its job does.
+            or exists (
+              select 1 from ${backupJobsTable}
+              where ${backupJobsTable.id} = ${failed.backupJobId}
+                and ${backupJobsTable.orgId} = ${failed.orgId}
+                and ${backupJobsTable.status} = 'checkpointed'
+            ))
       )`,
     );
   }
