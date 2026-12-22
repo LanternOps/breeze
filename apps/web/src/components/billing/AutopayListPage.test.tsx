@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import AutopayListPage from './AutopayListPage';
@@ -154,10 +154,12 @@ describe('sending to every client that was never asked', () => {
   ];
   const posts = () => vi.mocked(fetchWithAuth).mock.calls.filter(([, i]) => i?.method === 'POST');
   let listAnswer: () => Promise<Response>;
+  let postAnswer: unknown;
   beforeEach(() => {
     listAnswer = async () => Response.json({ data: rows });
+    postAnswer = { requested: [other], skipped: [{ orgId: id, reason: 'no_billing_contact' }] };
     vi.mocked(fetchWithAuth).mockImplementation(async (_url, init) => init?.method === 'POST'
-      ? Response.json({ requested: [other], skipped: [{ orgId: id, reason: 'no_billing_contact' }] }) : listAnswer());
+      ? Response.json(postAnswer) : listAnswer());
   });
 
   it('asks first with the number and the names, and sends nothing on Cancel', async () => {
@@ -203,6 +205,30 @@ describe('sending to every client that was never asked', () => {
     await waitFor(() => expect(screen.queryByTestId('autopay-list-stale')).toBeNull());
     expect(screen.queryByTestId(`autopay-row-${id}`)).toBeNull();
     expect(screen.getByTestId('autopay-bulk-result')).toHaveTextContent('First client: No billing contact email is available');
+  });
+
+  it.each([
+    ['answers', async () => Response.json({ data: rows.map(row => ({ ...row, status: 'requested' })) })],
+    ['fails', async () => Response.json({}, { status: 500 })],
+  ])('does not take the answer of a Retry from before a send for the list after it, when the read after the send %s', async (_name, after) => {
+    render(<AutopayListPage />);
+    fireEvent.click(await screen.findByTestId('autopay-send-now'));
+    listAnswer = async () => Response.json({}, { status: 500 });
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    const stale = await screen.findByTestId('autopay-list-stale');
+    let late!: (r: Response) => void;
+    listAnswer = () => new Promise<Response>(resolve => { late = resolve; });
+    fireEvent.click(within(stale).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(late).toBeTypeOf('function'));
+    // The other client is asked while that Retry is still on its way.
+    postAnswer = { requested: [id], skipped: [] };
+    listAnswer = after as () => Promise<Response>;
+    fireEvent.click(screen.getByTestId('autopay-send-now'));
+    fireEvent.click(await screen.findByTestId('autopay-send-now-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('autopay-send-now')).toBeNull());
+    await act(async () => late(Response.json({ data: rows })));
+    expect(screen.queryByTestId('autopay-send-now')).toBeNull();
+    if (_name === 'fails') expect(screen.getByTestId('autopay-list-stale')).toBeInTheDocument();
   });
 
   it('says that the action failed when the request itself failed, and keeps the list', async () => {

@@ -29,11 +29,16 @@ function AutopayList() {
   const [retrying, setRetrying] = useState(false);
   // Once the list was read, a failed later read only makes it old; it never takes the page away.
   const listed = useRef(false); const [stale, setStale] = useState(false);
+  // Only the read that started last counts, and none from before a send does: its
+  // rows would offer clients that were asked in the meantime.
+  const lastRead = useRef(0);
   const load = useCallback(async () => {
+    const read = ++lastRead.current;
     try { const response = await readAutopay<{ data: AutopayRow[] }>('/billing/autopay'); 
+      if (read !== lastRead.current) return;
       if (!Array.isArray(response?.data)) throw new Error('malformed autopay list');
       listed.current = true; setRows(response.data); setError(false); setStale(false); setNotEnabled(false); }
-    catch (e) { if (e instanceof AutopayNotEnabledError) { setNotEnabled(true); setError(false); } else if (listed.current) setStale(true); else setError(true); } finally { setLoading(false); }
+    catch (e) { if (read !== lastRead.current) return; if (e instanceof AutopayNotEnabledError) { setNotEnabled(true); setError(false); } else if (listed.current) setStale(true); else setError(true); } finally { if (read === lastRead.current) setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
   async function retry() { setRetrying(true); try { await load(); } finally { setRetrying(false); } }
@@ -41,6 +46,7 @@ function AutopayList() {
     if (busy || !ids.length) return; setBusy(true);
     try {
       const sent: { requested: string[]; skipped: { orgId: string; reason: string }[] } = await mutateAutopay('/billing/autopay/requests', { orgIds: ids });
+      lastRead.current += 1;
       setResult({ requested: sent.requested.length, skipped: sent.skipped.map(item => ({ ...item, name: rows.find(row => row.orgId === item.orgId)?.orgName ?? item.orgId })) });
       // Known without the reload: these are asked. Should the list stay old, "Send
       // now" must not offer them again, as a second request ends the first link.
