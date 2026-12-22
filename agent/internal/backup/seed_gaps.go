@@ -70,32 +70,43 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 	})
 }
 
+// replacedRoots are the selected folders with a file or link in their place,
+// or in the place of a folder above them.
+type replacedRoots struct {
+	leaves []string     // what replaced a folder whose content is kept
+	kept   map[int]bool // selected folders whose content is kept
+	gone   map[int]bool // missing selected items with nothing to protect against the leaf
+}
+
 // A selected folder can be a volume that is not mounted, with a file or link
 // at its mount point. Find those whose content the previous part still
 // holds, before the walk: another selected folder can hold the replacement
 // too. Such a leaf cannot be restored beside the content, so it stays out of
 // every folder. Without content there is nothing to protect.
-func (r *streamRun) replacedRoots(ctx context.Context, paths []string, checks map[int]seedinventory.RootIdentity) ([]string, error) {
-	held := map[int]bool{}
+func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, checks map[int]seedinventory.RootIdentity) (replacedRoots, error) {
+	found := replacedRoots{kept: map[int]bool{}, gone: map[int]bool{}}
+	leaves := map[int]string{}
 	for i, prior := range checks {
-		if prior.File {
-			continue
-		}
-		if info, err := os.Lstat(cleanBackupRoot(paths[i])); err == nil && !info.IsDir() {
-			held[i] = false
+		root := cleanBackupRoot(paths[i])
+		switch leaf := leafAbove(root); {
+		case leaf == "" || prior.File && leaf == root:
+		case prior.File:
+			found.gone[i] = r.selected(leaf, paths)
+		default:
+			leaves[i] = leaf
 		}
 	}
-	if len(held) == 0 {
-		return nil, nil
+	if len(leaves) == 0 {
+		return found, nil
 	}
 	names := r.seed.names
 	inside := func(key, label string) {
 		if r.seed.excluded(key, label) {
 			return
 		}
-		for i := range held {
+		for i := range leaves {
 			if rel, err := names.relative(r.seed.roots[i], key); err == nil && rel != "." && filepath.IsLocal(rel) {
-				held[i] = true
+				found.kept[i] = true
 			}
 		}
 	}
@@ -113,31 +124,57 @@ func (r *streamRun) replacedRoots(ctx context.Context, paths []string, checks ma
 			}
 			return err
 		}); err != nil {
-			return nil, err
+			return found, err
 		}
 	}
-	var replaced []string
-	for i, kept := range held {
-		if kept {
-			replaced = append(replaced, cleanBackupRoot(paths[i]))
-		} else {
+	for i, leaf := range leaves {
+		switch {
+		case found.kept[i]:
+			found.leaves = append(found.leaves, leaf)
+		case leaf == cleanBackupRoot(paths[i]):
 			checks[i] = seedinventory.RootIdentity{File: true}
+		default:
+			found.gone[i] = true
 		}
 	}
-	return replaced, nil
+	return found, nil
+}
+
+// selected reports whether the walk of any selected folder reaches path.
+func (r *streamRun) selected(path string, paths []string) bool {
+	return slices.ContainsFunc(paths, func(root string) bool {
+		rel, err := filepath.Rel(cleanBackupRoot(root), path)
+		return err == nil && filepath.IsLocal(rel)
+	}) && !r.seed.excluded(r.seed.names.liveKey(livePathForVSS(path, r.shadows)), "")
+}
+
+// leafAbove returns the file or link at path, or at the nearest name above
+// it that exists. It is empty if that is a folder.
+func leafAbove(path string) string {
+	for {
+		info, err := os.Lstat(path)
+		if err == nil && !info.IsDir() {
+			return path
+		}
+		parent := filepath.Dir(path)
+		if err == nil || parent == path {
+			return ""
+		}
+		path = parent
+	}
 }
 
 // The walk names a file as on disk, which can differ from a selection in case.
-func atReplacedRoot(path string, info func() (os.FileInfo, error), replaced []string) bool {
-	return slices.ContainsFunc(replaced, func(root string) bool {
-		if path == root || !strings.EqualFold(path, root) {
-			return path == root
+func (r replacedRoots) leaf(path string) bool {
+	return slices.ContainsFunc(r.leaves, func(leaf string) bool {
+		if path == leaf || !strings.EqualFold(path, leaf) {
+			return path == leaf
 		}
-		one, err := info()
+		one, err := os.Lstat(path)
 		if err != nil {
 			return false
 		}
-		two, err := os.Lstat(root)
+		two, err := os.Lstat(leaf)
 		return err == nil && os.SameFile(one, two)
 	})
 }

@@ -2815,7 +2815,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 	var rec *streamRun
 	var trial bool
 	var checks map[int]seedinventory.RootIdentity
-	var replaced []string // selected folders that are now a file or link, but whose content is kept
+	var replaced replacedRoots
 	var emptyDirs *extsort.Sorter
 	empty := map[int]bool{}
 	add := sink.add
@@ -2837,7 +2837,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				if err != nil {
 					return skips, err
 				}
-				replaced, err = r.replacedRoots(ctx, paths, checks)
+				replaced, err = r.findReplacedRoots(ctx, paths, checks)
 				if err != nil {
 					return skips, err
 				}
@@ -2914,15 +2914,20 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				volumeGap = true
 			}
 		}
-		if errors.Is(err, seedinventory.ErrNotDirectory) {
+		if replaced.kept[idx] || errors.Is(err, seedinventory.ErrNotDirectory) {
 			if err := rec.keepReplacedRoot(idx); err != nil {
 				return skips, err
 			}
 			continue
 		}
+		if err == nil && (directoryLink || !info.IsDir()) && replaced.leaf(cleanRoot) {
+			continue // reported with the folder below it whose content is kept
+		}
 		if err != nil {
-			if err := unknown(cleanRoot); err != nil {
-				return skips, err
+			if !replaced.gone[idx] {
+				if err := unknown(cleanRoot); err != nil {
+					return skips, err
+				}
 			}
 			report(fmt.Errorf("failed to stat backup path %s: %w", cleanRoot, err))
 			continue
@@ -3141,7 +3146,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			}
 			delete(empty, idx)
 			countChild(path, 1)
-			if len(replaced) > 0 && atReplacedRoot(path, entry.Info, replaced) {
+			if replaced.leaf(path) {
 				return nil // the content of that selected folder is kept instead
 			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
