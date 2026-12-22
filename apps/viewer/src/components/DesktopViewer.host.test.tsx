@@ -54,7 +54,7 @@ function fakeHost() {
       track: (auth) => { track(auth); return auth; },
       disarm: vi.fn(async () => {}),
     },
-    onCloseRequested: vi.fn(() => unsubscribe),
+    onWindowClosing: vi.fn(() => unsubscribe),
     saveScreenshot: vi.fn(async () => ''),
     openExternal: vi.fn(async () => {}),
   };
@@ -93,7 +93,7 @@ describe('DesktopViewer and its host (#12355)', () => {
     await render();
     await render();
 
-    expect(host.onCloseRequested).toHaveBeenCalledTimes(1);
+    expect(host.onWindowClosing).toHaveBeenCalledTimes(1);
     expect(unsubscribe).not.toHaveBeenCalled();
     expect(track.mock.calls).toEqual([[null]]);
     expect(mocks.exchangeDesktop).toHaveBeenCalledTimes(1);
@@ -102,7 +102,7 @@ describe('DesktopViewer and its host (#12355)', () => {
 
     act(() => root.render(null));
     expect(unsubscribe).toHaveBeenCalledTimes(1);
-    expect(host.onCloseRequested).toHaveBeenCalledTimes(1);
+    expect(host.onWindowClosing).toHaveBeenCalledTimes(1);
   });
 
   it('titles and registers a connected desktop session, and unregisters it once on unmount', async () => {

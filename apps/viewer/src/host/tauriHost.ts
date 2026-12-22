@@ -86,7 +86,7 @@ export function createTauriHost({
     // #12129: Rust owns the close. Do NOT use the window's own close listener
     // here: with one registered, Tauri holds every close until the page
     // destroys the window itself, which a hung page never does.
-    onCloseRequested(handler) {
+    onWindowClosing(handler) {
       let disposed = false;
       let unlisten: (() => void) | undefined;
       currentWindow().listen('session-window-closing', () => {

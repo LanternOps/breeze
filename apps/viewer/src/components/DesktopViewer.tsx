@@ -2960,14 +2960,14 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // hangs up. Rust owns that close (src-tauri/src/session_end.rs): it holds
   // it, sends End for the session armed through host.sessionEnd, then
   // destroys the window, so this works even when the page is hung.
-  // host.onCloseRequested only reports that close; it never holds it. Quitting
+  // host.onWindowClosing only reports that close; it never holds it. Quitting
   // the app does not come through the close and still ends as
   // `peer_disconnected`.
   //
   // While Rust waits for End (at most END_DESKTOP_SESSION_TIMEOUT_MS), the
   // session may already have ended on the API; stop reconnecting meanwhile.
   useEffect(() => {
-    return host.onCloseRequested(async () => {
+    return host.onWindowClosing(async () => {
       userDisconnectRef.current = true;
       stopReconnect();
     });
