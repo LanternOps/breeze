@@ -46,14 +46,10 @@ export default function BaselineList() {
   }, [fetchBaselines]);
 
   const handleToggleActive = async (baseline: Baseline) => {
+    // Only the new value: the route keeps every field an update leaves out, and
+    // this row may be older than someone else's saved edit.
     const body: Record<string, unknown> = {
       id: baseline.id,
-      name: baseline.name,
-      osType: baseline.osType,
-      profile: baseline.profile,
-      // The route fills in the template (or refuses a custom profile) when
-      // `settings` is missing, so send back what the row stores.
-      settings: baseline.settings,
       isActive: !baseline.isActive,
     };
     // Toggling always takes the update path (`id` is set), and that path

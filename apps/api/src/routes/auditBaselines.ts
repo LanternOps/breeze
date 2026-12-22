@@ -13,7 +13,11 @@ import { authMiddleware, hasSatisfiedMfa, requirePermission, requireScope, type 
 import { writeRouteAudit } from '../services/auditEvents';
 import { CommandTypes, queueCommandForExecution } from '../services/commandQueue';
 import { isTenantInactiveRefusal, TENANT_INACTIVE_COMMAND_REFUSAL_CODE } from '../services/tenantWorkEligibility';
-import { getTemplateSettings } from '../services/auditBaselineService';
+import {
+  getTemplateSettings,
+  type AuditBaselineOsType,
+  type AuditBaselineProfile,
+} from '../services/auditBaselineService';
 import {
   applyRequestBaselineMatch,
   baselineApplyRecord,
@@ -48,14 +52,26 @@ const listBaselinesSchema = z.object({
   }, z.boolean().optional()),
 });
 
-const createUpdateBaselineSchema = z.object({
-  id: z.string().guid().optional(),
-  orgId: z.string().guid().optional(),
+const baselineIdentitySchema = z.object({
   name: z.string().trim().min(1).max(200),
   osType: osTypeSchema,
   profile: profileSchema,
+});
+
+// With an `id` the request is an update, and a field it leaves out keeps its
+// stored value. Without one it is a create, which needs all three.
+const createUpdateBaselineSchema = baselineIdentitySchema.partial().extend({
+  id: z.string().guid().optional(),
+  orgId: z.string().guid().optional(),
   settings: z.record(z.string(), z.unknown()).optional(),
   isActive: z.boolean().optional(),
+}).superRefine((body, ctx) => {
+  if (body.id) return;
+  const result = baselineIdentitySchema.safeParse(body);
+  if (result.success) return;
+  for (const issue of result.error.issues) {
+    ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+  }
 });
 
 const complianceSummarySchema = z.object({
@@ -91,6 +107,23 @@ const applyApprovalDecisionSchema = z.object({
   orgId: z.string().guid().optional(),
   decision: approvalDecisionSchema,
 });
+
+/**
+ * The settings to store: those the request sends, or the template of a named
+ * profile when it sends none. Null for a custom profile without settings,
+ * which has no template to fall back to.
+ */
+function settingsOrTemplate(
+  settings: Record<string, unknown> | undefined,
+  osType: AuditBaselineOsType,
+  profile: AuditBaselineProfile,
+): Record<string, unknown> | null {
+  if (settings && Object.keys(settings).length > 0) return settings;
+  if (profile === 'custom') return null;
+  return getTemplateSettings(osType, profile);
+}
+
+const CUSTOM_SETTINGS_REQUIRED = 'settings are required for custom profile';
 
 function mapBaselineRow(row: BaselineRow) {
   return {
@@ -210,15 +243,6 @@ auditBaselineRoutes.post(
       return c.json({ error: 'orgId is required' }, 400);
     }
 
-    let settings = body.settings;
-    if ((!settings || Object.keys(settings).length === 0) && body.profile !== 'custom') {
-      settings = getTemplateSettings(body.osType, body.profile);
-    }
-
-    if ((!settings || Object.keys(settings).length === 0) && body.profile === 'custom') {
-      return c.json({ error: 'settings are required for custom profile' }, 400);
-    }
-
     const now = new Date();
 
     if (body.id) {
@@ -236,6 +260,23 @@ auditBaselineRoutes.post(
         return c.json({ error: 'Baseline not found' }, 404);
       }
 
+      // Only what the request sends is written, never a value read above: the
+      // caller, or this read, can be older than someone else's saved edit.
+      const changes: Partial<typeof auditBaselines.$inferInsert> = { updatedAt: now };
+      if (body.name !== undefined) changes.name = body.name;
+      if (body.osType !== undefined) changes.osType = body.osType;
+      if (body.profile !== undefined) changes.profile = body.profile;
+      if (body.isActive !== undefined) changes.isActive = body.isActive;
+
+      const osType = body.osType ?? existing.osType as AuditBaselineOsType;
+      const profile = body.profile ?? existing.profile as AuditBaselineProfile;
+      // Stored settings belong to the stored system and profile.
+      if (body.settings !== undefined || osType !== existing.osType || profile !== existing.profile) {
+        const settings = settingsOrTemplate(body.settings, osType, profile);
+        if (!settings) return c.json({ error: CUSTOM_SETTINGS_REQUIRED }, 400);
+        changes.settings = settings;
+      }
+
       await db.transaction(async (tx) => {
         if (body.isActive ?? existing.isActive) {
           await tx
@@ -246,21 +287,15 @@ auditBaselineRoutes.post(
             })
             .where(and(
               eq(auditBaselines.orgId, orgId),
-              eq(auditBaselines.osType, body.osType),
+              eq(auditBaselines.osType, osType),
               eq(auditBaselines.isActive, true),
+              ne(auditBaselines.id, baselineId),
             ));
         }
 
         await tx
           .update(auditBaselines)
-          .set({
-            name: body.name,
-            osType: body.osType,
-            profile: body.profile,
-            settings: settings ?? {},
-            isActive: body.isActive ?? existing.isActive,
-            updatedAt: now,
-          })
+          .set(changes)
           .where(eq(auditBaselines.id, baselineId));
       });
 
@@ -298,6 +333,11 @@ auditBaselineRoutes.post(
       return c.json(mapBaselineRow(updated));
     }
 
+    // The schema requires these three when there is no id.
+    const { name, osType, profile } = baselineIdentitySchema.parse(body);
+    const settings = settingsOrTemplate(body.settings, osType, profile);
+    if (!settings) return c.json({ error: CUSTOM_SETTINGS_REQUIRED }, 400);
+
     const [created] = await db.transaction(async (tx) => {
       if (body.isActive ?? true) {
         await tx
@@ -308,7 +348,7 @@ auditBaselineRoutes.post(
           })
           .where(and(
             eq(auditBaselines.orgId, orgId),
-            eq(auditBaselines.osType, body.osType),
+            eq(auditBaselines.osType, osType),
             eq(auditBaselines.isActive, true),
           ));
       }
@@ -317,10 +357,10 @@ auditBaselineRoutes.post(
         .insert(auditBaselines)
         .values({
           orgId,
-          name: body.name,
-          osType: body.osType,
-          profile: body.profile,
-          settings: settings ?? {},
+          name,
+          osType,
+          profile,
+          settings,
           isActive: body.isActive ?? true,
           createdBy: auth.user.id,
           updatedAt: now,

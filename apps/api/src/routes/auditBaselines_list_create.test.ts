@@ -360,6 +360,110 @@ describe('auditBaselines routes', () => {
       expect(body.error).toBe('Baseline not found');
     });
 
+    // The list's Active switch sends the id and the new value only, so a field
+    // the request leaves out must not be written back from anywhere.
+    describe('update with fields left out', () => {
+      const stored = {
+        id: BASELINE_ID,
+        orgId: ORG_ID,
+        name: 'Stored name',
+        osType: 'windows',
+        profile: 'cis_l1',
+        settings: { 'auditpol:Logon': 'Failure' },
+        isActive: false,
+        createdBy: 'user-1',
+        createdAt: NOW,
+        updatedAt: NOW,
+      };
+      const TEMPLATE = { 'auditpol:AccountLogon': 'Success and Failure' };
+
+      /** Runs the real transaction callback and returns every `.set()` it made. */
+      async function update(body: Record<string, unknown>, row: Record<string, unknown> = stored) {
+        vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+        vi.mocked(db.select).mockReset();
+        vi.mocked(db.select).mockReturnValue({
+          from: () => ({ where: () => ({ limit: async () => [row] }) }),
+        } as any);
+        const sets: Record<string, unknown>[] = [];
+        vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({
+          update: () => ({
+            set: (values: Record<string, unknown>) => {
+              sets.push(values);
+              return { where: async () => undefined };
+            },
+          }),
+        }));
+        const res = await app.request('/baselines', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: BASELINE_ID, ...body }),
+        });
+        return { res, sets, own: sets.at(-1) };
+      }
+
+      it.each([
+        ['off', false, 1],
+        ['on', true, 2], // the other active baseline of the system goes off first
+      ])('switching %s writes the active state only', async (_label, isActive, writes) => {
+        const { res, sets, own } = await update({ isActive });
+        expect(res.status).toBe(200);
+        expect(sets).toHaveLength(writes);
+        expect(own).toEqual({ isActive, updatedAt: expect.any(Date) });
+      });
+
+      it('accepts a custom baseline without settings', async () => {
+        const { res, own } = await update({ isActive: true }, { ...stored, profile: 'custom' });
+        expect(res.status).toBe(200);
+        expect(own).not.toHaveProperty('settings');
+      });
+
+      it('keeps the stored settings when system and profile are sent unchanged', async () => {
+        const { res, own } = await update({ name: 'Renamed', osType: 'windows', profile: 'cis_l1' });
+        expect(res.status).toBe(200);
+        expect(own).toMatchObject({ name: 'Renamed' });
+        expect(own).not.toHaveProperty('settings');
+        expect(own).not.toHaveProperty('isActive');
+      });
+
+      it.each([
+        ['another profile', { profile: 'cis_l2' }],
+        ['another system', { osType: 'linux' }],
+        ['settings sent empty', { settings: {} }],
+      ])('fills in the template for %s', async (_label, body) => {
+        const { res, own } = await update(body);
+        expect(res.status).toBe(200);
+        expect(own).toMatchObject({ settings: TEMPLATE });
+      });
+
+      it('refuses a change to a custom profile without settings', async () => {
+        const { res, sets } = await update({ profile: 'custom' });
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toContain('settings are required');
+        expect(sets).toEqual([]);
+      });
+
+      it('writes the settings a request sends', async () => {
+        const settings = { 'auditpol:Logon': 'Success' };
+        const { own } = await update({ name: 'N', osType: 'windows', profile: 'custom', settings, isActive: true });
+        expect(own).toEqual({
+          name: 'N', osType: 'windows', profile: 'custom', settings, isActive: true, updatedAt: expect.any(Date),
+        });
+      });
+    });
+
+    it.each(['name', 'osType', 'profile'])('still requires %s to create', async (field) => {
+      vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+      const body: Record<string, unknown> = { name: 'Test', osType: 'windows', profile: 'cis_l1' };
+      delete body[field];
+      const res = await app.request('/baselines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(400);
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+
     it('returns 400 for invalid osType', async () => {
       const res = await app.request('/baselines', {
         method: 'POST',

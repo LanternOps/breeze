@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BaselineList from './BaselineList';
 import type { Baseline } from './BaselineFormModal';
 import { fetchWithAuth } from '../../stores/auth';
-import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -91,23 +90,19 @@ describe('BaselineList active toggle org scoping', () => {
   });
 });
 
-// The switch goes through the same create/update route as the form, which fills
-// in the template (named profile) or refuses (custom) when `settings` is
-// missing. The switch must change only the active state.
-describe('BaselineList active switch keeps the stored settings', () => {
-  const settings = { 'auditpol:Logon': { op: 'in', value: ['success', 'success_and_failure'] } };
-
+// The switch sends what it changes. The rest of the row may be older than what
+// is stored, because someone else can edit the baseline while this list is open.
+describe('BaselineList active switch changes only the active state', () => {
   beforeEach(() => {
-    vi.mocked(showToast).mockReset();
     fetchWithAuthMock.mockReset();
     orgStoreState.currentOrgId = 'org-1';
   });
 
   it.each([
-    ['a changed template baseline', 'cis_l1', true, 'Active'],
+    ['a template baseline', 'cis_l1', true, 'Active'],
     ['a custom baseline', 'custom', false, 'Inactive']
-  ] as const)('%s', async (_label, profile, isActive, button) => {
-    const row: Baseline = { ...existing, profile, isActive, settings };
+  ] as const)('sends the id and the new value for %s', async (_label, profile, isActive, button) => {
+    const row: Baseline = { ...existing, profile, isActive, settings: { 'auditpol:Logon': 'Success' } };
     fetchWithAuthMock.mockImplementation(async (_url, init) =>
       (init as RequestInit | undefined)?.method === 'POST' ? jsonResponse({}) : jsonResponse({ data: [row] })
     );
@@ -115,17 +110,31 @@ describe('BaselineList active switch keeps the stored settings', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: button }));
 
+    // orgId only says where to look the row up; the switch cannot change it.
     await waitFor(() =>
-      expect(postBody()).toEqual({
-        id: 'baseline-1',
-        orgId: 'org-other',
-        name: 'Windows CIS L1',
-        osType: 'windows',
-        profile,
-        settings,
-        isActive: !isActive
-      })
+      expect(postBody()).toEqual({ id: 'baseline-1', orgId: 'org-other', isActive: !isActive })
     );
+  });
+
+  it("keeps a second person's newer settings and name", async () => {
+    // The server merges what a request sends into the stored row.
+    let stored: Baseline = { ...existing, settings: { 'auditpol:Logon': 'Success' } };
+    fetchWithAuthMock.mockImplementation(async (_url, init) => {
+      if ((init as RequestInit | undefined)?.method !== 'POST') return jsonResponse({ data: [stored] });
+      stored = { ...stored, ...JSON.parse(String((init as RequestInit).body)) };
+      return jsonResponse(stored);
+    });
+    render(<BaselineList />);
+    const toggle = await screen.findByRole('button', { name: 'Active' });
+
+    // The second person saves while the first still has the old list open.
+    const newer = { 'auditpol:Logon': 'Success and Failure' };
+    stored = { ...stored, name: 'Renamed by B', settings: newer };
+    await userEvent.click(toggle);
+
+    expect(await screen.findByRole('button', { name: 'Inactive' })).toBeInTheDocument();
+    expect(screen.getByText('Renamed by B')).toBeInTheDocument();
+    expect(stored).toMatchObject({ name: 'Renamed by B', settings: newer, isActive: false });
   });
 });
 

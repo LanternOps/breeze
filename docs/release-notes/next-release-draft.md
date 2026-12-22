@@ -113,6 +113,7 @@ Lab checks owed before the next tag:
 - **CIS Benchmarks shows no score before the first scan** (#14912). The Average Score card says "Nothing scanned yet" instead of 100%, and a summary that cannot be read shows an error with Retry instead of zeros. API: `summary.averageScore` of `GET /cis/compliance`, and of the assistant tool `get_cis_compliance`, is now `null` when there are no results (it was `100`).
 - **Compliance rules no longer offer "Deploy software" as a remedy** (#14912). It installed nothing. A new rule that requires software now starts with **None**, which only reports. A stored rule that has it keeps its value and is shown as "Not available yet, only reports" until someone changes it. To install missing software, use a software policy.
 - **Maintenance settings no longer offer notifications** (#14912). "Notify before", "Notify on start" and "Notify on end" in a configuration policy could be saved, but no notification was ever sent. They are gone from the form; stored values are kept.
+- **Switching an audit baseline on or off changes only that** (#14912). The switch no longer sends the name, system, profile and settings that the list had loaded, so it cannot undo an edit that someone else saved in the meantime. API: in an update through `POST /audit-baselines` a field that the request leaves out keeps its stored value; `settings` are kept while system and profile stay the same (they used to be replaced with the template). Creating a baseline is unchanged.
 
 ## Migrations
 
