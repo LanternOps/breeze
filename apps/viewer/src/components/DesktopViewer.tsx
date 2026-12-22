@@ -69,7 +69,7 @@ import {
 import { mediaClassName, scrollerClassName, scaleCanvasCoords, type ViewScaling } from '@breeze/remote-desktop-ui';
 import type { StatsSample } from '@breeze/remote-desktop-ui';
 import { statsOverlayRows } from '@breeze/remote-desktop-ui';
-import { loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '../lib/devicePrefs';
+import { loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '@breeze/remote-desktop-ui';
 import { DEFAULT_KEYBOARD_MODE, effectiveKeyboardMode, keyboardModeSupport, type KeyboardMode } from '@breeze/remote-desktop-ui';
 import { CompositionCapture, deliverComposedText } from '@breeze/remote-desktop-ui';
 import { captureFramePng, screenshotFailureMessage } from '@breeze/remote-desktop-ui';

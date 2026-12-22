@@ -10,6 +10,7 @@ export * from './clipboardChunk';
 export * from './clipboardSync';
 export * from './compositionCapture';
 export * from './desktopAccess';
+export * from './devicePrefs';
 export * from './displayScaling';
 export * from './frameCounter';
 export * from './geometryHold';

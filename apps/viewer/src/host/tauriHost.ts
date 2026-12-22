@@ -3,8 +3,8 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { open } from '@tauri-apps/plugin-shell';
 import type { RemoteDesktopHost } from '@breeze/remote-desktop-ui';
 import { createTauriClipboardIO } from '../lib/clipboardIO';
-import { getTauriPrefsStore } from '../lib/devicePrefs';
 import { createNativeSessionEnd } from '../lib/nativeSessionEnd';
+import { getTauriPrefsStore } from '../lib/tauriPrefsStore';
 
 type Invoke = (cmd: string, args?: Record<string, unknown> | Uint8Array) => Promise<unknown>;
 
