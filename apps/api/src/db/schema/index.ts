@@ -76,6 +76,7 @@ export * from './auditBaselines';
 export * from './reliability';
 export * from './userRisk';
 export * from './ai';
+export * from './aiActionReviews';
 export * from './aiAgents';
 export * from './aiAgentFixWatches';
 export * from './aiAgentOpEvidence';

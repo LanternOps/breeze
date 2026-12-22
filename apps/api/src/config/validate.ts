@@ -1011,6 +1011,7 @@ const envObjectSchema = z
     // and wispActOrgIds() in env.ts. Boolean / UUID-list format checked below.
     BREEZE_WISP_ASSESSMENT_ACT_ENABLED: z.string().optional(),
     BREEZE_WISP_ACT_ORG_IDS: z.string().optional(),
+    BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
     // Vendor updates (#11065): all dark by default. Read at runtime by
     // services/oemUpdates/flags.ts; checked in the superRefine below.
     BREEZE_OEM_UPDATES_ENABLED: z.string().optional(),
