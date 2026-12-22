@@ -295,7 +295,7 @@ beforeEach(() => {
   mockCanWriteAgents = true;
   vi.mocked(showToast).mockReset();
   exportReportMock.mockReset();
-  exportReportMock.mockResolvedValue(undefined);
+  exportReportMock.mockResolvedValue('pdf');
 });
 
 describe('RunDetailPage', () => {
