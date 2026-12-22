@@ -962,7 +962,16 @@
     "executeErrorInvalidStepConfig": "No se puede iniciar: un grupo de recuperación tiene una configuración de paso no válida. Edite el grupo y corrija sus ajustes.",
     "executeErrorResourceNotFound": "No se puede iniciar: una instantánea a la que hace referencia este plan ya no existe. Edite el grupo afectado y elija una instantánea actual.",
     "executeErrorBackupWriteRequired": "No se puede iniciar: este plan contiene un grupo de reconstrucción bare-metal, que requiere el permiso de escritura de respaldos.",
-    "executeErrorStepTypeUnavailable": "No se puede iniciar: este plan tiene un grupo cuyo tipo de paso no está disponible en este servidor. Cambia el tipo de paso de ese grupo y vuelve a iniciar el plan."
+    "executeErrorStepTypeUnavailable": "No se puede iniciar: este plan tiene un grupo cuyo tipo de paso no está disponible en este servidor. Cambia el tipo de paso de ese grupo y vuelve a iniciar el plan.",
+    "plansLoadFailed": "No se pudieron cargar los planes de recuperación.",
+    "plansStale": "No se pudieron actualizar los planes de recuperación. Se muestran los datos de {{time}}.",
+    "executionsLoadFailed": "No se pudieron cargar las ejecuciones de DR.",
+    "executionsStale": "No se pudieron actualizar las ejecuciones de DR. Se muestran los datos de {{time}}.",
+    "groupsUnread": "No se pudieron leer los grupos de este plan.",
+    "loadMore": "Cargar más",
+    "moreExecutionsFailed": "No se pudieron cargar las ejecuciones anteriores.",
+    "newestExecutions_one": "Se muestra la ejecución más reciente.",
+    "newestExecutions_other": "Se muestran las {{count}} ejecuciones más recientes."
   },
   "dRExecutionView": {
     "executionDetails": "Detalles de ejecución",

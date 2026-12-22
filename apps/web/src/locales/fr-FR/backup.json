@@ -962,7 +962,16 @@
     "executeErrorInvalidStepConfig": "Démarrage impossible : un groupe de récupération a une configuration d'étape invalide. Modifiez le groupe et corrigez ses paramètres.",
     "executeErrorResourceNotFound": "Démarrage impossible : un instantané référencé par ce plan n'existe plus. Modifiez le groupe concerné et choisissez un instantané actuel.",
     "executeErrorBackupWriteRequired": "Démarrage impossible : ce plan contient un groupe de reconstruction bare-metal, qui nécessite l'autorisation d'écriture des sauvegardes.",
-    "executeErrorStepTypeUnavailable": "Démarrage impossible : ce plan contient un groupe dont le type d'étape n'est pas disponible sur ce serveur. Changez le type d'étape de ce groupe, puis relancez le plan."
+    "executeErrorStepTypeUnavailable": "Démarrage impossible : ce plan contient un groupe dont le type d'étape n'est pas disponible sur ce serveur. Changez le type d'étape de ce groupe, puis relancez le plan.",
+    "plansLoadFailed": "Les plans de récupération n'ont pas pu être chargés.",
+    "plansStale": "Les plans de récupération n'ont pas pu être actualisés. Les données affichées datent du {{time}}.",
+    "executionsLoadFailed": "Les exécutions DR n'ont pas pu être chargées.",
+    "executionsStale": "Les exécutions DR n'ont pas pu être actualisées. Les données affichées datent du {{time}}.",
+    "groupsUnread": "Les groupes de ce plan n'ont pas pu être lus.",
+    "loadMore": "Charger plus",
+    "moreExecutionsFailed": "Les exécutions plus anciennes n'ont pas pu être chargées.",
+    "newestExecutions_one": "Affichage de l'exécution la plus récente.",
+    "newestExecutions_other": "Affichage des {{count}} exécutions les plus récentes."
   },
   "dRExecutionView": {
     "executionDetails": "Détails de l’exécution",

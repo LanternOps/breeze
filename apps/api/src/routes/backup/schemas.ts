@@ -833,6 +833,8 @@ export const drExecutionsQuerySchema = z.object({
   planId: z.string().guid().optional(),
   status: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
+  // The `page.nextCursor` of an earlier answer: go on with the executions older than that page.
+  cursor: z.string().min(1).max(256).optional(),
 });
 
 // ── Local vault schemas ─────────────────────────────────────────────────────

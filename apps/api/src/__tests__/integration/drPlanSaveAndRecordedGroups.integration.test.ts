@@ -5,7 +5,7 @@
 import './setup';
 
 import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { devices, drExecutions, drPlanGroups, drPlans, organizationUsers } from '../../db/schema';
 import { drRoutes } from '../../routes/dr';
@@ -208,5 +208,35 @@ describe('an execution answers the groups it was started with', () => {
     await clearPermissionCache(env.user.id);
     expect((await send('GET', `/executions/${visible}`)).status).toBe(200);
     expect((await send('GET', `/executions/${recordedElsewhere}`)).status).toBe(404);
+  });
+});
+
+describe('older executions can be read page by page', () => {
+  runDb('with none left out and none repeated, also within one millisecond', async () => {
+    const { env, send } = await seed();
+    const plan = await send('POST', '/plans', { name: 'Head office' });
+    // The stored time is finer than what the API answers.
+    const times = ['10:00:00.123900', '10:00:00.123500', '10:00:00.123100', '09:00:00.000000', '08:00:00.000000'];
+    const ids: string[] = [];
+    for (const time of times) {
+      const [row] = await getTestDb().insert(drExecutions).values({
+        planId: plan.body.data.id, orgId: env.organization.id, executionType: 'rehearsal', status: 'completed',
+        createdAt: sql`${`2026-03-29 ${time}`}::timestamp` as never,
+        authorizationPrincipalKind: 'api_key', authorizationPrincipalId: crypto.randomUUID(),
+        authorizationGrantRevision: 'grant', authorizationState: 'authorized', authorizationCheckedAt: new Date(),
+      }).returning({ id: drExecutions.id });
+      ids.push(row!.id);
+    }
+
+    const seen: string[][] = [];
+    let cursor: string | null = null;
+    do {
+      const { status, body }: { status: number; body: any } = await send('GET', `/executions?limit=2${cursor ? `&cursor=${cursor}` : ''}`);
+      expect(status).toBe(200);
+      seen.push(body.data.map((entry: { id: string }) => entry.id));
+      cursor = body.page.nextCursor;
+      expect(body.page.hasMore).toBe(cursor !== null);
+    } while (cursor && seen.length < 6);
+    expect(seen).toEqual([ids.slice(0, 2), ids.slice(2, 4), ids.slice(4)]);
   });
 });

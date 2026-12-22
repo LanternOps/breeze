@@ -962,7 +962,16 @@
     "executeErrorInvalidStepConfig": "Avvio non riuscito: un gruppo di ripristino ha una configurazione del passaggio non valida. Modifica il gruppo e correggi le impostazioni.",
     "executeErrorResourceNotFound": "Avvio non riuscito: uno snapshot a cui questo piano fa riferimento non esiste più. Modifica il gruppo interessato e scegli uno snapshot attuale.",
     "executeErrorBackupWriteRequired": "Avvio non riuscito: questo piano contiene un gruppo di ricostruzione bare-metal, che richiede l'autorizzazione di scrittura dei backup.",
-    "executeErrorStepTypeUnavailable": "Avvio non riuscito: questo piano contiene un gruppo il cui tipo di passaggio non è disponibile su questo server. Cambia il tipo di passaggio di quel gruppo, poi avvia di nuovo il piano."
+    "executeErrorStepTypeUnavailable": "Avvio non riuscito: questo piano contiene un gruppo il cui tipo di passaggio non è disponibile su questo server. Cambia il tipo di passaggio di quel gruppo, poi avvia di nuovo il piano.",
+    "plansLoadFailed": "Impossibile caricare i piani di ripristino.",
+    "plansStale": "Impossibile aggiornare i piani di ripristino. I dati mostrati risalgono a: {{time}}.",
+    "executionsLoadFailed": "Impossibile caricare le esecuzioni DR.",
+    "executionsStale": "Impossibile aggiornare le esecuzioni DR. I dati mostrati risalgono a: {{time}}.",
+    "groupsUnread": "Impossibile leggere i gruppi di questo piano.",
+    "loadMore": "Carica altro",
+    "moreExecutionsFailed": "Impossibile caricare le esecuzioni meno recenti.",
+    "newestExecutions_one": "È mostrata l'esecuzione più recente.",
+    "newestExecutions_other": "Sono mostrate le {{count}} esecuzioni più recenti."
   },
   "dRExecutionView": {
     "executionDetails": "Dettagli esecuzione",

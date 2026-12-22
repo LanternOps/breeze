@@ -24,6 +24,7 @@ import {
 } from '../services/drExecutionService';
 import { isBareMetalRebuildConfig } from '../services/drBareMetalRebuildStep';
 import { DR_STEP_TYPE_UNAVAILABLE } from '../services/drStepFeature';
+import { decodeDrExecutionCursor, drExecutionPage, drExecutionsAfter } from '../services/drExecutionCursor';
 import { drExecutionView, recordedDrExecutionGroups } from '../services/drExecutionView';
 import {
   addDrPlanGroup,
@@ -670,31 +671,33 @@ drRoutes.get(
     }
 
     const limit = query.limit ?? 100;
+    const start = query.cursor === undefined ? undefined : decodeDrExecutionCursor(query.cursor);
+    if (start === null) return c.json({ error: 'Invalid cursor' }, 400);
+    const answer = (rows: Array<typeof drExecutions.$inferSelect>) => {
+      const { data, page } = drExecutionPage(rows, limit);
+      return c.json({ data: data.map(drExecutionView), page });
+    };
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const allowedSiteIds = permissions?.allowedSiteIds;
     const siteCeiling = drReadSiteCeiling(auth, allowedSiteIds);
-    if (siteCeiling?.length === 0) return c.json({ data: [] });
+    if (siteCeiling?.length === 0) return answer([]);
 
+    // One row past the page says whether there are more.
     const load = (cursor: { createdAt: Date; id: string } | undefined, pageSize: number) => {
       const pageConditions = [...conditions];
-      if (cursor) {
-        pageConditions.push(or(
-          lt(drExecutions.createdAt, cursor.createdAt),
-          and(eq(drExecutions.createdAt, cursor.createdAt), lt(drExecutions.id, cursor.id)),
-        )!);
-      }
+      if (cursor) pageConditions.push(drExecutionsAfter(cursor, orgId));
       return db.select().from(drExecutions).where(and(...pageConditions))
         .orderBy(desc(drExecutions.createdAt), desc(drExecutions.id)).limit(pageSize);
     };
-    if (siteCeiling === null) return c.json({ data: (await load(undefined, limit)).map(drExecutionView) });
+    if (siteCeiling === null) return answer(await load(start, limit + 1));
 
     const visible = await collectReadableDrRows({
-      limit,
-      load,
+      limit: limit + 1,
+      load: (cursor, pageSize) => load(cursor ?? start, pageSize),
       filter: (rows) => filterReadableDrExecutions(rows, auth, orgId, allowedSiteIds),
     });
-    return c.json({ data: visible.map(drExecutionView) });
+    return answer(visible);
   }
 );
 

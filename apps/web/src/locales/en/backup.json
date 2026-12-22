@@ -962,7 +962,16 @@
     "executeErrorInvalidStepConfig": "Cannot start: a recovery group has an invalid step configuration. Edit the group and correct its settings.",
     "executeErrorResourceNotFound": "Cannot start: a snapshot this plan references no longer exists. Edit the affected group and choose a current snapshot.",
     "executeErrorBackupWriteRequired": "Cannot start: this plan contains a bare-metal rebuild group, which needs the backup write permission.",
-    "executeErrorStepTypeUnavailable": "Cannot start: this plan has a group whose step type is not available on this server. Change that group's step type, then start the plan again."
+    "executeErrorStepTypeUnavailable": "Cannot start: this plan has a group whose step type is not available on this server. Change that group's step type, then start the plan again.",
+    "plansLoadFailed": "The recovery plans could not be loaded.",
+    "plansStale": "The recovery plans could not be refreshed. You see the data of {{time}}.",
+    "executionsLoadFailed": "The DR executions could not be loaded.",
+    "executionsStale": "The DR executions could not be refreshed. You see the data of {{time}}.",
+    "groupsUnread": "The groups of this plan could not be read.",
+    "loadMore": "Load more",
+    "moreExecutionsFailed": "The older executions could not be loaded.",
+    "newestExecutions_one": "Showing the newest execution.",
+    "newestExecutions_other": "Showing the newest {{count}} executions."
   },
   "dRExecutionView": {
     "executionDetails": "Execution details",

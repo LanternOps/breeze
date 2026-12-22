@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ClipboardList,
   Eye,
@@ -24,32 +24,11 @@ import MaturityBadge from '../shared/MaturityBadge';
 import { MATURITY_BANNER_CLASS, MATURITY_BANNER_TEXT_CLASS } from '../shared/maturityBadgeStyles';
 import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
-import { asList } from '@/lib/asList';
+import { LoadFailed } from './LoadFailed';
+import { useDrDashboardData, type DRPlan } from './useDrDashboardData';
 import '../../lib/i18n';
 
 type DRTab = 'plans' | 'executions';
-
-type DRPlan = {
-  id: string;
-  name: string;
-  description: string | null;
-  status: string;
-  rpoTargetMinutes: number | null;
-  rtoTargetMinutes: number | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
-type DRExecution = {
-  id: string;
-  planId: string;
-  executionType: string;
-  status: string;
-  startedAt: string | null;
-  completedAt: string | null;
-  initiatedBy: string | null;
-  createdAt: string;
-};
 
 // #6496: `formatDateTime` with no style options falls back to the runtime's
 // default `toLocaleString`, which on en-US renders the short numeric date
@@ -118,10 +97,12 @@ function DRDashboardInner() {
   const { t } = useTranslation('backup');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<DRTab>('plans', (h) => (h === 'executions' ? 'executions' : undefined));
-  const [plans, setPlans] = useState<DRPlan[]>([]);
-  const [executions, setExecutions] = useState<DRExecution[]>([]);
-  const [groupCounts, setGroupCounts] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState(true);
+  const {
+    plans: planRead, planSizes, executions: executionRead, more, loading,
+    fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions,
+  } = useDrDashboardData();
+  const plans = planRead.data;
+  const executions = executionRead.data;
   const [error, setError] = useState<string>();
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
@@ -130,75 +111,9 @@ function DRDashboardInner() {
   const [executionType, setExecutionType] = useState<'rehearsal' | 'failover' | 'failback'>('rehearsal');
   const [startingExecution, setStartingExecution] = useState(false);
 
-  const fetchPlans = useCallback(async () => {
-    const plansResponse = await fetchWithAuth('/dr/plans');
-    if (!plansResponse.ok) throw new Error('Failed to load recovery plans');
-    const plansPayload = await plansResponse.json();
-    const nextPlans = (asList(plansPayload)) as DRPlan[];
-    setPlans(Array.isArray(nextPlans) ? nextPlans : []);
-
-    const details = await Promise.allSettled(
-      (Array.isArray(nextPlans) ? nextPlans : []).map(async (plan) => {
-        const detailResponse = await fetchWithAuth(`/dr/plans/${plan.id}`);
-        if (!detailResponse.ok) return [plan.id, 0] as const;
-        const detailPayload = await detailResponse.json();
-        const groups = detailPayload?.data?.groups ?? detailPayload?.groups ?? [];
-        return [plan.id, Array.isArray(groups) ? groups.length : 0] as const;
-      })
-    );
-
-    setGroupCounts(
-      details.reduce<Record<string, number>>((accumulator, result) => {
-        if (result.status === 'fulfilled') {
-          const [planId, count] = result.value;
-          accumulator[planId] = count;
-        }
-        return accumulator;
-      }, {})
-    );
-  }, []);
-
-  const fetchExecutions = useCallback(async () => {
-    const response = await fetchWithAuth('/dr/executions?limit=100');
-    if (!response.ok) throw new Error('Failed to load executions');
-    const payload = await response.json();
-    const nextExecutions = (asList(payload)) as DRExecution[];
-    setExecutions(Array.isArray(nextExecutions) ? nextExecutions : []);
-  }, []);
-
-  // `loading` covers the first read only. A later refresh keeps the page, and
-  // with it an open plan editor and what was typed into it.
-  const refreshAll = useCallback(async () => {
-    try {
-      setError(undefined);
-      await Promise.all([fetchPlans(), fetchExecutions()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load disaster recovery data');
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchExecutions, fetchPlans]);
-
-  useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
-
-  const hasRunningExecution = useMemo(
-    () => executions.some((execution) => ['pending', 'running'].includes(execution.status)),
-    [executions]
-  );
-
-  useEffect(() => {
-    if (!hasRunningExecution) return;
-    const timer = window.setInterval(() => {
-      void fetchExecutions();
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [fetchExecutions, hasRunningExecution]);
-
   const planNames = useMemo(
     () =>
-      plans.reduce<Record<string, string>>((accumulator, plan) => {
+      (plans ?? []).reduce<Record<string, string>>((accumulator, plan) => {
         accumulator[plan.id] = plan.name;
         return accumulator;
       }, {}),
@@ -284,7 +199,20 @@ function DRDashboardInner() {
         ))}
       </div>
 
-      {activeTab === 'plans' && (
+      {activeTab === 'plans' && plans && planRead.failed && (
+        <LoadFailed
+          variant="notice"
+          testId="dr-plans-stale"
+          message={t('dRDashboard.plansStale', { time: formatDate(planRead.readAt) })}
+          onRetry={() => void fetchPlans()}
+        />
+      )}
+
+      {activeTab === 'plans' && !plans && (
+        <LoadFailed testId="dr-plans-load-failed" message={t('dRDashboard.plansLoadFailed')} onRetry={() => void fetchPlans()} />
+      )}
+
+      {activeTab === 'plans' && plans && (
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
             <thead>
@@ -313,7 +241,13 @@ function DRDashboardInner() {
                     <td className="px-4 py-3">{statusBadge(plan.status)}</td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {plan.rpoTargetMinutes ?? '—'}{t('dRDashboard.m')} {plan.rtoTargetMinutes ?? '—'}{t('dRDashboard.m2')} </td>
-                    <td className="px-4 py-3 text-right font-medium text-foreground">{groupCounts[plan.id] ?? 0}</td>
+                    <td
+                      className="px-4 py-3 text-right font-medium text-foreground"
+                      data-testid="dr-plan-group-count"
+                      title={planSizes[plan.id] ? undefined : t('dRDashboard.groupsUnread')}
+                    >
+                      {planSizes[plan.id]?.groups ?? '—'}
+                    </td>
                     <td className="px-4 py-3 text-muted-foreground">{formatDate(plan.updatedAt)}</td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-2">
@@ -347,7 +281,24 @@ function DRDashboardInner() {
         </div>
       )}
 
-      {activeTab === 'executions' && (
+      {activeTab === 'executions' && executions && executionRead.failed && (
+        <LoadFailed
+          variant="notice"
+          testId="dr-executions-stale"
+          message={t('dRDashboard.executionsStale', { time: formatDate(executionRead.readAt) })}
+          onRetry={() => void fetchExecutions()}
+        />
+      )}
+
+      {activeTab === 'executions' && !executions && (
+        <LoadFailed
+          testId="dr-executions-load-failed"
+          message={t('dRDashboard.executionsLoadFailed')}
+          onRetry={() => void fetchExecutions()}
+        />
+      )}
+
+      {activeTab === 'executions' && executions && (
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
             <thead>
@@ -361,13 +312,13 @@ function DRDashboardInner() {
               </tr>
             </thead>
             <tbody>
-              {executions.length === 0 ? (
+              {executions.rows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
                     {t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')} </td>
                 </tr>
               ) : (
-                executions.map((execution) => (
+                executions.rows.map((execution) => (
                   <tr key={execution.id} className="border-b last:border-0 hover:bg-muted/30">
                     <td className="px-4 py-3">
                       <div className="font-medium capitalize text-foreground">{execution.executionType}</div>
@@ -395,6 +346,31 @@ function DRDashboardInner() {
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {activeTab === 'executions' && executions?.hasMore && (
+        <div className="space-y-3 text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>{t('dRDashboard.newestExecutions', { count: executions.rows.length })}</p>
+            <button
+              type="button"
+              onClick={() => void loadMoreExecutions()}
+              disabled={more === 'loading'}
+              className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              {more === 'loading' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {t('dRDashboard.loadMore')}
+            </button>
+          </div>
+          {more === 'failed' && (
+            <LoadFailed
+              variant="notice"
+              testId="dr-executions-more-failed"
+              message={t('dRDashboard.moreExecutionsFailed')}
+              onRetry={() => void loadMoreExecutions()}
+            />
+          )}
         </div>
       )}
 

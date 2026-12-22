@@ -537,6 +537,34 @@ describe('dr routes', () => {
     expect(body.data[0].id).toBe(EXECUTION_ID);
   });
 
+  describe('says whether there are older executions, and where to go on (#14917)', () => {
+    const row = (n: number) => ({
+      id: `00000000-0000-4000-8000-00000000000${n}`, planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal',
+      status: 'completed', createdAt: new Date(`2026-03-29T00:00:0${n}.000Z`),
+    });
+    const list = (query: string) => app.request(`/dr/executions${query}`, { headers: { Authorization: 'Bearer token' } });
+
+    it('answers a cursor after a full page with more behind it, and takes it back', async () => {
+      selectMock.mockReturnValueOnce(chainMock([row(3), row(2), row(1)]));
+      const first = await (await list('?limit=2')).json();
+      expect(first.data.map((entry: { id: string }) => entry.id)).toEqual([row(3).id, row(2).id]);
+      expect(first.page).toEqual({ hasMore: true, nextCursor: expect.any(String) });
+
+      selectMock.mockReturnValueOnce(chainMock([row(1)]));
+      const res = await list(`?limit=2&cursor=${first.page.nextCursor}`);
+      expect(res.status).toBe(200);
+      expect((await res.json()).page).toEqual({ hasMore: false, nextCursor: null });
+    });
+
+    it.each(['x', 'e30', Buffer.from('{"t":"2026-02-30T00:00:00.000Z","id":"nope"}').toString('base64url')])(
+      'refuses a cursor it did not make (%s)',
+      async (cursor) => {
+        expect((await list(`?cursor=${cursor}`)).status).toBe(400);
+        expect(selectMock).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it('should get single execution', async () => {
     // First select returns the execution
     selectMock.mockReturnValueOnce(chainMock([{

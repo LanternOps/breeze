@@ -1,0 +1,129 @@
+import '@/lib/i18n';
+import type { ReactNode } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import DRDashboard from './DRDashboard';
+import { fetchWithAuth } from '../../stores/auth';
+
+vi.mock('@/hooks/useOrgScope', () => {
+  const scope = () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null });
+  return { useOrgScope: scope, getOrgScope: scope };
+});
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+vi.mock('./DRPlanEditor', () => ({ default: () => null }));
+vi.mock('./DRExecutionView', () => ({ default: () => null }));
+vi.mock('../shared/Dialog', () => ({
+  Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div>{children}</div> : null),
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const json = (payload: unknown, status = 200): Response =>
+  ({ ok: status < 400, status, statusText: '', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+
+const plan = (id: string) => ({
+  id, name: `Plan ${id}`, description: null, status: 'active', rpoTargetMinutes: 15, rtoTargetMinutes: 60,
+  createdAt: '2026-03-29T00:00:00.000Z', updatedAt: '2026-03-29T00:00:00.000Z',
+});
+const execution = (id: string, status = 'completed') => ({
+  id, planId: `plan-of-${id}`, executionType: 'rehearsal', status, startedAt: null, completedAt: null, initiatedBy: null,
+  createdAt: '2026-03-29T00:00:00.000Z',
+});
+const page = (hasMore: boolean, nextCursor: string | null = null) => ({ hasMore, nextCursor });
+
+let answers: Record<string, () => Response | Promise<Response>>;
+const calls = (url: string) => fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
+
+const NO_PLANS = /No recovery plans yet/;
+const NO_EXECUTIONS = 'No DR executions have been launched yet.';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.location.hash = '';
+  answers = {
+    '/dr/plans': () => json({ data: [plan('p-1')] }),
+    '/dr/plans/p-1': () => json({ data: { groups: [{ id: 'g-1', devices: ['d-1'] }, { id: 'g-2', devices: ['d-1', 'd-2'] }] } }),
+    '/dr/executions?limit=100': () => json({ data: [execution('e-1')], page: page(false) }),
+  };
+  fetchMock.mockImplementation(async (input) => answers[String(input)]?.() ?? json({}, 404));
+});
+afterEach(() => vi.useRealTimers());
+
+const openExecutions = async () => fireEvent.click(await screen.findByRole('button', { name: 'Executions' }));
+
+describe('a read that failed is not an empty list (#14917 F7)', () => {
+  it('says the plans could not be loaded, still shows the executions, and reads again on Retry', async () => {
+    answers['/dr/plans'] = () => json({}, 500);
+    render(<DRDashboard />);
+    await screen.findByTestId('dr-plans-load-failed');
+    expect(screen.queryByText(NO_PLANS)).toBeNull();
+    await openExecutions();
+    expect(screen.getByText('rehearsal')).toBeInTheDocument();
+    expect(screen.queryByTestId('dr-executions-load-failed')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Plans' }));
+
+    answers['/dr/plans'] = () => json({ data: [] });
+    fireEvent.click(within(screen.getByTestId('dr-plans-load-failed')).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(NO_PLANS)).toBeInTheDocument();
+  });
+
+  it('says the executions could not be loaded', async () => {
+    answers['/dr/executions?limit=100'] = () => Promise.reject(new TypeError('offline'));
+    render(<DRDashboard />);
+    await openExecutions();
+    expect(screen.getByTestId('dr-executions-load-failed')).toBeInTheDocument();
+    expect(screen.queryByText(NO_EXECUTIONS)).toBeNull();
+  });
+});
+
+describe('the group count (#14917 F8)', () => {
+  it('is a number only for a plan whose groups were read', async () => {
+    answers['/dr/plans'] = () => json({ data: [plan('p-1'), plan('p-2')] });
+    render(<DRDashboard />);
+    await screen.findByText('Plan p-1');
+    const count = (name: string) => within(screen.getByText(name).closest('tr')!).getByTestId('dr-plan-group-count');
+    expect(count('Plan p-1')).toHaveTextContent('2');
+    expect(count('Plan p-2')).toHaveTextContent('—');
+    expect(count('Plan p-2')).toHaveAttribute('title', 'The groups of this plan could not be read.');
+  });
+});
+
+describe('the automatic refresh (#14917 F13)', () => {
+  it('says when it fails, keeps the last data, and goes on trying', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers['/dr/executions?limit=100'] = () => json({ data: [execution('e-1', 'running')], page: page(false) });
+    render(<DRDashboard />);
+    await openExecutions();
+    expect(screen.getByText('running')).toBeInTheDocument();
+
+    answers['/dr/executions?limit=100'] = () => json({}, 503);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    expect(await screen.findByTestId('dr-executions-stale')).toHaveTextContent(/could not be refreshed/);
+    expect(screen.getByText('running')).toBeInTheDocument();
+
+    answers['/dr/executions?limit=100'] = () => json({ data: [execution('e-1')], page: page(false) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    await waitFor(() => expect(screen.queryByTestId('dr-executions-stale')).toBeNull());
+    expect(screen.getByText('completed')).toBeInTheDocument();
+  });
+});
+
+describe('more executions than one page (#14917 F12)', () => {
+  it('says only the newest are shown and loads the older ones', async () => {
+    answers['/dr/executions?limit=100'] = () => json({ data: [execution('e-3'), execution('e-2')], page: page(true, 'c-2') });
+    let broken = true;
+    answers['/dr/executions?limit=100&cursor=c-2'] = () => (broken ? json({}, 500) : json({ data: [execution('e-1')], page: page(false) }));
+    render(<DRDashboard />);
+    await openExecutions();
+    expect(screen.getByText('Showing the newest 2 executions.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    const failed = await screen.findByTestId('dr-executions-more-failed');
+    expect(screen.getAllByText('rehearsal')).toHaveLength(2);
+    broken = false;
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getAllByText('rehearsal')).toHaveLength(3));
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(screen.queryByText(/Showing the newest/)).toBeNull();
+    expect(calls('/dr/executions?limit=100&cursor=c-2')).toBe(2);
+  });
+});

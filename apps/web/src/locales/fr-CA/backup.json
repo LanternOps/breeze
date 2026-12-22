@@ -962,7 +962,16 @@
     "executeErrorInvalidStepConfig": "Démarrage impossible : un groupe de récupération a une configuration d'étape invalide. Modifiez le groupe et corrigez ses paramètres.",
     "executeErrorResourceNotFound": "Démarrage impossible : un instantané référencé par ce plan n'existe plus. Modifiez le groupe concerné et choisissez un instantané actuel.",
     "executeErrorBackupWriteRequired": "Démarrage impossible : ce plan contient un groupe de reconstruction bare-metal, qui nécessite l'autorisation d'écriture des sauvegardes.",
-    "executeErrorStepTypeUnavailable": "Démarrage impossible : ce plan contient un groupe dont le type d'étape n'est pas disponible sur ce serveur. Changez le type d'étape de ce groupe, puis relancez le plan."
+    "executeErrorStepTypeUnavailable": "Démarrage impossible : ce plan contient un groupe dont le type d'étape n'est pas disponible sur ce serveur. Changez le type d'étape de ce groupe, puis relancez le plan.",
+    "plansLoadFailed": "Impossible de charger les plans de récupération.",
+    "plansStale": "Impossible d'actualiser les plans de récupération. Les données affichées datent du {{time}}.",
+    "executionsLoadFailed": "Impossible de charger les exécutions DR.",
+    "executionsStale": "Impossible d'actualiser les exécutions DR. Les données affichées datent du {{time}}.",
+    "groupsUnread": "Impossible de lire les groupes de ce plan.",
+    "loadMore": "Charger plus",
+    "moreExecutionsFailed": "Impossible de charger les exécutions plus anciennes.",
+    "newestExecutions_one": "Affichage de l'exécution la plus récente.",
+    "newestExecutions_other": "Affichage des {{count}} exécutions les plus récentes."
   },
   "dRExecutionView": {
     "executionDetails": "Détails de l’exécution",
@@ -1017,7 +1026,7 @@
     },
     "stoppedNote": "L'exécution s'est terminée pendant que ce groupe était en cours. Le travail déjà envoyé à un appareil peut se poursuivre.",
     "groupsNotRecorded": "Les groupes et les appareils de cette exécution n'ont pas été consignés. Le plan a pu changer depuis; ses groupes actuels ne sont donc pas affichés.",
-    "noGroups": "Cette exécution ne comportait aucun groupe de reprise.",
+    "noGroups": "Cette exécution ne comportait aucun groupe de récupération.",
     "loadFailed": "Impossible de charger cette exécution.",
     "refreshFailed": "Impossible d'actualiser cette exécution. Les données affichées peuvent être périmées."
   },
