@@ -14,13 +14,9 @@ import {
   Zap,
   Hand,
   Calendar,
-  CheckCircle,
-  XCircle,
-  AlertTriangle,
   MoreHorizontal,
   ArrowRightLeft,
-  Bot,
-  Ban
+  Bot
 } from 'lucide-react';
 import type { FlowConversionFidelity, FlowConversionFinding, FlowConversionState } from '@breeze/shared';
 import { cn } from '@/lib/utils';
@@ -28,17 +24,6 @@ import { FilterSelect } from '../shared/FilterSelect';
 import { FidelityBadge } from './conversion/FidelityBadge';
 
 export type TriggerType = 'schedule' | 'event' | 'webhook' | 'manual';
-export type AutomationStatus = 'idle' | 'running' | 'success' | 'failed' | 'skipped';
-
-export type AutomationRun = {
-  id: string;
-  startedAt: string;
-  completedAt?: string;
-  status: 'running' | 'success' | 'failed' | 'partial' | 'skipped';
-  devicesTotal: number;
-  devicesSuccess: number;
-  devicesFailed: number;
-};
 
 export type Automation = {
   id: string;
@@ -56,8 +41,6 @@ export type Automation = {
   actions?: { type: string; runAs?: string }[];
   enabled: boolean;
   lastRunAt?: string;
-  lastRunStatus?: AutomationStatus;
-  recentRuns?: AutomationRun[];
   createdAt: string;
   updatedAt: string;
   // Non-null when this automation is seeded and owned by an AI agent (#3824).
@@ -122,16 +105,6 @@ const triggerConfig: Record<TriggerType, { label: string; icon: typeof Clock; co
     icon: Hand,
     color: 'bg-gray-500/20 text-gray-700 border-gray-500/40'
   }
-};
-
-type StatusKey = 'idle' | 'running' | 'success' | 'failed' | 'partial' | 'skipped';
-const statusConfig: Record<StatusKey, { label: string; color: string; icon: typeof CheckCircle }> = {
-  idle: { label: 'status.idle', color: 'text-gray-500', icon: Clock },
-  running: { label: 'status.running', color: 'text-blue-500', icon: Clock },
-  success: { label: 'status.success', color: 'text-green-500', icon: CheckCircle },
-  failed: { label: 'status.failed', color: 'text-red-500', icon: XCircle },
-  partial: { label: 'status.partial', color: 'text-yellow-500', icon: AlertTriangle },
-  skipped: { label: 'status.skipped', color: 'text-gray-500', icon: Ban }
 };
 
 type ScriptsT = TFunction<'scripts'>;
@@ -283,7 +256,6 @@ export default function AutomationList({
               <th className="px-4 py-3">{t('common:labels.name')}</th>
               <th className="px-4 py-3">{t('automationList.headers.trigger')}</th>
               <th className="px-4 py-3">{t('automationList.headers.lastRun')}</th>
-              <th className="px-4 py-3">{t('common:labels.status')}</th>
               <th className="px-4 py-3">{t('common:states.enabled')}</th>
               {moveToFlows && <th className="px-4 py-3">{tf('conversion.column.heading')}</th>}
               <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
@@ -292,8 +264,6 @@ export default function AutomationList({
           <tbody className="divide-y">
             {paginatedAutomations.map(automation => {
                 const TriggerIcon = triggerConfig[automation.triggerType].icon;
-                const lastStatus = (automation.lastRunStatus ?? 'idle') as StatusKey;
-                const StatusIcon = statusConfig[lastStatus].icon;
                 const isManaged = typeof automation.managedByAgentId === 'string';
                 const movedFlowId = automation.conversion?.state === 'switched' ? automation.conversion.flowId : null;
                 // A switched Job is frozen like a managed one; the hint says where it lives now.
@@ -364,23 +334,6 @@ export default function AutomationList({
                         </div>
                       ) : (
                         <span className="text-muted-foreground/60">{t('automationList.never')}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1.5">
-                        <StatusIcon className={cn('h-4 w-4', statusConfig[lastStatus].color)} />
-                        <span className={cn('text-sm', statusConfig[lastStatus].color)}>
-                          {t(/* i18n-dynamic */ `automationList.${statusConfig[lastStatus].label}`)}
-                        </span>
-                      </div>
-                      {automation.recentRuns && automation.recentRuns.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onViewHistory?.(automation)}
-                          className="mt-1 text-xs text-primary hover:underline"
-                        >
-                          {t('automationList.actions.viewHistory')}
-                        </button>
                       )}
                     </td>
                     <td className="px-4 py-3">

@@ -45,6 +45,7 @@
       "everyMinute": "Every minute",
       "everyNMinutes": "Every {{count}} minutes",
       "everyHourAtMinute": "Every hour at minute {{minute}}",
+      "timezone": "Time zone: {{timezone}}",
       "quickPresets": "Quick presets:",
       "presets": {
         "everyFifteenMin": "Every 15 min",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "Value is required",
       "nameRequired": "Automation name is required",
-      "actionRequired": "At least one action is required"
+      "actionRequired": "At least one action is required",
+      "failureChannelRequired": "“Notify & Continue” needs a channel. Choose one, or pick another option above."
     },
     "triggerTypes": {
       "schedule": {
@@ -135,7 +137,10 @@
       },
       "notify": {
         "label": "Notify & Continue",
-        "description": "Send notification and continue"
+        "description": "Send notification and continue",
+        "alsoNotified": "Also notified:",
+        "unknownChannel": "Unknown channel ({{id}})",
+        "removeChannel": "Stop notifying {{name}}"
       }
     },
     "actions": {
@@ -167,6 +172,7 @@
       "command": "Command",
       "whenOffline": "If the device is offline",
       "software": "Software",
+      "scheduleTimezone": "Time zone",
       "failureNotificationChannel": "Failure Notification Channel"
     },
     "options": {
@@ -250,21 +256,12 @@
     "managedByAgentHint": "This automation is maintained by its AI agent. Configure the agent instead.",
     "never": "Never",
     "actions": {
-      "viewHistory": "View history",
       "runNow": "Run now",
       "runHistory": "Run History"
     },
     "pagination": {
       "showing": "Showing {{start}} to {{end}} of {{total}}",
       "page": "Page {{page}} of {{total}}"
-    },
-    "status": {
-      "idle": "Idle",
-      "running": "Running",
-      "success": "Success",
-      "failed": "Failed",
-      "partial": "Partial",
-      "skipped": "Skipped"
     }
   },
   "automationRunHistory": {
@@ -429,6 +426,9 @@
     "output": {
       "emptyMarker": "(empty)",
       "noOutput": "No output",
+      "loading": "Loading the output…",
+      "loadFailed": "The output could not be loaded.",
+      "waiting": "This run has not finished. Its output appears here when it ends.",
       "purged": "Output removed after the retention window ({{date}})",
       "title": "Output",
       "stdout": "Standard Output (stdout)",
