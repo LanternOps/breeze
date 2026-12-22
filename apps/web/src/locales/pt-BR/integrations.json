@@ -399,7 +399,8 @@
     "disconnectConfirm": {
       "title": "Desconectar o Google Workspace?",
       "message": "O Breeze exclui a chave de conta de serviço armazenada de {{domain}}, e as ferramentas do Google Workspace deixam de funcionar para esta organização. Para conectar novamente, você precisa do arquivo da chave. Nada muda no Google."
-    }
+    },
+    "pasteTheKeyAgain": "(cole novamente: a chave armazenada pertence ao domínio ou administrador anterior)"
   },
   "huntressIntegration": {
     "disconnect": "Desconectar",
@@ -732,7 +733,8 @@
     "savingRequiresMfa": " Salvar exige verificação de MFA.",
     "clientSecretPlaceholder": "segredo do cliente do app",
     "clientSecretStoredPlaceholder": "•••••••••• (armazenado, criptografado)",
-    "loadFailed": "Não foi possível carregar a conexão do Microsoft 365"
+    "loadFailed": "Não foi possível carregar a conexão do Microsoft 365",
+    "enterTheSecretAgain": "(insira novamente: o segredo armazenado pertence ao locatário ou aplicativo anterior)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Ingressos, empresas e configurações",

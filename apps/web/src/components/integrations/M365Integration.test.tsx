@@ -285,6 +285,35 @@ describe("M365Integration", () => {
     });
   });
 
+  describe("the stored secret belongs to its tenant and app", () => {
+    const TENANT = "44444444-4444-4444-8444-444444444444";
+    const CLIENT = "55555555-5555-4555-8555-555555555555";
+
+    it.each([
+      ["tenant id", TENANT, "66666666-6666-4666-8666-666666666666"],
+      ["client id", CLIENT, "77777777-7777-4777-8777-777777777777"],
+    ])("asks for the secret again as soon as the %s is edited", async (_name, stored, next) => {
+      fetchWithAuthMock.mockResolvedValue(makeResponse({
+        connected: true, tenantId: TENANT, clientId: CLIENT, displayName: "Northwind Traders", status: "active", lastVerifiedAt: null,
+      }));
+      render(<M365Integration />);
+      const field = await screen.findByDisplayValue(stored);
+      const save = screen.getByRole("button", { name: /Update connection/i });
+      expect(screen.getByText(/leave blank to keep the stored secret/i)).toBeInTheDocument();
+      expect(save).toBeEnabled();
+
+      fireEvent.change(field, { target: { value: next } });
+      expect(screen.queryByText(/leave blank to keep the stored secret/i)).not.toBeInTheDocument();
+      expect(screen.getByTestId("m365-secret-required")).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText(/stored, encrypted/i)).not.toBeInTheDocument();
+      expect(save).toBeDisabled();
+
+      fireEvent.change(field, { target: { value: stored } });
+      expect(screen.getByText(/leave blank to keep the stored secret/i)).toBeInTheDocument();
+      expect(save).toBeEnabled();
+    });
+  });
+
   describe("legacy card strings are localized", () => {
     const KEYS = {
       "m365Integration.savingRequiresMfa": "SENTINEL_MFA",

@@ -115,11 +115,17 @@ function M365ConnectionCard({
   }, [status]);
   const tenantIdInvalid =
     tenantId.trim().length > 0 && !TENANT_GUID_REGEX.test(tenantId.trim());
+  // The stored secret belongs to the tenant and app it was entered for: with
+  // either one edited it has to be entered again (the server refuses otherwise).
+  const same = (value: string, stored?: string | null) =>
+    value.trim().toLowerCase() === (stored ?? "").trim().toLowerCase();
+  const keepsStoredSecret =
+    isConnected && same(tenantId, connection?.tenantId) && same(clientId, connection?.clientId);
   const canSave =
     tenantId.trim().length > 0 &&
     !tenantIdInvalid &&
     clientId.trim().length > 0 &&
-    (clientSecret.trim().length > 0 || isConnected);
+    (clientSecret.trim().length > 0 || keepsStoredSecret);
 
   const fetchConnection = useCallback(async () => {
     try {
@@ -489,8 +495,13 @@ function M365ConnectionCard({
             <label htmlFor={`${fieldId}-secret`} className="mb-1 block text-sm font-medium">
               {t("m365Integration.clientSecret")}
               {isConnected && (
-                <span className="ml-1 text-xs text-muted-foreground">
-                  {t("m365Integration.leaveBlankToKeepTheStoredSecret")}
+                <span
+                  className="ml-1 text-xs text-muted-foreground"
+                  data-testid={keepsStoredSecret ? undefined : "m365-secret-required"}
+                >
+                  {keepsStoredSecret
+                    ? t("m365Integration.leaveBlankToKeepTheStoredSecret")
+                    : t("m365Integration.enterTheSecretAgain")}
                 </span>
               )}
             </label>
@@ -501,7 +512,7 @@ function M365ConnectionCard({
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
                 placeholder={
-                  isConnected
+                  keepsStoredSecret
                     ? t("m365Integration.clientSecretStoredPlaceholder")
                     : t("m365Integration.clientSecretPlaceholder")
                 }

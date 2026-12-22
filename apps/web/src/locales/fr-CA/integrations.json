@@ -399,7 +399,8 @@
     "disconnectConfirm": {
       "title": "Déconnecter Google Workspace?",
       "message": "Breeze supprime la clé de compte de service enregistrée pour {{domain}}, et les outils Google Workspace cessent de fonctionner pour cette organisation. Pour vous reconnecter, il vous faudra le fichier de clé. Rien ne change dans Google."
-    }
+    },
+    "pasteTheKeyAgain": "(collez-la de nouveau : la clé stockée appartient au domaine ou à l’administrateur précédent)"
   },
   "huntressIntegration": {
     "disconnect": "Déconnecter",
@@ -732,7 +733,8 @@
     "savingRequiresMfa": " L'enregistrement nécessite une vérification MFA.",
     "clientSecretPlaceholder": "secret client de l'application",
     "clientSecretStoredPlaceholder": "•••••••••• (stocké, chiffré)",
-    "loadFailed": "Impossible de charger la connexion Microsoft 365"
+    "loadFailed": "Impossible de charger la connexion Microsoft 365",
+    "enterTheSecretAgain": "(saisissez-le de nouveau : le secret stocké appartient au locataire ou à l’application précédente)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Billets, entreprises et configurations",

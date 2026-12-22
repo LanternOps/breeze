@@ -399,7 +399,8 @@
     "disconnectConfirm": {
       "title": "Google Workspace bağlantısı kesilsin mi?",
       "message": "Breeze, {{domain}} için saklanan hizmet hesabı anahtarını siler ve Google Workspace araçları bu kuruluş için çalışmaz. Yeniden bağlanmak için anahtar dosyası gerekir. Google tarafında hiçbir şey değişmez."
-    }
+    },
+    "pasteTheKeyAgain": "(yeniden yapıştırın: saklanan anahtar önceki etki alanına veya yöneticiye ait)"
   },
   "huntressIntegration": {
     "disconnect": "Bağlantıyı kes",
@@ -732,7 +733,8 @@
     "savingRequiresMfa": " Kaydetmek için MFA doğrulaması gerekir.",
     "clientSecretPlaceholder": "uygulama istemci sırrı",
     "clientSecretStoredPlaceholder": "•••••••••• (saklandı, şifrelendi)",
-    "loadFailed": "Microsoft 365 bağlantısı yüklenemedi"
+    "loadFailed": "Microsoft 365 bağlantısı yüklenemedi",
+    "enterTheSecretAgain": "(yeniden girin: saklanan sır önceki kiracıya veya uygulamaya ait)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Biletler, şirketler ve yapılandırmalar",

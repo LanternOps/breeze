@@ -63,12 +63,16 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
 
   const isConnected = !!connection?.connected;
-  // When already connected the key may be left blank to keep the stored one;
-  // a fresh connection requires all three fields.
+  // The stored key belongs to the domain and admin it was entered for: with
+  // either one edited it has to be pasted again (the server refuses otherwise).
+  const same = (value: string, stored?: string | null) =>
+    value.trim().toLowerCase() === (stored ?? "").trim().toLowerCase();
+  const keepsStoredKey =
+    isConnected && same(customerDomain, connection?.customerDomain) && same(adminEmail, connection?.adminEmail);
   const canSave =
     customerDomain.trim().length > 0 &&
     adminEmail.trim().length > 0 &&
-    (serviceAccountKey.trim().length > 0 || isConnected);
+    (serviceAccountKey.trim().length > 0 || keepsStoredKey);
 
   const fetchConnection = useCallback(async () => {
     try {
@@ -371,8 +375,13 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
             <label className="mb-1 block text-sm font-medium">
               {t("googleWorkspaceIntegration.serviceAccountJSONKey")}
               {isConnected && (
-                <span className="ml-1 text-xs text-muted-foreground">
-                  {t("googleWorkspaceIntegration.leaveBlankToKeepTheStoredKey")}
+                <span
+                  className="ml-1 text-xs text-muted-foreground"
+                  data-testid={keepsStoredKey ? undefined : "google-key-required"}
+                >
+                  {keepsStoredKey
+                    ? t("googleWorkspaceIntegration.leaveBlankToKeepTheStoredKey")
+                    : t("googleWorkspaceIntegration.pasteTheKeyAgain")}
                 </span>
               )}
             </label>
@@ -382,7 +391,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
                 onChange={(e) => setServiceAccountKey(e.target.value)}
                 rows={showKey ? 10 : 3}
                 placeholder={
-                  isConnected
+                  keepsStoredKey
                     ? "•••••••••• (stored, encrypted)"
                     : "Paste the full service-account JSON key file here"
                 }

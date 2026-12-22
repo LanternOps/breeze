@@ -399,7 +399,8 @@
     "disconnectConfirm": {
       "title": "Disconnettere Google Workspace?",
       "message": "Breeze elimina la chiave dell'account di servizio salvata per {{domain}} e gli strumenti Google Workspace smettono di funzionare per questa organizzazione. Per riconnettersi serve il file della chiave. In Google non cambia nulla."
-    }
+    },
+    "pasteTheKeyAgain": "(incollala di nuovo: la chiave salvata appartiene al dominio o all'amministratore precedente)"
   },
   "huntressIntegration": {
     "disconnect": "Disconnetti",
@@ -732,7 +733,8 @@
     "savingRequiresMfa": " Il salvataggio richiede la verifica MFA.",
     "clientSecretPlaceholder": "segreto client dell'app",
     "clientSecretStoredPlaceholder": "•••••••••• (memorizzato, crittografato)",
-    "loadFailed": "Impossibile caricare la connessione Microsoft 365"
+    "loadFailed": "Impossibile caricare la connessione Microsoft 365",
+    "enterTheSecretAgain": "(inseriscilo di nuovo: il secret salvato appartiene al tenant o all'app precedente)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Ticket, aziende e configurazioni",

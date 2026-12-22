@@ -25,6 +25,7 @@ import { PERMISSIONS } from '../services/permissions';
 import { GOOGLE_WORKSPACE_ENABLED } from '../config/env';
 import { getDirectoryClient, parseServiceAccountKey, normalizeGoogleError } from '../services/googleClient';
 
+import { credentialIdentityChanged } from '../services/credentialOriginBinding';
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const googleRoutes = new Hono();
 
@@ -116,7 +117,13 @@ googleRoutes.post(
     const payload = c.req.valid('json');
 
     // No key in the request: the stored one stays, and is what the live check
-    // below runs with.
+    // below runs with. It belongs to the stored domain, admin and client, so
+    // another one of these needs the key again.
+    const keyRequired = () => c.json({
+      error: 'Paste the service-account key: it is required for a new connection and for another domain, admin email or service account',
+      code: 'KEY_REQUIRED',
+      field: 'serviceAccountKey',
+    }, 400);
     let stored: typeof googleWorkspaceConnections.$inferSelect | null = null;
     let serviceAccountKey = payload.serviceAccountKey;
     if (serviceAccountKey === undefined) {
@@ -125,12 +132,10 @@ googleRoutes.post(
         .from(googleWorkspaceConnections)
         .where(eq(googleWorkspaceConnections.orgId, orgId))
         .limit(1));
-      if (!stored) {
-        return c.json({ error: 'The service-account key is required for a new connection', code: 'KEY_REQUIRED' }, 400);
-      }
+      if (!stored || credentialIdentityChanged(stored, payload, ['customerDomain', 'adminEmail'])) return keyRequired();
       const storedKey = readStoredKey(stored);
       if (!storedKey) {
-        return c.json({ error: 'The stored service-account key could not be read. Paste the key again.', code: 'STORED_KEY_UNREADABLE' }, 400);
+        return c.json({ error: 'The stored service-account key could not be read. Paste the key again.', code: 'STORED_KEY_UNREADABLE', field: 'serviceAccountKey' }, 400);
       }
       serviceAccountKey = storedKey;
     }
@@ -143,6 +148,7 @@ googleRoutes.post(
       const norm = normalizeGoogleError(err);
       return c.json({ error: norm.message }, 400);
     }
+    if (stored && credentialIdentityChanged(stored, { serviceAccountEmail }, ['serviceAccountEmail'])) return keyRequired();
 
     // Fail-closed: prove the key + domain-wide delegation actually work before
     // storing, by reading the admin user via the Directory API. This also

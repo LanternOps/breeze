@@ -378,7 +378,8 @@
     "disconnectConfirm": {
       "title": "Disconnect Google Workspace?",
       "message": "Breeze deletes the stored service-account key for {{domain}}, and the Google Workspace tools stop working for this organization. To connect again you need the key file. Nothing changes in Google."
-    }
+    },
+    "pasteTheKeyAgain": "(paste it again: the stored key belongs to the previous domain or admin)"
   },
   "huntressIntegration": {
     "disconnect": "Disconnect",
@@ -711,7 +712,8 @@
     "savingRequiresMfa": " Saving requires MFA verification.",
     "clientSecretPlaceholder": "app client secret",
     "clientSecretStoredPlaceholder": "•••••••••• (stored, encrypted)",
-    "loadFailed": "The Microsoft 365 connection could not be loaded"
+    "loadFailed": "The Microsoft 365 connection could not be loaded",
+    "enterTheSecretAgain": "(enter it again: the stored secret belongs to the previous tenant or app)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Tickets, companies, and configs",

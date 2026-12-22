@@ -25,6 +25,7 @@ import { PERMISSIONS } from '../services/permissions';
 import { M365_ENABLED } from '../config/env';
 import { acquireClientCredentialsToken, testGraphAccess, isM365TenantId } from '../services/c2cM365';
 
+import { credentialIdentityChanged } from '../services/credentialOriginBinding';
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const m365Routes = new Hono();
 
@@ -132,18 +133,22 @@ m365Routes.post(
     }
 
     // No secret in the request: the stored one stays, and is what the live
-    // check below runs with. It belongs to the stored app registration, so
-    // another client id needs its own.
+    // check below runs with. It belongs to the stored tenant and app
+    // registration, so another one of either needs its own.
     let stored: typeof m365Connections.$inferSelect | null = null;
     let clientSecret = payload.clientSecret;
     if (clientSecret === undefined) {
       [stored = null] = await db.select().from(m365Connections).where(legacyDirectForOrg(orgId)).limit(1);
-      if (!stored || stored.clientId !== payload.clientId) {
-        return c.json({ error: 'The client secret is required for a new connection or another app registration', code: 'SECRET_REQUIRED' }, 400);
+      if (!stored || credentialIdentityChanged(stored, payload, ['tenantId', 'clientId'])) {
+        return c.json({
+          error: 'Enter the client secret: it is required for a new connection and for another tenant or app registration',
+          code: 'SECRET_REQUIRED',
+          field: 'clientSecret',
+        }, 400);
       }
       const storedSecret = readStoredSecret(stored);
       if (!storedSecret) {
-        return c.json({ error: 'The stored client secret could not be read. Enter the secret again.', code: 'STORED_SECRET_UNREADABLE' }, 400);
+        return c.json({ error: 'The stored client secret could not be read. Enter the secret again.', code: 'STORED_SECRET_UNREADABLE', field: 'clientSecret' }, 400);
       }
       clientSecret = storedSecret;
     }

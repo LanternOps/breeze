@@ -217,11 +217,11 @@ describe('m365 connection routes', () => {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
     const NEW_TENANT = '22222222-2222-2222-2222-222222222222';
-    const noSecret = { tenantId: NEW_TENANT, clientId: 'client-1' };
+    const noSecret = { tenantId: storedRow.tenantId, clientId: 'client-1' };
 
-    it('verifies with the stored secret, updates the other fields and never writes the secret column', async () => {
+    it('verifies with the stored secret, updates the row and never writes the secret column', async () => {
       selectRows = [storedRow];
-      updateRows = [{ ...storedRow, tenantId: NEW_TENANT }];
+      updateRows = [storedRow];
       const res = await post(noSecret);
       expect(res.status).toBe(201);
       expect(acquireClientCredentialsToken).toHaveBeenCalledWith({ ...noSecret, clientSecret: 'stored-secret' });
@@ -240,12 +240,25 @@ describe('m365 connection routes', () => {
       expect(db.update).not.toHaveBeenCalled();
     });
 
-    it('asks for the secret of another app: the stored one belongs to the stored client id', async () => {
+    it.each([
+      ['client id', { clientId: 'client-2' }],
+      ['tenant id', { tenantId: NEW_TENANT }],
+    ])('asks for the secret again when the %s changes', async (_name, changed) => {
       selectRows = [storedRow];
-      const res = await post({ ...noSecret, clientId: 'client-2' });
+      const res = await post({ ...noSecret, ...changed });
       expect(res.status).toBe(400);
-      expect((await res.json()).code).toBe('SECRET_REQUIRED');
+      expect(await res.json()).toMatchObject({ code: 'SECRET_REQUIRED', field: 'clientSecret' });
+      // The stored secret is not even read for, let alone sent to, another identity.
       expect(acquireClientCredentialsToken).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('takes a changed tenant with its own secret', async () => {
+      selectRows = [storedRow];
+      insertRows = [{ ...storedRow, tenantId: NEW_TENANT }];
+      expect((await post({ ...noSecret, tenantId: NEW_TENANT, clientSecret: 'fresh' })).status).toBe(201);
+      expect(acquireClientCredentialsToken).toHaveBeenCalledWith({ tenantId: NEW_TENANT, clientId: 'client-1', clientSecret: 'fresh' });
     });
 
     it('asks for the secret when the stored one cannot be read', async () => {

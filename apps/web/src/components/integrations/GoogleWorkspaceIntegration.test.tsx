@@ -100,12 +100,33 @@ describe("GoogleWorkspaceIntegration", () => {
   it("a save without a key leaves the key out of the request", async () => {
     fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
     render(<GoogleWorkspaceIntegration />);
-    fireEvent.change(await screen.findByDisplayValue("admin@acme.test"), { target: { value: "it@acme.test" } });
-    fireEvent.click(screen.getByRole("button", { name: /Update connection/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Update connection/i }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(JSON.parse(posts()[0]![1]!.body as string)).toEqual({
-      customerDomain: "acme.test", adminEmail: "it@acme.test",
+      customerDomain: "acme.test", adminEmail: "admin@acme.test",
     });
+  });
+
+  it.each([
+    ["admin email", "admin@acme.test", "it@acme.test"],
+    ["domain", "acme.test", "other.test"],
+  ])("asks for the key again as soon as the %s is edited", async (_name, stored, next) => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+    render(<GoogleWorkspaceIntegration />);
+    const field = await screen.findByDisplayValue(stored);
+    const save = screen.getByRole("button", { name: /Update connection/i });
+    expect(screen.getByText(/leave blank to keep the stored key/i)).toBeInTheDocument();
+    expect(save).toBeEnabled();
+
+    fireEvent.change(field, { target: { value: next } });
+    expect(screen.queryByText(/leave blank to keep the stored key/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("google-key-required")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/stored, encrypted/i)).not.toBeInTheDocument();
+    expect(save).toBeDisabled();
+
+    fireEvent.change(field, { target: { value: stored } });
+    expect(screen.getByText(/leave blank to keep the stored key/i)).toBeInTheDocument();
+    expect(save).toBeEnabled();
   });
 
   it("Disconnect asks first and names what is deleted", async () => {

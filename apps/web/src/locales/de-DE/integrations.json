@@ -399,7 +399,8 @@
     "disconnectConfirm": {
       "title": "Google Workspace trennen?",
       "message": "Breeze löscht den gespeicherten Dienstkonto-Schlüssel für {{domain}}, und die Google Workspace-Werkzeuge funktionieren für diese Organisation nicht mehr. Für eine neue Verbindung benötigen Sie die Schlüsseldatei. In Google ändert sich nichts."
-    }
+    },
+    "pasteTheKeyAgain": "(erneut einfügen: Der gespeicherte Schlüssel gehört zur vorherigen Domäne oder zum vorherigen Admin)"
   },
   "huntressIntegration": {
     "disconnect": "Trennen",
@@ -732,7 +733,8 @@
     "savingRequiresMfa": " Zum Speichern ist eine MFA-Bestätigung erforderlich.",
     "clientSecretPlaceholder": "Client-Geheimnis der App",
     "clientSecretStoredPlaceholder": "•••••••••• (gespeichert, verschlüsselt)",
-    "loadFailed": "Die Microsoft 365-Verbindung konnte nicht geladen werden"
+    "loadFailed": "Die Microsoft 365-Verbindung konnte nicht geladen werden",
+    "enterTheSecretAgain": "(erneut eingeben: Das gespeicherte Geheimnis gehört zum vorherigen Mandanten oder zur vorherigen App)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Tickets, Unternehmen und Konfigurationen",

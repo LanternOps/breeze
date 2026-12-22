@@ -177,14 +177,35 @@ describe('google connection routes', () => {
     const post = (body: unknown) => app().request('/google/connection', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
-    const noKey = { customerDomain: 'new.example.com', adminEmail: 'other@example.com' };
+    const noKey = { customerDomain: 'example.com', adminEmail: 'admin@example.com' };
 
-    it('verifies with the stored key, updates the other fields and never writes the key column', async () => {
+    it.each([
+      ['admin email', { adminEmail: 'other@example.com' }, storedRow],
+      ['customer domain', { customerDomain: 'new.example.com' }, storedRow],
+      ["key's client", {}, { ...storedRow, serviceAccountEmail: 'another@proj.iam.gserviceaccount.com' }],
+    ])('asks for the key again when the %s changes', async (_name, changed, row) => {
+      selectRows = [row];
+      const res = await post({ ...noKey, ...changed });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'KEY_REQUIRED', field: 'serviceAccountKey' });
+      expect(getDirectoryClient).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('takes a changed admin email with its own key', async () => {
       selectRows = [storedRow];
-      updateRows = [{ ...storedRow, ...noKey }];
+      insertRows = [{ ...storedRow, adminEmail: 'other@example.com' }];
+      expect((await post({ ...validBody, adminEmail: 'other@example.com' })).status).toBe(201);
+      expect(getDirectoryClient).toHaveBeenCalledWith(validBody.serviceAccountKey, 'other@example.com');
+    });
+
+    it('verifies with the stored key, updates the row and never writes the key column', async () => {
+      selectRows = [storedRow];
+      updateRows = [storedRow];
       const res = await post(noKey);
       expect(res.status).toBe(201);
-      expect(getDirectoryClient).toHaveBeenCalledWith('{"stored":"key"}', 'other@example.com');
+      expect(getDirectoryClient).toHaveBeenCalledWith('{"stored":"key"}', 'admin@example.com');
       expect(updateSets).toHaveLength(1);
       expect(updateSets[0]).toMatchObject(noKey);
       expect(updateSets[0]).not.toHaveProperty('serviceAccountKey');
