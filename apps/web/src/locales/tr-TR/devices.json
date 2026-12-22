@@ -3969,7 +3969,7 @@
     "freshOf": "{{fresh}} yeni {{total}}",
     "zeroCaveat": "Sıfır algılama var, ancak {{unknown}} cihazda yeni tarama yok; taşıma işlemini tamamlanmış olarak değerlendirmeden önce bunları doğrulayın.",
     "securityTitle": "Uzaktan erişim aracıları bulundu",
-    "securityBody": "Bu uzaktan erişim araçları RMM'den ayrı olarak kurulur ve RMM kaldırıldığında cihazda kalabilir. Bu rapor, onları getiren RMM'nin hâlâ yüklü olup olmadığını kontrol etmez: bir geçişi kapatmadan önce her birini inceleyin.",
+    "securityBody": "Bu uzaktan erişim araçları RMM'den ayrı olarak kurulur ve o kaldırıldığında cihazda kalabilir. Bu rapor, onları getiren RMM'nin hâlâ yüklü olup olmadığını kontrol etmez: bir geçişi kapatmadan önce her birini inceleyin.",
     "deviceCount_one": "{{count}} cihaz",
     "deviceCount_other": "{{count}} cihazlar",
     "progressEnrolled_one": "{{count}}, Breeze'ye kaydoldu",
