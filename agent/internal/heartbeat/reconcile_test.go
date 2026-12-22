@@ -500,7 +500,7 @@ func TestOwedResultsAreSentOnceAndPaced(t *testing.T) {
 		putCommand(t, p, caseCommand{ID: id, Type: deliveryTestType, State: "finished"})
 	}
 	ids := append(slices.Clone(early), late...)
-	for range 2 {
+	for _, ids := range [][]string{late, ids, ids} {
 		wantStates(t, api.ask(t, newRequest(deliveryTestType, ids...)), slices.Repeat([]websocket.ReconcileState{finished}, len(ids))...)
 	}
 	awaitCond(t, "every result", func() bool {
