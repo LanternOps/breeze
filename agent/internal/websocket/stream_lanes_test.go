@@ -304,7 +304,7 @@ func TestFullTunnelLaneEndsTheTunnel(t *testing.T) {
 	defer close(gate)
 	r := &laneRecorder{block: map[string]chan struct{}{"x-0": gate}}
 	c := newLaneClient(t, r)
-	for i := 0; i < maxTunnelQueued+10; i++ {
+	for i := range maxTunnelQueued + 10 {
 		c.dispatchCommand(tunnelCmd("x", i))
 	}
 	eventually(t, "the tunnel is closed", func() bool { return r.count("tunnel_close") == 1 })
