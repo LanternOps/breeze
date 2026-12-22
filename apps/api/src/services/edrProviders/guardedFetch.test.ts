@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 const { safeFetch } = vi.hoisted(() => ({ safeFetch: vi.fn() }));
 vi.mock('../urlSafety', () => ({ safeFetch }));
 
-import { createGuardedFetch, hostAllowed, validateVendorUrl } from './guardedFetch';
+import { checkTenantHost, createGuardedFetch, hostAllowed, validateVendorUrl } from './guardedFetch';
 import { EMSISOFT_HOST_ALLOWLIST } from './emsisoft/client';
 
 const GZ = ['.gravityzone.bitdefender.com'];
@@ -108,4 +108,19 @@ describe('Emsisoft host allowlist (exact host, no leading dot)', () => {
   ])('hostAllowed(%s) -> %s', (host, ok) => {
     expect(hostAllowed(host, EMSISOFT_HOST_ALLOWLIST)).toBe(ok);
   });
+});
+
+describe('checkTenantHost (#8169)', () => {
+  const allow = ['.example.test'];
+  it('passes an allowed host through unchanged and treats "no host" as fine', () => {
+    expect(checkTenantHost('https://api-1.example.test', allow)).toEqual({ ok: true, apiHost: 'https://api-1.example.test' });
+    expect(checkTenantHost(null, allow)).toEqual({ ok: true, apiHost: null });
+    expect(checkTenantHost('', allow)).toEqual({ ok: true, apiHost: null });
+  });
+  it.each(['http://api-1.example.test', 'https://api-1.example.test.evil.example', 'https://127.0.0.1', 'not a url'])(
+    'refuses %s without repeating it (the vendor chose the text)', (raw) => {
+      const r = checkTenantHost(raw, allow);
+      expect(r).toEqual({ ok: false, error: expect.stringMatching(/^api_host rejected: /) });
+      expect(JSON.stringify(r)).not.toContain(raw);
+    });
 });
