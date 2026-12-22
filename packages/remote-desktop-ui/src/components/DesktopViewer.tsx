@@ -530,6 +530,15 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     if (captureEnabledRef.current && ime) ime.focus({ preventScroll: true });
     else fallback?.focus();
   }, []);
+  // After a click in the toolbar the keyboard goes back to the remote screen
+  // (#15023); an open dialog keeps it.
+  const returnFocusToRemote = useCallback(() => {
+    if (status !== 'connected' || credentialsPrompt) return;
+    if (transportRef.current === 'webrtc') focusKeyboardTarget(videoRef.current);
+    else if (transportRef.current === 'websocket') focusKeyboardTarget(canvasRef.current);
+    // noVNC draws on, and listens to, its own canvas.
+    else focusKeyboardTarget(vncContainerRef.current?.querySelector('canvas'));
+  }, [status, credentialsPrompt, focusKeyboardTarget]);
 
   // One per viewer window; its state is reset on blur and on mode changes.
   const [composition] = useState(() => new CompositionCapture({
@@ -3410,6 +3419,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         onKeyboardModeChange={handleKeyboardModeChange}
         onCopyScreenshot={() => { void handleCopyScreenshot(); }}
         onSaveScreenshot={() => { void handleSaveScreenshot(); }}
+        onReturnFocus={returnFocusToRemote}
       />
       <div className="flex-1 overflow-hidden flex items-center justify-center bg-black relative">
         {/* Holds the video/canvas; scrolls them at 100% (view scaling, #8241).
@@ -3537,7 +3547,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
             <span className="flex-1">{WEBRTC_UNSUPPORTED_MESSAGE}</span>
             <button
               type="button"
-              onClick={() => setWebrtcNoticeDismissed(true)}
+              onClick={(e) => {
+                setWebrtcNoticeDismissed(true);
+                if (e.detail > 0) returnFocusToRemote();
+              }}
               className="shrink-0 text-amber-400 hover:text-amber-100"
               title="Dismiss"
               aria-label="Dismiss WebRTC compatibility notice"
