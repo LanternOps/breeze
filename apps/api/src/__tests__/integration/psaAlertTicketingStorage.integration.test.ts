@@ -60,7 +60,7 @@ describe('W08 ticketing database recovery predicates', () => {
       const [row] = await system(() => db.insert(psaTicketMappings).values({ connectionId: f.connection.id,
         alertId: alert.id, deviceId: f.device.id, createState: 'never_attempted', lastError: 'redis_unavailable',
         lastErrorClass: 'transient', deadlineAt: new Date(Date.now() + hour),
-        createSnapshot: { operationAttempts: { create: 3 }, createAnywayUsed: true } }).returning());
+        createSnapshot: { operationAttempts: { create: 3 }, createAnywayUsed: true } as never }).returning());
       return row!.id;
     }
 
