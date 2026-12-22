@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
-import { ArrowLeft } from "lucide-react";
 import Breadcrumbs from "../layout/Breadcrumbs";
 import { useJwtClaims } from "@/lib/authScope";
+import { usePermissions } from "@/lib/permissions";
 import { extractApiError } from "@/lib/apiError";
 import { useHashTab } from "@/lib/useHashState";
 import { fetchWithAuth, useAuthStore } from "../../stores/auth";
@@ -11,6 +11,8 @@ import { i18n } from "@/lib/i18n";
 import { showToast } from "../shared/Toast";
 import { Drawer } from "../shared/Drawer";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { RecordHeader, RecordState, type RecordStatus } from "../shared/record";
+import { StateRegion, loadErrorFromStatus, loadErrorFromThrown } from "../shared/states";
 import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
 import AppliesToStrip from "./AppliesToStrip";
 import { appliesToState, parseAppliesTo, type ConfigPolicyAppliesToSummary } from "./appliesToSummary";
@@ -30,9 +32,9 @@ import FeatureRail, { type RailKey } from './page/FeatureRail';
 import { FIRST_RAIL_FEATURE, featureState } from './page/featureState';
 import OutrankedLine from './page/OutrankedLine';
 import { usePolicyPrecedence } from './page/usePolicyPrecedence';
-import PolicyHeader from './page/PolicyHeader';
+import { POLICIES_HREF, policyBreadcrumbs, policyHeader } from './page/PolicyHeader';
 import PolicyDetailsForm, { type PolicyDetails } from './page/PolicyDetailsForm';
-import PolicyStateActions from './page/PolicyStateActions';
+import { usePolicyStateActions } from './page/PolicyStateActions';
 import type { PolicyStatus } from './page/PolicyHeader';
 import { FeaturePolicyContext, type FeaturePolicyInfo } from './featureTabs/featurePolicyContext';
 import { resolveViewerAccess } from './page/viewerAccess';
@@ -254,8 +256,8 @@ export default function ConfigPolicyDetailPage({
     i18n.t("policies:configurationPolicies.configPolicyDetailPage.unsavedLeaveConfirm"),
   );
   const [policy, setPolicy] = useState<PolicyDetail | null>(null);
-  const [loading, setLoading] = useState(!!policyId);
-  const [error, setError] = useState<string>();
+  // The policy's own read. A policy being created has nothing to read yet.
+  const [status, setStatus] = useState<RecordStatus>(policyId ? "loading" : "ready");
   // Feature links state (fetched on mount, not gated by the open feature)
   const [featureLinks, setFeatureLinks] = useState<FeatureLink[]>([]);
   // Before the create, the page renders the draft as an inactive policy that
@@ -369,30 +371,18 @@ export default function ConfigPolicyDetailPage({
   );
   const fetchPolicy = useCallback(async () => {
     if (!policyId) return;
+    setStatus("loading");
     try {
-      setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth(
-        `/configuration-policies/${policyId}`,
-      );
-      if (!response.ok) {
-        const errBody = await response.json().catch(() => null);
-        throw new Error(
-          extractApiError(
-            errBody,
-            i18n.t(
-              "policies:configurationPolicies.configPolicyDetailPage.failedToFetchPolicy",
-            ),
-          ),
-        );
-      }
+      const response = await fetchWithAuth(`/configuration-policies/${policyId}`);
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => undefined));
       const data = await response.json();
       setPolicy(data);
       setFeatureLinks(data.featureLinks ?? []);
+      setStatus("ready");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "An error occurred");
-    } finally {
-      setLoading(false);
+      // Null: an ended session. The auth redirect is on its way.
+      const failure = loadErrorFromThrown(err);
+      if (failure) setStatus(failure);
     }
   }, [policyId]);
   // Re-read the policy without the loading swap, so the open feature stays
@@ -404,6 +394,14 @@ export default function ConfigPolicyDetailPage({
     if (!target) return;
     try {
       const response = await fetchWithAuth(`/configuration-policies/${target}`);
+      if (response.status === 403 || response.status === 404) {
+        // The server's answer about this policy, so it is shown. An edit of a
+        // policy that cannot be opened cannot be saved: leaving asks nothing.
+        setFeatureDirty(false);
+        setDetailsDirty(false);
+        setStatus(loadErrorFromStatus(response.status) ?? "loading");
+        return;
+      }
       if (!response.ok) throw new Error(`${response.status}`);
       const data = await response.json();
       setPolicy(data);
@@ -419,7 +417,7 @@ export default function ConfigPolicyDetailPage({
         ),
       });
     }
-  }, [id]);
+  }, [id, setFeatureDirty]);
   const refreshPolicyRef = useRef(refreshPolicy);
   refreshPolicyRef.current = refreshPolicy;
   const closeAppliesTo = useCallback(() => {
@@ -625,38 +623,42 @@ export default function ConfigPolicyDetailPage({
   const isPartnerWide = mspManaged;
   const isGatedFeature = (ft: FeatureType) =>
     isPartnerWide && ORG_SCOPED_ONLY_FEATURE_TYPES.has(ft);
-  usePageItemName(current?.name);
+  const { can } = usePermissions();
+  const stateActions = usePolicyStateActions({
+    policyId: id,
+    status: policyStatus,
+    reach,
+    childPolicyCount,
+    readOnly,
+    onChanged: handleStatusChanged,
+    onActivateRequest: needsDecision ? openActivation : undefined,
+  });
+  usePageItemName(status === "ready" ? current?.name : undefined);
+  const objectName = i18n.t("policies:policyRecord.object");
+  const retry = () => {
+    void fetchPolicy();
+    void loadReach();
+    reloadPrecedence();
+  };
 
-  if (loading) {
+  // The page composes the shared record parts itself, where a record normally
+  // mounts RecordPage: /new becomes the created policy's page in place, and the
+  // open editor has to stay mounted across that change of header.
+  if (status !== "ready" || !current) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {i18n.t(
-              "policies:configurationPolicies.configPolicyDetailPage.loadingPolicy",
-            )}
-          </p>
-        </div>
-      </div>
+      <StateRegion label={objectName}>
+        <RecordState
+          id={id ?? ""}
+          object={objectName}
+          home={{ href: POLICIES_HREF, label: i18n.t("policies:configurationPolicies.configPolicyDetailPage.backToList") }}
+          copy={{ errorTitle: i18n.t("policies:configurationPolicies.configPolicyDetailPage.failedToFetchPolicy") }}
+          status={status}
+          onRetry={retry}
+          testId="config-policy-record"
+        />
+      </StateRegion>
     );
   }
-  if (error && !policy) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <a
-          href="/configuration-policies"
-          className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {i18n.t(
-            "policies:configurationPolicies.configPolicyDetailPage.backToList",
-          )}
-        </a>
-      </div>
-    );
-  }
-  if (!current) return null;
   const shownFeature = shown === "compliance_status" ? null : shown;
   const sectionLabel = shownFeature
     ? configFeatureLabel(shownFeature)
@@ -678,68 +680,40 @@ export default function ConfigPolicyDetailPage({
     />
   );
   return (
-    <div className="space-y-6">
-      <Breadcrumbs
-        items={[
-          {
-            label: i18n.t(
-              "policies:configurationPolicies.configPolicyDetailPage.configurationPolicies",
-            ),
-            href: "/configuration-policies",
-          },
-          {
-            label:
-              current.name ||
-              i18n.t(
-                "policies:configurationPolicies.configPolicyDetailPage.policy",
-              ),
-          },
-        ]}
-      />
-      {/* Header: name, state and the facts the Overview tab used to hold. */}
-      <div className="flex items-start gap-4">
-        <a
-          href="/configuration-policies"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-muted"
-          aria-label={i18n.t(
-            "policies:configurationPolicies.configPolicyDetailPage.backToList",
-          )}
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </a>
-        {createMode ? (
+    <StateRegion label={current.name || objectName} className="space-y-6">
+      {createMode ? (
+        <div>
+          <Breadcrumbs items={policyBreadcrumbs(current.name)} />
           <PolicyCreateHeader draft={draftApi} organizations={organizations} onActivate={openActivation} />
-        ) : (
-        <PolicyHeader
-          name={current.name}
-          description={current.description}
-          status={current.status}
-          orgId={current.orgId}
-          orgName={current.orgName}
-          parentPolicy={current.parentPolicy}
-          childPolicies={current.childPolicies ?? []}
-          canOpenParent={canOpenParent}
-          readOnly={readOnly}
-          readOnlyReason={viewer.reason}
-          onEditDetails={readOnly ? undefined : () => setDetailsOpen(true)}
-          showFixedNote={!readOnly}
-          onCopy={canCopy ? () => setCopyOpen("source") : undefined}
-          actions={
-            id && (
-              <PolicyStateActions
-                policyId={id}
-                status={current.status}
-                reach={reach}
-                childPolicyCount={current.childPolicies?.length ?? 0}
-                readOnly={readOnly}
-                onChanged={handleStatusChanged}
-                onActivateRequest={needsDecision ? openActivation : undefined}
-              />
-            )
-          }
+        </div>
+      ) : (
+        <RecordHeader
+          kind="policy"
+          id={id}
+          record={current}
+          spec={policyHeader({
+            name: current.name,
+            description: current.description,
+            status: current.status,
+            orgId: current.orgId,
+            orgName: current.orgName,
+            parentPolicy: current.parentPolicy,
+            childPolicies: current.childPolicies ?? [],
+            canOpenParent,
+            readOnly,
+            readOnlyReason: viewer.reason,
+            onEditDetails: readOnly ? undefined : () => setDetailsOpen(true),
+            stateActions: stateActions.actions,
+            stateError: stateActions.error,
+            showFixedNote: !readOnly,
+            onCopy: canCopy ? () => setCopyOpen("source") : undefined,
+          })}
+          breadcrumbs={policyBreadcrumbs(current.name)}
+          can={can}
+          testId="config-policy-record"
         />
-        )}
-      </div>
+      )}
+      {stateActions.dialog}
 
       {createMode && draftParentFailed && (
         <p
@@ -783,12 +757,6 @@ export default function ConfigPolicyDetailPage({
           onCancel={() => setDetailsOpen(false)}
           onDirtyChange={setDetailsDirty}
         />
-      )}
-
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
       )}
 
       {/* Where the policy applies: visible while any feature is open (#12306). */}
@@ -917,6 +885,6 @@ export default function ConfigPolicyDetailPage({
           />
         )}
       </Drawer>
-    </div>
+    </StateRegion>
   );
 }

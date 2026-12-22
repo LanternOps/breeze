@@ -5,7 +5,6 @@ components/alerts/AlertDetailPage.tsx
 components/auditBaselines/BaselineDetailPage.tsx
 components/billing/InvoiceWorkspace.tsx
 components/billing/quotes/QuoteWorkspace.tsx
-components/configurationPolicies/ConfigPolicyDetailPage.tsx
 components/contracts/ContractWorkspace.tsx
 components/devices/DeviceDetailPage.tsx
 components/devices/NetworkDeviceDetailPage.tsx

@@ -2794,5 +2794,9 @@
       "replacesWaiting_one": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez.",
       "replacesWaiting_other": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez."
     }
+  },
+  "policyRecord": {
+    "object": "yapılandırma politikası",
+    "changingState": "Politika durumu değiştiriliyor."
   }
 }

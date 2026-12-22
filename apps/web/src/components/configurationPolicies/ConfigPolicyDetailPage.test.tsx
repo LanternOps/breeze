@@ -157,12 +157,12 @@ describe('ConfigPolicyDetailPage — a11y (#7158)', () => {
     window.location.hash = '';
   });
 
-  it('gives the icon-only back-to-list link an accessible name', async () => {
+  it('the breadcrumb is the named link back to the list', async () => {
     mockPolicy({ orgId: 'org-1', partnerId: null });
     render(<ConfigPolicyDetailPage policyId="pol-1" />);
 
     await screen.findByRole('heading', { name: 'Test Policy' });
-    expect(screen.getByRole('link', { name: 'Back to list' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Configuration Policies' })).toHaveAttribute(
       'href',
       '/configuration-policies'
     );
@@ -934,6 +934,7 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
     fireEvent.click(activate);
     await waitFor(() => expect(screen.getByTestId('config-policy-status-pill')).toHaveTextContent('Active'));
     expect(patches()).toEqual([{ status: 'active' }]);
+    fireEvent.click(screen.getByTestId('config-policy-record-more'));
     expect(screen.getByTestId('config-policy-deactivate')).toBeInTheDocument();
   });
 
@@ -944,5 +945,97 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
     await screen.findByRole('heading', { name: 'Test Policy' });
     expect(screen.queryByTestId('config-policy-state-actions')).toBeNull();
     expect(screen.queryByTestId('config-policy-deactivate')).toBeNull();
+  });
+});
+
+// #14904: the page draws the server's own answer about the policy.
+describe('ConfigPolicyDetailPage — record states (#14904)', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    await i18n.changeLanguage('en');
+    window.location.hash = '';
+  });
+  afterEach(() => {
+    window.location.hash = '';
+  });
+
+  const answer = (status: number, body: unknown = {}): Response =>
+    ({ ok: status < 400, status, statusText: 'x', json: vi.fn().mockResolvedValue(body) }) as unknown as Response;
+  /** The policy's own read gives `next()`; every other read is as in `mockPolicy`. */
+  const policyReads = (next: () => Response | Promise<Response>) => {
+    mockPolicy({ orgId: 'org-1', partnerId: null });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/configuration-policies/pol-1' && !(init as RequestInit | undefined)?.method ? next() : base(input, init),
+    );
+  };
+  const good = () =>
+    answer(200, {
+      id: 'pol-1', name: 'Test Policy', status: 'active', orgId: 'org-1', partnerId: null,
+      featureLinks: [], parentPolicyId: null, parentPolicy: null, childPolicies: [],
+    });
+
+  it('the first load is a record skeleton, not a spinner', () => {
+    policyReads(() => new Promise<Response>(() => {}));
+    const { container } = render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    expect(screen.getByTestId('config-policy-record-loading')).toHaveAttribute('aria-busy', 'true');
+    expect(container.querySelector('.animate-spin')).toBeNull();
+  });
+
+  it.each([
+    [403, 'config-policy-record-forbidden', 'config-policy-record-forbidden-action'],
+    [404, 'config-policy-record-not-found', null],
+    [400, 'config-policy-record-error', 'config-policy-record-error-home'],
+  ])('a %i shows its own state, a way to the list and no Retry', async (status, testId, home) => {
+    policyReads(() => answer(status, { error: 'Server says no' }));
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policy-record-error-action')).toBeNull();
+    expect(screen.queryByTestId('config-policy-feature-panel')).toBeNull();
+    const link = home ? screen.getByTestId(home) : screen.getByRole('link', { name: 'Back to list' });
+    expect(link).toHaveAttribute('href', '/configuration-policies');
+  });
+
+  it("a 500 shows the server's message, and Retry opens the policy", async () => {
+    let reads = 0;
+    policyReads(() => (reads++ === 0 ? answer(500, { error: 'Database is away' }) : good()));
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    expect(await screen.findByTestId('config-policy-record-error')).toHaveTextContent('Database is away');
+    const before = fetchMock.mock.calls.filter(([url]) => url === '/configuration-policies/pol-1/reach').length;
+    fireEvent.click(screen.getByTestId('config-policy-record-error-action'));
+    expect(await screen.findByRole('heading', { name: 'Test Policy' })).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policy-record-error')).toBeNull();
+    // What the first try could not count is counted again.
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/configuration-policies/pol-1/reach').length).toBeGreaterThan(before);
+  });
+
+  it.each([
+    [404, 'config-policy-record-not-found'],
+    [403, 'config-policy-record-forbidden'],
+  ])('a re-read answered %i shows that answer, and the page can be left without a question', async (status, testId) => {
+    let reads = 0;
+    policyReads(() => (reads++ === 0 ? good() : answer(status)));
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    await screen.findByRole('heading', { name: 'Test Policy' });
+    fireEvent.input(screen.getByTestId('patch-field'), { target: { value: 'edited' } });
+    fireEvent.click(screen.getByTestId('config-policy-applies-to-edit'));
+    fireEvent.click(await screen.findByTestId('config-policy-applies-to-drawer-close'));
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    expect(screen.queryByTestId('patch-tab-editor')).toBeNull();
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it('a re-read that fails without an answer keeps the policy and its unsaved edit', async () => {
+    let reads = 0;
+    policyReads(() => (reads++ === 0 ? good() : answer(500)));
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    await screen.findByRole('heading', { name: 'Test Policy' });
+    const editor = screen.getByTestId('patch-tab-editor');
+    fireEvent.click(screen.getByTestId('config-policy-applies-to-edit'));
+    fireEvent.click(await screen.findByTestId('config-policy-applies-to-drawer-close'));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByTestId('patch-tab-editor')).toBe(editor);
   });
 });

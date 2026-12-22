@@ -2794,5 +2794,9 @@
       "replacesWaiting_one": "Sur {{count}} appareil, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
       "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas."
     }
+  },
+  "policyRecord": {
+    "object": "politique de configuration",
+    "changingState": "L’état de la politique est en cours de modification."
   }
 }

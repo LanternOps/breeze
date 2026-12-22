@@ -2794,5 +2794,9 @@
       "replacesWaiting_one": "Em {{count}} dispositivo, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
       "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda."
     }
+  },
+  "policyRecord": {
+    "object": "política de configuração",
+    "changingState": "O estado da política está sendo alterado."
   }
 }

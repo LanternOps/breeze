@@ -1,18 +1,18 @@
-import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Archive, Pause, Play, RotateCcw } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { i18n } from '@/lib/i18n';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import type { RecordAction } from '../../shared/record';
 import type { ConfigPolicyReach } from '../appliesTo/appliesToApi';
-import type { PolicyStatus } from './PolicyHeader';
+import type { PolicyRef, PolicyStatus } from './PolicyHeader';
 import { deviceCountPhrase, policyCountPhrase, reachPhrase } from './ReachLine';
 import { changePolicyStatus } from './policyStatusApi';
 
-type PolicyStateActionsProps = {
-  policyId: string;
-  status: PolicyStatus;
+export type PolicyStateActionsOptions = {
+  /** Undefined while there is no policy (not read yet, or not created): no action. */
+  policyId: string | undefined;
+  status: PolicyStatus | undefined;
   /** null = unknown: the actions state no count. */
   reach: ConfigPolicyReach | null;
   /** Policies based on this one that the caller can see. */
@@ -29,8 +29,14 @@ type PolicyStateActionsProps = {
   onActivateRequest?: () => void;
 };
 
-const btn =
-  'inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition disabled:opacity-50';
+export type PolicyStateActions = {
+  /** For the record header: Activate in front, the others under More. */
+  actions: RecordAction<PolicyRef>[];
+  /** Why the last change was refused; the header shows it. */
+  error: string | null;
+  /** The question Deactivate asks. The page mounts it. */
+  dialog: ReactNode;
+};
 
 /**
  * Activate and Deactivate (spec "Save model": state is an explicit action that
@@ -46,7 +52,7 @@ const btn =
  * Status used to sit in the details form; this is now its one home, so
  * Archive (from Inactive) and Restore (to Inactive) live here too.
  */
-export default function PolicyStateActions({
+export function usePolicyStateActions({
   policyId,
   status,
   reach,
@@ -54,13 +60,12 @@ export default function PolicyStateActions({
   readOnly,
   onChanged,
   onActivateRequest,
-}: PolicyStateActionsProps) {
-  useTranslation('policies');
+}: PolicyStateActionsOptions): PolicyStateActions {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
-  if (readOnly) return null;
+  if (readOnly || !policyId || !status) return { actions: [], error: null, dialog: null };
 
   const directReach = reach
     ? reachPhrase({ kind: 'reaches', devices: reach.direct, partial: reach.partial === true })
@@ -82,7 +87,7 @@ export default function PolicyStateActions({
           message: i18n.t('policies:configurationPolicies.policyStateActions.changeFailed'),
         });
       }
-      // Shown beside the actions too, so a refused Activate (the arming gate)
+      // Shown under the header too, so a refused Activate (the arming gate)
       // is still readable after the toast has gone.
       setError(
         err instanceof Error && err.message
@@ -124,64 +129,54 @@ export default function PolicyStateActions({
     return parts.join(' ');
   };
 
-  return (
-    <div className="flex flex-wrap items-center gap-2" data-testid="config-policy-state-actions">
-      {status !== 'active' && (
-        <button
-          type="button"
-          data-testid="config-policy-activate"
-          disabled={busy}
-          onClick={() => (onActivateRequest ? onActivateRequest() : void change('active'))}
-          className={`${btn} border-primary/40 bg-primary text-primary-foreground hover:opacity-90`}
-        >
-          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-          {directReach && !onActivateRequest
-            ? i18n.t('policies:configurationPolicies.policyStateActions.activateWithReach', { reach: directReach })
-            : i18n.t('policies:configurationPolicies.policyStateActions.activateAction')}
-        </button>
-      )}
-      {status === 'active' && (
-        <button
-          type="button"
-          data-testid="config-policy-deactivate"
-          disabled={busy}
-          onClick={() => setConfirmDeactivate(true)}
-          className={`${btn} hover:bg-muted`}
-        >
-          <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-          {i18n.t('policies:configurationPolicies.policyStateActions.deactivateAction')}
-        </button>
-      )}
-      {status === 'inactive' && (
-        <button
-          type="button"
-          data-testid="config-policy-archive"
-          disabled={busy}
-          onClick={() => void change('archived')}
-          className={`${btn} hover:bg-muted`}
-        >
-          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-          {i18n.t('policies:configurationPolicies.policyStateActions.archiveAction')}
-        </button>
-      )}
-      {status === 'archived' && (
-        <button
-          type="button"
-          data-testid="config-policy-restore"
-          disabled={busy}
-          title={i18n.t('policies:configurationPolicies.policyStateActions.restoreHint')}
-          onClick={() => void change('inactive')}
-          className={`${btn} hover:bg-muted`}
-        >
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          {i18n.t('policies:configurationPolicies.policyStateActions.restoreAction')}
-        </button>
-      )}
-      {error && (
-        <p role="alert" data-testid="config-policy-state-error" className="basis-full text-sm text-destructive">
-          {error}
-        </p>
-      )}
+  /** One state action; none of them can start while a change is under way. */
+  const action = (id: string, label: string, run: () => void | Promise<void>) => ({
+    id,
+    label,
+    appliesTo: () => true as const,
+    blockedReason: busy ? i18n.t('policies:policyRecord.changingState') : undefined,
+    run: async () => run(),
+    surfaces: ['record' as const],
+    testId: `config-policy-${id}`,
+  });
+
+  const actions: RecordAction<PolicyRef>[] = [];
+  if (status !== 'active') {
+    actions.push({
+      ...action(
+        'activate',
+        directReach && !onActivateRequest
+          ? i18n.t('policies:configurationPolicies.policyStateActions.activateWithReach', { reach: directReach })
+          : i18n.t('policies:configurationPolicies.policyStateActions.activateAction'),
+        () => (onActivateRequest ? onActivateRequest() : change('active')),
+      ),
+      primary: true,
+    });
+  }
+  if (status === 'active') {
+    actions.push({
+      ...action('deactivate', i18n.t('policies:configurationPolicies.policyStateActions.deactivateAction'), () =>
+        setConfirmDeactivate(true),
+      ),
+      confirm: 'warning',
+      confirmation: 'own',
+    });
+  }
+  if (status === 'inactive') {
+    actions.push(
+      action('archive', i18n.t('policies:configurationPolicies.policyStateActions.archiveAction'), () => change('archived')),
+    );
+  }
+  if (status === 'archived') {
+    actions.push(
+      action('restore', i18n.t('policies:configurationPolicies.policyStateActions.restoreAction'), () => change('inactive')),
+    );
+  }
+
+  return {
+    actions,
+    error,
+    dialog: (
       <ConfirmDialog
         open={confirmDeactivate}
         onClose={() => setConfirmDeactivate(false)}
@@ -195,6 +190,6 @@ export default function PolicyStateActions({
         variant="warning"
         confirmTestId="config-policy-deactivate-confirm"
       />
-    </div>
-  );
+    ),
+  };
 }

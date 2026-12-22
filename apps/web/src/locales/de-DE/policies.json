@@ -2794,5 +2794,9 @@
       "replacesWaiting_one": "Auf {{count}} Gerät wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht.",
       "replacesWaiting_other": "Auf {{count}} Geräten wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht."
     }
+  },
+  "policyRecord": {
+    "object": "Konfigurationsrichtlinie",
+    "changingState": "Der Richtlinienstatus wird gerade geändert."
   }
 }

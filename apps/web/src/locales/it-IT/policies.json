@@ -2794,5 +2794,9 @@
       "replacesWaiting_one": "Su {{count}} dispositivo una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende.",
       "replacesWaiting_other": "Su {{count}} dispositivi una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende."
     }
+  },
+  "policyRecord": {
+    "object": "criterio di configurazione",
+    "changingState": "È in corso la modifica dello stato del criterio."
   }
 }

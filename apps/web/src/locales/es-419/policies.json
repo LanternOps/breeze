@@ -2794,5 +2794,9 @@
       "replacesWaiting_one": "En {{count}} dispositivo, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera.",
       "replacesWaiting_other": "En {{count}} dispositivos, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera."
     }
+  },
+  "policyRecord": {
+    "object": "política de configuración",
+    "changingState": "Se está cambiando el estado de la política."
   }
 }

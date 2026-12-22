@@ -2794,5 +2794,9 @@
       "replacesWaiting_one": "On {{count}} device an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.",
       "replacesWaiting_other": "On {{count}} devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait."
     }
+  },
+  "policyRecord": {
+    "object": "configuration policy",
+    "changingState": "The policy state is being changed."
   }
 }
