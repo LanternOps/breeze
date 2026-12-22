@@ -1,7 +1,7 @@
 # Handoff, round 2: viewer transport switch, reconnect limit and Retry
 
 - PR: #15079, https://github.com/LanternOps/breeze/pull/15079 (base `main`, branch `fix/14990-viewer-transport-switch`). Open, not merged.
-- `main` was merged first and was current at the last push. It has moved by three commits since; they merge without a conflict and touch no file of the agent, the viewer or the tunnel routes.
+- `main` was merged first and was current at the last push. It has moved by three commits since. #15066 changes `remote/desktop`, `userhelper` and a `sessionbroker` test, packages this PR also changes. The merge was tried locally and not pushed: no conflict; `go vet`, the darwin build without cgo, the race tests of those three packages and the heartbeat tests of the logout order pass.
 - `tunnels.ts`, `tunnelWs.ts` and `desktopWs.ts` were only read.
 
 ## The five points
