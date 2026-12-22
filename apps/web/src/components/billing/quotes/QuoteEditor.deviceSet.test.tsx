@@ -213,6 +213,33 @@ describe('QuoteEditor device-set lines', () => {
       expect(screen.getByTestId('quote-manual-add-b1')).toBeEnabled();
     });
 
+    it.each([
+      ['per_device', 'site', 'siteId'],
+      ['per_device_group', 'group', 'deviceGroupId'],
+    ])('forgets the chosen value of a %s line when the customer changes', async (type, field, key) => {
+      serve({});
+      const view = mount();
+      openForm(type);
+      const select = () => screen.getByTestId(`quote-manual-device-set-${field}-b1`) as HTMLSelectElement;
+      await waitFor(() => expect(select().options.length).toBeGreaterThan(1));
+      const former = [...select().options].map((o) => o.value).find(Boolean)!;
+      fireEvent.change(select(), { target: { value: former } });
+      expect(select()).toHaveValue(former);
+      const moved = { ...block, orgId: 'org2' };
+      view.rerender(<QuoteEditor detail={{ quote: { ...quote, orgId: 'org2' }, blocks: [moved], lines: [] } as never} onChanged={vi.fn()} />);
+      await waitFor(() => expect(select()).toBeEnabled());
+      expect(select()).toHaveValue('');
+      expect(screen.getByTestId('quote-manual-name-b1')).toHaveValue('Managed devices');
+      if (type === 'per_device_group') {
+        // A group line needs a group: nothing to add until one is chosen again.
+        expect(screen.getByTestId('quote-manual-add-b1')).toBeDisabled();
+        return;
+      }
+      fireEvent.click(screen.getByTestId('quote-manual-add-b1'));
+      await waitFor(() => expect(addManualLine).toHaveBeenCalled());
+      expect((vi.mocked(addManualLine).mock.calls[0]![1] as Record<string, unknown>)[key] ?? null).toBeNull();
+    });
+
     it('blocks the choice while the sites are still being read', async () => {
       serve({ sites: () => new Promise<Response>(() => {}) });
       mount();

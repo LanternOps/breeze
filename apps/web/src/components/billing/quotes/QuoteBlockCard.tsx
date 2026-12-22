@@ -138,6 +138,14 @@ export function BlockCard({
   const [includedQuantity, setIncludedQuantity] = useState('');
   const [overageMode, setOverageMode] = useState<'bill' | 'flag'>('bill');
   const [overageUnitPrice, setOverageUnitPrice] = useState('');
+  // Sites and groups belong to a customer. Reset DURING RENDER, so that no commit
+  // shows "All sites" over a site of the former customer.
+  const [deviceSetOrgId, setDeviceSetOrgId] = useState(orgId);
+  if (deviceSetOrgId !== orgId) {
+    setDeviceSetOrgId(orgId);
+    setDeviceGroupId('');
+    setDeviceSiteId('');
+  }
   const { groups: deviceGroups, sites } = useDeviceSetOptions(orgId);
   // What the last auto-fill touched, for the "Auto-filled: …" summary line.
   // Cleared when the form resets (successful add) or a new query starts.
