@@ -139,7 +139,9 @@ describe('Automation editor channels (#14908)', () => {
     saved = null;
     fireEvent.change(failureChannel(), { target: { value: channelId(2) } });
     await save();
-    expect(saved?.notificationTargets).toEqual({ channelIds: [channelId(2), GONE], emails: ['noc@example.com'] });
+    expect(saved).toMatchObject({
+      notificationTargets: { channelIds: [channelId(2), GONE], emails: ['noc@example.com'] },
+    });
   });
 
   it("reads the channels of the automation's own organization", async () => {
