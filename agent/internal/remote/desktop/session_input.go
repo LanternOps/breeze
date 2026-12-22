@@ -37,9 +37,9 @@ func (s *Session) closeInput() {
 
 func (s *Session) injectText(text string) error {
 	if si := s.safeInput(); si != nil {
-		return si.InjectText(text)
+		return si.InjectText(text, s.done)
 	}
-	return InjectText(s.inputHandler, text)
+	return injectTextUntil(s.inputHandler, text, s.done)
 }
 
 // onViewerDataChannelClosed: a closed input or control channel means the

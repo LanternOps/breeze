@@ -571,8 +571,10 @@ func (s *SafeInput) resetModifierState() {
 }
 
 // InjectText types text on the worker, so it never interleaves with keys.
-func (s *SafeInput) InjectText(text string) error {
-	return s.submit(false, 0, func() error { return InjectText(s.inner, text) })
+// Once done is closed it stops before the next piece, so that the release of
+// held input at the end of a session does not wait for the rest of a paste.
+func (s *SafeInput) InjectText(text string, done <-chan struct{}) error {
+	return s.submit(false, 0, func() error { return injectTextUntil(s.inner, text, done) })
 }
 
 // Close releases everything held and stops the worker. Idempotent, and
