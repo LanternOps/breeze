@@ -790,7 +790,7 @@ All group endpoints require authentication and one of the following scopes: `org
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/v1/devices/:id/groups` | The groups the device is in and their effect on it. Needs `devices:read`. Returns `{ data, siteLimited }`. Each item is `{ id, name, type, ownerScope, jobs, admissionState }`. `jobs` is `run`, `not_admitted`, `refused` (no job runs on the group because of how it is set up) or `null` (not told to this caller). `admissionState` is `admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched` or `null` (the group is not reviewed, or not told to this caller). `siteLimited` is `true` when the caller's access is limited to sites. A removed device has no items. |
+| `GET` | `/api/v1/devices/:id/groups` | The groups the device is in and their effect on it. Needs `devices:read`. Returns `{ data, siteLimited }`. Each item is `{ id, name, type, ownerScope, jobs, admissionState }`. `jobs` is `run`, `not_admitted`, `refused` (no job runs on the group because of how it is set up) or `null` (not told to this caller). `admissionState` is `admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched` or `null` (the group is not reviewed, its rule ran into the time limit, or not told to this caller). `siteLimited` is `true` when the caller's access is limited to sites. A removed device has no items. |
 
 ### Partner ownership and visibility
 

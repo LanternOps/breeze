@@ -5504,7 +5504,7 @@
     "showAll": "Mostrar todos os {{count}}",
     "siteLimited": "Somente os grupos dos seus sites são mostrados.",
     "loadError": "Não foi possível carregar os grupos de dispositivos",
-    "selectAllOrgs": "Selecione Todas as organizações para revisar este grupo",
+    "selectAllOrgs": "Abra o grupo e depois selecione Todas as organizações para revisá-lo",
     "line": {
       "run": "Os trabalhos deste grupo são executados neste dispositivo.",
       "proposed": "Aguardando a revisão de uma pessoa. Os trabalhos deste grupo não são executados neste dispositivo.",

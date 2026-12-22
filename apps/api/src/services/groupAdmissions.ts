@@ -37,7 +37,7 @@ import { markRequestAuditWritten } from './auditRequestTracking';
 import { reviewableGroupIds } from './executionGroupMembers';
 import { schedulePeripheralReconcileForGroupStanding } from './peripheralLinkReconcileTrigger';
 import { createRuleAloneScan } from './executionTargetGating';
-import { evaluateFilter, FilterValueError, type FilterConditionGroup } from './filterEngine';
+import { evaluateFilter, FilterQueryTimeoutError, FilterValueError, type FilterConditionGroup } from './filterEngine';
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
 
 /**
@@ -484,7 +484,8 @@ export async function listGroupAdmissions(
  * review, and that the group is reviewed ({@link isReviewableGroup}).
  *
  * A stored rule with a value its field cannot take matches nothing, as in the
- * Devices list's `admission` projection.
+ * Devices list's `admission` projection. A rule that runs into the filter time
+ * limit gives null: whether it matches is not known.
  */
 export async function deviceAdmissionState(group: AdmissionGroup, deviceId: string): Promise<GroupAdmissionState | null> {
   const [row] = Array.from(await db.execute<Omit<ReviewRow, 'site_id'>>(sql`
@@ -500,6 +501,11 @@ export async function deviceAdmissionState(group: AdmissionGroup, deviceId: stri
   try {
     matches = await ruleMatchingDevices(group, row.is_member && row.by_hand ? [row] : []);
   } catch (error) {
+    if (error instanceof FilterQueryTimeoutError) {
+      // The cancelled statement ran in evaluateFilter's own savepoint, so the caller's transaction goes on.
+      console.warn('[groups] a reviewed group\'s rule ran into the time limit for a device\'s state', { groupId: group.id });
+      return null;
+    }
     // Thrown while the condition is built, before any query runs.
     if (!(error instanceof FilterValueError)) throw error;
     console.warn('[groups] a reviewed group\'s stored rule could not be read for a device\'s state', { groupId: group.id });

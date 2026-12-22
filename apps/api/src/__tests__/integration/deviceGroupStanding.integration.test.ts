@@ -14,10 +14,30 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { sql } from 'drizzle-orm';
 import type { DeviceGroupStanding, GroupAdmissionState } from '@breeze/shared';
+
+const { slowRules, partnerGroupReads } = vi.hoisted(() => ({ slowRules: { on: false }, partnerGroupReads: vi.fn() }));
+// A rule that runs into the filter time limit: Postgres cancels a real
+// statement in the request's transaction, through the engine's own limit.
+vi.mock('../../services/filterEngine', async (original) => {
+  const actual = await original<typeof import('../../services/filterEngine')>();
+  const evaluateFilter: typeof actual.evaluateFilter = (filter, options) => slowRules.on
+    ? actual.withFilterStatementTimeout(async (tx) => { await tx.execute(sql`SELECT pg_sleep(5)`); throw new Error('the limit did not apply'); }, { timeoutMs: 50 })
+    : actual.evaluateFilter(filter, options);
+  return { ...actual, evaluateFilter };
+});
+vi.mock('../../services/deviceGroupOwnership', async (original) => {
+  const actual = await original<typeof import('../../services/deviceGroupOwnership')>();
+  const readPartnerGroupsForOrgSession: typeof actual.readPartnerGroupsForOrgSession = (...args) => {
+    partnerGroupReads(...args);
+    return actual.readPartnerGroupsForOrgSession(...args);
+  };
+  return { ...actual, readPartnerGroupsForOrgSession };
+});
+
 import { withSystemDbAccessContext } from '../../db';
 import { deviceRoutes } from '../../routes/devices';
 import { groupRoutes } from '../../routes/groups';
@@ -81,7 +101,11 @@ async function staticGroup(owner: { orgId: string } | { partnerId: string }, opt
 const ordinaryGroup = (owner: { orgId: string } | { partnerId: string }) => group(owner, OS_RULE, { fields: ['osType'] });
 
 let f: TwoPartners;
-beforeEach(async () => { f = await seedTwoPartners(); });
+beforeEach(async () => {
+  slowRules.on = false;
+  partnerGroupReads.mockClear();
+  f = await seedTwoPartners();
+});
 
 async function oneDevice(overrides: { hostname?: string; siteId?: string; status?: 'decommissioned' } = {}): Promise<string> {
   const [id] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'kiosk-one', ...overrides }]);
@@ -162,6 +186,25 @@ describe('GET /devices/:id/groups: one answer everywhere', () => {
     const list = await json<{ data: Array<{ id: string; projections: { admission: { state: string | null } } }> }>(
       await call(reviewer, 'POST', '/devices/query', listQuery({ include: [{ name: 'admission', args: { groupId: unreadable.id } }] })));
     expect(list.data.find((row) => row.id === deviceId)!.projections.admission.state).toBe('pinned_unmatched');
+  });
+
+  it('a rule that runs into the time limit leaves its own group without a state, and the other groups still answer', async () => {
+    const { orgA } = f.p1;
+    const [waiting, admitted, quick] = [await group({ orgId: orgA }), await group({ orgId: orgA }), await group({ orgId: orgA })];
+    const other = await staticGroup({ orgId: orgA });
+    const deviceId = await oneDevice();
+    // Only a pinned or hand-added member's rule is evaluated here.
+    await member(waiting.id, deviceId, orgA, 'pinned');
+    await member(admitted.id, deviceId, orgA, 'pinned');
+    await decided(admitted.id, deviceId, orgA, 'admitted');
+    await member(quick.id, deviceId, orgA);
+    await member(other, deviceId, orgA, 'manual');
+    const reviewer = await orgActor(f.p1.id, orgA);
+    slowRules.on = true;
+    const { data } = await standings(reviewer, deviceId);
+    expect(Object.fromEntries(data.map((row) => [row.id, [row.jobs, row.admissionState]]))).toEqual({
+      [waiting.id]: ['not_admitted', null], [admitted.id]: ['run', null], [quick.id]: ['not_admitted', 'proposed'], [other]: ['run', null],
+    });
   });
 
   it('a group reviewed only because it references a reviewed group has a state', async () => {
@@ -261,18 +304,34 @@ describe('GET /devices/:id/groups: who sees which group', () => {
     expect(partner.data.find((row) => row.id === admissionOnly.id)).toMatchObject({ jobs: 'run', admissionState: 'removal_proposed' });
   });
 
-  it('another tenant\'s device is not found, and another organization\'s group is never named', async () => {
-    const { orgA, orgB } = f.p1;
+  it('another organization\'s group is never named, even when a membership row points to it', async () => {
+    const { id: partnerId, orgA, orgB } = f.p1;
     const deviceId = await oneDevice();
     const mine = await staticGroup({ orgId: orgA });
     const sibling = await staticGroup({ orgId: orgB });
     const foreign = await staticGroup({ orgId: f.p2.orgC });
+    const foreignWide = await staticGroup({ partnerId: f.p2.id });
     await member(mine, deviceId, orgA, 'manual');
+    // The owner trigger refuses such rows; written with it off, they make each group a candidate.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      for (const id of [sibling, foreign, foreignWide]) {
+        await tx.execute(sql`INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by) VALUES (${deviceId}::uuid, ${id}::uuid, ${orgA}::uuid, 'manual')`);
+      }
+    });
+    const seenBy = async (actor: Actor) => (await standings(actor, deviceId)).data.map((row) => row.id).sort();
+    expect(await seenBy(await orgActor(partnerId, orgA))).toEqual([mine]);
+    expect(await seenBy(await partnerActor(partnerId, { orgIds: [orgA] }))).toEqual([mine]);
+    // The rows do reach a viewer of both organizations, so the lists above are the viewer's limits.
+    expect(await seenBy(await partnerActor(partnerId))).toEqual([mine, sibling].sort());
+    // One read of the groups decides; nothing is looked up for the ones it does not return.
+    expect(partnerGroupReads).not.toHaveBeenCalled();
+  });
+
+  it('another tenant\'s device is not found', async () => {
+    const { orgA, orgB } = f.p1;
+    const deviceId = await oneDevice();
     const viewer = await orgActor(f.p1.id, orgA);
-    const ids = (await standings(viewer, deviceId)).data.map((row) => row.id);
-    expect(ids).toEqual([mine]);
-    expect(ids).not.toContain(sibling);
-    expect(ids).not.toContain(foreign);
     for (const actor of [await orgActor(f.p1.id, orgB), await partnerActor(f.p2.id), await orgActor(f.p2.id, f.p2.orgC)]) {
       const res = await call(actor, 'GET', `/devices/${deviceId}/groups`);
       expect(res.status).toBe(404);

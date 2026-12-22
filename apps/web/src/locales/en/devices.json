@@ -5504,7 +5504,7 @@
     "showAll": "Show all {{count}}",
     "siteLimited": "Only groups for your sites are shown.",
     "loadError": "The device groups could not be loaded",
-    "selectAllOrgs": "Select All organizations to review this group",
+    "selectAllOrgs": "Open the group, then select All organizations to review it",
     "line": {
       "run": "Jobs on this group run on this device.",
       "proposed": "Waiting for a person to review. Jobs on this group do not run on this device.",

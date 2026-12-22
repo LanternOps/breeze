@@ -202,7 +202,7 @@ export interface DeviceGroupStanding {
   ownerScope: 'organization' | 'partner';
   /** Whether jobs aimed at the group run on this device. Null: not told to this viewer. */
   jobs: 'run' | 'not_admitted' | 'refused' | null;
-  /** Null: the group is not reviewed, or not told to this viewer. */
+  /** Null: the group is not reviewed, its rule ran into the time limit, or not told to this viewer. */
   admissionState: GroupAdmissionState | null;
 }
 

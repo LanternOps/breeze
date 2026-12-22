@@ -5504,7 +5504,7 @@
     "showAll": "Alle {{count}} anzeigen",
     "siteLimited": "Es werden nur Gruppen Ihrer Standorte angezeigt.",
     "loadError": "Die Gerätegruppen konnten nicht geladen werden",
-    "selectAllOrgs": "Wählen Sie „Alle Organisationen“ aus, um diese Gruppe zu prüfen",
+    "selectAllOrgs": "Öffnen Sie die Gruppe und wählen Sie dann „Alle Organisationen“ aus, um sie zu prüfen",
     "line": {
       "run": "Jobs dieser Gruppe werden auf diesem Gerät ausgeführt.",
       "proposed": "Wartet auf die Prüfung durch eine Person. Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",

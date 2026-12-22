@@ -130,12 +130,12 @@ describe('DeviceGroupsCard links', () => {
     expect((await linkOf('g-wide')).orgId).toBeNull();
   });
 
-  it('says a partner-wide review needs all organizations, only while one is selected', async () => {
+  it('says how to review a partner-wide group, only while one organization is selected', async () => {
     const wide = row({ ownerScope: 'partner', admissionState: 'removal_proposed' });
     fetchWithAuth.mockResolvedValue(ok([wide, row({ id: 'g-own', admissionState: 'admitted' }), row({ id: 'g-named', ownerScope: 'partner', jobs: null })]));
     const note = `device-group-all-orgs-${GROUP_ID}`;
     const { unmount } = show({ workingOrgId: 'org-1' });
-    expect(await screen.findByTestId(note)).toHaveTextContent('Select All organizations to review this group');
+    expect(await screen.findByTestId(note)).toHaveTextContent(/^Open the group, then select All organizations to review it$/);
     expect(screen.getAllByTestId(/^device-group-all-orgs-/)).toHaveLength(1);
     unmount();
     show({ workingOrgId: null });

@@ -5504,7 +5504,7 @@
     "showAll": "{{count}} grubun tümünü göster",
     "siteLimited": "Yalnızca sitelerinizin grupları gösterilir.",
     "loadError": "Cihaz grupları yüklenemedi",
-    "selectAllOrgs": "Bu grubu incelemek için Tüm kuruluşlar’ı seçin",
+    "selectAllOrgs": "Grubu açın, ardından incelemek için Tüm kuruluşlar’ı seçin",
     "line": {
       "run": "Bu gruptaki işler bu cihazda çalışır.",
       "proposed": "Bir kişinin incelemesi bekleniyor. Bu gruptaki işler bu cihazda çalışmaz.",

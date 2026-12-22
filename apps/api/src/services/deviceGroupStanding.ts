@@ -23,7 +23,6 @@ import type { DeviceGroupStanding } from '@breeze/shared';
 import { db } from '../db';
 import { deviceGroups } from '../db/schema';
 import { canListGroupMembers, canReadGroup, type GroupReadAuth } from './deviceGroupReadAccess';
-import { readPartnerGroupsForOrgSession, resolveOrgSessionPartnerId } from './deviceGroupOwnership';
 import { executionGroupsForDevice, storedGroupIdsForDevice } from './executionGroupMembers';
 import { decidedGroupIdsForDevice, deviceAdmissionState, isReviewableGroup, type AdmissionGroup } from './groupAdmissions';
 import { groupSiteAllowed } from './groupSiteAccess';
@@ -31,11 +30,10 @@ import type { UserPermissions } from './permissions';
 
 type SitePermissions = Pick<UserPermissions, 'allowedSiteIds'> | undefined;
 type GroupRow = Pick<typeof deviceGroups.$inferSelect, 'id' | 'orgId' | 'partnerId' | 'siteId' | 'name' | 'type' | 'filterConditions'>;
-type NamedGroup = Pick<GroupRow, 'id' | 'orgId' | 'partnerId' | 'siteId' | 'name' | 'type'>;
 
 const key = (id: string) => id.toLowerCase();
 
-function standing(group: NamedGroup, jobs: DeviceGroupStanding['jobs'], admissionState: DeviceGroupStanding['admissionState']): DeviceGroupStanding {
+function standing(group: GroupRow, jobs: DeviceGroupStanding['jobs'], admissionState: DeviceGroupStanding['admissionState']): DeviceGroupStanding {
   return { id: group.id, name: group.name, type: group.type, ownerScope: group.orgId === null ? 'partner' : 'organization', jobs, admissionState };
 }
 
@@ -49,10 +47,7 @@ function admissionGroup(row: GroupRow): AdmissionGroup | null {
 /** The groups among `groupIds` this viewer may read in full, and those it may only name. */
 async function visibleGroups(groupIds: ReadonlySet<string>, storedIds: ReadonlySet<string>, auth: GroupReadAuth, permissions: SitePermissions) {
   const readable: GroupRow[] = [];
-  const named = new Map<string, NamedGroup>();
-  const addNamed = async (group: NamedGroup) => {
-    if (storedIds.has(key(group.id)) && groupSiteAllowed(group, permissions) && (await canListGroupMembers(group, auth))) named.set(key(group.id), group);
-  };
+  const named: GroupRow[] = [];
   const rows = await db
     .select({
       id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId, siteId: deviceGroups.siteId,
@@ -61,19 +56,11 @@ async function visibleGroups(groupIds: ReadonlySet<string>, storedIds: ReadonlyS
     .from(deviceGroups)
     .where(inArray(deviceGroups.id, [...groupIds]));
   for (const row of rows) {
-    if (!(await canReadGroup(row, auth))) await addNamed(row);
-    else if (groupSiteAllowed(row, permissions)) readable.push(row);
+    if (!groupSiteAllowed(row, permissions)) continue;
+    if (await canReadGroup(row, auth)) readable.push(row);
+    else if (storedIds.has(key(row.id)) && (await canListGroupMembers(row, auth))) named.push(row);
   }
-  // An organization session reads its partner's groups through the group
-  // list's read view. A viewer limited to sites sees none of them.
-  const found = new Set(rows.map((row) => key(row.id)));
-  if (auth.scope === 'organization' && auth.orgId && !permissions?.allowedSiteIds && [...storedIds].some((id) => !found.has(id))) {
-    const partnerId = await resolveOrgSessionPartnerId(auth.orgId);
-    for (const row of partnerId ? await readPartnerGroupsForOrgSession(partnerId, {}) : []) {
-      await addNamed({ id: row.id, orgId: null, partnerId: row.partnerId, siteId: null, name: row.name, type: row.type });
-    }
-  }
-  return { readable, named: [...named.values()] };
+  return { readable, named };
 }
 
 export async function listDeviceGroupStandings(

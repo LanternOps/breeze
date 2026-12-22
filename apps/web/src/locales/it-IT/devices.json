@@ -5504,7 +5504,7 @@
     "showAll": "Mostra tutti e {{count}}",
     "siteLimited": "Sono mostrati solo i gruppi dei tuoi siti.",
     "loadError": "Impossibile caricare i gruppi di dispositivi",
-    "selectAllOrgs": "Seleziona Tutte le organizzazioni per esaminare questo gruppo",
+    "selectAllOrgs": "Apri il gruppo, poi seleziona Tutte le organizzazioni per esaminarlo",
     "line": {
       "run": "I job di questo gruppo vengono eseguiti su questo dispositivo.",
       "proposed": "In attesa dell’esame di una persona. I job di questo gruppo non vengono eseguiti su questo dispositivo.",

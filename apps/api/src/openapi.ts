@@ -2727,7 +2727,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                           type: { type: 'string', enum: ['static', 'dynamic'] },
                           ownerScope: { type: 'string', enum: ['organization', 'partner'] },
                           jobs: { type: 'string', enum: ['run', 'not_admitted', 'refused'], nullable: true, description: 'Whether jobs aimed at the group run on this device. refused: the group cannot be a job target. Null: not told to this caller' },
-                          admissionState: { type: 'string', enum: ['admitted', 'proposed', 'removal_proposed', 'dismissed', 'pinned_unmatched'], nullable: true, description: 'Null: the group is not reviewed, or not told to this caller' }
+                          admissionState: { type: 'string', enum: ['admitted', 'proposed', 'removal_proposed', 'dismissed', 'pinned_unmatched'], nullable: true, description: 'Null: the group is not reviewed, its rule ran into the time limit, or not told to this caller' }
                         }
                       }
                     },
