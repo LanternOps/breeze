@@ -322,11 +322,11 @@ describe('loadTriggerSubject — the output read', () => {
     }
   });
 
-  it("reads a command's output only when an AI ran it (its target passed the AI's path rules); otherwise the length alone", async () => {
+  it("reads a command's output only when an AI ran it (its target passed the AI's path rules) and it is not a service list; otherwise the length alone", async () => {
     await loadTriggerSubject('command_finished', SUBJECT);
     for (const column of ['stdout', 'stderr'] as const) {
       for (const end of ['Head', 'Tail'] as const) {
-        expect(render(column, end)).toContain(`CASE WHEN "device_commands"."ai_initiator_kind" IN ('ai_assistant', 'ai_agent') THEN`);
+        expect(render(column, end)).toContain(`CASE WHEN ("device_commands"."ai_initiator_kind" IN ('ai_assistant', 'ai_agent') AND "device_commands"."type" <> $1) THEN`);
         expect(render(column, end)).toContain(`"device_commands"."result" ->> '${column}'`);
       }
       expect(render(column, 'Chars')).toBe(`length(coalesce("device_commands"."result" ->> '${column}', ''))`);

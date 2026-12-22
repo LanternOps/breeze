@@ -68,7 +68,7 @@ import {
   TIER2_NOTE_WRITE_TOOLS,
 } from './aiNoteWrites';
 import { cardFreeNoteFits, countSessionCardFreeNotes, readCardFreeNoteBudget } from './brainDeviceContext';
-import { classifyWispUnattendedRead } from './wisp/unattendedReads';
+import { ceilingCoversUnattendedRead, classifyWispUnattendedRead } from './wisp/unattendedReads';
 import {
   STANDING_CHECK_UNAVAILABLE_MESSAGE,
   checkStandingInstructionsForCall,
@@ -469,7 +469,7 @@ type ApprovalMethod =
   | 'read_only_auto' // #3130 read-only Tier-2 allowlist; auto-executes in any un-paused mode
   | 'wisp_self_state_auto' // #10392 Wisp bookkeeping write under a live grant (wisp/selfStateTools.ts)
   | 'note_write_auto' // append-only Tier-2 note in a chat (aiNoteWrites.ts); a Wisp chat with unattended reads on records it as wisp_unattended_read
-  | 'wisp_unattended_read'; // #10973 one of the four reads under the grant's unattended-reads switch
+  | 'wisp_unattended_read'; // #10973 a read (or device note) the grant's unattended-reads consents cover
 
 type ApprovalRecord = { toolName: string; method: ApprovalMethod };
 /** #11989: the approval path each call took, per call (see CallKey). */
@@ -1967,6 +1967,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       }
     }
     const unattendedReads = unattendedReadsApply(session, wispCall.current, Boolean(flowTool || tenant));
+    const unattendedEventLogs = unattendedReads && wispCall.current?.ceiling.unattendedEventLogs === true;
     let guardrailCheck = flowTool
       ? (await import('./flows/flowToolGate')).guardrailCheckForFlowTool(flowTool)
       : tenant
@@ -1977,13 +1978,14 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         chatGuardrailContext(
           session,
           runScriptProposal ? runScriptProposal.context : await loadProposalGuardrailContext(input, session.orgId),
-          { unattendedReads },
+          { unattendedReads, unattendedEventLogs },
         ),
       );
     // #10973: the classified call, for the card skip below. Tier 2 only, so a
-    // Tier-3 resolution (and anything outside the four) never takes that path.
-    const unattendedRead = unattendedReads && guardrailCheck.tier === 2
-      ? guardrailCheck.wispUnattendedRead ?? classifyWispUnattendedRead(toolName, input)
+    // Tier-3 resolution (and anything the consents do not name) never takes that
+    // path, and a read that is card-free by its own rule keeps that rule's.
+    const unattendedRead = unattendedReads && guardrailCheck.tier === 2 && guardrailCheck.readOnly !== true
+      ? guardrailCheck.wispUnattendedRead ?? classifyWispUnattendedRead(toolName, input, { eventLogs: unattendedEventLogs })
       : null;
 
     if (!guardrailCheck.allowed) {
@@ -2390,7 +2392,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
           if (liveDenial) return liveDenial;
           // #10973: the refresh re-read the ceiling. The switch turned off in
           // between refuses the call rather than running it on the old answer.
-          if (unattendedReadSkip && wispCall.current?.ceiling.unattendedReads !== true) {
+          if (unattendedReadSkip && !(wispCall.current && ceilingCoversUnattendedRead(wispCall.current.ceiling, unattendedReadSkip))) {
             return { allowed: false, error: 'Authorization changed before execution; the action was not executed.' };
           }
           // #11994: the id is chosen here so postToolUse can close this row by id.
@@ -4413,7 +4415,8 @@ export function createSessionPostToolUse(session: ActiveSession): PostToolUseCal
         toolName === 'run_script'
           ? (await loadProposalGuardrailContextInReach(input, (orgId) => session.toolAuth.canAccessOrg(orgId))).context
           : await loadProposalGuardrailContext(input, session.orgId),
-        { unattendedReads: unattendedReadInputs.has(input) },
+        // Both consents: the pre hook already decided this exact call, and only the tier is read here.
+        { unattendedReads: unattendedReadInputs.has(input), unattendedEventLogs: unattendedReadInputs.has(input) },
       ));
 
     // Script-builder "apply" tools deliver their payload (code / metadata) to
