@@ -204,3 +204,15 @@ describe('AlertList e2e hooks (#10040)', () => {
     expect(screen.queryByTestId('alert-row-a-2')).toBeNull();
   });
 });
+
+describe('AlertList device cell (#14760)', () => {
+  it('shows the hostname under a display name, and once when it is the name', () => {
+    render(<AlertList alerts={[
+      { ...baseAlert, deviceName: 'Front desk', deviceHostname: 'web-01' },
+      { ...baseAlert, id: 'a-2', deviceId: 'd-2', deviceName: 'web-02', deviceHostname: 'web-02' },
+    ]} />);
+    expect(screen.getByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/d-1');
+    expect(screen.getByText('web-01')).toHaveAttribute('title', 'web-01');
+    expect(screen.getAllByText('web-02')).toHaveLength(1);
+  });
+});

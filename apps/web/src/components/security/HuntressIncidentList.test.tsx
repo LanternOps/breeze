@@ -195,6 +195,7 @@ describe('HuntressIncidentList device display name (#14589)', () => {
     expect(await view.findByRole('link', { name: 'Back office' })).toHaveAttribute('href', '/devices/dev-3');
     expect(view.getByRole('link', { name: 'SRV-4' })).toHaveAttribute('href', '/devices/dev-4');
     expect(view.queryByRole('link', { name: 'SRV-2' })).toBeNull();
+    expect(view.getByText('SRV-2')).toHaveAttribute('title', 'SRV-2');
     expect(view.getAllByText('-').length).toBeGreaterThan(0);
   });
 });

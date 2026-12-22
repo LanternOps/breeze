@@ -502,9 +502,9 @@ describe('dispatchCommandToAgent facade', () => {
     it('a follow-up whose turn runs out during the wait for its delivery record is not written either (#14621)', async () => {
       let recorded!: () => void;
       const wrote: string[] = [];
-      vi.mocked(writeCommandToLocalSocket).mockImplementationOnce(async (_agentId, command, stillWanted) => {
+      vi.mocked(writeCommandToLocalSocket).mockImplementationOnce(async (_agentId, command, opts) => {
         await new Promise<void>((resolve) => { recorded = resolve; });
-        if (!stillWanted!()) return 'withdrawn';
+        if (!opts!.stillWanted!()) return 'withdrawn';
         wrote.push(command.id);
         return 'written';
       });
@@ -527,7 +527,7 @@ describe('dispatchCommandToAgent facade', () => {
       expect(breezeRole).toHaveBeenCalledTimes(1);
       await expect(answer).resolves.toEqual({ status: 'sent', via: 'local' });
       expect(vi.mocked(isAgentConnected).mock.calls).toEqual([['agent-1']]);
-      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER, expect.any(Function)]]);
+      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER, { recordUnder: undefined, stillWanted: expect.any(Function) }]]);
       expect(timers).not.toHaveBeenCalled();
       expect(readAgentPresence).not.toHaveBeenCalled();
       for (const command of Object.values(redisMock)) expect(command).not.toHaveBeenCalled();
