@@ -175,7 +175,9 @@ that answers for a command id.
   this store, newest last.
 - `accept-<n>.log`: one line per state change, `{"v":1,"seq":…,"id":…,"type":…,"state":…}` followed by
   a CRC-32C of the line. States: `accepted`, `finished`, `acked`, `disowned` (§4.3).
-- `results/<id>.json`: the full result envelope, as the outbox writes it today.
+- Result files are not in this directory. They stay in today's `outbox/<id>.json`, with today's envelope,
+  so an agent downgraded below this feature still finds and delivers them (Gate B decision 1 (b)).
+  `results/<id>.json` elsewhere in this spec means that file.
 - `reserve`: a pre-allocated file of 1 MiB, released when the disk is full (§4.4).
 
 **D2. Store directory.** (a) The data directory only. (b) The same root as today's outbox and journal
@@ -270,7 +272,7 @@ meet. Such rows end as today (decision 12).
 | Condition | Behaviour |
 |---|---|
 | Missing store (first start, or deleted) | Create a new one with a new `storeId` and a lineage holding only the new session. Import any old outbox and journal entries. Commands handed to earlier sessions fail rule 2 of §4.3. |
-| Torn last line (checksum fails at the end of the newest log) | Truncate it. Safe: a command whose `accepted` line was not durable was never started (§4.2 step 2). |
+| Unreadable end of the newest log (a torn last line) | Keep the lines that can be read, for local dedupe, but give the store a new `storeId` and a lineage holding only the new session. Everything handed to earlier sessions fails rule 2. Reason: a torn write is not distinguishable from damage to durable lines (a zero-filled tail, a flipped newline, a flipped bit in the last line), and that damage can take several accepted commands with it. The unreadable end stays in the old log until the new identity is on disk. |
 | Checksum fails elsewhere, unreadable header, or `agentId` differs | Move the directory aside as `commands.damaged-<time>` for diagnosis, salvage the valid result files for replay, start a new store. Everything outstanding fails rule 2. |
 | Cannot write or `fsync` the acceptance (disk full, I/O error) | Delete the `reserve` file and retry once, so that cleanup commands can still be accepted on a full disk. If that fails too, do not run the command: answer it failed with `acceptance_not_recorded`. Running it without a durable record could let a later crash restore a store that does not list it, and the agent would then answer `never_accepted` for a command it ran. The reserve file is recreated when space allows. |
 | Cannot write a result file | Deliver the result directly. If that also fails, keep the `accepted` line, so the next start reports the command interrupted (today's journal rule, §2.2). |

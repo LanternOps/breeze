@@ -4,18 +4,21 @@
  * the `softwareRemoval` projection of `POST /devices/query`, with a short hint
  * derived from the stored (redacted) agent reason and the reason itself as the
  * cell's title. The server keeps no hint of its own, so the hint is only
- * offered for reasons this module recognizes. An uninstall a software policy
+ * offered for reasons softwareRemovalReasonHint recognizes; the server cuts a
+ * long reason so that it still gets its hint (#14839). An uninstall a software policy
  * queued by itself (keep removing) belongs to no removal and is said on its
  * own line of the cell (#14796).
  */
 import {
   SOFTWARE_REMOVAL_AUTOMATIC_STATES,
   SOFTWARE_REMOVAL_DEVICE_STATES,
+  softwareRemovalReasonHint,
   type DeviceListSoftwareRemovalProjection,
   type FilterFieldDefinition,
   type FilterOperator,
   type SoftwareRemovalAutomaticState,
   type SoftwareRemovalDeviceState,
+  type SoftwareRemovalReasonHint,
 } from '@breeze/shared';
 import type { TFunction } from 'i18next';
 import { i18n } from '@/lib/i18n';
@@ -38,34 +41,17 @@ export function removalOf(row: DeviceRow): DeviceListSoftwareRemovalProjection |
   return value && (value.status || value.automatic) ? value : null;
 }
 
-export type RemovalHint =
-  | 'noSilentUninstaller'
-  | 'accessDenied'
-  | 'unsupported'
-  | 'stillPresent'
-  | 'timedOut'
-  | 'notFound'
-  | 'deviceLeft'
-  | 'expired';
-
-const HINT_PATTERNS: Array<[RemovalHint, RegExp]> = [
-  ['noSilentUninstaller', /refusing to guess silent switches|no QuietUninstallString/i],
-  ['stillPresent', /still present/i],
-  ['accessDenied', /access is denied|access denied|permission denied|operation not permitted/i],
-  ['unsupported', /\b(?:unsupported|not supported) on\b/i],
-  ['timedOut', /timed out|\btimeout\b/i],
-  ['notFound', /no installed package|no package found|could not find|not found/i],
-];
+export type RemovalHint = SoftwareRemovalReasonHint | 'deviceLeft' | 'expired';
 
 const HINTED_STATUSES: ReadonlySet<SoftwareRemovalDeviceState> = new Set(['failed', 'expired', 'cancelled']);
 
-/** A short explanation of why a removal did not finish, or null when the reason is not one this module recognizes. */
+/** A short explanation of why a removal did not finish, or null when the reason is not a recognized one. */
 export function removalHint(status: SoftwareRemovalDeviceState | null, reason: string | null): RemovalHint | null {
   if (!status || !HINTED_STATUSES.has(status)) return null;
   if (reason?.trim() === DEVICE_LEFT_REASON) return 'deviceLeft';
   if (status === 'expired') return 'expired';
   if (!reason) return null;
-  return HINT_PATTERNS.find(([, pattern]) => pattern.test(reason))?.[0] ?? null;
+  return softwareRemovalReasonHint(reason);
 }
 
 export function hintLabel(hint: RemovalHint): string {

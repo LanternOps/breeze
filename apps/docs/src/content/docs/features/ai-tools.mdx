@@ -26,7 +26,7 @@ Read the target before sending `execute_command`. These are command **payloads**
 
 If a response includes `stdoutTruncation` or `_chat`, page or narrow the filters instead of repeating the same call. Include the process name from a prior read when requesting a kill through `manage_processes`: PIDs can be reused. The name helps the reviewer verify intent but is not rechecked against the live process list at dispatch.
 
-Read-only command types `list_processes`, `file_list`, and `event_logs_list` skip durable approval in auto-execute modes but remain audited; per-step mode still confirms them. `list_services`, `event_logs_query`, mutations, and `file_read` require full approval.
+Read-only command types `list_processes`, `list_services`, `file_list`, and `event_logs_list` run without an approval and remain audited. A service list leaves out each service's command line. `event_logs_query`, mutations, and `file_read` require full approval, except that System and Setup log reads, and the reads covered by [Unattended reads](/features/wisp/#unattended-reads), run without one in a chat.
 
 ### Device groups
 

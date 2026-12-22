@@ -24,7 +24,7 @@ import { ownDeviceRowChangedHands, selectOwnDeviceRowForUpdate, updateOwnDeviceR
 import type { OsFloorHoldReason } from '../../services/agentOsFloor';
 import { hashRecoveryNonce } from '../../services/bareMetalRecoveryCodes';
 import type { AssistOwnerRevision, BatteryStatus, ContainmentDesiredBlock, DesktopAccessState, TCCPermissions } from '@breeze/shared';
-import { ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
+import { AGENT_SESSION_HEADER, ERROR_CODES, isResolvedTerminalIsolationState } from '@breeze/shared';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { recordWithheldAgentReportedRole, resolveAgentReportedDeviceRole } from '../../services/agentReportedDeviceRole';
 import { raiseRenamedHostnameCollisionAlert } from '../../services/deviceIdentityCollisionAlert';
@@ -100,6 +100,7 @@ import { checkIpHistoryNewRowBudget, processDeviceIPHistoryUpdate, recordIpHisto
 import { requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from '../../jobs/deviceGroupJobs';
 import { enqueueDeviceReliabilityComputation } from '../../jobs/reliabilityWorker';
 import { createReliabilityBaseline } from '../../services/reliabilityBaselines';
+import { parseAgentSessionHeader } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { publishEvent } from '../../services/eventBus';
 import { DRAIN_CLAIM_TYPE_ALLOWLIST, staleAgentCredentialRejection } from '../../middleware/agentAuth';
@@ -654,6 +655,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   if (!agent?.deviceId) {
     return c.json({ error: 'Agent context not found' }, 401);
   }
+  const agentSessionId = parseAgentSessionHeader(c.req.header(AGENT_SESSION_HEADER));
 
   // #3986 Layer 4 — MINIMAL DRAIN BEAT.
   //
@@ -706,7 +708,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     const drainCommands = await runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const claimed = await claimPendingCommandsForDevice(
-          { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+          { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
           10,
           'agent',
           // Fail closed: the middleware always populates this while draining,
@@ -2268,7 +2270,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     }
   }
   const commands = await claimPendingCommandsForDevice(
-    { deviceId: device.id, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+    { deviceId: device.id, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
     10,
     'agent',
     agent?.claimTypeAllowlist,

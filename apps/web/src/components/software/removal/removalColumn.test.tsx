@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import { SOFTWARE_REMOVAL_DEVICE_STATES, type DeviceListSoftwareRemovalProjection } from '@breeze/shared';
+import { SOFTWARE_REMOVAL_DEVICE_STATES, shortenSoftwareRemovalReason, type DeviceListSoftwareRemovalProjection } from '@breeze/shared';
 import { summary } from '../../devices/list/deviceListTestKit';
 import type { DeviceRow } from '../../../lib/deviceList/types';
+import { LONG_NO_SILENT_UNINSTALLER_REASON } from './longReason.fixture';
 import {
   SOFTWARE_REMOVAL_COLUMN_ID,
   removalHint,
@@ -46,6 +47,15 @@ describe('the Removal column', () => {
       .toBe('ExpiredThe device did not check in before the command expired');
     expect(cell(row({ status: 'cancelled', reason: 'The device is no longer in this organization' })).text)
       .toBe('CancelledThe device is no longer in this organization');
+  });
+
+  it('a reason the server cut for its length still gets its hint (#14839)', () => {
+    // As the API stores it (REMOVAL_RESULT_SUMMARY_MAX).
+    const stored = shortenSoftwareRemovalReason(LONG_NO_SILENT_UNINSTALLER_REASON, 500);
+    expect(stored).not.toBe(LONG_NO_SILENT_UNINSTALLER_REASON);
+
+    expect(cell(row({ status: 'failed', reason: stored })))
+      .toEqual({ text: 'FailedNo silent uninstaller: remove it by hand or with a script', title: stored });
   });
 
   it('draws a dash for a device no removal targeted', () => {

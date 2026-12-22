@@ -108,6 +108,23 @@ function stampGeometry(el: HTMLElement, opts: { scrollHeight: number; clientHeig
 
 const container = (root: HTMLElement) => root.querySelector('.overflow-y-auto') as HTMLElement;
 
+describe('AiChatMessages: a paused chat (#11990)', () => {
+  const show = (over: Record<string, unknown>) =>
+    render(<AiChatMessages {...baseProps} messages={[{ id: '1', role: 'user', content: 'hi' }] as never} {...over} />);
+
+  it.each(['per_step', 'auto_approve'])('says so and offers Resume, whatever the approval mode (%s)', (approvalMode) => {
+    const onPauseAi = vi.fn();
+    const { getByTestId } = show({ approvalMode, isPaused: true, onPauseAi });
+    expect(getByTestId('ai-chat-paused').textContent).toContain('This chat is paused');
+    fireEvent.click(getByTestId('ai-chat-resume'));
+    expect(onPauseAi).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('shows nothing in a chat that is not paused', () => {
+    expect(show({ approvalMode: 'per_step', isPaused: false, onPauseAi: vi.fn() }).queryByTestId('ai-chat-paused')).toBeNull();
+  });
+});
+
 describe('AiChatMessages auto-scroll anchoring (#1713)', () => {
   let rafCallbacks: FrameRequestCallback[];
   let cancelSpy: ReturnType<typeof vi.fn<(id: number) => void>>;
@@ -321,6 +338,19 @@ describe('AiChatMessages auto-scroll anchoring (#1713)', () => {
     );
 
     expect(approvalDialog.props.at(-1)!.deviceList).toEqual(deviceList);
+  });
+
+  it('forwards why the card asks to the approval card (#11990)', () => {
+    approvalDialog.props.length = 0;
+    const askReason = { code: 'many_devices' as const, count: 12 };
+    render(
+      <AiChatMessages
+        {...baseProps}
+        messages={[{ id: '1', role: 'user', content: 'run it' }] as never}
+        pendingApproval={{ executionId: 'e1', toolName: 'run_script', input: {}, description: 'Run', askReason }}
+      />,
+    );
+    expect(approvalDialog.props.at(-1)!.askReason).toEqual(askReason);
   });
 
   it('remounts the approval card for each new execution so decide state cannot leak', () => {

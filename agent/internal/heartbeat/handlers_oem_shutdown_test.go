@@ -33,7 +33,8 @@ import (
 // the next agent start. The orphan tests cover only the next start.
 
 // vendorAPI is the API side: it hands the agent commands over the websocket
-// and records every result it gets, over the socket or as a POST.
+// and records every result it gets, over the socket (which it acknowledges) or
+// as a POST.
 type vendorAPI struct {
 	*httptest.Server
 	send chan map[string]any
@@ -59,14 +60,20 @@ func newVendorAPI(t *testing.T) *vendorAPI {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		_ = conn.WriteJSON(map[string]any{"type": "connected"})
+		var writeMu sync.Mutex
+		write := func(msg map[string]any) {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			_ = conn.WriteJSON(msg)
+		}
+		write(map[string]any{"type": "connected"})
 		gone := make(chan struct{})
 		defer close(gone)
 		go func() {
 			for {
 				select {
 				case msg := <-s.send:
-					_ = conn.WriteJSON(msg)
+					write(msg)
 				case <-gone:
 					return
 				}
@@ -78,10 +85,12 @@ func newVendorAPI(t *testing.T) *vendorAPI {
 				return
 			}
 			var head struct {
-				Type string `json:"type"`
+				Type      string `json:"type"`
+				CommandID string `json:"commandId"`
 			}
 			if json.Unmarshal(msg, &head) == nil && head.Type == "command_result" {
 				s.frames <- msg
+				write(map[string]any{"type": "ack", "commandId": head.CommandID})
 			}
 		}
 	}))
@@ -105,7 +114,7 @@ func startAgentProcess(t *testing.T, srv *vendorAPI, root string, setup ...func(
 	h.pool = workerpool.New(1, 4)
 	h.stopChan = make(chan struct{})
 	h.seenCommands = make(map[string]time.Time)
-	h.backupOutbox = newBackupResultOutbox(root)
+	h.resultOutbox = newResultOutbox(root)
 	h.commandJournal = newCommandJournal(commandJournalDir(root))
 	h.tunnelMgr = nil // a zero Manager cannot be stopped
 	h.accepting.Store(true)
@@ -373,7 +382,7 @@ func (v *vendorRun) startRun(t *testing.T, srv *vendorAPI) *agentProcess {
 // then the run marker, then the socket and the orphan watch.
 func (v *vendorRun) nextStart(t *testing.T, srv *vendorAPI) (p *agentProcess, tick chan time.Time, watchDone chan struct{}) {
 	t.Helper()
-	j, outbox := newCommandJournal(commandJournalDir(v.root)), newBackupResultOutbox(v.root)
+	j, outbox := newCommandJournal(commandJournalDir(v.root)), newResultOutbox(v.root)
 	j.Recover(outbox)
 	recoverOemRunsAtStart(j, outbox)
 	p = startAgentProcess(t, srv, v.root)
@@ -386,7 +395,7 @@ func (v *vendorRun) nextStart(t *testing.T, srv *vendorAPI) (p *agentProcess, ti
 	}
 	tick, watchDone = make(chan time.Time), make(chan struct{})
 	go func() {
-		watchOrphanedOemRun(p.h.stopChan, tick, p.h.commandJournal, p.h.backupOutbox, p.h.flushOutboxIfConnected)
+		watchOrphanedOemRun(p.h.stopChan, tick, p.h.commandJournal, p.h.resultOutbox, p.h.flushOutboxIfConnected)
 		close(watchDone)
 	}()
 	return p, tick, watchDone
@@ -418,9 +427,7 @@ func (v *vendorRun) reportedOnce(t *testing.T) {
 	if left := jsonFilesIn(t, commandJournalDir(v.root)); len(left) != 0 {
 		t.Fatalf("journal = %v after the report", left)
 	}
-	if pending := jsonFilesIn(t, v.root); len(pending) != 0 {
-		t.Fatalf("outbox = %v after the report", pending)
-	}
+	awaitCond(t, "the outbox to be empty after the report", func() bool { return len(jsonFilesIn(t, v.root)) == 0 })
 	if _, open := oemupdates.ReadInterruptedMarker(oemStore()); open {
 		t.Fatal("marker still open after the report")
 	}
@@ -590,8 +597,8 @@ func TestAHeartbeatStopDuringAVendorRunSendsNothing(t *testing.T) {
 // it in memory only, and a kill before the next connect would lose it.
 func TestFlushOutboxIfConnectedKeepsResultsWithoutASocket(t *testing.T) {
 	root := t.TempDir()
-	h := &Heartbeat{backupOutbox: newBackupResultOutbox(root)}
-	h.backupOutbox.Enqueue(testResult(journalTestCmdID))
+	h := &Heartbeat{resultOutbox: newResultOutbox(root)}
+	h.resultOutbox.Enqueue(testResult(journalTestCmdID))
 	h.flushOutboxIfConnected() // no client yet
 	h.SetWebSocketClient(websocket.New(&websocket.Config{ServerURL: "http://localhost", AgentID: "a", AuthToken: secmem.NewSecureString("t")},
 		func(websocket.Command) websocket.CommandResult { return websocket.CommandResult{} }))

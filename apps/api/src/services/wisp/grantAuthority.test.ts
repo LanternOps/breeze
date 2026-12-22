@@ -836,6 +836,43 @@ describe('unattended reads: pinned + live (#10973, Decision 7)', () => {
     expect(digest(on)).not.toBe(digest(off));
   });
 
+  describe('the named event logs, a second consent on the same switch', () => {
+    const resolveLogs = async (live: unknown, snapshot: Record<string, unknown>, current: unknown = String(snapshot.unattendedEventLogs === true)) => {
+      queueSelect([grantRow({ unattendedReads: live, currentUnattendedEventLogs: current })]);
+      queueSelect([{ id: 'r1', grantId: 'g1', ceilingSnapshot: { ...SNAPSHOT, ...snapshot } }]);
+      liveOk();
+      const ceiling = await resolveGrantCeiling('g1', 'r1');
+      return [ceiling.unattendedReads, ceiling.unattendedEventLogs];
+    };
+    it.each([
+      ['a grant switched on before this existed', true, { unattendedReads: true }, [true, false]],
+      ['confirmed', true, { unattendedReads: true, unattendedEventLogs: true }, [true, true]],
+      ['confirmed, then switched off', false, { unattendedReads: true, unattendedEventLogs: true }, [false, false]],
+      ['pinned without the switch', true, { unattendedEventLogs: true }, [false, false]],
+    ])('%s', async (_label, live, snapshot, expected) => {
+      await expect(resolveLogs(live, snapshot)).resolves.toEqual(expected);
+    });
+
+    // A conversation stays on the revision it started on. The switch went off and
+    // came back without the logs, so that older confirmation no longer stands.
+    it.each([['false'], [null], [undefined]])('an older confirmed revision, when the current one says %s', async (current) => {
+      queueSelect([grantRow({ unattendedReads: true, currentUnattendedEventLogs: current })]);
+      queueSelect([{ id: 'r1', grantId: 'g1', ceilingSnapshot: { ...SNAPSHOT, unattendedReads: true, unattendedEventLogs: true } }]);
+      liveOk();
+      expect(await resolveGrantCeiling('g1', 'r1')).toMatchObject({ unattendedReads: true, unattendedEventLogs: false });
+    });
+
+    it('a flag that is not a boolean is a corrupt pin, never "on"', async () => {
+      await expect(resolveLogs(true, { unattendedReads: true, unattendedEventLogs: 'true' })).rejects.toBeInstanceOf(GrantInactiveError);
+    });
+
+    it('changes the hash the step-up proves, and only when on', () => {
+      const reads = { ...SNAPSHOT, unattendedReads: true };
+      expect(ceilingSnapshotHash({ ...reads, unattendedEventLogs: true })).not.toBe(ceilingSnapshotHash(reads));
+      expect(ceilingSnapshotHash({ ...reads, unattendedEventLogs: false })).toBe(ceilingSnapshotHash(reads));
+    });
+  });
+
   it('adding the flag leaves the hash of every existing unflagged snapshot unchanged', () => {
     expect(ceilingSnapshotHash(SNAPSHOT)).toBe(createHash('sha256').update(JSON.stringify({
       deniedTools: [], orgIds: ['o1'], permissionKeys: ['devices:read'], siteIds: null, toolAllowlist: null, version: 1, partnerWide: false,
