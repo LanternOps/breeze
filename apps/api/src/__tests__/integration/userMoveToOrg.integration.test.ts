@@ -30,6 +30,7 @@ import {
   partnerUsers,
   refreshTokenFamilies,
   servicePrincipals,
+  ssoProviders,
   users,
 } from '../../db/schema';
 import { userMoveToOrgRoutes } from '../../routes/userMoveToOrg';
@@ -308,6 +309,27 @@ describe('POST /users/:id/move-to-org: refusals write nothing', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'USER_MOVE_NO_SIGN_IN' });
     await expectUnchanged(fx, before);
+  });
+
+  it("refusal 9 answers the same for another partner's org whatever its SSO configuration", async () => {
+    const fx = await fixture();
+    await getTestDb().update(users).set({ passwordHash: null }).where(eq(users.id, fx.target.id));
+    const before = await snapshot(fx.target.id);
+    const withoutSso = await moveWithGrant(fx, { orgId: fx.foreignOrg.id, roleId: fx.orgRole.id });
+    await getTestDb().insert(ssoProviders).values({
+      orgId: fx.foreignOrg.id, name: `Foreign SSO ${fx.suffix}`, type: 'oidc', status: 'active',
+    });
+    const withSso = await moveWithGrant(fx, { orgId: fx.foreignOrg.id, roleId: fx.orgRole.id });
+    expect([withoutSso.status, withSso.status]).toEqual([409, 409]);
+    expect(await withSso.json()).toEqual(await withoutSso.json());
+    await expectUnchanged(fx, before);
+
+    // An active provider in an org of the caller's partner satisfies it.
+    await getTestDb().insert(ssoProviders).values({
+      orgId: fx.orgA.id, name: `Own SSO ${fx.suffix}`, type: 'oidc', status: 'active',
+    });
+    const own = await moveWithGrant(fx, { orgId: fx.orgA.id, roleId: fx.orgRole.id });
+    expect(own.status).toBe(200);
   });
 
   it("refusal 11 and 12: another partner's org is 404, a partner role is 400", async () => {

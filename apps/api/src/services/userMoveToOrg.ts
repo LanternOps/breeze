@@ -167,10 +167,18 @@ export async function assertMoveTargetEligible(
   if (account.status !== 'active') throw refuse.notActive();
 
   if (!account.hasPassword) {
+    // Only an org of the caller's partner is read: refusal 9 runs before the
+    // org is checked (refusal 11), so an org of another tenant must answer
+    // the same whatever its sign-in configuration.
     const [provider] = await reader
       .select({ id: ssoProviders.id })
       .from(ssoProviders)
-      .where(and(eq(ssoProviders.orgId, input.orgId), eq(ssoProviders.status, 'active')))
+      .innerJoin(organizations, eq(organizations.id, ssoProviders.orgId))
+      .where(and(
+        eq(ssoProviders.orgId, input.orgId),
+        eq(organizations.partnerId, input.partnerId),
+        eq(ssoProviders.status, 'active'),
+      ))
       .limit(1);
     if (!provider) throw refuse.noSignIn();
   }
