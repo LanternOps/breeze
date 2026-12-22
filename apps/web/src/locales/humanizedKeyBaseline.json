@@ -2289,8 +2289,6 @@
   "policies.configurationPolicies.featureTabs.inlineEntityPicker.noMatches",
   "policies.configurationPolicies.featureTabs.inlineEntityPicker.noneAvailable",
   "policies.configurationPolicies.featureTabs.maintenanceTab.actionsDuringWindow",
-  "policies.configurationPolicies.featureTabs.maintenanceTab.notifyOnEnd",
-  "policies.configurationPolicies.featureTabs.maintenanceTab.notifyOnStart",
   "policies.configurationPolicies.featureTabs.maintenanceTab.rebootIfARebootIsPending",
   "policies.configurationPolicies.featureTabs.maintenanceTab.startTime",
   "policies.configurationPolicies.featureTabs.maintenanceTab.suppressAlerts",
