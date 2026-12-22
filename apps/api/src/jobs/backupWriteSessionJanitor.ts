@@ -15,7 +15,11 @@
  *  3. A sealing reservation whose sealed_until has passed, with no recorded
  *     upload still open, is published, and its snapshot is handed straight
  *     to attestation verification (jobs/backupSnapshotAttestationWorker.ts)
- *     rather than waiting for that worker's next sweep.
+ *     rather than waiting for that worker's next sweep. So that a snapshot
+ *     does not also wait for the next 5-minute run, each run queues a
+ *     publish-only run (this rule alone) for every reservation whose wait
+ *     ends before the next one. Losing such a run costs nothing: the next
+ *     5-minute run publishes the snapshot.
  *  4. A reserved id whose job has ended, whose issued URLs have all expired
  *     (plus the transfer margin), and with no recorded upload or delete still
  *     in flight, is abandoned
@@ -70,6 +74,11 @@ const REPEAT_JOB_ID = 'backup-write-session-janitor-repeat';
 // equal to RESERVATION_CLEANUP_EVERY_MS (services/backupSnapshotIdReservations.ts),
 // which attestation verification uses to predict publication (unit-tested).
 const RUN_EVERY_MS = 5 * 60 * 1000;
+const PUBLISH_JOB_NAME = 'backup-write-session-publish';
+// Snapshots due within the same step share one publish-only run, so a run
+// plans at most RUN_EVERY_MS / PUBLISH_STEP_MS of them (plus one).
+const PUBLISH_STEP_MS = 10_000;
+const PUBLISH_MARGIN_MS = 1_000;
 const BATCH = 200;
 const OPEN_UPLOAD_STATES = ['creating', 'open', 'completing'];
 
@@ -86,6 +95,11 @@ export type JanitorDeps = {
    * (rule 3), after the publication has committed. Absent = nobody is told.
    */
   onPublished?(snapshotDbIds: string[]): Promise<unknown>;
+  /**
+   * Queues a publish-only run (publishDueSnapshots) at `at`; asking twice for
+   * the same time queues it once. Absent = rule 3 runs every 5 minutes only.
+   */
+  schedulePublish?(at: Date, now: Date): Promise<unknown>;
   /**
    * Rule 6: erases the sealed connection settings of storage keys replaced
    * more than 30 days ago (services/backupStorageCredentialHistory.ts).
@@ -104,6 +118,13 @@ const defaultDeps: JanitorDeps = {
     const { enqueueVerificationForPublishedSnapshots } = await import('./backupSnapshotAttestationWorker');
     return enqueueVerificationForPublishedSnapshots(snapshotDbIds);
   },
+  schedulePublish: (at, now) => getQueue().add(PUBLISH_JOB_NAME, {}, {
+    delay: Math.max(0, at.getTime() - now.getTime()),
+    jobId: `${PUBLISH_JOB_NAME}-${at.getTime()}`,
+    // The id must be free again after a failure; the next 5-minute run covers it.
+    removeOnComplete: true,
+    removeOnFail: true,
+  }),
   eraseExpiredSealedSettings: async (now) => {
     const { eraseExpiredSealedSettings } = await import('../services/backupStorageCredentialHistory');
     return eraseExpiredSealedSettings(now);
@@ -303,6 +324,30 @@ async function publishSealed(deps: JanitorDeps, summary: JanitorSummary): Promis
   }
 }
 
+/** When the publish-only run for a reservation sealed until `sealedUntil` starts: always after it. */
+export function publishRunAt(sealedUntil: Date): Date {
+  return new Date((Math.floor((sealedUntil.getTime() + PUBLISH_MARGIN_MS) / PUBLISH_STEP_MS) + 1) * PUBLISH_STEP_MS);
+}
+
+/** Queues rule 3 for every reservation whose wait ends before the next 5-minute run. */
+async function planPublishRuns(deps: JanitorDeps): Promise<void> {
+  if (!deps.schedulePublish) return;
+  const now = deps.now();
+  // Whole seconds keep the answer small; the margin in publishRunAt covers
+  // the fraction this drops.
+  const rows = await withSystemDbAccessContext(() =>
+    db.execute(sql`
+      SELECT DISTINCT date_trunc('second', r.sealed_until) AS due
+        FROM backup_snapshot_id_reservations r
+       WHERE r.state = 'sealing'
+         AND r.sealed_until >= ${now.toISOString()}::timestamptz
+         AND r.sealed_until < ${new Date(now.getTime() + RUN_EVERY_MS).toISOString()}::timestamptz
+    `),
+  );
+  const times = new Set((rows as unknown as Array<{ due: string | Date }>).map((r) => publishRunAt(new Date(r.due)).getTime()));
+  for (const at of [...times].sort((a, b) => a - b)) await deps.schedulePublish(new Date(at), now);
+}
+
 /**
  * Rule 5: a delete marker left by a call that never cleared it (process
  * gone). The storage delete itself is time-bounded, so after
@@ -399,14 +444,32 @@ async function sweepFinishedPrefixes(deps: JanitorDeps, summary: JanitorSummary)
   }
 }
 
-export async function runBackupWriteSessionJanitor(deps: JanitorDeps = defaultDeps): Promise<JanitorSummary> {
-  const summary: JanitorSummary = {
+function emptySummary(): JanitorSummary {
+  return {
     abortedUploads: 0, settledDeletes: 0, sweptPrefixes: 0, published: 0, abandoned: 0, erasedSealedSettings: 0, failures: 0,
   };
+}
+
+/** The publish-only run: rule 3 with every condition it has in the full run. */
+export async function publishDueSnapshots(deps: JanitorDeps = defaultDeps): Promise<JanitorSummary> {
+  const summary = emptySummary();
+  await publishSealed(deps, summary);
+  return summary;
+}
+
+export async function runBackupWriteSessionJanitor(deps: JanitorDeps = defaultDeps): Promise<JanitorSummary> {
+  const summary = emptySummary();
   await abortRecordedUploads(deps, summary);
   await settleStuckDeletes(deps, summary);
   await abandonEndedReservations(deps, summary);
   await publishSealed(deps, summary);
+  try {
+    await planPublishRuns(deps);
+  } catch (err) {
+    // Those snapshots are published by the next 5-minute run instead.
+    summary.failures += 1;
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
   await sweepFinishedPrefixes(deps, summary);
   if (deps.eraseExpiredSealedSettings) {
     try {
@@ -419,6 +482,8 @@ export async function runBackupWriteSessionJanitor(deps: JanitorDeps = defaultDe
   return summary;
 }
 
+const runs = { full: () => runBackupWriteSessionJanitor(), publishOnly: () => publishDueSnapshots() };
+
 let queue: Queue | null = null;
 let worker: Worker | null = null;
 
@@ -430,8 +495,8 @@ function getQueue(): Queue {
 export async function initializeBackupWriteSessionJanitor(): Promise<void> {
   worker = new Worker(
     QUEUE_NAME,
-    async () => {
-      const summary = await runBackupWriteSessionJanitor();
+    async (job) => {
+      const summary = await (job.name === PUBLISH_JOB_NAME ? runs.publishOnly() : runs.full());
       if (summary.failures > 0) {
         console.warn('[BackupWriteSessionJanitor] run finished with failures', summary);
       }
@@ -453,7 +518,7 @@ export async function initializeBackupWriteSessionJanitor(): Promise<void> {
   console.log('[BackupWriteSessionJanitor] Worker initialized');
 }
 
-export const __testOnly = { defaultDeps, RUN_EVERY_MS };
+export const __testOnly = { defaultDeps, RUN_EVERY_MS, runs };
 
 export async function shutdownBackupWriteSessionJanitor(): Promise<void> {
   await worker?.close();

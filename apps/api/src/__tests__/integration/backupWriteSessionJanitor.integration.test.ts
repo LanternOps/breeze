@@ -19,7 +19,7 @@ import './setup';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
-import { runBackupWriteSessionJanitor } from '../../jobs/backupWriteSessionJanitor';
+import { publishDueSnapshots, runBackupWriteSessionJanitor } from '../../jobs/backupWriteSessionJanitor';
 import { WRITE_IDENTITY, reservationRow, seedWriteTenant, type WriteTenant } from './backupWriteFixtures';
 import { getTestDb } from './setup';
 
@@ -114,6 +114,43 @@ describe('brokered write cleanup job', () => {
     await runBackupWriteSessionJanitor({ now: () => new Date(), storage: storage() });
     expect((await reservationRow(due.id))?.state).toBe('published');
     expect((await reservationRow(notYet.id))?.state).toBe('sealing');
+  });
+
+  runDb('plans one publish run per due time before the next sweep, and that run publishes only (rule 3)', async () => {
+    const t = await seedWriteTenant({ jobStatus: 'running' });
+    const now = new Date(Math.floor(Date.now() / 10_000) * 10_000);
+    const at = (ms: number) => new Date(now.getTime() + ms);
+    const soon = await reservation(t, { state: 'sealing', sealedUntil: at(62_000), revoked: true });
+    const sameTen = await reservation(t, { state: 'sealing', sealedUntil: at(65_000), revoked: true });
+    await reservation(t, { state: 'sealing', sealedUntil: at(20 * 60_000), revoked: true }); // a later sweep plans it
+    await reservation(t, { state: 'published', sealedUntil: at(90_000), revoked: true });
+    const ended = await reservation(t, { state: 'reserved', horizon: at(-30 * 60_000) });
+    const schedulePublish = vi.fn(async (_at: Date, _now: Date) => undefined);
+    await runBackupWriteSessionJanitor({ now: () => now, storage: storage(), schedulePublish });
+    expect(schedulePublish.mock.calls.map(([when]) => when.toISOString())).toEqual([at(70_000).toISOString()]);
+    expect((await reservationRow(soon.id))?.state).toBe('sealing');
+
+    await getTestDb().execute(sql`UPDATE backup_jobs SET status = 'failed' WHERE id = ${t.jobId}`);
+    const s = storage();
+    await publishDueSnapshots({ now: () => at(70_000), storage: s, schedulePublish });
+    expect((await reservationRow(soon.id))?.state).toBe('published');
+    expect((await reservationRow(sameTen.id))?.state).toBe('published');
+    // The other rules wait for the full sweep.
+    expect((await reservationRow(ended.id))?.state).toBe('reserved');
+    expect(s.listMultipart).not.toHaveBeenCalled();
+    expect(schedulePublish).toHaveBeenCalledTimes(1);
+  });
+
+  runDb('still finishes the sweep when the publish run cannot be planned', async () => {
+    const t = await seedWriteTenant();
+    const now = new Date();
+    await reservation(t, { state: 'sealing', sealedUntil: new Date(now.getTime() + 60_000), revoked: true });
+    const due = await reservation(t, { state: 'sealing', sealedUntil: new Date(now.getTime() - 1000), revoked: true });
+    const summary = await runBackupWriteSessionJanitor({
+      now: () => now, storage: storage(), schedulePublish: vi.fn(async () => { throw new Error('queue down'); }),
+    });
+    expect((await reservationRow(due.id))?.state).toBe('published');
+    expect(summary.failures).toBe(1);
   });
 
   runDb('sweeps stray uploads under a finished prefix once, sparing completed ones (rule 2)', async () => {
