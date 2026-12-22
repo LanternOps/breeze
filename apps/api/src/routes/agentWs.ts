@@ -421,6 +421,10 @@ interface ActiveAgentConnection {
   identity?: AgentSocketIdentity;
   /** The agent session the upgrade named (#14621), or null: an agent without a command store, or an unusable header. */
   agentSessionId: string | null;
+  /** The newest recorded write that is still waiting (#14621, {@link recordInTurn}): false when it, or one before it, failed. */
+  recordTurn?: Promise<boolean>;
+  /** Until then no command is written that needs a record: one just failed, and its claim is on its way back. */
+  recordHeldUntil?: number;
 }
 
 // Store active WebSocket connections and their connect-time trust snapshot by agentId.
@@ -6083,7 +6087,7 @@ async function recordThenWrite(
   command: AgentCommand,
   stillWanted: () => boolean,
 ): Promise<LocalCommandWrite> {
-  if (!(await recordSocketDelivery(agentId, conn, command))) return 'not_recorded';
+  if (!(await recordInTurn(agentId, conn, command))) return 'not_recorded';
   if (conn.superseded) return 'superseded';
   // The record names this connection's session. A socket that took its place has its own.
   if (activeConnections.get(agentId) !== conn || !isSocketOpen(conn)) return 'not_connected';
@@ -6101,7 +6105,36 @@ function needsDeliveryRecord(conn: ActiveAgentConnection, command: AgentCommand)
   return isRecordableCommandId(command.id) && commandReconcileEnabledForOrg(conn.identity?.orgId);
 }
 
-/** False when Redis did not take the record in time (counted and logged there): then nothing may be sent. */
+/**
+ * How long after a failed record no command that needs one is written. The
+ * failed command goes back to `pending` in this time, where a newer restart
+ * schedule sees it and waits behind it (`hasOlderPendingCommandOfType`).
+ */
+const RECORD_FAILURE_HOLD_MS = 2_000;
+
+/**
+ * Record the delivery, in the order the writes to this connection began. False
+ * when Redis did not take the record in time (counted and logged there), or did
+ * not take one that was waiting ahead of it: then nothing may be sent. The
+ * failed command arrives with a heartbeat later, so a newer one written now
+ * would reach the agent before it, and an agent keeps the last restart schedule
+ * or setting it receives. Given back together, the heartbeat hands both over in
+ * the order they were created.
+ */
+function recordInTurn(agentId: string, conn: ActiveAgentConnection, command: AgentCommand): Promise<boolean> {
+  if (conn.recordHeldUntil !== undefined && performance.now() < conn.recordHeldUntil) return Promise.resolve(false);
+  const ahead = conn.recordTurn;
+  const turn = (async () => {
+    const recorded = await recordSocketDelivery(agentId, conn, command);
+    const settled = (await ahead) !== false && recorded;
+    if (!settled) conn.recordHeldUntil = performance.now() + RECORD_FAILURE_HOLD_MS;
+    if (conn.recordTurn === turn) conn.recordTurn = undefined;
+    return settled;
+  })();
+  conn.recordTurn = turn;
+  return turn;
+}
+
 async function recordSocketDelivery(agentId: string, conn: ActiveAgentConnection, command: AgentCommand): Promise<boolean> {
   const deliveries = [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload) }];
   try {
@@ -6241,7 +6274,7 @@ export function sendCommandToAgentOnce(
     return writeOnceIfBound(binding, command, clock);
   }
   return (async () => {
-    if (!(await recordSocketDelivery(binding.agentId, conn, command))) return { outcome: 'not_sent', reason: 'not_recorded' };
+    if (!(await recordInTurn(binding.agentId, conn, command))) return { outcome: 'not_sent', reason: 'not_recorded' };
     const lease = await verifyOneShotLease(binding);
     return lease === 'holds' ? writeOnceIfBound(binding, command, clock) : { outcome: 'not_sent', reason: lease };
   })();

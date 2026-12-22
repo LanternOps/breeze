@@ -308,6 +308,7 @@ describe('the paths to the socket write', () => {
     expect(frames).toHaveLength(1);
     expect(await getTestRedis().exists(`agent-relay-claim:${agentId}:${refused.id}`)).toBe(0);
     vi.mocked(getRedis()!.eval).mockRestore();
+    openSocket(); // a new connection: the old one writes nothing for a moment after a failed record
     expect(await relay(refused)).toMatchObject({ status: 'sent' });
   });
 
