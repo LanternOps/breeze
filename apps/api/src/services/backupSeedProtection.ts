@@ -75,7 +75,7 @@ const completeSnapshot = sql`backup_snapshots successor
     and proof.job_id = replacement.id and proof.org_id = successor.org_id and proof.device_id = successor.device_id
     and proof.provider_snapshot_id = successor.snapshot_id and proof.storage_identity = successor.storage_identity`;
 
-const verified = sql`${completeBackupSql('successor', 'replacement')}
+const verified = () => sql`${completeBackupSql('successor', 'replacement')}
   and successor.integrity_status = 'attested' and proof.status = 'verified'
   and proof.verification_mode = 'server_fetched' and proof.key_layout = 'legacy_flat'
   and proof.manifest_key = 'snapshots/' || successor.snapshot_id || '/manifest.json'
@@ -135,7 +135,7 @@ export function selectionRestorePointAt(later: SQL<boolean>) {
       and ${usableBase}
   ), (
     select max(successor.timestamp) from ${completeSnapshot}
-    where ${sameSelection} and ${verified}
+    where ${sameSelection} and ${verified()}
   )) at time zone 'UTC' end`.mapWith(value => new Date(value));
 }
 
@@ -157,7 +157,7 @@ export function openSeriesRestorePoints(orgId: string, later: SQL<boolean>) {
       union all
       select backup_seed_series.id, successor.timestamp from ${completeSnapshot}
       join active backup_seed_series on ${sameSelection}
-      where ${verified}
+      where ${verified()}
     )
     select active.id, max(candidates.timestamp) at time zone 'UTC' as restore_at
     from active left join candidates using (id) group by active.id
@@ -196,7 +196,7 @@ export function protectedBaseQuery(scope: Scope) {
         select 1 from ${completeSnapshot}
         where successor.org_id = pin.org_id and successor.device_id = pin.device_id
           and replacement.backup_mode is not distinct from pin.backup_mode
-          and successor.timestamp > base.timestamp and ${verified}
+          and successor.timestamp > base.timestamp and ${verified()}
           and (
             not exists (select 1 from backup_seed_series series where ${owns})
             or exists (
