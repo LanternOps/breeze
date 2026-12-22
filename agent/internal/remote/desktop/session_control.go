@@ -400,6 +400,17 @@ func (s *Session) handleBlockLocalInput(block bool) {
 				slog.Warn("Failed to block local input", "session", s.id, "error", errMsg)
 			} else if sup {
 				s.localInputBlocked.Store(true)
+				// The session may have ended since. Whoever clears the flag,
+				// doCleanup or this, gives back this session's one reference;
+				// another session's block stays.
+				if s.inputBlockEnded.Load() {
+					if s.localInputBlocked.CompareAndSwap(true, false) {
+						if err := GetInputBlockManager().Release(); err != nil {
+							slog.Warn("Failed to release local-input block", "session", s.id, "error", err.Error())
+						}
+					}
+					return
+				}
 				slog.Info("Local input blocked for session", "session", s.id)
 			} else {
 				slog.Info("Local input blocking not supported on this platform", "session", s.id)
@@ -445,8 +456,26 @@ func (s *Session) handleBlockLocalInput(block bool) {
 	}
 }
 
-// handleControlMessage processes control messages (bitrate, quality changes)
+// ended reports whether the session has begun to end.
+func (s *Session) ended() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// handleControlMessage processes control messages (bitrate, quality changes).
+// Once the session has begun to end it does nothing. The session can still end
+// right after that check, so an action that opens or engages something must
+// also undo it when it finds the session gone: see switchMonitor and
+// handleBlockLocalInput.
 func (s *Session) handleControlMessage(data []byte) {
+	if s.ended() {
+		slog.Debug("Ignored control message after the session ended", "session", s.id)
+		return
+	}
 	if len(data) > maxControlMessageBytes {
 		slog.Warn("Rejected oversized control message", "session", s.id, "size", len(data))
 		return
@@ -752,6 +781,15 @@ func (s *Session) switchMonitor(index int) {
 	// after detecting the swap, avoiding a race where Close() is called
 	// while captureAndSendFrameGPU is mid-frame on the old capturer.
 	s.mu.Lock()
+	if s.capturersReleased {
+		// The session ended while newCap was opening, and nothing else will
+		// close it.
+		s.mu.Unlock()
+		if err := newCap.Close(); err != nil {
+			slog.Warn("Failed to close capturer opened for an ended session", "session", s.id, "display", index, "error", err.Error())
+		}
+		return
+	}
 	s.oldCapturers = append(s.oldCapturers, s.capturer)
 	s.capturer = newCap
 	s.displayIndex = index
