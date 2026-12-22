@@ -9,6 +9,7 @@ import {
   backupChains,
   backupConfigs,
   backupJobs,
+  backupSnapshotAttestations,
   backupSnapshots,
   bareMetalRecoveries,
   deviceCommands,
@@ -408,6 +409,15 @@ describe('mounted recovery route site authorization against real PostgreSQL', ()
       expect(await res.json(), path).toMatchObject({data: []});
     }
     await withSystemDbAccessContext(async () => {
+      const {readableIndexCondition} = await import('../../services/backupRestoreIntegrity');
+      const readable = () => getTestDb().select({id: backupSnapshots.id}).from(backupSnapshots)
+        .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
+        .where(and(eq(backupSnapshots.id, f.snapshotA), readableIndexCondition()));
+      expect(await readable()).toEqual([]);
+      await getTestDb().update(backupSnapshots).set({metadata: {}}).where(eq(backupSnapshots.id, f.snapshotA));
+      expect(await readable()).toEqual([{id: f.snapshotA}]);
+      await getTestDb().update(backupSnapshots).set({metadata: {privateSeedCheckpoint: true}})
+        .where(eq(backupSnapshots.id, f.snapshotA));
       const {sumStoredSnapshotBytes} = await import('../../services/backupStoredBytes');
       const {runBackupVerification} = await import('../../routes/backup/verificationService');
       expect(await sumStoredSnapshotBytes(eq(backupSnapshots.id, f.snapshotA))).toMatchObject({count: 0});

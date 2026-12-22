@@ -19,7 +19,7 @@ import {
   devices,
   RESTORABLE_BACKUP_JOB_STATUSES,
 } from '../db/schema';
-import { eq, and, sql, isNull, desc, inArray, type Column } from 'drizzle-orm';
+import { eq, and, sql, isNull, inArray, type Column } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import { captureException } from '../services/sentry';
@@ -197,6 +197,20 @@ async function stampEvaluated(configs: Array<typeof backupSlaConfigs.$inferSelec
   }
 }
 
+// Keep the seed lookup independent of individual job rows. Both checks in a
+// compliance pass must use the same capture, even if a backup finishes mid-pass.
+async function latestSuccess(orgId: string, deviceId: string) {
+  const [row] = await db
+    .select({completedAt: sql<Date | null>`coalesce(${protectedBackupTime({orgId, deviceId})}, ${backupJobs.completedAt})`
+      .mapWith(backupJobs.completedAt)})
+    .from(backupJobs)
+    .where(and(eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId),
+      inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES)))
+    .orderBy(sql`${backupJobs.completedAt} desc nulls last`)
+    .limit(1);
+  return row;
+}
+
 export async function checkCompliance(): Promise<{ checked: number; breaches: number }> {
   const configs = await db
     .select()
@@ -232,19 +246,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
 
       try {
         // RPO check: time since last successful backup
-        const [lastSuccess] = await db
-          .select({ completedAt: sql<Date | null>`coalesce(${protectedBackupTime('backup_jobs')}, ${backupJobs.completedAt})`
-            .mapWith(backupJobs.completedAt) })
-          .from(backupJobs)
-          .where(
-            and(
-              eq(backupJobs.orgId, config.orgId),
-              eq(backupJobs.deviceId, deviceId),
-              inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES)
-            )
-          )
-          .orderBy(desc(backupJobs.completedAt))
-          .limit(1);
+        const lastSuccess = await latestSuccess(config.orgId, deviceId);
 
         if (lastSuccess?.completedAt) {
           const minutesSinceBackup = (Date.now() - lastSuccess.completedAt.getTime()) / 60_000;
@@ -291,20 +293,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
         if (scheduledCoverage.has(deviceId)) {
           // Missed backup check: no successful scheduled backup completed in the last RPO window
           const windowStart = new Date(Date.now() - config.rpoTargetMinutes * 60_000);
-          const [recentJob] = await db
-            .select({ id: backupJobs.id })
-            .from(backupJobs)
-            .where(
-              and(
-                eq(backupJobs.orgId, config.orgId),
-                eq(backupJobs.deviceId, deviceId),
-                inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
-                sql`coalesce(${protectedBackupTime('backup_jobs')}, ${backupJobs.completedAt}) >= ${windowStart.toISOString()}::timestamptz`
-              )
-            )
-            .limit(1);
-
-          if (!recentJob) {
+          if (!lastSuccess?.completedAt || lastSuccess.completedAt < windowStart) {
             await createBreachEvent(config, deviceId, 'missed_backup', {
               rpoTargetMinutes: config.rpoTargetMinutes,
               windowStart: windowStart.toISOString(),
@@ -437,7 +426,7 @@ function pendingClosedSeedRelease() {
     and exists (
       select 1 from backup_seed_series s
       where s.org_id = e.org_id and s.device_id = e.device_id
-        and s.closed_at is not null and s.close_reason in ('base_lost', 'layout_changed')
+        and s.closed_at is not null and s.close_reason in ('base_lost', 'layout_changed', 'policy_changed')
     )
     and not exists (
       select 1 from backup_seed_series s
@@ -502,7 +491,7 @@ export async function releaseHeldSeedBreaches(orgId: string, deviceId: string, c
 
 // ── resolve-events ───────────────────────────────────────────────────────────
 
-async function resolveEvents(): Promise<{ resolved: number }> {
+export async function resolveEvents(): Promise<{ resolved: number }> {
   const openEvents = await db
     .select()
     .from(backupSlaEvents)
@@ -527,20 +516,8 @@ async function resolveEvents(): Promise<{ resolved: number }> {
 
         if (config) {
           const windowStart = new Date(Date.now() - config.rpoTargetMinutes * 60_000);
-          const [recentSuccess] = await db
-            .select({ id: backupJobs.id })
-            .from(backupJobs)
-            .where(
-              and(
-                eq(backupJobs.orgId, event.orgId),
-                eq(backupJobs.deviceId, event.deviceId),
-                inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
-                sql`coalesce(${protectedBackupTime('backup_jobs')}, ${backupJobs.completedAt}) >= ${windowStart.toISOString()}::timestamptz`
-              )
-            )
-            .limit(1);
-
-          shouldResolve = !!recentSuccess;
+          const success = await latestSuccess(event.orgId, event.deviceId);
+          shouldResolve = !!success?.completedAt && success.completedAt >= windowStart;
         }
       } else if (event.eventType === 'rto_breach') {
         // Resolve if estimated RTO is now within target

@@ -2,6 +2,26 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { expect, it, vi } from 'vitest';
 import { retryFields, seedDue, seedHold } from './backupSeedContinuation';
 
+vi.mock('./featureConfigResolver', () => ({
+  resolveBackupConfigForDevice: async () => ({featureLinkId: 'new', configId: 'config'}),
+}));
+
+it('closes a stalled series once a different policy applies', async () => {
+  const {readSeedGate} = await import('./backupSeedContinuation');
+  const series = {id: 'series', orgId: 'org', deviceId: 'device', configId: 'config', featureLinkId: 'old',
+    backupMode: null, hold: 'stalled', pendingSnapshotDbId: null};
+  const tx = {
+    select: () => tx, from: () => tx, innerJoin: () => tx, where: () => tx,
+    for: async () => [{series}], update: () => tx, set: vi.fn().mockReturnThis(),
+  };
+  const alerts = vi.fn();
+  const gate = await readSeedGate(tx as unknown as Parameters<typeof readSeedGate>[0], series,
+    completed, {id: series.id, alerts});
+  expect(gate).toBeNull();
+  expect(tx.set).toHaveBeenCalledWith(expect.objectContaining({closedAt: completed, closeReason: 'policy_changed'}));
+  expect(alerts).not.toHaveBeenCalled();
+});
+
 const completed = new Date('2026-12-13T00:00:00Z');
 it.each([15, 30, 60, 120, 240, 360, 360])('backs off to %i minutes', minutes => {
   const failures = minutes === 360 ? 8 : Math.log2(minutes / 15);

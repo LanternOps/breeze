@@ -232,7 +232,7 @@ async function getLatestCompletedBackup(
   if (supportsDbOrg(orgId) && isUuid(deviceId)) {
     try {
       const [row] = await withSystemDbAccessContextIsolated(() => db
-        .select({ completedAt: sql<Date | null>`coalesce(${protectedBackupTime('backup_jobs')}, ${backupJobsTable.completedAt})`
+        .select({ completedAt: sql<Date | null>`coalesce(${protectedBackupTime({orgId, deviceId})}, ${backupJobsTable.completedAt})`
           .mapWith(backupJobsTable.completedAt) })
         .from(backupJobsTable)
         .where(and(

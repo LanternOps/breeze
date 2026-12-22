@@ -3,7 +3,7 @@ import { backupSnapshots } from '../db/schema/backup';
 
 export const PRIVATE_CHECKPOINT = {
   code: 'private_checkpoint',
-  error: 'This backup is still in progress. Choose the previous complete backup or wait for this one to finish.',
+  error: 'This checkpoint contains only part of a backup and cannot be restored. Choose a complete backup.',
 } as const;
 
 type Snapshot = { coverageKind?: string | null; metadata?: unknown };
@@ -30,17 +30,45 @@ export function privateSeriesQuery(seriesId: string, orgId: string, deviceId: st
       and ${owner} = ${seriesId}) as "privateSeries"`;
 }
 
-type Scope = {snapshotId: string} | {orgId: SQL; deviceId: SQL; seriesId?: string};
+// Same binding as evaluateRestoreIntegrity, including the logical layout
+// of an attestation over a prefixed physical root.
+const completeSnapshot = sql`backup_snapshots successor
+  join backup_jobs replacement on replacement.id = successor.job_id
+    and replacement.org_id = successor.org_id and replacement.device_id = successor.device_id
+    and replacement.config_id = successor.config_id and replacement.storage_identity = successor.storage_identity
+  join backup_snapshot_attestations proof on proof.snapshot_db_id = successor.id
+    and proof.job_id = replacement.id and proof.org_id = successor.org_id and proof.device_id = successor.device_id
+    and proof.provider_snapshot_id = successor.snapshot_id and proof.storage_identity = successor.storage_identity`;
+
+const verified = sql`successor.seed_dropped_at is null
+  and replacement.status in ('completed', 'completed_with_errors')
+  and (successor.coverage_kind is null
+    or (successor.coverage_kind = 'selection_complete' and successor.seed_promoted_at is not null))
+  and successor.integrity_status = 'attested' and proof.status = 'verified'
+  and proof.verification_mode = 'server_fetched' and proof.key_layout = 'legacy_flat'
+  and proof.manifest_key = 'snapshots/' || successor.snapshot_id || '/manifest.json'
+  and ((successor.key_layout = 'legacy_flat' and successor.key_prefix is null)
+    or (successor.key_layout = 'prefixed_flat' and length(successor.key_prefix) between 1 and 256
+      and successor.key_prefix ~ '^[A-Za-z0-9!_.*''()/-]+$'
+      and successor.key_prefix !~* '(^|/)(|[.]|[.][.]|snapshots)(/|$)'))`;
+
+type Scope = {snapshotId: string} | {orgId: SQL; deviceId: SQL; seriesId: string}
+  | {orgId: string; snapshotIds: string[]};
 
 // Retirement already holds the candidate FOR UPDATE. Only skip locks on
 // proof of replacement, never on the pin itself. A busy successor or a
 // concurrent restart therefore defers deletion until a later pass.
 export function protectedBaseQuery(scope: Scope) {
   const retiring = 'snapshotId' in scope;
-  const filter = retiring ? sql`base.id = ${scope.snapshotId}` : sql`
-    pin.org_id = ${scope.orgId} and pin.device_id = ${scope.deviceId}
-    and ${scope.seriesId ? sql`${owner} = ${scope.seriesId}` : sql`pin.seed_series_id is not null`}`;
-  return sql`select base.timestamp at time zone 'UTC' as "protectedAt"
+  const listing = 'snapshotIds' in scope;
+  const filter = retiring ? sql`base.id = ${scope.snapshotId}`
+    : listing ? sql`base.org_id = ${scope.orgId} and base.id = any(${sql.param(scope.snapshotIds)}::uuid[])`
+    : sql`pin.org_id = ${scope.orgId} and pin.device_id = ${scope.deviceId} and ${owner} = ${scope.seriesId}`;
+  // A missing owner is different from a locked one. Link deletion and a
+  // device move detach the series while leaving the original job in place.
+  const owns = sql`series.id = ${owner} and series.org_id = pin.org_id and series.device_id = pin.device_id`;
+  return sql`select base.id, base.timestamp at time zone 'UTC' as "protectedAt",
+      coalesce(started.opened_at, pin.created_at at time zone 'UTC') as "protectedSince"
     from backup_jobs pin
     join backup_snapshots base on base.snapshot_id = pin.base_snapshot_id
       and base.storage_identity = pin.storage_identity and base.org_id = pin.org_id
@@ -49,46 +77,79 @@ export function protectedBaseQuery(scope: Scope) {
       and original.org_id = pin.org_id and original.device_id = pin.device_id and original.config_id = pin.config_id
       and original.feature_link_id is not distinct from pin.feature_link_id
       and original.backup_mode is not distinct from pin.backup_mode
+    left join backup_seed_series started on started.id = ${owner}
+      and started.org_id = pin.org_id and started.device_id = pin.device_id
     where ${filter} and ${origin} and base.coverage_kind is distinct from 'seed_checkpoint'
       and not exists (
-        select 1 from backup_seed_series series
-        join backup_jobs replacement on replacement.org_id = series.org_id and replacement.device_id = series.device_id
-          and replacement.config_id = series.config_id
-          and replacement.feature_link_id is not distinct from series.feature_link_id
-          and replacement.backup_mode is not distinct from series.backup_mode
-        join backup_snapshots successor on successor.job_id = replacement.id
-          and successor.org_id = series.org_id and successor.device_id = series.device_id
-          and successor.config_id = series.config_id and successor.storage_identity = series.storage_identity
-        join backup_snapshot_attestations proof on proof.snapshot_db_id = successor.id
-          and proof.job_id = replacement.id and proof.org_id = series.org_id and proof.device_id = series.device_id
-          and proof.provider_snapshot_id = successor.snapshot_id and proof.storage_identity = successor.storage_identity
-        where series.id = ${owner} and series.org_id = pin.org_id and series.device_id = pin.device_id
-          and series.config_id = pin.config_id and series.feature_link_id is not distinct from pin.feature_link_id
-          and series.backup_mode is not distinct from pin.backup_mode
-          and (series.storage_identity = pin.storage_identity or pin.seed_result->>'protectedSeriesId' = series.id::text)
-          and series.closed_at is not null and series.close_reason is distinct from 'layout_changed'
-          and successor.id <> base.id and successor.seed_dropped_at is null
-          and replacement.status in ('completed', 'completed_with_errors')
-          and ((successor.coverage_kind is null and replacement.completed_at >= series.created_at)
-            or (successor.coverage_kind = 'selection_complete' and successor.seed_promoted_at is not null
-              and successor.seed_series_id = series.id and series.base_snapshot_db_id = successor.id))
-          and successor.integrity_status = 'attested' and proof.status = 'verified'
-          and proof.verification_mode = 'server_fetched' and proof.key_layout = 'legacy_flat'
-          and proof.manifest_key = 'snapshots/' || successor.snapshot_id || '/manifest.json'
-          and successor.file_index_status = 'complete' and successor.file_index_manifest_sha256 = proof.manifest_sha256
-          and ((successor.key_layout = 'legacy_flat' and successor.key_prefix is null)
-            or (successor.key_layout = 'prefixed_flat' and length(successor.key_prefix) between 1 and 256
-              and successor.key_prefix ~ '^[A-Za-z0-9!_.*''()/-]+$'
-              and successor.key_prefix !~* '(^|/)(|[.]|[.][.]|snapshots)(/|$)'))
-          ${retiring ? sql`for share of series, successor, replacement, proof skip locked` : sql``}
+        select 1 from ${completeSnapshot}
+        where successor.org_id = pin.org_id and successor.device_id = pin.device_id
+          and replacement.backup_mode is not distinct from pin.backup_mode
+          and successor.timestamp > base.timestamp and ${verified}
+          and (
+            not exists (select 1 from backup_seed_series series where ${owns})
+            or exists (
+              select 1 from backup_seed_series series
+              where ${owns} and series.closed_at is not null
+                and (series.close_reason = 'policy_changed' or (
+                  series.close_reason is distinct from 'layout_changed'
+                  and series.config_id = pin.config_id and series.feature_link_id is not distinct from pin.feature_link_id
+                  and series.backup_mode is not distinct from pin.backup_mode
+                  and (series.storage_identity = pin.storage_identity or pin.seed_result->>'protectedSeriesId' = series.id::text)
+                  and successor.config_id = series.config_id and successor.storage_identity = series.storage_identity
+                  and replacement.feature_link_id is not distinct from series.feature_link_id
+                  and ((successor.coverage_kind is null and replacement.completed_at >= series.created_at)
+                    or (successor.coverage_kind = 'selection_complete' and successor.seed_series_id = series.id
+                      and series.base_snapshot_db_id = successor.id))
+                  and ((successor.file_index_status = 'complete' and successor.file_index_manifest_sha256 = proof.manifest_sha256)
+                    or (series.closed_at <= now() - interval '7 days' and successor.file_index_status <> 'complete'
+                      and coalesce(successor.file_index_manifest_sha256, proof.manifest_sha256) = proof.manifest_sha256
+                      and split_part(coalesce(successor.file_index_error, ''), ':', 1)
+                        not in ('manifest_differs_from_attestation', 'attestation_failed')))
+                ))
+              ${retiring ? sql`for share of series skip locked` : sql``}
+            )
+          )
+          ${retiring ? sql`for share of successor, replacement, proof skip locked` : sql``}
       )
-    order by base.timestamp, base.id limit 1`;
+    order by base.timestamp, base.id, "protectedSince" desc ${listing ? sql`` : sql`limit 1`}`;
 }
 
-// Several policies can be seeding on the same device. Report the oldest
-// protected restore point until every selection has caught up.
-export function protectedBackupTime(table: 'devices' | 'backup_jobs') {
-  const orgId = table === 'devices' ? sql`devices.org_id` : sql`backup_jobs.org_id`;
-  const deviceId = table === 'devices' ? sql`devices.id` : sql`backup_jobs.device_id`;
-  return sql<Date | string | null>`(${protectedBaseQuery({orgId, deviceId})})`;
+// Device-wide readers follow verified captures even across a change of policy.
+// Keep modes separate: an image cannot make an overdue file backup current.
+// An ordinal-one base was verified before dispatch. It participates like any
+// other capture, including while its successor's file list is being rebuilt.
+export function protectedBackupTime(scope: 'devices' | 'backup_jobs' | {orgId: string; deviceId: string}) {
+  const orgId = typeof scope === 'object' ? sql`${scope.orgId}::uuid`
+    : scope === 'devices' ? sql`devices.org_id` : sql`backup_jobs.org_id`;
+  const deviceId = typeof scope === 'object' ? sql`${scope.deviceId}::uuid`
+    : scope === 'devices' ? sql`devices.id` : sql`backup_jobs.device_id`;
+  // For a fleet, build the set of affected devices once, independently of
+  // the outer row. A single-device SLA lookup binds both values directly.
+  const time = sql`(select min(greatest(modes.base_time, (
+      select max(successor.timestamp) from ${completeSnapshot}
+      where successor.org_id = ${orgId} and successor.device_id = ${deviceId}
+        and replacement.backup_mode is not distinct from modes.backup_mode
+        and (modes.detached or
+          (replacement.feature_link_id is not null and replacement.feature_link_id is distinct from modes.feature_link_id)
+          or (replacement.feature_link_id is not distinct from modes.feature_link_id
+            and successor.config_id = modes.config_id and successor.storage_identity = modes.storage_identity))
+        and ${verified}
+    ))) at time zone 'UTC'
+    from (
+      select pin.backup_mode, pin.feature_link_id, pin.config_id, series.id is null as detached,
+        coalesce(series.storage_identity, pin.storage_identity) as storage_identity, max(base.timestamp) as base_time
+      from backup_jobs pin
+      left join backup_seed_series series on series.id = ${owner}
+        and series.org_id = pin.org_id and series.device_id = pin.device_id
+      left join backup_snapshots base on base.snapshot_id = pin.base_snapshot_id
+        and base.org_id = pin.org_id and base.device_id = pin.device_id and base.config_id = pin.config_id
+        and base.storage_identity = pin.storage_identity and base.coverage_kind is distinct from 'seed_checkpoint'
+        and base.seed_dropped_at is null and base.integrity_status <> 'attestation_failed'
+      where pin.org_id = ${orgId} and pin.device_id = ${deviceId} and ${origin}
+      group by pin.backup_mode, pin.feature_link_id, pin.config_id, series.id is null,
+        coalesce(series.storage_identity, pin.storage_identity)
+    ) modes)`;
+  return sql<Date | string | null>`${scope === 'devices' ? sql`case when (devices.org_id, devices.id) in (
+    select pin.org_id, pin.device_id from backup_jobs pin where ${origin}
+  ) then ${time} end` : time}`;
 }

@@ -89,7 +89,7 @@ vi.mock('../services/featureConfigResolver', () => ({
 
 import { resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
 import { deviceGroups, devices } from '../db/schema';
-import { checkCompliance, deliverClosedSeedBreaches, releaseHeldSeedBreaches, seedGraceDays } from './backupSlaWorker';
+import { checkCompliance, resolveEvents, deliverClosedSeedBreaches, releaseHeldSeedBreaches, seedGraceDays } from './backupSlaWorker';
 
 // Drizzle's `eq`/`and` build a real SQL AST (queryChunks tree), even though our
 // mocked schema columns are plain strings rather than real Column objects —
@@ -143,6 +143,39 @@ function createInsertChain() {
 describe('backupSlaWorker.checkCompliance', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    selectMock.mockReset();
+  });
+
+  it('checks missed backups against the same bound time as RPO, without rescanning jobs', async () => {
+    const config = {id: CONFIG_ID, orgId: ORG_ID, targetDevices: [DEVICE_ID], rpoTargetMinutes: 15};
+    for (const rows of [[config], [{id: DEVICE_ID}], [{completedAt: new Date(0)}], [], [], []]) {
+      selectMock.mockReturnValueOnce(createQueryChain(rows));
+    }
+    const values = vi.fn();
+    insertMock.mockReturnValue({values});
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([{
+      deviceId: DEVICE_ID, featureLinkId: GROUP_ID, configId: CONFIG_ID,
+      settings: {schedule: {frequency: 'daily', time: '01:00'}}, resolvedTimezone: 'UTC',
+    }] as Awaited<ReturnType<typeof resolveAllBackupAssignedDevices>>);
+    expect(await checkCompliance()).toEqual({checked: 1, breaches: 2});
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({eventType: 'missed_backup'}));
+    expect(selectMock).toHaveBeenCalledTimes(6);
+    const time = new PgDialect().sqlToQuery(selectMock.mock.calls[2]![0].completedAt);
+    expect(time.params).toEqual(expect.arrayContaining([ORG_ID, DEVICE_ID]));
+    expect(time.sql).not.toContain('file_index_status');
+  });
+
+  it.each(['rpo_breach', 'missed_backup'])('resolves %s only after the verified time enters the window', async eventType => {
+    for (const recent of [false, true]) {
+      const event = {id: GROUP_ID, slaConfigId: CONFIG_ID, orgId: ORG_ID, deviceId: DEVICE_ID, eventType};
+      selectMock.mockReturnValueOnce(createQueryChain([event]))
+        .mockReturnValueOnce(createQueryChain([{rpoTargetMinutes: 15}]))
+        .mockReturnValueOnce(createQueryChain([{completedAt: recent ? new Date() : new Date(0)}]));
+      expect(await resolveEvents()).toEqual({resolved: recent ? 1 : 0});
+      const time = new PgDialect().sqlToQuery(selectMock.mock.calls.at(-1)![0].completedAt);
+      expect(time.params).toEqual(expect.arrayContaining([ORG_ID, DEVICE_ID]));
+      expect(time.sql).toContain('verified');
+    }
   });
 
   it('keeps the ordinary first RPO query sequence with the flag off and no seed series', async ({ onTestFinished }) => {
@@ -258,8 +291,7 @@ describe('backupSlaWorker.checkCompliance', () => {
       }]) as any)
       .mockImplementationOnce(() => createQueryChain([{ deviceId: DEVICE_ID }]) as any)
       .mockImplementationOnce(() => createQueryChain([{ completedAt: new Date() }]) as any)
-      .mockImplementationOnce(() => createQueryChain([{ estimatedRtoMinutes: 30 }]) as any)
-      .mockImplementationOnce(() => createQueryChain([{ id: 'job-1' }]) as any);
+      .mockImplementationOnce(() => createQueryChain([{ estimatedRtoMinutes: 30 }]) as any);
     insertMock.mockImplementation(() => createInsertChain() as any);
     vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([{
       deviceId: DEVICE_ID,
@@ -298,7 +330,6 @@ describe('backupSlaWorker.checkCompliance', () => {
       .mockImplementationOnce(() => createQueryChain([]) as any)
       .mockImplementationOnce(() => createQueryChain([]) as any)
       .mockImplementationOnce(() => createQueryChain([{ estimatedRtoMinutes: 30 }]) as any)
-      .mockImplementationOnce(() => createQueryChain([]) as any)
       .mockImplementationOnce(() => createQueryChain([]) as any);
     const valuesMock = vi.fn(() => Promise.resolve());
     insertMock.mockImplementation(() => ({ values: valuesMock }) as any);

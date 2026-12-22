@@ -3151,6 +3151,18 @@ describe('snapshot attestation hand-off', () => {
     expect(attestAgentResultSnapshotMock).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves an existing private checkpoint untouched when an ordinary result names it', async () => {
+    arrange({existing: {id: 'snapshot-db-1', deviceId: 'device-1', coverageKind: 'seed_checkpoint',
+      metadata: {privateSeedCheckpoint: true}}});
+    const result = await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: {snapshotId: 'provider-snap-1', filesBackedUp: 9},
+    });
+    expect(result.snapshotDbId).toBeNull();
+    expect(vi.mocked(db.update)).toHaveBeenCalledTimes(1);
+    expect(attestedJobIdForSnapshotMock).not.toHaveBeenCalled();
+  });
+
   it('refuses to rewrite a snapshot row whose attestation belongs to another job', async () => {
     arrange({ existing: { id: 'snapshot-db-1', deviceId: 'device-1', resultProvenance: 'agent_result' } });
     attestedJobIdForSnapshotMock.mockResolvedValue('job-earlier');

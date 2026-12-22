@@ -55,7 +55,32 @@ export async function processSeedMonitor(seriesId?: string) {
       console.error('[BackupSeedMonitor] Could not finish checking this seed. Breeze will retry on the next five-minute check.', {seriesId: selection.id, error});
     }
   }
-  if (!seriesId) await deliverClosedSeedBreaches();
+  if (!seriesId) {
+    await deliverClosedSeedBreaches();
+    await requestMissingSeriesIndexes();
+  }
+}
+
+// Ordinary backups can finish a series outside slice promotion. Pick up
+// their missing full indexes, and recover a missed post-commit enqueue.
+// The queue reuses a live job for the same snapshot. Failed builds keep
+// their own retry policy.
+async function requestMissingSeriesIndexes() {
+  const missing = await withSystemDbAccessContext(() => db.execute<{id: string}>(sql`
+    select s.id from backup_seed_series series
+    join backup_snapshots s on s.id = series.base_snapshot_db_id
+      and s.org_id = series.org_id and s.device_id = series.device_id and s.config_id = series.config_id
+      and s.storage_identity = series.storage_identity
+    where series.closed_at > now() - interval '7 days' and series.close_reason = 'selection_complete'
+      and s.integrity_status = 'attested' and s.seed_dropped_at is null
+      and s.coverage_kind is distinct from 'seed_checkpoint' and s.file_index_status in ('none', 'agent')
+    order by series.closed_at limit 100
+  `));
+  if (!missing.length) return;
+  const {enqueueSnapshotFileIndexHydration} = await import('./backupSnapshotFileIndexWorker');
+  for (const snapshot of missing) {
+    await enqueueSnapshotFileIndexHydration(snapshot.id, 'result_brokered_read');
+  }
 }
 
 export async function initializeBackupSeedMonitor() {

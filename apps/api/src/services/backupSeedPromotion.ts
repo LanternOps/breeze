@@ -310,6 +310,12 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
         SELECT ${backupJobs.id} FROM ${backupJobs} WHERE ${staleLease} FOR UPDATE SKIP LOCKED
       )`);
     }
+    if (moved && promote && snapshot.coverageKind !== 'seed_checkpoint' && snapshot.fileIndexStatus !== 'complete') {
+      runAfterDbContextCommit('backupSeedPromotion.requestIndex', async () => {
+        const { enqueueSnapshotFileIndexHydration } = await import('../jobs/backupSnapshotFileIndexWorker');
+        await enqueueSnapshotFileIndexHydration(id, 'result_brokered_read');
+      });
+    }
     // Result persistence already queues attestation. The verifier settles
     // under its row locks, so wake the normal scheduler only after commit.
     // A monitor repairing a missed decision already continues in this pass.

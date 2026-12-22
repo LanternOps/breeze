@@ -3,7 +3,7 @@ import type { db } from '../db';
 import { backupJobs, backupSeedSeries as seeds, devices } from '../db/schema';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
-import { isWithinBackupWindow, type BackupWindow } from './backupSeedBlock';
+import { isWithinBackupWindow, supersedeSeed, type BackupWindow } from './backupSeedBlock';
 import { deferredSlice, emptySlice, intentionalSeedStop } from './backupSeedOutcome';
 
 export { deferredSlice };
@@ -54,6 +54,13 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   const spec = policy?.selectionSpecs?.find(item => item.backupMode === key.backupMode);
   const applies = !key.featureLinkId || (policy?.featureLinkId === key.featureLinkId && policy.configId === key.configId &&
     !policy.selectionError && (key.backupMode ? !!spec : !policy.selectionSpecs));
+  // The monitor owns the selection lock. Let pending verification settle
+  // first, and don't mistake a broken profile or destination for reassignment.
+  const unresolved = policy?.featureLinkId === key.featureLinkId && (policy?.selectionError || !policy?.configId);
+  if (monitor && !applies && !unresolved && !series.pendingSnapshotDbId) {
+    await supersedeSeed(tx, series.id, series.orgId, series.deviceId, now, 'policy_changed');
+    return null;
+  }
   const within = isWithinBackupWindow((policy?.settings?.schedule ?? {}) as BackupWindow, now, policy?.resolvedTimezone);
   const next = seedHold(series, enabled, capability === 1, within);
   if (next.hold !== series.hold || next.holdReason !== series.holdReason) {

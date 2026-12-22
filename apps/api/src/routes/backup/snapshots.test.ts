@@ -73,7 +73,7 @@ vi.mock('../../services/sentry', () => ({ captureException: (...args: unknown[])
 // in a policy for its device, or being its device and configuration's last
 // restore point. Resolved against real Postgres in
 // backupRetentionBlockers.integration.test.ts; none here unless a test says so.
-type BlockersMockResult = { policyHeldDeviceIds: ReadonlySet<string>; keptRestorePointIds: ReadonlySet<string> } | null;
+type BlockersMockResult = { seedProtectedSince?: ReadonlyMap<string, string>; policyHeldDeviceIds: ReadonlySet<string>; keptRestorePointIds: ReadonlySet<string> } | null;
 type BlockersMockOptions = { keptRestorePoints?: boolean; listedSnapshots?: Array<{ id: string }> } | undefined;
 const resolveRetentionBlockersMock = vi.fn(async (_orgId: string, _deviceIds: string[], _options?: BlockersMockOptions): Promise<BlockersMockResult> => ({
   policyHeldDeviceIds: new Set<string>() as ReadonlySet<string>,
@@ -945,6 +945,22 @@ describe('snapshot routes', () => {
       requestedImmutabilityEnforcement: null,
       immutabilityFallbackReason: null,
       retentionBlockedReason: 'legal_hold',
+    });
+  });
+
+  it.each(['list', 'detail'])('explains an expired restore point kept for a series in the %s', async view => {
+    const since = '2026-02-01T12:00:00.000Z';
+    resolveRetentionBlockersMock.mockResolvedValueOnce({
+      policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set([SNAPSHOT_ID]),
+      seedProtectedSince: new Map([[SNAPSHOT_ID, since]]),
+    });
+    selectMock.mockReturnValueOnce(chainMock([makeSnapshot({id: SNAPSHOT_ID, legalHold: false,
+      isImmutable: false, expiresAt: new Date(0)})]));
+    const res = await app.request('/backup/snapshots' + (view === 'list' ? '' : '/' + SNAPSHOT_ID),
+      {headers: {Authorization: 'Bearer token'}});
+    const body = await res.json();
+    expect(view === 'list' ? body.data[0] : body).toMatchObject({
+      retentionBlockedReason: 'last_restorable', seedProtectedSince: since,
     });
   });
 

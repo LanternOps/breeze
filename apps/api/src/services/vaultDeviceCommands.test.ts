@@ -39,7 +39,7 @@ function chainMock(resolvedValue: unknown = []) {
   return Object.assign(Promise.resolve(resolvedValue), chain);
 }
 
-const selectMock = vi.fn(() => chainMock([]));
+const selectMock = vi.fn((_fields?: Record<string, unknown>) => chainMock([]));
 const updateSetMock = vi.fn();
 const updateWhereMock = vi.fn();
 const updateMock = vi.fn(() => ({
@@ -51,7 +51,7 @@ const updateMock = vi.fn(() => ({
 
 vi.mock('../db', () => ({
   db: {
-    select: (...args: unknown[]) => selectMock(...(args as [])),
+    select: (fields?: Record<string, unknown>) => selectMock(fields),
     update: (...args: unknown[]) => updateMock(...(args as [])),
   },
 }));
@@ -143,6 +143,14 @@ describe('resolveVaultSyncSource', () => {
       `and (backup_snapshots.backup_type = file or backup_snapshots.backup_type is null))`,
     );
     expect(renderSql(chain.orderBy.mock.calls[0]![0])).toBe('backup_snapshots.timestamp desc');
+  });
+
+  it('refuses an explicitly named private checkpoint', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{snapshotId: 'named', configId: null, privateCheckpoint: true}]));
+    expect(await resolveVaultSyncSource(DEVICE_ID, ORG_ID, 'named')).toEqual({
+      ok: false, status: 400, error: expect.stringContaining('Choose a complete backup'),
+    });
+    expect(renderSql(selectMock.mock.calls[0]?.[0]?.privateCheckpoint)).toContain('privateSeedCheckpoint');
   });
 
   it('looks a named snapshot up on this device in this org only', async () => {

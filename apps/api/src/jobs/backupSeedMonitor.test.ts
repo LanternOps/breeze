@@ -5,6 +5,8 @@ import { initializeBackupSeedMonitor, closeBackupSeedMonitor, processSeedMonitor
 const {selectRows, settle, create, enqueue} = vi.hoisted(() => ({
   selectRows: vi.fn(), settle: vi.fn(), create: vi.fn(), enqueue: vi.fn(),
 }));
+const indexRequests = vi.hoisted(() => ({query: vi.fn(async () => [] as {id: string}[]), enqueue: vi.fn()}));
+vi.mock('./backupSnapshotFileIndexWorker', () => ({enqueueSnapshotFileIndexHydration: indexRequests.enqueue}));
 let held = false;
 const transaction = vi.hoisted(() => vi.fn());
 vi.mock('../db', () => ({
@@ -12,7 +14,7 @@ vi.mock('../db', () => ({
     held = true;
     try { return await fn(); } finally { held = false; }
   },
-  db: {transaction, update: () => ({set: () => ({where: vi.fn()})}), select: () => ({from: () => ({innerJoin: () => ({where: selectRows})})})},
+  db: {execute: indexRequests.query, transaction, update: () => ({set: () => ({where: vi.fn()})}), select: () => ({from: () => ({innerJoin: () => ({where: selectRows})})})},
 }));
 vi.mock('../services/backupJobCreation', () => ({createSeedContinuation: create}));
 vi.mock('../services/backupSeedPromotion', () => ({settlePendingSeedSnapshot: settle}));
@@ -49,6 +51,14 @@ it('guards the scan against parked devices and settles pending snapshots before 
   expect(settle.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0]!);
   expect(create).toHaveBeenCalledTimes(2);
   expect(enqueue).toHaveBeenCalledExactlyOnceWith('job', 'config', 'org', 'device', undefined, {seedSeriesId: 'b'});
+});
+
+it('requests a missing index for an ordinary backup that finished a series', async () => {
+  selectRows.mockResolvedValueOnce([]);
+  indexRequests.query.mockResolvedValueOnce([{id: 'ordinary'}]);
+  indexRequests.enqueue.mockImplementationOnce(() => { expect(held).toBe(false); });
+  await processSeedMonitor();
+  expect(indexRequests.enqueue).toHaveBeenCalledExactlyOnceWith('ordinary', 'result_brokered_read');
 });
 
 it('registers one bounded five-minute scheduler and shuts down consumer before queue', async () => {

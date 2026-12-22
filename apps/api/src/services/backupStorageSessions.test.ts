@@ -366,6 +366,19 @@ describe('brokered read delivery', () => {
     },
   );
 
+  it('refuses the private checkpoint at delivery before looking up the session source', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    vi.mocked(deps.store.findSnapshots).mockResolvedValueOnce([makeSnapshot({
+      coverageKind: 'seed_checkpoint', seedPromotedAt: NOW, metadata: {privateSeedCheckpoint: true},
+    })]);
+    await expect(deliverBrokeredReadCommand({...restorePayload(), selectedPaths: ['/file']}, ctx(), deps))
+      .rejects.toThrow('Choose a complete backup');
+    expect(deps.recordDispatch).toHaveBeenCalledWith('backup_restore', 'refused', 'private_checkpoint');
+    expect(deps.store.findSnapshots).toHaveBeenCalledTimes(1);
+    expect(state.sessions.size).toBe(0);
+  });
+
   it('checks private visibility again when issuing the read session', async () => {
     const state = makeState();
     const deps = makeDeps(state);

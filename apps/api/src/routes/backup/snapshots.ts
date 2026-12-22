@@ -1003,6 +1003,7 @@ function toSnapshotResponse(row: typeof backupSnapshots.$inferSelect, blockers?:
     requestedImmutabilityEnforcement: row.requestedImmutabilityEnforcement ?? null,
     immutabilityFallbackReason: row.immutabilityFallbackReason ?? null,
     ...(blockers === null ? {} : { retentionBlockedReason: computeRetentionBlockedReason(row, blockers) }),
+    seedProtectedSince: blockers?.seedProtectedSince?.get(row.id),
     // Display projection of the snapshot attestation (restores decide on the
     // attestation itself): 'attested' | 'producer_only' | 'pending' |
     // 'unattested' | 'unattested_legacy' | 'attestation_failed'. A row read

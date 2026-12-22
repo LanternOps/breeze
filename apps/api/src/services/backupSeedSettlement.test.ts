@@ -7,6 +7,8 @@ const leaseGuard = vi.hoisted(() => vi.fn());
 const {read, write} = vi.hoisted(() => ({read: vi.fn(), write: vi.fn()}));
 vi.mock('./backupAttestationVerify', () => ({MAX_VERIFY_ATTEMPTS: 20}));
 const afterCommit = vi.hoisted(() => vi.fn());
+const hydrate = vi.hoisted(() => vi.fn());
+vi.mock('../jobs/backupSnapshotFileIndexWorker', () => ({enqueueSnapshotFileIndexHydration: hydrate}));
 const run = vi.hoisted(() => vi.fn());
 vi.mock('../jobs/backupSeedMonitor', () => ({processSeedMonitor: run}));
 vi.mock('../db', () => ({
@@ -73,10 +75,13 @@ it('counts a dropped checkpoint as a failure even if the publisher deferred', as
   }));
 });
 
-it('wakes only the promoted series after the verification commits', async () => {
+it.each(['seed_checkpoint', 'selection_complete'])('schedules the next step for %s only after commit', async kind => {
+  afterCommit.mockClear();
+  run.mockClear();
+  hydrate.mockClear();
   const id = '00000000-0000-4000-8000-000000000001';
   const seedResult = {
-    seedSeriesId: id, seedOrdinal: 1, seedBaseEpoch: 0, seedCoverageKind: 'seed_checkpoint',
+    seedSeriesId: id, seedOrdinal: 1, seedBaseEpoch: 0, seedCoverageKind: kind,
     seedCaptureStartedAt: '2026-12-14T00:00:00Z', seedCaptureEndedAt: '2026-12-14T00:01:00Z',
     seedFilesCovered: 1, seedBytesCovered: 10, seedFilesInventoried: 2, seedBytesInventoried: 20,
     seedFilesCarried: 0, seedFilesReplaced: 0, seedFilesDroppedByFilter: 0, seedFilesDroppedDeleted: 0,
@@ -85,7 +90,7 @@ it('wakes only the promoted series after the verification commits', async () => 
   };
   read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: new Date(),
     storageIdentity: 'storage', nextOrdinal: 1, epoch: 0}]).mockResolvedValueOnce([{
-    snapshot: {coverageKind: 'seed_checkpoint', integrityStatus: 'attested', snapshotId: 'provider'},
+    snapshot: {coverageKind: kind, fileCount: 2_000_000, fileIndexStatus: 'none', integrityStatus: 'attested', snapshotId: 'provider'},
     job: {id: 'job', deviceId: 'device', seedOrdinal: 1, seedSliceKind: 'seed', seedResult},
     attestation: {status: 'verified', verificationMode: 'server_fetched', jobId: 'job', deviceId: 'device',
       storageIdentity: 'storage', parentProviderSnapshotId: null, providerSnapshotId: 'provider'},
@@ -100,7 +105,14 @@ it('wakes only the promoted series after the verification commits', async () => 
   expect(predicate.params).toEqual(expect.arrayContaining([id, 1, 'pending', 'running']));
   expect(write).toHaveBeenCalledWith(backupSnapshots, {seedPromotedAt: expect.any(Date)});
   expect(run).not.toHaveBeenCalled();
+  expect(hydrate).not.toHaveBeenCalled();
   expect(afterCommit).toHaveBeenCalledOnce();
   await afterCommit.mock.calls[0]![1]();
-  expect(run).toHaveBeenCalledExactlyOnceWith(id);
+  if (kind === 'selection_complete') {
+    expect(hydrate).toHaveBeenCalledExactlyOnceWith('snap', 'result_brokered_read');
+    expect(run).not.toHaveBeenCalled();
+  } else {
+    expect(run).toHaveBeenCalledExactlyOnceWith(id);
+    expect(hydrate).not.toHaveBeenCalled();
+  }
 });

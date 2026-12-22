@@ -460,7 +460,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
 
         // Last successful backup time
         const [lastSuccess] = await db.select({
-          completedAt: sql<Date | null>`coalesce(${protectedBackupTime('backup_jobs')}, ${backupJobs.completedAt})`
+          completedAt: sql<Date | null>`coalesce(${protectedBackupTime({orgId: device.orgId, deviceId})}, ${backupJobs.completedAt})`
             .mapWith(backupJobs.completedAt),
         }).from(backupJobs)
           .where(and(

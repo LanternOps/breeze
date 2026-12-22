@@ -144,7 +144,7 @@ async function priorComplete(tx: Tx, selection: Selection, since?: Date) {
 // the SLA worker resolves held breaches without sending a stale alert.
 export async function supersedeSeed(
   tx: Tx, id: string, orgId: string, deviceId: string, now: Date,
-  closeReason: 'base_lost' | 'ordinary_backup_completed' | 'layout_changed',
+  closeReason: 'base_lost' | 'ordinary_backup_completed' | 'layout_changed' | 'policy_changed',
   restarting = false,
 ) {
   await tx.update(backupSeedSeries).set({
