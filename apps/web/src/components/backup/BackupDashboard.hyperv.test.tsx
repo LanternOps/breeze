@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupDashboard from './BackupDashboard';
 import { fetchWithAuth } from '../../stores/auth';
+import { clearUnansweredActions } from '../../lib/unansweredActions';
 
+const current = vi.hoisted(() => ({ orgId: 'org-1' }));
 vi.mock('@/hooks/useOrgScope', () => {
-  const scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
-  return { useOrgScope: () => scope, getOrgScope: () => scope };
+  const scope = () => ({ ready: true, status: 'resolved', scope: 'org', orgId: current.orgId, org: null, error: null });
+  return { useOrgScope: scope, getOrgScope: scope };
 });
 vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
 vi.mock('./HypervRestorePanel', () => ({ default: () => null }));
@@ -21,7 +23,9 @@ describe('BackupDashboard: Hyper-V actions and the tabs', () => {
   let answerAction!: (r: Response) => void;
   beforeEach(() => {
     vi.clearAllMocks();
+    clearUnansweredActions();
     window.location.hash = '#hyperv';
+    current.orgId = 'org-1';
     const action = new Promise<Response>((resolve) => { answerAction = resolve; });
     vi.mocked(fetchWithAuth).mockImplementation(async (input) => {
       const url = String(input);
@@ -54,6 +58,27 @@ describe('BackupDashboard: Hyper-V actions and the tabs', () => {
     await leave();
     await act(async () => answerAction(json({ error: 'x', code: 'command_timeout' }, 503)));
     await comeBack();
+    expect(screen.getByTestId('hyperv-outcome-unknown')).toBeTruthy();
+    expect(start()).toBeDisabled();
+  }, 20_000);
+
+  it('shows nothing of one organization after a switch to another, and all of it on return', async () => {
+    const start = () => screen.getByRole('button', { name: /^Start$/ });
+    const open = async () => fireEvent.click(await screen.findByRole('button', { name: /Manage/ }, { timeout: 10_000 }));
+    const { rerender } = render(<BackupDashboard />);
+    const switchTo = async (orgId: string) => {
+      current.orgId = orgId;
+      rerender(<BackupDashboard />);
+      await open();
+    };
+    await open();
+    fireEvent.click(start());
+    await switchTo('org-2');
+    expect(screen.queryByTestId('hyperv-action-running')).toBeNull();
+    expect(start()).toBeEnabled();
+    await act(async () => answerAction(json({ error: 'x', code: 'command_timeout' }, 503)));
+    expect(screen.queryByTestId('hyperv-outcome-unknown')).toBeNull();
+    await switchTo('org-1');
     expect(screen.getByTestId('hyperv-outcome-unknown')).toBeTruthy();
     expect(start()).toBeDisabled();
   }, 20_000);

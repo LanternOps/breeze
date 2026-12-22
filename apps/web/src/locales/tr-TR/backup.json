@@ -492,13 +492,24 @@
     "actionDone": "{{vm}} üzerindeki işlem gerçekleştirildi.",
     "actionFailed": "{{vm}} üzerindeki işlem başarısız oldu. Lütfen yeniden deneyin.",
     "actionNoAnswer": "Yanıt gelmedi; bu nedenle {{vm}} üzerindeki işlemin çalışıp çalışmadığı bilinmiyor. İşlem hâlâ sürüyor veya çoktan bitmiş olabilir.",
-    "outcomeUnknown": "{{vm}} üzerindeki \"{{action}}\" için yanıt gelmedi; çalışıp çalışmadığı bilinmiyor. Yeni bir keşif sanal makinenin durumunu gösterene kadar kapalı kalır.",
+    "outcomeUnknown": "{{vm}} üzerindeki \"{{action}}\" için yanıt gelmedi; çalışıp çalışmadığı bilinmiyor. Yeni bir keşif etkisini gösterene veya siz yeniden çalıştırana kadar kapalı kalır.",
     "askHostAgain": "Keşfi çalıştır",
     "waitingFor": "\"{{action}}\" bekleniyor...",
     "runAgain": "\"{{action}}\" işlemini yeniden çalıştır",
     "runAgainTitle": "{{vm}} üzerinde \"{{action}}\" yeniden çalıştırılsın mı?",
-    "runAgainMessage": "Son seferinde yanıt gelmedi. İşlem hâlâ sürüyor veya çoktan bitmiş olabilir; bu durumda ikinci kez çalışır.",
-    "createConfirm": "Denetim noktası oluştur"
+    "runAgainMessage": "Son seferinde yanıt gelmedi. İşlem çoktan çalışmış veya hâlâ sürüyor olabilir.",
+    "createConfirm": "Denetim noktası oluştur",
+    "outcomeUnknownApply": "{{vm}} üzerindeki \"{{action}}\" için yanıt gelmedi; çalışıp çalışmadığı bilinmiyor. Bunu bir keşif gösteremez: sanal makinenin kendisine bakın. İşlem, siz yeniden çalıştırana kadar kapalı kalır.",
+    "runAgainStart": "O zamandan beri kapatılmış bir sanal makine bir kez daha başlar.",
+    "runAgainStop": "O zamandan beri yeniden başlatılmış bir sanal makine bir kez daha kapatılır.",
+    "runAgainForceStop": "O zamandan beri yeniden başlatılmış bir sanal makinenin gücü bir kez daha kesilir.",
+    "runAgainPause": "O zamandan beri devam ettirilmiş bir sanal makine bir kez daha duraklatılır.",
+    "runAgainResume": "O zamandan beri duraklatılmış bir sanal makine yeniden çalışır.",
+    "runAgainSave": "O zamandan beri yeniden başlatılmış bir sanal makine kaydedilir ve bir kez daha durur.",
+    "runAgainCreate": "Çalıştıysa sanal makinede \"{{checkpoint}}\" adlı iki denetim noktası olur.",
+    "runAgainDelete": "Çalıştıysa o zamandan beri aynı adla oluşturulmuş bir denetim noktası da silinir.",
+    "runAgainApply": "Çalıştıysa ikinci çalıştırma sanal makineyi bir kez daha geri alır ve o zamandan beri üzerine yazılan her şey kaybolur.",
+    "forceStopStillStopping": "\"{{action}}\" için yanıt gelmedi; konuk sistem hâlâ kapanıyor olabilir. Zorla durdurma bunu yarıda keser."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Anında önyükleme durumu yükleniyor...",
@@ -1597,5 +1608,16 @@
     "immutable": "Saklama temizliği bu anlık görüntünün değişmezlik aralığı tarafından engelleniyor.",
     "lastRestorePoint": "Saklama, bu cihaz ve yapılandırma için son geri yükleme noktası olduğu için bu anlık görüntüyü süresi dolduktan sonra da tutar.",
     "unknown": "Saklama temizliği şu anda bu anlık görüntü için engelleniyor."
+  },
+  "restoreStartUnknown": {
+    "files": "{{device}} için {{time}} tarihinde başlatılan geri yüklemeye yanıt gelmedi; başlayıp başlamadığı bilinmiyor. Başka bir geri yükleme başlatmadan önce aşağıdaki geri yükleme geçmişine bakın.",
+    "vm": "{{device}} için {{time}} tarihinde başlatılan geri yüklemeye yanıt gelmedi; başlayıp başlamadığı bilinmiyor. Başka bir geri yükleme başlatmadan önce Restore sekmesindeki geri yükleme geçmişine bakın.",
+    "toast": "Yanıt gelmedi; geri yüklemenin başlayıp başlamadığı bilinmiyor.",
+    "showHistory": "Geri yükleme geçmişini göster",
+    "allow": "Yeniden başlat...",
+    "confirmTitle": "Başka bir geri yüklemeye izin verilsin mi?",
+    "confirmFiles": "İlk geri yükleme çoktan çalışmış veya hâlâ sürüyor olabilir. Özgün konuma yapılan ikincisi, ilkinden beri değişenlerin üzerine yazar.",
+    "confirmVm": "İlk geri yükleme çoktan çalışmış veya hâlâ sürüyor olabilir. İkincisi sanal makineyi veya disk dosyasını bir kez daha oluşturur ve ilkinin yazdıklarının üzerine yazabilir.",
+    "confirm": "Başka geri yüklemeye izin ver"
   }
 }

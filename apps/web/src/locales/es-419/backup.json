@@ -492,13 +492,24 @@
     "actionDone": "La acción en {{vm}} se realizó.",
     "actionFailed": "La acción en {{vm}} falló. Inténtelo de nuevo.",
     "actionNoAnswer": "No llegó ninguna respuesta, por lo que no se sabe si la acción en {{vm}} se ejecutó. Puede que siga en curso o que ya haya terminado.",
-    "outcomeUnknown": "No llegó respuesta para \"{{action}}\" en {{vm}}, por lo que no se sabe si se ejecutó. Seguirá desactivada hasta que un nuevo descubrimiento muestre el estado de la máquina virtual.",
+    "outcomeUnknown": "No llegó respuesta para \"{{action}}\" en {{vm}}, por lo que no se sabe si se ejecutó. Seguirá desactivada hasta que un nuevo descubrimiento muestre su efecto o usted la ejecute de nuevo.",
     "askHostAgain": "Ejecutar descubrimiento",
     "waitingFor": "Esperando \"{{action}}\"...",
     "runAgain": "Ejecutar \"{{action}}\" de nuevo",
     "runAgainTitle": "¿Ejecutar \"{{action}}\" en {{vm}} de nuevo?",
-    "runAgainMessage": "La última vez no llegó ninguna respuesta. Puede que la acción siga en curso o ya haya terminado, y entonces se ejecutaría por segunda vez.",
-    "createConfirm": "Crear punto de control"
+    "runAgainMessage": "La última vez no llegó ninguna respuesta. Puede que la acción ya se haya ejecutado o que siga en curso.",
+    "createConfirm": "Crear punto de control",
+    "outcomeUnknownApply": "No llegó respuesta para \"{{action}}\" en {{vm}}, por lo que no se sabe si se ejecutó. Un descubrimiento no puede mostrarlo: compruébelo en la propia máquina virtual. La acción seguirá desactivada hasta que la ejecute de nuevo.",
+    "runAgainStart": "Si la máquina virtual se apagó desde entonces, volverá a iniciarse.",
+    "runAgainStop": "Si la máquina virtual se volvió a iniciar desde entonces, se apagará otra vez.",
+    "runAgainForceStop": "Si la máquina virtual se volvió a iniciar desde entonces, se le cortará la alimentación otra vez.",
+    "runAgainPause": "Si la máquina virtual se reanudó desde entonces, se pausará otra vez.",
+    "runAgainResume": "Si la máquina virtual se pausó desde entonces, volverá a ejecutarse.",
+    "runAgainSave": "Si la máquina virtual se volvió a iniciar desde entonces, se guardará y dejará de ejecutarse otra vez.",
+    "runAgainCreate": "Si se ejecutó, la máquina virtual tendrá después dos puntos de control con el nombre \"{{checkpoint}}\".",
+    "runAgainDelete": "Si se ejecutó, también se eliminará un punto de control creado desde entonces con el mismo nombre.",
+    "runAgainApply": "Si se ejecutó, una segunda vez devolverá de nuevo la máquina virtual a ese punto y se perderá todo lo que se haya escrito en ella desde entonces.",
+    "forceStopStillStopping": "No llegó respuesta para \"{{action}}\", por lo que el sistema invitado puede estar apagándose todavía. La detención forzada lo interrumpe."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Cargando estado de inicio instantáneo...",
@@ -1597,5 +1608,16 @@
     "immutable": "La limpieza de retención está bloqueada por la ventana de inmutabilidad de esta instantánea.",
     "lastRestorePoint": "La retención conserva esta instantánea después de su vencimiento porque es el último punto de restauración de este dispositivo y configuración.",
     "unknown": "La limpieza de retención está bloqueada actualmente para esta instantánea."
+  },
+  "restoreStartUnknown": {
+    "files": "No llegó respuesta para la restauración de {{device}} iniciada el {{time}}, por lo que no se sabe si comenzó. Consulte el historial de restauraciones más abajo antes de iniciar otra.",
+    "vm": "No llegó respuesta para la restauración de {{device}} iniciada el {{time}}, por lo que no se sabe si comenzó. Consulte el historial de restauraciones en la pestaña Restore antes de iniciar otra.",
+    "toast": "No llegó ninguna respuesta, por lo que no se sabe si la restauración comenzó.",
+    "showHistory": "Ver historial de restauraciones",
+    "allow": "Iniciar de nuevo...",
+    "confirmTitle": "¿Permitir otra restauración?",
+    "confirmFiles": "Puede que la primera restauración ya se haya ejecutado o siga en curso. Una segunda en la ubicación original sobrescribe lo que haya cambiado desde la primera.",
+    "confirmVm": "Puede que la primera restauración ya se haya ejecutado o siga en curso. Una segunda crea otra vez la máquina virtual o su archivo de disco y puede sobrescribir lo que escribió la primera.",
+    "confirm": "Permitir otra restauración"
   }
 }

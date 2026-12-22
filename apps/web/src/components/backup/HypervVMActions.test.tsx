@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HypervVMActions from './HypervVMActions';
 import { useHypervHosts } from './useHypervHosts';
 import { fetchWithAuth } from '../../stores/auth';
+import { clearUnansweredActions } from '../../lib/unansweredActions';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -24,13 +25,14 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 
 /** The panel with the page's own way to send an action. */
 function Panel(props: Pick<ComponentProps<typeof HypervVMActions>, 'vmName' | 'vmId' | 'deviceId' | 'currentState' | 'checkpoints'>) {
-  const { sendAction, pending, unknown } = useHypervHosts();
+  const { sendAction, pending, unknown } = useHypervHosts('org-1');
   return <HypervVMActions {...props} pendingAction={pending[props.vmId] ?? null} unknownActions={unknown} onAction={sendAction} />;
 }
 
 describe('HypervVMActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearUnansweredActions();
     HTMLDialogElement.prototype.showModal = vi.fn(function showModal(this: HTMLDialogElement) {
       this.setAttribute('open', '');
     });

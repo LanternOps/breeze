@@ -30,7 +30,6 @@ import MaturityBadge from '../shared/MaturityBadge';
 import type { FeatureKey } from '@breeze/shared';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import '../../lib/i18n';
-import { useHypervHosts } from './useHypervHosts';
 
 const MssqlDashboard = lazy(() => import('./MssqlDashboard'));
 const HypervDashboard = lazy(() => import('./HypervDashboard'));
@@ -117,12 +116,12 @@ function EncryptionTab() {
 
 // The Hyper-V restore row: the VM restore wizard, plus the Active instant boots
 // card while instant boot (a hidden feature) is previewed.
-function HypervRestorePanel() {
+function HypervRestorePanel({ orgId }: { orgId: string }) {
   const { t } = useTranslation('backup');
   const { available: instantBootAvailable } = useFeatureAvailable('backup_instant_boot');
   return (
     <div className={cn('grid gap-6', instantBootAvailable && '2xl:grid-cols-[1.2fr_0.8fr]')}>
-      <VMRestoreWizard />
+      <VMRestoreWizard orgId={orgId} />
 
       <FeatureGate feature="backup_instant_boot">
         <div className="space-y-3 rounded-lg border bg-card p-5 shadow-xs">
@@ -141,9 +140,8 @@ function HypervRestorePanel() {
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
   const orgScope = useOrgScope();
+  const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
-  // Here, not in the tab: an action on a VM goes on when the user leaves the tab.
-  const hypervHosts = useHypervHosts();
   const [hashTab, setActiveTab] = useHashState<BackupTab>('overview', tabFromHash);
   const encryption = useFeatureAvailable('backup_client_encryption');
   const visibleTabs = useMemo(
@@ -530,7 +528,7 @@ function BackupDashboardInner() {
           resolveJobStatus={resolveJobStatus}
           resolveProviderPercent={resolveProviderPercent}
           fetchOverview={fetchOverview}
-          healthOrgId={orgScope.scope === 'org' ? orgScope.orgId : null}
+          healthOrgId={orgId}
         />
       )}
 
@@ -542,9 +540,11 @@ function BackupDashboardInner() {
         </Suspense>
       )}
 
-      {activeTab === 'restore' && (
+      {activeTab === 'restore' && orgId && (
         <Suspense fallback={<TabFallback />}>
           <RestoreWizard
+            key={orgId}
+            orgId={orgId}
             initialSnapshotId={restoreHashParams?.snapshotId}
             initialSelectedPaths={restoreHashParams?.paths}
           />
@@ -563,12 +563,12 @@ function BackupDashboardInner() {
         </Suspense>
       )}
 
-      {activeTab === 'hyperv' && (
+      {activeTab === 'hyperv' && orgId && (
         <Suspense fallback={<TabFallback />}>
-          <div className="space-y-6">
-            <HypervDashboard hosts={hypervHosts} />
+          <div key={orgId} className="space-y-6">
+            <HypervDashboard orgId={orgId} />
 
-            <HypervRestorePanel />
+            <HypervRestorePanel orgId={orgId} />
           </div>
         </Suspense>
       )}

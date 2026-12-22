@@ -30,8 +30,10 @@ import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import SnapshotIndexNotice from './SnapshotIndexNotice';
 import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from './snapshotIndexState';
+import { RestoreStartUnknown, useUnansweredRestore } from './useUnansweredRestore';
 import {
   isUnattestedRestoreStepUp,
   suppressUnattestedRestoreStepUpToast,
@@ -171,6 +173,7 @@ async function readApiError(response: Response, fallback: string): Promise<strin
 }
 
 type RestoreWizardProps = {
+  orgId: string;
   /**
    * Carried from `SnapshotBrowser` via the `#restore?snapshot=…&paths=…` hash
    * (#6456) — pre-populates the snapshot + selection instead of making the
@@ -180,7 +183,7 @@ type RestoreWizardProps = {
   initialSelectedPaths?: string[];
 };
 
-export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths }: RestoreWizardProps = {}) {
+export default function RestoreWizard({ orgId, initialSnapshotId, initialSelectedPaths }: RestoreWizardProps) {
   const { t } = useTranslation('backup');
   const [step, setStep] = useState(0);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
@@ -504,7 +507,9 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
   const secondFactorMissing = useAuthStore((state) => state.user?.mfaEnabled === false);
   const selectedNeedsConfirmation = isUnverifiedSnapshotStatus(selectedSnapshot?.integrityStatus);
 
+  const { unanswered, begin, end } = useUnansweredRestore(orgId, 'files');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
+    const startedAt = begin(selectedSnapshot?.deviceName ?? null);
     try {
       setRestoring(true);
       setRestoreError(undefined);
@@ -532,9 +537,13 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
           if (code === 'checkpoint_not_ready') return t('seedRestore.notReady');
           return undefined;
         },
-        parseSuccess: (data) => ((data as { data?: RestoreJob })?.data ?? data) as RestoreJob,
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
+        parseSuccess: (data) => {
+          const body = requireApiAnswer(data);
+          return ((body as { data?: RestoreJob }).data ?? body) as RestoreJob;
+        },
+        suppressErrorToast: (status, code, body) => suppressUnattestedRestoreStepUpToast(status, code) || isUnknownOutcome(status, code, body),
       });
+      end(startedAt);
       setRestoreJob(created);
       // Name the device, not the job UUID; the Latest restore job panel
       // below carries the details and the Cancel control.
@@ -552,6 +561,13 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
       await fetchRestoreHistory();
       return true;
     } catch (err) {
+      if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
+        // It may run: Start stays off, and an open confirmation prompt closes.
+        showToast({ type: 'error', message: t('restoreStartUnknown.toast') });
+        void fetchRestoreHistory();
+        return true;
+      }
+      end(startedAt);
       // 401 is handled by the auth redirect; every other ActionError was
       // already toasted by runAction, and the inline banner keeps the detail
       // on screen next to the wizard controls.
@@ -563,7 +579,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     } finally {
       setRestoring(false);
     }
-  }, [alternateIsRoot, alternatePath, destination, fetchRestoreHistory, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t]);
+  }, [alternateIsRoot, alternatePath, begin, destination, end, fetchRestoreHistory, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {
@@ -642,6 +658,15 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
         </div>
       )}
       {unattestedStepUp.prompt}
+      {unanswered && !restoring && (
+        <RestoreStartUnknown
+          start={unanswered}
+          onShowHistory={() => {
+            void fetchRestoreHistory();
+            if (latestRestoreRef.current) scrollWithinNearest(latestRestoreRef.current, { block: 'start', behavior: 'smooth' });
+          }}
+        />
+      )}
       {restoreError && (
         <div role="alert" data-testid="restore-refusal" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {restoreError}
@@ -1040,6 +1065,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                 onClick={handleRestore}
                 disabled={
                   restoring ||
+                  unanswered !== null ||
                   !selectedSnapshot ||
                   (restoreType === 'selective' && selectedFiles.size === 0) ||
                   (destination === 'alternate' && !alternatePath.trim()) ||
@@ -1078,7 +1104,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
           onRetry={() => void fetchRestoreHistory()}
         />
       )}
-      {(latestKnownRestore || (restoreHistoryLoading && !restoreHistoryFailed)) ? (
+      {(latestKnownRestore || ((restoreHistoryLoading || unanswered) && !restoreHistoryFailed)) ? (
         <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
           <div ref={latestRestoreRef} data-testid="restore-latest-job" className="scroll-mt-4 rounded-lg border bg-card p-5 shadow-xs">
             <div className="flex items-center justify-between gap-3">
@@ -1193,8 +1219,10 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                   </div>
                 </div>
               </div>
-            ) : (
+            ) : restoreHistoryLoading ? (
               <Loader2 className="mt-4 h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
+            ) : (
+              <p className="mt-4 text-sm text-muted-foreground">{t('restoreWizard.noRestoreHistoryYet')}</p>
             )}
           </div>
 

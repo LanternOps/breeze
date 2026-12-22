@@ -492,13 +492,24 @@
     "actionDone": "Die Aktion auf {{vm}} wurde ausgeführt.",
     "actionFailed": "Die Aktion auf {{vm}} ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "actionNoAnswer": "Es kam keine Antwort. Ob die Aktion auf {{vm}} ausgeführt wurde, ist nicht bekannt. Sie läuft vielleicht noch oder ist schon abgeschlossen.",
-    "outcomeUnknown": "Für „{{action}}“ auf {{vm}} kam keine Antwort. Ob die Aktion ausgeführt wurde, ist nicht bekannt. Sie bleibt gesperrt, bis eine neue Erkennung den Zustand der virtuellen Maschine zeigt.",
+    "outcomeUnknown": "Für „{{action}}“ auf {{vm}} kam keine Antwort. Ob die Aktion ausgeführt wurde, ist nicht bekannt. Sie bleibt gesperrt, bis eine neue Erkennung ihre Wirkung zeigt oder Sie sie erneut ausführen.",
     "askHostAgain": "Erkennung starten",
     "waitingFor": "Warten auf „{{action}}“...",
     "runAgain": "„{{action}}“ erneut ausführen",
     "runAgainTitle": "„{{action}}“ auf {{vm}} erneut ausführen?",
-    "runAgainMessage": "Beim letzten Mal kam keine Antwort. Die Aktion läuft vielleicht noch oder ist schon abgeschlossen und würde dann ein zweites Mal ausgeführt.",
-    "createConfirm": "Prüfpunkt erstellen"
+    "runAgainMessage": "Beim letzten Mal kam keine Antwort. Die Aktion wurde vielleicht schon ausgeführt oder läuft noch.",
+    "createConfirm": "Prüfpunkt erstellen",
+    "outcomeUnknownApply": "Für „{{action}}“ auf {{vm}} kam keine Antwort. Ob die Aktion ausgeführt wurde, ist nicht bekannt. Eine Erkennung kann es nicht zeigen: Sehen Sie auf der virtuellen Maschine selbst nach. Die Aktion bleibt gesperrt, bis Sie sie erneut ausführen.",
+    "runAgainStart": "Eine seither heruntergefahrene virtuelle Maschine startet dann noch einmal.",
+    "runAgainStop": "Eine seither wieder gestartete virtuelle Maschine wird dann noch einmal heruntergefahren.",
+    "runAgainForceStop": "Eine seither wieder gestartete virtuelle Maschine wird dann noch einmal ausgeschaltet.",
+    "runAgainPause": "Eine seither fortgesetzte virtuelle Maschine wird dann noch einmal angehalten.",
+    "runAgainResume": "Eine seither wieder angehaltene virtuelle Maschine läuft dann weiter.",
+    "runAgainSave": "Eine seither wieder gestartete virtuelle Maschine wird dann noch einmal gespeichert und läuft nicht mehr.",
+    "runAgainCreate": "Wurde sie ausgeführt, hat die virtuelle Maschine danach zwei Prüfpunkte mit dem Namen „{{checkpoint}}“.",
+    "runAgainDelete": "Wurde sie ausgeführt, wird auch ein seither erstellter Prüfpunkt mit demselben Namen gelöscht.",
+    "runAgainApply": "Wurde sie ausgeführt, setzt ein zweites Mal die virtuelle Maschine noch einmal zurück, und alles, was seither darauf geschrieben wurde, geht verloren.",
+    "forceStopStillStopping": "Für „{{action}}“ kam keine Antwort. Das Gastsystem fährt vielleicht noch herunter; ein erzwungenes Beenden bricht das ab."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Instant-Boot-Status wird geladen...",
@@ -1597,5 +1608,16 @@
     "immutable": "Die Aufbewahrungsbereinigung ist durch das Unveränderlichkeitsfenster dieses Snapshots blockiert.",
     "lastRestorePoint": "Die Aufbewahrung behält diesen Snapshot über sein Ablaufdatum hinaus, weil er der letzte Wiederherstellungspunkt für dieses Gerät und diese Konfiguration ist.",
     "unknown": "Die Aufbewahrungsbereinigung ist für diesen Snapshot derzeit blockiert."
+  },
+  "restoreStartUnknown": {
+    "files": "Für die Wiederherstellung von {{device}}, gestartet am {{time}}, kam keine Antwort. Ob sie begonnen hat, ist nicht bekannt. Sehen Sie im Wiederherstellungsverlauf unten nach, bevor Sie eine weitere starten.",
+    "vm": "Für die Wiederherstellung von {{device}}, gestartet am {{time}}, kam keine Antwort. Ob sie begonnen hat, ist nicht bekannt. Sehen Sie im Wiederherstellungsverlauf auf der Registerkarte „Restore“ nach, bevor Sie eine weitere starten.",
+    "toast": "Es kam keine Antwort. Ob die Wiederherstellung begonnen hat, ist nicht bekannt.",
+    "showHistory": "Wiederherstellungsverlauf anzeigen",
+    "allow": "Erneut starten...",
+    "confirmTitle": "Weitere Wiederherstellung zulassen?",
+    "confirmFiles": "Die erste Wiederherstellung ist vielleicht schon gelaufen oder läuft noch. Eine zweite an den ursprünglichen Ort überschreibt, was seit der ersten geändert wurde.",
+    "confirmVm": "Die erste Wiederherstellung ist vielleicht schon gelaufen oder läuft noch. Eine zweite erstellt die virtuelle Maschine oder ihre Datenträgerdatei noch einmal und kann überschreiben, was die erste geschrieben hat.",
+    "confirm": "Weitere Wiederherstellung zulassen"
   }
 }

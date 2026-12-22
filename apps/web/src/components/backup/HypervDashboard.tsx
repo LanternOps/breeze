@@ -18,13 +18,14 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import HypervVMActions, { readCheckpointTime, useVmActionLabel } from './HypervVMActions';
-import { type HypervHosts, type UnknownOutcome, useHypervHosts, type VmActionKey, type VmActionRequest } from './useHypervHosts';
+import { useHypervHosts } from './useHypervHosts';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
+import type { VmAction, VmActionKey, VmActionRequest } from '@/lib/unansweredActions';
 import { showToast } from '../shared/Toast';
 import '../../lib/i18n';
 
@@ -89,8 +90,7 @@ function normalizeVmState(state?: string): VmState {
 
 // ── Component ─────────────────────────────────────────────────────
 
-/** `hosts`: the running actions and discoveries, from a page that outlives this one. */
-export default function HypervDashboard({ hosts }: { hosts?: HypervHosts }) {
+export default function HypervDashboard({ orgId }: { orgId: string }) {
   const { t } = useTranslation('backup');
   const instantBoot = useFeatureAvailable('backup_instant_boot');
   const [vms, setVms] = useState<HypervVm[]>([]);
@@ -172,10 +172,9 @@ export default function HypervDashboard({ hosts }: { hosts?: HypervHosts }) {
   }, [fetchData]);
 
   const reloadSilently = useCallback(() => loadData(true), [loadData]);
-  const ownHosts = useHypervHosts();
   const {
     connect, discover, refreshHost, sendAction, refreshingHosts, staleHosts, pending, unknown,
-  } = hosts ?? ownHosts;
+  } = useHypervHosts(orgId);
   useEffect(() => connect(reloadSilently), [connect, reloadSilently]);
   const startAction = useCallback((request: VmActionRequest, onDone?: () => void) => {
     setMessage(undefined);
@@ -524,7 +523,7 @@ type VmRowProps = {
   refreshing: boolean;
   onToggle: () => void;
   pendingAction: VmActionKey | null;
-  unknownActions: UnknownOutcome[];
+  unknownActions: VmAction[];
   onRefresh: () => Promise<void>;
   onAction: (request: VmActionRequest, onDone?: () => void) => Promise<void>;
 };
@@ -631,7 +630,11 @@ function VmRow({
             >
               <div className="min-w-0 flex-1">
                 {unknownActions.map(({ key }) => (
-                  <p key={key}>{t('hypervVMActions.outcomeUnknown', { action: actionLabel(key), vm: displayName })}</p>
+                  <p key={key}>
+                    {key === 'checkpoint-apply'
+                      ? t('hypervVMActions.outcomeUnknownApply', { action: actionLabel(key), vm: displayName })
+                      : t('hypervVMActions.outcomeUnknown', { action: actionLabel(key), vm: displayName })}
+                  </p>
                 ))}
               </div>
               <button
@@ -654,6 +657,7 @@ function VmRow({
               <HypervVMActions
                 vmName={displayName}
                 vmId={vm.id}
+                hostVmId={vm.vmId ?? undefined}
                 deviceId={vm.deviceId}
                 currentState={vmState}
                 checkpoints={vm.checkpoints}

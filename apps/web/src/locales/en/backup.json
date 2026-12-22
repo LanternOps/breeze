@@ -492,13 +492,24 @@
     "actionDone": "The action on {{vm}} was carried out.",
     "actionFailed": "The action on {{vm}} failed. Please try again.",
     "actionNoAnswer": "No answer came back, so it is not known whether the action on {{vm}} ran. It may still be running or already be done.",
-    "outcomeUnknown": "No answer came back for \"{{action}}\" on {{vm}}, so it is not known whether it ran. It stays off until a new discovery shows the state of the virtual machine.",
+    "outcomeUnknown": "No answer came back for \"{{action}}\" on {{vm}}, so it is not known whether it ran. It stays off until a new discovery shows its effect or you run it again.",
     "askHostAgain": "Run discovery",
     "waitingFor": "Waiting for \"{{action}}\"...",
     "runAgain": "Run \"{{action}}\" again",
     "runAgainTitle": "Run \"{{action}}\" on {{vm}} again?",
-    "runAgainMessage": "No answer came back the last time. The action may still be running or already be done, and would then run a second time.",
-    "createConfirm": "Create checkpoint"
+    "runAgainMessage": "No answer came back the last time. The action may already have run, or may still be running.",
+    "createConfirm": "Create checkpoint",
+    "outcomeUnknownApply": "No answer came back for \"{{action}}\" on {{vm}}, so it is not known whether it ran. A discovery cannot show it: look at the virtual machine itself. The action stays off until you run it again.",
+    "runAgainStart": "A virtual machine that was shut down since then starts once more.",
+    "runAgainStop": "A virtual machine that was started again since then is shut down once more.",
+    "runAgainForceStop": "A virtual machine that was started again since then is powered off once more.",
+    "runAgainPause": "A virtual machine that was resumed since then is paused once more.",
+    "runAgainResume": "A virtual machine that was paused since then runs once more.",
+    "runAgainSave": "A virtual machine that was started again since then is saved and stops running once more.",
+    "runAgainCreate": "If it did run, the virtual machine then has two checkpoints named \"{{checkpoint}}\".",
+    "runAgainDelete": "If it did run, a checkpoint created since then with the same name is deleted as well.",
+    "runAgainApply": "If it did run, a second run sets the virtual machine back once more, and everything written to it since then is lost.",
+    "forceStopStillStopping": "No answer came back for \"{{action}}\", so the guest may still be shutting down. Force stop cuts that off."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Loading instant boot status...",
@@ -1597,5 +1608,16 @@
     "immutable": "Retention cleanup is blocked by this snapshot's immutability window.",
     "lastRestorePoint": "Retention keeps this snapshot past its expiry because it is the last restore point for this device and configuration.",
     "unknown": "Retention cleanup is currently blocked for this snapshot."
+  },
+  "restoreStartUnknown": {
+    "files": "No answer came for the restore from {{device}} that was started on {{time}}, so it is not known whether it started. Look at the restore history below before you start another one.",
+    "vm": "No answer came for the restore from {{device}} that was started on {{time}}, so it is not known whether it started. Look at the restore history on the Restore tab before you start another one.",
+    "toast": "No answer came back, so it is not known whether the restore started.",
+    "showHistory": "Show restore history",
+    "allow": "Start again...",
+    "confirmTitle": "Allow another restore?",
+    "confirmFiles": "The first restore may already have run, or may still be running. A second one in place overwrites what was changed since the first.",
+    "confirmVm": "The first restore may already have run, or may still be running. A second one creates the virtual machine or its disk file once more, and can overwrite what the first one wrote.",
+    "confirm": "Allow another restore"
   }
 }

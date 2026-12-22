@@ -492,13 +492,24 @@
     "actionDone": "L’action sur {{vm}} a été effectuée.",
     "actionFailed": "L’action sur {{vm}} a échoué. Veuillez réessayer.",
     "actionNoAnswer": "Aucune réponse n’est arrivée : on ne sait pas si l’action sur {{vm}} a été exécutée. Elle est peut-être encore en cours ou déjà terminée.",
-    "outcomeUnknown": "Aucune réponse n’est arrivée pour « {{action}} » sur {{vm}} : on ne sait pas si l’action a été exécutée. Elle reste désactivée jusqu’à ce qu’une nouvelle découverte montre l’état de la machine virtuelle.",
+    "outcomeUnknown": "Aucune réponse n’est arrivée pour « {{action}} » sur {{vm}} : on ne sait pas si l’action a été exécutée. Elle reste désactivée jusqu’à ce qu’une nouvelle découverte en montre l’effet ou que vous la relanciez.",
     "askHostAgain": "Lancer la découverte",
     "waitingFor": "En attente de « {{action}} »...",
     "runAgain": "Relancer « {{action}} »",
     "runAgainTitle": "Relancer « {{action}} » sur {{vm}} ?",
-    "runAgainMessage": "Aucune réponse n’est arrivée la dernière fois. L’action est peut-être encore en cours ou déjà terminée, et serait alors exécutée une seconde fois.",
-    "createConfirm": "Créer un point de contrôle"
+    "runAgainMessage": "Aucune réponse n’est arrivée la dernière fois. L’action a peut-être déjà été exécutée ou est encore en cours.",
+    "createConfirm": "Créer un point de contrôle",
+    "outcomeUnknownApply": "Aucune réponse n’est arrivée pour « {{action}} » sur {{vm}} : on ne sait pas si l’action a été exécutée. Une découverte ne peut pas le montrer : vérifiez sur la machine virtuelle elle-même. L’action reste désactivée jusqu’à ce que vous la relanciez.",
+    "runAgainStart": "Une machine virtuelle arrêtée depuis redémarrera.",
+    "runAgainStop": "Une machine virtuelle redémarrée depuis sera arrêtée une nouvelle fois.",
+    "runAgainForceStop": "Une machine virtuelle redémarrée depuis sera mise hors tension une nouvelle fois.",
+    "runAgainPause": "Une machine virtuelle reprise depuis sera mise en pause une nouvelle fois.",
+    "runAgainResume": "Une machine virtuelle mise en pause depuis reprendra.",
+    "runAgainSave": "Une machine virtuelle redémarrée depuis sera enregistrée et cessera de fonctionner une nouvelle fois.",
+    "runAgainCreate": "Si elle a été exécutée, la machine virtuelle aura ensuite deux points de contrôle nommés « {{checkpoint}} ».",
+    "runAgainDelete": "Si elle a été exécutée, un point de contrôle créé depuis avec le même nom sera également supprimé.",
+    "runAgainApply": "Si elle a été exécutée, une seconde exécution ramènera de nouveau la machine virtuelle à ce point, et tout ce qui y a été écrit depuis sera perdu.",
+    "forceStopStillStopping": "Aucune réponse n’est arrivée pour « {{action}} » : le système invité est peut-être encore en train de s’arrêter. L’arrêt forcé l’interrompt."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Chargement de l’état de démarrage instantané...",
@@ -1597,5 +1608,16 @@
     "immutable": "Le nettoyage de rétention est bloqué par la fenêtre d’immuabilité de cet instantané.",
     "lastRestorePoint": "La rétention conserve cet instantané après son expiration, car c’est le dernier point de restauration de cet appareil et de cette configuration.",
     "unknown": "Le nettoyage de rétention est actuellement bloqué pour cet instantané."
+  },
+  "restoreStartUnknown": {
+    "files": "Aucune réponse n’est arrivée pour la restauration de {{device}} lancée le {{time}} : on ne sait pas si elle a démarré. Consultez l’historique des restaurations ci-dessous avant d’en lancer une autre.",
+    "vm": "Aucune réponse n’est arrivée pour la restauration de {{device}} lancée le {{time}} : on ne sait pas si elle a démarré. Consultez l’historique des restaurations dans l’onglet Restore avant d’en lancer une autre.",
+    "toast": "Aucune réponse n’est arrivée : on ne sait pas si la restauration a démarré.",
+    "showHistory": "Afficher l’historique des restaurations",
+    "allow": "Relancer...",
+    "confirmTitle": "Autoriser une autre restauration ?",
+    "confirmFiles": "La première restauration a peut-être déjà été exécutée ou est encore en cours. Une seconde à l’emplacement d’origine écrase ce qui a été modifié depuis la première.",
+    "confirmVm": "La première restauration a peut-être déjà été exécutée ou est encore en cours. Une seconde crée à nouveau la machine virtuelle ou son fichier de disque et peut écraser ce que la première a écrit.",
+    "confirm": "Autoriser une autre restauration"
   }
 }

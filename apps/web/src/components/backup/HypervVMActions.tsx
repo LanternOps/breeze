@@ -15,7 +15,15 @@ import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import type { HypervCheckpoint } from './HypervDashboard';
-import type { CheckpointAction, PowerAction, UnknownOutcome, VmActionKey, VmActionRequest } from './useHypervHosts';
+import {
+  type CheckpointAction,
+  flattenCheckpoints,
+  isCheckpointNamed,
+  type PowerAction,
+  type VmAction,
+  type VmActionKey,
+  type VmActionRequest,
+} from '@/lib/unansweredActions';
 import '../../lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -31,14 +39,16 @@ type Confirmation = { key: VmActionKey; checkpointName?: string; again: boolean 
 type HypervVMActionsProps = {
   vmName: string;
   vmId: string;
+  /** The id the host gives the machine: only with it can a discovery show what an action did. */
+  hostVmId?: string;
   deviceId: string;
   currentState: VmState;
   /** From the last discovery; gives the checkpoint to apply its time. */
   checkpoints?: HypervCheckpoint[];
   /** The action of this VM that has no answer yet. Kept by the page, so it survives closing the row. */
   pendingAction: VmActionKey | null;
-  /** Actions of this VM whose answer never came: off until a discovery answers or the user says yes again. */
-  unknownActions: readonly UnknownOutcome[];
+  /** Actions of this VM whose answer never came: off until a discovery shows their effect or the user says yes again. */
+  unknownActions: readonly VmAction[];
   onAction: (request: VmActionRequest, onDone?: () => void) => Promise<void>;
 };
 
@@ -102,9 +112,10 @@ function checkpointTime(checkpoints: HypervCheckpoint[], name: string): string |
 export default function HypervVMActions({
   vmName,
   vmId,
+  hostVmId,
   deviceId,
   currentState,
-  checkpoints = [],
+  checkpoints,
   pendingAction,
   unknownActions,
   onAction,
@@ -119,11 +130,19 @@ export default function HypervVMActions({
   );
 
   // A name typed since the action started stays.
-  const send = ({ key, checkpointName: name }: { key: VmActionKey; checkpointName?: string }) =>
+  const send = ({ key, checkpointName: name }: { key: VmActionKey; checkpointName?: string }) => {
+    const known = key === 'checkpoint-create' && name !== undefined
+      ? flattenCheckpoints(checkpoints)?.filter(isCheckpointNamed(name)).map(({ id }) => id)
+      : undefined;
     void onAction(
-      { vmId, deviceId, vmName, key, ...(name !== undefined ? { checkpointName: name } : {}) },
+      {
+        vmId, deviceId, vmName, key, hostVmId,
+        ...(name !== undefined ? { checkpointName: name } : {}),
+        ...(known ? { knownCheckpointIds: known } : {}),
+      },
       name !== undefined ? () => setCheckpointName((typed) => (typed === name ? '' : typed)) : undefined,
     );
+  };
 
   const request = (action: { key: VmActionKey; checkpointName?: string }) => {
     if (ASKS_FIRST.includes(action.key)) setConfirmation({ ...action, again: false });
@@ -145,7 +164,7 @@ export default function HypervVMActions({
   const confirmText = (() => {
     const key = confirmation?.key ?? 'stop';
     const names = { vm: vmName, checkpoint: confirmation?.checkpointName ?? '' };
-    const appliedTime = checkpointTime(checkpoints, names.checkpoint);
+    const appliedTime = checkpointTime(checkpoints ?? [], names.checkpoint);
     const own = {
       stop: {
         title: t('hypervVMActions.stopTitle', names),
@@ -154,7 +173,12 @@ export default function HypervVMActions({
       },
       force_stop: {
         title: t('hypervVMActions.forceStopTitle', names),
-        message: t('hypervVMActions.forceStopMessage', names),
+        message: [
+          unknownActions.some((action) => action.key === 'stop')
+            ? t('hypervVMActions.forceStopStillStopping', { action: actionLabel('stop') })
+            : undefined,
+          t('hypervVMActions.forceStopMessage', names),
+        ].filter(Boolean).join(' '),
         label: t('hypervVMActions.forceStopConfirm'),
       },
       'checkpoint-apply': {
@@ -174,9 +198,21 @@ export default function HypervVMActions({
       | undefined;
     if (own && !confirmation?.again) return own;
     const action = actionLabel(key);
+    // What a second run does when the first one did run.
+    const secondRun: Record<VmActionKey, string> = {
+      start: t('hypervVMActions.runAgainStart'),
+      stop: t('hypervVMActions.runAgainStop'),
+      force_stop: t('hypervVMActions.runAgainForceStop'),
+      pause: t('hypervVMActions.runAgainPause'),
+      resume: t('hypervVMActions.runAgainResume'),
+      save: t('hypervVMActions.runAgainSave'),
+      'checkpoint-create': t('hypervVMActions.runAgainCreate', names),
+      'checkpoint-delete': t('hypervVMActions.runAgainDelete', names),
+      'checkpoint-apply': t('hypervVMActions.runAgainApply', names),
+    };
     return {
       title: t('hypervVMActions.runAgainTitle', { action, vm: vmName }),
-      message: [t('hypervVMActions.runAgainMessage'), own?.message].filter(Boolean).join(' '),
+      message: [t('hypervVMActions.runAgainMessage'), secondRun[key], own?.message].filter(Boolean).join(' '),
       label: t('hypervVMActions.runAgain', { action }),
     };
   })();

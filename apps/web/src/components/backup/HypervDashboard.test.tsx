@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HypervDashboard from './HypervDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
+import { clearUnansweredActions } from '../../lib/unansweredActions';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -47,6 +48,7 @@ const mockVms = [
 describe('HypervDashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearUnansweredActions();
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/hyperv/vms') {
@@ -64,7 +66,7 @@ describe('HypervDashboard', () => {
   it('renders loading state', () => {
     fetchMock.mockImplementation(() => new Promise(() => {}));
 
-    render(<HypervDashboard />);
+    render(<HypervDashboard orgId="org-1" />);
 
     expect(screen.getByText('Loading Hyper-V VMs...')).toBeTruthy();
   });
@@ -83,7 +85,7 @@ describe('HypervDashboard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<HypervDashboard />);
+    render(<HypervDashboard orgId="org-1" />);
 
     await screen.findByText('No Hyper-V VMs found');
     expect(screen.getByText(/Run discovery on hyperv-01 to detect virtual machines/i)).toBeTruthy();
@@ -103,7 +105,7 @@ describe('HypervDashboard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<HypervDashboard />);
+    render(<HypervDashboard orgId="org-1" />);
 
     await screen.findByText('No Hyper-V discovery targets available');
     expect(screen.getByText(/Assign a Hyper-V backup policy to a Windows host/i)).toBeTruthy();
@@ -111,7 +113,7 @@ describe('HypervDashboard', () => {
   });
 
   it('renders alpha banner', async () => {
-    render(<HypervDashboard />);
+    render(<HypervDashboard orgId="org-1" />);
 
     await screen.findByText('Hyper-V Backup');
     expect(screen.getByText(/Hyper-V VM backup and restore is in early access/i)).toBeTruthy();
@@ -121,7 +123,7 @@ describe('HypervDashboard', () => {
   it('renders VMs from the API vms payload shape used by the backend route', async () => {
     fetchMock.mockResolvedValueOnce(makeJsonResponse({ vms: mockVms, total: 1 }));
 
-    render(<HypervDashboard />);
+    render(<HypervDashboard orgId="org-1" />);
 
     expect(await screen.findByText('SQL-VM')).toBeTruthy();
     expect(screen.getByText('4')).toBeTruthy();
@@ -129,7 +131,7 @@ describe('HypervDashboard', () => {
 
   it('subtitle does not mention instant boot while it is not previewed', async () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
-    render(<HypervDashboard />);
+    render(<HypervDashboard orgId="org-1" />);
 
     await screen.findByText('Hyper-V Backup');
     expect(screen.getByText('Manage VMs, checkpoints, and restore-as-VM operations.')).toBeTruthy();
@@ -138,7 +140,7 @@ describe('HypervDashboard', () => {
 
   it('subtitle mentions instant boot while it is previewed', async () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_instant_boot'] });
-    render(<HypervDashboard />);
+    render(<HypervDashboard orgId="org-1" />);
 
     await screen.findByText('Hyper-V Backup');
     expect(screen.getByText('Manage VMs, checkpoints, restore-as-VM, and instant boot operations.')).toBeTruthy();
@@ -164,14 +166,14 @@ describe('HypervDashboard', () => {
       });
     });
     const act = async () => {
-      render(<HypervDashboard />);
+      render(<HypervDashboard orgId="org-1" />);
       fireEvent.click(await screen.findByRole('button', { name: /Manage/ }));
       fireEvent.click(screen.getByRole('button', { name: 'Hyper-V VM Actions' }));
     };
     const shownState = () => screen.getByTestId('hyperv-state-time').closest('td')!;
 
     it('says from when the state is', async () => {
-      render(<HypervDashboard />);
+      render(<HypervDashboard orgId="org-1" />);
       expect(await screen.findByTestId('hyperv-state-time')).toHaveTextContent(/As of .*2026/);
       expect(screen.getByText(/They are not live/)).toBeTruthy();
     });
@@ -201,7 +203,7 @@ describe('HypervDashboard', () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
         return base(input, init);
       });
-      render(<HypervDashboard />);
+      render(<HypervDashboard orgId="org-1" />);
       fireEvent.click(await screen.findByRole('button', { name: /Manage/ }));
       const actions = screen.getByRole('button', { name: 'Hyper-V VM Actions' });
       fireEvent.click(screen.getByRole('button', { name: /Discover VMs/ }));
@@ -220,7 +222,7 @@ describe('HypervDashboard', () => {
         if (String(input) === '/backup/hyperv/discover/host-2') return discovery();
         return base(input, init);
       });
-      render(<HypervDashboard />);
+      render(<HypervDashboard orgId="org-1" />);
       const manage = await screen.findAllByRole('button', { name: /Manage/ });
       fireEvent.click(manage[0]!);
       fireEvent.click(screen.getByRole('button', { name: 'Hyper-V VM Actions' }));
@@ -233,7 +235,7 @@ describe('HypervDashboard', () => {
 
     it('does not call a discovery completed when its answer could not be read', async () => {
       discovery = () => makeJsonResponse({ vms: [], total: 0, discovery: { outcome: 'unreadable' } });
-      render(<HypervDashboard />);
+      render(<HypervDashboard orgId="org-1" />);
       fireEvent.click(await screen.findByRole('button', { name: /Discover VMs/ }));
       expect(await screen.findByText(/could not be read. The table was not updated/)).toBeTruthy();
       expect(screen.queryByText('Hyper-V discovery completed.')).toBeNull();
