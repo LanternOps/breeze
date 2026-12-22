@@ -294,6 +294,8 @@
   },
   "ticketTimeBilling": {
     "title": "Zeit und Abrechnung",
+    "loadFailed": "Zeit und Abrechnung konnten nicht geladen werden.",
+    "refreshFailed": "Zeit und Abrechnung konnten nicht vollständig geladen werden. Die Anzeige ist möglicherweise unvollständig oder veraltet.",
     "totalTime": "Gesamtzeit",
     "billable": "Abrechnungsfähig",
     "timeAmount": "Zeitbetrag",

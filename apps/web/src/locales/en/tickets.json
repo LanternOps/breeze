@@ -294,6 +294,8 @@
   },
   "ticketTimeBilling": {
     "title": "Time & Billing",
+    "loadFailed": "Time and billing could not be loaded.",
+    "refreshFailed": "Some of the time and billing could not be loaded. What is shown may be incomplete or out of date.",
     "totalTime": "Total time",
     "billable": "Billable",
     "timeAmount": "Time amount",

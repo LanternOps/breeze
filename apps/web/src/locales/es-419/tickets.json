@@ -294,6 +294,8 @@
   },
   "ticketTimeBilling": {
     "title": "Tiempo y facturación",
+    "loadFailed": "No se pudieron cargar el tiempo y la facturación.",
+    "refreshFailed": "No se pudo cargar una parte del tiempo y la facturación. Es posible que lo que se muestra esté incompleto o desactualizado.",
     "totalTime": "tiempo total",
     "billable": "facturable",
     "timeAmount": "Cantidad de tiempo",

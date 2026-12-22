@@ -294,6 +294,8 @@
   },
   "ticketTimeBilling": {
     "title": "Zaman ve Faturalandırma",
+    "loadFailed": "Zaman ve faturalandırma yüklenemedi.",
+    "refreshFailed": "Zaman ve faturalandırma bilgilerinin bir kısmı yüklenemedi. Gösterilenler eksik veya güncel olmayan bilgiler içerebilir.",
     "totalTime": "Toplam süre",
     "billable": "Faturalandırılabilir",
     "timeAmount": "Süre miktarı",

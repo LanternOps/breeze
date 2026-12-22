@@ -66,6 +66,7 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, categor
   // hidden outright for an organization-scope token (#13578).
   const orgScope = useIsOrganizationScope();
   const [loggedMinutes, setLoggedMinutes] = useState<number | null>(null);
+  const [billingReadFor, setBillingReadFor] = useState<string | null>(null);
   const [partCount, setPartCount] = useState<number | null>(null);
   const [linkCount, setLinkCount] = useState<number | null>(null);
   const [approvals, setApprovals] = useState<{ available: boolean; pending: number }>({ available: true, pending: 0 });
@@ -172,10 +173,11 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, categor
         fact={loggedMinutes === null ? null : t('ticketFocus.details.logged', { time: formatMinutes(loggedMinutes) })}
         hidden={orgScope}
       >
-        <TicketTimeBilling ticketId={ticket.id} readOnly={merged} embedded onTotalMinutesChange={setLoggedMinutes} />
+        <TicketTimeBilling ticketId={ticket.id} readOnly={merged} embedded onTotalMinutesChange={setLoggedMinutes} onBillingReadChange={setBillingReadFor} />
         {!merged && (
           <div className="mt-3">
-            <TicketInvoiceAction ticketId={ticket.id} />
+            {/* Keyed: its left-out amounts belong to one ticket. */}
+            <TicketInvoiceAction key={ticket.id} ticketId={ticket.id} billingRead={billingReadFor === ticket.id} />
           </div>
         )}
       </DetailsSection>

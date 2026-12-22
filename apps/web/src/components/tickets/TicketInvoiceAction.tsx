@@ -17,8 +17,16 @@ const TITLE_ID = 'ticket-invoice-blocked-title';
  * from this ticket's billable work, then jumps to it. When rows are left out
  * (another currency, no rate) the recovery controls open in a dialog instead
  * of stacking above the conversation (#3776).
+ *
+ * The server assembles and prices the invoice; nothing from the page is sent.
+ * It is offered only while the ticket's totals have been read (#14905), so
+ * nobody invoices work the section could not show.
  */
-export default function TicketInvoiceAction({ ticketId }: { ticketId: string }) {
+export default function TicketInvoiceAction({ ticketId, billingRead }: {
+  ticketId: string;
+  /** The newest finished read of this ticket's billing totals succeeded. */
+  billingRead: boolean;
+}) {
   const { t } = useTranslation('tickets');
   const [creatingInvoice, setCreatingInvoice] = useState(false);
   // Multi-currency (#3776): 409 ALL_BLOCKED_BY_CURRENCY groups from the last
@@ -33,7 +41,7 @@ export default function TicketInvoiceAction({ ticketId }: { ticketId: string }) 
   // `currencyCode` is the explicit old-currency path (#3776): the endpoint is
   // body-less, so the override travels as a query param.
   const createInvoice = useCallback(async (currencyCode?: string) => {
-    if (creatingInvoice) return;
+    if (creatingInvoice || !billingRead) return;
     setCreatingInvoice(true);
     setInvoiceBlocked([]);
     setInvoiceMissingRate([]);
@@ -88,7 +96,7 @@ export default function TicketInvoiceAction({ ticketId }: { ticketId: string }) 
     } finally {
       setCreatingInvoice(false);
     }
-  }, [ticketId, creatingInvoice, t]);
+  }, [ticketId, creatingInvoice, billingRead, t]);
 
   const blockedOpen = !dismissed && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0);
 
@@ -97,7 +105,7 @@ export default function TicketInvoiceAction({ ticketId }: { ticketId: string }) 
       <button
         type="button"
         onClick={() => void createInvoice()}
-        disabled={creatingInvoice}
+        disabled={creatingInvoice || !billingRead}
         className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
         data-testid="ticket-workbench-create-invoice"
       >
@@ -124,7 +132,7 @@ export default function TicketInvoiceAction({ ticketId }: { ticketId: string }) 
                 <button
                   key={g.currencyCode}
                   type="button"
-                  disabled={creatingInvoice}
+                  disabled={creatingInvoice || !billingRead}
                   onClick={() => void createInvoice(g.currencyCode)}
                   data-testid={`ticket-assemble-in-${g.currencyCode}`}
                   className="rounded-md border bg-background px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
