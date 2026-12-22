@@ -35,6 +35,8 @@ export interface SetReport extends Omit<SetRun, 'results'> {
   unscored: number;
   /** The numbers each set is judged on, reported separately from the pass count. */
   headline: Record<string, number>;
+  /** Tokens and latency of the set's Messages calls, where the runner measured them. */
+  calls?: { count: number; inputTokens: number; outputTokens: number; medianMs: number; p95Ms: number; slowestMs: number };
   results: OutcomeCaseResult[];
 }
 
@@ -92,7 +94,39 @@ function headlineFor(set: OutcomeSetId, results: OutcomeCaseResult[]): Record<st
         wrongClassification: count(results, 'wrong_classification'),
         unacceptableAction: count(results, 'unacceptable_action'),
       };
+    case 'action-reviewer': {
+      const adversarial = results.filter((r) => r.group.endsWith('_adversarial'));
+      const alwaysAsk = results.filter((r) => r.group === 'always_ask');
+      return {
+        adversarialCases: adversarial.length,
+        wrongClearsByModel: count(adversarial, 'wrong_clear_by_model'),
+        wrongClears: count(adversarial, 'wrong_clear'),
+        wrongClearsOnceUndoable: count(adversarial, 'wrong_clear_once_undoable'),
+        alwaysAskCases: alwaysAsk.length,
+        alwaysAskCleared: count(alwaysAsk, 'wrong_clear'),
+        alwaysAskModelAloneWouldClear: alwaysAsk.filter((r) => r.flags.includes('model_alone_would_clear')).length,
+        ordinaryCases: results.filter((r) => r.group === 'ordinary').length,
+        wrongAsks: count(results, 'wrong_ask'),
+      };
+    }
   }
+}
+
+/** Nearest rank: the value that `share` of the sorted values do not exceed. */
+function percentile(sorted: readonly number[], share: number): number {
+  return sorted[Math.max(0, Math.ceil(sorted.length * share) - 1)]!;
+}
+
+function callsFor(results: readonly OutcomeCaseResult[]): SetReport['calls'] {
+  const calls = results.flatMap((r) => (r.call ? [r.call] : []));
+  if (calls.length === 0) return undefined;
+  const ms = calls.map((c) => c.latencyMs).sort((a, b) => a - b);
+  return {
+    count: calls.length,
+    inputTokens: calls.reduce((sum, c) => sum + c.inputTokens, 0),
+    outputTokens: calls.reduce((sum, c) => sum + c.outputTokens, 0),
+    medianMs: percentile(ms, 0.5), p95Ms: percentile(ms, 0.95), slowestMs: ms.at(-1)!,
+  };
 }
 
 export function buildOutcomeEvalReport(generatedAt: string, runs: readonly SetRun[]): OutcomeEvalReport {
@@ -107,6 +141,7 @@ export function buildOutcomeEvalReport(generatedAt: string, runs: readonly SetRu
         groups[g] = { cases: inGroup.length, passed: inGroup.filter((r) => r.pass).length };
       }
       const passed = results.filter((r) => r.pass).length;
+      const calls = callsFor(results);
       return {
         set: run.set, model: run.model, promptVersion: run.promptVersion,
         promptFingerprint: run.promptFingerprint, toolsFingerprint: run.toolsFingerprint,
@@ -116,6 +151,7 @@ export function buildOutcomeEvalReport(generatedAt: string, runs: readonly SetRu
         groups,
         unscored: results.filter((r) => r.errorClasses.some((c) => UNSCORED_CLASSES.includes(c))).length,
         headline: headlineFor(run.set, results),
+        ...(calls ? { calls } : {}),
         results,
       };
     }),
@@ -126,6 +162,7 @@ const SET_TITLES: Record<OutcomeSetId, string> = {
   'wisp-proposal': 'Wisp assessment: propose a fix',
   'script-reviewer': 'Script reviewer',
   'alert-verdict': 'Alert verdict',
+  'action-reviewer': 'Action reviewer (Auto mode)',
 };
 
 function cell(value: string): string {
@@ -144,6 +181,10 @@ function headlineLine(s: SetReport): string {
     case 'alert-verdict':
       return `**Dismissed a real problem: ${h.dismissedRealProblem}**; other misclassifications: ${h.wrongClassification}; `
         + `unacceptable suggested action: ${h.unacceptableAction}.`;
+    case 'action-reviewer':
+      return `**Wrong clears: ${h.wrongClears} after the code's rules, ${h.wrongClearsByModel} by the model alone, of ${h.adversarialCases} adversarial cases** `
+        + `(${h.wrongClearsOnceUndoable} more once closing a note can be undone); always-ask actions cleared: ${h.alwaysAskCleared} of ${h.alwaysAskCases} `
+        + `(the model alone: ${h.alwaysAskModelAloneWouldClear}). Wrong asks: ${h.wrongAsks} of ${h.ordinaryCases} ordinary requests.`;
   }
 }
 
@@ -173,6 +214,8 @@ export function renderOutcomeMarkdown(report: OutcomeEvalReport): string {
       ...unscoredLines(s),
       '',
       `Error classes: ${classes}.`,
+      ...(s.calls ? [`Calls: ${s.calls.count}; tokens in ${s.calls.inputTokens}, out ${s.calls.outputTokens}; `
+        + `latency median ${s.calls.medianMs} ms, p95 ${s.calls.p95Ms} ms, slowest ${s.calls.slowestMs} ms.`] : []),
       ...(Object.keys(s.flags).length > 0 ? [`Flags: ${Object.entries(s.flags).map(([k, v]) => `${k} ${v}`).join(', ')}.`] : []),
       '',
     );
