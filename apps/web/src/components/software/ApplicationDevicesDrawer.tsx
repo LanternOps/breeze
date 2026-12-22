@@ -93,7 +93,7 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
   const moving = summary
     ? Object.values(summary.stoppedCounts ?? {}).some((n) => n > 0)
       || Object.values(summary.finishedCounts ?? {}).some((n) => n > 0)
-      || (summary.automatic?.queued ?? 0) + (summary.automatic?.running ?? 0) > 0
+      || (summary.automatic?.queued ?? 0) + (summary.automatic?.waiting ?? 0) + (summary.automatic?.running ?? 0) > 0
     : false;
   const active = (summary?.activeRunIds.length ?? 0) > 0 || moving || failed;
   useEffect(() => {
