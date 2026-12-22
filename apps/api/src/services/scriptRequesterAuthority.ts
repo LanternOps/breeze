@@ -15,10 +15,12 @@
  *   organization membership: system scope admits the request, but the
  *   resolver below finds no membership to derive authority from.
  *
- * The requester's membership and role grants are read through the
- * `breeze_command_requester_authority` SECURITY DEFINER resolver (migration
- * 2026-12-09-100000), not through `users` / `getUserPermissions` — see
- * `scriptCommandRevalidation.ts` for why the claim needs that. The resolver
+ * The requester's membership and role grants are read through two SECURITY
+ * DEFINER resolvers, `breeze_command_requester_authority` (migration
+ * 2026-12-09-100000) and `breeze_command_requester_memberships` (migration
+ * 2027-02-28-150000), not through `users` / `getUserPermissions` — see
+ * `scriptCommandRevalidation.ts` for why the claim needs that, and
+ * `loadRequesterScriptPermissions` for what each one answers. Each
  * returns NULL unless the CALLER's context has access to the device's org;
  * the claim runs under the agent's org context and admission runs under system
  * scope, so in both that condition holds and the answer depends only on the
@@ -28,13 +30,13 @@
 import { eq, sql } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { users } from '../db/schema';
+import { parseRequesterMemberships, toRequesterPermissions } from './commandAuthorizationSubject';
 import type { CommandRevalidationReader } from './commandClaimEligibility';
 import {
   canAccessOrg,
   canAccessSite,
   hasPermission,
   PERMISSIONS,
-  type Permission,
   type UserPermissions,
 } from './permissions';
 
@@ -45,93 +47,41 @@ export const REQUESTER_NO_SCRIPT_AUTHORITY_REASON = 'requester_no_authority';
 export const REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE =
   'Your account has no partner or organization membership that lets it run scripts on this device.';
 
-type AuthorityJson = {
-  scope?: unknown;
-  roleId?: unknown;
-  orgAccess?: unknown;
-  allowedOrgIds?: unknown;
-  allowedSiteIds?: unknown;
-  permissions?: unknown;
-};
-
-function listOrUndefined(value: unknown): string[] | undefined {
-  if (value === null || value === undefined) return undefined;
-  // A non-array value is passed through untouched so canAccessSite's
-  // malformed-allowlist handling fails it closed (#6790) instead of it being
-  // read as "unrestricted".
-  return value as string[];
-}
-
-function isGrant(value: unknown): value is Permission {
-  return !!value
-    && typeof value === 'object'
-    && typeof (value as Permission).resource === 'string'
-    && typeof (value as Permission).action === 'string';
-}
-
 /**
- * Shapes the resolver's JSON into the `UserPermissions` that
- * `getUserPermissions(userId, { orgId, partnerId: users.partner_id })` builds
- * (same axis precedence, grants, org-access and site allowlists). Anything
- * unrecognised returns null, which every caller refuses on.
- */
-export function toRequesterPermissions(raw: unknown, orgId: string): UserPermissions | null {
-  const value = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
-  if (!value || typeof value !== 'object') return null;
-  const authority = value as AuthorityJson;
-  if (typeof authority.roleId !== 'string' || !Array.isArray(authority.permissions)) return null;
-
-  const permissions = authority.permissions
-    .filter(isGrant)
-    .map((p) => ({ resource: p.resource, action: p.action }));
-
-  if (authority.scope === 'organization') {
-    return {
-      permissions,
-      partnerId: null,
-      orgId,
-      roleId: authority.roleId,
-      scope: 'organization',
-      allowedSiteIds: listOrUndefined(authority.allowedSiteIds),
-    };
-  }
-
-  if (authority.scope === 'partner') {
-    const { orgAccess } = authority;
-    if (orgAccess !== 'all' && orgAccess !== 'selected' && orgAccess !== 'none') return null;
-    return {
-      permissions,
-      partnerId: null,
-      orgId,
-      roleId: authority.roleId,
-      scope: 'partner',
-      orgAccess,
-      allowedOrgIds: listOrUndefined(authority.allowedOrgIds),
-    };
-  }
-
-  return null;
-}
-
-/**
- * The requester's authority for one org, read through the resolver.
+ * The requester's authority for one org: which membership they are judged on,
+ * and what that membership grants and reaches.
  *
- * Savepointed like `resolveRequesterActive` in commandClaimEligibility.ts, so
- * a failure leaves the claim transaction usable and the caller can hold the
- * row. A fault propagates — it is never read as "no authority".
+ * WHICH: the one `breeze_command_requester_authority` names (their role in the
+ * org, else the role in their own partner), as `getUserPermissions` picks it.
+ *
+ * WHAT: read from the same membership in `breeze_command_requester_memberships`,
+ * which includes the permissions the role inherits and a partner technician's
+ * access to a Quick Support org, as every request does (#14876). That resolver
+ * describes only memberships inside the org's own tenant; a requester judged on
+ * a role elsewhere (a platform admin) keeps the first one's answer.
+ *
+ * One statement, savepointed like `resolveRequesterActive` in
+ * commandClaimEligibility.ts, so a failure leaves the claim transaction usable
+ * and the caller can hold the row. A fault, or an answer that cannot be read,
+ * propagates: it is never read as "no authority".
  */
 export async function loadRequesterScriptPermissions(
   reader: CommandRevalidationReader,
   userId: string,
   orgId: string,
 ): Promise<UserPermissions | null> {
-  const raw = await reader.transaction(async (sp) => {
-    const rows = (await sp.execute(
-      sql`SELECT public.breeze_command_requester_authority(${userId}::uuid, ${orgId}::uuid) AS authority`,
-    )) as unknown as Array<{ authority: unknown }>;
-    return rows[0]?.authority ?? null;
+  const row = await reader.transaction(async (sp) => {
+    const rows = (await sp.execute(sql`
+      SELECT public.breeze_command_requester_authority(${userId}::uuid, ${orgId}::uuid) AS authority,
+             public.breeze_command_requester_memberships(ARRAY[${userId}::uuid], ${orgId}::uuid) AS requesters
+    `)) as unknown as Array<{ authority: unknown; requesters: unknown }>;
+    return rows[0];
   });
-  return toRequesterPermissions(raw, orgId);
+  const judgedOn = toRequesterPermissions(row?.authority ?? null, orgId);
+  if (!judgedOn) return null;
+  const memberships = parseRequesterMemberships(row?.requesters, orgId).get(userId.toLowerCase())?.memberships ?? [];
+  return memberships.find((m) =>
+    m.scope === judgedOn.scope && m.roleId === judgedOn.roleId && m.orgAccess === judgedOn.orgAccess) ?? judgedOn;
 }
 
 /** The rule itself: scripts:execute in the device's org, access to that org, and to the device's site. */
