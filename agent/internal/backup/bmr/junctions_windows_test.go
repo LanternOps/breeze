@@ -87,6 +87,7 @@ func TestJunctionPassSkipsTargetThroughJunctionOnWindows(t *testing.T) {
 // the junction was recorded. A junction that already stands there and leads
 // outside is never written through.
 func TestRecoveryLinks_ContentBehindAJunctionOnWindows(t *testing.T) {
+	withRecoverHost(t, "windows")
 	junctions := []backup.SnapshotJunction{{SourcePath: `C:\Src\Cur`, Target: `C:\Src\v1`}, {SourcePath: `C:\Src\plain`, Target: `C:\Src\v1`}}
 	content := []linkFile{{path: `C:\Src\v1\b.txt`, content: "b"}, {path: `c:\src\cur\a.txt`, content: "a"}}
 
@@ -114,6 +115,7 @@ func TestRecoveryLinks_ContentBehindAJunctionOnWindows(t *testing.T) {
 // A junction as the only content below a link spelled in another case: the
 // link gives way, and the junction is created in a real folder.
 func TestRecoveryLinks_JunctionBelowALinkOnWindows(t *testing.T) {
+	withRecoverHost(t, "windows")
 	dst := t.TempDir()
 	junctions := []backup.SnapshotJunction{{SourcePath: `C:\Src\Cur`, Target: `C:\Src\v1`}, {SourcePath: `c:\src\cur\inner`, Target: `C:\Src\v1`}}
 	res := recoverLinks(t, false, map[string]string{`C:\Src`: dst}, junctions, linkFile{path: `C:\Src\v1\b.txt`, content: "b"})
