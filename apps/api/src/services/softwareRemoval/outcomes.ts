@@ -13,6 +13,8 @@
  *   commands -> target  (results, cancel, expiry, timeout: settleRemovalTarget)
  *   claim, release -> running or queued (syncOpenRemovalTargets; counters unchanged)
  *   complete inventory report -> uninstalled becomes removed or still_present
+ *     (settleRemovalTargetsFromInventory), also when the report was stored
+ *     before the last result was
  *
  * Counters, recounted from the targets: removed = uninstalled + removed;
  * failed = failed + expired + still_present; cancelled = cancelled. Targeted
@@ -45,7 +47,7 @@
  * the next reaper cycle rather than left open.
  */
 import { sql } from 'drizzle-orm';
-import type { SoftwareRemovalTargetStatus } from '@breeze/shared';
+import { shortenSoftwareRemovalReason, type SoftwareRemovalTargetStatus } from '@breeze/shared';
 import { db, withDbTransaction } from '../../db';
 import { redactOptionalSecretText } from '../secretRedaction';
 import { captureException } from '../sentry';
@@ -53,8 +55,18 @@ import { captureException } from '../sentry';
 /** The reason on an open target whose device left the run's organization. */
 export const REMOVAL_TARGET_DEVICE_LEFT_REASON = 'The device is no longer in this organization';
 
-/** The stored agent reason is cut to this many characters. */
+/** The stored agent reason is cut to this many characters (shortenSoftwareRemovalReason: it keeps the hint). */
 export const REMOVAL_RESULT_SUMMARY_MAX = 500;
+
+/**
+ * A report that still lists the title is evidence of a failed removal only
+ * when it was received at least this long after the target became
+ * `uninstalled`: the agent stops reading a source of installed applications
+ * after 30 s (collectorLongCommandTimeout) and stops sending the report after
+ * another 30 s (sendInventoryData), so one that arrives sooner may have been
+ * read before the uninstall finished.
+ */
+export const STILL_PRESENT_MIN_REPORT_AGE_MS = 60_000;
 
 /** Target states a command event may re-derive. `uninstalled` and later move only on an inventory report. */
 const COMMAND_SETTLEABLE_STATUSES: readonly SoftwareRemovalTargetStatus[] = [
@@ -101,8 +113,7 @@ function commandReason(result: unknown): string | null {
 function joinReasons(reasons: Array<string | null>): string | null {
   const distinct = Array.from(new Set(reasons.filter((r): r is string => !!r)));
   if (distinct.length === 0) return null;
-  const joined = distinct.join('; ');
-  return joined.length > REMOVAL_RESULT_SUMMARY_MAX ? `${joined.slice(0, REMOVAL_RESULT_SUMMARY_MAX - 1)}…` : joined;
+  return shortenSoftwareRemovalReason(distinct.join('; '), REMOVAL_RESULT_SUMMARY_MAX);
 }
 
 type CommandOutcome = 'queued' | 'running' | 'completed' | 'failed' | 'expired' | 'cancelled';
@@ -182,7 +193,7 @@ export async function recountRemovalRun(executor: Executor, runId: string): Prom
  * cannot see (another organization's, or deleted) is left alone.
  */
 export async function settleRemovalTarget(
-  executor: Executor,
+  executor: SavepointExecutor,
   input: { runId: string; deviceId: string },
 ): Promise<boolean> {
   const [run] = rows<{ id: string; org_id: string }>(await executor.execute(sql`
@@ -248,7 +259,43 @@ export async function settleRemovalTarget(
   if (changed.length === 0) return false;
 
   await recountRemovalRun(executor, input.runId);
+  if (derived.status === 'uninstalled') await settleFromStoredReport(executor, input);
   return true;
+}
+
+/**
+ * The agent sends its result and its inventory report at the same moment, so
+ * the report may be stored first, while the target was still `running`. This
+ * reads the stored report for the target that just became `uninstalled`. The
+ * caller holds the run lock, which a report also takes for a `running` target
+ * (settleRemovalTargetsFromInventory), so one of the two sees the other. In a
+ * savepoint with the catch outside: a failure leaves the target `uninstalled`
+ * for the next report and never costs the result just recorded.
+ */
+async function settleFromStoredReport(executor: SavepointExecutor, input: { runId: string; deviceId: string }): Promise<void> {
+  try {
+    await executor.transaction(async (sp) => {
+      const [report] = rows<{ observed_at: Date | string; received_at: Date | string }>(await sp.execute(sql`
+        SELECT o.observed_at, o.received_at
+        FROM device_software_inventory_state s
+        JOIN software_inventory_observations o ON o.id = s.latest_accepted_observation_id
+        -- Only while software_inventory holds that report's applications.
+        WHERE s.device_id = ${input.deviceId}::uuid AND s.visible_observation_id = s.latest_accepted_observation_id`));
+      if (!report) return;
+      await settleRemovalTargetsFromInventory(
+        sp,
+        input.deviceId,
+        { observedAt: new Date(report.observed_at), receivedAt: new Date(report.received_at) },
+        input.runId,
+      );
+    });
+  } catch (err) {
+    console.error('[softwareRemoval] could not judge a removal target from the stored inventory report', {
+      ...input,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, { area: 'softwareRemoval.storedReport' });
+  }
 }
 
 /**
@@ -256,7 +303,7 @@ export async function settleRemovalTarget(
  * (cancel propagation). Reads the device from the command row.
  */
 export async function settleRemovalTargetForCommand(
-  executor: Executor,
+  executor: SavepointExecutor,
   input: { commandId: string; payload: unknown },
 ): Promise<boolean> {
   const runId = removalRunIdFromPayload(input.payload);
@@ -316,29 +363,57 @@ export async function syncOpenRemovalTargets(
   }
 }
 
+/** When an inventory report was collected (the agent's clock) and received (the server's clock). */
+export interface InventoryReportTimes {
+  observedAt: Date;
+  receivedAt: Date;
+}
+
 /**
  * After an accepted complete (absence-eligible) inventory report, in the ingest
- * transaction after the projection was replaced: every `uninstalled` target of
- * the device becomes `removed`, or `still_present` when the report still lists
- * the title (name, and vendor when the run named one, compared lowercased).
- * Only a report collected at or after the target became `uninstalled` judges
- * it: an older report that arrives late still lists the title and would read as
- * a failed removal. An agent clock behind the server only delays the judgement
- * to a later report. Returns the number of targets moved.
+ * transaction after the projection was replaced: an `uninstalled` target of the
+ * device becomes `removed`, or `still_present` when the report still lists the
+ * title (name, and vendor when the run named one, compared lowercased).
+ *
+ * The agent's result carries no time of its own: `completed_at` is the
+ * server's stamp, a moment after the uninstall finished, and the report the
+ * agent sends right after the uninstall is collected before that stamp
+ * (#14839). Whether a report was collected before or after the uninstall
+ * finished therefore cannot be read off close times, so each verdict asks only
+ * for what makes it certain:
+ *
+ *   not listed -> `removed` when the report was received after the uninstall
+ *     was sent. The uninstall succeeded and the title is gone, whichever of
+ *     the two the agent did first. Both times are the server's, so a wrong
+ *     agent clock changes nothing.
+ *   listed -> `still_present` when the report was received at least
+ *     STILL_PRESENT_MIN_REPORT_AGE_MS after `completed_at` (server clock, so an
+ *     agent clock that runs ahead cannot pass off an earlier report) and
+ *     collected at or after it (a computer that slept while sending). An agent
+ *     clock that runs behind delays this verdict by as much.
+ *
+ * Any other report leaves the target for the next one.
+ *
+ * The run of a `running` target is locked too: its result may be committing
+ * right now (settleFromStoredReport). `onlyRunId` limits the pass to one run,
+ * for a caller that already holds that run's lock and must not take others.
+ * Returns the number of targets moved.
  */
 export async function settleRemovalTargetsFromInventory(
   executor: Executor,
   deviceId: string,
-  observedAt: Date,
+  report: InventoryReportTimes,
+  onlyRunId?: string,
 ): Promise<number> {
-  const observed = observedAt.toISOString();
+  const observed = sql`${report.observedAt.toISOString()}::timestamptz`;
+  const received = sql`${report.receivedAt.toISOString()}::timestamptz`;
+  const oneRun = onlyRunId ? sql`AND run_id = ${onlyRunId}::uuid` : sql``;
   const runIds = rows<{ run_id: string }>(await executor.execute(sql`
     SELECT r.id AS run_id
     FROM software_removal_runs r
     WHERE r.id IN (
       SELECT run_id FROM software_removal_run_targets
-      WHERE target_device_uuid = ${deviceId}::uuid AND status = 'uninstalled'
-        AND (completed_at IS NULL OR completed_at <= ${observed}::timestamptz)
+      WHERE target_device_uuid = ${deviceId}::uuid AND status IN ('running', 'uninstalled') ${oneRun}
     )
       -- Only the device's current organization's runs: a report sent after a
       -- move is the new owner's and never judges an earlier organization's run.
@@ -349,21 +424,42 @@ export async function settleRemovalTargetsFromInventory(
 
   const ids = sql.join(runIds.map((id) => sql`${id}::uuid`), sql`, `);
   const moved = rows<{ run_id: string }>(await executor.execute(sql`
+    WITH judged AS (
+      SELECT t.run_id, t.completed_at,
+        EXISTS (
+          SELECT 1 FROM software_inventory si
+          WHERE si.device_id = t.target_device_uuid
+            AND lower(si.name) = lower(r.software_name)
+            AND (r.vendor IS NULL OR lower(coalesce(si.vendor, '')) = lower(r.vendor))
+        ) AS listed,
+        (
+          -- Stored as UTC without a time zone.
+          SELECT max(c.executed_at) AT TIME ZONE 'UTC' FROM device_commands c
+          WHERE c.device_id = t.target_device_uuid
+            AND c.type = 'software_uninstall'
+            AND c.payload ->> 'removalRunId' = t.run_id::text
+        ) AS sent_at
+      FROM software_removal_run_targets t
+      JOIN software_removal_runs r ON r.id = t.run_id
+      WHERE t.target_device_uuid = ${deviceId}::uuid
+        AND t.status = 'uninstalled'
+        AND t.run_id IN (${ids})
+        AND EXISTS (SELECT 1 FROM devices d WHERE d.id = t.target_device_uuid AND d.org_id = r.org_id)
+    )
     UPDATE software_removal_run_targets t SET
-      status = CASE WHEN EXISTS (
-        SELECT 1 FROM software_inventory si
-        WHERE si.device_id = t.target_device_uuid
-          AND lower(si.name) = lower(r.software_name)
-          AND (r.vendor IS NULL OR lower(coalesce(si.vendor, '')) = lower(r.vendor))
-      ) THEN 'still_present' ELSE 'removed' END,
+      status = CASE WHEN j.listed THEN 'still_present' ELSE 'removed' END,
       completed_at = coalesce(t.completed_at, now())
-    FROM software_removal_runs r
-    WHERE r.id = t.run_id
+    FROM judged j
+    WHERE t.run_id = j.run_id
       AND t.target_device_uuid = ${deviceId}::uuid
       AND t.status = 'uninstalled'
-      AND (t.completed_at IS NULL OR t.completed_at <= ${observed}::timestamptz)
-      AND t.run_id IN (${ids})
-      AND EXISTS (SELECT 1 FROM devices d WHERE d.id = t.target_device_uuid AND d.org_id = r.org_id)
+      AND CASE
+        WHEN j.listed THEN j.completed_at IS NULL OR (
+          ${received} >= j.completed_at + ${STILL_PRESENT_MIN_REPORT_AGE_MS} * interval '1 millisecond'
+          AND ${observed} >= j.completed_at
+        )
+        ELSE ${received} >= coalesce(j.sent_at, j.completed_at, '-infinity')
+      END
     RETURNING t.run_id`));
   for (const runId of new Set(moved.map((m) => m.run_id))) await recountRemovalRun(executor, runId);
   return moved.length;
@@ -378,11 +474,11 @@ export async function settleRemovalTargetsFromInventory(
 export async function settleRemovalTargetsAfterInventoryReport(
   tx: SavepointExecutor,
   deviceId: string,
-  observedAt: Date,
+  report: InventoryReportTimes,
 ): Promise<void> {
   try {
     await tx.transaction(async (sp) => {
-      await settleRemovalTargetsFromInventory(sp, deviceId, observedAt);
+      await settleRemovalTargetsFromInventory(sp, deviceId, report);
     });
   } catch (err) {
     console.error('[softwareRemoval] could not settle removal targets from an inventory report', {

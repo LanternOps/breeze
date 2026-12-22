@@ -1038,7 +1038,7 @@ softwarePoliciesRoutes.post(
 
     let jobId: string;
     try {
-      jobId = await scheduleSoftwareComplianceCheck(policy.id, targetDeviceIds);
+      jobId = await scheduleSoftwareComplianceCheck(policy.id, targetDeviceIds, undefined, { waitForQueue: true });
     } catch (error) {
       console.error(`[softwarePolicies] Failed to schedule on-demand compliance check for policy ${id}:`, error);
       captureException(error);
