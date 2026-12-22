@@ -12,7 +12,6 @@ components/devices/NetworkDeviceDetailPage.tsx
 components/flows/FlowDetailPage.tsx
 components/flows/FlowRunPage.tsx
 components/incidents/IncidentDetailPage.tsx
-components/organizations/record/OrganizationRecordPage.tsx
 components/scripts/ScriptProposalDetail.tsx
 components/tickets/TicketWorkbench.tsx
 components/toolSources/ToolSourceDetail.tsx

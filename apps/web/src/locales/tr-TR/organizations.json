@@ -660,6 +660,11 @@
       }
     }
   },
+  "orgRecordPage": {
+    "object": "kuruluş",
+    "breadcrumb": "Kuruluşlar",
+    "forbidden": "Bu kuruluşa erişiminiz yok."
+  },
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} kuruluş)",
     "partnerOption_one": "{{id}}… ({{count}} kuruluş)",
