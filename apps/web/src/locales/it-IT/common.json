@@ -1370,7 +1370,7 @@
         "allOrgs": "Tutte le org",
         "partnerWideTitle": "Connessione a livello di partner — condivisa da tutte le organizzazioni",
         "partnerWideLocked": "Connessione a livello di partner — la modifica richiede accesso completo alle organizzazioni del partner",
-        "pauseHelp": "La pausa blocca i nuovi ticket di avviso. I ticket già esistenti continuano a essere aggiornati e chiusi; il test e l'importazione delle aziende funzionano ancora. Alla ripresa, gli avvisi della pausa ancora aperti ricevono i loro ticket.",
+        "pauseHelp": "La pausa blocca i nuovi ticket di avviso. I ticket già esistenti continuano a essere aggiornati e chiusi; il test e l'importazione delle aziende funzionano ancora. Alla ripresa, gli avvisi della pausa ricevono i loro ticket se sono ancora aperti e non superano l'intervallo retroattivo delle impostazioni dei ticket di avviso.",
         "pauseHelpNoTickets": "Queste connessioni non creano ticket di avviso, quindi la pausa non blocca nulla. Il test e l'importazione delle aziende funzionano ancora."
       },
       "PsaConnectionsPage": {

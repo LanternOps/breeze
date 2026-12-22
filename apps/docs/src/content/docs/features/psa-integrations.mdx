@@ -103,7 +103,7 @@ The PSA tab lists every connection with its provider, name, and status. You can 
 | Action | What it does |
 |--------|--------------|
 | **Edit** | Open the connection to change its name or credentials, or to test it |
-| **Pause / Resume** | Stop or restart new alert tickets. While a connection is paused, tickets that already exist are still updated and closed, and the connection test and company import still work. After **Resume**, recent alerts from the pause that are still open get their tickets |
+| **Pause / Resume** | Stop or restart new alert tickets. While a connection is paused, tickets that already exist are still updated and closed, and the connection test and company import still work. After **Resume**, alerts from the pause get their tickets if they are still open and inside the look-back window (24 hours by default). A ticket that was already waiting when you paused gets a new 24-hour window for its retries |
 | **Delete** | Remove the connection permanently |
 
 Connection status is one of:

@@ -1370,7 +1370,7 @@
         "allOrgs": "Tüm kuruluşlar",
         "partnerWideTitle": "İş ortağı çapında bağlantı — her kuruluş tarafından paylaşılır",
         "partnerWideLocked": "İş ortağı çapında bağlantı — değişiklik yapmak için iş ortağı kuruluşunun tam erişimini gerektirir",
-        "pauseHelp": "Duraklatma yeni uyarı biletlerini durdurur. Mevcut biletler güncellenmeye ve kapatılmaya devam eder; test ve şirket içe aktarma da çalışır. Sürdürüldüğünde, duraklatma sırasında oluşan ve hâlâ açık olan uyarılar için bilet oluşturulur.",
+        "pauseHelp": "Duraklatma yeni uyarı biletlerini durdurur. Mevcut biletler güncellenmeye ve kapatılmaya devam eder; test ve şirket içe aktarma da çalışır. Sürdürüldüğünde, duraklatma sırasında oluşan uyarılar hâlâ açıksa ve uyarı bileti ayarlarındaki geriye dönük süreden eski değilse biletleri oluşturulur.",
         "pauseHelpNoTickets": "Bu bağlantılar uyarı bileti oluşturmaz, bu yüzden duraklatma hiçbir şeyi durdurmaz. Test ve şirket içe aktarma çalışmaya devam eder."
       },
       "PsaConnectionsPage": {

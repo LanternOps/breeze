@@ -1370,7 +1370,7 @@
         "allOrgs": "All orgs",
         "partnerWideTitle": "Partner-wide connection — shared by every organization",
         "partnerWideLocked": "Partner-wide connection — requires full partner organization access to modify",
-        "pauseHelp": "Pause stops new alert tickets. Tickets that already exist are still updated and closed, and testing and company import still work. After Resume, alerts from the pause that are still open get their tickets.",
+        "pauseHelp": "Pause stops new alert tickets. Tickets that already exist are still updated and closed, and testing and company import still work. After Resume, alerts from the pause get their tickets if they are still open and not older than the look-back window of the alert ticket settings.",
         "pauseHelpNoTickets": "These connections create no alert tickets, so Pause stops nothing. Testing and company import still work."
       },
       "PsaConnectionsPage": {
