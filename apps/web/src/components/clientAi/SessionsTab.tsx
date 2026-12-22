@@ -245,6 +245,7 @@ export default function SessionsTab() {
         data: SessionListRow[];
         pagination: { total: number; limit: number; offset: number };
       };
+      if (seq !== readSeq.current) return;
       setRows(body.data ?? []);
       setTotal(body.pagination?.total ?? 0);
     } catch {

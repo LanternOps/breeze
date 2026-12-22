@@ -207,7 +207,12 @@ export default function AiAgentsPage() {
     // to abandon. The same goes for an edited agent in the drawer.
     // `creating` is a dependency so the link is honoured once the flow
     // closes (Cancel or Create) and the hash is still unlatched.
-    if (creating || editorDirty || !hashAgentId || appliedHashRef.current === hashAgentId) return;
+    if (creating || !hashAgentId || appliedHashRef.current === hashAgentId) return;
+    if (editorDirty) {
+      // Spent, not postponed: it must not jump in once the edits are taken back.
+      appliedHashRef.current = hashAgentId;
+      return;
+    }
     // Live rows only. The list deliberately carries soft-deleted agents
     // (`includeDisabled=1`), so a stale link would otherwise open the full
     // editor on one — every field live, and a Save aimed at a PATCH the server

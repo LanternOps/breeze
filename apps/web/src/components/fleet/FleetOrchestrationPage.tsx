@@ -89,6 +89,7 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
   const complianceOverview = part(part(policyCompliance, 'data') ?? policyCompliance, 'complianceOverview');
   const patchSummary = part(part(patchCompliance, 'data') ?? patchCompliance, 'summary');
   const alertBySeverity = part(alerts, 'bySeverity');
+  const alertTotal = figure(alerts?.total);
   const byStatus = part(deployments, 'byStatus');
   /** A status with no deployments is not in the answer: that is a real 0. */
   const deploymentsIn = (...statuses: string[]): Figure =>
@@ -113,13 +114,14 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
       installedPatches: figure(patchSummary?.installed),
       failedPatches: figure(patchSummary?.failed),
     },
-    alerts: alerts && {
+    // The summary leaves out a severity that has no alerts: that one is 0.
+    alerts: alertBySeverity && alertTotal !== null ? {
       critical: figure(alertBySeverity?.critical) ?? 0,
       high: figure(alertBySeverity?.high) ?? 0,
       medium: figure(alertBySeverity?.medium) ?? 0,
       low: figure(alertBySeverity?.low) ?? 0,
-      total: figure(alerts.total) ?? 0,
-    },
+      total: alertTotal,
+    } : null,
     automationCount: listTotal(automations),
     maintenanceActive: Array.isArray(windows)
       ? windows.filter((w: Record<string, unknown>) => w.status === 'active' || w.isActive).length

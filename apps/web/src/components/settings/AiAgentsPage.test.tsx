@@ -1689,6 +1689,21 @@ describe('AiAgentsPage unsaved-schedule close guard (#4187 UI critique round 2)'
     await waitFor(() => expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull());
   });
 
+  it('a link to another agent does not take the place of an edited one, then or later', async () => {
+    mockEndpoints([PARTNER_AGENT, { ...PARTNER_AGENT, id: 'a2', name: 'Second agent' }]);
+    render(<AiAgentsPage />);
+    fireEvent.click(await screen.findByTestId('ai-agent-edit-a1'));
+    const name = await screen.findByTestId('ai-agent-name');
+    const stored = (name as HTMLInputElement).value;
+    fireEvent.change(name, { target: { value: 'Night watch' } });
+    window.history.replaceState(null, '', '#agent=a2');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(screen.getByTestId('ai-agent-name')).toHaveValue('Night watch');
+    fireEvent.change(name, { target: { value: stored } });
+    expect(screen.getByTestId('ai-agent-name')).toHaveValue(stored);
+    window.history.replaceState(null, '', window.location.pathname);
+  });
+
   it('closes straight away when nothing is unsaved', async () => {
     mockEndpoints([PARTNER_AGENT]);
     render(<AiAgentsPage />);

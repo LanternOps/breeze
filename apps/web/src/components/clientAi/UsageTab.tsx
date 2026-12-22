@@ -113,6 +113,7 @@ export default function UsageTab() {
         rows: UsageRow[];
         totals: UsageTotals;
       };
+      if (seq !== readSeq.current) return;
       setRows(body.rows ?? []);
       setTotals(body.totals ?? null);
     } catch {

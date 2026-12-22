@@ -509,14 +509,19 @@ export const useWorkspaceStore = create<WorkspaceState>()(
        * have changed, `isStreaming:false`, `joinedMidResponse:false`, no
        * banner. `not_found` unbinds the tab like restore's 404 path.
        */
+      /** The newest restore of each tab: a slower, older one changes nothing. */
+      const restoreSeqs = new Map<string, number>();
+
       /** Reads a restored tab's conversation and joins its turn, if one runs. */
       const restoreTab = async (tabId: string): Promise<void> => {
         const gen = workspaceGeneration;
         const sessionId = getTab(tabId)?.sessionId;
         if (!sessionId) return;
+        const seq = (restoreSeqs.get(tabId) ?? 0) + 1;
+        restoreSeqs.set(tabId, seq);
         updateTab(tabId, { restoreState: 'loading' });
         const result = await openAiSession(sessionId);
-        if (gen !== workspaceGeneration || !getTab(tabId)) return;
+        if (gen !== workspaceGeneration || !getTab(tabId) || restoreSeqs.get(tabId) !== seq) return;
         // The tab holds another conversation by now: this read says nothing about it.
         if (getTab(tabId)?.sessionId !== sessionId) {
           updateTab(tabId, { restoreState: undefined });
@@ -1441,7 +1446,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         },
 
         retryRestoreTab: async (tabId: string) => {
-          if (getTab(tabId)?.restoreState === 'failed') await restoreTab(tabId);
+          // Not beside a running reply: the read replaces the messages and joins
+          // the turn, which the send is already reading.
+          const tab = getTab(tabId);
+          if (tab?.restoreState === 'failed' && !tab.isStreaming && !tab.isLoading) await restoreTab(tabId);
         },
 
         cleanupAllStreams: () => {

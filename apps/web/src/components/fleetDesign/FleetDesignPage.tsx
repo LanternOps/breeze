@@ -102,6 +102,10 @@ export default function FleetDesignPage() {
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string>();
   const listSeq = useRef(0);
+  // For work that outlives its organization: a Start or Enable answered after
+  // another one was chosen says nothing about the one on screen.
+  const selectedOrgRef = useRef(selectedOrgId);
+  selectedOrgRef.current = selectedOrgId;
 
   const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
   const [siteId, setSiteId] = useState("");
@@ -137,7 +141,7 @@ export default function FleetDesignPage() {
   const selection = useDesignSelection(appliedRefs);
 
   const loadList = useCallback(async () => {
-    if (!selectedOrgId) return;
+    if (!selectedOrgId || selectedOrgRef.current !== selectedOrgId) return;
     const seq = ++listSeq.current;
     setListLoading(true);
     setListError(undefined);
@@ -163,11 +167,13 @@ export default function FleetDesignPage() {
       setSetup(null);
       return;
     }
+    let read: FleetDesignerSetup | null = null;
     try {
-      setSetup(await getDesignerSetup(selectedOrgId));
+      read = await getDesignerSetup(selectedOrgId);
     } catch {
-      setSetup(null);
+      // Best-effort, see above.
     }
+    if (selectedOrgRef.current === selectedOrgId) setSetup(read);
   }, [selectedOrgId]);
 
   useEffect(() => {
@@ -243,6 +249,7 @@ export default function FleetDesignPage() {
       return;
     }
     let cancelled = false;
+    setSites([]);
     setSiteId("");
     fetchAllSites<{ id: string; name: string }>(`/orgs/sites?organizationId=${encodeURIComponent(selectedOrgId)}`)
       .then((rows) => {
@@ -324,9 +331,11 @@ export default function FleetDesignPage() {
         successMessage: t("page.startSuccess"),
         parseSuccess: (d) => d as { runId?: string },
       });
+      if (selectedOrgRef.current !== selectedOrgId) return;
       if (data.runId) setRunningRunId(data.runId);
       void loadList();
     } catch (err) {
+      if (selectedOrgRef.current !== selectedOrgId) return;
       if (err instanceof ActionError && err.body && typeof err.body === "object" && "skipped" in err.body) {
         setStartSkipReason(String((err.body as { skipped: unknown }).skipped));
       } else if (

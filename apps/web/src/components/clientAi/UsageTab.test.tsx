@@ -177,8 +177,8 @@ describe('UsageTab', () => {
     let releaseLate = () => {};
     fetchMock.mockImplementation(async (input, init) => {
       if (String(input).startsWith('/client-ai/admin/usage?') && String(input).includes(`orgId=${ORG_ID}`)) {
-        await new Promise<void>((resolve) => { releaseLate = resolve; });
-        return makeJsonResponse({}, false, 500);
+        const held = new Promise<void>((resolve) => { releaseLate = resolve; });
+        return { ...makeJsonResponse({}), json: async () => { await held; return { rows: [], data: [] }; } } as Response;
       }
       return answer(input, init);
     });

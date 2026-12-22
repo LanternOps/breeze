@@ -180,6 +180,31 @@ describe('a conversation that could not be read', () => {
   });
 });
 
+describe('restores that overlap', () => {
+  const message = (id: string) => ({ id, role: 'user', content: id, createdAt: '2026-01-01T00:00:00Z' });
+
+  it('an older read that fails last does not mark a tab that was read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa' })], activeTabId: 'a' });
+    let failOld = (_: Response) => {};
+    on('/ai/sessions/sa', () => new Promise<Response>((resolve) => { failOld = resolve; }) as never);
+    on('/ai/sessions/sa', () => session('sa', {}, [message('m1')]));
+    on('/ai/sessions/sa/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+    const old = useWorkspaceStore.getState().restoreWorkspace();
+    await useWorkspaceStore.getState().restoreWorkspace();
+    failOld(json({}, 500));
+    await old;
+    expect(tabOf('a')?.restoreState).toBeUndefined();
+    expect(tabOf('a')?.messages).toHaveLength(1);
+  });
+
+  it('Retry waits while a reply is running', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa', restoreState: 'failed', isStreaming: true })], activeTabId: 'a' });
+    await useWorkspaceStore.getState().retryRestoreTab('a');
+    expect(sessionGets('sa')).toHaveLength(0);
+  });
+});
+
 describe('per-tab ownership (#5684 class)', () => {
   async function twoRunningTabs() {
     const liveA = liveSse();

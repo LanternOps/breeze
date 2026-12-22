@@ -210,6 +210,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
             title={t("workspaceChatPanel.errors.restore")}
             message={t("workspaceChatPanel.errors.restoreHint")}
             onRetry={() => void retryRestoreTab(tab.id)}
+            busy={tab.isStreaming || tab.isLoading}
             size={unread ? "md" : "sm"}
             testId="workspace-restore-error"
           />

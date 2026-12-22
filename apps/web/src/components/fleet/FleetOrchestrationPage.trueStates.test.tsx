@@ -75,4 +75,11 @@ describe('fleet figures', () => {
     });
     expect(setPageContext.mock.calls[0]![0].data).toMatchObject({ policyCount: 80, activePolicies: 61, activeDeployments: 52 });
   });
+
+  it('an alert summary without a total is "—", not 0', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) =>
+      String(url).startsWith('/alerts/summary') ? json({ bySeverity: {} }) : serve(String(url)));
+    await show();
+    expect(figure('alerts')).toBe('—');
+  });
 });

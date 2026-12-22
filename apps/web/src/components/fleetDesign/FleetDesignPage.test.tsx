@@ -391,6 +391,21 @@ describe('FleetDesignPage', () => {
       expect(await screen.findByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
     });
 
+    it('ignores a Start of the previous one that is answered late', async () => {
+      let started = (_: unknown) => {};
+      startDesignRunMock.mockImplementationOnce(() => new Promise((resolve) => { started = resolve; }));
+      listDesignsMock.mockImplementation(async (orgId: string) =>
+        orgId === 'org-2' ? [{ ...LIST_ITEM, reportRunId: 'run-2', orgId }] : [LIST_ITEM]);
+      render(<FleetDesignPage />);
+      await screen.findByTestId('fleet-design-list-row-run-1');
+      fireEvent.click(screen.getByTestId('fleet-design-start-button'));
+      chooseOrg2();
+      await screen.findByTestId('fleet-design-list-row-run-2');
+      await act(async () => started({ ok: true, status: 202, json: async () => ({ runId: 'agent-run-1' }) }));
+      expect(screen.getByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
+      expect(screen.queryByTestId('fleet-design-running-row')).toBeNull();
+    });
+
     it('drops an answer for the previous one that comes late', async () => {
       let answerFirst = (_: unknown) => {};
       listDesignsMock.mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }));

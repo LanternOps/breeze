@@ -178,7 +178,7 @@ export default function PolicyEditor({
   // Every field as typed. Compared with the same text at the last load or
   // save, it says whether there is something to lose.
   const form = JSON.stringify([
-    enabled, userAccess, selectedUserIds, writeMode, writeApproval, builtins, customRules,
+    enabled, userAccess, [...selectedUserIds].sort(), writeMode, writeApproval, builtins, customRules,
     dailyBudgetDollars, monthlyBudgetDollars, perUserPerMinute, orgPerHour, retentionDays,
     brandDisplayName, brandLogoUrl,
   ]);
