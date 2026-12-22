@@ -10,11 +10,13 @@ const LOADING = { state: "loading" } as const;
 /**
  * One read per device id, each with its own state. A read starts when its id
  * appears, is dropped when the id goes, and runs again only through `retry`.
- * `read` must be a stable function.
+ * `read` must be a stable function. It gets no abort signal: with one,
+ * fetchWithAuth drops its own time limit and a stalled read would never fail.
+ * A dropped read runs to its end and its answer is ignored.
  */
 export function useDeviceReads<T>(
   ids: readonly string[],
-  read: (id: string, signal: AbortSignal) => Promise<T>,
+  read: (id: string) => Promise<T>,
 ) {
   const [reads, setReads] = useState<Record<string, DeviceRead<T>>>({});
   const running = useRef(new Map<string, AbortController>());
@@ -29,7 +31,7 @@ export function useDeviceReads<T>(
         setReads((prev) => ({ ...prev, [id]: next }));
       };
       settle(LOADING);
-      read(id, controller.signal).then(
+      read(id).then(
         (data) => settle({ state: "ready", data }),
         (err) => {
           if (!controller.signal.aborted)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   Search,
   X,
@@ -38,6 +38,7 @@ import {
   TIME_RANGES,
   buildPerformance,
   comparePatches,
+  patchesWithStatus,
   compareSoftware,
   readDevice,
   readPatches,
@@ -76,6 +77,8 @@ const patchStatusStyles: Record<string, string> = {
   failed: "text-red-700",
 };
 
+const MAX_READ_AGE_MS = 5 * 60 * 1000;
+
 const formatPercent = (value: number) =>
   `${formatNumber(value, { maximumFractionDigits: 1 })}%`;
 
@@ -108,6 +111,7 @@ function formatDateTime(value: number, timezone?: string): string {
 
 function ReadError({ message, onRetry }: { message: string; onRetry: () => void }) {
   const { t } = useTranslation("devices");
+  const messageId = useId();
   return (
     <div
       role="alert"
@@ -115,11 +119,12 @@ function ReadError({ message, onRetry }: { message: string; onRetry: () => void 
     >
       <div className="flex items-center gap-2">
         <AlertTriangle className="h-4 w-4 shrink-0" />
-        <span>{message}</span>
+        <span id={messageId}>{message}</span>
       </div>
       <button
         type="button"
         onClick={onRetry}
+        aria-describedby={messageId}
         className="shrink-0 rounded-md border border-destructive/40 px-3 py-1.5 text-xs font-medium hover:bg-destructive/10"
       >
         {t("deviceCompare.retry")}
@@ -264,7 +269,14 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     replaceUrl(nextUrl);
   }, [selectedIds]);
 
+  // The devices share one range, which ends at the newest read: older answers are read again with it.
+  const refreshOldReads = () =>
+    devices
+      .filter((device) => Date.now() - device.readAt > MAX_READ_AGE_MS)
+      .forEach((device) => deviceReads.retry(device.id));
+
   const handleToggleDevice = (id: string) => {
+    if (!selectedIds.includes(id)) refreshOldReads();
     setSelectedIds((prev) => {
       if (prev.includes(id)) {
         return prev.filter((existing) => existing !== id);
@@ -369,10 +381,12 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   };
   const patchStatusLabel = (status: string | undefined) =>
     status === undefined ? notReported : (patchStatusLabels[status] ?? status);
+  const patchesOf = (device: ComparedDevice) =>
+    patchRead.state === "ready" ? (patchRead.byDevice.get(device.id) ?? []) : [];
   const patchesWith = (device: ComparedDevice, status: string) =>
-    patchRows.filter((row) => row.statuses[device.id] === status);
-  const hasPatchData = (device: ComparedDevice) =>
-    patchRows.some((row) => device.id in row.statuses);
+    patchesWithStatus(patchesOf(device), status);
+  const hasPatchData = (device: ComparedDevice) => patchesOf(device).length > 0;
+  const anyPatchData = devices.some(hasPatchData);
 
   const deviceNotRead = (id: string) =>
     t("deviceCompare.deviceNotRead", { hostname: nameOf(id) });
@@ -398,6 +412,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   };
 
   const retryDevice = (id: string) => {
+    refreshOldReads();
     deviceReads.retry(id);
     if (softwareReads.get(id).state === "error") softwareReads.retry(id);
     if (patchReads.get(id).state === "error") patchReads.retry(id);
@@ -481,7 +496,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
         rows: [],
         notes: [patchError(patchRead.failed)],
       });
-    } else if (patchRows.length === 0) {
+    } else if (!anyPatchData) {
       sections.push({
         title: patchTitle,
         rows: [],
@@ -491,7 +506,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       const count = (status: string) => (device: ComparedDevice) =>
         hasPatchData(device)
           ? String(patchesWith(device, status).length)
-          : notReported;
+          : t("deviceCompare.noPatchDataAvailable");
       sections.push({
         title: patchTitle,
         columns,
@@ -980,13 +995,13 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                   }
                 />
               )}
-              {patchRead.state === "ready" && patchRows.length === 0 && (
+              {patchRead.state === "ready" && !anyPatchData && (
                 <p className="text-sm text-muted-foreground">
                   {t("deviceCompare.noPatchDataAvailable")}
                 </p>
               )}
             </div>
-            {patchRows.length > 0 && (
+            {anyPatchData && (
               <>
                 <div className="grid gap-4 lg:grid-cols-3">
                   {devices.map((device) => {
@@ -1020,7 +1035,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                             <div className="mt-3 text-xs text-muted-foreground">
                               {t("deviceCompare.missing2")}{" "}
                               {patchesWith(device, "missing")
-                                .map((row) => row.name)
+                                .map((patch) => patch.name)
                                 .join(", ") || t("deviceCompare.values.none")}
                             </div>
                           </>
@@ -1033,6 +1048,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                     );
                   })}
                 </div>
+                {patchRows.length > 0 && (
                 <div className="mt-6 overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-muted/40">
@@ -1067,6 +1083,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                     </tbody>
                   </table>
                 </div>
+                )}
               </>
             )}
           </div>

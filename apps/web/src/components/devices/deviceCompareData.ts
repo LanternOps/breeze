@@ -54,20 +54,14 @@ const text = (value: unknown): string | null =>
 const finite = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
-async function readJson(
-  url: string,
-  signal: AbortSignal,
-): Promise<Record<string, unknown>> {
-  const response = await fetchWithAuth(url, { signal });
+async function readJson(url: string): Promise<Record<string, unknown>> {
+  const response = await fetchWithAuth(url);
   if (!response.ok) throw new Error(`${url} answered ${response.status}`);
   return (await response.json()) as Record<string, unknown>;
 }
 
-export async function readDevice(
-  id: string,
-  signal: AbortSignal,
-): Promise<ComparedDevice> {
-  const raw = await readJson(`/devices/${encodeURIComponent(id)}`, signal);
+export async function readDevice(id: string): Promise<ComparedDevice> {
+  const raw = await readJson(`/devices/${encodeURIComponent(id)}`);
   const name = text(raw.displayName) ?? text(raw.hostname);
   if (!text(raw.id) || !name) throw new Error("Device answer was malformed");
   const hardware = (raw.hardware ?? {}) as Record<string, unknown>;
@@ -99,16 +93,12 @@ export async function readDevice(
 }
 
 /** Every distinct software name on the device, over all pages of the inventory. */
-export async function readSoftware(
-  id: string,
-  signal: AbortSignal,
-): Promise<string[]> {
+export async function readSoftware(id: string): Promise<string[]> {
   const names = new Set<string>();
   let seen = 0;
   for (let page = 1; ; page += 1) {
     const body = await readJson(
       `/devices/${encodeURIComponent(id)}/software?limit=${SOFTWARE_PAGE}&page=${page}`,
-      signal,
     );
     if (!Array.isArray(body.data))
       throw new Error("Software answer was malformed");
@@ -117,18 +107,17 @@ export async function readSoftware(
       if (name) names.add(name);
     }
     seen += body.data.length;
-    const total = finite((body.pagination as { total?: unknown })?.total) ?? 0;
-    if (body.data.length === 0 || seen >= total) return [...names].sort();
+    if (body.data.length === 0) return [...names].sort();
+    const total = finite((body.pagination as { total?: unknown })?.total);
+    if (total === null) throw new Error("Software answer was malformed");
+    if (seen >= total) return [...names].sort();
   }
 }
 
-export async function readPatches(
-  id: string,
-  signal: AbortSignal,
-): Promise<PatchItem[]> {
+export async function readPatches(id: string): Promise<PatchItem[]> {
+  // approvalView=0 skips the approval evaluation, which this page does not show.
   const body = await readJson(
-    `/devices/${encodeURIComponent(id)}/patches`,
-    signal,
+    `/devices/${encodeURIComponent(id)}/patches?approvalView=0`,
   );
   const list = (body.data as { patches?: unknown } | undefined)?.patches;
   if (!Array.isArray(list)) throw new Error("Patches answer was malformed");
@@ -178,6 +167,12 @@ export function compareSoftware(byDevice: Map<string, string[]>) {
   );
   return { common, unique, empty: lists.every((names) => names.size === 0) };
 }
+
+/** Patches of one status, counted as the device record's Patches tab counts them. */
+export const patchesWithStatus = (patches: PatchItem[], status: string) =>
+  patches.filter(
+    (patch) => patch.status === status && !patch.installedLinuxPackage,
+  );
 
 export function comparePatches(byDevice: Map<string, PatchItem[]>): PatchRow[] {
   const rows = new Map<string, PatchRow & { listed: boolean }>();

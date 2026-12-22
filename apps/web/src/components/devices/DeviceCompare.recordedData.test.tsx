@@ -66,13 +66,16 @@ const open = (ids: string) => {
   window.history.replaceState({}, '', `/devices/compare${ids ? `?ids=${ids}` : ''}`);
   return render(<DeviceCompare timezone="UTC" />);
 };
-/** Every value the chart draws, per line name. */
-const drawn = () => Object.fromEntries(chart.lines.map((line) => [
-  line.name,
-  (chart.rows ?? [])
-    .map((row) => (typeof line.dataKey === 'function' ? line.dataKey(row) : row[line.dataKey]))
-    .filter((value) => value !== undefined),
-]));
+/** The values the chart draws: per line name, one list for each unbroken run. */
+const drawn = () => {
+  const runs: Record<string, unknown[][]> = {};
+  for (const line of chart.lines) {
+    (runs[line.name] ??= []).push((chart.rows ?? [])
+      .map((row) => (typeof line.dataKey === 'function' ? line.dataKey(row) : row[line.dataKey]))
+      .filter((value) => value !== undefined));
+  }
+  return runs;
+};
 const settled = () => screen.findByText('Specs at a glance');
 
 beforeEach(() => {
@@ -107,7 +110,7 @@ describe('performance chart', () => {
     answers['/devices/a'] = detail('a', { recentMetrics: [sample(1, 30), sample(2, 20)] });
     open('a,b');
     await settled();
-    expect(drawn()).toEqual({ alpha: [20, 30] });
+    expect(drawn()).toEqual({ alpha: [[20, 30]] });
     expect((chart.rows ?? []).some((row) => 'b' in row)).toBe(false);
     expect(screen.getByText('bravo: no data recorded.')).toBeInTheDocument();
   });
@@ -137,16 +140,14 @@ describe('performance chart', () => {
     answers['/devices/a'] = detail('a', { recentMetrics: [sample(1, 30), { ...sample(2, 20), cpuPercent: null }] });
     open('a,b');
     await settled();
-    expect(drawn()).toEqual({ alpha: [30] });
+    expect(drawn()).toEqual({ alpha: [[30]] });
   });
 
   it('does not join the values on both sides of a long gap', async () => {
     answers['/devices/a'] = detail('a', { recentMetrics: [sample(1, 30), sample(2, 29), sample(200, 11), sample(201, 10)] });
     open('a,b');
     await settled();
-    const perLine = chart.lines.map((line) => (chart.rows ?? [])
-      .map((row) => (line.dataKey as (r: Record<string, number>) => unknown)(row)).filter((v) => v !== undefined));
-    expect(perLine).toEqual([[10, 11], [29, 30]]);
+    expect(drawn()).toEqual({ alpha: [[10, 11], [29, 30]] });
   });
 
   it('cuts to the chosen range, and says so when the range is longer than the record', async () => {
@@ -156,11 +157,11 @@ describe('performance chart', () => {
     answers['/devices/b'] = detail('b', { recentMetrics: [sample(100, 50)] });
     open('a,b');
     await settled();
-    expect(drawn().alpha).toHaveLength(37); // the default six hours
+    expect(drawn().alpha!.map((run) => run.length)).toEqual([37]); // the default six hours
     expect(screen.getByText(/^alpha: the available data starts at .+, later than the start of this range\.$/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Time range' }), { target: { value: '1h' } });
-    expect(drawn().alpha).toHaveLength(12);
+    expect(drawn().alpha!.map((run) => run.length)).toEqual([12]);
     expect(screen.queryByText(/^alpha: the available data/)).toBeNull();
     expect(screen.getByText('bravo: no data recorded in this range.')).toBeInTheDocument();
   });
@@ -241,7 +242,8 @@ describe('software', () => {
     answers['/devices/a/software?limit=1000&page=2'] = { data: [{ name: 'Zed Shared' }], pagination: { page: 2, limit: 1000, total: 1001 } };
     answers['/devices/b/software'] = software('Zed Shared');
     open('a,b');
-    expect(await screen.findByText('Zed Shared')).toBeInTheDocument();
+    const common = (await screen.findByRole('heading', { name: 'Common software' })).parentElement!;
+    expect(within(common).getByText('Zed Shared')).toBeInTheDocument();
   });
 
   it('never says "no shared software" after a failed read, and recovers on Retry', async () => {
@@ -310,6 +312,17 @@ describe('patches', () => {
     expect(screen.queryByRole('cell', { name: 'bash' })).toBeNull();
   });
 
+  it('knows an up-to-date Linux device from one without patch data', async () => {
+    answers['/devices/a/patches'] = patches(['l2', 'bash', 'installed', 'linux']);
+    answers['/devices/b/patches'] = patches();
+    open('a,b');
+    const card = async (name: string) => (await screen.findByRole('heading', { name })).parentElement!;
+    // The device record leaves installed Linux packages out of its count too.
+    expect(await card('alpha')).toHaveTextContent('0 installed0 pending0 missing');
+    expect(await card('bravo')).toHaveTextContent('No patch data available.');
+    expect(screen.getAllByText('No patch data available.')).toHaveLength(1);
+  });
+
   it('names the device whose patches could not be read, with Retry', async () => {
     answers['/devices/b/patches'] = 500;
     open('a,b');
@@ -333,6 +346,15 @@ it('has no configuration section', async () => {
   open('a,b');
   await settled();
   expect(screen.queryByText(/configuration/i)).toBeNull();
+});
+
+it('leaves the request time limit of fetchWithAuth in force', async () => {
+  // fetchWithAuth sets its limit only when the caller passes no signal; without one a stalled read never fails.
+  open('a,b');
+  await settled();
+  const reads = fetchMock.mock.calls.filter(([url]) => /^\/devices\/[ab]/.test(String(url)));
+  expect(reads.length).toBeGreaterThanOrEqual(6);
+  expect(reads.every(([, init]) => !init?.signal)).toBe(true);
 });
 
 describe('choosing devices', () => {
@@ -360,6 +382,16 @@ describe('choosing devices', () => {
     await waitFor(() => expect(screen.getAllByRole('link', { name: 'charlie' }).length).toBeGreaterThan(0));
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/devices/a')).toHaveLength(1);
   });
+});
+
+it('reads older device answers again when a device is added, so that one range fits all', async () => {
+  open('a,b');
+  await settled();
+  const later = Date.now() + 70 * MINUTE;
+  vi.spyOn(Date, 'now').mockReturnValue(later);
+  answers['/devices/a'] = detail('a', { recentMetrics: [{ ...sample(0, 64), timestamp: new Date(later - MINUTE).toISOString() }] });
+  fireEvent.click(screen.getByRole('button', { name: /charlie/ }));
+  await waitFor(() => expect(drawn()).toEqual({ alpha: [[64]] }));
 });
 
 describe('exports', () => {
@@ -407,6 +439,16 @@ describe('exports', () => {
       expect(file).toContain('Could not load the software of bravo.');
       expect(file).not.toContain('No shared software');
       expect(file).not.toContain('Only a');
+    }
+  });
+
+  it('say so when the patches of a device could not be read', async () => {
+    answers['/devices/b/patches'] = 500;
+    open('a,b');
+    await screen.findByText('Could not load the patches of bravo.');
+    for (const file of await exported()) {
+      expect(file).toContain('Could not load the patches of bravo.');
+      expect(file).not.toContain('KB1');
     }
   });
 
