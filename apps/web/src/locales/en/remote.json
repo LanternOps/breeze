@@ -918,7 +918,8 @@
       "ready": "Ready to connect",
       "active": "Session in progress",
       "ended": "Session ended",
-      "expired": "Session expired"
+      "expired": "Session expired",
+      "stale": "The status could not be refreshed. This is the last one known; Breeze keeps trying."
     },
     "connect": {
       "waitingForDevice": "The device is enrolling. The connect button appears as soon as it comes online."
@@ -931,6 +932,7 @@
     },
     "errors": {
       "create": "Could not create the support session",
+      "detail": "This support session could not be loaded",
       "list": "Could not load recent support sessions",
       "notFound": "That support session is no longer available."
     },
@@ -940,7 +942,9 @@
       "columnCreated": "Started",
       "columnEnded": "Finished",
       "unlabeled": "Unlabelled session",
-      "openSession": "Open session detail"
+      "openSession": "Open session detail",
+      "cut": "Only the newest {{shown}} sessions are listed.",
+      "more": "Show more"
     }
   },
   "activeSessionsBanner": {

@@ -918,7 +918,8 @@
       "ready": "Bağlanmaya hazır",
       "active": "Oturum devam ediyor",
       "ended": "Oturum sona erdi",
-      "expired": "Oturumun süresi doldu"
+      "expired": "Oturumun süresi doldu",
+      "stale": "Durum yenilenemedi. Bu, bilinen son durumdur; Breeze denemeye devam ediyor."
     },
     "connect": {
       "waitingForDevice": "Cihaz kaydediliyor. Çevrimiçi olduğu anda bağlan düğmesi görünür."
@@ -931,6 +932,7 @@
     },
     "errors": {
       "create": "Destek oturumu oluşturulamadı",
+      "detail": "Bu destek oturumu yüklenemedi",
       "list": "En son destek oturumları yüklenemedi",
       "notFound": "Bu destek oturumu artık mevcut değil."
     },
@@ -940,7 +942,9 @@
       "columnCreated": "Başlatıldı",
       "columnEnded": "Bitti",
       "unlabeled": "Etiketlenmemiş oturum",
-      "openSession": "Oturum ayrıntısını aç"
+      "openSession": "Oturum ayrıntısını aç",
+      "cut": "Yalnızca en yeni {{shown}} oturum listeleniyor.",
+      "more": "Daha fazla göster"
     }
   },
   "activeSessionsBanner": {

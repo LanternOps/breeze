@@ -918,7 +918,8 @@
       "ready": "Prêt à se connecter",
       "active": "Séance en cours",
       "ended": "Séance terminée",
-      "expired": "Séance expirée"
+      "expired": "Séance expirée",
+      "stale": "L'état n'a pas pu être actualisé. Voici le dernier connu; Breeze continue d'essayer."
     },
     "connect": {
       "waitingForDevice": "L'appareil s'inscrit. Le bouton de connexion apparaîtra dès qu'il sera en ligne."
@@ -931,6 +932,7 @@
     },
     "errors": {
       "create": "Impossible de créer la séance de soutien",
+      "detail": "Cette séance de soutien n'a pas pu être chargée",
       "list": "Impossible de charger les séances de soutien récentes",
       "notFound": "Cette séance de soutien n’est plus disponible."
     },
@@ -940,7 +942,9 @@
       "columnCreated": "Début",
       "columnEnded": "Fin",
       "unlabeled": "Séance sans étiquette",
-      "openSession": "Ouvrir le détail de la séance"
+      "openSession": "Ouvrir le détail de la séance",
+      "cut": "Seules les {{shown}} séances les plus récentes sont affichées.",
+      "more": "Afficher plus"
     }
   },
   "activeSessionsBanner": {

@@ -918,7 +918,8 @@
       "ready": "Pronto para conectar",
       "active": "Sessão em andamento",
       "ended": "Sessão encerrada",
-      "expired": "Sessão expirada"
+      "expired": "Sessão expirada",
+      "stale": "Não foi possível atualizar o status. Este é o último conhecido; o Breeze continua tentando."
     },
     "connect": {
       "waitingForDevice": "O dispositivo está se inscrevendo. O botão de conexão aparece assim que ele ficar on-line."
@@ -931,6 +932,7 @@
     },
     "errors": {
       "create": "Não foi possível criar a sessão de suporte",
+      "detail": "Não foi possível carregar esta sessão de suporte",
       "list": "Não foi possível carregar as sessões de suporte recentes",
       "notFound": "Essa sessão de suporte não está mais disponível."
     },
@@ -940,7 +942,9 @@
       "columnCreated": "Início",
       "columnEnded": "Término",
       "unlabeled": "Sessão sem rótulo",
-      "openSession": "Abrir os detalhes da sessão"
+      "openSession": "Abrir os detalhes da sessão",
+      "cut": "Apenas as {{shown}} sessões mais recentes são listadas.",
+      "more": "Mostrar mais"
     }
   },
   "activeSessionsBanner": {

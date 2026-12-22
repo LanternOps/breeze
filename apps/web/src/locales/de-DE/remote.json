@@ -918,7 +918,8 @@
       "ready": "Bereit zum Verbinden",
       "active": "Sitzung läuft",
       "ended": "Sitzung beendet",
-      "expired": "Sitzung abgelaufen"
+      "expired": "Sitzung abgelaufen",
+      "stale": "Der Status konnte nicht aktualisiert werden. Dies ist der zuletzt bekannte; Breeze versucht es weiter."
     },
     "connect": {
       "waitingForDevice": "Das Gerät wird registriert. Die Schaltfläche zum Verbinden erscheint, sobald es online ist."
@@ -931,6 +932,7 @@
     },
     "errors": {
       "create": "Supportsitzung konnte nicht erstellt werden",
+      "detail": "Diese Supportsitzung konnte nicht geladen werden",
       "list": "Aktuelle Supportsitzungen konnten nicht geladen werden",
       "notFound": "Diese Supportsitzung ist nicht mehr verfügbar."
     },
@@ -940,7 +942,9 @@
       "columnCreated": "Gestartet",
       "columnEnded": "Beendet",
       "unlabeled": "Sitzung ohne Bezeichnung",
-      "openSession": "Sitzungsdetails öffnen"
+      "openSession": "Sitzungsdetails öffnen",
+      "cut": "Nur die neuesten {{shown}} Sitzungen sind aufgeführt.",
+      "more": "Mehr anzeigen"
     }
   },
   "activeSessionsBanner": {
