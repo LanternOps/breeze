@@ -1,7 +1,11 @@
 import './setup';
 
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../db', async (importOriginal) =>
+  (await import('./softwareRemovalPushes.fixtures')).trackPushes(await importOriginal()));
+
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SoftwareRemovalPreview } from '@breeze/shared';
@@ -27,6 +31,7 @@ import { insertQueuedCommandInTransaction } from '../../services/commandQueueIns
 import { PROTECTED_SOFTWARE_TITLE_MESSAGE, ProtectedSoftwareUninstallError } from '../../services/softwareProtectedTitles';
 import { PROTECTED_SOFTWARE_TITLE_SAMPLES } from '../protectedSoftwareTitles.fixture';
 import { getTestDb } from './setup';
+import { afterPushes } from './softwareRemovalPushes.fixtures';
 import {
   createOrganization,
   createPartner,
@@ -164,11 +169,11 @@ function removalApp(): Hono {
 }
 
 function call(env: TestEnvironment, method: 'GET' | 'POST', path: string, body?: unknown) {
-  return removalApp().request(`/software-inventory${path}`, {
+  return afterPushes(removalApp().request(`/software-inventory${path}`, {
     method,
     headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  }));
 }
 
 async function setSiteCeiling(env: TestEnvironment, siteIds: string[] | null): Promise<void> {
