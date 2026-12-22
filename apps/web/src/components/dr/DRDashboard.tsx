@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ClipboardList,
   Eye,
@@ -7,49 +7,24 @@ import {
   PlayCircle,
   Plus,
   RefreshCw,
-  ShieldAlert,
   TimerReset,
-  X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useHashState } from '@/lib/useHashState';
-import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
-import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '@/lib/runAction';
+import { ErrorState, MissingValue, StateRegion } from '../shared/states';
+import { DRExecuteDialog } from './DRExecuteDialog';
 import DRExecutionView from './DRExecutionView';
 import DRPlanEditor from './DRPlanEditor';
 import MaturityBadge from '../shared/MaturityBadge';
 import { MATURITY_BANNER_CLASS, MATURITY_BANNER_TEXT_CLASS } from '../shared/maturityBadgeStyles';
 import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
-import { asList } from '@/lib/asList';
+import { useDrDashboardData, type DRPlan } from './useDrDashboardData';
 import '../../lib/i18n';
 
 type DRTab = 'plans' | 'executions';
-
-type DRPlan = {
-  id: string;
-  name: string;
-  description: string | null;
-  status: string;
-  rpoTargetMinutes: number | null;
-  rtoTargetMinutes: number | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
-type DRExecution = {
-  id: string;
-  planId: string;
-  executionType: string;
-  status: string;
-  startedAt: string | null;
-  completedAt: string | null;
-  initiatedBy: string | null;
-  createdAt: string;
-};
 
 // #6496: `formatDateTime` with no style options falls back to the runtime's
 // default `toLocaleString`, which on en-US renders the short numeric date
@@ -96,108 +71,30 @@ function statusBadge(status: string) {
   return <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">{status}</span>;
 }
 
-/**
- * #6382: the execute route answers a refusal as a bare machine token
- * (`{ error: 'no_restorable_snapshot' }`). Executing a recovery plan is the
- * highest-stakes button on this page, so every refusal it can raise gets a
- * sentence naming the missing prerequisite instead of the token. Unmapped
- * codes fall through to runAction's own message.
- */
-const EXECUTE_ERROR_KEYS: Record<string, string> = {
-  no_restorable_snapshot: 'dRDashboard.executeErrorNoRestorableSnapshot',
-  no_recovery_source: 'dRDashboard.executeErrorNoRecoverySource',
-  group_has_no_valid_devices: 'dRDashboard.executeErrorGroupHasNoValidDevices',
-  invalid_recovery_source_reference: 'dRDashboard.executeErrorInvalidSourceReference',
-  invalid_step_config: 'dRDashboard.executeErrorInvalidStepConfig',
-  resource_not_found: 'dRDashboard.executeErrorResourceNotFound',
-  backup_write_required: 'dRDashboard.executeErrorBackupWriteRequired',
-  step_type_unavailable: 'dRDashboard.executeErrorStepTypeUnavailable',
-};
-
 function DRDashboardInner() {
   const { t } = useTranslation('backup');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<DRTab>('plans', (h) => (h === 'executions' ? 'executions' : undefined));
-  const [plans, setPlans] = useState<DRPlan[]>([]);
-  const [executions, setExecutions] = useState<DRExecution[]>([]);
-  const [groupCounts, setGroupCounts] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const {
+    plans: planRead, planSizes, executions: executionRead, more, loading,
+    fetchPlans, fetchExecutions, refreshAll, loadMoreExecutions,
+  } = useDrDashboardData();
+  const plans = planRead.data;
+  const executions = executionRead.data;
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [executionViewId, setExecutionViewId] = useState<string | null>(null);
   const [executionPlan, setExecutionPlan] = useState<DRPlan | null>(null);
-  const [executionType, setExecutionType] = useState<'rehearsal' | 'failover' | 'failback'>('rehearsal');
-  const [startingExecution, setStartingExecution] = useState(false);
 
-  const fetchPlans = useCallback(async () => {
-    const plansResponse = await fetchWithAuth('/dr/plans');
-    if (!plansResponse.ok) throw new Error('Failed to load recovery plans');
-    const plansPayload = await plansResponse.json();
-    const nextPlans = (asList(plansPayload)) as DRPlan[];
-    setPlans(Array.isArray(nextPlans) ? nextPlans : []);
-
-    const details = await Promise.allSettled(
-      (Array.isArray(nextPlans) ? nextPlans : []).map(async (plan) => {
-        const detailResponse = await fetchWithAuth(`/dr/plans/${plan.id}`);
-        if (!detailResponse.ok) return [plan.id, 0] as const;
-        const detailPayload = await detailResponse.json();
-        const groups = detailPayload?.data?.groups ?? detailPayload?.groups ?? [];
-        return [plan.id, Array.isArray(groups) ? groups.length : 0] as const;
-      })
-    );
-
-    setGroupCounts(
-      details.reduce<Record<string, number>>((accumulator, result) => {
-        if (result.status === 'fulfilled') {
-          const [planId, count] = result.value;
-          accumulator[planId] = count;
-        }
-        return accumulator;
-      }, {})
-    );
-  }, []);
-
-  const fetchExecutions = useCallback(async () => {
-    const response = await fetchWithAuth('/dr/executions?limit=100');
-    if (!response.ok) throw new Error('Failed to load executions');
-    const payload = await response.json();
-    const nextExecutions = (asList(payload)) as DRExecution[];
-    setExecutions(Array.isArray(nextExecutions) ? nextExecutions : []);
-  }, []);
-
-  const refreshAll = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      await Promise.all([fetchPlans(), fetchExecutions()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load disaster recovery data');
-    } finally {
-      setLoading(false);
-    }
+  // Stable: a new callback on every render would restart the timer of the open view.
+  const refreshBehindView = useCallback(() => {
+    void fetchExecutions();
+    void fetchPlans();
   }, [fetchExecutions, fetchPlans]);
-
-  useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
-
-  const hasRunningExecution = useMemo(
-    () => executions.some((execution) => ['pending', 'running'].includes(execution.status)),
-    [executions]
-  );
-
-  useEffect(() => {
-    if (!hasRunningExecution) return;
-    const timer = window.setInterval(() => {
-      void fetchExecutions();
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [fetchExecutions, hasRunningExecution]);
 
   const planNames = useMemo(
     () =>
-      plans.reduce<Record<string, string>>((accumulator, plan) => {
+      (plans ?? []).reduce<Record<string, string>>((accumulator, plan) => {
         accumulator[plan.id] = plan.name;
         return accumulator;
       }, {}),
@@ -255,12 +152,6 @@ function DRDashboardInner() {
         }
       />
 
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       <div className="flex gap-1 border-b">
         {tabs.map((tab) => (
           <button
@@ -283,119 +174,185 @@ function DRDashboardInner() {
         ))}
       </div>
 
-      {activeTab === 'plans' && (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.name')}</th>
-                <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.status')}</th>
-                <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.rpoRto')}</th>
-                <th className="px-4 py-3 text-right font-medium">{t('dRDashboard.groups')}</th>
-                <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.updated')}</th>
-                <th className="px-4 py-3 text-right font-medium">{t('dRDashboard.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {plans.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
-                    {t('dRDashboard.noRecoveryPlansYetCreateAPlanTo')} </td>
-                </tr>
-              ) : (
-                plans.map((plan) => (
-                  <tr key={plan.id} className="border-b last:border-0 hover:bg-muted/30">
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-foreground">{plan.name}</div>
-                      {plan.description && <div className="max-w-[320px] truncate text-xs text-muted-foreground">{plan.description}</div>}
-                    </td>
-                    <td className="px-4 py-3">{statusBadge(plan.status)}</td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {plan.rpoTargetMinutes ?? '—'}{t('dRDashboard.m')} {plan.rtoTargetMinutes ?? '—'}{t('dRDashboard.m2')} </td>
-                    <td className="px-4 py-3 text-right font-medium text-foreground">{groupCounts[plan.id] ?? 0}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{formatDate(plan.updatedAt)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingPlanId(plan.id);
-                            setPlanEditorOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
-                        >
-                          <FilePenLine className="h-3.5 w-3.5" />
-                          {t('dRDashboard.edit')} </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExecutionPlan(plan);
-                            setExecutionType('rehearsal');
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
-                        >
-                          <PlayCircle className="h-3.5 w-3.5" />
-                          {t('dRDashboard.execute')} </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <StateRegion label={activeTab === 'plans' ? 'Plans' : 'Executions'} className="space-y-6">
+        {activeTab === 'plans' && planRead.error && (
+          <ErrorState
+            testId={plans ? 'dr-plans-stale' : 'dr-plans-load-failed'}
+            title={plans ? t('dRDashboard.plansStale', { time: formatDate(planRead.readAt) }) : t('dRDashboard.plansLoadFailed')}
+            message={planRead.error.message}
+            onRetry={planRead.error.retryable ? () => void fetchPlans() : undefined}
+          />
+        )}
 
-      {activeTab === 'executions' && (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.type')}</th>
-                <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.status')}</th>
-                <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.duration')}</th>
-                <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.initiatedBy')}</th>
-                <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.started')}</th>
-                <th className="px-4 py-3 text-right font-medium">{t('dRDashboard.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {executions.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
-                    {t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')} </td>
+        {activeTab === 'plans' && plans?.some((plan) => planSizes[plan.id] === null) && (
+          <ErrorState
+            testId="dr-plan-groups-failed"
+            title={t('dRDashboard.someGroupsUnread')}
+            onRetry={() => void fetchPlans()}
+          />
+        )}
+
+        {activeTab === 'plans' && plans && (
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-muted/50">
+                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.name')}</th>
+                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.status')}</th>
+                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.rpoRto')}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t('dRDashboard.groups')}</th>
+                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.updated')}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t('dRDashboard.actions')}</th>
                 </tr>
-              ) : (
-                executions.map((execution) => (
-                  <tr key={execution.id} className="border-b last:border-0 hover:bg-muted/30">
-                    <td className="px-4 py-3">
-                      <div className="font-medium capitalize text-foreground">{execution.executionType}</div>
-                      <div className="text-xs text-muted-foreground">{planNames[execution.planId] ?? execution.planId.slice(0, 8)}</div>
-                    </td>
-                    <td className="px-4 py-3">{statusBadge(execution.status)}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{formatDuration(execution.startedAt, execution.completedAt)}</td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {execution.initiatedBy ? execution.initiatedBy.slice(0, 8) : 'System'}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">{formatDate(execution.startedAt)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => setExecutionViewId(execution.id)}
-                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          {t('dRDashboard.view')} </button>
-                      </div>
+              </thead>
+              <tbody>
+                {plans.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
+                      {t('dRDashboard.noRecoveryPlansYetCreateAPlanTo')} </td>
+                  </tr>
+                ) : (
+                  plans.map((plan) => (
+                    <tr key={plan.id} className="border-b last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-foreground">{plan.name}</div>
+                        {plan.description && <div className="max-w-[320px] truncate text-xs text-muted-foreground">{plan.description}</div>}
+                      </td>
+                      <td className="px-4 py-3">{statusBadge(plan.status)}</td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {plan.rpoTargetMinutes ?? '—'}{t('dRDashboard.m')} {plan.rtoTargetMinutes ?? '—'}{t('dRDashboard.m2')} </td>
+                      <td className="px-4 py-3 text-right font-medium text-foreground" data-testid="dr-plan-group-count">
+                        {planSizes[plan.id]?.groups
+                          ?? (planSizes[plan.id] === null && <MissingValue reason="notReported" hint={t('dRDashboard.groupsUnread')} />)}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{formatDate(plan.updatedAt)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPlanId(plan.id);
+                              setPlanEditorOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
+                          >
+                            <FilePenLine className="h-3.5 w-3.5" />
+                            {t('dRDashboard.edit')} </button>
+                          <button
+                            type="button"
+                            onClick={() => setExecutionPlan(plan)}
+                            disabled={plan.status === 'archived'}
+                            aria-describedby={plan.status === 'archived' ? `dr-archived-${plan.id}` : undefined}
+                            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <PlayCircle className="h-3.5 w-3.5" />
+                            {t('dRDashboard.execute')} </button>
+                        </div>
+                        {plan.status === 'archived' && (
+                          <p id={`dr-archived-${plan.id}`} className="mt-1 text-right text-xs text-muted-foreground">
+                            {t('dRDashboard.archivedCannotExecute')}
+                          </p>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab === 'executions' && executionRead.error && (
+          <ErrorState
+            testId={executions ? 'dr-executions-stale' : 'dr-executions-load-failed'}
+            title={
+              executions
+                ? t('dRDashboard.executionsStale', { time: formatDate(executionRead.readAt) })
+                : t('dRDashboard.executionsLoadFailed')
+            }
+            message={executionRead.error.message}
+            onRetry={executionRead.error.retryable ? () => void fetchExecutions() : undefined}
+          />
+        )}
+
+        {activeTab === 'executions' && executions && (
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-muted/50">
+                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.type')}</th>
+                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.status')}</th>
+                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.duration')}</th>
+                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.initiatedBy')}</th>
+                  <th className="px-4 py-3 text-left font-medium">{t('dRDashboard.started')}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t('dRDashboard.actions')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {executions.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
+                      {executions.hasMore ? t('dRDashboard.executionsSearchedInPart') : t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')}
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
+                ) : (
+                  executions.rows.map((execution) => (
+                    <tr key={execution.id} className="border-b last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-3">
+                        <div className="font-medium capitalize text-foreground">{execution.executionType}</div>
+                        <div className="text-xs text-muted-foreground">{planNames[execution.planId] ?? execution.planId.slice(0, 8)}</div>
+                      </td>
+                      <td className="px-4 py-3">{statusBadge(execution.status)}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{formatDuration(execution.startedAt, execution.completedAt)}</td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {execution.initiatedBy ? execution.initiatedBy.slice(0, 8) : 'System'}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{formatDate(execution.startedAt)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setExecutionViewId(execution.id)}
+                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium hover:bg-muted"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            {t('dRDashboard.view')} </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab === 'executions' && executions?.hasMore && (
+          <div className="space-y-3 text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p>{executions.rows.length > 0 && t('dRDashboard.newestExecutions', { count: executions.rows.length })}</p>
+              <button
+                type="button"
+                onClick={() => void loadMoreExecutions()}
+                disabled={more === 'loading'}
+                className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                {more === 'loading' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                {t('dRDashboard.loadMore')}
+              </button>
+            </div>
+            {more === 'nothing' && <p role="status">{t('dRDashboard.nothingInThisPart')}</p>}
+            {more === 'failed' && (
+              <ErrorState
+                size="sm"
+                testId="dr-executions-more-failed"
+                title={t('dRDashboard.moreExecutionsFailed')}
+                onRetry={() => void loadMoreExecutions()}
+              />
+            )}
+          </div>
+        )}
+      </StateRegion>
 
       <DRPlanEditor
         open={planEditorOpen}
@@ -417,116 +374,23 @@ function DRDashboardInner() {
         open={!!executionViewId}
         executionId={executionViewId}
         onClose={() => setExecutionViewId(null)}
-        onUpdated={() => {
-          void fetchExecutions();
-          void fetchPlans();
-        }}
+        onUpdated={refreshBehindView}
       />
 
-      <Dialog
-        open={!!executionPlan}
-        onClose={() => {
-          if (!startingExecution) setExecutionPlan(null);
-        }}
-        title={t('dRDashboard.executeRecoveryPlan')}
-        maxWidth="md"
-        className="p-6"
-      >
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">{t('dRDashboard.launchExecution')}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('dRDashboard.startANewDrRunFor')} <span className="font-medium text-foreground">{executionPlan?.name}</span>.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => !startingExecution && setExecutionPlan(null)}
-            className="rounded-md p-1 hover:bg-muted"
-          >
-            <X className="h-4 w-4 text-muted-foreground" />
-          </button>
-        </div>
-
-        <div className="mt-5 grid gap-3">
-          {(['rehearsal', 'failover', 'failback'] as const).map((type) => (
-            <button
-              key={type}
-              type="button"
-              onClick={() => setExecutionType(type)}
-              className={cn(
-                'rounded-lg border p-4 text-left transition-colors',
-                executionType === type ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
-              )}
-            >
-              <div className="flex items-center gap-2 text-sm font-medium capitalize text-foreground">
-                {type === 'failover' ? <ShieldAlert className="h-4 w-4 text-primary" /> : <PlayCircle className="h-4 w-4 text-primary" />}
-                {type}
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {type === 'rehearsal'
-                  ? 'Run a test execution without treating it as a production failover.'
-                  : type === 'failover'
-                    ? 'Promote the plan into an active recovery event.'
-                    : 'Guide systems back to the primary environment after recovery.'}
-              </p>
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={() => setExecutionPlan(null)}
-            disabled={startingExecution}
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-          >
-            {t('dRDashboard.cancel')} </button>
-          <button
-            type="button"
-            onClick={async () => {
-              if (!executionPlan) return;
-              try {
-                setStartingExecution(true);
-                setError(undefined);
-                const payload = await runAction<{ data?: { id?: string }; id?: string } | null>({
-                  request: () =>
-                    fetchWithAuth(`/dr/plans/${executionPlan.id}/execute`, {
-                      method: 'POST',
-                      body: JSON.stringify({ executionType }),
-                    }),
-                  errorFallback: t('dRDashboard.executeErrorFallback'),
-                  // #6382: name the missing prerequisite rather than echoing the
-                  // server's machine token at the operator.
-                  friendly: (code) => {
-                    const key = EXECUTE_ERROR_KEYS[code];
-                    return key ? t(/* i18n-dynamic */ key) : undefined;
-                  },
-                });
-                const executionId = payload?.data?.id ?? payload?.id ?? null;
-                setExecutionPlan(null);
-                setActiveTab('executions');
-                window.location.hash = 'executions';
-                await fetchExecutions();
-                if (executionId) setExecutionViewId(executionId);
-              } catch (err) {
-                if (err instanceof ActionError && err.status === 401) return;
-                // A non-401 ActionError was already toasted by runAction; the
-                // inline banner repeats it beside the button that failed.
-                setError(
-                  err instanceof Error ? err.message : t('dRDashboard.executeErrorFallback')
-                );
-              } finally {
-                setStartingExecution(false);
-              }
-            }}
-            disabled={startingExecution}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-          >
-            {startingExecution ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-            {t('dRDashboard.startExecution')} </button>
-        </div>
-      </Dialog>
+      {executionPlan && (
+        <DRExecuteDialog
+          key={executionPlan.id}
+          plan={executionPlan}
+          onClose={() => setExecutionPlan(null)}
+          onStarted={(executionId) => {
+            setExecutionPlan(null);
+            setActiveTab('executions');
+            window.location.hash = 'executions';
+            void fetchExecutions();
+            if (executionId) setExecutionViewId(executionId);
+          }}
+        />
+      )}
     </div>
   );
 }

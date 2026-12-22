@@ -35,6 +35,7 @@ const CALL_SITE_EXCLUSIONS: Record<string, string> = {
   'extension-host-bridge': 'the extension host seal bridge; each extension column it serves is registered on its own (workspace_sources.credential_enc)',
   'sdk-interface': 'type declaration of the extension secrets interface, not a call',
   'in-memory-integration-settings': 'integration compatibility settings are held in per-process maps (routes/integrations.ts) and never persisted',
+  'paging-cursor': 'a position in a list that the caller holds and sends back; never persisted, and one that no longer opens is refused',
 };
 
 const SEAL_NAMES = ['encryptSecret', 'reencryptSecret', 'encryptForColumn'] as const;

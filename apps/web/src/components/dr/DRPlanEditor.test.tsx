@@ -9,7 +9,7 @@ import { useFeaturesStore } from '../../stores/featuresStore';
 const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
@@ -96,7 +96,6 @@ describe('DRPlanEditor step type', () => {
       const method = (init as RequestInit | undefined)?.method ?? 'GET';
       if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
       if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1' } });
-      if (url === '/dr/plans/plan-1/groups' && method === 'POST') return makeJsonResponse({ data: { id: 'group-1' } });
       return makeJsonResponse({}, false, 404);
     });
 
@@ -118,10 +117,10 @@ describe('DRPlanEditor step type', () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const groupCall = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/dr/plans/plan-1/groups' && (init as RequestInit | undefined)?.method === 'POST'
+      ([url, init]) => String(url) === '/dr/plans' && (init as RequestInit | undefined)?.method === 'POST'
     );
     expect(groupCall).toBeDefined();
-    const body = JSON.parse(String((groupCall![1] as RequestInit).body));
+    const body = JSON.parse(String((groupCall![1] as RequestInit).body)).groups[0];
     expect(body.devices).toEqual(['d-99']);
     expect(body.restoreConfig).toEqual({
       commandType: 'BARE_METAL_REBUILD',
@@ -140,7 +139,6 @@ describe('DRPlanEditor step type', () => {
       const method = (init as RequestInit | undefined)?.method ?? 'GET';
       if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
       if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1' } });
-      if (url === '/dr/plans/plan-1/groups' && method === 'POST') return makeJsonResponse({ data: { id: 'group-1' } });
       return makeJsonResponse({}, false, 404);
     });
     const onSaved = vi.fn();
@@ -159,9 +157,9 @@ describe('DRPlanEditor step type', () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const groupCall = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/dr/plans/plan-1/groups' && (init as RequestInit | undefined)?.method === 'POST'
+      ([url, init]) => String(url) === '/dr/plans' && (init as RequestInit | undefined)?.method === 'POST'
     );
-    expect(JSON.parse(String((groupCall![1] as RequestInit).body)).restoreConfig.waitTimeoutMinutes).toBe(1440);
+    expect(JSON.parse(String((groupCall![1] as RequestInit).body)).groups[0].restoreConfig.waitTimeoutMinutes).toBe(1440);
   });
 
   it('reads restoreConfig back into the form when editing and re-sends it unchanged', async () => {
@@ -225,7 +223,6 @@ describe('DRPlanEditor step type', () => {
       const method = (init as RequestInit | undefined)?.method ?? 'GET';
       if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
       if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1' } });
-      if (url === '/dr/plans/plan-1/groups' && method === 'POST') return makeJsonResponse({ data: { id: 'group-1' } });
       return makeJsonResponse({}, false, 404);
     });
     const onSaved = vi.fn();
@@ -243,9 +240,9 @@ describe('DRPlanEditor step type', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
 
     const groupCall = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/dr/plans/plan-1/groups' && (init as RequestInit | undefined)?.method === 'POST'
+      ([url, init]) => String(url) === '/dr/plans' && (init as RequestInit | undefined)?.method === 'POST'
     );
-    const { commandType } = JSON.parse(String((groupCall![1] as RequestInit).body)).restoreConfig;
+    const { commandType } = JSON.parse(String((groupCall![1] as RequestInit).body)).groups[0].restoreConfig;
     expect(commandType).toBe(stepType);
     expect(normalizeDrStepType(commandType)).toBe(commandType);
   });

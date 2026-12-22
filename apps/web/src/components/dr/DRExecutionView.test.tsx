@@ -6,16 +6,13 @@ import DRExecutionView from './DRExecutionView';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })),
 }));
 
 vi.mock('../shared/Dialog', () => ({
   Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div>{children}</div> : null),
-}));
-
-vi.mock('../shared/ConfirmDialog', () => ({
-  ConfirmDialog: () => null,
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -288,8 +285,46 @@ describe('DRExecutionView bare-metal recoveries', () => {
 
     render(<DRExecutionView open executionId="execution-2" onClose={() => {}} />);
 
-    fireEvent.click(await screen.findByTestId('dr-device-cancel-recovery'));
+    const cancelCalls = () => fetchMock.mock.calls.filter(([url]) => String(url) === '/backup/bmr/recoveries/rec-1/cancel').length;
+    await screen.findByText('srv-01');
+    fireEvent.click(screen.getByTestId('dr-device-cancel-recovery'));
+    // It asks first, and names the device (#14917 F11).
+    expect(screen.getByTestId('dr-cancel-recovery-dialog')).toHaveTextContent('srv-01');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the recovery' }));
+    expect(screen.queryByTestId('dr-cancel-recovery-dialog')).toBeNull();
+    expect(cancelCalls()).toBe(0);
+
+    fireEvent.click(screen.getByTestId('dr-device-cancel-recovery'));
+    fireEvent.click(screen.getByTestId('dr-cancel-recovery-confirm'));
     await waitFor(() => expect(screen.queryByTestId('dr-device-cancel-recovery')).toBeNull());
+    expect(screen.queryByTestId('dr-cancel-recovery-dialog')).toBeNull();
     expect(fetchMock.mock.calls.some(([url]) => String(url) === '/backup/bmr/recoveries/rec-1/cancel')).toBe(true);
+  });
+
+  it('takes back the message of a refused cancel once a later one went through', async () => {
+    let refuse = true;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/dr/executions/execution-2') {
+        return makeJsonResponse(makeExecution({ recoveryId: 'rec-1', recoveryStatus: refuse ? 'created' : 'failed' }));
+      }
+      if (url.startsWith('/devices/options?')) return makeJsonResponse(devicesPayload);
+      if (url.endsWith('/cancel') && init?.method === 'POST') {
+        return refuse ? makeJsonResponse({ error: 'Not now' }, false, 409) : makeJsonResponse({ id: 'rec-1', status: 'failed' });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+    render(<DRExecutionView open executionId="execution-2" onClose={() => {}} />);
+    const cancel = async () => {
+      fireEvent.click(await screen.findByTestId('dr-device-cancel-recovery'));
+      fireEvent.click(screen.getByTestId('dr-cancel-recovery-confirm'));
+    };
+    await cancel();
+    expect(await screen.findByText('Not now')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('dr-device-cancel-recovery')).toBeEnabled());
+    refuse = false;
+    await cancel();
+    await waitFor(() => expect(screen.queryByTestId('dr-device-cancel-recovery')).toBeNull());
+    expect(screen.queryByText('Not now')).toBeNull();
   });
 });

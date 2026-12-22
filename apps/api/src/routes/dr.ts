@@ -24,9 +24,11 @@ import {
 } from '../services/drExecutionService';
 import { isBareMetalRebuildConfig } from '../services/drBareMetalRebuildStep';
 import { DR_STEP_TYPE_UNAVAILABLE } from '../services/drStepFeature';
-import { drExecutionView } from '../services/drExecutionView';
+import { decodeDrExecutionCursor, drExecutionPage, drExecutionsAfter } from '../services/drExecutionCursor';
+import { drExecutionView, recordedDrExecutionGroups } from '../services/drExecutionView';
 import {
   addDrPlanGroup,
+  createDrPlan,
   deleteDrPlanGroup,
   DEPENDS_ON_GROUP_DENIED,
   DR_PLAN_EXECUTION_IN_PROGRESS,
@@ -38,11 +40,12 @@ import {
   type DrPlanWriteResult,
 } from '../services/drPlanWrites';
 import {
-  collectReadableDrRows,
   drGroupsReadable,
   drReadSiteCeiling,
   filterReadableDrExecutions,
   filterReadableDrPlans,
+  scanReadableDrRows,
+  type DrReadCursor,
 } from '../services/drReadAuthorization';
 
 export const drRoutes = new Hono();
@@ -272,24 +275,13 @@ drRoutes.post(
     const orgId = resolveOrgId(auth, c.req.query('orgId'));
     if (!orgId) return c.json({ error: 'orgId is required' }, 400);
 
-    const payload = c.req.valid('json');
-    const now = new Date();
-    const [row] = await db
-      .insert(drPlans)
-      .values({
-        orgId,
-        name: payload.name,
-        description: payload.description ?? null,
-        status: 'draft',
-        rpoTargetMinutes: payload.rpoTargetMinutes ?? null,
-        rtoTargetMinutes: payload.rtoTargetMinutes ?? null,
-        createdBy: auth.user?.id ?? null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+    const { groups = [], ...plan } = c.req.valid('json');
+    const denial = await authorizeProposedDevices(c, groups.flatMap((group) => group.devices ?? []), orgId);
+    if (denial) return denyDeviceScope(c, denial);
 
-    if (!row) return c.json({ error: 'Failed to create plan' }, 500);
+    const result = await createDrPlan({ orgId, createdBy: auth.user?.id ?? null, plan, groups });
+    if (result.status !== 'written') return planWriteRefusal(c, result);
+    const { plan: row, groups: createdGroups } = result.row;
 
     writeRouteAudit(c, {
       orgId,
@@ -297,9 +289,10 @@ drRoutes.post(
       resourceType: 'dr_plan',
       resourceId: row.id,
       resourceName: row.name,
+      details: { groupCount: createdGroups.length },
     });
 
-    return c.json({ data: row }, 201);
+    return c.json({ data: { ...row, groups: createdGroups } }, 201);
   }
 );
 
@@ -588,7 +581,7 @@ drRoutes.post(
     if (!orgId) return c.json({ error: 'orgId is required' }, 400);
 
     const { id: planId } = c.req.valid('param');
-    const { executionType } = c.req.valid('json');
+    const { executionType, updatedAt } = c.req.valid('json');
 
     const [plan] = await db
       .select()
@@ -628,6 +621,7 @@ drRoutes.post(
         executionType,
         initiatedBy: auth.user?.id ?? null,
         auth,
+        expectedUpdatedAt: updatedAt,
         // The same bar, checked against the definition the execution actually
         // captured under the plan lock (the check above read the plan earlier).
         validateDefinition: (groups) => {
@@ -679,31 +673,33 @@ drRoutes.get(
     }
 
     const limit = query.limit ?? 100;
+    const start = query.cursor === undefined ? undefined : decodeDrExecutionCursor(query.cursor);
+    if (start === null) return c.json({ error: 'Invalid cursor' }, 400);
+    const answer = (rows: Array<typeof drExecutions.$inferSelect>, stoppedAt?: DrReadCursor | null) => {
+      const { data, page } = drExecutionPage(rows, limit, stoppedAt);
+      return c.json({ data: data.map(drExecutionView), page });
+    };
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const allowedSiteIds = permissions?.allowedSiteIds;
     const siteCeiling = drReadSiteCeiling(auth, allowedSiteIds);
-    if (siteCeiling?.length === 0) return c.json({ data: [] });
+    if (siteCeiling?.length === 0) return answer([]);
 
-    const load = (cursor: { createdAt: Date; id: string } | undefined, pageSize: number) => {
+    // One row past the page says whether there are more.
+    const load = (cursor: DrReadCursor | undefined, pageSize: number) => {
       const pageConditions = [...conditions];
-      if (cursor) {
-        pageConditions.push(or(
-          lt(drExecutions.createdAt, cursor.createdAt),
-          and(eq(drExecutions.createdAt, cursor.createdAt), lt(drExecutions.id, cursor.id)),
-        )!);
-      }
+      if (cursor) pageConditions.push(drExecutionsAfter(cursor, orgId));
       return db.select().from(drExecutions).where(and(...pageConditions))
         .orderBy(desc(drExecutions.createdAt), desc(drExecutions.id)).limit(pageSize);
     };
-    if (siteCeiling === null) return c.json({ data: (await load(undefined, limit)).map(drExecutionView) });
+    if (siteCeiling === null) return answer(await load(start, limit + 1));
 
-    const visible = await collectReadableDrRows({
-      limit,
-      load,
-      filter: (rows) => filterReadableDrExecutions(rows, auth, orgId, allowedSiteIds),
+    const { rows, stoppedAt } = await scanReadableDrRows({
+      limit: limit + 1,
+      load: (cursor, pageSize) => load(cursor ?? start, pageSize),
+      filter: (candidates) => filterReadableDrExecutions(candidates, auth, orgId, allowedSiteIds),
     });
-    return c.json({ data: visible.map(drExecutionView) });
+    return answer(rows, stoppedAt);
   }
 );
 
@@ -725,20 +721,15 @@ drRoutes.get(
 
     if (!execution) return c.json({ error: 'Execution not found' }, 404);
 
-    // Include the plan and groups for context
     const [plan] = await db
       .select()
       .from(drPlans)
       .where(eq(drPlans.id, execution.planId))
       .limit(1);
 
-    const groups = plan
-      ? await db
-          .select()
-          .from(drPlanGroups)
-          .where(eq(drPlanGroups.planId, plan.id))
-          .orderBy(asc(drPlanGroups.sequence))
-      : [];
+    // The groups this execution was started with. The plan may have changed
+    // since, so its groups of today are never shown as part of the run.
+    const recordedGroups = recordedDrExecutionGroups(execution.results);
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const [visible] = await filterReadableDrExecutions(
@@ -747,7 +738,8 @@ drRoutes.get(
       orgId,
       permissions?.allowedSiteIds,
     );
-    if (!visible || !await drGroupsReadable(groups, auth, orgId, permissions?.allowedSiteIds)) {
+    const recordedRefs = (recordedGroups ?? []).map((group) => ({ planId: execution.planId, devices: group.devices }));
+    if (!visible || !await drGroupsReadable(recordedRefs, auth, orgId, permissions?.allowedSiteIds)) {
       return c.json({ error: 'Execution not found' }, 404);
     }
 
@@ -755,7 +747,8 @@ drRoutes.get(
       data: {
         ...drExecutionView(execution),
         plan: plan ?? null,
-        groups,
+        groups: recordedGroups ?? [],
+        groupsRecorded: recordedGroups !== null,
       },
     });
   }

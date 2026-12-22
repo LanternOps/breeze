@@ -180,11 +180,17 @@ An SLA config that targets no device and no group measures nothing. The dashboar
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/dr/plans` | Create DR plan |
+| POST | `/dr/plans` | Create DR plan (optional `groups`: saved with the plan or not at all) |
 | GET | `/dr/plans` | List plans |
 | GET | `/dr/plans/:id` | Get plan details |
 | POST | `/dr/plans/:id/groups` | Add recovery group |
-| POST | `/dr/plans/:id/execute` | Execute plan (`executionType`: rehearsal/failover/failback) |
-| GET | `/dr/executions` | List executions (query: `planId`) |
+| POST | `/dr/plans/:id/execute` | Execute plan (`executionType`: rehearsal/failover/failback; `updatedAt`: the plan's `updatedAt` as you read it) |
+| GET | `/dr/executions` | List executions, newest first (query: `planId`, `status`, `limit`, `cursor`) |
 | GET | `/dr/executions/:id` | Get execution details |
 | POST | `/dr/executions/:id/abort` | Abort running execution |
+
+In the `groups` of a new plan, `dependsOnIndex` is the position of an earlier group in the same list. When you create or update a plan or a group, `null` clears an optional field (`description`, `rpoTargetMinutes`, `rtoTargetMinutes`, `dependsOnGroupId`, `estimatedDurationMinutes`).
+
+Send `updatedAt` with every start of a plan: if the plan or a group changed since you read it, the answer is `409` `dr_plan_changed` and nothing runs. Without it, the plan runs as it is at that moment.
+
+The execution list answers `page: { hasMore, nextCursor }`. Pass `nextCursor` as `cursor` to read the executions older than that page. Go on while `hasMore` is `true`: a page can hold fewer executions than `limit`, or none, and still have more behind it. A cursor is opaque; send it back unchanged. The execution details answer the `groups` saved with the execution. `groupsRecorded` is `false`, and `groups` empty, when none were saved.

@@ -812,12 +812,15 @@ async function authorizeDrGroups(
  * approved intents, or two HTTP requests) waits for the first to commit, then
  * sees its pending execution and refuses, so no restore is sent twice.
  * An approved execution (`verified`) must still match the definition its
- * approval digest covered; anything else refuses with `dr_plan_changed`.
+ * approval digest covered; anything else refuses with `dr_plan_changed`. So
+ * does a start that names the plan revision its caller read
+ * (`expectedUpdatedAt`): every plan writer moves `updated_at` under this lock.
  */
 async function captureExecutionDefinition(
   planId: string,
   orgId: string,
   verified: VerifiedDrPlan | undefined,
+  expectedUpdatedAt: string | undefined,
   tx: Database,
 ): Promise<DrPlanGroupRecord[]> {
   if (verified && (verified.definition.planId !== planId || verified.definition.orgId !== orgId)) {
@@ -837,6 +840,9 @@ async function captureExecutionDefinition(
   if (verified && drPlanDefinitionDigest(live) !== verified.digest) {
     throw new DrPlanDefinitionError('dr_plan_changed');
   }
+  if (expectedUpdatedAt !== undefined && new Date(expectedUpdatedAt).getTime() !== new Date(live.updatedAt).getTime()) {
+    throw new DrPlanDefinitionError('dr_plan_changed');
+  }
   if (live.status === 'archived') throw new DrPlanDefinitionError('plan_archived');
   if (live.groups.some((group) => group.planId !== planId || group.orgId !== orgId)) {
     throw new Error('DR plan group does not belong to the plan being executed');
@@ -852,6 +858,8 @@ export async function createDrExecutionAndEnqueue(input: {
   auth: AuthContext;
   /** The definition an approved release verified; execution refuses unless the plan still matches it. */
   verifiedDefinition?: VerifiedDrPlan;
+  /** The plan's `updatedAt` as the caller read it; execution refuses a plan changed since. */
+  expectedUpdatedAt?: string;
   /** Caller-specific checks run against the captured groups before any execution row exists. */
   validateDefinition?: (groups: readonly DrPlanGroupRecord[]) => void | Promise<void>;
 }): Promise<DrExecutionRecord | null> {
@@ -863,7 +871,9 @@ export async function createDrExecutionAndEnqueue(input: {
   const now = new Date();
   const execution = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const tx = db;
-    const groups = await captureExecutionDefinition(input.planId, input.orgId, input.verifiedDefinition, tx);
+    const groups = await captureExecutionDefinition(
+      input.planId, input.orgId, input.verifiedDefinition, input.expectedUpdatedAt, tx,
+    );
     // A plan with a step type of a hidden feature is refused before any group runs, so a failover
     // never completes its earlier groups and then halts on that one. Dispatch checks again for
     // executions already running when the feature is hidden.

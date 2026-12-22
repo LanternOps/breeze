@@ -177,7 +177,7 @@ describe('DRDashboard', () => {
 
     render(<DRDashboard />);
 
-    expect(await screen.findByText(/Failed to load/i)).toBeTruthy();
+    expect(await screen.findByText('The recovery plans could not be loaded.')).toBeTruthy();
   });
 
   it('opens the create plan flow when the button is clicked', async () => {
