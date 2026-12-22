@@ -102,7 +102,8 @@ vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
 
-vi.mock('../services/softwarePolicyService', () => ({
+vi.mock('../services/softwarePolicyService', async (orig) => ({
+  ...(await orig<typeof import('../services/softwarePolicyService')>()),
   recordSoftwarePolicyAudit: vi.fn().mockResolvedValue(undefined),
 }));
 

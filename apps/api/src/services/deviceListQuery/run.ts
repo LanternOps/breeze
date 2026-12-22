@@ -180,7 +180,7 @@ export async function prepareDeviceListQuery(
   if (argResolvers.length === 0) return compiled;
   const resolved = new Map<string, unknown>();
   for (const { name, resolve } of argResolvers) {
-    resolved.set(name, await boundedRead(deadline, clock, (tx) => runOnDbTransaction(tx, () => resolve(auth, permissions))));
+    resolved.set(name, await boundedRead(deadline, clock, (tx) => runOnDbTransaction(tx, () => resolve(auth, permissions, query.scope))));
   }
   return compileDeviceListQuery(auth, permissions, query, resolved);
 }

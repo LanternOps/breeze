@@ -15,6 +15,10 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import postgres from 'postgres';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../db', async (importOriginal) =>
+  (await import('./softwareRemovalPushes.fixtures')).trackPushes(await importOriginal()));
+
 import { softwareRemovalTitleKey, type SoftwareRemovalSummary, type SoftwareInventoryObservationV2 } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
@@ -38,6 +42,7 @@ import { repairRemovalTargets, settleRemovalTarget, settleRemovalTargetsFromInve
 import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import { createDevice, createOrganization, createSite, deviceAgentId, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
+import { afterPushes } from './softwareRemovalPushes.fixtures';
 
 const asSystem = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
 
@@ -82,11 +87,11 @@ async function seed(): Promise<Fixture> {
 
 function call(env: TestEnvironment, method: 'GET' | 'POST', path: string, body?: unknown) {
   const app = new Hono().route('/software-inventory', softwareInventoryRemovalRoutes);
-  return app.request(path, {
+  return afterPushes(app.request(path, {
     method,
     headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  }));
 }
 
 async function remove(f: Fixture, deviceIds: string[], title: { name: string; vendor?: string } = { name: f.title, vendor: f.vendor }): Promise<string> {

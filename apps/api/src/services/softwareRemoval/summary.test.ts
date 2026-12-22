@@ -3,7 +3,9 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { softwareRemovalTitleKey } from '@breeze/shared';
 
 const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));
-vi.mock('../../db', () => ({ db: { execute } }));
+vi.mock('../../db', () => ({ db: { execute }, withDbTransaction: (fn: () => unknown) => fn() }));
+const { heldAutomaticUninstalls } = vi.hoisted(() => ({ heldAutomaticUninstalls: vi.fn(async () => new Map()) }));
+vi.mock('../softwareUninstallClaimHold', () => ({ heldAutomaticUninstalls }));
 
 import { summarizeRemovals } from './summary';
 
@@ -39,6 +41,8 @@ describe('summarizeRemovals', () => {
         { idx: 1, run_id: RUN_C, run_status: 'completed', target_status: 'uninstalled', in_sites: 5, recent_in_sites: 5, waiting_in_sites: 2, all_in_sites: true },
       ])
       .mockResolvedValueOnce([{ idx: 0, state: 'queued', n: 2 }, { idx: 0, state: 'failed', n: 1 }])
+      // The queued commands, none of them held.
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ idx: 1 }]);
     const summary = await summarizeRemovals({ auth, allowedSiteIds: ['site-1'], titles: titles.slice(0, 2) });
     expect(summary[softwareRemovalTitleKey('App 0')]).toEqual({
@@ -48,6 +52,42 @@ describe('summarizeRemovals', () => {
     expect(summary[softwareRemovalTitleKey('App 1', 'Example')]).toEqual({
       activeRunIds: [], counts: {}, stoppedCounts: { uninstalled: 3 }, finishedCounts: { uninstalled: 2 }, automatic: {}, keepRemoving: true, recentFailures: 2, refusal: null,
     });
+  });
+
+  it('counts the automatic uninstalls a maintenance window holds apart from the queued ones, with the end they share (#14841)', async () => {
+    const queued = [
+      { id: 'cmd-1', deviceId: RUN_A, type: 'software_uninstall', payload: {}, createdBy: null },
+      { id: 'cmd-2', deviceId: RUN_B, type: 'software_uninstall', payload: {}, createdBy: null },
+    ];
+    const endsAt = new Date('2026-12-22T14:00:00Z');
+    heldAutomaticUninstalls.mockResolvedValueOnce(new Map([['cmd-1', { endsAt }]]));
+    execute
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ idx: 0, state: 'queued', n: 2 }])
+      .mockResolvedValueOnce(queued)
+      .mockResolvedValueOnce([{ idx: 0, state: 'queued', n: 1, until: null }, { idx: 0, state: 'waiting', n: 1, until: '2026-12-22T14:00:00.000Z' }])
+      .mockResolvedValueOnce([]);
+    const summary = await summarizeRemovals({ auth, allowedSiteIds: null, titles: titles.slice(0, 1) });
+    expect(summary[softwareRemovalTitleKey('App 0')]).toMatchObject({
+      automatic: { queued: 1, waiting: 1 }, automaticWaitingUntil: '2026-12-22T14:00:00.000Z',
+    });
+    expect(heldAutomaticUninstalls).toHaveBeenLastCalledWith(queued, { maxDevices: expect.any(Number) });
+    const { params } = new PgDialect().sqlToQuery(execute.mock.calls[3]![0]);
+    expect(params).toContain(JSON.stringify({ [RUN_A]: endsAt.toISOString() }));
+  });
+
+  it('when the window read fails, they stay counted as queued and the summary still answers (#14841)', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    heldAutomaticUninstalls.mockRejectedValueOnce(new Error('no answer'));
+    execute
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ idx: 0, state: 'queued', n: 2 }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    const summary = await summarizeRemovals({ auth, allowedSiteIds: null, titles: titles.slice(0, 1) });
+    expect(summary[softwareRemovalTitleKey('App 0')]!.automatic).toEqual({ queued: 2 });
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
   });
 
   it('an empty site allowlist reads no run and no automatic uninstall, and counts nothing', async () => {
