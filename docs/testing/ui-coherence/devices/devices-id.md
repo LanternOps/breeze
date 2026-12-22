@@ -32,14 +32,14 @@ One line per tab. The marks above are for the shell and the tabs together.
 | Details | no difference beyond the date spellings under F18 |
 | Linked profiles | rule 9: F23. The list is the shared device list |
 | Hardware | no difference |
-| Software | rules 12 and 14: F14, F26 |
+| Software | rules 12 and 14: F14, F27 |
 | Patches | rule 9: F21 |
-| Vulnerabilities | rules 2, 4, 5, 9, 14 and 15: F10, F16, F17, F20, F22, F26 |
-| Disk Cleanup | rule 15: an error banner and "No snapshot for this volume yet" can show together (`components/devices/DeviceFilesystemTab.tsx:265-313`); same cause as F9 |
-| Security | rules 14 and 15: F9, F10, F26. No access is a state of its own |
+| Vulnerabilities | rules 2, 4, 5, 9, 14 and 15: F10, F16, F17, F20, F22, F27 |
+| Disk Cleanup | rule 15: an error banner and "No snapshot for this volume yet" can show together (`components/devices/DeviceFilesystemTab.tsx:265-313`); same kind as F28 |
+| Security | rules 14 and 15: F9, F10, F27. No access is a state of its own |
 | Workloads | follows the rules: filter in the hash, cap stated, Retry |
 | System restore | follows the rules: load more, Retry, links to the script run |
-| Peripherals | rules 2, 13 and 15: F9, F10, F16, F24 |
+| Peripherals | rules 2, 13 and 15: F10, F16, F24, F28 |
 | Management | no difference |
 | OneDrive | rule 15: F10 |
 | Configuration | rule 2: F16. Policy names otherwise link |
@@ -52,18 +52,18 @@ One line per tab. The marks above are for the shell and the tabs together.
 | Boot performance | no difference; it shows the newest 30 |
 | Event Log | rule 12: F14 |
 | Topology | a full-screen mode with its own overlay (`components/topology/TopologyEntry.tsx:138`) |
-| Monitoring | rules 14 and 15: F10, F26. Names link |
+| Monitoring | rule 14: F27. Names link |
 | Compliance | rule 2: F16 |
 | Activities | rules 4 and 12: F14, F18 |
 | Connections | no difference |
 | IP history | rule 12: F14 |
 | Change history | no difference beyond filters that are not in the hash |
-| Playbooks | rule 15: F9 |
-| Backup | rule 15: F9. Run now gives its reason as text |
+| Playbooks | rule 15: F28 |
+| Backup | rule 15: F28. Run now gives its reason as text |
 
 ## Findings
 
-### F1. A technician on the record cannot lock the device, send it a message, or add it to a group; those are only in the list's bulk bar.
+### F1. The record has no Lock, Send message or Add to group action; the list has them in its bulk bar.
 - Rule: 3. Mark: Partial.
 - Evidence: `components/devices/list/deviceActions.ts:102-117` is the list of record actions; the three are `bulk` only at `:373-374` and `:397-398`, verified in code.
 - Cost: B. Size: M.
@@ -93,13 +93,13 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Cost: C. Size: M.
 - Fix: `ActionMenu` for both widths. Filed: . Fixed: .
 
-### F6. When the record does not load, the only way on is Go back: there is no Retry, and no access, not found and a server fault look the same.
+### F6. When the record does not load, the only way on is Go back: there is no Retry, and no access reads the same as a server fault.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/devices/DeviceDetailPage.tsx:152-158` and `:906-930`, verified in code.
 - Cost: B. Size: M.
 - Fix: the shared error, not found and no-access states. Filed: . Fixed: .
 
-### F7. After a maintenance change, a site move or a wake, the whole record is replaced by a spinner and the open tab starts again.
+### F7. After a maintenance change, a move to another site or customer, or a wake, the whole record is replaced by a spinner and the open tab starts again.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/devices/DeviceDetailPage.tsx:600`, `:652`, `:1030`, `:1042` and `:1056` read without `silent`; the spinner is at `:894-904`, verified in code.
 - Cost: B. Size: S.
@@ -111,15 +111,15 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Cost: B. Size: S.
 - Fix: list the groups on the Details tab, each linking to its devices. Filed: . Fixed: .
 
-### F9. On a failed read, four tabs show an answer that is not true: Security says there is no data, Backup says to assign a policy, Peripherals shows zeros, Playbooks says there are no runs.
+### F9. When the security status cannot be read, the Security tab says there is no security data and shows no error.
 - Rule: 15. Mark: Partial.
-- Evidence: `components/security/DeviceSecurityStatus.tsx:142-150`; `components/backup/DeviceBackupTab.tsx:606-607` (its error banner is at `:648-652`); `components/devices/DevicePeripheralsTab.tsx:152` and `:186-189`; `components/devices/DevicePlaybookHistory.tsx:253-274`, verified in code.
+- Evidence: `components/security/DeviceSecurityStatus.tsx:142-150` returns before the error is drawn at `:198-202`; the read fails at `:82-86`, verified in code.
 - Cost: A. Size: S.
-- Fix: the shared error state in place of the empty state while the read has failed. Filed: . Fixed: .
+- Fix: the shared error state with Retry. Filed: . Fixed: .
 
-### F10. Vulnerabilities, OneDrive, Peripherals, Monitoring and the recovery keys show a load error without Retry.
+### F10. Vulnerabilities, OneDrive, Peripherals and the recovery keys show a load error without Retry.
 - Rule: 15. Mark: Partial.
-- Evidence: `components/devices/DeviceVulnerabilitiesTab.tsx:371-377`; `components/devices/DeviceOneDriveTab.tsx:96-105`; `components/devices/DevicePeripheralsTab.tsx:139-143`; `components/devices/DeviceMonitoringTab.tsx:120-123`; `components/security/RecoveryKeysPanel.tsx:244-246`, verified in code.
+- Evidence: `components/devices/DeviceVulnerabilitiesTab.tsx:371-377`; `components/devices/DeviceOneDriveTab.tsx:96-105`; `components/devices/DevicePeripheralsTab.tsx:139-143`; `components/security/RecoveryKeysPanel.tsx:244-246`, verified in code.
 - Cost: B. Size: S.
 - Fix: the shared error state with Retry. Filed: . Fixed: .
 
@@ -141,7 +141,7 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Cost: B. Size: M.
 - Fix: the shared filter bar with the Alerts list's fields. Filed: . Fixed: .
 
-### F14. Filters and pages inside most tabs are lost on reload and are not in a shared link.
+### F14. Filters and pages inside several tabs are lost on reload and are not in a shared link.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/devices/DeviceAlertHistory.tsx:72-77`; `components/devices/DeviceSoftwareInventory.tsx:134-139`; `components/devices/DeviceEventLogViewer.tsx:286-290`; `components/devices/DeviceIpHistoryTab.tsx:102-110`; `components/devices/DeviceLogsTab.tsx:179-191`, where editing a linked filter also clears the link (`:226-231`), verified in code.
 - Cost: B. Size: M.
@@ -153,7 +153,7 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Cost: B. Size: M.
 - Fix: `EntityLink`, which first needs a script kind. Filed: . Fixed: .
 
-### F16. Vulnerability ids, the policy behind a compliance check, a configuration policy's parent and a peripheral policy are plain text.
+### F16. Vulnerability ids, a configuration policy's parent and a peripheral policy are plain text, and a compliance check does not name its policy.
 - Rule: 2. Mark: Partial.
 - Evidence: `components/devices/DeviceVulnerabilitiesTab.tsx:319`; `components/devices/DeviceComplianceTab.tsx:227-229`, although the row has the policy id (`:11-12`); `components/devices/DeviceEffectiveConfigTab.tsx:589-597`; `components/devices/DevicePeripheralsTab.tsx:257`, verified in code.
 - Cost: C. Size: M.
@@ -163,9 +163,9 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 4. Mark: Partial.
 - Evidence: `apps/web/src/locales/en/devices.json:2676`, `:2678` and `:2710`, used at `components/devices/DeviceVulnerabilitiesTab.tsx:403` and `:525-526`, verified in code.
 - Cost: B. Size: S.
-- Fix: write the three strings in every language. Filed: . Fixed: .
+- Fix: write the three English strings, and check the languages that were translated from them. Filed: . Fixed: .
 
-### F18. The same last contact is written in two ways on one page: "25m ago" in the figures and the shared wording in the header.
+### F18. The same last contact is written in two ways on one page: "25m ago" in the figures and, for an offline device, the shared wording in the header.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/devices/DeviceDetails.tsx:230-248`, used at `:1080`, beside the shared `formatTimeAgo` at `:394`; the Activities tab and the activity feed on Overview each have one more (`components/devices/DeviceEventLogViewer.tsx:240-254`, `components/devices/DeviceActivityFeed.tsx:134-146`), verified in code.
 - Cost: C. Size: S.
@@ -177,11 +177,11 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Cost: C. Size: S.
 - Fix: translation keys. Filed: . Fixed: .
 
-### F20. The severity figures above the vulnerability table cannot be clicked, so the technician sets the filter by hand.
+### F20. The Vulnerabilities tab shows how many findings are critical or high, but cannot show only those.
 - Rule: 5. Mark: Partial.
-- Evidence: `components/devices/DeviceVulnerabilitiesTab.tsx:392-399`, verified in code.
-- Cost: C. Size: S.
-- Fix: make each figure a control that filters the table below. Filed: . Fixed: .
+- Evidence: `components/devices/DeviceVulnerabilitiesTab.tsx:392-399` draws the figures as plain text; the one filter is the status at `:401-408`, verified in code.
+- Cost: B. Size: M.
+- Fix: a severity filter that the figures set. Filed: . Fixed: .
 
 ### F21. Installing one patch starts at once, while installing all pending ones warns that the device may restart.
 - Rule: 9. Mark: Partial.
@@ -224,3 +224,9 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Evidence: `components/devices/DeviceSoftwareInventory.tsx:740-744`; `components/devices/DeviceVulnerabilitiesTab.tsx:521`; `components/security/RecoveryKeysPanel.tsx:406-407`; `components/devices/DeviceMonitoringTab.tsx:82`, verified in code.
 - Cost: C. Size: S.
 - Fix: `Dialog` and `ConfirmDialog`. Filed: . Fixed: .
+
+### F28. On a failed read, Backup, Peripherals and Playbooks show an error and, below it, content that says there is nothing: "assign a backup policy", zero events, no runs.
+- Rule: 15. Mark: Partial.
+- Evidence: `components/backup/DeviceBackupTab.tsx:648-652` with `:606-607` and `:766-771`; `components/devices/DevicePeripheralsTab.tsx:139-143` with `:152` and `:186-189`; `components/devices/DevicePlaybookHistory.tsx:253-274`, verified in code.
+- Cost: B. Size: S.
+- Fix: the shared error state in place of the content while the read has failed. Filed: . Fixed: .

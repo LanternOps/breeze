@@ -24,15 +24,15 @@
 
 ## Findings
 
-### F1. The technician cannot connect to a device from its row; they open the record first.
+### F1. Connect is missing from a device's row, which offers only a remote terminal; for a remote desktop the technician opens the record first.
 - Rule: 3. Mark: Partial.
-- Evidence: `components/devices/list/deviceActions.ts:457-463` defines Connect as the row's one primary action; the page passes no handler for it (`components/devices/DevicesPage.tsx:2159-2170`), verified in code.
+- Evidence: `components/devices/list/deviceActions.ts:457-463` defines Connect as the row's one primary action; the page passes no handler for it, only one for the terminal (`components/devices/DevicesPage.tsx:2159-2170`), verified in code.
 - Cost: A. Size: M.
 - Fix: pass a Connect handler that uses the record's launcher. Filed: . Fixed: .
 
 ### F2. A script cannot be scheduled from the dialog that runs it; the technician starts over in Automations.
 - Rule: 8. Mark: Fail.
-- Evidence: a search for `chedul` in `components/devices/ScriptPickerModal.tsx` finds nothing; the page opens it for every script run (`components/devices/DevicesPage.tsx:2542-2566` is the confirmation after it), verified in code.
+- Evidence: a search for `chedul` in `components/devices/ScriptPickerModal.tsx` finds nothing; the page opens that dialog at `components/devices/DevicesPage.tsx:2533-2540`, verified in code.
 - Cost: A. Size: L.
 - Fix: add a "when" choice to the one script dialog; scenario S8. Needs a spec: schedule choices are outside the shared-parts plan. Filed: . Fixed: .
 
@@ -48,59 +48,59 @@
 - Cost: C. Size: S.
 - Fix: add the row surface to those actions. Filed: . Fixed: .
 
-### F5. Removing a device can be undone for five seconds from a grid card, but not from a list row, and permanent delete asks in two different ways.
+### F5. Removing a device can be undone for five seconds from a grid card, but not from a list row.
 - Rule: 9. Mark: Partial.
-- Evidence: grid: `components/devices/DevicesPage.tsx:1071-1092` and `:1115-1131`; list: `:1720-1727` and `:1756-1765`, routed at `:2159-2166`, verified in code.
+- Evidence: grid: `components/devices/DevicesPage.tsx:1071-1092`; list: `:1720-1727`, routed at `:2159-2166`, verified in code.
 - Cost: B. Size: M.
 - Fix: one path for one device, whichever view it starts from. Filed: . Fixed: .
 
-### F6. When the uninstall is not confirmed, "Delete anyway" is offered from a grid card only; from the list the device is just reported as skipped.
+### F6. Deleting one device for good asks for the typed count in the list, and gives a five-second undo in the grid.
+- Rule: 9. Mark: Partial.
+- Evidence: list: `components/devices/DevicesPage.tsx:1756-1765`; grid: `:1115-1131`, verified in code.
+- Cost: B. Size: M.
+- Fix: one path for one device, whichever view it starts from. Filed: . Fixed: .
+
+### F7. When the uninstall is not confirmed, "Delete anyway" is offered from a grid card only; from the list the device is just reported as skipped.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/devices/DevicesPage.tsx:864-867` and `:2678-2690`, against `:1842-1850`, verified in code.
 - Cost: B. Size: M.
 - Fix: offer the same dialog from the list. Filed: . Fixed: .
 
-### F7. In the grid nothing can be selected, so there are no bulk actions there.
+### F8. In the grid nothing can be selected, so there are no bulk actions there.
 - Rule: 5. Mark: Partial.
 - Evidence: `components/shared/list/ObjectList.tsx:605-606` hands the rows over without selection; `components/devices/list/DeviceListView.tsx:1016-1035`, verified in code.
 - Cost: B. Size: M.
 - Fix: a tick box on the card, on the list's selection. Filed: . Fixed: .
 
-### F8. A grid card's name is not a link, so it cannot be opened in a new tab.
+### F9. A grid card's name is not a link, so it cannot be opened in a new tab.
 - Rule: 2. Mark: Partial.
 - Evidence: `components/devices/DeviceCard.tsx:302-304` and `:324-330`, verified in code.
 - Cost: C. Size: S.
 - Fix: `EntityLink`. Filed: . Fixed: .
 
-### F9. With all customers in view, a grid card does not say whose device it is.
+### F10. With all customers in view, a grid card does not say whose device it is.
 - Rule: 10. Mark: Partial.
 - Evidence: `components/devices/DeviceCard.tsx:498` shows the site only, verified in code.
 - Cost: B. Size: S.
 - Fix: the organization link beside the site. Filed: . Fixed: .
 
-### F10. A manual asset can be linked only to devices the list has already loaded.
+### F11. A manual asset can be linked only to devices the list has already loaded.
 - Rule: 5. Mark: Partial.
 - Evidence: `components/devices/DevicesPage.tsx:2457`; used at `components/devices/ManualAssetModal.tsx:333-334`, verified in code.
 - Cost: B. Size: S.
 - Fix: the shared device picker, which searches on the server. Filed: . Fixed: .
 
-### F11. Editing or removing a chip turns an "any of" filter into "all of", and the list changes without a word.
+### F12. Editing or removing a chip turns an "any of" filter into "all of", and the list changes without a word.
 - Rule: 6. Mark: Partial.
 - Evidence: `components/devices/DeviceFilterToolbar.tsx:388-397`, verified in code.
 - Cost: B. Size: M.
 - Fix: the shared filter bar keeps the operator. Filed: . Fixed: .
 
-### F12. A filter with nested conditions shows no chip and no Clear, so the list is narrowed without a sign.
+### F13. Nested conditions show no chip, and a filter made only of them shows no Clear either, so the list is narrowed without a sign.
 - Rule: 6. Mark: Partial.
 - Evidence: `components/devices/DeviceFilterToolbar.tsx:224-233`, `:706` and `:758`, verified in code.
 - Cost: B. Size: M.
 - Fix: the shared filter bar shows a filter it cannot draw as chips. Filed: . Fixed: .
-
-### F13. Each key typed in the search box asks the server again.
-- Rule: 6. Mark: Partial.
-- Evidence: `components/devices/DeviceFilterToolbar.tsx:556-564`, verified in code.
-- Cost: C. Size: M.
-- Fix: the shared filter bar waits 300 ms. Filed: . Fixed: .
 
 ### F14. The confirmation before a script run on several devices does not say how many are offline and will run it later.
 - Rule: 9. Mark: Partial.
@@ -110,7 +110,7 @@
 
 ### F15. The message after a queued script has no link to where the run waits.
 - Rule: 9. Mark: Partial.
-- Evidence: `components/devices/DevicesPage.tsx:832-839` and `:964-971`, verified in code.
+- Evidence: `components/devices/DevicesPage.tsx:832-839`, verified in code.
 - Cost: C. Size: S.
 - Fix: a link to the runs in the message. Filed: . Fixed: .
 

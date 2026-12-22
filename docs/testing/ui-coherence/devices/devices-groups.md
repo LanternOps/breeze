@@ -36,7 +36,7 @@
 - Cost: A. Size: L.
 - Fix: add a "when" choice to the one script dialog; scenario S8. Needs a spec: schedule choices are outside the shared-parts plan. Filed: . Fixed: .
 
-### F3. That dialog offers only the first 50 scripts, and an empty choice when the read fails.
+### F3. The script dialog for groups offers only the first 50 scripts, and an empty choice when the read fails.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/devices/DeviceGroupsPage.tsx:392-399`; the default page is 50 (`apps/api/src/routes/scripts.ts:96`), verified in code.
 - Cost: A. Size: S.
@@ -62,7 +62,7 @@
 
 ### F7. The chooser of a static group's members offers only the first 500 devices and is silently empty when the read fails.
 - Rule: 15. Mark: Partial.
-- Evidence: `components/devices/DeviceGroupFormDialog.tsx:376-381`, verified in code.
+- Evidence: the page hands over its own first page (`components/devices/DeviceGroupsPage.tsx:355-365` and `:1224`), and the search looks only in that (`components/devices/DeviceGroupFormDialog.tsx:426-433`), verified in code.
 - Cost: B. Size: M.
 - Fix: the shared device picker, which searches on the server. Filed: . Fixed: .
 
@@ -108,11 +108,11 @@
 - Cost: B. Size: S.
 - Fix: the organization link on each group. Filed: . Fixed: .
 
-### F15. The policy line reads "Group assignment: None", is English in every language, and does not link the policy.
+### F15. The policy line reads "Group assignment: None", which is not the name of the thing and is English in every language.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/devices/DeviceGroupsPage.tsx:1035-1037`, verified in code.
 - Cost: C. Size: S.
-- Fix: "Configuration policy" as a translated label, with a link. Filed: . Fixed: .
+- Fix: "Configuration policy" as a translated label. Filed: . Fixed: .
 
 ### F16. Some text on the page is English in every language.
 - Rule: 4. Mark: Partial.
@@ -149,3 +149,9 @@
 - Evidence: `components/devices/DeviceGroupsPage.tsx:861-878`, verified in code.
 - Cost: C. Size: S.
 - Fix: `PageHeader`. Filed: . Fixed: .
+
+### F22. A group shows the name of its configuration policy but does not link it.
+- Rule: 2. Mark: Partial.
+- Evidence: `components/devices/DeviceGroupsPage.tsx:1036`, verified in code.
+- Cost: C. Size: S.
+- Fix: a link to the policy. Filed: . Fixed: .

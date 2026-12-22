@@ -96,13 +96,19 @@
 - Cost: C. Size: S.
 - Fix: `useHashState`. Filed: . Fixed: .
 
-### F13. Export to PDF does nothing when the browser blocks the window, and Share falls back to a browser prompt.
+### F13. Share falls back to the browser's own prompt.
 - Rule: 14. Mark: Partial.
-- Evidence: `components/devices/DeviceCompare.tsx:1049-1053` and `:912`, verified in code.
+- Evidence: `components/devices/DeviceCompare.tsx:912`, verified in code.
 - Cost: C. Size: S.
-- Fix: a message for the blocked window; a `Dialog` with the link. Filed: . Fixed: .
+- Fix: a `Dialog` with the link. Filed: . Fixed: .
 
-### F14. The page header is written by hand instead of `PageHeader`.
+### F14. Export to PDF does nothing when the browser blocks the window.
+- Rule: 9. Mark: Fail.
+- Evidence: `components/devices/DeviceCompare.tsx:1049-1053`, verified in code.
+- Cost: C. Size: S.
+- Fix: a message that says so. Filed: . Fixed: .
+
+### F15. The page header is written by hand instead of `PageHeader`.
 - Rule: 13. Mark: Partial.
 - Evidence: `components/devices/DeviceCompare.tsx:1162-1202`, verified in code.
 - Cost: C. Size: S.
