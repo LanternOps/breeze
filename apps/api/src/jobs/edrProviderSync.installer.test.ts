@@ -111,7 +111,7 @@ vi.mock('../services/edrProviders/persist', () => ({
   applyDetectionStatusUpdates: async () => 0,
 }));
 vi.mock('../services/edrProviders/actionStatus', () => ({ pollEdrActionStatus: vi.fn(), EDR_ACTION_UNKNOWN_GIVEUP_MS: 1 }));
-vi.mock('../services/edrProviders/mapping', () => ({ autoMapEdrTenants: async () => ({ mapped: 0, suggestions: [] }) }));
+vi.mock('../services/edrProviders/mapping', () => ({ autoMapEdrTenants: async () => ({ mapped: 0, suggestions: [], skippedClaimed: 0 }) }));
 vi.mock('../services/edrProviders/alerts', () => ({
   evaluateEdrAlerts: async () => ({}), evaluateEdrEndpointHealth: async () => ({}), evaluateEdrStaleTenants: async () => ({}),
 }));
@@ -214,6 +214,21 @@ describe('installer material refresh in the inventory run', () => {
     s.listTenants.mockResolvedValue([vt('v-un')]);
     await syncEdrInventory(CONNECTION);
     expect(s.fetchInstallerMaterial).not.toHaveBeenCalled();
+  });
+
+  it('asks at the host the vendor lists THIS run, never the stored one; a rejected host is not asked at all (#8169)', async () => {
+    const stored = 'https://api-old.example.test';
+    s.tenants = [{ ...MAPPED, apiHost: stored }, { ...MAPPED2, apiHost: stored }];
+    s.listTenants.mockResolvedValue([
+      { ...vt('v-mapped'), apiHost: 'https://api-new.example.test' },
+      { ...vt('v-mapped2'), apiHost: 'https://api-new.example.test.evil.example' },
+    ]);
+    await syncEdrInventory(CONNECTION);
+    expect(s.fetchInstallerMaterial.mock.calls.map((c) => c[1])).toEqual([
+      { vendorTenantId: 'v-mapped', apiHost: 'https://api-new.example.test' },
+    ]);
+    // No outcome for the rejected one: its stored material is left as it is.
+    expect(outcomes().map((o) => o.tenantId)).toEqual(['t-mapped']);
   });
 
   it('a large backlog is capped per run, so installer links cannot hold up inventory', async () => {
