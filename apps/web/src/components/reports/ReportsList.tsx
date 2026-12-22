@@ -526,6 +526,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
    */
   const handleOpenLatest = async (report: Report) => {
     setOpeningReportId(report.id);
+    setPdfTooLarge(false);
     try {
       const res = await fetchWithAuth(
         `/reports/runs?reportId=${encodeURIComponent(report.id)}&status=completed&limit=1`,

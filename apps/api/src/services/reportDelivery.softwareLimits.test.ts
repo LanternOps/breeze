@@ -63,5 +63,7 @@ describe('failure notice', () => {
   it('names the reason when the caller passes one, escaped', async () => {
     await emailReportFailure({ reportName: 'Software', recipients: ['ops@example.com'], reason: 'Too many <rows>.' });
     expect(mail().html).toContain('Too many &lt;rows&gt;.');
+    // Running it again unchanged would only fail again.
+    expect(mail().html).not.toContain('run it manually');
   });
 });

@@ -93,8 +93,9 @@ export async function emailReportFailure(opts: {
       renderParagraph(
         `We couldn't generate <strong>${escapeHtml(opts.reportName)}</strong> for its scheduled run. No report was produced.`,
       ),
-      ...(opts.reason ? [renderParagraph(escapeHtml(opts.reason))] : []),
-      renderParagraph('Your team can run it manually, or wait for the next scheduled occurrence.'),
+      renderParagraph(opts.reason
+        ? escapeHtml(opts.reason)
+        : 'Your team can run it manually, or wait for the next scheduled occurrence.'),
       renderButton('View reports', `${base}/reports`),
     ].join(''),
   });
