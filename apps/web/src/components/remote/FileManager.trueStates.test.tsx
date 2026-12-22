@@ -25,7 +25,7 @@ let target: () => Response = () => answer({ data: [] });
  * The opened folder answers with `listing` and has a subfolder "Target"; a copy,
  * move or delete answers with `action`.
  */
-function open(path: string, listing: Record<string, unknown>, action?: () => Response) {
+function open(path: string, listing: Record<string, unknown>, action?: () => Response, osType = path.startsWith('/') ? 'linux' : 'windows') {
   const targetPath = under(path, 'Target');
   const data = listing.data as unknown[];
   const opened = { ...listing, data: listing.truncated ? data : [...data, { name: 'Target', path: targetPath, type: 'directory' }] };
@@ -35,7 +35,7 @@ function open(path: string, listing: Record<string, unknown>, action?: () => Res
     if (url.includes('/files/trash')) return answer(listing);
     return new URL(url, 'http://x').searchParams.get('path') === targetPath ? target() : answer(opened);
   });
-  render(<FileManager deviceId="device-1" deviceHostname="host-1" initialPath={path} osType={path.startsWith('/') ? 'linux' : 'windows'} />);
+  render(<FileManager deviceId="device-1" deviceHostname="host-1" initialPath={path} osType={osType} />);
 }
 
 const posted = () => {
@@ -106,6 +106,20 @@ describe('FileManager checks the target folder first', () => {
     fireEvent.click(await picker.findByText('Target'));
     await waitFor(() => expect(screen.getByTestId('folder-picker-refusal')).toBeInTheDocument());
     expect(selectFolder()).toBeDisabled();
+    expect(posts()).toHaveLength(0);
+  });
+
+  // A question too many does no harm; a file replaced without one does.
+  it.each([
+    ['Straße.txt', 'strasse.txt'],
+    ['ΟΔΟΣ.txt', 'οδος.txt'],
+    ['caf\u00e9.txt', 'cafe\u0301.txt'],
+  ])('on macOS asks before %s is replaced by %s', async (present, chosen) => {
+    target = () => answer(opened('/Users/ann/Target', [present]));
+    open('/Users/ann', opened('/Users/ann', [chosen]), done, 'macos');
+    await pick(chosen);
+    await run('Copy to');
+    expect(await screen.findByTestId('replace-names-list')).toHaveTextContent(chosen);
     expect(posts()).toHaveLength(0);
   });
 

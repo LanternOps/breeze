@@ -8,6 +8,7 @@ import {
   isPathRoot,
   isWindowsPath,
   joinRemotePath,
+  nameComparer,
   validateFolderName
 } from './filePathUtils';
 
@@ -301,6 +302,29 @@ describe('validateFolderName', () => {
 
   it('reports an invalid name ahead of a clash', () => {
     expect(validateFolderName('..', POSIX, ['..'])).toBe('invalid');
+  });
+});
+
+describe('nameComparer', () => {
+  const same = (path: string, osType: string, a: string, b: string) => {
+    const comparable = nameComparer(path, osType);
+    return comparable(a) === comparable(b);
+  };
+  it.each([
+    ['Straße.txt', 'strasse.txt'],
+    ['ΟΔΟΣ.txt', 'οδος.txt'],
+    ['caf\u00e9.txt', 'cafe\u0301.txt'],
+    ['Report.TXT', 'report.txt'],
+  ])('%s and %s are one name on macOS and Windows, two on Linux', (a, b) => {
+    expect(same('/Users', 'macos', a, b)).toBe(true);
+    expect(same('/Users', 'darwin', a, b)).toBe(true);
+    expect(same('C:\\', 'windows', a, b)).toBe(true);
+    expect(same('/home', 'linux', a, b)).toBe(false);
+  });
+
+  it('still lets a folder be created on Windows beside one that only folds to the same name', () => {
+    expect(validateFolderName('strasse', 'C:\\', ['Straße'], 'windows')).toBeNull();
+    expect(validateFolderName('strasse', '/Users', ['Straße'], 'macos')).toBe('exists');
   });
 });
 

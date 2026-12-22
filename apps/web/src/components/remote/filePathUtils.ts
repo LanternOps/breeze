@@ -1,3 +1,5 @@
+import { foldDeviceFileName } from '@breeze/shared';
+
 export type PathBreadcrumb = {
   readonly label: string;
   readonly path: string;
@@ -164,7 +166,8 @@ export function validateFolderName(
   if (name === '.' || name === '..' || /[\u0000-\u001f/\\]/.test(name)) return 'invalid';
   if (windows && (/[<>:"|?*]|[. ]$/.test(name) || isReservedWindowsName(name))) return 'invalid';
 
-  const comparable = nameComparer(parentPath, osType);
+  // Windows tells `Straße` and `strasse` apart, so only the case counts there.
+  const comparable = windows ? (value: string) => value.toLowerCase() : nameComparer(parentPath, osType);
   const taken = existingNames.some((existing) => comparable(existing) === comparable(name));
   return taken ? 'exists' : null;
 }
@@ -221,11 +224,10 @@ export function getInitialFilePath(os: DeviceOs): string {
   }
 }
 
-/** The form in which two names, or two paths, of a device are the same when it finds the same item under them. */
+/** The form in which two names, or two paths, are equal when the device may find one item under both. */
 export function nameComparer(path: string, osType?: string): (value: string) => string {
-  const mac = osType === 'macos' || osType === 'darwin';
-  if (mac) return (value) => value.normalize('NFC').toLowerCase();
-  return isWindowsPath(path) ? (value) => value.toLowerCase() : (value) => value;
+  const foldsNames = osType === 'macos' || osType === 'darwin' || isWindowsPath(path);
+  return foldsNames ? foldDeviceFileName : (value) => value;
 }
 
 export function isSameRemoteFolder(a: string, b: string, osType?: string): boolean {
