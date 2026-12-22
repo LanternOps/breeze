@@ -8,6 +8,7 @@ import {
   Trash2,
   Wrench,
   X,} from "lucide-react";
+import { SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS } from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
@@ -75,6 +76,8 @@ type Policy = {
     autoUninstall?: boolean;
     autoInstall?: boolean;
     gracePeriod?: number;
+    // Not shown in the editor; a save sends it back as stored.
+    cooldownMinutes?: number;
   } | null;
   createdAt?: string;
   updatedAt?: string;
@@ -542,6 +545,13 @@ export default function ComplianceDashboard({
   const handleFormSubmit = async (values: PolicyFormValues) => {
     setSubmitting(true);
     const isEdit = modalMode === "edit" && selectedPolicy;
+    const storedOptions = isEdit ? selectedPolicy.remediationOptions : null;
+    // An edit of a policy with no grace period writes one only when the person
+    // changed what the field showed (#14840). A new policy gets it explicitly.
+    const graceStaysUnset =
+      isEdit &&
+      storedOptions?.gracePeriod == null &&
+      values.gracePeriod === SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
     const body = {
       name: values.name,
       description: values.description || undefined,
@@ -569,8 +579,11 @@ export default function ComplianceDashboard({
           values.mode === "allowlist" ? values.allowUnknown : undefined,
       },
       enforceMode: values.enforceMode,
+      // The API replaces the stored object with this one, so the options the
+      // editor does not show (cooldownMinutes) go back as they were (#14840).
       remediationOptions: values.enforceMode
         ? {
+            ...storedOptions,
             autoUninstall: values.autoUninstall,
             // Arming is meaningless outside allowlist mode — only allowlist
             // rules ever produce a 'missing' violation. The checkbox unmounts
@@ -578,7 +591,7 @@ export default function ComplianceDashboard({
             // its last value, so guard here (same shape as allowUnknown).
             autoInstall:
               values.mode === "allowlist" ? values.autoInstall : undefined,
-            gracePeriod: values.gracePeriod,
+            gracePeriod: graceStaysUnset ? undefined : values.gracePeriod,
           }
         : undefined,
     };
@@ -729,7 +742,6 @@ export default function ComplianceDashboard({
     enforceMode: policy.enforceMode,
     autoUninstall: policy.remediationOptions?.autoUninstall ?? false,
     autoInstall: policy.remediationOptions?.autoInstall ?? false,
-    gracePeriod: policy.remediationOptions?.gracePeriod ?? 24,
   });
   if (loading) {
     return (
@@ -1217,7 +1229,13 @@ export default function ComplianceDashboard({
                 onCancel={closeModal}
                 defaultValues={
                   modalMode === "edit" && selectedPolicy
-                    ? policyToFormDefaults(selectedPolicy)
+                    ? {
+                        ...policyToFormDefaults(selectedPolicy),
+                        // What the compliance worker applies, unset included (#14840).
+                        gracePeriod:
+                          selectedPolicy.remediationOptions?.gracePeriod ??
+                          SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS,
+                      }
                     : modalMode === "create" && selectedPolicy
                       ? {
                           ...policyToFormDefaults(selectedPolicy),

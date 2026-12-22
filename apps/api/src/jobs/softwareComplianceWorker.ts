@@ -58,7 +58,7 @@ import {
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
-import { detectionRulesSchema } from '@breeze/shared';
+import { detectionRulesSchema, SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS } from '@breeze/shared';
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
 import {
   applyServiceRules,
@@ -219,7 +219,7 @@ function readRemediationOptions(raw: unknown): {
 } {
   if (!raw || typeof raw !== 'object') {
     return {
-      gracePeriodHours: 0,
+      gracePeriodHours: SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS,
       cooldownMinutes: REMEDIATION_COOLDOWN_DEFAULT_MINUTES,
     };
   }
@@ -227,7 +227,7 @@ function readRemediationOptions(raw: unknown): {
   const options = raw as Record<string, unknown>;
   const gracePeriodHours = typeof options.gracePeriod === 'number'
     ? Math.max(0, Math.min(24 * 90, Math.floor(options.gracePeriod)))
-    : 0;
+    : SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
   const cooldownMinutes = typeof options.cooldownMinutes === 'number'
     ? Math.max(1, Math.min(24 * 90 * 60, Math.floor(options.cooldownMinutes)))
     : REMEDIATION_COOLDOWN_DEFAULT_MINUTES;
