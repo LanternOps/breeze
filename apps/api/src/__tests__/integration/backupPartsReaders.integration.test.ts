@@ -16,8 +16,8 @@ vi.mock('../../middleware/orgReadOrOwnOrgRead', async original => ({
 
 import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
-  backupJobs, backupSeedSeries, backupSlaConfigs, backupSnapshots, configPolicyAssignments,
-  configPolicyBackupSettings, configPolicyFeatureLinks, configurationPolicies,
+  backupConfigs, backupJobs, backupSeedSeries, backupSlaConfigs, backupSnapshots, configPolicyAssignments,
+  configPolicyBackupSettings, configPolicyFeatureLinks, configurationPolicies, devices,
 } from '../../db/schema';
 import { latestSuccess } from '../../jobs/backupSlaWorker';
 import { dashboardRoutes } from '../../routes/backup/dashboard';
@@ -27,7 +27,7 @@ import { backupContinuityHandler } from '../../services/alertConditions/handlers
 import { getFirstPartyCoverageForDevices, getLargeBackupAttention, listBackupHealthRows, summarizeBackupHealth } from '../../services/backupHealthReadModel';
 import { backupDevicesPage } from '../../services/portal/backupReadModel';
 import { enrichedDevicesForOrg } from '../../services/portal/deviceReadModel';
-import { orgContext, seedWriteTenant, WRITE_IDENTITY } from './backupWriteFixtures';
+import { orgContext, seedWriteDevice, seedWriteTenant, WRITE_DESTINATION, WRITE_IDENTITY } from './backupWriteFixtures';
 import { getTestDb } from './setup';
 
 const HOUR = 3_600_000;
@@ -295,6 +295,49 @@ describe('the verdict of a large backup in parts', () => {
     await expectVerdict(w, 'healthy', 'parts');
   });
 
+  // The server's own time zone must not move the line.
+  it.each(['UTC', 'America/Denver', 'Pacific/Auckland'])('turns 48 hours after the last complete backup (server in %s)', async (zone) => {
+    const w = await world();
+    await openSeries(w, stalled);
+    await image(w);
+    const last = await run(w, { hours: 47.8 });
+    const before = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      await expectVerdict(w, 'healthy', 'stalled');
+      await getTestDb().update(backupJobs).set({ startedAt: ago(48.3), completedAt: ago(48.2) }).where(eq(backupJobs.id, last.jobId));
+      await expectVerdict(w, 'critical', 'stalled');
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+
+  it('does not take the backup to another destination entry for a backup of the selection', async () => {
+    const w = await world();
+    await openSeries(w, stalled);
+    const [other] = await getTestDb().insert(backupConfigs).values({
+      orgId: w.orgId, name: 'Second', type: 'file', provider: 's3', providerConfig: WRITE_DESTINATION,
+    }).returning();
+    await run({ ...w, configId: other!.id }, { hours: 2 });
+    await expectVerdict(w, 'critical', 'stalled');
+  });
+
+  it('keeps two devices of one organization apart', async () => {
+    const w = await world();
+    await openSeries(w, stalled);
+    await image(w);
+    const [device] = await getTestDb().select({ siteId: devices.siteId }).from(devices).where(eq(devices.id, w.deviceId));
+    const selection = { ...w, deviceId: await seedWriteDevice(w.orgId, device!.siteId), seriesId: null };
+    const second: World = { ...selection, base: await run(selection, { hours: 240 }) };
+    await openSeries(second);
+    await run(second, { hours: 2 });
+    const { rows } = await withDbAccessContext(orgContext(w.orgId), () => listBackupHealthRows({ orgIds: [w.orgId] }, { page: { limit: 5 } }));
+    expect(new Map(rows.map(row => [row.deviceId, [row.health, row.largeBackupStalled]]))).toEqual(new Map([
+      [w.deviceId, ['critical', true]], [second.deviceId, ['healthy', undefined]],
+    ]));
+  });
+
   it('leaves a device without an open later series exactly as it was', async () => {
     const w = await world();
     await image(w);
@@ -320,5 +363,7 @@ describe('the verdict of a large backup in parts', () => {
     expect(await list([w.deviceId])).toHaveLength(1);
     expect(await list([randomUUID()])).toEqual([]);
     expect(await list([])).toEqual([]);
+    await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, w.deviceId));
+    expect(await list(null)).toEqual([]);
   });
 });

@@ -270,7 +270,7 @@ function largeBackupsSql(orgId: SQL, deviceId: SQL, now: Date) {
       'stalled', s.hold is not distinct from 'stalled', 'stalledSince', s.stalled_since, 'openedAt', s.opened_at,
       'overdue', ${seriesOverdueSql(now)},
       'lastCompleteAt', (
-        select max(coalesce(bj.completed_at, bj.started_at)) at time zone 'UTC' from backup_jobs bj
+        select max(coalesce(bj.completed_at, bj.started_at)) from backup_jobs bj
         where bj.org_id = s.org_id and bj.device_id = s.device_id and bj.config_id = s.config_id
           and bj.feature_link_id is not distinct from s.feature_link_id
           and bj.backup_mode is not distinct from s.backup_mode
