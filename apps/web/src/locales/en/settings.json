@@ -7819,7 +7819,7 @@
       "nameRequired": "Name is required",
       "keyRequired": "Field key is required",
       "keyFormat": "Field key must start with a letter and contain only lowercase letters, numbers, and underscores",
-      "dropdownChoices": "Dropdown fields need at least 2 choices",
+      "dropdownChoices": "Dropdown fields need at least 2 choices with a label and a value",
       "save": "Failed to save custom field",
       "delete": "Failed to delete custom field",
       "organizationRequired": "Choose the organization this field is for.",

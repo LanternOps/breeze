@@ -328,4 +328,20 @@ describe('CustomFieldsPage rules of a field', () => {
     fireEvent.click(screen.getByTestId('custom-field-submit'));
     expect((await submitted()).options).toEqual({ minLength: 2, maxLength: 6 });
   });
+
+  it('counts only choices with a label and a value as choices', async () => {
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({
+      data: [customField({ type: 'dropdown', options: { choices: [{ label: 'Gold', value: 'gold' }, { label: 'Silver', value: 'silver' }] } })],
+    }));
+    render(<CustomFieldsPage />);
+    fireEvent.click(await screen.findByTitle('Edit'));
+    fireEvent.change(screen.getAllByPlaceholderText('Value')[1]!, { target: { value: ' ' } });
+    fireEvent.click(screen.getByTestId('custom-field-submit'));
+    expect(await screen.findByText('Dropdown fields need at least 2 choices with a label and a value')).toBeInTheDocument();
+    expect(mockedFetchWithAuth).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getAllByPlaceholderText('Value')[1]!, { target: { value: 's' } });
+    fireEvent.click(screen.getByTestId('custom-field-submit'));
+    expect((await submitted()).options.choices).toEqual([{ label: 'Gold', value: 'gold' }, { label: 'Silver', value: 's' }]);
+  });
 });

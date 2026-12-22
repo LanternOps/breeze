@@ -7819,7 +7819,7 @@
       "nameRequired": "O nome é obrigatório",
       "keyRequired": "A chave do campo é obrigatória",
       "keyFormat": "A chave do campo deve começar com uma letra e conter apenas letras minúsculas, números e sublinhados",
-      "dropdownChoices": "Os campos suspensos precisam de pelo menos duas opções",
+      "dropdownChoices": "Os campos suspensos precisam de pelo menos duas opções com rótulo e valor",
       "save": "Falha ao salvar o campo personalizado",
       "delete": "Falha ao excluir o campo personalizado",
       "organizationRequired": "Escolha a organização à qual este campo se destina.",

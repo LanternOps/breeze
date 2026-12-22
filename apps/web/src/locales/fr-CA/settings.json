@@ -7809,7 +7809,7 @@
       "nameRequired": "Le nom est requis",
       "keyRequired": "Une clé de champ est requise",
       "keyFormat": "La clé de champ doit commencer par une lettre et ne contenir que des lettres minuscules, des chiffres et des sous-points",
-      "dropdownChoices": "Les champs déroulants nécessitent au moins 2 choix",
+      "dropdownChoices": "Les champs déroulants nécessitent au moins 2 choix avec un libellé et une valeur",
       "save": "Impossible d’enregistrer un champ personnalisé",
       "delete": "Impossible de supprimer un champ personnalisé",
       "organizationRequired": "Choisissez l’organisation à laquelle ce champ est destiné.",

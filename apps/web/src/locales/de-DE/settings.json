@@ -7756,7 +7756,7 @@
       "nameRequired": "Name ist erforderlich",
       "keyRequired": "Feldschlüssel ist erforderlich",
       "keyFormat": "Der Feldschlüssel muss mit einem Buchstaben beginnen und darf nur Kleinbuchstaben, Zahlen und Unterstriche enthalten",
-      "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten",
+      "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten mit Bezeichnung und Wert",
       "save": "Das benutzerdefinierte Feld konnte nicht gespeichert werden",
       "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden",
       "organizationRequired": "Wählen Sie die Organisation, für die dieses Feld gilt.",

@@ -7809,7 +7809,7 @@
       "nameRequired": "Il nome è obbligatorio",
       "keyRequired": "La chiave campo è obbligatoria",
       "keyFormat": "La chiave campo deve iniziare con una lettera e contenere solo lettere minuscole, numeri e trattini bassi",
-      "dropdownChoices": "I campi dropdown richiedono almeno 2 scelte",
+      "dropdownChoices": "I campi dropdown richiedono almeno 2 scelte con etichetta e valore",
       "save": "Salvataggio campo personalizzato non riuscito",
       "delete": "Eliminazione campo personalizzato non riuscita",
       "organizationRequired": "Scegli l’organizzazione a cui è destinato questo campo.",

@@ -7756,7 +7756,7 @@
       "nameRequired": "El nombre es obligatorio",
       "keyRequired": "La clave de campo es obligatoria",
       "keyFormat": "La clave de campo debe comenzar con una letra y contener solo letras minúsculas, números y guiones bajos.",
-      "dropdownChoices": "Los campos desplegables necesitan al menos 2 opciones",
+      "dropdownChoices": "Los campos desplegables necesitan al menos 2 opciones con etiqueta y valor",
       "save": "No se pudo guardar el campo personalizado",
       "delete": "No se pudo eliminar el campo personalizado",
       "organizationRequired": "Elige la organización a la que pertenece este campo.",

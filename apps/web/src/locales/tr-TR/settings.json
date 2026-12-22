@@ -7819,7 +7819,7 @@
       "nameRequired": "İsim gerekli",
       "keyRequired": "Alan anahtarı gerekli",
       "keyFormat": "Alan anahtarı bir harfle başlamalı ve yalnızca küçük harf, rakam ve alt çizgi içermelidir",
-      "dropdownChoices": "Açılan alanlarda en az 2 seçenek olmalıdır",
+      "dropdownChoices": "Açılan alanlarda etiketi ve değeri olan en az 2 seçenek olmalıdır",
       "save": "Özel alan kaydedilemedi",
       "delete": "Özel alan silinemedi",
       "organizationRequired": "Bu alanın ait olduğu kuruluşu seçin.",

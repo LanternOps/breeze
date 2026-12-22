@@ -280,7 +280,9 @@ export default function CustomFieldsPage() {
       return;
     }
 
-    if (formType === 'dropdown' && dropdownChoices.length < 2) {
+    // A row without a label or a value is not saved, so it does not count either.
+    const completeChoices = dropdownChoices.filter((c) => c.label.trim() && c.value.trim());
+    if (formType === 'dropdown' && completeChoices.length < 2) {
       setFormError(t('customFieldsPage.errors.dropdownChoices'));
       return;
     }
@@ -309,9 +311,7 @@ export default function CustomFieldsPage() {
     try {
       const options: CustomFieldOptions = {};
       if (formType === 'dropdown') {
-        options.choices = dropdownChoices
-          .filter((c) => c.label && c.value)
-          .map(({ label, value }) => ({ label, value }));
+        options.choices = completeChoices.map(({ label, value }) => ({ label, value }));
       }
       if (formType === 'number') {
         if (formOptions.min !== undefined) options.min = formOptions.min;
