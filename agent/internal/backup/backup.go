@@ -572,7 +572,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
 		job.SeedResult = &SeedResult{Block: cfg.Block}
 		if declined {
-			job.SeedDecline = &SeedDecline{SeedDeclinedReason: "unsupported_destination"}
+			job.SeedDecline = &SeedDecline{SeedDeclinedReason: SeedDeclineOrdinaryRun}
 			if stream != nil {
 				stream.dropSeed = true
 			}
@@ -1606,7 +1606,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	}
 
 	if fileCount == 0 && seed != nil && seed.AutoSlice {
-		job.SeedDecline = &SeedDecline{SeedDeclinedReason: "unsupported_destination"}
+		job.SeedDecline = &SeedDecline{SeedDeclinedReason: SeedDeclineOrdinaryRun}
 		seed = nil
 	}
 	if fileCount == 0 && (seed == nil || stream.base == nil) {

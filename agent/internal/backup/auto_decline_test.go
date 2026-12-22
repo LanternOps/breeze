@@ -100,7 +100,11 @@ func TestAutoSliceDecline(t *testing.T) {
 			if expectFault && !injected {
 				t.Error("did not reach the intended write")
 			}
-			if err != nil || j.SeedDecline == nil || j.SeedDeclinedReason != "unsupported_destination" || j.SeedResult == nil || j.SeedResult.Fit || j.SeedResult.Coverage != nil {
+			reason := SeedDeclineOrdinaryRun
+			if mode == "digest support" {
+				reason = SeedDeclineUnsupportedDestination
+			}
+			if err != nil || j.SeedDecline == nil || j.SeedDeclinedReason != reason || j.SeedResult == nil || j.SeedResult.Fit || j.SeedResult.Coverage != nil {
 				t.Fatalf("result %+v decline %+v err %v", j.SeedResult, j.SeedDecline, err)
 			}
 			if mode == "all deleted" {

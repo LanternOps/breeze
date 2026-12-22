@@ -42,6 +42,15 @@ type SeedBlock struct {
 	LowWaterFraction   float64    `json:"lowWaterFraction"`
 }
 
+// Why a run with a seed block ended as an ordinary backup. An unsupported
+// destination cannot take slices at all, and holds the series. An ordinary run
+// is an auto-slice job that could not be sliced this time (disk space, work
+// folder, base): the server accepts it like any other backup.
+const (
+	SeedDeclineUnsupportedDestination = "unsupported_destination"
+	SeedDeclineOrdinaryRun            = "ordinary_run"
+)
+
 type SeedDecline struct {
 	SeedDeclinedReason string  `json:"seedDeclinedReason"`
 	SeedSeriesID       *string `json:"seedSeriesId"`
