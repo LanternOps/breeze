@@ -54,8 +54,9 @@ type ProtocolInfo struct {
 	BackupHypervCheckpointProtocolVersion int `json:"backupHypervCheckpointProtocolVersion"`
 	// BackupManifestProtocolVersion reports support for reading segmented
 	// snapshot manifests (0 = none, 1 = v4).
-	BackupManifestProtocolVersion int `json:"backupManifestProtocolVersion"`
-	BackupSeedProtocolVersion     int `json:"backupSeedProtocolVersion"`
+	BackupManifestProtocolVersion int  `json:"backupManifestProtocolVersion"`
+	BackupSeedProtocolVersion     int  `json:"backupSeedProtocolVersion"`
+	BackupSeedAutoSlice           bool `json:"backupSeedAutoSlice,omitempty"`
 }
 
 // BackupCommandRequest is sent from the agent to the backup helper.
@@ -98,6 +99,24 @@ func IsQueuedWorkload(commandType string) bool {
 		return true
 	}
 	return false
+}
+
+// SeedStopGrace is the time reserved for publishing a checkpoint on request.
+// Automatic slicing follows ordinary cancellation and gets no such grace.
+func (req BackupCommandRequest) SeedStopGrace() time.Duration {
+	if req.CommandType != CommandBackupRun {
+		return 0
+	}
+	var p struct {
+		Seed *struct {
+			AutoSlice          bool `json:"autoSlice"`
+			StopPublishSeconds int  `json:"stopPublishSeconds"`
+		} `json:"seed"`
+	}
+	if json.Unmarshal(req.Payload, &p) != nil || p.Seed == nil || p.Seed.AutoSlice {
+		return 0
+	}
+	return time.Duration(min(900, max(1, p.Seed.StopPublishSeconds))) * time.Second
 }
 
 // BackupCommandResult is sent from the backup helper to the agent.

@@ -7,6 +7,7 @@
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
 import { NO_VALUE_OPERATORS } from '@/components/devices/filterMigration';
 import { heldDateTimeInstant } from '@/lib/filterDateTime';
+import { fieldBaseKey } from '@/components/filters/fieldBaseKey';
 
 const isBlank = (v: unknown): boolean =>
   v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ||
@@ -55,7 +56,7 @@ export function conditionIsComplete(c: FilterCondition, field?: FilterFieldDefin
       const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
       return isNumber(o.amount) && typeof o.unit === 'string' && o.unit.trim() !== '';
     }
-    if (field.key !== 'software.version') {
+    if (fieldBaseKey(field) !== 'software.version') {
       if (field.type === 'number') return isNumber(v);
       if (field.type === 'boolean') return v === true || v === false || YES_NO_TEXTS.includes(v as string);
       if (isDateField(field)) return isReadableDate(v);

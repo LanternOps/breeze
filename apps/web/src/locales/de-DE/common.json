@@ -3256,6 +3256,38 @@
       "none": "Keine"
     }
   },
+  "filterBar": {
+    "addFilter": "Filter hinzufügen",
+    "advanced": "Erweitert",
+    "clear": "Filter zurücksetzen",
+    "filters": "Filter",
+    "filtersActive_one": "Filter ({{formatted}} aktiv)",
+    "filtersActive_other": "Filter ({{formatted}} aktiv)",
+    "quickFilters": "Schnellfilter",
+    "scrollLeft": "Filter nach links scrollen",
+    "scrollRight": "Filter nach rechts scrollen",
+    "remove": "Filter entfernen: {{filter}}",
+    "operator": "Vergleich für {{field}}",
+    "or": "oder",
+    "values_one": "{{formatted}} Wert",
+    "values_other": "{{formatted}} Werte",
+    "nested_one": "Gruppe mit {{formatted}} Bedingung",
+    "nested_other": "Gruppe mit {{formatted}} Bedingungen",
+    "openInAdvanced": "In „Erweitert“ öffnen",
+    "notApplied": "{{field}}: noch kein Wert",
+    "unknownField": "Unbekanntes Feld: {{field}}",
+    "refused": "Hier nicht verfügbar:",
+    "announce": {
+      "added": "Filter hinzugefügt: {{filter}}",
+      "removed": "Filter entfernt",
+      "cleared": "Filter zurückgesetzt"
+    },
+    "unreadable": {
+      "title": "Der Filter dieses Links kann hier nicht angewendet werden",
+      "description": "Es wurde nichts geladen, damit Sie keine Zeilen sehen, die der Filter ausschließt. Setzen Sie ihn zurück, um die Liste zu laden, oder legen Sie einen neuen Filter fest.",
+      "chip": "Filter nicht lesbar"
+    }
+  },
   "recordPage": {
     "moreActions": "Weitere Aktionen",
     "tabsLabel": "Bereiche dieses Datensatzes",

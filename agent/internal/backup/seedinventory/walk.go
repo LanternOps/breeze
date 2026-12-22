@@ -79,7 +79,7 @@ func (s *store) queueDir(root int, rel, path string, fi os.FileInfo, parent *os.
 
 // Relative names resolve against the current shadow copy. The identity
 // guards the gap between enqueue and listing within this walk.
-func (s *store) enqueue(q queuedDirectory) error {
+func encodeDirectory(q queuedDirectory) []byte {
 	b := make([]byte, queueHeader+len(q.rel))
 	order.PutUint32(b, uint32(q.root))
 	order.PutUint32(b[4:], uint32(len(q.rel)))
@@ -89,7 +89,11 @@ func (s *store) enqueue(q queuedDirectory) error {
 		b[32] = 1
 	}
 	copy(b[queueHeader:], q.rel)
-	n, err := s.queue.Write(b)
+	return b
+}
+
+func (s *store) enqueue(q queuedDirectory) error {
+	n, err := s.queue.Write(encodeDirectory(q))
 	s.QueueEnd += int64(n)
 	return err
 }

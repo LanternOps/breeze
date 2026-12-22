@@ -12,7 +12,7 @@ func TestSeedShutdown(t *testing.T) {
 		_, other := c.track("ordinary")
 		defer other()
 		ctx, done := c.track("seed")
-		unregister := c.registerSeedStop("seed", func() { t.Error("shutdown requested publication") })
+		unregister := c.registerSeedStop(seedRunRequest("seed"), func() { t.Error("shutdown requested publication") })
 		cleaned := make(chan struct{})
 		go func() {
 			<-ctx.Done()

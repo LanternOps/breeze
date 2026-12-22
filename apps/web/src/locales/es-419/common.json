@@ -3256,6 +3256,38 @@
       "none": "Ninguno"
     }
   },
+  "filterBar": {
+    "addFilter": "Agregar filtro",
+    "advanced": "Avanzado",
+    "clear": "Borrar filtros",
+    "filters": "Filtros",
+    "filtersActive_one": "Filtros ({{formatted}} activo)",
+    "filtersActive_other": "Filtros ({{formatted}} activos)",
+    "quickFilters": "Filtros rápidos",
+    "scrollLeft": "Desplazar filtros a la izquierda",
+    "scrollRight": "Desplazar filtros a la derecha",
+    "remove": "Quitar filtro: {{filter}}",
+    "operator": "Cómo se compara {{field}}",
+    "or": "o",
+    "values_one": "{{formatted}} valor",
+    "values_other": "{{formatted}} valores",
+    "nested_one": "Grupo con {{formatted}} condición",
+    "nested_other": "Grupo con {{formatted}} condiciones",
+    "openInAdvanced": "Abrir en Avanzado",
+    "notApplied": "{{field}}: aún sin valor",
+    "unknownField": "Campo desconocido: {{field}}",
+    "refused": "No disponible aquí:",
+    "announce": {
+      "added": "Filtro agregado: {{filter}}",
+      "removed": "Filtro quitado",
+      "cleared": "Filtros borrados"
+    },
+    "unreadable": {
+      "title": "El filtro de este enlace no se puede aplicar aquí",
+      "description": "No se cargó nada, para no mostrarle filas que el filtro excluye. Bórrelo para cargar la lista o defina un filtro nuevo.",
+      "chip": "No se puede leer el filtro"
+    }
+  },
   "recordPage": {
     "moreActions": "Más acciones",
     "tabsLabel": "Secciones de este registro",
