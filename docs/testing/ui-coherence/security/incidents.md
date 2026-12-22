@@ -13,7 +13,7 @@
 | 5 | Act on the set you see | Fail | code |
 | 6 | One filter language | Partial | code |
 | 7 | A view before a page | Pass | code |
-| 8 | One action, one dialog | Pass | code |
+| 8 | One action, one dialog | n/a: no action on the page | code |
 | 9 | Every action answers | n/a: no action on the page | code |
 | 10 | The customer is the spine | Fail | code |
 | 11 | One home, reachable by search | Partial | code |
@@ -40,9 +40,9 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: a `DeviceCell` column. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F3. A finding cannot be acted on here: "Promote from the EDR view" opens the general EDR page, not the finding.
+### F3. A finding cannot be acted on here: it links either to the provider's own portal or to the general EDR page, never to the finding in Breeze.
 - Rule: 3. Mark: Fail.
-- Evidence: `components/incidents/IncidentsPage.tsx:282-288`, verified in code.
+- Evidence: `components/incidents/IncidentsPage.tsx:271-289`, verified in code.
 - Cost: A. Size: M.
 - Fix: promote it in place, or link to the finding. Filed: . Fixed: .
 - Belongs to: this area.

@@ -17,7 +17,7 @@
 | 9 | Every action answers | Partial | code |
 | 10 | The customer is the spine | Fail | code |
 | 11 | One home, reachable by search | Pass | code |
-| 12 | State lives in the URL | Fail | code |
+| 12 | State lives in the URL | Partial | code |
 | 13 | One skeleton per page type | Partial | code |
 | 14 | One overlay grammar | Pass | code |
 | 15 | Every state is designed | Fail | code |
@@ -28,7 +28,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 | Tab | Where it differs |
 |---|---|
-| Scans | Reads the history device by device for the first 25 devices (F3). Its device picker is its own (F5). A device is plain text. |
+| Scans | Reads the history device by device for the first 25 devices (F3). Its device picker is its own (F5). The device of an active scan is plain text. |
 | Threats | The same data as the Threats page (F15). Its filters are not in the address. A device links to its record. |
 | Sweeps | Refreshes itself, has Retry and the shared dialog. It reads the newest 50 and does not say so (F6). |
 
@@ -62,7 +62,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: filter on the server. Filed: . Fixed: .
 - Belongs to: F4g.
 
-### F5. A scan can be started only on the first 100 devices; the picker has no search and does not say so.
+### F5. On this page a scan can be started only on the first 100 devices; the picker has no search and does not say so.
 - Rule: 8. Mark: Partial.
 - Evidence: `components/security/SecurityScanManager.tsx:129` and `:453-471`, verified in code.
 - Cost: A. Size: M.
@@ -76,11 +76,11 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: load more, with the total. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F7. A running scan cannot be stopped, though the server can do it.
+### F7. A scan that still waits cannot be cancelled here, though the server and the device's Security tab can do it.
 - Rule: 3. Mark: Partial.
-- Evidence: `apps/api/src/routes/security/scans.ts:85-107`; a search for `/cancel` in `components/security/SecurityScanManager.tsx` finds nothing, verified in code.
+- Evidence: `apps/api/src/routes/security/scans.ts:85-107`; a search for `/cancel` in `components/security/SecurityScanManager.tsx` finds nothing, against `components/devices/DeviceSecurityTab.tsx:174-178`, verified in code.
 - Cost: B. Size: S.
-- Fix: Cancel on the running scan. Filed: . Fixed: .
+- Fix: Cancel on a waiting scan. Filed: . Fixed: .
 - Belongs to: this area.
 
 ### F8. The Scans tab does not refresh itself, and has no Refresh button.
@@ -91,13 +91,13 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 
 ### F9. An open threat is not in the address, so it cannot be shared or reloaded.
-- Rule: 12. Mark: Fail.
+- Rule: 12. Mark: Partial.
 - Evidence: `components/security/SecurityScansPage.tsx:28-30`, verified in code.
 - Cost: B. Size: S.
 - Fix: the threat in the hash, or a route of its own. Filed: . Fixed: .
 - Belongs to: F4g.
 
-### F10. The device of a scan and of a threat's detail is plain text.
+### F10. The device of an active scan and of a threat's detail is plain text.
 - Rule: 2. Mark: Fail.
 - Evidence: `components/security/SecurityScanManager.tsx:597`; `components/security/ThreatDetail.tsx:398`, verified in code.
 - Cost: B. Size: S.

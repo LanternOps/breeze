@@ -22,7 +22,7 @@
 | 14 | One overlay grammar | Pass | code |
 | 15 | Every state is designed | Partial | code |
 
-Shared faults on this page, described once in the [area README](README.md#shared-faults): SF1 (rule 13).
+Shared faults on this page, described once in the [area README](README.md#shared-faults): SF1 (rule 13), SF8 (rule 13).
 
 ## Tabs
 

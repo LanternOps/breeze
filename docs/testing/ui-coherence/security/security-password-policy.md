@@ -63,7 +63,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 ### F6. The device named in the title of the details is plain text.
 - Rule: 2. Mark: Partial.
-- Evidence: `components/security/PasswordPolicyPage.tsx:305` opens the drawer with a name and no link, verified in code.
+- Evidence: `components/security/PasswordPolicyDetailsDrawer.tsx:17` passes the name only, verified in code.
 - Cost: C. Size: S.
 - Fix: `EntityLink`. Filed: . Fixed: .
 - Belongs to: this area.

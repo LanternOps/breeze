@@ -17,7 +17,7 @@
 | 9 | Every action answers | Partial | code |
 | 10 | The customer is the spine | Fail | code |
 | 11 | One home, reachable by search | Pass | code |
-| 12 | State lives in the URL | Fail | code |
+| 12 | State lives in the URL | Partial | code |
 | 13 | One skeleton per page type | Partial | code |
 | 14 | One overlay grammar | n/a: no overlay | code |
 | 15 | Every state is designed | Fail | code |
@@ -76,9 +76,9 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: a drawer with the detection. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F7. The filters are drawn separately on each tab and cannot find a finding by date or organization.
+### F7. The filters are drawn separately on each tab; only the SentinelOne tab can filter by date, and none by organization.
 - Rule: 6. Mark: Fail.
-- Evidence: `components/security/S1ThreatList.tsx:273-310`, `components/security/HuntressIncidentList.tsx:224-267` and `components/security/OtherEdrDetectionList.tsx:266-314`, verified in code.
+- Evidence: `components/security/S1ThreatList.tsx:273-327`, `components/security/HuntressIncidentList.tsx:224-267` and `components/security/OtherEdrDetectionList.tsx:266-314`, verified in code.
 - Cost: B. Size: M.
 - Fix: the shared filter bar. Filed: . Fixed: .
 - Belongs to: this area.

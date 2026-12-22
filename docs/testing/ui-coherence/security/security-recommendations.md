@@ -54,7 +54,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: a success message in `runAction`. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F5. A completed recommendation opens again at the next reading, and the page does not say so.
+### F5. A completed recommendation opens again at the next reading that still shows the problem, and the page does not say so.
 - Rule: 9. Mark: Partial.
 - Evidence: `apps/api/src/routes/security/helpers.ts:461-478`, verified in code.
 - Cost: B. Size: S.

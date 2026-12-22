@@ -56,7 +56,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: an organization column first; a view of covered and uncovered organizations needs a spec. Filed: . Fixed: .
 - Belongs to: needs a spec.
 
-### F4. The Overview does not name its period: it counts all events, while Events opens on the last seven days, so the two never agree.
+### F4. The Overview does not name its period: it counts all events, while Events opens on the last seven days, so the two can disagree.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/dnsSecurity/DnsSecurityOverviewTab.tsx:48-49` asks without a period; `components/dnsSecurity/DnsSecurityEventsTab.tsx:68`, verified in code.
 - Cost: B. Size: S.

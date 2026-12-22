@@ -26,7 +26,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 ## Findings
 
-### F1. When the protection tiles or the counts per provider cannot be read, the page shows dashes and no error.
+### F1. When the tiles cannot be read they show dashes, and when the counts per provider cannot be read that block is missing; neither case shows an error.
 - Rule: 15. Mark: Partial.
 - Evidence: the failure is only logged (`components/security/AntivirusPage.tsx:48-51`, `:63`) and nothing below the tiles says so (`:162`), verified in code.
 - Cost: B. Size: S.
@@ -47,7 +47,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: more colours, or one "other" slice after the fourth. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F4. The page is the Devices list with four columns and a filter, at an address of its own.
+### F4. The page is the Devices list with three columns and a filter, at an address of its own.
 - Rule: 7. Mark: Partial.
 - Evidence: `components/security/AntivirusPage.tsx:117-157` draws the tiles, and the rest is `components/security/securityDeviceList.tsx`, verified in code.
 - Cost: C. Size: M.

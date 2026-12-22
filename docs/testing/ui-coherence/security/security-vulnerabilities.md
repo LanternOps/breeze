@@ -26,7 +26,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 ## Findings
 
-### F1. Quarantine and Remove give no message; the rows stay Active, because the action only waits for the device.
+### F1. Quarantine and Remove give no message when they succeed; the rows stay Active, because the action only waits for the device.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/security/VulnerabilitiesPage.tsx:153-173`; the server only queues (`apps/api/src/routes/security/helpers.ts:1054-1102`), verified in code.
 - Cost: A. Size: S.
@@ -96,9 +96,9 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: the actions of the threat on the row. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F11. The filters are drawn on the page and cannot find threats by device or by date.
+### F11. The filters are drawn on the page and cannot find threats by date; that the search also takes a device name is not said.
 - Rule: 6. Mark: Partial.
-- Evidence: `components/security/VulnerabilitiesPage.tsx:303-360`, verified in code.
+- Evidence: `components/security/VulnerabilitiesPage.tsx:303-360`; the search at `apps/api/src/routes/security/threats.ts:69-78`, verified in code.
 - Cost: B. Size: M.
 - Fix: the shared filter bar. Filed: . Fixed: .
 - Belongs to: F4g.

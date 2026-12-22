@@ -36,7 +36,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 ## Findings
 
-### F1. The Rules tab shows "Require approval" as the default when the setting was not read, which is always so with all organizations in view.
+### F1. The Rules tab shows "Require approval" as the default when the setting was not read, which is always so with all organizations in view when there is more than one.
 - Rule: 15. Mark: Fail.
 - Evidence: the starting value is at `components/pam/PamRulesTab.tsx:72` and a failed read is ignored (`:94-104`); without one organization the server refuses the read (`apps/api/src/routes/pam.ts:1472-1477`), verified in code.
 - Cost: A. Size: S.

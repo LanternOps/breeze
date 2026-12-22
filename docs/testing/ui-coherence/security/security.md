@@ -6,9 +6,9 @@
 
 | # | Rule | Mark | Checked |
 |---|---|---|---|
-| 1 | One object, one view | n/a: no object list | code |
+| 1 | One object, one view | n/a: only a short preview of flagged devices | code |
 | 2 | Everything named is a link | Partial | code |
-| 3 | An object carries its actions | n/a: no object rows | code |
+| 3 | An object carries its actions | n/a: only a short preview of flagged devices | code |
 | 4 | One name per thing | Partial | code |
 | 5 | Act on the set you see | Partial | code |
 | 6 | One filter language | n/a: no filter | code |
@@ -40,9 +40,9 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: say how many devices reported. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F3. When one endpoint protection provider cannot be read, its card is missing and nothing says so.
+### F3. When one endpoint protection provider cannot be read while the other one is shown, its card is missing and nothing says so.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/security/EdrSummaryPanel.tsx:138-148` shows an error only when both fail; `:171` draws what loaded, verified in code.
+- Evidence: `components/security/EdrSummaryPanel.tsx:138-148` shows an error only when neither card is drawn; `:171` draws what loaded, verified in code.
 - Cost: A. Size: S.
 - Fix: `PartialFailureNotice` with the provider's name. Filed: . Fixed: .
 - Belongs to: S1.

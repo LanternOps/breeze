@@ -40,14 +40,14 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: a separate "not reported" value in the row, the filter and the tiles. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F3. An account shows a password age of 0 days when the age is not known.
+### F3. Every account shows a password age of 0 days, because the agent does not send the age.
 - Rule: 15. Mark: Fail.
-- Evidence: `apps/api/src/routes/security/helpers.ts:810-813`, drawn at `components/security/AdminAuditPage.tsx:413-415`, verified in code.
+- Evidence: `apps/api/src/routes/security/helpers.ts:810-813`, drawn at `components/security/AdminAuditPage.tsx:413-415`; a search of `agent/internal/security/` for `passwordAge` finds nothing, verified in code.
 - Cost: B. Size: S.
 - Fix: send no value, and draw `MissingValue`. Filed: . Fixed: .
 - Belongs to: S1.
 
-### F4. "Weak password" is given to any password older than 180 days; nothing measured its strength.
+### F4. The page counts "weak passwords", which means a password older than 180 days; the agent sends no age, so the number stays 0.
 - Rule: 4. Mark: Partial.
 - Evidence: `apps/api/src/routes/security/helpers.ts:826-828`, verified in code.
 - Cost: B. Size: S.

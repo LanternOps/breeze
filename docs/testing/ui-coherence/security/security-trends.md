@@ -47,7 +47,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: a level arrow. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F4. The dates under the chart are raw timestamps.
+### F4. The dates under the chart are not in the user's own date format (they read 2026-12-22).
 - Rule: 4. Mark: Partial.
 - Evidence: `components/security/TrendsPage.tsx:300-301`, verified in code.
 - Cost: C. Size: S.

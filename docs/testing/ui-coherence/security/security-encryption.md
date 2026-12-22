@@ -54,16 +54,16 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: `useHashState` for the open device. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F5. The state of a volume is shown as the code the device sent.
+### F5. The state of a BitLocker volume is shown as its code, such as "FullyEncrypted": the list of labels does not know those names.
 - Rule: 4. Mark: Partial.
-- Evidence: `components/security/encryptionLabels.ts:41-49`, verified in code.
+- Evidence: `apps/api/src/services/deviceListQuery/projections/securityStatusValues.ts:245-246` sends them, and `components/security/encryptionLabels.ts:12-17` has none of them; drawn at `components/security/EncryptionDetailsDrawer.tsx:52`, verified in code.
 - Cost: C. Size: S.
-- Fix: translated labels, with the code only for an unknown value. Filed: . Fixed: .
+- Fix: translated labels for the BitLocker states. Filed: . Fixed: .
 - Belongs to: this area.
 
 ### F6. The device named in the title of the details is plain text.
 - Rule: 2. Mark: Partial.
-- Evidence: `components/security/EncryptionPage.tsx:369` opens the drawer with a name and no link, verified in code.
+- Evidence: `components/security/EncryptionDetailsDrawer.tsx:24` passes the name only, verified in code.
 - Cost: C. Size: S.
 - Fix: `EntityLink`. Filed: . Fixed: .
 - Belongs to: this area.

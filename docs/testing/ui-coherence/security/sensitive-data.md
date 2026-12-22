@@ -30,7 +30,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 |---|---|
 | Dashboard | Charts count closed findings too (F5). |
 | Findings | Says that the search covers only the loaded page. The device is plain text (F2). |
-| Scans | The newest 50, without a word (F6). A scan opens nothing (F13). |
+| Scans | The newest 50, without a word (F6). A scan opens nothing (F12). |
 | Policies | The only tab with a named owner. The form opens in the page. |
 
 ## Findings
@@ -84,63 +84,56 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: name it "Last seen". Filed: . Fixed: .
 - Belongs to: this area.
 
-### F8. Any scan without an end time reads "Running...", also one that failed.
-- Rule: 15. Mark: Fail.
-- Evidence: `components/sensitiveData/ScansTab.tsx:77`, verified in code.
-- Cost: B. Size: S.
-- Fix: go by the status. Filed: . Fixed: .
-- Belongs to: this area.
-
-### F9. Closing the dialog with its cross after a removal leaves the old list.
+### F8. Closing the dialog with its cross after a removal leaves the old list.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/sensitiveData/RemediationModal.tsx:94-113`, verified in code.
 - Cost: B. Size: S.
 - Fix: reload after any close. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F10. Starting a scan gives no message.
+### F9. Starting a scan gives no message.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/sensitiveData/CreateScanModal.tsx:88-104` and `components/sensitiveData/ScansTab.tsx:70-73`, verified in code.
 - Cost: B. Size: S.
 - Fix: `runAction` with a success message. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F11. When policies cannot be read, the scan dialog shows an empty choice.
+### F10. When policies cannot be read, the scan dialog shows an empty choice.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/sensitiveData/CreateScanModal.tsx:34-43`, verified in code.
 - Cost: B. Size: S.
 - Fix: the error with Retry in the dialog. Filed: . Fixed: .
 - Belongs to: S1.
 
-### F12. A finding's device has no menu, so Connect or Run script means finding the device again.
+### F11. A finding's device has no menu, so Connect or Run script means finding the device again.
 - Rule: 3. Mark: Partial.
 - Evidence: `components/sensitiveData/FindingsTab.tsx:299`, verified in code.
 - Cost: B. Size: S.
 - Fix: comes with `DeviceCell`. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F13. A scan cannot be opened: not its findings, not the reason it failed.
+### F12. A scan cannot be opened: not its findings, not the reason it failed.
 - Rule: 2. Mark: Fail.
 - Evidence: `components/sensitiveData/ScansTab.tsx:146-152`; the server has a scan's detail (`apps/api/src/routes/sensitiveData.ts:632`), verified in code.
 - Cost: B. Size: M.
 - Fix: open the findings of the scan. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F14. The search on Findings looks only through the loaded page.
+### F13. The search on Findings looks only through the loaded page.
 - Rule: 6. Mark: Partial.
 - Evidence: `components/sensitiveData/FindingsTab.tsx:114-124`; the page says so at `:339-347`, verified in code.
 - Cost: B. Size: M.
 - Fix: search on the server. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F15. Scan policies are made here, while the page itself points to configuration policies for the same subject.
+### F14. Scan policies are made here, while the page itself points to configuration policies for the same subject.
 - Rule: 11. Mark: Partial.
 - Evidence: `components/sensitiveData/PoliciesTab.tsx:285-293`, verified in code.
 - Cost: B. Size: M.
 - Fix: one home for the setting. Filed: . Fixed: .
 - Belongs to: needs a spec.
 
-### F16. Switching a policy on or off gives no message.
+### F15. Switching a policy on or off gives no message.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/sensitiveData/PoliciesTab.tsx:252-270`, verified in code.
 - Cost: C. Size: S.

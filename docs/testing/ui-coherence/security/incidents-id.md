@@ -14,7 +14,7 @@
 | 6 | One filter language | n/a: no list to filter | code |
 | 7 | A view before a page | Pass | code |
 | 8 | One action, one dialog | Pass | code |
-| 9 | Every action answers | n/a: no action but isolation | code |
+| 9 | Every action answers | Pass | code |
 | 10 | The customer is the spine | Fail | code |
 | 11 | One home, reachable by search | Pass | code |
 | 12 | State lives in the URL | Fail | code |
@@ -28,7 +28,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 | Tab | Where it differs |
 |---|---|
-| Timeline | Newest first, with names of people. Nothing can be added to it. |
+| Timeline | Newest first. It says only Technician, Breeze AI or System, not who. Nothing can be added to it. |
 | Evidence | Kind and collector are codes. The hash is cut and cannot be copied (F6). |
 | Actions | Does not say that an action was reversed (F4). |
 
@@ -76,7 +76,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: a copy button for the whole hash. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F7. An incident that does not exist shows a general error with "Try again".
+### F7. An incident that does not exist says "Incident not found" and offers "Try again", which cannot help.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/incidents/IncidentDetailPage.tsx:120-123` and `:162-171`, verified in code.
 - Cost: B. Size: S.

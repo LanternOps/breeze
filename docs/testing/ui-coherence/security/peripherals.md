@@ -29,11 +29,11 @@ Shared faults on this page, described once in the [area README](README.md#shared
 | Tab | Where it differs |
 |---|---|
 | Policies | At most 100, without a word (F2). No organization column. |
-| Activity | Pages with "from–to of total". Its filters are not in the address and have no labels (F6). The same part is on the device record. |
+| Activity | Pages with "from–to of total". Its filters are not in the address and most have no label (F6). The same part is on the device record. |
 
 ## Findings
 
-### F1. A policy cannot be aimed: a new one always covers the whole organization, and the form offers no site, group or device.
+### F1. A policy cannot be aimed: a new one covers a whole organization or all organizations, and the form offers no site, group or device.
 - Rule: 5. Mark: Fail.
 - Evidence: `components/peripherals/PeripheralPolicyForm.tsx:38-40` and `:151-155`; on editing, the target is only shown (`:309-324`), verified in code.
 - Cost: A. Size: M.
@@ -68,7 +68,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: `EntityLink`. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F6. The filters of the activity have no labels, and the type of device is typed freely.
+### F6. The two date filters of the activity have no label, type and vendor have only a placeholder, and the type of device is typed freely.
 - Rule: 6. Mark: Partial.
 - Evidence: `components/peripherals/PeripheralActivityLog.tsx:151-186`, verified in code.
 - Cost: B. Size: S.
