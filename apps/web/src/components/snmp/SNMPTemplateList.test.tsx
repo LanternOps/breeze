@@ -192,4 +192,25 @@ describe('SNMPTemplateList — reads that failed', () => {
     fireEvent.click(within(state).getByRole('button', { name: 'Retry' }));
     expect(await screen.findAllByText('Edge Custom')).not.toHaveLength(0);
   });
+
+  it('a refresh that read only the usage does not leave the old usage on the kept rows', async () => {
+    wire(ok(TEMPLATES), ok({ data: { templateUsage: [] } }));
+    const { rerender } = render(<SNMPTemplateList refreshToken={0} />);
+    await screen.findAllByText('Edge Custom');
+    expect(customRow().getByText('0')).toBeInTheDocument();
+    wire(fails(), ok(USAGE));
+    rerender(<SNMPTemplateList refreshToken={1} />);
+    await screen.findByTestId('snmp-templates-load-error');
+    expect(customRow().getByText('4')).toBeInTheDocument();
+  });
+
+  it('a refresh that read neither holds the delete on the kept rows', async () => {
+    wire(ok(TEMPLATES), ok(USAGE));
+    const { rerender } = render(<SNMPTemplateList refreshToken={0} />);
+    await screen.findAllByText('Edge Custom');
+    wire(fails(), fails());
+    rerender(<SNMPTemplateList refreshToken={1} />);
+    await screen.findByTestId('snmp-templates-load-error');
+    expect(customRow().getByRole('button', { name: 'Delete' })).toBeDisabled();
+  });
 });

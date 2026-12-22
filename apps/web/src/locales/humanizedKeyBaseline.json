@@ -1065,7 +1065,6 @@
   "common.longTail.snmp.SNMPTemplateEditor.errors.loadTemplates",
   "common.longTail.snmp.SNMPTemplateEditor.errors.saveTemplate",
   "common.longTail.snmp.SNMPTemplateEditor.errors.validateOids",
-  "common.longTail.snmp.SNMPTemplateEditor.importFromFile",
   "common.longTail.snmp.SNMPTemplateEditor.newTemplate",
   "common.longTail.snmp.SNMPTemplateEditor.notValidatedYet",
   "common.longTail.snmp.SNMPTemplateEditor.saveTemplate",

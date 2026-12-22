@@ -129,14 +129,14 @@ export default function SNMPTemplateList({
       return;
     }
 
+    const usageMap = usage.ok ? usage.value : null;
     if (!rows.ok) {
       setLoadError(rows.error);
-      // Kept rows keep only what this read confirmed: an old usage must not free a delete.
-      if (!usage.ok) setTemplates((prev) => prev && prev.map((row) => ({ ...row, usageCount: null })));
+      // The rows stay, but not their old usage: it must not free a delete.
+      setTemplates((prev) => prev && prev.map((row) => ({ ...row, usageCount: usageMap ? usageMap.get(row.id) ?? 0 : null })));
       return;
     }
     if (!usage.ok) setUsageError(usage.error);
-    const usageMap = usage.ok ? usage.value : null;
     setTemplates(rows.value.map((row) => normalizeTemplate(row, usageMap)).filter((row) => row.id));
   }, [currentOrgId]);
 
