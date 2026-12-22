@@ -9,7 +9,7 @@ import type { RecordAction } from './types';
 
 vi.mock('../Toast', () => ({ showToast: vi.fn() }));
 
-const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 60))));
+const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 80))));
 const heading = () => screen.getByRole('heading', { level: 1 });
 const button = { appliesTo: () => true as const, surfaces: ['record' as const] };
 
@@ -167,6 +167,28 @@ describe('RecordHeader: focus after an action', () => {
     fireEvent.pointerDown(document.body);
     act(() => setActions([]));
     await settle();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('ends when focus goes to another control, also when that one goes later', async () => {
+    const other = document.body.appendChild(document.createElement('button'));
+    render(<Page initial={[archive(async () => undefined)]} />);
+    choose('archive');
+    await settle();
+    act(() => other.focus());
+    other.remove();
+    await settle();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('does not begin for an action that is blocked', async () => {
+    render(<Page initial={[{ ...archive(async () => undefined), primary: true, blockedReason: 'A change is running.' }]} />);
+    const front = screen.getByTestId('rec-action-archive');
+    front.focus();
+    fireEvent.click(front);
+    act(() => setActions([]));
+    await settle();
+    expect(front).not.toBeInTheDocument();
     expect(document.body).toHaveFocus();
   });
 });

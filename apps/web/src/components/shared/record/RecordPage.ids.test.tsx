@@ -2,10 +2,11 @@
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext: () => undefined }) }));
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BreadcrumbItem } from '@/components/layout/Breadcrumbs';
 import { RecordPage } from './RecordPage';
 import type { RecordHeaderSpec, RecordTabsContent } from './types';
 
-const page = (extra: Partial<RecordTabsContent<object>> = {}, testIds?: RecordHeaderSpec<object>['testIds'], name = 'Nightly') => (
+const page = (extra: Partial<RecordTabsContent<object>> = {}, testIds?: RecordHeaderSpec<object>['testIds'], name = 'Nightly', crumbs = [{ label: 'Settings', href: '/settings' }, { label: 'Things', href: '/things' }, { label: name }] as BreadcrumbItem[]) => (
   <RecordPage<object>
     kind="site"
     id="a"
@@ -14,7 +15,7 @@ const page = (extra: Partial<RecordTabsContent<object>> = {}, testIds?: RecordHe
     testId="thing"
     record={{}}
     status="ready"
-    breadcrumbs={() => [{ label: 'Settings', href: '/settings' }, { label: 'Things', href: '/things' }, { label: name }]}
+    breadcrumbs={() => crumbs}
     header={() => ({ title: name, scope: { orgId: null }, actions: [], testIds })}
     tabs={() => [{ id: 'runs', label: 'Runs', icon: null, render: () => <p>runs</p> }]}
     {...extra}
@@ -62,5 +63,14 @@ describe('test ids', () => {
     view.rerender(page({}, { breadcrumbLink: 'flow-back' }, 'Weekly'));
     expect(screen.getByTestId('flow-back')).toHaveAttribute('href', '/things');
     expect(screen.getByRole('link', { name: 'Settings' })).not.toHaveAttribute('data-testid');
+  });
+
+  it('the breadcrumb link that had it loses it when another one is nearest the record', () => {
+    const names = { breadcrumbLink: 'flow-back' };
+    const settings = { label: 'Settings', href: '/settings' };
+    const view = render(page({}, names, 'Nightly', [settings, { label: 'Nightly' }]));
+    expect(screen.getByTestId('flow-back')).toBe(screen.getByRole('link', { name: 'Settings' }));
+    view.rerender(page({}, names));
+    expect(screen.getByTestId('flow-back')).toBe(screen.getByRole('link', { name: 'Things' }));
   });
 });
