@@ -2592,7 +2592,20 @@
         "empty": "Nessun log corrispondeva ai filtri correnti.",
         "pageCount": "Pagina {{page}} di {{totalPages}}",
         "currentPage": "Pagina {{page}}",
-        "previous": "Precedente"
+        "previous": "Precedente",
+        "timeRange": "Intervallo di tempo",
+        "endIsNow": "Adesso, finché non imposti una fine",
+        "ranges": {
+          "lastHour": "Ultima ora",
+          "last24Hours": "Ultime 24 ore",
+          "last7Days": "Ultimi 7 giorni",
+          "last30Days": "Ultimi 30 giorni",
+          "custom": "Personalizzato"
+        },
+        "resultsCountEstimate": "{{shown}} visualizzati su circa {{total}} (stima)",
+        "pageCountEstimate": "Pagina {{page}} di circa {{totalPages}}",
+        "exportShown_one": "Esporta la {{formattedCount}} riga visualizzata (CSV)",
+        "exportShown_other": "Esporta le {{formattedCount}} righe visualizzate (CSV)"
       }
     },
     "oauth": {

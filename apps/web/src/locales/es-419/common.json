@@ -2592,7 +2592,20 @@
         "empty": "Ningún registro coincidió con los filtros actuales.",
         "pageCount": "Página {{page}} de {{totalPages}}",
         "currentPage": "Página {{page}}",
-        "previous": "Anterior"
+        "previous": "Anterior",
+        "timeRange": "Período",
+        "endIsNow": "Ahora, hasta que defina un final",
+        "ranges": {
+          "lastHour": "Última hora",
+          "last24Hours": "Últimas 24 horas",
+          "last7Days": "Últimos 7 días",
+          "last30Days": "Últimos 30 días",
+          "custom": "Personalizado"
+        },
+        "resultsCountEstimate": "{{shown}} mostrados de unos {{total}} (estimación)",
+        "pageCountEstimate": "Página {{page}} de unas {{totalPages}}",
+        "exportShown_one": "Exportar la {{formattedCount}} línea mostrada (CSV)",
+        "exportShown_other": "Exportar las {{formattedCount}} líneas mostradas (CSV)"
       }
     },
     "oauth": {
