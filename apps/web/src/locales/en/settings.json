@@ -9441,6 +9441,7 @@
     "checkIssuer": "Check the issuer URL. Nothing else was tested.",
     "nothingTested": "Nothing was tested",
     "noIssuer": "The provider has no issuer URL. Enter it and save, then test again.",
-    "savedSettingsTested": "The saved settings were tested. Changes that you have not saved were not part of the test."
+    "savedSettingsTested": "The saved settings were tested. Changes that you have not saved were not part of the test.",
+    "testNotRun": "The test did not run"
   }
 }

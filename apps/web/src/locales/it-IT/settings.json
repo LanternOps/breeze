@@ -9441,6 +9441,7 @@
     "checkIssuer": "Controlla l'URL dell'emittente. Non è stato provato altro.",
     "nothingTested": "Non è stato provato nulla",
     "noIssuer": "Il provider non ha un URL dell'emittente. Inseriscilo, salva e riprova.",
-    "savedSettingsTested": "Sono state provate le impostazioni salvate. Le modifiche non salvate non facevano parte della prova."
+    "savedSettingsTested": "Sono state provate le impostazioni salvate. Le modifiche non salvate non facevano parte della prova.",
+    "testNotRun": "Il test non è stato eseguito"
   }
 }

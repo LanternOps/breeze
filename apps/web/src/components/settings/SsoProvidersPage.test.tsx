@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 const { showToastMock, orgScopeRef, authUserRef } = vi.hoisted(() => ({
@@ -1139,5 +1139,57 @@ describe('SsoProvidersPage says what happened', () => {
     render(<SsoProvidersPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
     expect((await screen.findByTestId('sso-test-result')).textContent).toMatch(/Nothing was tested/);
+  });
+
+  it('only a failure of the issuer is reported as one', async () => {
+    testAnswer = jsonRes({ error: 'MFA verification required' }, false, 403);
+    render(<SsoProvidersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    const refused = await screen.findByTestId('sso-test-result');
+    expect(refused.textContent).toMatch(/The test did not run/);
+    expect(refused.textContent).toMatch(/MFA verification required/);
+    expect(refused.textContent).not.toMatch(/issuer/i);
+  });
+
+  it('an issuer that does not answer is named as the reason', async () => {
+    testAnswer = jsonRes({ success: false, code: 'sso_test_issuer_unreachable', error: 'no answer' }, false, 400);
+    render(<SsoProvidersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    expect((await screen.findByTestId('sso-test-result')).textContent).toMatch(/issuer could not be read/i);
+  });
+
+  describe('late answers', () => {
+    const SECOND = { ...CUSTOMER_PROVIDER, id: 'cp-2', name: 'Beta Entra' };
+    const held: Record<string, (res: Response) => void> = {};
+    beforeEach(() => {
+      fetchWithAuth.mockImplementation(async (url: string) => {
+        if (url === '/sso/providers?scope=all') return jsonRes({ data: [CUSTOMER_PROVIDER, SECOND] });
+        if (url === '/sso/providers/cp-1' || url === '/sso/providers/cp-1/test') {
+          return new Promise<Response>((resolve) => { held[url] = resolve; });
+        }
+        if (url === '/sso/providers/cp-2') return jsonRes({ data: details({ id: 'cp-2', name: 'Beta Entra' }) });
+        return jsonRes({ data: [] });
+      });
+    });
+
+    it('the details of a provider clicked earlier do not replace the form of the one clicked last', async () => {
+      render(<SsoProvidersPage />);
+      const [first, second] = await screen.findAllByRole('button', { name: 'Edit' });
+      fireEvent.click(first!);
+      fireEvent.click(second!);
+      await waitFor(() => expect((screen.getByLabelText(/Provider name/i) as HTMLInputElement).value).toBe('Beta Entra'));
+      await act(async () => { held['/sso/providers/cp-1']!(jsonRes({ data: details() })); });
+      expect((screen.getByLabelText(/Provider name/i) as HTMLInputElement).value).toBe('Beta Entra');
+    });
+
+    it('a test result does not appear over the form of another provider', async () => {
+      render(<SsoProvidersPage />);
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Test' }))[0]!);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]!);
+      await screen.findByLabelText(/Provider name/i);
+      await act(async () => { held['/sso/providers/cp-1/test']!(jsonRes({ success: true })); });
+      expect(screen.queryByTestId('sso-test-result')).toBeNull();
+      expect((screen.getByLabelText(/Provider name/i) as HTMLInputElement).value).toBe('Beta Entra');
+    });
   });
 });

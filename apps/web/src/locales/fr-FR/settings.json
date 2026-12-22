@@ -9441,6 +9441,7 @@
     "checkIssuer": "Vérifiez l'URL de l'émetteur. Rien d'autre n'a été testé.",
     "nothingTested": "Rien n'a été testé",
     "noIssuer": "Le fournisseur n'a pas d'URL d'émetteur. Saisissez-la, enregistrez, puis relancez le test.",
-    "savedSettingsTested": "Ce sont les paramètres enregistrés qui ont été testés. Les modifications non enregistrées n'en faisaient pas partie."
+    "savedSettingsTested": "Ce sont les paramètres enregistrés qui ont été testés. Les modifications non enregistrées n'en faisaient pas partie.",
+    "testNotRun": "Le test n'a pas été exécuté"
   }
 }

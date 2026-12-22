@@ -2116,6 +2116,7 @@ ssoRoutes.post(
     console.warn(`[sso] provider ${provider.id} configuration test failed:`, error);
     return c.json({
       success: false,
+      code: 'sso_test_issuer_unreachable',
       error: error.message || 'Configuration test failed'
     }, 400);
   }

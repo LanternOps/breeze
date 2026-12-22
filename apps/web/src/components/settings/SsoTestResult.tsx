@@ -30,6 +30,8 @@ export default function SsoTestResult({ result, testedSaved = false }: Props): J
   const { t } = useTranslation('settings');
   const Icon = result.success ? CircleCheck : CircleAlert;
   const nothingTested = result.code === 'sso_test_no_issuer';
+  // Only this answer comes from the issuer; any other failure is the test itself not running.
+  const issuerFailed = result.code === 'sso_test_issuer_unreachable';
   const { discovery } = result;
   return (
     <div role={result.success ? 'status' : 'alert'} data-testid="sso-test-result" className="space-y-4">
@@ -41,7 +43,7 @@ export default function SsoTestResult({ result, testedSaved = false }: Props): J
         <Icon className={result.success ? 'h-6 w-6 shrink-0 text-success' : 'h-6 w-6 shrink-0 text-destructive'} aria-hidden="true" />
         <div className="min-w-0 space-y-1 text-sm">
           <h3 className="font-medium">
-            {result.success ? t('ssoTestResult.issuerReached') : nothingTested ? t('ssoTestResult.nothingTested') : t('ssoTestResult.issuerNotReached')}
+            {result.success ? t('ssoTestResult.issuerReached') : nothingTested ? t('ssoTestResult.nothingTested') : issuerFailed ? t('ssoTestResult.issuerNotReached') : t('ssoTestResult.testNotRun')}
           </h3>
           {result.success ? (
             <p>{t('ssoTestResult.signInNotTested')}</p>
@@ -49,11 +51,11 @@ export default function SsoTestResult({ result, testedSaved = false }: Props): J
             <p>{t('ssoTestResult.noIssuer')}</p>
           ) : (
             <>
-              <p className="break-words">{result.error || t('ssoProvidersPage.unableToConnectToTheIdentityProvider')}</p>
-              <p className="text-muted-foreground">{t('ssoTestResult.checkIssuer')}</p>
+              <p className="break-words">{result.error || t('ssoProvidersPage.testFailed')}</p>
+              {issuerFailed && <p className="text-muted-foreground">{t('ssoTestResult.checkIssuer')}</p>}
             </>
           )}
-          {testedSaved && <p className="text-muted-foreground">{t('ssoTestResult.savedSettingsTested')}</p>}
+          {testedSaved && (result.success || issuerFailed || nothingTested) && <p className="text-muted-foreground">{t('ssoTestResult.savedSettingsTested')}</p>}
         </div>
       </div>
 

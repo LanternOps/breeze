@@ -9441,6 +9441,7 @@
     "checkIssuer": "Verifique a URL do emissor. Nada mais foi testado.",
     "nothingTested": "Nada foi testado",
     "noIssuer": "O provedor não tem URL do emissor. Informe-a, salve e teste novamente.",
-    "savedSettingsTested": "As configurações salvas foram testadas. As alterações não salvas não fizeram parte do teste."
+    "savedSettingsTested": "As configurações salvas foram testadas. As alterações não salvas não fizeram parte do teste.",
+    "testNotRun": "O teste não foi executado"
   }
 }
