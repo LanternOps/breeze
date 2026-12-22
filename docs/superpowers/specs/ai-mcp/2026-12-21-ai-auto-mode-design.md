@@ -1,6 +1,6 @@
 ---
 title: Auto mode — a reviewer clears routine AI actions, and a person is asked when it matters
-status: draft, awaiting owner approval
+status: approved by the owner 2026-12-21; wave 1 plan: docs/superpowers/plans/ai-mcp/2026-12-21-ai-auto-mode-w01-silent-trial.md
 date: 2026-12-21
 anchor: LanternOps/breeze#11990
 supersedes: 2026-11-15-ai-approval-relief-spec.md (draft, never approved)
