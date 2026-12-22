@@ -275,18 +275,13 @@ func createRegistryKeyOS(hive, path string, startTime time.Time) CommandResult {
 		return NewErrorResult(err, time.Since(startTime).Milliseconds())
 	}
 
-	key, _, err := registry.CreateKey(root, path, registry.ALL_ACCESS)
+	key, existed, err := registry.CreateKey(root, path, registry.ALL_ACCESS)
 	if err != nil {
 		return NewErrorResult(fmt.Errorf("failed to create key: %w", err), time.Since(startTime).Milliseconds())
 	}
 	key.Close()
 
-	result := map[string]any{
-		"path":    path,
-		"created": true,
-	}
-
-	return NewSuccessResult(result, time.Since(startTime).Milliseconds())
+	return NewSuccessResult(createdKeyAnswer(path, existed), time.Since(startTime).Milliseconds())
 }
 
 func deleteRegistryKeyOS(hive, path string, startTime time.Time) CommandResult {

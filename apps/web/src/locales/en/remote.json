@@ -321,7 +321,8 @@
       "copyFailed": "{{failed}} of {{total}} items could not be copied.",
       "moveFailed": "{{failed}} of {{total}} items could not be moved.",
       "deleteFailed": "{{failed}} of {{total}} items could not be deleted.",
-      "unverified": "It is not known whether {{unverified}} of {{total}} items were done, and it may still happen. Check the folder before you try again."
+      "unverified": "It is not known whether {{unverified}} of {{total}} items were done, and it may still happen. Check the folder before you try again.",
+      "linksLeftOut": "Links are not copied. Left out: {{links}}."
     },
     "truncated_one": "This folder holds more than the device listed. Only {{count}} item is shown. A file that is missing here may still exist.",
     "truncated_other": "This folder holds more than the device listed. Only {{count}} items are shown, in no particular order. A file that is missing here may still exist."
@@ -584,6 +585,7 @@
       "otherTask": "The device answered for another task. Refresh the list and try again.",
       "processDetails": "Failed to get process details",
       "queryEvents": "Failed to query events",
+      "registryKeyExists": "A key with this name already exists here. Nothing was changed.",
       "registryKeys": "Failed to load registry keys",
       "registryListNotExact": "The agent on this device did not confirm that it can read every entry of this list. Nothing was saved, so that no entry is lost.",
       "registryUnverified": "It is not known whether the change was made, and it may still happen. Check the list before you try again.",

@@ -1630,7 +1630,7 @@ func DeleteFile(payload map[string]any) CommandResult {
 		if info.IsDir() {
 			// copyIntoTrash: this is the fallback half of a MOVE — the
 			// source is removed below, so an omitted entry would be destroyed.
-			if cpErr := copyDir(cleanPath, contentPath, copyIntoTrash); cpErr != nil {
+			if _, cpErr := copyDir(cleanPath, contentPath, copyIntoTrash); cpErr != nil {
 				// Clean up the trash item dir on failure
 				_ = os.RemoveAll(trashItemDir)
 				if isContainmentDenied(cpErr) {
@@ -1787,7 +1787,7 @@ func TrashRestore(payload map[string]any) CommandResult {
 		}
 		if info.IsDir() {
 			// MOVE semantics (nothing omitted), see DeleteFile above.
-			if cpErr := copyDir(contentPath, cleanOriginal, copyRestore); cpErr != nil {
+			if _, cpErr := copyDir(contentPath, cleanOriginal, copyRestore); cpErr != nil {
 				return NewErrorResult(fmt.Errorf("failed to restore directory: %w", cpErr), time.Since(start).Milliseconds())
 			}
 		} else {
@@ -2084,12 +2084,13 @@ func CopyFile(payload map[string]any) CommandResult {
 		return NewErrorResult(fmt.Errorf("failed to stat source: %w", err), time.Since(start).Milliseconds())
 	}
 
+	skippedLinks := 0
 	if info.IsDir() {
 		// Prevent copying a directory into itself (infinite recursion via filepath.Walk)
 		if strings.HasPrefix(cleanDst, cleanSrc+string(filepath.Separator)) || cleanDst == cleanSrc || isInFolder(info, cleanDst) {
 			return NewErrorResult(errorCodef(wire.ErrCodeCopyIntoSelf, "cannot copy directory into itself: %s -> %s", cleanSrc, cleanDst), time.Since(start).Milliseconds())
 		}
-		if err := copyDir(cleanSrc, cleanDst, copyOperator); err != nil {
+		if skippedLinks, err = copyDir(cleanSrc, cleanDst, copyOperator); err != nil {
 			return NewErrorResult(fmt.Errorf("failed to copy directory: %w", err), time.Since(start).Milliseconds())
 		}
 	} else {
@@ -2107,11 +2108,15 @@ func CopyFile(payload map[string]any) CommandResult {
 		}
 	}
 
-	return NewSuccessResult(map[string]any{
+	result := map[string]any{
 		"sourcePath": cleanSrc,
 		"destPath":   cleanDst,
 		"copied":     true,
-	}, time.Since(start).Milliseconds())
+	}
+	if skippedLinks > 0 {
+		result["skippedLinks"] = skippedLinks
+	}
+	return NewSuccessResult(result, time.Since(start).Milliseconds())
 }
 
 // copyMode says which kind of copy copyFile/copyDir perform.
@@ -2189,7 +2194,7 @@ func copyFile(src, dst string, mode os.FileMode, how copyMode) error {
 }
 
 // copyDir recursively copies a directory tree from src to dst.
-// Symlinks are skipped to prevent security boundary escapes.
+// Symlinks are skipped to prevent security boundary escapes; it returns how many.
 //
 // how is a copyMode. copyOperator omits entries matching the read-containment
 // deny-list: gating only the copy ROOT is not enough, because copying a parent
@@ -2202,13 +2207,13 @@ func copyFile(src, dst string, mode os.FileMode, how copyMode) error {
 // silently omitting an entry would destroy it. Those operations gate their own
 // source path up front instead, which is the containment check that applies to
 // a move.
-func copyDir(src, dst string, how copyMode) error {
+func copyDir(src, dst string, how copyMode) (skippedLinks int, err error) {
 	skipSensitive := how == copyOperator
 	var sensitive func(string) bool
 	if skipSensitive {
 		sensitive = treeEntrySensitivity(src)
 	}
-	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+	err = filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -2219,6 +2224,7 @@ func copyDir(src, dst string, how copyMode) error {
 			return fmt.Errorf("lstat %s: %w", path, lstatErr)
 		}
 		if realInfo.Mode()&os.ModeSymlink != 0 {
+			skippedLinks++
 			return nil
 		}
 
@@ -2256,4 +2262,5 @@ func copyDir(src, dst string, how copyMode) error {
 		}
 		return copyFile(path, targetPath, info.Mode(), how)
 	})
+	return skippedLinks, err
 }

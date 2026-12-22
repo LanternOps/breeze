@@ -1012,16 +1012,25 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   const handleCreateRegistryKey = useCallback(async (hive: string, path: string) => {
-    await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
-      request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/key`, {
-        method: 'POST',
-        signal: registryWriteSignal(),
-        body: JSON.stringify({ hive, path })
-      }),
-      errorFallback: t('remoteToolsPage.errors.createRegistryKey'),
-      suppressErrorToast: outcomeUnknown,
-      onUnauthorized: handleSessionExpired,
-    }));
+    let existed = false;
+    await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), async () => {
+      const answer = await runAction<{ existed?: boolean } | undefined>({
+        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/key`, {
+          method: 'POST',
+          signal: registryWriteSignal(),
+          body: JSON.stringify({ hive, path })
+        }),
+        errorFallback: t('remoteToolsPage.errors.createRegistryKey'),
+        suppressErrorToast: outcomeUnknown,
+        onUnauthorized: handleSessionExpired,
+      });
+      existed = answer?.existed === true;
+    });
+    if (existed) {
+      const message = t('remoteToolsPage.errors.registryKeyExists');
+      showToast({ type: 'error', message });
+      throw new ActionError(message, 409, 'registry_key_exists');
+    }
   }, [deviceId]);
 
   const handleDeleteRegistryKey = useCallback(async (hive: string, path: string) => {

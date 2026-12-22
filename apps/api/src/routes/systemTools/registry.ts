@@ -26,6 +26,7 @@ import {
   isRegistryValueMissing,
   isUnreadableRegistryList,
   mapRegistryValueFromAgent,
+  parseAgentRecord,
   registryDataForDevice,
   registryValueAsShown,
   registryValueUnchanged,
@@ -499,6 +500,8 @@ registryRoutes.post(
       hive,
       path: normalizedPath
     }, { userId: auth.user?.id, timeoutMs: 30000 });
+    // Only a newer agent says it; without the word the key counts as created.
+    const existed = !isCommandFailure(result) && parseAgentRecord(result.stdout)?.existed === true ? true : undefined;
 
     await createAuditLog({
       orgId: device.orgId,
@@ -510,7 +513,8 @@ registryRoutes.post(
       resourceName: device.hostname ?? device.id,
       details: {
         hive,
-        path: normalizedPath
+        path: normalizedPath,
+        existed
       },
       ipAddress: getTrustedClientIpOrUndefined(c),
       result: isCommandFailure(result) ? 'failure' : 'success',
@@ -524,7 +528,10 @@ registryRoutes.post(
 
     return c.json({
       success: true,
-      message: `Registry key ${normalizedPath} created successfully`
+      existed,
+      message: existed
+        ? `Registry key ${normalizedPath} already exists; nothing was changed`
+        : `Registry key ${normalizedPath} created successfully`
     });
   }
 );

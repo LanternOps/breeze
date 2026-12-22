@@ -1053,6 +1053,26 @@ describe('system tools routes', () => {
     expect(createAuditLog).toHaveBeenCalled();
   });
 
+  it.each([
+    ['says so', { created: false, existed: true }, true],
+    ['created it', { created: true, existed: false }, undefined],
+    ['says nothing, as an older one', { created: true }, undefined],
+  ])('a registry key that is there already: the agent %s', async (_label, stdout, existed) => {
+    mockDeviceSelect();
+    vi.mocked(createAuditLog).mockClear();
+    mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(stdout) });
+    const res = await app.request(`/system-tools/devices/${deviceId}/registry/key`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE\\Breeze' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ success: true, message: expect.stringMatching(existed ? /already exists/ : /created/) });
+    expect(body.existed).toBe(existed);
+    expect(vi.mocked(createAuditLog).mock.calls[0]![0].details).toEqual({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE\\Breeze', existed });
+  });
+
   it('deletes a registry key and logs audit', async () => {
     mockDeviceSelect();
     mockExecuteCommand.mockResolvedValue({
@@ -1816,6 +1836,20 @@ describe('system tools routes', () => {
       expect(res.status).toBe(503);
       expect(await res.json()).toMatchObject({ code: 'AGENT_TIMEOUT', unverified: true });
     });
+  });
+
+  it.each([[{ copied: true, skippedLinks: 2 }, 2], [{ copied: true }, undefined], [{ skippedLinks: 'x' }, undefined]])('a folder copy answered with %j', async (stdout, skippedLinks) => {
+    mockDeviceSelect();
+    mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(stdout) });
+    const res = await app.request(`/system-tools/devices/${deviceId}/files/copy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [{ sourcePath: '/srv/a', destPath: '/srv/x/a' }] }),
+    });
+    const [item] = (await res.json()).results;
+    expect(item.status).toBe('success');
+    expect(item.skippedLinks).toBe(skippedLinks);
+    expect((vi.mocked(createAuditLog).mock.calls[0]![0].details as Record<string, unknown>).skippedLinks).toBe(skippedLinks);
   });
 
   // The command may be on its way when something fails here.

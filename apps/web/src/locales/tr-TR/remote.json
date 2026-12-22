@@ -321,7 +321,8 @@
       "copyFailed": "{{total}} öğeden {{failed}} tanesi kopyalanamadı.",
       "moveFailed": "{{total}} öğeden {{failed}} tanesi taşınamadı.",
       "deleteFailed": "{{total}} öğeden {{failed}} tanesi silinemedi.",
-      "unverified": "İşlemin {{total}} öğeden {{unverified}} tanesinde yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce klasörü kontrol edin."
+      "unverified": "İşlemin {{total}} öğeden {{unverified}} tanesinde yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce klasörü kontrol edin.",
+      "linksLeftOut": "Bağlantılar kopyalanmaz. Atlanan: {{links}}."
     },
     "truncated_one": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Burada görünmeyen bir dosya yine de var olabilir.",
     "truncated_other": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor ve belirli bir seçim sırası yok. Burada görünmeyen bir dosya yine de var olabilir."
@@ -584,6 +585,7 @@
       "otherTask": "Cihaz başka bir görev için yanıt verdi. Listeyi yenileyip yeniden deneyin.",
       "processDetails": "İşlem ayrıntıları alınamadı",
       "queryEvents": "Etkinlikler sorgulanamadı",
+      "registryKeyExists": "Burada bu adla bir anahtar zaten var. Hiçbir şey değiştirilmedi.",
       "registryKeys": "Kayıt defteri anahtarları yüklenemedi",
       "registryListNotExact": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı. Hiçbir girdi kaybolmasın diye hiçbir şey kaydedilmedi.",
       "registryUnverified": "Değişikliğin yapılıp yapılmadığı bilinmiyor; değişiklik hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",

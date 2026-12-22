@@ -67,3 +67,12 @@ func TestRegistryValueReportsExactForListsOnly(t *testing.T) {
 		t.Errorf("a list that was cut must not be called exact: %s", got[len(got)-40:])
 	}
 }
+
+func TestCreatedKeyAnswer(t *testing.T) {
+	for _, existed := range []bool{false, true} {
+		got := createdKeyAnswer(`SOFTWARE\Breeze`, existed)
+		if got["created"] != !existed || got["existed"] != existed || got["path"] != `SOFTWARE\Breeze` {
+			t.Errorf("existed %v: %v", existed, got)
+		}
+	}
+}

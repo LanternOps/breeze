@@ -321,7 +321,8 @@
       "copyFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être copiés.",
       "moveFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être déplacés.",
       "deleteFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être supprimés.",
-      "unverified": "On ne sait pas si l'action a été effectuée pour {{unverified}} éléments sur {{total}}, et elle peut encore l'être. Vérifiez le dossier avant de réessayer."
+      "unverified": "On ne sait pas si l'action a été effectuée pour {{unverified}} éléments sur {{total}}, et elle peut encore l'être. Vérifiez le dossier avant de réessayer.",
+      "linksLeftOut": "Les liens ne sont pas copiés. Omis : {{links}}."
     },
     "truncated_one": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. Un fichier absent ici peut tout de même exister.",
     "truncated_other": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés, sans ordre de sélection. Un fichier absent ici peut tout de même exister."
@@ -584,6 +585,7 @@
       "otherTask": "L’appareil a répondu pour une autre tâche. Actualisez la liste et réessayez.",
       "processDetails": "Impossible d'obtenir les détails du processus",
       "queryEvents": "Impossible d’interroger les événements",
+      "registryKeyExists": "Une clé de ce nom existe déjà ici. Rien n'a été modifié.",
       "registryKeys": "Impossible de charger les clés du registre",
       "registryListNotExact": "L'agent de cet appareil n'a pas confirmé qu'il peut lire toutes les entrées de cette liste. Rien n'a été enregistré, afin qu'aucune entrée ne soit perdue.",
       "registryUnverified": "On ne sait pas si la modification a été effectuée, et elle peut encore l'être. Vérifiez la liste avant de réessayer.",

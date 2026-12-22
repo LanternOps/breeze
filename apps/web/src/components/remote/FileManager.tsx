@@ -669,7 +669,7 @@ export default function FileManager({
   }, [selectedEntries, initiateDownload]);
 
   // Add activity log entry
-  const addActivity = useCallback((action: FileActivity['action'], paths: string[], result: FileActivity['result'], error?: string) => {
+  const addActivity = useCallback((action: FileActivity['action'], paths: string[], result: FileActivity['result'], error?: string, note?: string) => {
     setActivities(prev => [{
       id: randomUuid(),
       timestamp: new Date().toISOString(),
@@ -677,6 +677,7 @@ export default function FileManager({
       paths,
       result,
       error,
+      note,
     }, ...prev]);
   }, []);
 
@@ -706,8 +707,16 @@ export default function FileManager({
         },
       });
       const { result } = summarizeBulkResults(results);
+      const withLinks = results.filter((item) => (item.skippedLinks ?? 0) > 0);
+      const linksLeftOut = (count: number) => t('fileManager.outcome.linksLeftOut', { links: formatNumber(count) });
+      const note = withLinks.map((item) =>
+        `${getPathBaseName(item.sourcePath ?? '')}: ${linksLeftOut(item.skippedLinks!)}`).join('\n') || undefined;
+      if (note) {
+        showToast({ type: 'warning', message: linksLeftOut(withLinks.reduce((sum, item) => sum + item.skippedLinks!, 0)) });
+        setShowActivity(true);
+      }
       if (result === 'success') {
-        addActivity(action, paths, result);
+        addActivity(action, paths, result, undefined, note);
       } else {
         const problems = results.filter((item) => item.status === 'failure' || item.unverified);
         const counts = {
@@ -727,7 +736,7 @@ export default function FileManager({
         const reasons = problems.map((item) =>
           `${getPathBaseName(item.sourcePath ?? item.path ?? '')}: ${item.error ?? fallback}`);
         showToast({ type: 'error', message, detail: reasons[0] });
-        addActivity(action, paths, result, reasons.join('\n'));
+        addActivity(action, paths, result, reasons.join('\n'), note);
         setShowActivity(true);
       }
       refreshDirectory(currentPath);

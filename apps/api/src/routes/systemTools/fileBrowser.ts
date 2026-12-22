@@ -23,6 +23,16 @@ import { deviceIdParamSchema, fileListQuerySchema, fileDownloadQuerySchema, file
 
 export const fileBrowserRoutes = new Hono();
 
+/** How many links the agent left out of a folder copy; undefined when none, or when it does not say. */
+function skippedLinksOf(stdout: string | undefined): number | undefined {
+  try {
+    const { skippedLinks } = JSON.parse(stdout || '{}');
+    return Number.isInteger(skippedLinks) && skippedLinks > 0 ? skippedLinks : undefined;
+  } catch {
+    return undefined; // The copy was done all the same.
+  }
+}
+
 /**
  * Runs a command that changes something on the device. An exception does not say
  * whether the command was written before it, so it becomes an outcome that is
@@ -358,6 +368,7 @@ fileBrowserRoutes.post(
 
       const success = !isCommandFailure(result);
       const failure = success ? null : buildBulkItemFailure(result);
+      const skippedLinks = success ? skippedLinksOf(result.stdout) : undefined;
       results.push({
         sourcePath: item.sourcePath,
         destPath: item.destPath,
@@ -367,6 +378,8 @@ fileBrowserRoutes.post(
         // device fault without matching on English prose.
         code: failure?.code,
         unverified: failure?.unverified || undefined,
+        // Links are never copied. How many that was, when the agent says it.
+        skippedLinks,
       });
 
       await createAuditLog({
@@ -377,7 +390,7 @@ fileBrowserRoutes.post(
         resourceType: 'device',
         resourceId: deviceId,
         resourceName: device.hostname ?? device.id,
-        details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined },
+        details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined, skippedLinks },
         ipAddress: getTrustedClientIpOrUndefined(c),
         result: success ? 'success' : 'failure',
         errorMessage: success ? undefined : auditErrorMessage(result),

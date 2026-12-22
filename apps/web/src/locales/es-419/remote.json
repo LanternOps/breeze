@@ -321,7 +321,8 @@
       "copyFailed": "No se pudieron copiar {{failed}} de {{total}} elementos.",
       "moveFailed": "No se pudieron mover {{failed}} de {{total}} elementos.",
       "deleteFailed": "No se pudieron eliminar {{failed}} de {{total}} elementos.",
-      "unverified": "No se sabe si la acción se realizó en {{unverified}} de {{total}} elementos, y todavía puede realizarse. Revise la carpeta antes de volver a intentarlo."
+      "unverified": "No se sabe si la acción se realizó en {{unverified}} de {{total}} elementos, y todavía puede realizarse. Revise la carpeta antes de volver a intentarlo.",
+      "linksLeftOut": "Los enlaces no se copian. Omitidos: {{links}}."
     },
     "truncated_one": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Un archivo que falta aquí puede existir de todos modos.",
     "truncated_other": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos, sin un criterio de selección. Un archivo que falta aquí puede existir de todos modos."
@@ -584,6 +585,7 @@
       "otherTask": "El dispositivo respondió sobre otra tarea. Actualice la lista e inténtelo de nuevo.",
       "processDetails": "No se pudieron obtener los detalles del proceso",
       "queryEvents": "No se pudieron consultar los eventos",
+      "registryKeyExists": "Ya existe aquí una clave con este nombre. No se modificó nada.",
       "registryKeys": "No se pudieron cargar las claves del registro",
       "registryListNotExact": "El agente de este dispositivo no confirmó que puede leer todas las entradas de esta lista. No se guardó nada, para que no se pierda ninguna entrada.",
       "registryUnverified": "No se sabe si el cambio se realizó, y todavía puede realizarse. Revise la lista antes de volver a intentarlo.",

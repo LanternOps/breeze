@@ -194,19 +194,19 @@ const UNSTORABLE_ENTRY = /^[\s\u0085]|[\s\u0085]$|[\r\n\0]/;
 const textOf = (data: unknown): string | null =>
   typeof data === 'string' || typeof data === 'number' ? String(data) : null;
 
-/** The agent's answer to a read of one value, or null when it is not one. */
-function parseRegistryValue(stdout: string | undefined): Record<string, unknown> | null {
+/** The object the agent answered with, or null when it is not one. */
+export function parseAgentRecord(stdout: string | undefined): Record<string, unknown> | null {
   try {
     return asRecord(JSON.parse(stdout || '{}')) ?? null;
   } catch (error) {
-    console.error('Failed to parse agent response for registry value before a write:', error);
+    console.error('Failed to parse agent response for a registry command:', error);
     return null;
   }
 }
 
 /** Whether the device holds a list that the agent did not say it sent whole. Writing over it would lose entries. */
 export function isUnreadableRegistryList(stdout: string | undefined): boolean {
-  const record = parseRegistryValue(stdout);
+  const record = parseAgentRecord(stdout);
   return record?.type === 'REG_MULTI_SZ' && !wasReadExactly('REG_MULTI_SZ', record.data, record.exact);
 }
 
@@ -215,7 +215,7 @@ export function registryValueUnchanged(
   stdout: string | undefined,
   expected: { type: RegistryValue['type']; data: unknown },
 ): boolean {
-  const record = parseRegistryValue(stdout);
+  const record = parseAgentRecord(stdout);
   if (!record || record.type !== expected.type || !wasReadExactly(expected.type, record.data, record.exact)) return false;
   // Both in the form the console is given and sends back.
   const inOneForm = (data: unknown) =>
@@ -233,7 +233,7 @@ type ShownRegistryValue = { type: string; data: unknown; exact?: boolean };
  * what the page had, not the whole value.
  */
 export function registryValueAsShown(stdout: string | undefined, shown: ShownRegistryValue): boolean {
-  const record = parseRegistryValue(stdout);
+  const record = parseAgentRecord(stdout);
   if (!record || record.type !== shown.type) return false;
   if (shown.exact === true && !wasReadExactly(shown.type, record.data, record.exact)) return false;
   const inOneForm = (data: unknown) => JSON.stringify(normalizeRegistryValueData(shown.type, data));

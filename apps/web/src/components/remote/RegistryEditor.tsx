@@ -149,7 +149,7 @@ const expectedOf = (value: RegistryValue): RegistryExpectedValue =>
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The API's codes for "the device holds something else than you saw; nothing was changed". */
-const CONFLICT_CODES: ReadonlySet<string> = new Set(['registry_value_changed', 'registry_value_exists', 'registry_list_not_exact']);
+const CONFLICT_CODES: ReadonlySet<string> = new Set(['registry_value_changed', 'registry_value_exists', 'registry_list_not_exact', 'registry_key_exists']);
 
 /** The entries of a list, one a line; null when one is blank or has white space around it. */
 function parseListEntries(text: string): string[] | null {

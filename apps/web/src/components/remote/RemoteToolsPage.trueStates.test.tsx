@@ -135,6 +135,19 @@ describe('RemoteToolsPage registry', () => {
     expect(JSON.parse(String(sent.init!.body))).toEqual({ expected: { type: 'REG_QWORD', data: '9007199254740993', exact: true } });
   });
 
+  it('a new key that is there already is not called created', async () => {
+    vi.mocked(showToast).mockClear();
+    on((_url, init) => (init?.method === 'POST' ? answer({ success: true, existed: true }) : undefined));
+    open('registry');
+    fireEvent.click(await screen.findByTitle('New Key'));
+    fireEvent.change(screen.getByPlaceholderText('Enter key name'), { target: { value: 'Breeze' } });
+    const before = requests('/registry/keys').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByTestId('registry-action-error')).toHaveTextContent(/^A key with this name already exists/);
+    expect(vi.mocked(showToast).mock.calls.map(([toast]) => toast)).toEqual([expect.objectContaining({ type: 'error', message: expect.stringMatching(/already exists/) })]);
+    await waitFor(() => expect(requests('/registry/keys').length).toBeGreaterThan(before));
+  });
+
   it('says when the device did not list every value', async () => {
     on((url) => (url.pathname.endsWith('/registry/values')
       ? answer({ data: [{ name: 'Flag', type: 'REG_DWORD', data: 1, exact: true }], truncated: true })

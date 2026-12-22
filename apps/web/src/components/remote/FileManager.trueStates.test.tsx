@@ -413,6 +413,28 @@ describe('FileManager and a device that could not be reached', () => {
   });
 });
 
+describe('FileManager and links in a folder', () => {
+  it('says how many links a copy left out, in a message and in the Activity list', async () => {
+    open('/srv', { path: '/srv', data: [file('/srv/a.txt'), file('/srv/b.txt')] }, () => answer({ results: [
+      { sourcePath: '/srv/a.txt', status: 'success', skippedLinks: 2 }, { sourcePath: '/srv/b.txt', status: 'success' },
+    ] }));
+    await pick('a.txt');
+    await run('Copy to');
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: 'Links are not copied. Left out: 2.' })));
+    expect(errorToasts()).toHaveLength(0);
+    expect(await screen.findByText(/a\.txt: .*Left out: 2/)).toBeInTheDocument();
+  });
+
+  it('says nothing about links when none was left out', async () => {
+    open('/srv', { path: '/srv', data: [file('/srv/a.txt')] }, () => answer({ results: [{ sourcePath: '/srv/a.txt', status: 'success' }] }));
+    await pick('a.txt');
+    await run('Copy to');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockShowToast).not.toHaveBeenCalled();
+  });
+});
+
 describe('FileManager and a backslash in a name', () => {
   it.each(['Copy to', 'Move to'] as const)('%s: on Linux it is a character like the rest and is sent as it is', async (label) => {
     const source = '/srv/logs\\old.txt';

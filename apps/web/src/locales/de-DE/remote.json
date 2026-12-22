@@ -321,7 +321,8 @@
       "copyFailed": "{{failed}} von {{total}} Elementen konnten nicht kopiert werden.",
       "moveFailed": "{{failed}} von {{total}} Elementen konnten nicht verschoben werden.",
       "deleteFailed": "{{failed}} von {{total}} Elementen konnten nicht gelöscht werden.",
-      "unverified": "Bei {{unverified}} von {{total}} Elementen ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
+      "unverified": "Bei {{unverified}} von {{total}} Elementen ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen.",
+      "linksLeftOut": "Verknüpfungen werden nicht kopiert. Ausgelassen: {{links}}."
     },
     "truncated_one": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
     "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in beliebiger Auswahl. Eine hier fehlende Datei kann trotzdem vorhanden sein."
@@ -584,6 +585,7 @@
       "otherTask": "Das Gerät hat für eine andere Aufgabe geantwortet. Aktualisieren Sie die Liste und versuchen Sie es erneut.",
       "processDetails": "Prozessdetails konnten nicht abgerufen werden",
       "queryEvents": "Ereignisse konnten nicht abgefragt werden",
+      "registryKeyExists": "Ein Schlüssel mit diesem Namen ist hier bereits vorhanden. Es wurde nichts geändert.",
       "registryKeys": "Registrierungsschlüssel konnten nicht geladen werden",
       "registryListNotExact": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Es wurde nichts gespeichert, damit kein Eintrag verloren geht.",
       "registryUnverified": "Es ist nicht bekannt, ob die Änderung vorgenommen wurde; sie kann noch erfolgen. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",

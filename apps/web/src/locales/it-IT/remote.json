@@ -321,7 +321,8 @@
       "copyFailed": "Impossibile copiare {{failed}} elementi su {{total}}.",
       "moveFailed": "Impossibile spostare {{failed}} elementi su {{total}}.",
       "deleteFailed": "Impossibile eliminare {{failed}} elementi su {{total}}.",
-      "unverified": "Non si sa se l'azione sia stata eseguita per {{unverified}} elementi su {{total}}, e potrebbe ancora essere eseguita. Controlla la cartella prima di riprovare."
+      "unverified": "Non si sa se l'azione sia stata eseguita per {{unverified}} elementi su {{total}}, e potrebbe ancora essere eseguita. Controlla la cartella prima di riprovare.",
+      "linksLeftOut": "I collegamenti non vengono copiati. Omessi: {{links}}."
     },
     "truncated_one": "Questa cartella contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. Un file che qui manca può comunque esistere.",
     "truncated_other": "Questa cartella contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi, senza un criterio di scelta. Un file che qui manca può comunque esistere."
@@ -584,6 +585,7 @@
       "otherTask": "Il dispositivo ha risposto per un’altra attività. Aggiorna l’elenco e riprova.",
       "processDetails": "Impossibile ottenere i dettagli del processo",
       "queryEvents": "Impossibile interrogare gli eventi",
+      "registryKeyExists": "Qui esiste già una chiave con questo nome. Non è stato modificato nulla.",
       "registryKeys": "Impossibile caricare le chiavi di registro",
       "registryListNotExact": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco. Non è stato salvato nulla, così nessuna voce va persa.",
       "registryUnverified": "Non si sa se la modifica sia stata eseguita, e potrebbe ancora esserlo. Controlla l'elenco prima di riprovare.",

@@ -9,6 +9,8 @@ export type FileOpResult = {
   status: 'success' | 'failure';
   error?: string;
   unverified?: boolean;
+  /** Links that a folder copy left out. */
+  skippedLinks?: number;
 };
 
 export type TrashItem = {
