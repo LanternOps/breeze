@@ -2187,7 +2187,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Taban çizgileri getirilemedi",
-      "deleteFailed": "Taban çizgisi silinemedi",
       "toggleFailed": "Taban çizgisi değiştirilemedi",
       "genericError": "Bir hata oluştu"
     },
@@ -2195,10 +2194,7 @@
     "actions": {
       "tryAgain": "Tekrar deneyin",
       "newBaseline": "Yeni Temel",
-      "edit": "Düzenle",
-      "delete": "Sil",
-      "cancel": "İptal",
-      "deleting": "Siliniyor..."
+      "edit": "Düzenle"
     },
     "baselineCount": "{{count}} taban çizgileri",
     "baselineCount_one": "{{count}} temel çizgi",
@@ -2225,11 +2221,6 @@
     "status": {
       "active": "Aktif",
       "inactive": "Etkin değil"
-    },
-    "deleteModal": {
-      "title": "Taban Çizgisini Sil",
-      "confirmPrefix": "Silmek istediğinizden emin misiniz?",
-      "confirmSuffix": "? Bu aynı zamanda tüm uyumluluk sonuçlarını da kaldıracaktır. Bu eylem geri alınamaz."
     }
   },
   "auditBaselinesBaselineDetailPage": {

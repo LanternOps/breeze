@@ -2187,7 +2187,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "No se pudieron recuperar las líneas de base",
-      "deleteFailed": "No se pudo eliminar la línea base",
       "toggleFailed": "No se pudo alternar la línea base",
       "genericError": "Se produjo un error"
     },
@@ -2195,10 +2194,7 @@
     "actions": {
       "tryAgain": "Intentar otra vez",
       "newBaseline": "Nueva línea de base",
-      "edit": "Editar",
-      "delete": "Eliminar",
-      "cancel": "Cancelar",
-      "deleting": "Eliminando..."
+      "edit": "Editar"
     },
     "baselineCount": "líneas base {{count}}",
     "baselineCount_one": "línea base {{count}}",
@@ -2225,11 +2221,6 @@
     "status": {
       "active": "Activo",
       "inactive": "Inactivo"
-    },
-    "deleteModal": {
-      "title": "Eliminar línea base",
-      "confirmPrefix": "¿Está seguro de que desea eliminar?",
-      "confirmSuffix": "? Esto también eliminará todos los resultados de cumplimiento. Esta acción no se puede deshacer."
     }
   },
   "auditBaselinesBaselineDetailPage": {

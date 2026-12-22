@@ -2187,7 +2187,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Failed to fetch baselines",
-      "deleteFailed": "Failed to delete baseline",
       "toggleFailed": "Failed to toggle baseline",
       "genericError": "An error occurred"
     },
@@ -2195,10 +2194,7 @@
     "actions": {
       "tryAgain": "Try again",
       "newBaseline": "New Baseline",
-      "edit": "Edit",
-      "delete": "Delete",
-      "cancel": "Cancel",
-      "deleting": "Deleting..."
+      "edit": "Edit"
     },
     "baselineCount": "{{count}} baselines",
     "baselineCount_one": "{{count}} baseline",
@@ -2225,11 +2221,6 @@
     "status": {
       "active": "Active",
       "inactive": "Inactive"
-    },
-    "deleteModal": {
-      "title": "Delete Baseline",
-      "confirmPrefix": "Are you sure you want to delete",
-      "confirmSuffix": "? This will also remove all compliance results. This action cannot be undone."
     }
   },
   "auditBaselinesBaselineDetailPage": {

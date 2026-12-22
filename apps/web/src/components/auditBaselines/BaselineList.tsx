@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { Plus, Pencil, Trash2, Loader2 } from 'lucide-react';
+import { Plus, Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
@@ -23,8 +23,6 @@ export default function BaselineList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [modalBaseline, setModalBaseline] = useState<Baseline | null | undefined>(undefined);
-  const [deleteTarget, setDeleteTarget] = useState<Baseline | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const fetchBaselines = useCallback(async () => {
     try {
@@ -46,31 +44,6 @@ export default function BaselineList() {
   useEffect(() => {
     fetchBaselines();
   }, [fetchBaselines]);
-
-  // Delete runs inside a fixed z-50 confirmation modal, so the page `error`
-  // banner renders behind the scrim and a failed delete was invisible (#3531).
-  // runAction toasts the failure; the modal stays open for retry or cancel and
-  // the list is only refetched after a confirmed success.
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
-      await runAction({
-        request: () =>
-          fetchWithAuth(`/audit-baselines/${deleteTarget.id}`, {
-            method: 'DELETE',
-          }),
-        errorFallback: t('auditBaselinesBaselineList.messages.deleteFailed'),
-        onUnauthorized: handleSessionExpired,
-      });
-      await fetchBaselines();
-      setDeleteTarget(null);
-    } catch (err) {
-      handleActionError(err, t('auditBaselinesBaselineList.messages.deleteFailed'));
-    } finally {
-      setDeleting(false);
-    }
-  };
 
   const handleToggleActive = async (baseline: Baseline) => {
     const body: Record<string, unknown> = {
@@ -230,14 +203,6 @@ export default function BaselineList() {
                       >
                         <Pencil className="h-4 w-4" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(bl)}
-                        className="rounded-md p-1.5 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
-                        title={t('auditBaselinesBaselineList.actions.delete')}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
                     </div>
                   </td>
                 </tr>
@@ -256,43 +221,6 @@ export default function BaselineList() {
             fetchBaselines();
           }}
         />
-      )}
-
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('auditBaselinesBaselineList.deleteModal.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('auditBaselinesBaselineList.deleteModal.confirmPrefix')}{' '}
-              <span className="font-medium">{deleteTarget.name}</span>
-              {t('auditBaselinesBaselineList.deleteModal.confirmSuffix')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('auditBaselinesBaselineList.actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={deleting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {deleting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    {t('auditBaselinesBaselineList.actions.deleting')}
-                  </>
-                ) : (
-                  t('auditBaselinesBaselineList.actions.delete')
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );

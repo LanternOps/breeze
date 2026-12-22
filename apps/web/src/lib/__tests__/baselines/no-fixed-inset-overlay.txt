@@ -12,7 +12,6 @@ components/alerts/AlertDetails.tsx
 components/alerts/CreateTicketFromAlertDialog.tsx
 components/alerts/delivery/ChannelsSection.tsx
 components/audit/AuditLogDetail.tsx
-components/auditBaselines/BaselineList.tsx
 components/auth/AuthOverlay.tsx
 components/auth/IdleWarningDialog.tsx
 components/automations/AutomationRunHistory.tsx

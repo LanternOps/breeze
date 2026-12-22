@@ -2187,7 +2187,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossible de récupérer les lignes de base",
-      "deleteFailed": "Impossible de supprimer la référence de base",
       "toggleFailed": "Impossible de basculer la ligne de base",
       "genericError": "Une erreur s’est produite"
     },
@@ -2195,10 +2194,7 @@
     "actions": {
       "tryAgain": "Réessayer",
       "newBaseline": "Nouvelle base",
-      "edit": "Modifier",
-      "delete": "Supprimer",
-      "cancel": "Annuler",
-      "deleting": "Suppression…"
+      "edit": "Modifier"
     },
     "baselineCount": "{{count}} lignes de base",
     "baselineCount_one": "{{count}} Base",
@@ -2225,11 +2221,6 @@
     "status": {
       "active": "Active",
       "inactive": "Inactive"
-    },
-    "deleteModal": {
-      "title": "Supprimer la ligne de base",
-      "confirmPrefix": "Êtes-vous sûr de vouloir supprimer ?",
-      "confirmSuffix": "? Cela supprimera également tous les résultats de conformité. Cette action ne peut être annulée."
     }
   },
   "auditBaselinesBaselineDetailPage": {

@@ -2187,7 +2187,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Baselines konnten nicht abgerufen werden",
-      "deleteFailed": "Baseline konnte nicht gelöscht werden",
       "toggleFailed": "Baseline konnte nicht umgeschaltet werden",
       "genericError": "Es ist ein Fehler aufgetreten"
     },
@@ -2195,10 +2194,7 @@
     "actions": {
       "tryAgain": "Versuchen Sie es erneut",
       "newBaseline": "Neue Baseline",
-      "edit": "Bearbeiten",
-      "delete": "Löschen",
-      "cancel": "Abbrechen",
-      "deleting": "Löschen..."
+      "edit": "Bearbeiten"
     },
     "baselineCount": "{{count}} Baselines",
     "baselineCount_one": "{{count}} Baseline",
@@ -2225,11 +2221,6 @@
     "status": {
       "active": "Aktiv",
       "inactive": "Inaktiv"
-    },
-    "deleteModal": {
-      "title": "Baseline löschen",
-      "confirmPrefix": "Sind Sie sicher, dass Sie löschen möchten?",
-      "confirmSuffix": "? Dadurch werden auch alle Compliance-Ergebnisse entfernt. Diese Aktion kann nicht rückgängig gemacht werden."
     }
   },
   "auditBaselinesBaselineDetailPage": {
