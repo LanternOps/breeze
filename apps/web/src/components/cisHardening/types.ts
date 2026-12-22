@@ -1,6 +1,7 @@
 export type CisSummary = {
   devicesAudited: number;
-  averageScore: number;
+  /** Null when there are no scan results: nothing was measured. */
+  averageScore: number | null;
   failingDevices: number;
   compliantDevices: number;
 };
