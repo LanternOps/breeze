@@ -605,6 +605,27 @@ describe('RestoreWizard', () => {
     expect(screen.queryByTestId('snapshot-second-factor-hint')).toBeNull();
   });
 
+  it('names the device of the snapshot when a restore is cancelled before the first poll', async () => {
+    const created = { id: 'restore-2', snapshotId: 'snap-1', deviceId: 'device-1', status: 'pending', restoreType: 'full' };
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'snap-1', deviceId: 'device-1', label: 'Server snapshot', deviceName: 'RECEPTION-PC' },
+        { id: 'snap-2', deviceId: 'device-2', label: 'Other snapshot', deviceName: 'ACCOUNTING-02' },
+      ] });
+      if (url === '/backup/restore?limit=6') return makeJsonResponse({ data: [] });
+      if (url === '/backup/restore' && init?.method === 'POST') return makeJsonResponse(created);
+      return makeJsonResponse({ data: [] });
+    });
+    render(<RestoreWizard />);
+    fireEvent.change(await screen.findByTestId('restore-device-select'), { target: { value: 'device-1' } });
+    for (let index = 0; index < 4; index += 1) fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Start restore/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Cancel restore/i }));
+    expect(screen.getByTestId('restore-cancel-dialog')).toHaveTextContent('RECEPTION-PC');
+    expect(screen.queryByText(/Unknown device/)).toBeNull();
+  });
+
   it('cancels a queued restore from the Latest restore job panel', async () => {
     const pendingJob = {
       id: 'restore-2',

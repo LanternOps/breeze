@@ -571,6 +571,11 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     void runWithStepUp(submitRestore).catch(() => undefined);
   }, [runWithStepUp, submitRestore]);
 
+  // A new restore has no device name before the first poll; its snapshot has.
+  const restoreDevice = (job: RestoreJob | null): string => {
+    const snapshot = snapshots.find((item) => item.id === job?.snapshotId && (!job?.deviceId || !item.deviceId || item.deviceId === job.deviceId));
+    return job?.deviceName ?? snapshot?.deviceName ?? t('restoreWizard.unknownDevice');
+  };
   const [cancelRequest, setCancelRequest] = useState<RestoreJob | null>(null);
   const handleCancelRestore = useCallback(async (restoreId: string) => {
     setCancellingRestoreId(restoreId);
@@ -1058,7 +1063,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
           setCancelRequest(null);
           if (job) void handleCancelRestore(job.id);
         }}
-        title={t('restoreWizard.cancelRestoreTitle', { device: cancelRequest?.deviceName ?? t('restoreWizard.unknownDevice') })}
+        title={t('restoreWizard.cancelRestoreTitle', { device: restoreDevice(cancelRequest) })}
         message={t('restoreWizard.cancelRestoreMessage')}
         confirmLabel={t('restoreWizard.cancelRestore')}
         cancelLabel={t('restoreWizard.keepRestoreRunning')}
@@ -1161,7 +1166,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                   <div className="rounded-md border border-dashed bg-muted/20 p-4">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('restoreWizard.commandTarget')}</p>
                     <p data-testid="restore-job-summary" className="mt-2 text-sm font-semibold text-foreground">
-                      {latestKnownRestore.deviceName ?? t('restoreWizard.unknownDevice')} · {restoreKindLabel(latestKnownRestore)}
+                      {restoreDevice(latestKnownRestore)} · {restoreKindLabel(latestKnownRestore)}
                     </p>
                     <p className="mt-1 text-xs text-foreground">{t('restoreWizard.targetPath')} {latestKnownRestore.targetPath ?? t('restoreWizard.stagingFolder')}</p>
                     {latestKnownRestore.restoredTo ? (
@@ -1216,7 +1221,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-foreground">
-                            {job.deviceName ?? t('restoreWizard.unknownDevice')}
+                            {restoreDevice(job)}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {restoreKindLabel(job)} · {formatTimestamp(job.createdAt)}
