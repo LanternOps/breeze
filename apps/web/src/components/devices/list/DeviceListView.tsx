@@ -501,6 +501,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   // Link groups drawn together within the page: guest VMs under their VM host
   // (#14460), the boot profiles of a multi-boot machine (#14464).
   const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups, rows: staticRows ?? loadedRows, liveRow });
+  const onLinkedStatus = linkGroups.onStatus;
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
@@ -834,6 +835,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       if (event.type === 'device.online' || event.type === 'device.offline') {
         const status =
           typeof event.payload.status === 'string' ? event.payload.status : event.type === 'device.online' ? 'online' : 'offline';
+        onLinkedStatus(deviceId, status);
         if (onPage) {
           // Coming online is a heartbeat now; going offline is the absence of
           // one, so Last Seen keeps the last heartbeat (#14049).
@@ -851,7 +853,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         }
       }
     });
-  }, [liveEvents]);
+  }, [liveEvents, onLinkedStatus]);
 
   // One export at a time: a second click while one downloads does nothing.
   const [exporting, setExporting] = useState(false);

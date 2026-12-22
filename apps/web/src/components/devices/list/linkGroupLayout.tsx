@@ -153,7 +153,15 @@ export interface LinkGroupLayout {
   gridParts(deviceId: string): GridParts | undefined;
   /** How many rows of the page `arrangeRows` last left out (collapsed guests, folded profiles). */
   hiddenCount(): number;
+  /** Takes each live status event, on the page or not: a linked device off the page may take a mark away. */
+  onStatus(deviceId: string, status: string): void;
 }
+
+/**
+ * The lead of a row whose link group is not known (yet): empty, but there, so
+ * the name beside it is not drawn anew, losing the keyboard, when a read lands.
+ */
+const NO_LEAD = <></>;
 
 /**
  * Collapsed VM hosts and expanded multi-boot machines are remembered for this
@@ -190,10 +198,11 @@ export function useLinkGroupLayout({
   const gridPartsRef = useRef<ReadonlyMap<string, GridParts>>(new Map());
   const hiddenRef = useRef(0);
   const toRead = useMemo(
-    () => linkGroupsToRead(liveRow ? (rows ?? []).map(liveRow) : (rows ?? []), collapseProfiles),
-    [rows, liveRow, collapseProfiles],
+    // The grid draws no offline mark, so there only a guest's host is worth a read.
+    () => linkGroupsToRead(liveRow ? (rows ?? []).map(liveRow) : (rows ?? []), collapseProfiles && !grid),
+    [rows, liveRow, collapseProfiles, grid],
   );
-  const members = useLinkGroupMembers(toRead, rows);
+  const { members, onStatus } = useLinkGroupMembers(toRead, rows);
 
   const arrangeRows = useCallback(
     (rows: DeviceRow[]): ArrangedRow<DeviceRow>[] => {
@@ -219,22 +228,23 @@ export function useLinkGroupLayout({
         );
       };
 
-      /** The grid's caption over a grouped device that follows its group's lead. */
-      const gridCaption = (row: DeviceRow, leadName: string, vm: boolean) => (
-        <p
-          className="flex items-center gap-1 text-xs text-muted-foreground"
-          data-testid={`${testId}-grid-${vm ? 'vm-guest' : 'multiboot-member'}-${row.id}`}
-        >
-          {vm ? (
-            <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          {vm
-            ? t('deviceListV2.vmHost.guestOf', { host: leadName })
-            : t('deviceListV2.multiboot.profileOf', { name: leadName })}
-        </p>
-      );
+      /** The grid's caption over a grouped device that follows its group's lead: one line, whatever the name's length. */
+      const gridCaption = (row: DeviceRow, leadName: string, vm: boolean) => {
+        const text = vm
+          ? t('deviceListV2.vmHost.guestOf', { host: leadName })
+          : t('deviceListV2.multiboot.profileOf', { name: leadName });
+        const Icon = vm ? CornerDownRight : Link2;
+        return (
+          <p
+            className="flex h-4 items-center gap-1 text-xs text-muted-foreground"
+            title={text}
+            data-testid={`${testId}-grid-${vm ? 'vm-guest' : 'multiboot-member'}-${row.id}`}
+          >
+            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="line-clamp-1 min-w-0 break-all">{text}</span>
+          </p>
+        );
+      };
 
       const out: ArrangedRow<DeviceRow>[] = [];
       const parts = new Map<string, GridParts>();
@@ -269,7 +279,7 @@ export function useLinkGroupLayout({
             if (!entry.host) {
               // Unknown yet, or unreadable. The grid keeps the caption's line, so the name moves no card.
               if (grid) parts.set(row.id, { above: <p className="h-4" aria-hidden="true" /> });
-              out.push({ row });
+              out.push({ row, lead: NO_LEAD });
               break;
             }
             const hostName = entry.host.displayName || entry.host.hostname;
@@ -414,7 +424,7 @@ export function useLinkGroupLayout({
           }
           case 'offlineProfile':
             if (grid && entry.lead) parts.set(row.id, { above: gridCaption(row, rowLabel(entry.lead), false) });
-            out.push(entry.marked ? { row, grouped: true, lead: offlineMark(row) } : { row });
+            out.push(entry.marked ? { row, grouped: true, lead: offlineMark(row) } : { row, lead: NO_LEAD });
             break;
           case 'profile': {
             if (grid) parts.set(row.id, { above: gridCaption(row, rowLabel(entry.lead), false) });
@@ -448,5 +458,5 @@ export function useLinkGroupLayout({
   const gridParts = useCallback((deviceId: string) => gridPartsRef.current.get(deviceId), []);
   const hiddenCount = useCallback(() => hiddenRef.current, []);
 
-  return { arrangeRows, gridParts, hiddenCount };
+  return { arrangeRows, gridParts, hiddenCount, onStatus };
 }

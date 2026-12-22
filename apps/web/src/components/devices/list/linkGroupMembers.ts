@@ -11,7 +11,7 @@
  * server). A group that cannot be read, or whose answer is not a list of whole
  * members, stays unknown, and the list then claims nothing about it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceRow } from '../../../lib/deviceList/types';
 import { fetchWithAuth } from '../../../stores/auth';
 
@@ -93,9 +93,24 @@ async function readGroup(groupId: string, signal: AbortSignal): Promise<LinkGrou
   return members;
 }
 
+/** The members with this device's status changed; the same array when it is no member, or has that status. */
+function withStatus(members: readonly LinkGroupMember[], deviceId: string, status: string): readonly LinkGroupMember[] {
+  if (!members.some((m) => m.deviceId === deviceId && m.status !== status)) return members;
+  return members.map((m) => (m.deviceId === deviceId ? { ...m, status } : m));
+}
+
+interface GroupRead {
+  controller: AbortController;
+  timer: ReturnType<typeof setTimeout>;
+  /** Statuses heard since the read was sent, by device id. */
+  heard: Map<string, string>;
+}
+
 interface GroupReader {
   /** The groups to know now: a new one is read, one no longer asked for is dropped, the rest are left alone. */
   want(groupIds: readonly string[]): void;
+  /** A device's status changed: newer than the answer of any read in flight. */
+  heard(deviceId: string, status: string): void;
   stop(): void;
 }
 
@@ -104,10 +119,10 @@ interface GroupReader {
  * at once. `onRead` gets each answer as it lands, null for a group that could
  * not be read (logged here); nothing for a dropped group or after `stop`.
  */
-function groupReader(onRead: (groupId: string, members: LinkGroupMember[] | null) => void): GroupReader {
+function groupReader(onRead: (groupId: string, members: readonly LinkGroupMember[] | null) => void): GroupReader {
   const asked = new Set<string>();
   let queue: string[] = [];
-  const inFlight = new Map<string, { controller: AbortController; timer: ReturnType<typeof setTimeout> }>();
+  const inFlight = new Map<string, GroupRead>();
 
   const drop = (groupId: string) => {
     asked.delete(groupId);
@@ -123,18 +138,22 @@ function groupReader(onRead: (groupId: string, members: LinkGroupMember[] | null
     while (inFlight.size < READS_AT_ONCE && queue.length > 0) {
       const groupId = queue.shift()!;
       const controller = new AbortController();
-      const timer = setTimeout(
-        () => controller.abort(new DOMException(`Request timed out after ${READ_TIMEOUT_MS / 1000}s`, 'TimeoutError')),
-        READ_TIMEOUT_MS,
-      );
-      const read = { controller, timer };
+      // Given up at once, also when the request is still waiting for something that ignores the signal.
+      const timer = setTimeout(() => {
+        const timedOut = new DOMException(`Request timed out after ${READ_TIMEOUT_MS / 1000}s`, 'TimeoutError');
+        land(null, timedOut);
+        controller.abort(timedOut);
+      }, READ_TIMEOUT_MS);
+      const read: GroupRead = { controller, timer, heard: new Map() };
       inFlight.set(groupId, read);
       const land = (members: LinkGroupMember[] | null, err?: unknown) => {
         if (inFlight.get(groupId) !== read) return;
         inFlight.delete(groupId);
         clearTimeout(timer);
         if (!members) console.warn(`[devices] link group ${groupId} could not be read; its rows claim nothing about it`, err);
-        onRead(groupId, members);
+        let current: readonly LinkGroupMember[] | null = members;
+        if (current) for (const [deviceId, status] of read.heard) current = withStatus(current, deviceId, status);
+        onRead(groupId, current);
         pump();
       };
       readGroup(groupId, controller.signal).then(
@@ -155,6 +174,9 @@ function groupReader(onRead: (groupId: string, members: LinkGroupMember[] | null
       }
       pump();
     },
+    heard(deviceId, status) {
+      for (const read of inFlight.values()) read.heard.set(deviceId, status);
+    },
     stop() {
       for (const id of [...asked]) drop(id);
     },
@@ -166,9 +188,14 @@ function groupReader(onRead: (groupId: string, members: LinkGroupMember[] | null
  * again whenever `rows` (the page) is read again, so the statuses are as fresh
  * as the page; until then the last answer stands, and a read that fails takes
  * it away. A change of `groupIds` alone (a live status event) reads only the
- * groups that are new, and forgets those that left.
+ * groups that are new, and forgets those that left. `onStatus` takes every
+ * live status event: a member off the page is known here only, so its change
+ * is applied to the answers held and to those on their way.
  */
-export function useLinkGroupMembers(groupIds: readonly string[], rows: readonly DeviceRow[] | null): LinkGroupMembers {
+export function useLinkGroupMembers(
+  groupIds: readonly string[],
+  rows: readonly DeviceRow[] | null,
+): { members: LinkGroupMembers; onStatus(deviceId: string, status: string): void } {
   const [members, setMembers] = useState<LinkGroupMembers>(NO_MEMBERS);
   const reader = useRef<GroupReader | null>(null);
   const key = groupIds.join(',');
@@ -194,5 +221,17 @@ export function useLinkGroupMembers(groupIds: readonly string[], rows: readonly 
     reader.current?.want(ids);
   }, [key, rows]);
 
-  return members;
+  const onStatus = useCallback((deviceId: string, status: string) => {
+    reader.current?.heard(deviceId, status);
+    setMembers((prev) => {
+      let next: Map<string, readonly LinkGroupMember[]> | null = null;
+      for (const [groupId, list] of prev) {
+        const changed = withStatus(list, deviceId, status);
+        if (changed !== list) (next ??= new Map(prev)).set(groupId, changed);
+      }
+      return next ?? prev;
+    });
+  }, []);
+
+  return { members, onStatus };
 }

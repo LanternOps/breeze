@@ -11,6 +11,9 @@ vi.mock('../../../stores/auth', async (importOriginal) => ({
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
+/** Stable across renders, as the list's memoized values are. */
+const IDS = ['g0'];
+const PAGE: never[] = [];
 
 afterEach(() => vi.useRealTimers());
 
@@ -68,7 +71,7 @@ describe('useLinkGroupMembers (#14316)', () => {
     const ids = ['g0', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6'];
     // The page is state in the list: one array until the page is read again.
     const page: never[] = [];
-    const { result } = renderHook(() => useLinkGroupMembers(ids, page));
+    const { result } = renderHook(() => useLinkGroupMembers(ids, page).members);
     await waitFor(() => expect(result.current.size).toBe(6));
     expect(fetchMock).toHaveBeenCalledTimes(7);
     expect(most).toBeLessThanOrEqual(4);
@@ -94,7 +97,7 @@ describe('useLinkGroupMembers (#14316)', () => {
     });
     const ids = ['g0', 'g1', 'g2', 'g3', 'g4'];
     const page: never[] = [];
-    const { result } = renderHook(() => useLinkGroupMembers(ids, page));
+    const { result } = renderHook(() => useLinkGroupMembers(ids, page).members);
     await act(() => vi.advanceTimersByTimeAsync(29_000));
     expect(fetchMock).toHaveBeenCalledTimes(4);
     await act(() => vi.advanceTimersByTimeAsync(1_500));
@@ -107,11 +110,49 @@ describe('useLinkGroupMembers (#14316)', () => {
     fetchMock.mockImplementation(async () =>
       fail ? json({ error: 'no' }, 500) : json({ members: [{ deviceId: 'a', hostname: 'a', displayName: null, status: 'offline', role: null }] }));
     const ids = ['g0', 'g1'];
-    const { result, rerender } = renderHook(({ page }) => useLinkGroupMembers(ids, page), { initialProps: { page: [] as never[] } });
+    const { result, rerender } = renderHook(({ page }) => useLinkGroupMembers(ids, page).members, { initialProps: { page: [] as never[] } });
     await waitFor(() => expect(result.current.size).toBe(2));
     fail = true;
     rerender({ page: [] });
     await waitFor(() => expect(result.current.size).toBe(0));
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('gives up after 30 seconds also when the request itself does not stop', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    renderHook(() => useLinkGroupMembers(IDS, PAGE));
+    await act(() => vi.advanceTimersByTimeAsync(30_500));
+    expect(console.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('a group dropped and asked for again while its read is in flight takes only the new answer', async () => {
+    const land: Array<(status: string) => Promise<void>> = [];
+    fetchMock.mockImplementation(() => new Promise((resolve) => {
+      land.push((status) => act(async () => {
+        resolve(json({ members: [{ deviceId: 'a', hostname: 'a', displayName: null, status, role: null }] }));
+      }));
+    }));
+    const none: string[] = [];
+    const { result, rerender } = renderHook(({ ids }) => useLinkGroupMembers(ids, PAGE).members, { initialProps: { ids: IDS } });
+    rerender({ ids: none });
+    rerender({ ids: IDS });
+    expect(land).toHaveLength(2);
+    await land[0]!('online');
+    expect(result.current.size).toBe(0);
+    await land[1]!('offline');
+    expect(result.current.get('g0')?.[0]?.status).toBe('offline');
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('leaving the list stops the reads without a warning', async () => {
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+    }));
+    const { unmount } = renderHook(() => useLinkGroupMembers(IDS, PAGE));
+    unmount();
+    await Promise.resolve();
+    expect(fetchMock.mock.calls[0]![1]!.signal!.aborted).toBe(true);
+    expect(console.warn).not.toHaveBeenCalled();
   });
 });

@@ -279,6 +279,40 @@ describe('DeviceListView: the link group reads never move a row (#14316)', () =>
     expect(drawnIds()).toEqual([3, 6, 4]);
   });
 
+  it('a profile off the page coming online live takes the mark away, also when it does so while the read is in flight', async () => {
+    const live = liveSource();
+    const { reads } = serveHeld(() => ({ rows: page(), total: 60 }));
+    renderView({ liveEvents: live.source });
+    await shown();
+    // Before the read's answer, which may still have the old status.
+    await live.status(3, 'online');
+    await reads[0]!.land(answer([member(3, 'offline'), member(6, 'offline'), member(7, 'offline')]));
+    expect(offlineMark(6)).toBeNull();
+    await live.status(3, 'offline');
+    expect(offlineMark(6)).not.toBeNull();
+    await live.status(3, 'online');
+    expect(offlineMark(6)).toBeNull();
+    expect(rowOf(6).className).not.toContain(EDGE);
+    expect(drawnIds()).toEqual([1, 6, 7, 4, 5]);
+    expect(reads).toHaveLength(1);
+  });
+
+  it('a read that lands keeps the name links, and the keyboard on them', async () => {
+    const { reads } = serveHeld(() => ({ rows: [...page(), guest(2)], total: 6 }));
+    renderView();
+    await shown();
+    const link = (n: number) => within(rowOf(n).querySelector('[data-name-cell]') as HTMLElement).getByRole('link');
+    const [profileLink, guestLink] = [link(6), link(2)];
+    act(() => profileLink.focus());
+    await reads.find((r) => r.url === groupUrl(MB))!.land(answer([member(6, 'offline'), member(7, 'offline')]));
+    await reads.find((r) => r.url === groupUrl(VM))!.land(answer([member(3, 'online', { role: 'host' }), member(2, 'online', { role: 'guest' })]));
+    expect(offlineMark(6)).not.toBeNull();
+    expect(within(rowOf(2)).getByTestId(`${LIST}-vm-guest-of-${uuid(2)}`)).toBeInTheDocument();
+    expect(link(6)).toBe(profileLink);
+    expect(profileLink).toHaveFocus();
+    expect(link(2)).toBe(guestLink);
+  });
+
   it('a page turn while reads are in flight drops them: a late answer changes nothing on the new page', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { reads } = serveHeld((q) => q.page === 1
@@ -324,10 +358,14 @@ describe('DeviceListView: the link group reads never move a row (#14316)', () =>
     const linesAbove = () => card.parentElement!.children.length;
     expect(screen.getByTestId(`${LIST}-grid-multiboot-member-${uuid(7)}`)).toHaveTextContent('Linked boot profile of mb-6');
     expect(linesAbove()).toBe(2);
-    await waitFor(() => expect(reads.map((r) => r.url).sort()).toEqual([groupUrl(MB), groupUrl(VM)]));
-    const vm = reads.find((r) => r.url === groupUrl(VM))!;
-    await vm.land(answer([member(3, 'online', { role: 'host', hostname: 'hv-3' }), member(2, 'online', { role: 'guest' })]));
-    expect(screen.getByTestId(`${LIST}-grid-vm-guest-${uuid(2)}`)).toHaveTextContent('Guest VM of hv-3');
+    // The grid draws no offline mark, so it reads no multi-boot group.
+    await waitFor(() => expect(reads.map((r) => r.url)).toEqual([groupUrl(VM)]));
+    await reads[0]!.land(answer([member(3, 'online', { role: 'host', hostname: 'hv-3' }), member(2, 'online', { role: 'guest' })]));
+    const caption = screen.getByTestId(`${LIST}-grid-vm-guest-${uuid(2)}`);
+    expect(caption).toHaveTextContent('Guest VM of hv-3');
+    // One line whatever the name's length; the title has it whole.
+    expect(caption).toHaveAttribute('title', 'Guest VM of hv-3');
+    expect(within(caption).getByText('Guest VM of hv-3').className).toContain('line-clamp-1');
     // The same card, not one drawn anew in another wrapper.
     expect(screen.getByTestId(`card-${uuid(2)}`)).toBe(card);
     expect(linesAbove()).toBe(2);
