@@ -822,7 +822,7 @@
           "last_7_days": "Letzte 7 Tage",
           "last_30_days": "Letzte 30 Tage",
           "last_90_days": "Letzte 90 Tage",
-          "custom": "Eigene Daten"
+          "custom": "Benutzerdefinierter Zeitraum"
         }
       },
       "fixedFilters": {
@@ -1015,7 +1015,8 @@
         "noContacts": "Diese Organisation hat keine Kontakte mit E-Mail-Adresse.",
         "removeEmail": "{{email}} entfernen",
         "recipientsFailed": "Der Bericht „{{name}}“ wurde erstellt, aber nicht alle Empfänger konnten hinzugefügt werden. Fügen Sie sie im Bericht hinzu."
-      }
+      },
+      "standardRange": "Standard"
     },
     "threatDetectionOptions": {
       "cancel": "Abbrechen",

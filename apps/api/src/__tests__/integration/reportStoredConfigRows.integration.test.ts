@@ -2,7 +2,7 @@ import './setup';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { withDbAccessContext } from '../../db';
-import { alerts, deviceMetrics, devices, softwareInventory } from '../../db/schema';
+import { alerts, deviceMetrics, deviceSoftware, devices, softwareInventory } from '../../db/schema';
 import {
   generateAlertSummaryReport, generateComplianceReport, generateDeviceInventoryReport,
   generateExecutiveSummaryReport, generatePerformanceReport, generateSoftwareInventoryReport,
@@ -44,6 +44,8 @@ async function fixture() {
   }))).returning();
   for (const device of inserted) {
     const base = { orgId: org.id, deviceId: device.id };
+    // Both software tables, so the test does not depend on which one the report reads.
+    await seed.insert(deviceSoftware).values({ deviceId: device.id, name: `app-${device.osType}`, version: '1' });
     await seed.insert(softwareInventory).values({ ...base, name: `app-${device.osType}`, version: '1' });
     await seed.insert(deviceMetrics).values({
       ...base, timestamp: new Date(Date.now() - DAY), cpuPercent: 10, ramPercent: 20, ramUsedMb: 100, diskPercent: 30, diskUsedGb: 5,

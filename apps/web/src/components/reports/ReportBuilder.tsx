@@ -264,7 +264,9 @@ export default function ReportBuilder({
   // The period: what is stored (or a new report's 30 days) until the user
   // chooses another, so an untouched one is saved exactly as it was.
   const initialPeriod =
-    defaultValues?.dateRange !== undefined ? defaultValues.dateRange : mode === 'edit' ? null : NEW_REPORT_PERIOD;
+    defaultValues?.dateRange || (mode === 'edit' || (defaultValues?.dateRange === null && reportTypeHasPeriod(givenType)))
+      ? defaultValues?.dateRange ?? null
+      : NEW_REPORT_PERIOD;
   const [periodEdit, setPeriodEdit] = useState<{ dateRange: ReportDateRange | null } | null>(null);
   const period = periodEdit ? periodEdit.dateRange : initialPeriod;
   const showPeriod = builderType !== null && reportTypeHasPeriod(builderType);
@@ -272,6 +274,7 @@ export default function ReportBuilder({
   // Rules the old builder stored and no report ever applied (spec §3.6).
   const unappliedRules = useMemo(() => (builderType ? unappliedRulesOf(baseConfig) : []), [builderType, baseConfig]);
   const [rulesRemoved, setRulesRemoved] = useState(false);
+  const [userPickedOrg, setUserPickedOrg] = useState<string | null>(null);
 
   // The report's own org, never the header switcher's: under All
   // organizations the switcher names none, and under another org it names the
@@ -309,11 +312,13 @@ export default function ReportBuilder({
   }, [contactsOrgId, reportId, schedule, contactRecipientsRefused, stableT]);
 
   // Group scope applies only to the report types whose generator reads it. A
-  // series drops the ids the partner picker does not list (organization groups).
+  // new series drops the ids the partner picker does not list (organization
+  // groups). A stored one keeps its own: dropping its only group unasked would
+  // widen the report to every device.
   const groupScopeApplies = builderType !== null && reportTypeHasGroupScope(builderType) && !partnerOwned;
   const effectiveGroupIds = useMemo(
-    () => (!groupScopeApplies ? [] : seriesMode ? groupIds.filter((id) => !unavailableGroupIds.includes(id)) : groupIds),
-    [groupScopeApplies, seriesMode, groupIds, unavailableGroupIds]
+    () => (!groupScopeApplies ? [] : seriesMode && !series ? groupIds.filter((id) => !unavailableGroupIds.includes(id)) : groupIds),
+    [groupScopeApplies, seriesMode, series, groupIds, unavailableGroupIds]
   );
 
   // The one configuration that Save stores, the preview shows and the ad hoc
@@ -375,15 +380,18 @@ export default function ReportBuilder({
         };
   const previewWaiting = previewNeedsOrg
     ? t('reports.orgPicker.previewNeedsOrg')
-    : periodIssue
+    : periodIssue === 'missing'
       ? t('reports.reportBuilder.livePreview.needsPeriod')
-      : undefined;
+      : periodIssue
+        ? t(/* i18n-dynamic */ `reports.reportPeriod.errors.${periodIssue}`)
+        : undefined;
 
-  // SF9: leaving with unsaved edits asks first. Contact recipients are not in
+  // SF9: leaving with unsaved edits asks first. Of the organization only the
+  // user's own choice counts: a default can arrive after the form opened. Contact recipients are not in
   // here: each click on one is saved at once.
   const formState = JSON.stringify([
     reportName, reportType, period, groupIds, format, schedule, scheduleTime, scheduleDay, scheduleDate,
-    emailInput, baseConfig ?? null, covers, orgTarget.pickedOrgId, rulesRemoved
+    emailInput, baseConfig ?? null, covers, userPickedOrg, rulesRemoved
   ]);
   const [initialFormState] = useState(formState);
   const [savedRecipients, setSavedRecipients] = useState(emailRecipients);
@@ -718,6 +726,7 @@ export default function ReportBuilder({
                     value={orgTarget.pickedOrgId}
                     onChange={(orgId) => {
                       orgTarget.setPickedOrgId(orgId);
+                      setUserPickedOrg(orgId);
                       setError(undefined);
                     }}
                     options={orgTarget.options}
@@ -739,6 +748,7 @@ export default function ReportBuilder({
               value={orgTarget.pickedOrgId}
               onChange={(orgId) => {
                 orgTarget.setPickedOrgId(orgId);
+                setUserPickedOrg(orgId);
                 setError(undefined);
               }}
               options={orgTarget.options}
@@ -833,7 +843,7 @@ export default function ReportBuilder({
           </div>
         )}
 
-        <FixedFiltersLine type={builderType} filters={rowsConfig?.filters} />
+        <FixedFiltersLine type={builderType} filters={(rowsConfig && seriesMode ? seriesConfig(rowsConfig) : rowsConfig)?.filters} />
         </>
         )}
 

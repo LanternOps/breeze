@@ -861,9 +861,9 @@
       },
       "unsaved": {
         "leave": "Hai modifiche non salvate. Lasciare questa pagina e scartarle?",
-        "title": "Annullare le modifiche?",
+        "title": "Scartare le modifiche?",
         "message": "Questo report contiene modifiche non salvate. Se esci andranno perse.",
-        "discard": "Annulla modifiche",
+        "discard": "Scarta modifiche",
         "keep": "Continua a modificare"
       }
     },
@@ -1015,7 +1015,8 @@
         "noContacts": "Questa organizzazione non ha contatti con un indirizzo email.",
         "removeEmail": "Rimuovi {{email}}",
         "recipientsFailed": "Il report \"{{name}}\" è stato creato, ma non è stato possibile aggiungere tutti i destinatari. Aggiungili dal report."
-      }
+      },
+      "standardRange": "Standard"
     },
     "threatDetectionOptions": {
       "cancel": "Annulla",

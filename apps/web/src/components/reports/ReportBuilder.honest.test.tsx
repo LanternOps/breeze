@@ -219,6 +219,20 @@ describe('live preview', () => {
     expect(lastPreview().config.dateRange).toEqual({ preset: 'last_90_days' });
   });
 
+  it('ignores a late answer to an earlier request', async () => {
+    const answers: ((response: Response) => void)[] = [];
+    fetchMock.mockImplementation((url) =>
+      url === '/reports/generate' ? new Promise((resolve) => { answers.push(resolve); }) : Promise.resolve(json({ data: [] })));
+    render(<ReportBuilder mode="create" defaultValues={{ type: 'performance' }} />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    fireEvent.change(screen.getByTestId('report-date-range-preset'), { target: { value: 'last_7_days' } });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]!(json({ data: { rows: [{ hostname: 'new' }], rowCount: 1 } })));
+    await act(async () => answers[0]!(json({ data: { rows: [{ hostname: 'old' }], rowCount: 1 } })));
+    expect(screen.getByText('new')).toBeInTheDocument();
+    expect(screen.queryByText('old')).toBeNull();
+  });
+
   it('says when the report has no rows', async () => {
     answer = () => json({ data: { rows: [], rowCount: 0 } });
     render(<ReportBuilder mode="create" />);
@@ -372,6 +386,21 @@ describe('leaving with unsaved edits (SF9)', () => {
     fireEvent.click(screen.getByTestId('report-discard-confirm'));
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(unloadBlocked()).toBe(false);
+  });
+
+  it('is not dirty because the organizations, their default or the contacts arrive late', async () => {
+    useOrgStore.setState({ currentOrgId: null, organizations: [], organizationsLoaded: false } as never);
+    const { rerender } = render(<ReportBuilder mode="create" defaultValues={{ name: 'R' }} />);
+    await screen.findByTestId('report-builder-name');
+    act(() => useOrgStore.setState({
+      organizations: ['a', 'b'].map((id) => ({ id: `org-${id}`, partnerId: 'p-1', name: id, status: 'active', createdAt: '' })),
+      organizationsLoaded: true,
+    } as never));
+    rerender(<ReportBuilder mode="create" defaultOrgId="org-b" defaultValues={{ name: 'R' }} />);
+    await waitFor(() => expect(previews()).not.toHaveLength(0));
+    expect(lastPreview().orgId).toBe('org-b');
+    expect(unloadBlocked()).toBe(false);
+    useOrgStore.setState({ organizations: [], organizationsLoaded: true } as never);
   });
 
   it('closing the page is guarded while there are edits, and not after a save', async () => {

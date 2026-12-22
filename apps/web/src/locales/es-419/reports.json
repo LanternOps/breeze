@@ -860,7 +860,7 @@
         "or": "o {{rule}}"
       },
       "unsaved": {
-        "leave": "Tienes cambios sin guardar. ¿Salir de esta página y descartarlos?",
+        "leave": "Hay cambios sin guardar. ¿Desea salir de esta página y descartarlos?",
         "title": "¿Descartar los cambios?",
         "message": "Hay cambios sin guardar en este informe. Se perderán si sale.",
         "discard": "Descartar cambios",
@@ -1015,7 +1015,8 @@
         "noContacts": "Esta organización no tiene contactos con dirección de correo electrónico.",
         "removeEmail": "Quitar {{email}}",
         "recipientsFailed": "Se creó el informe \"{{name}}\", pero no se pudieron agregar todos sus destinatarios. Agréguelos desde el informe."
-      }
+      },
+      "standardRange": "Estándar"
     },
     "threatDetectionOptions": {
       "cancel": "Cancelar",

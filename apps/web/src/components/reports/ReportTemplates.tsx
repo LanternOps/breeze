@@ -578,11 +578,12 @@ const normalizeTemplate = (item: TemplateApiItem, fallback?: ReportTemplate): Re
   const fallbackType = fallback?.defaults.type ?? 'executive_summary';
   const rawType = item.defaults?.type ?? item.type ?? item.reportType ?? fallback?.defaults.type;
   const resolvedType = resolveReportType(typeof rawType === 'string' ? rawType : undefined, fallbackType);
-  // A saved report without a period covers all time, and so does a copy of it.
+  // A copy of a saved report takes what that report has: one without a period
+  // covers all time, one without a filter covers every row.
   const dateRange =
     item.defaults?.dateRange ?? item.config?.dateRange
     ?? (item.config ? null : fallback?.defaults.dateRange ?? { preset: 'last_30_days' });
-  const filters = item.defaults?.filters ?? item.config?.filters ?? fallback?.defaults.filters ?? {};
+  const filters = item.defaults?.filters ?? item.config?.filters ?? (item.config ? {} : fallback?.defaults.filters ?? {});
   const fallbackSchedule = fallback?.defaults.schedule ?? 'monthly';
   const fallbackFormat = fallback?.defaults.format ?? 'pdf';
   const schedule = resolveSchedule(item.defaults?.schedule ?? item.schedule ?? fallback?.defaults.schedule, fallbackSchedule);
@@ -618,6 +619,9 @@ const normalizeTemplate = (item: TemplateApiItem, fallback?: ReportTemplate): Re
       : {})
   };
 };
+
+/** Types that cover all time without a period; the other types apply their own default or have none. */
+const ALL_TIME_WITHOUT_PERIOD: ReadonlySet<string> = new Set(['alert_summary', 'performance', 'executive_summary']);
 
 /** `config.dateRange` of a report made from a template; none when the template covers all time. */
 const templatePeriod = ({ defaults: { dateRange } }: ReportTemplate) =>
@@ -1320,10 +1324,12 @@ export default function ReportTemplates() {
               // dateRange they cannot carry (see businessDefaultRange).
               value:
                 businessDefaultRange(template, t)
-                  ?? (template.defaults.dateRange === null
+                  ?? (template.defaults.dateRange === null && ALL_TIME_WITHOUT_PERIOD.has(template.defaults.type ?? '')
                       ? t('reports.reportBuilder.period.presets.all_time')
                       : template.defaults.dateRange?.preset
                       ? template.defaults.dateRange.preset.replace(/_/g, ' ')
+                      : template.defaults.dateRange === null
+                      ? t('reports.reportTemplates.standardRange')
                       : t('reports.reportTemplates.custom')),
             },
           ]}

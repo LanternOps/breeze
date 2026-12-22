@@ -64,6 +64,22 @@ describe('reports made from a template', () => {
     for (const key of ['dateRange', 'filters', 'filterConditions', 'legacyFilters']) expect(config).not.toHaveProperty(key);
   });
 
+  it("a saved report with the template's own name is copied as it is, without the template's severity", async () => {
+    mock([{ ...saved({ dateRange: { preset: 'last_7_days' }, ...OLD_RULES }), name: 'Alert Summary Report' }]);
+    await waitFor(() => expect(screen.queryByText(/syncing/i)).toBeNull());
+    await openCard('Alert Summary Report');
+    await screen.findByTestId('report-builder-submit');
+    expect(screen.queryByTestId('report-fixed-filters')).toBeNull();
+    expect(await created()).not.toHaveProperty('filters');
+  });
+
+  it('starts at 30 days when a copy of a report that has no period becomes an alert report', async () => {
+    mock([{ ...saved({}), name: 'Our devices', type: 'device_inventory' }]);
+    await openCard('Our devices');
+    fireEvent.click(await screen.findByTestId('report-type-alert_summary'));
+    expect(screen.getByTestId('report-date-range-preset')).toHaveValue('last_30_days');
+  });
+
   it('a copy of a saved report keeps its period', async () => {
     mock([saved({ dateRange: { preset: 'last_90_days' } })]);
     await openCard('Our alerts');

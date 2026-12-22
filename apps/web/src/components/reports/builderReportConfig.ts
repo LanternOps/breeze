@@ -100,6 +100,10 @@ export function buildReportConfig({
   removeUnappliedRules = false,
 }: BuilderConfigInput): Record<string, unknown> {
   const config = omitConfigKeys(baseConfig, removeUnappliedRules ? UNAPPLIED_RULE_KEYS : []);
+  // Nothing reads these two, but the API refuses a malformed one, and the form
+  // has no field to repair it with.
+  if (!Array.isArray(config.columns) || config.columns.some((column) => typeof column !== 'string')) delete config.columns;
+  if (typeof config.groupBy !== 'string') delete config.groupBy;
 
   // A new report takes over only the filters its type reads; a stored one keeps all it has.
   const kept: Record<string, unknown> = baseConfig

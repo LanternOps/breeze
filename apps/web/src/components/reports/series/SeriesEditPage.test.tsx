@@ -61,6 +61,36 @@ describe('SeriesEditPage', () => {
     });
   });
 
+  it('keeps a missing period, an unlisted group and the old rules through a save, and previews the same config', async () => {
+    const config = {
+      schedule: { time: '07:30', day: 'monday', date: '1' },
+      filters: { groupIds: ['11111111-1111-4111-8111-111111111111'] },
+      filterConditions: [{ id: 'f', logic: 'and', field: 'os', operator: 'is', value: 'Windows' }],
+      legacyFilters: { severity: ['high'] },
+    };
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, config } }) });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    expect(await screen.findByTestId('report-unapplied-rules')).toHaveTextContent('This applies to every organization in the series.');
+    await waitFor(() => expect(callsTo('/reports/generate', 'POST')).not.toHaveLength(0));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(callsTo('/reports/series/s-1', 'PATCH')).toHaveLength(1));
+    const bodyOf = (call: unknown[]) => JSON.parse((call[1] as { body: string }).body) as { config: Record<string, unknown> };
+    expect(bodyOf(callsTo('/reports/series/s-1', 'PATCH')[0]!).config).toEqual(config);
+    expect(bodyOf(callsTo('/reports/generate', 'POST').at(-1)!).config).toEqual(config);
+  });
+
+  it('keeps an alert series without a period at all time', async () => {
+    routes({ 'GET /reports/series/s-1': () => res({ ...DETAIL, series: { ...DETAIL.series, type: 'alert_summary' } }) });
+    const user = userEvent.setup();
+    render(<SeriesEditPage seriesId="s-1" />);
+    expect(await screen.findByTestId('report-date-range-preset')).toHaveValue('all_time');
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(callsTo('/reports/series/s-1', 'PATCH')).toHaveLength(1));
+    const body = JSON.parse((callsTo('/reports/series/s-1', 'PATCH')[0]![1] as { body: string }).body);
+    expect(body.config).not.toHaveProperty('dateRange');
+  });
+
   it('saves shared fields with PATCH only when the targets did not change', async () => {
     routes();
     const user = userEvent.setup();

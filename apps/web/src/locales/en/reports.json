@@ -1015,7 +1015,8 @@
         "noContacts": "This organization has no contacts with an email address.",
         "removeEmail": "Remove {{email}}",
         "recipientsFailed": "The report \"{{name}}\" was created, but its recipients could not all be added. Add them from the report."
-      }
+      },
+      "standardRange": "Standard"
     },
     "threatDetectionOptions": {
       "cancel": "Cancel",

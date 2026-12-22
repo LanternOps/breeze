@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { ArrowLeft, FileText } from 'lucide-react';
 import ReportBuilder from './ReportBuilder';
 import type { GenerateReportRequest } from './ReportLivePreview';
@@ -30,7 +30,12 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
   const [error, setError] = useState<string>();
   const [lastRequest, setLastRequest] = useState<GenerateReportRequest | null>(null);
 
+  // Only the latest request may fill the page: a slow preview must not replace
+  // the full report that was generated after it.
+  const latestRef = useRef(0);
+
   const requestReport = useCallback(async (request: GenerateReportRequest) => {
+    const id = ++latestRef.current;
     setLastRequest(request);
     setLoading(true);
     setError(undefined);
@@ -46,11 +51,12 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
       }
 
       const data = await response.json();
-      setPreviewData(data);
+      if (id === latestRef.current) setPreviewData(data);
     } catch (err) {
+      if (id !== latestRef.current) return;
       setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.generatePreview'));
     } finally {
-      setLoading(false);
+      if (id === latestRef.current) setLoading(false);
     }
   }, [t]);
 
@@ -62,6 +68,8 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
   // The builder already generated the report (with its org and full config);
   // show that result instead of requesting it a second time.
   const handleSubmit = useCallback((generated?: unknown, request?: GenerateReportRequest) => {
+    latestRef.current += 1;
+    setLoading(false);
     if (request) setLastRequest(request);
     setError(undefined);
     if (generated) setPreviewData(generated as ReportData);

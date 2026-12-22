@@ -1015,7 +1015,8 @@
         "noContacts": "Cette organisation n’a aucun contact avec une adresse e-mail.",
         "removeEmail": "Retirer {{email}}",
         "recipientsFailed": "Le rapport « {{name}} » a été créé, mais tous ses destinataires n’ont pas pu être ajoutés. Ajoutez-les depuis le rapport."
-      }
+      },
+      "standardRange": "Standard"
     },
     "threatDetectionOptions": {
       "cancel": "Annuler",

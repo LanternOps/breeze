@@ -128,6 +128,24 @@ describe('ad-hoc Preview, Refresh and Generate ask for one and the same report',
     expect(bodies()[3]).toEqual(generate);
   });
 
+  it('a slow preview does not replace the full report generated after it', async () => {
+    let answerPreview: (response: Response) => void = () => {};
+    fetchMock.mockImplementation((url, init) => {
+      if (url !== '/reports/generate') return Promise.resolve(json({ data: [] }));
+      return JSON.parse(String((init as RequestInit).body)).previewRows
+        ? new Promise((resolve) => { answerPreview = resolve; })
+        : Promise.resolve(manyRows(120));
+    });
+    render(<ReportBuilderPage />);
+    fireEvent.click(await screen.findByTestId('report-builder-preview'));
+    fireEvent.click(screen.getByTestId('report-builder-submit'));
+    expect(await screen.findByText('h-0')).toBeInTheDocument();
+    answerPreview(manyRows(50));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId('report-preview-partial')).toBeNull();
+    expect(screen.getByText('h-0')).toBeInTheDocument();
+  });
+
   it('a partner with several organizations previews the one that is chosen', async () => {
     useOrgStore.setState({
       currentOrgId: null,
