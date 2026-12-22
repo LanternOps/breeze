@@ -1618,6 +1618,7 @@
     "confirmTitle": "Permitir outra restauração?",
     "confirmFiles": "A primeira restauração pode já ter sido executada ou ainda estar em andamento. Uma segunda no local original sobrescreve o que foi alterado desde a primeira.",
     "confirmVm": "A primeira restauração pode já ter sido executada ou ainda estar em andamento. Uma segunda cria outra vez a máquina virtual ou o arquivo de disco dela e pode sobrescrever o que a primeira gravou.",
-    "confirm": "Permitir outra restauração"
+    "confirm": "Permitir outra restauração",
+    "waiting": "Aguardando a resposta da restauração de {{device}} iniciada em {{time}}. Até lá, não é possível iniciar outra restauração aqui."
   }
 }

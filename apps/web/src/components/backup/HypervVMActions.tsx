@@ -20,6 +20,7 @@ import {
   flattenCheckpoints,
   isCheckpointNamed,
   type PowerAction,
+  readCheckpointTime,
   type VmAction,
   type VmActionKey,
   type VmActionRequest,
@@ -83,16 +84,6 @@ const powerActionConfig: Record<PowerAction, { label: string; icon: typeof Play;
   save: { label: 'Save', icon: Save },
 };
 
-/**
- * The time of a checkpoint as the host reports it. Windows PowerShell 5.1 writes
- * dates as `/Date(<ms>)/`, and the API stores what it gets. Null when unreadable.
- */
-export function readCheckpointTime(value: string | null | undefined): string | null {
-  const ms = /^\/Date\((-?\d+)/.exec(value ?? '');
-  const time = ms ? Number(ms[1]) : Date.parse(value ?? '');
-  return Number.isFinite(time) ? new Date(time).toISOString() : null;
-}
-
 /** The time of the checkpoint with this name (in any case, as the host compares), unless none or several carry it. */
 function checkpointTime(checkpoints: HypervCheckpoint[], name: string): string | null {
   const wanted = name.toLowerCase();
@@ -131,7 +122,8 @@ export default function HypervVMActions({
 
   // A name typed since the action started stays.
   const send = ({ key, checkpointName: name }: { key: VmActionKey; checkpointName?: string }) => {
-    const known = key === 'checkpoint-create' && name !== undefined
+    // After an earlier create without an answer, a new checkpoint can be that one's.
+    const known = key === 'checkpoint-create' && name !== undefined && !unknownActions.some((action) => action.key === key)
       ? flattenCheckpoints(checkpoints)?.filter(isCheckpointNamed(name)).map(({ id }) => id)
       : undefined;
     void onAction(

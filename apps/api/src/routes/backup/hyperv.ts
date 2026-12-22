@@ -86,6 +86,16 @@ function hostDidNotAnswer(c: Context) {
   return c.json({ error: 'The host did not answer in time', code: 'command_timeout' }, 503);
 }
 
+/**
+ * True when no answer came: the command timed out here, or the agent lost the
+ * helper that ran it (its texts are in agent/internal/sessionbroker). What the
+ * helper started can go on without it.
+ */
+function isUnanswered(result: { status: string; error?: string | null }): boolean {
+  return result.status === 'timeout' || (result.status === 'failed'
+    && /session closed while waiting for response|sessionbroker: command timed out/.test(result.error ?? ''));
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────
 
 // ── GET /hyperv/vms — List all Hyper-V VMs (org-wide) ──────────────
@@ -842,7 +852,7 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
-    if (result.status === 'failed') {
+    if (result.status === 'failed' && !isUnanswered(result)) {
       return c.json(
         { error: result.error || 'Checkpoint operation failed' },
         500
@@ -861,7 +871,7 @@ hypervRoutes.post(
         checkpointName: payload.checkpointName,
       },
     });
-    if (result.status === 'timeout') return hostDidNotAnswer(c);
+    if (isUnanswered(result)) return hostDidNotAnswer(c);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;
@@ -926,7 +936,7 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
-    if (result.status === 'failed') {
+    if (result.status === 'failed' && !isUnanswered(result)) {
       return c.json(
         { error: result.error || 'VM state change failed' },
         500
@@ -944,7 +954,7 @@ hypervRoutes.post(
         targetState: payload.state,
       },
     });
-    if (result.status === 'timeout') return hostDidNotAnswer(c);
+    if (isUnanswered(result)) return hostDidNotAnswer(c);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;

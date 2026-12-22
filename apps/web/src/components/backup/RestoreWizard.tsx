@@ -507,9 +507,10 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   const secondFactorMissing = useAuthStore((state) => state.user?.mfaEnabled === false);
   const selectedNeedsConfirmation = isUnverifiedSnapshotStatus(selectedSnapshot?.integrityStatus);
 
-  const { unanswered, begin, end } = useUnansweredRestore(orgId, 'files');
+  const { unanswered, begin, end, lose } = useUnansweredRestore(orgId, 'files');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     const startedAt = begin(selectedSnapshot?.deviceName ?? null);
+    if (startedAt === null) return true; // an earlier one has no answer yet, and the page says so
     try {
       setRestoring(true);
       setRestoreError(undefined);
@@ -563,6 +564,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
     } catch (err) {
       if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
         // It may run: Start stays off, and an open confirmation prompt closes.
+        lose(startedAt);
         showToast({ type: 'error', message: t('restoreStartUnknown.toast') });
         void fetchRestoreHistory();
         return true;
@@ -579,7 +581,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
     } finally {
       setRestoring(false);
     }
-  }, [alternateIsRoot, alternatePath, begin, destination, end, fetchRestoreHistory, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t]);
+  }, [alternateIsRoot, alternatePath, begin, destination, end, fetchRestoreHistory, lose, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {

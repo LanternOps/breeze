@@ -1618,6 +1618,7 @@
     "confirmTitle": "Autoriser une autre restauration ?",
     "confirmFiles": "La première restauration a peut-être déjà été exécutée ou est encore en cours. Une seconde à l’emplacement d’origine écrase ce qui a été modifié depuis la première.",
     "confirmVm": "La première restauration a peut-être déjà été exécutée ou est encore en cours. Une seconde crée à nouveau la machine virtuelle ou son fichier de disque et peut écraser ce que la première a écrit.",
-    "confirm": "Autoriser une autre restauration"
+    "confirm": "Autoriser une autre restauration",
+    "waiting": "En attente de la réponse pour la restauration de {{device}} lancée le {{time}}. D’ici là, aucune autre restauration ne peut être lancée ici."
   }
 }

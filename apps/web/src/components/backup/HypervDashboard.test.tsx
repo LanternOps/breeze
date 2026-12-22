@@ -14,7 +14,6 @@ vi.mock('./HypervVMActions', () => ({
   default: ({ vmId, deviceId, onAction }: { vmId: string; deviceId: string; onAction: (request: object) => Promise<void> }) => (
     <button type="button" onClick={() => void onAction({ vmId, deviceId, vmName: 'VM', key: 'start' })}>Hyper-V VM Actions</button>
   ),
-  readCheckpointTime: () => null,
   useVmActionLabel: () => (key: string) => key,
 }));
 

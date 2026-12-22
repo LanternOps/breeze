@@ -449,11 +449,13 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   // operator confirms it (two-factor when enabled); the server asks for it.
   const unattestedStepUp = useUnattestedRestoreStepUp();
 
-  const { unanswered, begin, end } = useUnansweredRestore(orgId, 'vm');
+  const { unanswered, begin, end, lose } = useUnansweredRestore(orgId, 'vm');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     // Never submit a mode this viewer cannot use (a hidden feature, or a
     // snapshot the rebuild engine cannot take).
     if (mode === null || !availableModes.includes(mode)) return false;
+    const startedAt = begin(selectedSnapshot?.deviceName ?? null);
+    if (startedAt === null) return true; // an earlier one has no answer yet, and the page says so
     setRestoring(true);
     setRestoreError(undefined);
     setRestoreSuccess(undefined);
@@ -510,7 +512,6 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           ? 'Instant boot initiated. The VM will be available shortly.'
           : t('vMRestoreWizard.rebuildStarted');
 
-    const startedAt = begin(selectedSnapshot?.deviceName ?? null);
     try {
       await runAction({
         request: () =>
@@ -530,6 +531,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
     } catch (err) {
       if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
         // It may run: Start stays off, and an open confirmation prompt closes.
+        lose(startedAt);
         showToast({ type: 'error', message: t('restoreStartUnknown.toast') });
         return true;
       }
@@ -543,7 +545,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
     } finally {
       setRestoring(false);
     }
-  }, [availableModes, begin, cpuCount, diskGB, end, hypervRequested, hypervSwitchName, hypervVmName, memoryMB, mode, outputPath, rebuildHostDeviceId, selectedSnapshot, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
+  }, [availableModes, begin, cpuCount, diskGB, end, hypervRequested, hypervSwitchName, hypervVmName, lose, memoryMB, mode, outputPath, rebuildHostDeviceId, selectedSnapshot, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HypervDashboard from './HypervDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
-import { clearUnansweredActions } from '../../lib/unansweredActions';
+import { clearUnansweredActions, getUnanswered } from '../../lib/unansweredActions';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -125,7 +125,8 @@ describe('HypervDashboard: actions and discoveries', () => {
       fireEvent.change(screen.getByLabelText(/Checkpoint name/i), { target: { value: 'PrePatch' } });
       button(name);
     };
-    const cp = (id: string, name: string) => ({ id, name, createdAt: '2026-03-14T12:00:00Z' });
+    const cp = (id: string, name: string, createdAt = '2026-03-14T12:00:00Z') => ({ id, name, createdAt });
+    const fresh = () => new Date().toISOString();
 
     it('keeps the action off while a discovery still shows the old state', async () => {
       await lose(() => button(/^Start$/));
@@ -162,7 +163,11 @@ describe('HypervDashboard: actions and discoveries', () => {
       await lose(checkpoint(/^Create$/));
       await askHost();
       expect(screen.getByTestId('hyperv-outcome-unknown')).toBeTruthy();
-      machines.a!.checkpoints = [cp('1', 'prepatch'), cp('2', 'PrePatch')];
+      // One the page did not know, but older than the action: the list on screen was not complete.
+      machines.a!.checkpoints = [cp('1', 'prepatch'), cp('0', 'PrePatch')];
+      await askHost();
+      expect(screen.getByTestId('hyperv-outcome-unknown')).toBeTruthy();
+      machines.a!.checkpoints = [cp('1', 'prepatch'), cp('2', 'PrePatch', fresh())];
       await askHost();
       expect(screen.queryByTestId('hyperv-outcome-unknown')).toBeNull();
     });
@@ -177,7 +182,21 @@ describe('HypervDashboard: actions and discoveries', () => {
       action = noAnswer;
       checkpoint(/^Create$/)();
       await waitFor(() => expect(screen.getByTestId('hyperv-run-again-checkpoint-create')).toBeEnabled());
-      machines.a!.checkpoints = [cp('2', 'PrePatch')];
+      machines.a!.checkpoints = [cp('2', 'PrePatch', fresh())];
+      discovery = read;
+      await askHost();
+      expect(screen.getByTestId('hyperv-outcome-unknown')).toBeTruthy();
+    });
+
+    it('Create: after a second run without an answer, one new checkpoint can be that of the first', async () => {
+      await lose(checkpoint(/^Create$/));
+      await askHost(); // the first one still runs: nothing to see yet
+      discovery = noAnswer;
+      fireEvent.click(screen.getByTestId('hyperv-run-again-checkpoint-create'));
+      fireEvent.click(screen.getByTestId('hyperv-action-confirm'));
+      await waitFor(() => expect(calls('/checkpoints/')).toHaveLength(2));
+      await waitFor(() => expect(screen.getByTestId('hyperv-run-again-checkpoint-create')).toBeEnabled());
+      machines.a!.checkpoints = [cp('2', 'PrePatch', fresh())];
       discovery = read;
       await askHost();
       expect(screen.getByTestId('hyperv-outcome-unknown')).toBeTruthy();
@@ -464,6 +483,22 @@ describe('HypervDashboard: actions and discoveries', () => {
       expect(showToast).not.toHaveBeenCalled();
       expect(calls('/discover/')).toHaveLength(0);
       expect(screen.queryByTestId('hyperv-outcome-unknown')).toBeNull();
+    });
+
+    it('writes nothing after sign-out for an action that waited for its discovery', async () => {
+      const first = defer();
+      discovery = () => first.promise;
+      await show('org-1');
+      fireEvent.click(screen.getByRole('button', { name: /Discover VMs/ }));
+      fireEvent.click(start());
+      await waitFor(() => expect(calls('/vm-state/')).toHaveLength(1));
+      await wait(20); // its own discovery waits for the first
+      act(() => clearUnansweredActions());
+      await first.settle(read());
+      await wait(20);
+      expect(calls('/discover/')).toHaveLength(1);
+      expect(screen.queryByTestId('hyperv-state-not-refreshed')).toBeNull();
+      expect(getUnanswered().staleHosts).toEqual([]);
     });
   });
 });

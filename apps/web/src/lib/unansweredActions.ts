@@ -6,8 +6,8 @@
  *
  * Cleared at sign-out: auth.ts's logout() calls clearUnansweredActions()
  * directly, because session expiry reaches logout() without the logout hooks.
- * A tab can also reach the sign-in page without logout(), so login() names the
- * user, and what another user left is dropped. Imports nothing from auth.ts.
+ * A tab can also get another user without logout(), so login() and setUser()
+ * name the user, and what another one left is dropped. Imports nothing from auth.ts.
  */
 
 export type PowerAction = 'start' | 'stop' | 'force_stop' | 'pause' | 'resume' | 'save';
@@ -43,8 +43,15 @@ export type VmAction = VmActionRequest & {
 };
 
 export type RestoreKind = 'files' | 'vm';
-/** A start of a restore that has no answer. */
-export type RestoreStart = { orgId: string; kind: RestoreKind; device: string | null; at: number };
+/** A start of a restore that has no answer: `running` until its time limit, then `unknown`. */
+export type RestoreStart = {
+  orgId: string;
+  kind: RestoreKind;
+  device: string | null;
+  at: number;
+  until: number;
+  status: 'running' | 'unknown';
+};
 
 /** What a discovery says about a machine. */
 export type DiscoveredVm = { id?: unknown; state?: unknown; checkpoints?: unknown };
@@ -63,6 +70,7 @@ const EMPTY: UnansweredState = { actions: [], restores: [], staleHosts: [] };
 let state: UnansweredState = EMPTY;
 let owner: string | null = null;
 let restored = false;
+let generation = 0;
 let lastAt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
@@ -78,14 +86,16 @@ const isSame = (a: VmAction, b: VmAction) => a.orgId === b.orgId && a.vmId === b
 /** `running` past its limit becomes `unknown`, in place of an older one of the same kind. */
 function expire(current: UnansweredState): UnansweredState {
   const now = Date.now();
-  const late = current.actions.filter((action) => action.status === 'running' && action.until <= now);
-  if (late.length === 0) return current;
+  const isLate = (entry: VmAction | RestoreStart) => entry.status === 'running' && entry.until <= now;
+  const late = current.actions.filter(isLate);
+  if (late.length === 0 && !current.restores.some(isLate)) return current;
   return {
     ...current,
     actions: current.actions.flatMap((action): VmAction[] => {
       if (late.includes(action)) return [{ ...action, status: 'unknown' }];
       return action.status === 'unknown' && late.some((other) => isSame(other, action)) ? [] : [action];
     }),
+    restores: current.restores.map((start) => (isLate(start) ? { ...start, status: 'unknown' } : start)),
   };
 }
 
@@ -103,7 +113,8 @@ function restoreOnce(): void {
         && typeof item.at === 'number' && typeof item.until === 'number'
         && (item.status === 'running' || item.status === 'unknown'))
         .map((action) => ({ ...action, refreshing: false })),
-      restores: listOf<RestoreStart>(stored.restores, (item) => isText(item.orgId) && isText(item.kind) && typeof item.at === 'number'),
+      restores: listOf<RestoreStart>(stored.restores, (item) => isText(item.orgId) && isText(item.kind)
+        && typeof item.at === 'number' && typeof item.until === 'number' && (item.status === 'running' || item.status === 'unknown')),
       staleHosts: listOf<HostRef>(stored.staleHosts, (item) => isText(item.orgId) && isText(item.deviceId)),
     });
     lastAt = Math.max(0, ...state.actions.map((action) => action.at), ...state.restores.map((start) => start.at));
@@ -120,7 +131,7 @@ function persist(): void {
 
 function schedule(): void {
   clearTimeout(timer);
-  const limits = state.actions.filter((action) => action.status === 'running').map((action) => action.until);
+  const limits = [...state.actions, ...state.restores].filter((entry) => entry.status === 'running').map((entry) => entry.until);
   if (limits.length > 0) timer = setTimeout(() => update((current) => current), Math.max(0, Math.min(...limits) - Date.now()) + 1);
 }
 
@@ -186,7 +197,8 @@ export function settleVmAction(at: number, status: 'done' | 'unknown'): boolean 
     ...current,
     actions: current.actions.flatMap((action): VmAction[] => {
       if (action.at === at) return [{ ...action, status, refreshing: true }];
-      return isSame(action, own) ? [] : [action];
+      // An older one of the same kind is settled with it. A later one may still run.
+      return isSame(action, own) && action.status === 'unknown' && action.at < at ? [] : [action];
     }),
   }));
   return true;
@@ -212,12 +224,29 @@ const STATE_AFTER: Partial<Record<VmActionKey, string>> = {
   save: 'saved',
 };
 
-type SeenCheckpoint = { id: string; name: string };
+/**
+ * The time of a checkpoint as the host reports it. Windows PowerShell 5.1 writes
+ * dates as `/Date(<ms>)/`, and the API stores what it gets. Null when unreadable.
+ */
+export function readCheckpointTime(value: string | null | undefined): string | null {
+  const ms = /^\/Date\((-?\d+)/.exec(value ?? '');
+  const time = ms ? Number(ms[1]) : Date.parse(value ?? '');
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
+
+/** How far the clock of a host may be behind the one of this computer. */
+const CLOCK_TOLERANCE_MS = 5 * 60_000;
+
+type SeenCheckpoint = { id: string; name: string; createdAt: string | null };
 /** Every checkpoint of a tree; null when the list itself is missing. */
 export function flattenCheckpoints(value: unknown): SeenCheckpoint[] | null {
   if (!Array.isArray(value)) return null;
   return value.filter(isRecord).flatMap((item) => [
-    { id: isText(item.id) ? item.id : '', name: isText(item.name) ? item.name : '' },
+    {
+      id: isText(item.id) ? item.id : '',
+      name: isText(item.name) ? item.name : '',
+      createdAt: readCheckpointTime(isText(item.createdAt) ? item.createdAt : null),
+    },
     ...(flattenCheckpoints(item.children) ?? []),
   ]);
 }
@@ -241,8 +270,9 @@ function showsEffect(action: VmAction, vms: readonly DiscoveredVm[]): boolean {
   const named = checkpoints.filter(isCheckpointNamed(action.checkpointName));
   if (action.key === 'checkpoint-delete') return named.length === 0;
   const known = action.knownCheckpointIds;
-  return action.key === 'checkpoint-create' && known !== undefined
-    && named.some(({ id }) => id !== '' && !known.includes(id));
+  // The list from before can lack an old checkpoint, so its age counts too.
+  return action.key === 'checkpoint-create' && known !== undefined && named.some(({ id, createdAt }) =>
+    id !== '' && !known.includes(id) && createdAt !== null && Date.parse(createdAt) >= action.at - CLOCK_TOLERANCE_MS);
 }
 
 /** Clears the unknown actions of a host whose effect this discovery shows. `askedAt`: when it was asked. */
@@ -261,10 +291,23 @@ export function setHostStale(orgId: string, deviceId: string, stale: boolean): v
   });
 }
 
-export function beginRestoreStart(orgId: string, kind: RestoreKind, device: string | null): number {
+/** Null while an earlier start of this kind has no answer. */
+export function beginRestoreStart(orgId: string, kind: RestoreKind, device: string | null, limitMs: number): number | null {
+  if (getUnanswered().restores.some((start) => start.orgId === orgId && start.kind === kind)) return null;
   const at = nextMoment();
-  update((current) => ({ ...current, restores: [...current.restores, { orgId, kind, device, at }] }));
+  update((current) => ({
+    ...current,
+    restores: [...current.restores, { orgId, kind, device, at, until: Date.now() + limitMs, status: 'running' }],
+  }));
   return at;
+}
+
+/** Its answer will not come. */
+export function loseRestoreStart(at: number): void {
+  update((current) => ({
+    ...current,
+    restores: current.restores.map((start) => (start.at === at ? { ...start, status: 'unknown' } : start)),
+  }));
 }
 
 /** The answer came, or the user looked and wants to start again. */
@@ -272,9 +315,13 @@ export function endRestoreStart(at: number): void {
   update((current) => ({ ...current, restores: current.restores.filter((start) => start.at !== at) }));
 }
 
+/** Changes when everything is cleared: work that began before may not write any more. */
+export const unansweredGeneration = (): number => generation;
+
 /** At sign-out: nothing may reach the next user of this tab. */
 export function clearUnansweredActions(): void {
   restored = true;
+  generation += 1;
   owner = null;
   state = EMPTY;
   clearTimeout(timer);
@@ -282,10 +329,12 @@ export function clearUnansweredActions(): void {
   for (const listener of [...clearListeners, ...listeners]) listener();
 }
 
-/** At sign-in: keeps what this user left, drops what anybody else did. */
+/** When the user is known: keeps what this one left, drops what anybody else did. */
 export function claimUnansweredActions(userId: string): void {
+  if (typeof window === 'undefined') return;
   restoreOnce();
-  if (owner !== userId) clearUnansweredActions();
+  if (owner === userId) return;
+  clearUnansweredActions();
   owner = userId;
   persist();
 }

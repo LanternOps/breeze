@@ -208,6 +208,8 @@ export const useAuthStore = create<AuthState>()(
       setUser: (user) => {
         // Another user on this document: the previous partner's previews go now.
         if (get().user?.id !== user?.id) resetPartnerPreviewsCache();
+        // Also when the page opens: another tab may have changed the user.
+        if (user) claimUnansweredActions(user.id);
         set((state) => ({
           user,
           isAuthenticated: !!user,

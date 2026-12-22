@@ -6,12 +6,17 @@ import {
   endRestoreStart,
   getServerUnanswered,
   getUnanswered,
+  loseRestoreStart,
   type RestoreKind,
   type RestoreStart,
   subscribeUnanswered,
 } from '@/lib/unansweredActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import HashLink from '../shared/HashLink';
 import '../../lib/i18n';
+
+/** The default time limit of fetchWithAuth, and as much again for signing in before the request. */
+const START_LIMIT_MS = 60_000;
 
 /**
  * The start of a restore that has no answer, of one organization and one of the
@@ -21,12 +26,16 @@ import '../../lib/i18n';
  */
 export function useUnansweredRestore(orgId: string, kind: RestoreKind) {
   const state = useSyncExternalStore(subscribeUnanswered, getUnanswered, getServerUnanswered);
-  const begin = useCallback((device: string | null) => beginRestoreStart(orgId, kind, device), [kind, orgId]);
+  const begin = useCallback((device: string | null) => beginRestoreStart(orgId, kind, device, START_LIMIT_MS), [kind, orgId]);
   return {
     unanswered: state.restores.find((start) => start.orgId === orgId && start.kind === kind) ?? null,
-    /** Before the request; `end` once its answer says whether the restore started. */
+    /**
+     * Before the request; null when one has no answer yet, and then nothing may be sent. `end` once
+     * the answer says whether the restore started, `lose` when it will not come.
+     */
     begin,
     end: endRestoreStart,
+    lose: loseRestoreStart,
   };
 }
 
@@ -41,6 +50,14 @@ export function RestoreStartUnknown({ start, onShowHistory }: RestoreStartUnknow
   const [asking, setAsking] = useState(false);
   const names = { device: start.device ?? t('restoreWizard.unknownDevice'), time: formatDateTime(new Date(start.at).toISOString()) };
   const linkClass = 'text-xs font-medium underline underline-offset-2 hover:no-underline';
+  // The page that sent it was left; its request still runs.
+  if (start.status === 'running') {
+    return (
+      <p role="status" data-testid="restore-start-unknown" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-foreground">
+        {t('restoreStartUnknown.waiting', names)}
+      </p>
+    );
+  }
   return (
     <div
       role="alert"
@@ -54,9 +71,9 @@ export function RestoreStartUnknown({ start, onShowHistory }: RestoreStartUnknow
             {t('restoreStartUnknown.showHistory')}
           </button>
         ) : (
-          <a data-testid="restore-start-unknown-history" href="#restore" className={linkClass}>
+          <HashLink data-testid="restore-start-unknown-history" hash="restore" className={linkClass}>
             {t('restoreStartUnknown.showHistory')}
-          </a>
+          </HashLink>
         )}
         <button
           type="button"

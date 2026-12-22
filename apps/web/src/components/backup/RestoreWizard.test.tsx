@@ -877,9 +877,32 @@ describe('RestoreWizard', () => {
       cleanup();
       await review();
       expect(start()).toBeDisabled();
+      // Nothing is lost yet, so there is nothing to release.
+      expect(screen.getByTestId('restore-start-unknown')).toHaveTextContent('Waiting for the answer');
+      expect(screen.queryByTestId('restore-start-unknown-allow')).toBeNull();
       await act(async () => settle(makeJsonResponse({ error: 'Device is offline' }, false, 409)));
       expect(start()).toBeEnabled();
       expect(screen.queryByTestId('restore-start-unknown')).toBeNull();
+    });
+
+    it('drops an open confirmation prompt when another restore is started', async () => {
+      const stepUp = { operation: 'backup_unattested_restore', method: 'confirm', reason: 'unattested', resource: {} };
+      answer = () => makeJsonResponse({ error: 'x', code: 'STEP_UP_REQUIRED', stepUp }, false, 403);
+      await review();
+      fireEvent.click(start());
+      await screen.findByTestId('unattested-restore-stepup-confirm');
+      answer = lost[0]![1];
+      fireEvent.click(start());
+      await screen.findByTestId('restore-start-unknown');
+      expect(screen.queryByTestId('unattested-restore-stepup-confirm')).toBeNull();
+    });
+
+    it('stays a failure when the API itself refused it with 502', async () => {
+      answer = () => makeJsonResponse({ error: 'Command bus unavailable', code: 'dispatch_refused' }, false, 502);
+      await review();
+      fireEvent.click(start());
+      expect(await screen.findByTestId('restore-refusal')).toHaveTextContent('Command bus unavailable');
+      expect(start()).toBeEnabled();
     });
 
     it('closes the confirmation prompt, so that it cannot send the restore again', async () => {

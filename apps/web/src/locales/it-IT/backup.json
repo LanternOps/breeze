@@ -1618,6 +1618,7 @@
     "confirmTitle": "Consentire un altro ripristino?",
     "confirmFiles": "Il primo ripristino potrebbe essere già stato eseguito o essere ancora in corso. Un secondo nella posizione originale sovrascrive ciò che è cambiato dal primo.",
     "confirmVm": "Il primo ripristino potrebbe essere già stato eseguito o essere ancora in corso. Un secondo crea un’altra volta la macchina virtuale o il suo file disco e può sovrascrivere ciò che ha scritto il primo.",
-    "confirm": "Consenti un altro ripristino"
+    "confirm": "Consenti un altro ripristino",
+    "waiting": "In attesa della risposta per il ripristino di {{device}} avviato il {{time}}. Fino ad allora qui non è possibile avviare un altro ripristino."
   }
 }

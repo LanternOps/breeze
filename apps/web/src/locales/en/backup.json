@@ -1618,6 +1618,7 @@
     "confirmTitle": "Allow another restore?",
     "confirmFiles": "The first restore may already have run, or may still be running. A second one in place overwrites what was changed since the first.",
     "confirmVm": "The first restore may already have run, or may still be running. A second one creates the virtual machine or its disk file once more, and can overwrite what the first one wrote.",
-    "confirm": "Allow another restore"
+    "confirm": "Allow another restore",
+    "waiting": "Waiting for the answer to the restore from {{device}} that was started on {{time}}. Until then no other restore can be started here."
   }
 }

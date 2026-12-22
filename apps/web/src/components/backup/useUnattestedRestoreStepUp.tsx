@@ -157,6 +157,9 @@ export function useUnattestedRestoreStepUp(): {
   }, [t]);
 
   const run = useCallback(async (submit: UnattestedRestoreSubmit) => {
+    // A prompt left open belongs to an earlier restore.
+    setPending(null);
+    setError(undefined);
     try {
       await submit({});
     } catch (cause) {

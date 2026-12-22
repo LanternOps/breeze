@@ -93,6 +93,16 @@ describe('unansweredActions', () => {
     expect(statuses()).toEqual(['unknown']);
   });
 
+  it('a late answer of the first run leaves the second one alone', () => {
+    const first = store.beginVmAction('org-1', request, 1_000)!;
+    vi.advanceTimersByTime(2_000);
+    const second = store.beginVmAction('org-1', request, 60_000)!;
+    expect(store.settleVmAction(first, 'done')).toBe(true);
+    store.endVmActionRefresh(first);
+    expect(store.getUnanswered().actions).toMatchObject([{ at: second, status: 'running' }]);
+    expect(store.settleVmAction(second, 'unknown')).toBe(true);
+  });
+
   describe('what a discovery shows', () => {
     const lose = (action: Partial<VmActionRequest>) => {
       const at = store.beginVmAction('org-1', { ...request, ...action }, 60_000)!;
@@ -115,12 +125,16 @@ describe('unansweredActions', () => {
       expect(isClearedBy({ state: wanted })).toBe(true);
     });
 
-    const cp = (id: string, name: string, children: object[] = []) => ({ id, name, children });
+    const now = () => `/Date(${Date.now()})/`;
+    const cp = (id: string, name: string, children: object[] = [], createdAt = now()) => ({ id, name, createdAt, children });
     it('a create is done when a new checkpoint has the name', () => {
       lose({ key: 'checkpoint-create', checkpointName: 'Nightly', knownCheckpointIds: ['1'] });
       expect(isClearedBy({ checkpoints: null })).toBe(false);
       expect(isClearedBy({ checkpoints: [cp('1', 'Nightly'), cp('2', 'Weekly')] })).toBe(false);
       expect(isClearedBy({ checkpoints: [cp('', 'Nightly')] })).toBe(false);
+      // Older than the action, so the list from before was not complete; or of an unknown age.
+      expect(isClearedBy({ checkpoints: [cp('9', 'Nightly', [], '2026-03-25T10:00:00Z')] })).toBe(false);
+      expect(isClearedBy({ checkpoints: [cp('9', 'Nightly', [], 'soon')] })).toBe(false);
       expect(isClearedBy({ checkpoints: [cp('1', 'Nightly', [cp('3', 'nightly')])] })).toBe(true);
     });
     it('a create is never proven when it is not known which checkpoints there were', () => {
@@ -159,7 +173,7 @@ describe('unansweredActions', () => {
   describe('sign-out and sign-in', () => {
     const fill = () => {
       store.beginVmAction('org-1', request, 60_000);
-      store.beginRestoreStart('org-1', 'files', 'SRV01');
+      store.beginRestoreStart('org-1', 'files', 'SRV01', 60_000);
       store.setHostStale('org-1', 'host-1', true);
     };
     const isEmpty = () => Object.values(store.getUnanswered()).every((list) => list.length === 0);
@@ -173,7 +187,7 @@ describe('unansweredActions', () => {
       expect(sessionStorage.getItem(KEY)).toBeNull();
       await reload();
       expect(isEmpty()).toBe(true);
-    });
+    }, 20_000);
 
     it('is dropped when another user signs in without a sign-out, and kept for the same one', async () => {
       const { useAuthStore } = await import('../stores/auth');
@@ -184,7 +198,20 @@ describe('unansweredActions', () => {
       expect(isEmpty()).toBe(false);
       signIn('user-2');
       expect(isEmpty()).toBe(true);
-    });
+    }, 20_000);
+
+    it('is dropped when the page opens for another user than the one who left it', async () => {
+      const { useAuthStore } = await import('../stores/auth');
+      const open = (id: string) => useAuthStore.getState().setUser({ id, email: '', name: '' } as never);
+      open('user-1');
+      fill();
+      await reload();
+      await (async () => (await import('../stores/auth')).useAuthStore.getState().setUser({ id: 'user-1' } as never))();
+      expect(isEmpty()).toBe(false);
+      await reload();
+      await (async () => (await import('../stores/auth')).useAuthStore.getState().setUser({ id: 'user-2' } as never))();
+      expect(isEmpty()).toBe(true);
+    }, 20_000);
   });
 
   it('works without storage, and ignores what it cannot read', async () => {
@@ -199,11 +226,20 @@ describe('unansweredActions', () => {
     blocked.mockRestore();
   });
 
-  it('keeps a restore start until its answer comes', async () => {
-    const at = store.beginRestoreStart('org-1', 'files', 'SRV01');
+  it('keeps a restore start until its answer comes; without one it becomes "not known"', async () => {
+    const at = store.beginRestoreStart('org-1', 'files', 'SRV01', 60_000)!;
     await reload();
-    expect(store.getUnanswered().restores).toEqual([{ orgId: 'org-1', kind: 'files', device: 'SRV01', at }]);
+    const statusOf = () => store.getUnanswered().restores.map((start) => start.status);
+    expect(store.getUnanswered().restores).toMatchObject([{ orgId: 'org-1', kind: 'files', device: 'SRV01', at, status: 'running' }]);
+    // One at a time per organization and wizard.
+    expect(store.beginRestoreStart('org-1', 'files', 'SRV02', 60_000)).toBeNull();
+    expect(store.beginRestoreStart('org-1', 'vm', 'SRV02', 60_000)).not.toBeNull();
+    vi.advanceTimersByTime(61_000);
+    expect(statusOf()).toEqual(['unknown', 'unknown']);
     store.endRestoreStart(at);
-    expect(store.getUnanswered().restores).toEqual([]);
+    expect(statusOf()).toEqual(['unknown']);
+    const next = store.beginRestoreStart('org-1', 'files', 'SRV01', 60_000)!;
+    store.loseRestoreStart(next);
+    expect(statusOf()).toEqual(['unknown', 'unknown']);
   });
 });

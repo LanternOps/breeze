@@ -17,7 +17,7 @@ import {
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
-import HypervVMActions, { readCheckpointTime, useVmActionLabel } from './HypervVMActions';
+import HypervVMActions, { useVmActionLabel } from './HypervVMActions';
 import { useHypervHosts } from './useHypervHosts';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
-import type { VmAction, VmActionKey, VmActionRequest } from '@/lib/unansweredActions';
+import { readCheckpointTime, type VmAction, type VmActionKey, type VmActionRequest } from '@/lib/unansweredActions';
 import { showToast } from '../shared/Toast';
 import '../../lib/i18n';
 

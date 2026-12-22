@@ -14,6 +14,7 @@ import {
   setHostStale,
   settleVmAction,
   subscribeUnanswered,
+  unansweredGeneration,
   type VmActionKey,
   type VmActionRequest,
 } from '@/lib/unansweredActions';
@@ -136,6 +137,7 @@ export function useHypervHosts(orgId: string) {
 
   // Only a discovery writes the stored state, so an action is followed by one.
   const refreshHost = useCallback(async (deviceId: string): Promise<void> => {
+    const generation = unansweredGeneration();
     let done = false;
     try {
       done = (await discover(deviceId)) === 'done';
@@ -143,7 +145,8 @@ export function useHypervHosts(orgId: string) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       console.warn('[useHypervHosts] state not refreshed after an action:', err);
     }
-    if (!done) setHostStale(orgId, deviceId, true);
+    // Signed out meanwhile: this belongs to nobody any more.
+    if (!done && generation === unansweredGeneration()) setHostStale(orgId, deviceId, true);
   }, [discover, orgId]);
 
   /** `onDone` runs only when the action was carried out. */

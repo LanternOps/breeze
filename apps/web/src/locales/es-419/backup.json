@@ -1618,6 +1618,7 @@
     "confirmTitle": "¿Permitir otra restauración?",
     "confirmFiles": "Puede que la primera restauración ya se haya ejecutado o siga en curso. Una segunda en la ubicación original sobrescribe lo que haya cambiado desde la primera.",
     "confirmVm": "Puede que la primera restauración ya se haya ejecutado o siga en curso. Una segunda crea otra vez la máquina virtual o su archivo de disco y puede sobrescribir lo que escribió la primera.",
-    "confirm": "Permitir otra restauración"
+    "confirm": "Permitir otra restauración",
+    "waiting": "Esperando la respuesta de la restauración de {{device}} iniciada el {{time}}. Hasta entonces no se puede iniciar aquí otra restauración."
   }
 }

@@ -371,6 +371,29 @@ describe('hyperv routes', () => {
   });
 
   it.each([
+    ['checkpoint action', `/backup/hyperv/checkpoints/${DEVICE_ID}/${VM_ID}`, { action: 'apply', checkpointName: 'Base' }],
+    ['power action', `/backup/hyperv/vm-state/${DEVICE_ID}/${VM_ID}`, { state: 'stop' }],
+  ])('does not call a %s failed when the agent lost its helper while it ran', async (_name, path, body) => {
+    const send = async (error: string) => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: VM_ID, orgId: ORG_ID, deviceId: DEVICE_ID, vmId: 'vm-guid-1', vmName: 'App VM' }]));
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error });
+      return app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+    };
+    for (const lost of ['session closed while waiting for response', 'sessionbroker: command timed out']) {
+      const res = await send(`backup command failed: ${lost}`);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+    }
+    const failed = await send('hyperv: checkpoint operation failed');
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: 'hyperv: checkpoint operation failed' });
+  });
+
+  it.each([
     ['a list', JSON.stringify([{ id: 'vm-1', name: 'A' }]), { outcome: 'stored', found: 1 }],
     ['an empty list', 'null', { outcome: 'stored', found: 0 }],
     ['no list', JSON.stringify({ message: 'x' }), { outcome: 'unreadable' }],

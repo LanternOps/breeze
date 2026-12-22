@@ -1618,6 +1618,7 @@
     "confirmTitle": "Başka bir geri yüklemeye izin verilsin mi?",
     "confirmFiles": "İlk geri yükleme çoktan çalışmış veya hâlâ sürüyor olabilir. Özgün konuma yapılan ikincisi, ilkinden beri değişenlerin üzerine yazar.",
     "confirmVm": "İlk geri yükleme çoktan çalışmış veya hâlâ sürüyor olabilir. İkincisi sanal makineyi veya disk dosyasını bir kez daha oluşturur ve ilkinin yazdıklarının üzerine yazabilir.",
-    "confirm": "Başka geri yüklemeye izin ver"
+    "confirm": "Başka geri yüklemeye izin ver",
+    "waiting": "{{device}} için {{time}} tarihinde başlatılan geri yüklemenin yanıtı bekleniyor. O zamana kadar buradan başka geri yükleme başlatılamaz."
   }
 }

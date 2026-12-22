@@ -1618,6 +1618,7 @@
     "confirmTitle": "Weitere Wiederherstellung zulassen?",
     "confirmFiles": "Die erste Wiederherstellung ist vielleicht schon gelaufen oder läuft noch. Eine zweite an den ursprünglichen Ort überschreibt, was seit der ersten geändert wurde.",
     "confirmVm": "Die erste Wiederherstellung ist vielleicht schon gelaufen oder läuft noch. Eine zweite erstellt die virtuelle Maschine oder ihre Datenträgerdatei noch einmal und kann überschreiben, was die erste geschrieben hat.",
-    "confirm": "Weitere Wiederherstellung zulassen"
+    "confirm": "Weitere Wiederherstellung zulassen",
+    "waiting": "Warten auf die Antwort zur Wiederherstellung von {{device}}, gestartet am {{time}}. Bis dahin kann hier keine weitere Wiederherstellung gestartet werden."
   }
 }
