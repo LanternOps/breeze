@@ -2089,9 +2089,6 @@ export async function recordGcFailedKeys(
   identityKey: string,
   failedKeys: BackupObjectDeleteResult['failedKeys'],
 ): Promise<void> {
-  // The sweep and the drain share this set. A rejected request says
-  // nothing about the individual keys. Retry those on the next run.
-  failedKeys = failedKeys.filter(failure => !failure.requestFailed);
   if (failedKeys.length === 0 || !isRedisAvailable()) return;
   const redis = getRedis();
   if (!redis) return;

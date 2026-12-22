@@ -24,6 +24,7 @@ export const backupGcSkipReasons = {
   protected: 'a restore point is still protected',
   unresolved_identity: 'cleanup could not confirm which destination holds the backup',
   failed_key: 'a file could not be removed',
+  long_chain: 'too many later backups build on the expired one to check them all',
 } as const;
 export type BackupGcSkipReason = keyof typeof backupGcSkipReasons;
 const retiredSkips = new Gauge({

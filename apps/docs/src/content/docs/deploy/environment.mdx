@@ -1177,7 +1177,7 @@ Both variables are validated when the API starts. An invalid mode or an unknown 
 | `BACKUP_RESTORE_PIN_LINGER_MS` | `604800000` (7 d) | **v0.113.0+, lab/test only.** How long a restore point stays pinned after a restore or verification referenced it. Production floor: 1 hour. |
 | `BACKUP_PUBLISH_MARGIN_MS` | `3600000` (1 h) | **v0.113.0+, lab/test only.** Safety margin around a restore point's publish time before its objects are considered for reclamation. Production floor: 5 minutes. |
 
-The extra pass uses a separate resume position. To let a destination make progress after reading its manifests, the worker can start one batch up to a minute past the deadline, limited to one quarter of the configured run budget. Storage calls already in progress can finish later.
+The extra pass uses a separate resume position. To let a destination make progress after reading its manifests, the worker can start one batch after the deadline, up to two thirds of the configured run budget later. Storage calls already in progress can finish later.
 
 The latest pass reports files, expired restore points and estimated capped runs in
 `breeze_backup_gc_additional_retired_objects`, `breeze_backup_gc_additional_retired_snapshots` and

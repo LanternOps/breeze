@@ -26,9 +26,9 @@
  * the last read before deletion is the sweep's fence recheck. Only the
  * ordinary sweep confirms absence on a later run and writes swept_at.
  */
-import { and, asc, eq, inArray, isNull, notExists } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import { assertOutsideHeldDbContext, db, withSystemDbAccessContext } from '../db';
-import { backupJobs, backupSnapshotRetirements as retired, backupSnapshotIdReservations as reservationsTable, backupSnapshots } from '../db/schema';
+import { backupSnapshotRetirements as retired, backupSnapshotIdReservations as reservationsTable, backupSnapshots } from '../db/schema';
 import { apiLocalBackupUnavailableReason } from '../services/apiLocalBackupStorage';
 import type { BackupGcSkipReason } from '../services/backupMetrics';
 import { keyRootId, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
@@ -218,9 +218,7 @@ async function drainUnit(unit: Unit, options: Options, windowMs: number, counts:
   if (!valid(roots)) return skip(counts, 'invalid_root');
   // A resume cursor cannot bypass rule 5. Verify prefixed live manifests
   // before touching the legacy tree, even if those roots have no retirements.
-  if (root.layout === 'legacy_flat' && !await checkPrefixedRoots(unit, roots, options.hardDeadlineMs)) {
-    return skip(counts, 'unreadable_destination');
-  }
+  if (root.layout === 'legacy_flat') await checkPrefixedRoots(unit, roots, options.hardDeadlineMs);
   const owners = await withSystemDbAccessContext(() => gc.loadSnapshotOwners([identity.key]));
   const reservations = await withSystemDbAccessContext(() => loadReservationGcState(now, windowMs));
   const { listingKey } = unit;
@@ -289,6 +287,10 @@ async function drainUnit(unit: Unit, options: Options, windowMs: number, counts:
       for (;;) {
         checkTime(deadline());
         const current = await batchState(unit, row, groups, !started);
+        if (current === 'long_chain') {
+          skip(counts, 'long_chain');
+          return false;
+        }
         if (!current) {
           skip(counts, 'protected');
           if (started) counts.partial = true;
@@ -350,7 +352,9 @@ async function drainUnit(unit: Unit, options: Options, windowMs: number, counts:
       if (result.failedKeys.length || missing) {
         counts.partial = true;
         skip(counts, 'failed_key', Math.max(missing, result.failedKeys.length));
-        await gc.recordGcFailedKeys(storage.skipSetKey, result.failedKeys);
+        // A request refused as a whole says nothing about its keys: they are
+        // not recorded here, and the next run tries them again.
+        await gc.recordGcFailedKeys(storage.skipSetKey, result.failedKeys.filter(failure => !failure.requestFailed));
         if (result.failedKeys.some(failure => failure.requestFailed)) return false;
         return 'failed' as const;
       }
@@ -376,7 +380,9 @@ async function checkPrefixedRoots(unit: Unit, roots: IdentityKeyRoots, deadline:
     });
     if (!ids.size) continue;
     checkTime(deadline);
-    if (!gc.orgRunsUnderRoot(unit.identity, root, roots)) return false;
+    // Another org's snapshots only, under a root this unit does not use: that
+    // org's own unit checks them.
+    if (!gc.orgRunsUnderRoot(unit.identity, root, roots)) continue;
     if ([...ids].some(id => !roots.rootIdsBySnapshotId.has(id))) {
       roots = await listIdentityKeyRoots({ storageIdentity: unit.identity.key, nullIdentityConfigIds: unit.configIds });
       if (roots.invalid.length) throw new gc.MarkFailure('manifest_unreadable');
@@ -385,37 +391,37 @@ async function checkPrefixedRoots(unit: Unit, roots: IdentityKeyRoots, deadline:
       undefined, gc.originGuardFor(root, roots), deadline);
     if (result instanceof gc.MarkFailure) throw result;
   }
-  return true;
 }
 
-// Traverse the indexed base -> jobs edges, including jobs whose own snapshot
-// row has retired. Join live rows by job id, not by a possibly reused name.
-// A wide or long chain must stop cleanup, never silently truncate the proof.
-async function liveDescendants(storageIdentity: string, id: string) {
-  const live = new Set<string>();
-  const seen = new Set([id]);
-  let frontier = [id];
-  let remaining = 10_000;
-  for (let depth = 0; frontier.length; depth++) {
-    const jobs = await db.select({ child: backupJobs.snapshotId, live: backupSnapshots.snapshotId })
-      .from(backupJobs).leftJoin(backupSnapshots, and(
-        eq(backupSnapshots.jobId, backupJobs.id), eq(backupSnapshots.storageIdentity, storageIdentity),
-      )).where(and(eq(backupJobs.storageIdentity, storageIdentity), inArray(backupJobs.baseSnapshotId, frontier)))
-      .limit(remaining + 1);
-    if (jobs.length > remaining || (depth >= 256 && jobs.length)) {
-      throw new BrakeFailure(id, 'Cleanup could not check the entire backup chain.');
-    }
-    remaining -= jobs.length;
-    frontier = [];
-    for (const job of jobs) {
-      if (job.live) live.add(job.live);
-      if (job.child && !seen.has(job.child)) {
-        seen.add(job.child);
-        frontier.push(job.child);
-      }
-    }
-  }
-  return live;
+/** Incremental chains have no planned full backup, so they grow with every run. Bounds memory, not depth. */
+export const __drainLimits = { chainJobs: 50_000 };
+
+/**
+ * The live snapshots that descend from `id`: its base -> job edges, followed
+ * through jobs whose own snapshot has retired. Live rows are joined by job id,
+ * not by a possibly reused name. UNION ends cycles. Null when the chain is
+ * larger than the limit: the folder is then left to the ordinary sweep, never
+ * drained on half a proof.
+ */
+async function liveDescendants(storageIdentity: string, id: string): Promise<string[] | null> {
+  const limit = __drainLimits.chainJobs;
+  const rows = await db.execute(sql`
+    WITH RECURSIVE chain(id) AS (
+      SELECT ${id}::text
+      UNION
+      SELECT j.snapshot_id::text FROM chain c
+        JOIN backup_jobs j ON j.base_snapshot_id = c.id AND j.storage_identity = ${storageIdentity}
+       WHERE j.snapshot_id IS NOT NULL
+    ), bounded AS MATERIALIZED (SELECT id FROM chain LIMIT ${limit + 1})
+    SELECT (SELECT count(*)::int FROM bounded) AS size,
+           (SELECT coalesce(jsonb_agg(DISTINCT s.snapshot_id), '[]'::jsonb)
+              FROM bounded b
+              JOIN backup_jobs j ON j.base_snapshot_id = b.id AND j.storage_identity = ${storageIdentity}
+              JOIN backup_snapshots s ON s.job_id = j.id AND s.storage_identity = ${storageIdentity}) AS live
+  `) as unknown as Array<{ size: number; live: string[] }>;
+  const [chain] = rows;
+  if (!chain) throw new Error('The backup chain could not be read.');
+  return chain.size > limit ? null : chain.live;
 }
 
 async function batchState(
@@ -426,6 +432,7 @@ async function batchState(
     // Read evidence first: a backup published between the two queries will
     // appear as an ordinary addition, never as an unexplained descendant.
     const descendants = first ? await liveDescendants(identity.key, row.snapshotId) : [];
+    if (!descendants) return 'long_chain' as const;
     const live = await gc.readGcLiveRows(identity, root, otherOrgConfigIds);
     const unresolved = await gc.readGcNullRows(configIds, root);
     const ids = new Set([...live, ...unresolved].map(r => r.snapshotId));

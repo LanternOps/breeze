@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { db, withSystemDbAccessContext } from '../../db';
 import { backupConfigs, backupJobs, backupSnapshotRetirements, devices } from '../../db/schema';
+import { __drainLimits } from '../../jobs/backupRetiredDrain';
 import * as gc from '../../jobs/backupRetention';
 import * as roots from '../../services/backupKeyRoots';
 import * as storage from '../../services/backupRootedStorage';
@@ -79,6 +80,104 @@ describe('retired folder passes', () => {
       expect(capture).toHaveBeenCalledWith(expect.objectContaining({ snapshotId: id, descendantId: live }));
     });
   }
+
+  it('drains the start of a chain of 400 later backups', async () => {
+    const { t, id, live, unused } = await fixture(2);
+    await withSystemDbAccessContext(async () => {
+      await db.insert(backupJobs).values(Array.from({ length: 400 }, (_, i) => ({
+        orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, storageIdentity: t.identity,
+        status: 'completed' as const, snapshotId: 'chain-' + i, baseSnapshotId: i ? 'chain-' + (i - 1) : id,
+      })));
+      await db.update(backupJobs).set({ baseSnapshotId: 'chain-399' }).where(eq(backupJobs.snapshotId, live));
+    });
+    const capture = vi.spyOn(sentry, 'captureException').mockImplementation(() => undefined);
+    // The far end of the chain is found: leaving it unmarked stops the unit.
+    const mark = gc.markLiveBackupObjects;
+    vi.spyOn(gc, 'markLiveBackupObjects').mockImplementationOnce((unit, ids, ...args) =>
+      mark(unit, [...ids].filter(key => key !== live), ...args));
+    await run();
+    expect(batches).toEqual([]);
+    expect(capture).toHaveBeenCalledWith(expect.objectContaining({ snapshotId: id, descendantId: live }));
+    capture.mockClear();
+    expect(await run()).toMatchObject({ objects: 3, partial: false });
+    expect(unused.some(key => stored.has(key))).toBe(false);
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('leaves only the folder whose chain is too large, says so, and raises no incident', async () => {
+    const { t, id, live, unused } = await fixture(2);
+    await insertRetired(t, 'small');
+    putSnapshot('small', ['snapshots/small/files/a']);
+    await withSystemDbAccessContext(async () => {
+      await db.insert(backupJobs).values(Array.from({ length: 6 }, (_, i) => ({
+        orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, storageIdentity: t.identity,
+        status: 'completed' as const, snapshotId: 'chain-' + i, baseSnapshotId: i ? 'chain-' + (i - 1) : id,
+      })));
+      // A cycle in damaged data ends as well.
+      await db.update(backupJobs).set({ baseSnapshotId: 'chain-5' }).where(eq(backupJobs.snapshotId, live));
+      await db.insert(backupJobs).values({
+        orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, storageIdentity: t.identity,
+        status: 'completed', snapshotId: id, baseSnapshotId: 'chain-5',
+      });
+    });
+    const capture = vi.spyOn(sentry, 'captureException').mockImplementation(() => undefined);
+    const limit = __drainLimits.chainJobs;
+    __drainLimits.chainJobs = 5;
+    try {
+      expect(await run()).toMatchObject({ objects: 2, partial: false, skips: { long_chain: 1 } });
+    } finally { __drainLimits.chainJobs = limit; }
+    expect(unused.every(key => stored.has(key))).toBe(true);
+    expect(stored.has('snapshots/small/manifest.json')).toBe(false);
+    expect(capture).not.toHaveBeenCalled();
+    expect(await run()).toMatchObject({ objects: 3, partial: false });
+  });
+
+  it('takes no false alarm from a backup that finishes between its evidence and the live rows', async () => {
+    const { t, id } = await fixture(2);
+    const read = gc.readGcLiveRows;
+    let done = false;
+    vi.spyOn(gc, 'readGcLiveRows').mockImplementation(((...args: Parameters<typeof read>) => {
+      const rows = read(...args);
+      // The first call belongs to the unit's own state, before the first batch.
+      return (async () => {
+        const found = await rows;
+        if (!done) {
+          done = true;
+          putSnapshot('late', []);
+          await insertLive(t, 'late');
+          await withSystemDbAccessContext(() => db.update(backupJobs).set({ baseSnapshotId: id }).where(eq(backupJobs.snapshotId, 'late')));
+        }
+        return found;
+      })();
+    }) as unknown as typeof read);
+    const capture = vi.spyOn(sentry, 'captureException').mockImplementation(() => undefined);
+    expect(await run()).toMatchObject({ objects: 3, partial: false });
+    expect(done).toBe(true);
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('stops a folder after a request that failed as a whole, without recording its keys', async () => {
+    const { unused } = await fixture(1500);
+    const record = vi.spyOn(gc, 'recordGcFailedKeys').mockResolvedValue(undefined);
+    vi.mocked(storage.deleteRootedObjectKeys).mockImplementationOnce(async (_unit, keys) =>
+      ({ deletedKeys: [], failedKeys: keys.map(key => ({ key, error: 'refused', requestFailed: true })) }));
+    expect(await run()).toMatchObject({ objects: 0, partial: true });
+    expect(storage.deleteRootedObjectKeys).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls.flatMap(([, failures]) => failures)).toEqual([]);
+    expect(unused.every(key => stored.has(key))).toBe(true);
+    expect(await run()).toMatchObject({ objects: 1501, partial: false });
+  });
+
+  it('is not held up by another organization\'s backup under a key prefix it does not use', async () => {
+    const { t } = await fixture(2);
+    const other = await seed();
+    await withSystemDbAccessContext(() => db.update(backupConfigs)
+      .set({ providerConfig: { bucket: 'bucket-' + t.u, region: 'test' } }).where(eq(backupConfigs.id, other.configId)));
+    await insertLive(other, 'adopted', {
+      storageIdentity: t.identity, integrityStatus: 'unattested', keyLayout: 'prefixed_flat', keyPrefix: 'team',
+    });
+    expect(await run()).toMatchObject({ objects: 3, partial: false });
+  });
 
   it('refreshes the prefix index for two completed backups', async () => {
     const { t } = await fixture(0);

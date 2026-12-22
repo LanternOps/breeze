@@ -571,16 +571,18 @@ describe('retired restore point cleanup', () => {
     expect(batches).toHaveLength(0);
   });
 
-  runDb('does not use a legacy destination to read another organization’s prefix', async () => {
-    const { t } = await fixture();
+  runDb('does not read another organization’s prefix through a legacy destination, and drains its own folder', async () => {
+    const { t, live, used } = await fixture();
     const other = await seed();
     await insertLive(other, 'prefixed', {
       storageIdentity: t.identity, configId: t.configId, keyLayout: 'prefixed_flat', keyPrefix: 'other',
     });
     putSnapshot('prefixed', []);
     expect(await run()).toMatchObject({ partial: false });
-    expect(rootedStorage.openRootedObjectStream).not.toHaveBeenCalled();
-    expect(batches).toEqual([]);
+    expect(vi.mocked(rootedStorage.openRootedObjectStream).mock.calls.map(([unit, key]) => [unit.root.layout, key]))
+      .toEqual([['legacy_flat', 'snapshots/' + live + '/manifest.json']]);
+    expect(batches.flat()).toHaveLength(2);
+    expect(stored.has(used)).toBe(true);
   });
 
   runDb('keeps skipped data and the manifest across runs and retries the other files', async () => {
