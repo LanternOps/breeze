@@ -132,6 +132,9 @@ func TestCancelStopsAScriptQueuedInAFullPool(t *testing.T) {
 	if outcome != "terminated" {
 		t.Fatalf("outcome %q for a script that will never start", outcome)
 	}
+	if _, again := p.cancelScript(t, script.ID); again != "terminated" { // the first one stays named
+		t.Fatalf("a second cancel says %q", again)
+	}
 	close(free)
 	wantCancelled(t, <-result, by)
 	if n := runs(); n != 0 {
@@ -239,4 +242,71 @@ func TestCancelMeetsAScriptThatIsGivenUp(t *testing.T) {
 		}
 	}
 	t.Logf("stopped by the cancel: %d of 200", stopped)
+}
+
+// One that runs is killed, as before: it is not a script that waits.
+func TestCancelKillsAScriptThatRuns(t *testing.T) {
+	p, _ := startConnected(t)
+	p.executor = executor.New(nil)
+	script, _ := scriptThatLeavesATrace(t, "")
+	script.Payload["content"] = "for _ in $(seq 1 3000); do sleep 0.1; done"
+	script.Payload["timeoutSeconds"] = 300
+	result := make(chan websocket.CommandResult, 1)
+	go func() { result <- p.HandleCommand(script) }()
+	awaitCond(t, "the script to run", func() bool { return len(p.executor.ListRunning()) == 1 })
+	by, outcome := p.cancelScript(t, script.ID)
+	if outcome != "terminated" || len(p.executor.ListRunning()) != 0 {
+		t.Fatalf("outcome %q, and still running: %v", outcome, p.executor.ListRunning())
+	}
+	wantCancelled(t, <-result, by)
+}
+
+// A stopped script is answered at once, whatever it was waiting for.
+func TestCancelledScriptWaitsForNothingElse(t *testing.T) {
+	answeredAtOnce := func(t *testing.T, p *intakeAgentProcess, script websocket.Command) {
+		t.Helper()
+		result := make(chan websocket.CommandResult, 1)
+		go func() { result <- p.HandleCommand(script) }()
+		awaitCond(t, "the script to wait", func() bool { return p.handled.waitingFor(script.ID) == 1 })
+		time.Sleep(300 * time.Millisecond) // past its own record, or the lack of one
+		by, outcome := p.cancelScript(t, script.ID)
+		if outcome != "terminated" {
+			t.Fatalf("outcome %q", outcome)
+		}
+		select {
+		case res := <-result:
+			wantCancelled(t, res, by)
+		case <-time.After(hangs):
+			t.Fatal("the stopped script still waits")
+		}
+	}
+	t.Run("its turn", func(t *testing.T) {
+		p, _ := startConnected(t)
+		p.executor = executor.New(nil)
+		p.commandJournal.store.wait, p.commandJournal.store.recordWait = 100*time.Millisecond, 10*time.Minute
+		session := p.commandJournal.Session()
+		p.stall(t)
+		p.arrive(t, "websocket", uuid.NewString(), deliveryTestType, session)
+		script, _ := scriptThatLeavesATrace(t, "")
+		answeredAtOnce(t, p, script)
+	})
+	t.Run("the welcome", func(t *testing.T) {
+		api := newSlowWelcome(t)
+		p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+		p.executor = executor.New(nil)
+		p.commandJournal.store.patient()
+		p.store.hook(storeFull, nil)
+		script, _ := scriptThatLeavesATrace(t, p.commandJournal.Session())
+		offers := make(chan *websocket.ReconcileOffer, 1)
+		ws := newDeliveryClientFor(p.Heartbeat, api.URL, func(cmd websocket.Command) websocket.CommandResult {
+			offers <- cmd.Reconcile
+			return websocket.CommandResult{Status: "duplicate"}
+		})
+		go ws.Start()
+		t.Cleanup(ws.Stop)
+		awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
+		api.write(t, map[string]any{"id": "any", "type": "any"})
+		script.Reconcile = <-offers // open: this connection has had no welcome
+		answeredAtOnce(t, p, script)
+	})
 }

@@ -384,6 +384,26 @@ func TestStalledDiskDuringAnAnswer(t *testing.T) {
 	wantStates(t, api.ask(t, newRequest(deliveryTestType, first, second)), indeterminate, neverAccepted)
 }
 
+// The time for an answer runs from the arrival of its request. One that had to
+// wait for another gives nothing up any more: the server would drop its answer.
+func TestRequestThatWaitedTooLongGivesNothingUp(t *testing.T) {
+	if reconcileAnswerWait > websocket.ReconcileAnswerTTL-5*time.Second {
+		t.Fatalf("an answer may take %v, the server takes it for %v", reconcileAnswerWait, websocket.ReconcileAnswerTTL)
+	}
+	p, api := startReconciling(t, t.TempDir())
+	p.reconciles.waitFor = 500 * time.Millisecond
+	entered, goOn := make(chan struct{}), make(chan struct{})
+	p.reconciles.requests.Add(func() { close(entered); <-goOn }) // stands for a slow answer
+	<-entered
+	req := newRequest(deliveryTestType, uuid.NewString())
+	api.writeFrame(t, req)
+	awaitCond(t, "the request to be queued", func() bool { return p.reconciles.requests.Len() == 2 })
+	time.Sleep(p.reconciles.waitFor + 50*time.Millisecond)
+	close(goOn)
+	wantStates(t, statesOf(api.awaitAnswer(t, 0, req.RequestID)), indeterminate)
+	p.wantUnlisted(t, req.Commands[0].ID)
+}
+
 func TestTwoRequestsAtOnce(t *testing.T) {
 	p, api := startReconciling(t, t.TempDir())
 	ids := newIDs(20)

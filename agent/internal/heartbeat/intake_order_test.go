@@ -11,6 +11,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/executor"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/websocket"
+	"github.com/breeze-rmm/agent/internal/workerpool"
 )
 
 // Commands go to work in the order they arrived, also when an earlier one waits
@@ -167,33 +168,51 @@ func TestNoCommandBlocksTheOnesBehindIt(t *testing.T) {
 }
 
 // A duplicate whose record is made after all has to close it, which can take as
-// long as a record.
+// long as a record. The next ones do not wait for that.
 func TestDuplicateLetsGoBeforeItClosesItsRecord(t *testing.T) {
-	p, _ := startConnected(t)
-	guard := p.commandJournal.store
-	guard.wait, guard.recordWait = 3*time.Second, 3*time.Second // 3 s stand for 60 s, and for the 10 s of Finish
-	session := p.commandJournal.Session()
+	p, _ := orderOf(t)
+	p.commandJournal.store.patient()
 	dup, later := uuid.NewString(), uuid.NewString()
 	p.handled.add(dup) // ran in this process; the store dropped it in a rotation
 	p.handled.end(dup, "")
-	hang := make(chan struct{})
+	record, closing, hang := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(hang) })
 	p.store.hook(func(call, id string) error {
 		switch {
 		case call == "Intake" && id == dup:
-			time.Sleep(2700 * time.Millisecond) // just in time
+			<-record
 		case call == "Finish" && id == dup:
+			close(closing)
 			<-hang
 		}
 		return nil
 	}, nil)
-	go p.HandleCommand(websocket.Command{ID: dup, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)})
-	awaitCond(t, "the duplicate to arrive", func() bool { return p.handled.waitingFor(dup) == 1 })
-	start := time.Now()
-	p.HandleCommand(websocket.Command{ID: later, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)})
-	if held := time.Since(start); held > guard.recordWait+500*time.Millisecond {
-		t.Fatalf("a command was held back for %v; the bound is %v", held.Round(100*time.Millisecond), guard.recordWait)
+	p.arrive(t, "websocket", dup, deliveryTestType, "")
+	awaitCond(t, "the duplicate to wait for its record", func() bool { return p.handled.waitingFor(dup) == 1 })
+	p.arrive(t, "websocket", later, deliveryTestType, "")
+	close(record)
+	<-closing
+	awaitCond(t, "the later command to go on", func() bool { cmd, _ := p.handled.get(later); return cmd.over })
+}
+
+// Two beats that hand over their commands at once must not wait for each other:
+// the order of arrival and the queue have to agree.
+func TestTwoBeatsAtOnce(t *testing.T) {
+	p, _ := orderOf(t)
+	p.pool = workerpool.New(1, 256)
+	var beats sync.WaitGroup
+	var all []string
+	for range 8 {
+		cmds := make([]Command, 12)
+		for i := range cmds {
+			cmds[i] = Command{ID: uuid.NewString(), Type: deliveryTestType}
+			all = append(all, cmds[i].ID)
+		}
+		beats.Go(func() { p.takePolled(cmds) })
 	}
+	beats.Wait()
+	within(t, hangs, "a beat", func() { <-p.polled.Flushed() })
+	p.awaitOver(t, all...)
 }
 
 // A command keeps the place of its first delivery, also when the store records it
