@@ -24,7 +24,9 @@ func TestConsoleUserChangedTellsTheViewersInOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.dispatch(&ipc.Envelope{Type: ipc.TypeConsoleUserChanged, Payload: payload})
+		if _, err := c.dispatch(&ipc.Envelope{Type: ipc.TypeConsoleUserChanged, Payload: payload}); err != nil {
+			t.Fatal(err)
+		}
 		state, name := c.desktopMgr.mgr.DesktopState()
 		if state != tc.state || name != tc.viewerName {
 			t.Fatalf("after %q: state = %q, name = %q; want %q, %q", tc.username, state, name, tc.state, tc.viewerName)

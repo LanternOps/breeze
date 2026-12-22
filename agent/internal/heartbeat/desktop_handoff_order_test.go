@@ -52,7 +52,8 @@ func waitForSteps(t *testing.T, l *handoffLog, want ...string) {
 func TestDesktopLogoutTellsHelpersBeforeClosingThem(t *testing.T) {
 	h := &Heartbeat{}
 	h.desktopOwners.Store("desk-1", "helper-1")
-	d := desktopLogoutHandoff{grace: time.Hour, poll: time.Millisecond}
+	d := &h.desktopLogout
+	d.grace, d.poll = time.Hour, time.Millisecond
 	var l handoffLog
 
 	d.begin(l.logout([]leavingHelper{l.helper("helper-1")}, h.ownsAnyDesktop))

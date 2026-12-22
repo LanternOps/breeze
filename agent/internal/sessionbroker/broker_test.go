@@ -597,7 +597,7 @@ func TestSessionsByDesktopContext(t *testing.T) {
 		"notify-only":    "",
 	} {
 		server, client := createSocketPair(t)
-		defer client.Close()
+		t.Cleanup(func() { _ = client.Close() })
 		session := NewSession(ipc.NewConn(server), 1000, "1000", "alice", "", id, []string{"desktop"})
 		session.DesktopContext = desktopContext
 		sessions[id] = session
