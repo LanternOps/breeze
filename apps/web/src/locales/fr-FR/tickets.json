@@ -290,7 +290,9 @@
       "deleteFailed": "Impossible de supprimer la partie",
       "deleted": "Partie supprimée",
       "deleteFailedSentence": "Impossible de supprimer une partie."
-    }
+    },
+    "linkedUnnamed": "article lié",
+    "catalogUnread": "Le catalogue n'a pas pu être lu. Vous pouvez toujours saisir la pièce à la main."
   },
   "ticketTimeBilling": {
     "title": "Temps et facturation",

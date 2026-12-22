@@ -290,7 +290,9 @@
       "deleteFailed": "Falha ao excluir peça",
       "deleted": "Peça excluída",
       "deleteFailedSentence": "Falha ao excluir peça."
-    }
+    },
+    "linkedUnnamed": "item vinculado",
+    "catalogUnread": "Não foi possível ler o catálogo. Você ainda pode inserir a peça manualmente."
   },
   "ticketTimeBilling": {
     "title": "Tempo e Faturamento",

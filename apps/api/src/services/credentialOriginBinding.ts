@@ -33,6 +33,25 @@ export function destinationSetGainedMembers(existing: readonly string[], next: r
   return next.some((value) => !existingSet.has(value.trim()));
 }
 
+/**
+ * Whether a save names another connection than the one a stored secret was
+ * entered for. `fields` are what identifies the connection (a tenant and an app
+ * registration, a domain and the admin it impersonates). Ids, domains and
+ * addresses compare without case; a missing value is a change, so a stored
+ * secret never follows an identity that cannot be compared.
+ */
+export function credentialIdentityChanged<K extends string>(
+  stored: Readonly<Record<K, string | null | undefined>>,
+  next: Readonly<Record<K, string | null | undefined>>,
+  fields: readonly K[],
+): boolean {
+  const normalized = (value: string | null | undefined) => value?.trim().toLowerCase() ?? '';
+  return fields.some((field) => {
+    const current = normalized(stored[field]);
+    return current === '' || current !== normalized(next[field]);
+  });
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

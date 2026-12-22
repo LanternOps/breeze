@@ -7,6 +7,7 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { invalidateTicketConfig } from '../../lib/ticketConfigApi';
 import BusinessHoursCard from './BusinessHoursCard';
+import { parseSlaMinutes } from './slaMinutes';
 import { priorityConfig, type TicketPriority } from '../tickets/ticketConfig';
 
 // Authoritative built-in SLA defaults (mirrors PRIORITY_SLA_DEFAULTS in apps/api).
@@ -36,6 +37,9 @@ interface RowDraft {
 
 type DraftState = Record<TicketPriority, RowDraft>;
 
+const SLA_FIELDS = ['response', 'resolution'] as const;
+const slaFieldId = (p: TicketPriority, field: (typeof SLA_FIELDS)[number]) => `priority-${field}-${p}`;
+
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 function buildDraft(priorities: PrioritiesState): DraftState {
@@ -54,16 +58,18 @@ function buildDraft(priorities: PrioritiesState): DraftState {
   ) as DraftState;
 }
 
-function buildPayload(draft: DraftState): Record<TicketPriority, { label: string | null; responseSlaMinutes: number | null; resolutionSlaMinutes: number | null }> {
-  return Object.fromEntries(
-    PRIORITY_ORDER.map((p) => {
-      const d = draft[p];
-      const label = d.label.trim() === '' ? null : d.label.trim();
-      const responseSlaMinutes = d.response.trim() === '' ? null : parseInt(d.response.trim(), 10);
-      const resolutionSlaMinutes = d.resolution.trim() === '' ? null : parseInt(d.resolution.trim(), 10);
-      return [p, { label, responseSlaMinutes, resolutionSlaMinutes }];
-    })
-  ) as Record<TicketPriority, { label: string | null; responseSlaMinutes: number | null; resolutionSlaMinutes: number | null }>;
+/** The request, or the id of the first field that holds no time. */
+function buildPayload(draft: DraftState): { priorities: PrioritiesState } | { invalidField: string } {
+  const priorities = {} as PrioritiesState;
+  for (const p of PRIORITY_ORDER) {
+    const label = draft[p].label.trim() || null;
+    const responseSlaMinutes = parseSlaMinutes(draft[p].response);
+    if (responseSlaMinutes === undefined) return { invalidField: slaFieldId(p, 'response') };
+    const resolutionSlaMinutes = parseSlaMinutes(draft[p].resolution);
+    if (resolutionSlaMinutes === undefined) return { invalidField: slaFieldId(p, 'resolution') };
+    priorities[p] = { label, responseSlaMinutes, resolutionSlaMinutes };
+  }
+  return { priorities };
 }
 
 const EMPTY_PRIORITIES: PrioritiesState = Object.fromEntries(
@@ -77,6 +83,8 @@ export default function TicketPrioritiesTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Set by a refused Save; each field then clears its own reason as it is corrected.
+  const [showInvalid, setShowInvalid] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -104,13 +112,20 @@ export default function TicketPrioritiesTab() {
   }, []);
 
   const save = useCallback(async () => {
+    const payload = buildPayload(draft);
+    if ('invalidField' in payload) {
+      setShowInvalid(true);
+      document.getElementById(payload.invalidField)?.focus();
+      return;
+    }
+    setShowInvalid(false);
     setSaving(true);
     try {
       await runAction({
         request: () =>
           fetchWithAuth('/ticket-config/priorities', {
             method: 'PUT',
-            body: JSON.stringify({ priorities: buildPayload(draft) }),
+            body: JSON.stringify(payload),
           }),
         errorFallback: t('ticketPrioritiesTab.couldnTSavePrioritiesAndSLAsRetry'),
         successMessage: t('ticketPrioritiesTab.prioritiesAndSLAsSaved'),
@@ -173,34 +188,38 @@ export default function TicketPrioritiesTab() {
                         data-testid={`priority-label-${p}`}
                       />
                     </td>
-                    <td className="py-3 pr-4">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={draft[p].response}
-                        onChange={(e) => updateRow(p, 'response', e.target.value)}
-                        placeholder={PRIORITY_SLA_PLACEHOLDER[p].response}
-                        className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
-                        data-testid={`priority-response-${p}`}
-                      />
-                    </td>
-                    <td className="py-3">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={draft[p].resolution}
-                        onChange={(e) => updateRow(p, 'resolution', e.target.value)}
-                        placeholder={PRIORITY_SLA_PLACEHOLDER[p].resolution}
-                        className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
-                        data-testid={`priority-resolution-${p}`}
-                      />
-                    </td>
+                    {SLA_FIELDS.map((field) => {
+                      const id = slaFieldId(p, field);
+                      const invalid = showInvalid && parseSlaMinutes(draft[p][field]) === undefined;
+                      return (
+                        <td key={field} className={field === 'response' ? 'py-3 pr-4' : 'py-3'}>
+                          <input
+                            id={id}
+                            type="text"
+                            value={draft[p][field]}
+                            onChange={(e) => updateRow(p, field, e.target.value)}
+                            placeholder={PRIORITY_SLA_PLACEHOLDER[p][field]}
+                            aria-invalid={invalid || undefined}
+                            aria-describedby={invalid ? `${id}-error` : 'priority-sla-format'}
+                            className={`w-full rounded-md border bg-background px-2.5 py-1.5 text-sm ${invalid ? 'border-destructive' : ''}`}
+                            data-testid={id}
+                          />
+                          {invalid && (
+                            <p id={`${id}-error`} data-testid={`${id}-error`} role="alert" className="mt-1 text-xs text-destructive">
+                              {t('ticketPrioritiesTab.slaTimeInvalid')}
+                            </p>
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
             </table>
 
-            <p className="mt-3 text-xs text-muted-foreground">
+            <p id="priority-sla-format" className="mt-3 text-xs text-muted-foreground">
+              {t('ticketPrioritiesTab.slaTimeFormat')}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
               {t('ticketPrioritiesTab.theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS')}</p>
 
             <div className="mt-4">

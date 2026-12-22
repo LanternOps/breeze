@@ -190,4 +190,20 @@ describe('TemplatesPage — agreement template library', () => {
     render(<TemplatesPage openCreate />);
     expect(await screen.findByTestId('contract-template-create-dialog')).toBeInTheDocument();
   });
+
+  it('says in the create dialog that the organizations could not be read, and reads them again on Retry', async () => {
+    fetchWithAuth.mockResolvedValue(resp({}, 500));
+    render(<TemplatesPage />);
+    fireEvent.click(await screen.findByTestId('contract-templates-create-btn'));
+    fireEvent.click(screen.getByTestId('contract-template-owner-org'));
+    const error = await screen.findByTestId('contract-template-org-error');
+    expect(error).toHaveTextContent('could not be read');
+    expect(screen.getByTestId('contract-template-org')).toBeDisabled();
+
+    fetchWithAuth.mockResolvedValue(resp({ data: [{ id: 'org-1', name: 'Acme' }] }));
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByTestId('contract-template-org')).toHaveTextContent('Acme'));
+    expect(screen.getByTestId('contract-template-org')).toBeEnabled();
+    expect(screen.queryByTestId('contract-template-org-error')).toBeNull();
+  });
 });

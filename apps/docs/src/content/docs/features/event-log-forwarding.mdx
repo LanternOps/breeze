@@ -148,6 +148,8 @@ curl -X POST /api/v1/logs/search \
 
 `level` accepts `info`, `warning`, `error`, `critical`; `category` accepts `security`, `application`, `system`, `hardware` -- the same values as the event log fields above.
 
+Instead of `timeRange` you can send `lastHours` (1 to 8760) for the last hours up to now. The answer then carries the `timeRange` it covered; send that range with the next page, so that every page covers the same time. Sending both is refused with `400`.
+
 ### Additional Fleet Log Features
 
 | Feature | Endpoint | Description |

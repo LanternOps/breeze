@@ -167,7 +167,7 @@ The reset always sets **force-change at next sign-in**, so the temporary credent
 The connector is feature-flagged off by default. Ask your host operator to enable `GOOGLE_WORKSPACE_ENABLED` or `M365_ENABLED`. While the flag is off, the connector and its AI actions are unavailable.
 
 **The connection fails to save with a credentials error.**
-Both providers verify credentials live before storing them. For Google Workspace, confirm the service-account key is valid and that domain-wide delegation has been authorized with the exact scopes shown on the card. For Microsoft 365, confirm the tenant ID is the GUID (not the `.onmicrosoft.com` form), the client secret has not expired, and admin consent has been granted for the required Graph permissions.
+Both providers verify credentials live before storing them. For Google Workspace, confirm the service-account key is valid and that domain-wide delegation has been authorized with the exact scopes shown on the card. For Microsoft 365, confirm the tenant ID is the GUID (not the `.onmicrosoft.com` form), the client secret has not expired, and admin consent has been granted for the required Graph permissions. A stored secret belongs to the connection it was entered for: when you change the tenant ID or client ID (Microsoft 365), or the domain or admin email (Google Workspace), enter the client secret or paste the key again.
 
 **A mutating action will not run.**
 Mutating actions require a reason and a human approval step. Supply a reason and approve the action when prompted. Confirm the connected service account or app registration has the write permissions and admin role required for that action.

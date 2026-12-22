@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { cascadeDeletePartner } from '../../services/tenantCascade';
+import { listProfileOrganizations } from '../../services/billingProfileService';
 import { getTestDb } from './setup';
-import { createPartner } from './db-utils';
+import { computeAccessibleOrgIds } from '../../middleware/auth';
+import { assignUserToPartner, createPartner, createRole, createUser } from './db-utils';
 
 const partnerA = randomUUID();
 const partnerB = randomUUID();
@@ -99,6 +101,26 @@ describe('billing profile tables — partner-axis RLS', () => {
       await expect(withSystemDbAccessContext(() => db.execute(statement)))
         .rejects.toMatchObject({ cause: { code: '23514' } });
     }
+  });
+
+  it('counts every organization of a profile and names those the caller reaches, to its own partner only', async () => {
+    // The organizations of a signed-in partner user, as a request resolves them.
+    const user = await createUser({ partnerId: partnerA, email: `bp-usage-${randomUUID()}@example.test` });
+    const role = await createRole({ scope: 'partner', partnerId: partnerA });
+    await assignUserToPartner(user.id, partnerA, role.id, 'all');
+    const { orgIds } = await computeAccessibleOrgIds('partner', partnerA, null, user.id);
+    const context = { ...partnerContext(partnerA), accessibleOrgIds: orgIds, userId: user.id };
+    const usage = () => withDbAccessContext(context, () => listProfileOrganizations(profileA, partnerA));
+    await expect(usage()).resolves.toEqual({ organizations: [{ id: orgA, name: 'Active' }], total: 2 });
+
+    // A deleted organization has no rates to move.
+    await withSystemDbAccessContext(() => db.execute(sql`UPDATE organizations SET deleted_at = now() WHERE id = ${orgA}`));
+    await expect(usage()).resolves.toEqual({ organizations: [], total: 1 });
+    await withSystemDbAccessContext(() => db.execute(sql`UPDATE organizations SET deleted_at = now() WHERE id = ${orgASuspended}`));
+    await expect(usage()).resolves.toEqual({ organizations: [], total: 0 });
+
+    await expect(withDbAccessContext(partnerContext(partnerB), () => listProfileOrganizations(profileA, partnerB)))
+      .rejects.toMatchObject({ status: 404 });
   });
 
   it('allows only one active default per partner and currency', async () => {

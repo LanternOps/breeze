@@ -32,7 +32,7 @@ import { isEmailSendHeldError } from './emailDomains/heldSend';
 import { partnerEmailCustomFromSettings } from './emailTemplates/renderPartnerEmail';
 import { emitInvoiceEvent } from './invoiceEvents';
 import { portalBase } from './portalUrl';
-import { InvoiceServiceError } from './invoiceTypes';
+import { InvoiceServiceError, assertAppendixChoosable } from './invoiceTypes';
 import type { InvoiceActor } from './invoiceTypes';
 import { buildSellerSnapshot, type SellerSnapshot } from './sellerSnapshot';
 import { computeChargeNow, formatMoney, resolveInvoiceLineDetail, type InvoiceLineDetail } from '@breeze/shared';
@@ -42,7 +42,7 @@ import {
 import { resolvePartnerDocumentLocale } from './documentLocale';
 import { resolveDocumentFooter } from './documentFooter';
 import { pdfPageSize, registerThemeFonts, resolvePageSize, resolvePartnerPageSize, resolveThemeId, type DocumentPageSize } from './documentThemes';
-import { toCustomerInvoiceHeader } from './invoiceService';
+import { toCustomerInvoiceHeader, type IssueInvoiceOptions } from './invoiceService';
 import { assembleCustomerInvoiceDocument, projectCustomerInvoiceLines, invoiceDisplayStatus, type PreloadedBranding } from './customerDocument';
 import { documentColumnsFor, drawDocumentLineTable, drawDocumentTotals, type DocumentPdfStyle } from './documentPdfTable';
 import {
@@ -873,9 +873,11 @@ async function deliverInvoiceEmail(
  *
  * `opts` carries the composer fields when a human sent this from the web UI;
  * every caller that passes nothing gets the historical behaviour unchanged.
+ * `issueOpts` is what the issue itself takes; an appendix choice for an invoice
+ * that is already issued refuses the send rather than being ignored.
  */
 export async function sendInvoiceEmail(
-  invoiceId: string, actor: InvoiceActor, opts: SendInvoiceEmailOptions = {},
+  invoiceId: string, actor: InvoiceActor, opts: SendInvoiceEmailOptions = {}, issueOpts: IssueInvoiceOptions = {},
 ): Promise<SendInvoiceResult> {
   const { issueInvoice } = await import('./invoiceService');
 
@@ -889,6 +891,8 @@ export async function sendInvoiceEmail(
   if (actor.accessibleOrgIds !== null && !actor.accessibleOrgIds.includes(invoice.orgId)) {
     throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
   }
+
+  assertAppendixChoosable(invoice, issueOpts.deviceAppendix);
 
   // Server-side lifecycle gate (the web gate is advisory): /send is the
   // FIRST-send path — it stamps sent_at and emits invoice.sent. A VOID invoice
@@ -905,7 +909,7 @@ export async function sendInvoiceEmail(
   }
 
   if (invoice.status === 'draft') {
-    await issueInvoice(invoiceId, actor);
+    await issueInvoice(invoiceId, actor, issueOpts);
     [invoice] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
     if (!invoice) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
   }
