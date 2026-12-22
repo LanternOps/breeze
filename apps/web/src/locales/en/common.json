@@ -3166,17 +3166,11 @@
       "pageSize": "Rows per page"
     },
     "states": {
-      "loading": "Loading…",
       "emptyTitle": "Nothing here yet",
-      "noMatchTitle": "No results match",
-      "noMatchDescription": "Try a different filter or search.",
       "clearFilters": "Clear filters",
       "errorTitle": "The list could not be loaded",
-      "retry": "Retry",
       "timeoutTitle": "The list took too long to load",
-      "timeoutDescription": "Narrow the filter or retry.",
-      "orgRequiredTitle": "Choose an organization",
-      "orgRequiredDescription": "This list shows one organization at a time. Choose one with the organization switcher at the top of the page."
+      "timeoutDescription": "Narrow the filter or retry."
     },
     "sort": {
       "label": "Sort by",
@@ -3210,6 +3204,32 @@
       "unchanged": "{{formatted}} already set that way",
       "unchanged_one": "{{formatted}} already set that way",
       "unchanged_other": "{{formatted}} already set that way"
+    }
+  },
+  "stateParts": {
+    "loading": "Loading…",
+    "error": {
+      "title": "This could not be loaded",
+      "timeoutTitle": "This took too long to load",
+      "timeoutHint": "Try again in a moment.",
+      "retry": "Retry"
+    },
+    "noMatch": {
+      "title": "No results match",
+      "titleFor": "No {{object}} match",
+      "description": "Try removing a filter or changing the search.",
+      "clearFilters": "Clear filters"
+    },
+    "notFound": {
+      "title": "This {{object}} was not found",
+      "description": "It may have been deleted, or the link is out of date.",
+      "home": "Go to the list"
+    },
+    "missing": {
+      "notReported": "Not reported",
+      "notApplicable": "Not applicable",
+      "unknown": "Unknown",
+      "none": "None"
     }
   }
 }
