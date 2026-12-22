@@ -38,7 +38,7 @@ export function startRuleGroupCounts(): RuleGroupCounts {
 }
 
 /** A dynamic group without a rule holds its pinned devices only, like a static group holds its rows. */
-const hasRule = and(eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions),
+const hasRule = () => and(eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions),
   sql`${deviceGroups.filterConditions} <> 'null'::jsonb`)!;
 
 /**
@@ -52,7 +52,7 @@ const hasRule = and(eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.fil
 async function countRuleGroups(which: SQL, known: RuleGroupCounts): Promise<void> {
   const groups = await db.select({
     id: deviceGroups.id, orgId: deviceGroups.orgId, siteId: deviceGroups.siteId, rule: deviceGroups.filterConditions,
-  }).from(deviceGroups).where(and(hasRule, sql`${deviceGroups.id} IN (
+  }).from(deviceGroups).where(and(hasRule(), sql`${deviceGroups.id} IN (
     SELECT cl.device_group_id FROM ${contractLines} cl
     JOIN ${contracts} ON ${contracts.id} = cl.contract_id
     WHERE cl.line_type = 'per_device_group' AND ${which})`)).orderBy(deviceGroups.id);
@@ -138,7 +138,7 @@ async function contractEstimateSql(which: SQL, actor: ContractActor, known: Rule
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(ruleGroups)}::jsonb) AS counted(id uuid, n int)
     ), group_count AS (
       SELECT ${deviceGroups.id} AS id, ${deviceGroups.orgId} AS org_id,
-        CASE WHEN ${hasRule} THEN (SELECT rg.n FROM rule_group rg WHERE rg.id = ${deviceGroups.id})
+        CASE WHEN ${hasRule()} THEN (SELECT rg.n FROM rule_group rg WHERE rg.id = ${deviceGroups.id})
         ELSE (
           SELECT count(DISTINCT ${devices.id}) FROM ${devices}
           JOIN ${deviceGroupMemberships} m ON m.device_id = ${devices.id}
