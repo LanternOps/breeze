@@ -20,9 +20,6 @@ import FeatureDirtyBridge from "./FeatureDirtyBridge";
 import RemediationScriptPicker, {
   type SelectedScript,
 } from "./RemediationScriptPicker";
-import SoftwareCatalogPicker, {
-  type SelectedSoftware,
-} from "./SoftwareCatalogPicker";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import {
@@ -193,8 +190,6 @@ const createVersionOperators = () => [
 const osTypes = ["windows", "macos", "linux", "any"];
 function buildDefaultRemediation(ruleType: RuleType): RemediationAction {
   switch (ruleType) {
-    case "required_software":
-      return { type: "software_deploy", catalogId: "" };
     case "prohibited_software":
     case "registry_check":
     case "config_check":
@@ -310,10 +305,6 @@ export default function ComplianceTab({
     itemIndex: number;
     ruleIndex: number;
   } | null>(null);
-  const [softwarePickerRule, setSoftwarePickerRule] = useState<{
-    itemIndex: number;
-    ruleIndex: number;
-  } | null>(null);
   const [dragIndex, setDragIndex] = useState<{
     item: number;
     rule: number;
@@ -398,20 +389,6 @@ export default function ComplianceTab({
       scriptName: script.name,
     });
     setScriptPickerRule(null);
-  };
-  const handleSoftwareSelected = (software: SelectedSoftware) => {
-    if (!softwarePickerRule) return;
-    updateRemediation(
-      softwarePickerRule.itemIndex,
-      softwarePickerRule.ruleIndex,
-      {
-        type: "software_deploy",
-        catalogId: software.catalogId,
-        catalogName: software.catalogName,
-        versionId: software.versionId,
-      },
-    );
-    setSoftwarePickerRule(null);
   };
   const handleDragStart = (itemIndex: number, ruleIndex: number) => {
     setDragIndex({ item: itemIndex, rule: ruleIndex });
@@ -1088,34 +1065,24 @@ export default function ComplianceTab({
                                         "policies:configurationPolicies.featureTabs.complianceTab.runScript",
                                       )}
                                     </label>
-                                    <label
-                                      className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
-                                        rule.remediation?.type ===
-                                        "software_deploy"
-                                          ? "border-primary/40 bg-primary/10 text-primary"
-                                          : "border-muted text-muted-foreground hover:text-foreground"
-                                      }`}
-                                    >
-                                      <input
-                                        type="radio"
-                                        name={`remediation-${index}-${ri}`}
-                                        checked={
-                                          rule.remediation?.type ===
-                                          "software_deploy"
-                                        }
-                                        onChange={() =>
-                                          updateRemediation(index, ri, {
-                                            type: "software_deploy",
-                                            catalogId: "",
-                                          })
-                                        }
-                                        className="hidden"
-                                      />
-                                      <Package className="h-3.5 w-3.5" />
-                                      {i18n.t(
-                                        "policies:configurationPolicies.featureTabs.complianceTab.deploySoftware",
-                                      )}
-                                    </label>
+                                    {/* Nothing carries out this remedy, so it
+                                        is shown only while a stored rule has it. */}
+                                    {rule.remediation?.type ===
+                                      "software_deploy" && (
+                                      <label className="flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary">
+                                        <input
+                                          type="radio"
+                                          name={`remediation-${index}-${ri}`}
+                                          checked
+                                          readOnly
+                                          className="hidden"
+                                        />
+                                        <Package className="h-3.5 w-3.5" />
+                                        {i18n.t(
+                                          "policies:configurationPolicies.featureTabs.complianceTab.deploySoftware",
+                                        )}
+                                      </label>
+                                    )}
                                   </div>
 
                                   {/* Script picker display */}
@@ -1173,59 +1140,23 @@ export default function ComplianceTab({
                                     </div>
                                   )}
 
-                                  {/* Software picker display */}
                                   {rule.remediation?.type ===
                                     "software_deploy" && (
-                                    <div>
-                                      {rule.remediation.catalogName ? (
-                                        <div className="flex items-center gap-2">
-                                          <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/30 px-3 py-1 text-xs font-medium">
-                                            <Package className="h-3 w-3" />
-                                            {rule.remediation.catalogName}
-                                          </span>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setSoftwarePickerRule({
-                                                itemIndex: index,
-                                                ruleIndex: ri,
-                                              })
-                                            }
-                                            className="text-xs text-primary hover:underline"
-                                          >
-                                            {i18n.t(
-                                              "policies:configurationPolicies.featureTabs.complianceTab.change2",
-                                            )}
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              updateRemediation(index, ri, {
-                                                type: "software_deploy",
-                                                catalogId: "",
-                                              })
-                                            }
-                                            className="text-xs text-destructive hover:underline"
-                                          >
-                                            <Trash2 className="h-3 w-3" />
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setSoftwarePickerRule({
-                                              itemIndex: index,
-                                              ruleIndex: ri,
-                                            })
-                                          }
-                                          className="w-full rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground hover:border-primary/40 hover:text-primary"
-                                        >
-                                          {i18n.t(
-                                            "policies:configurationPolicies.featureTabs.complianceTab.selectSoftwareToDeploy",
-                                          )}
-                                        </button>
+                                    <div
+                                      data-testid="compliance-remedy-unavailable"
+                                      className="flex flex-wrap items-center gap-2 text-xs"
+                                    >
+                                      {rule.remediation.catalogName && (
+                                        <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/30 px-3 py-1 font-medium">
+                                          <Package className="h-3 w-3" />
+                                          {rule.remediation.catalogName}
+                                        </span>
                                       )}
+                                      <span className="text-warning">
+                                        {i18n.t(
+                                          "policies:configurationPolicies.featureTabs.complianceTab.notAvailableYetOnlyReports",
+                                        )}
+                                      </span>
                                     </div>
                                   )}
                                 </div>
@@ -1314,11 +1245,6 @@ export default function ComplianceTab({
         isOpen={!!scriptPickerRule}
         onClose={() => setScriptPickerRule(null)}
         onSelect={handleScriptSelected}
-      />
-      <SoftwareCatalogPicker
-        isOpen={!!softwarePickerRule}
-        onClose={() => setSoftwarePickerRule(null)}
-        onSelect={handleSoftwareSelected}
       />
     </FeatureTabShell>
   );

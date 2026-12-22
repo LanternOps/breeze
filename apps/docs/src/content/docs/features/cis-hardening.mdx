@@ -299,6 +299,8 @@ The response includes a summary and per-device results. Only the most recent sca
 }
 ```
 
+`averageScore` is `null` when there are no results, for example before the first scan. The page then says **Nothing scanned yet** instead of a score.
+
 <Aside type="tip">
   Use the `minScore` and `maxScore` filters to focus on devices that need attention. For example, `maxScore=69` shows all devices with a D or F grade, while `minScore=90` shows only devices with an A grade.
 </Aside>
