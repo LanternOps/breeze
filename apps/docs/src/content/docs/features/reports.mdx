@@ -22,7 +22,7 @@ Every report has a `type` that determines which data is queried and how the outp
 | Type | Description | Key columns / metrics |
 |------|-------------|----------------------|
 | `device_inventory` | Full hardware and software asset listing per device | hostname, OS, agent version, CPU model, RAM, disk, serial number |
-| `software_inventory` | All installed software across targeted devices | software name, version, publisher, install date, device hostname |
+| `software_inventory` | The applications in each targeted device's last accepted inventory report, one row per title, version and device | software name, version, publisher, install date, device hostname |
 | `alert_summary` | Alert history with severity breakdown | title, severity, status, triggered/acknowledged/resolved timestamps, rule name |
 | `compliance` | Device health and compliance posture | hostname, OS, status, last seen, compliance flag, identified issues |
 | `performance` | Aggregated CPU, RAM, and disk metrics per device | avg/max CPU %, avg/max RAM %, avg/max disk % |
@@ -730,7 +730,7 @@ The `/reports/data/*` endpoints provide raw, paginated data used to power report
 | Endpoint | Returns |
 |----------|---------|
 | `GET /reports/data/device-inventory` | Device list with hardware details (CPU, RAM, disk, serial number, manufacturer, model) |
-| `GET /reports/data/software-inventory` | Installed software list with per-title device counts in a `summary` array |
+| `GET /reports/data/software-inventory` | Installed software list, one row per title, version and device, with per-title device counts in a `summary` array. `isSystem` is always `null`: agents do not report it |
 | `GET /reports/data/alerts-summary` | Alert statistics: counts by severity, by status, daily trend (last 30 days), and top 10 alerting rules |
 | `GET /reports/data/compliance` | Compliance overview with device status breakdown, OS distribution, agent version spread, and identified issues (stale devices, outdated agents) |
 | `GET /reports/data/metrics` | Performance metrics: fleet-wide averages for CPU/RAM/disk plus the top 10 consumers for each metric. From v0.133.0 the top consumers rank each device by its latest sample in the report's range (`startDate`/`endDate`; without `startDate`, the 30 days up to `endDate` or now), instead of by the newest 100 samples across the fleet |
@@ -829,7 +829,7 @@ This error occurs when an `organization`-scoped token is used but the token lack
 
 ### Data endpoint returns empty results despite existing devices
 
-The `/reports/data/*` endpoints join against related tables (`deviceHardware`, `deviceSoftware`, `deviceMetrics`). If devices exist but related data has not been collected yet (e.g., hardware inventory has not been reported by the agent), joins may exclude those devices or return null fields. Check that agents are running and have submitted at least one heartbeat with hardware and software data.
+The `/reports/data/*` endpoints join against related tables (`deviceHardware`, `softwareInventory`, `deviceMetrics`). If devices exist but related data has not been collected yet (e.g., hardware inventory has not been reported by the agent), joins may exclude those devices or return null fields. Check that agents are running and have submitted at least one heartbeat with hardware and software data.
 
 ### Compliance score unexpectedly low
 

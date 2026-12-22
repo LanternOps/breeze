@@ -4,13 +4,13 @@ import { db, withDbTransactionIfHeld } from '../db';
 import {
   devices,
   manualAssets,
-  deviceSoftware,
   deviceHardware,
   alerts,
   alertRules,
   sites,
   organizations,
-  reportRuns
+  reportRuns,
+  softwareInventory
 } from '../db/schema';
 import type { ExecutiveSummary, ReportType as SharedReportType } from '@breeze/shared';
 import { emptyVulnerabilityManagementSummary } from '@breeze/shared';
@@ -56,6 +56,7 @@ import {
 import { groupScopeCondition } from './deviceListQuery/groups';
 import { reportGroupIds, resolveReportDeviceGroups, type ReportDeviceGroupRef } from './reportDeviceGroups';
 
+import { installedTitleColumns, installedTitleGroup } from './installedSoftwareRows';
 import { managedDeviceConditions } from './managedDeviceScope';
 import { reportRange, sampleSummaryByDevice } from './metricsStore';
 export {
@@ -551,20 +552,25 @@ export async function generateDeviceInventoryReport(
   return { rows, rowCount: rows.length };
 }
 
-/** Shared row query; the org/non-ephemeral predicates are mandatory. */
+/**
+ * Shared row query; the org/non-ephemeral predicates are mandatory. One row
+ * per installed title, version and device (`installedSoftwareRows.ts`).
+ */
 export async function readSoftwareInventoryRows(orgId: string, conditions: SQL[]) {
+  const title = installedTitleColumns();
   return db
     .select({
-      softwareName: deviceSoftware.name,
-      version: deviceSoftware.version,
-      publisher: deviceSoftware.publisher,
-      installDate: deviceSoftware.installDate,
+      softwareName: title.name,
+      version: softwareInventory.version,
+      publisher: title.publisher,
+      installDate: title.installDate,
       deviceHostname: devices.hostname
     })
-    .from(deviceSoftware)
-    .innerJoin(devices, eq(deviceSoftware.deviceId, devices.id))
+    .from(softwareInventory)
+    .innerJoin(devices, eq(softwareInventory.deviceId, devices.id))
     .where(and(...managedDeviceConditions(orgId), ...conditions))
-    .orderBy(deviceSoftware.name, devices.hostname);
+    .groupBy(...installedTitleGroup())
+    .orderBy(title.name, devices.hostname, softwareInventory.version, devices.id);
 }
 
 export async function generateSoftwareInventoryReport(
