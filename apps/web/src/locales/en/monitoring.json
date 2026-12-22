@@ -840,7 +840,8 @@
       "days_many": "~{{count}} days",
       "capped": "180+ days",
       "basis": "{{from}} % to {{to}} % over {{days}} days",
-      "learning": "Needs at least 7 days of readings"
+      "learning": "Needs at least 7 days of readings",
+      "historyTooLong": "The supply history is too long to read"
     },
     "actions": {
       "setUp": "Set up monitoring",
@@ -850,7 +851,8 @@
     "empty": {
       "noPrinters": "No printers found yet",
       "noPrintersHint": "Run a network discovery to find printers",
-      "noMatch": "No printers match these filters"
+      "noMatch": "No printers match these filters",
+      "runsOutUnknown": "It is not known which printers run out in 14 days"
     },
     "truncated": "Showing the first {{count}} printers. Pick an organization to see the rest.",
     "error": "Could not load printers",
@@ -858,7 +860,8 @@
       "forbidden": "You don't have access to printers in this scope."
     },
     "export": {
-      "truncated": "This export holds the first {{count}} printers only. Narrow the organization or site to export the rest."
+      "truncated": "This export holds the first {{count}} printers only. Narrow the organization or site to export the rest.",
+      "noEstimates": "This export is without run-out estimates: the supply history is too long to read."
     },
     "usage": {
       "period": {
@@ -924,6 +927,7 @@
       "partial": "Partial period",
       "replaced": "Supplies replaced",
       "notes": "Counter notes"
-    }
+    },
+    "estimatesMissing": "The supply history is too long to read, so no run-out estimate is shown. Low supplies are counted by their level alone. Pick an organization or a site to see the estimates."
   }
 }

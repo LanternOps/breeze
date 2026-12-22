@@ -840,7 +840,8 @@
       "days_many": "~{{count}} gün",
       "capped": "180+ gün",
       "basis": "{{days}} günde %{{from}} seviyesinden %{{to}} seviyesine",
-      "learning": "En az 7 günlük okuma gerekiyor"
+      "learning": "En az 7 günlük okuma gerekiyor",
+      "historyTooLong": "Sarf malzemesi geçmişi okunamayacak kadar uzun"
     },
     "actions": {
       "setUp": "İzlemeyi ayarla",
@@ -850,7 +851,8 @@
     "empty": {
       "noPrinters": "Henüz yazıcı bulunamadı",
       "noPrintersHint": "Yazıcıları bulmak için bir ağ keşfi çalıştırın",
-      "noMatch": "Bu filtrelerle eşleşen yazıcı yok"
+      "noMatch": "Bu filtrelerle eşleşen yazıcı yok",
+      "runsOutUnknown": "Hangi yazıcıların 14 gün içinde tükeneceği bilinmiyor"
     },
     "truncated": "İlk {{count}} yazıcı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
     "error": "Yazıcılar yüklenemedi",
@@ -858,7 +860,8 @@
       "forbidden": "Bu kapsamdaki yazıcılara erişim izniniz yok."
     },
     "export": {
-      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya konumu daraltın."
+      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya konumu daraltın.",
+      "noEstimates": "Bu dışa aktarmada bitiş tahmini yok: sarf malzemesi geçmişi okunamayacak kadar uzun."
     },
     "usage": {
       "period": {
@@ -924,6 +927,7 @@
       "partial": "Kısmi dönem",
       "replaced": "Değiştirilen sarf malzemeleri",
       "notes": "Sayaç notları"
-    }
+    },
+    "estimatesMissing": "Sarf malzemesi geçmişi okunamayacak kadar uzun, bu nedenle bitiş tahmini gösterilmiyor. Azalan sarf malzemeleri yalnızca seviyelerine göre sayılır. Tahminleri görmek için bir kuruluş veya site seçin."
   }
 }
