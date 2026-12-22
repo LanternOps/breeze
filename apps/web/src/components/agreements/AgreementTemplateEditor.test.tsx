@@ -114,6 +114,58 @@ describe('AgreementTemplateEditor', () => {
     expect((screen.getByTestId('template-body-editor') as HTMLTextAreaElement).value).toBe('<p>My unsaved contract text</p>');
   });
 
+  describe('leaving with unsaved text', () => {
+    const clickLink = () => {
+      const link = document.createElement('a');
+      link.href = '/billing/invoices';
+      link.addEventListener('click', (e) => { if (!e.defaultPrevented) followed(); e.preventDefault(); });
+      document.body.appendChild(link);
+      fireEvent.click(link);
+      link.remove();
+    };
+    const followed = vi.fn();
+    beforeEach(() => { followed.mockClear(); });
+    const type = async (value: string) => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      await screen.findByTestId('agreement-template-editor');
+      if (value) fireEvent.change(screen.getByTestId('template-body-editor'), { target: { value } });
+    };
+
+    it('asks first, and stays when the answer is no', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await type('<p>My unsaved contract text</p>');
+      clickLink();
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('unsaved'));
+      expect(followed).not.toHaveBeenCalled();
+      expect(screen.getByTestId('template-body-editor')).toHaveValue('<p>My unsaved contract text</p>');
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      expect(unload.defaultPrevented).toBe(true);
+      confirm.mockRestore();
+    });
+
+    it('does not ask when nothing was typed', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await type('');
+      clickLink();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(followed).toHaveBeenCalled();
+      confirm.mockRestore();
+    });
+
+    it('does not ask about text that was saved, also when the template could not be read again', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await type('<p>Saved text</p>');
+      api.getContractTemplate.mockResolvedValue(resp({}, 500));
+      fireEvent.click(screen.getByTestId('template-save-draft-btn'));
+      await waitFor(() => expect(api.getContractTemplate).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByTestId('contract-template-editor-loading')).toBeNull());
+      clickLink();
+      expect(confirm).not.toHaveBeenCalled();
+      confirm.mockRestore();
+    });
+  });
+
   it('clears dirty and re-enables Publish after saving a body the sanitizer normalizes', async () => {
     // The server sanitizer can canonicalize a saved body (here a link's rel attr)
     // so the stored form differs from the editor buffer. A raw string compare would

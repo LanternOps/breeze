@@ -526,7 +526,8 @@
         "nameRequired": "Informe um nome de modelo.",
         "cancel": "Cancelar",
         "create": "Criar modelo de acordo",
-        "creating": "Criando…"
+        "creating": "Criando…",
+        "orgsUnread": "Não foi possível ler as organizações."
       }
     },
     "documentsTab": {
@@ -603,7 +604,8 @@
       "publishSuccess": "Versão publicada",
       "warnings": {
         "markupRemoved": "Salvo, mas foi removida formatação não suportada: {{tags}}. O corpo dos acordos oferece suporte a títulos, negrito, itálico, sublinhado, listas e links."
-      }
+      },
+      "unsavedConfirm": "Este modelo tem texto não salvo. Sair desta página e descartá-lo?"
     },
     "hourBlock": {
       "form": {

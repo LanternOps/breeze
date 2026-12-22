@@ -526,7 +526,8 @@
         "nameRequired": "Geben Sie einen Vorlagennamen ein.",
         "cancel": "Abbrechen",
         "create": "Vereinbarungsvorlage erstellen",
-        "creating": "Wird erstellt…"
+        "creating": "Wird erstellt…",
+        "orgsUnread": "Die Organisationen konnten nicht gelesen werden."
       }
     },
     "documentsTab": {
@@ -603,7 +604,8 @@
       "publishSuccess": "Version veröffentlicht",
       "warnings": {
         "markupRemoved": "Gespeichert, aber nicht unterstützte Formatierung wurde entfernt: {{tags}}. Vereinbarungstexte unterstützen Überschriften, Fett, Kursiv, Unterstrichen, Listen und Links."
-      }
+      },
+      "unsavedConfirm": "Diese Vorlage enthält nicht gespeicherten Text. Diese Seite verlassen und den Text verwerfen?"
     },
     "hourBlock": {
       "form": {

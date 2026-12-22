@@ -526,7 +526,8 @@
         "nameRequired": "Ingresa un nombre de plantilla.",
         "cancel": "Cancelar",
         "create": "Crear plantilla de acuerdo",
-        "creating": "Creando…"
+        "creating": "Creando…",
+        "orgsUnread": "No se pudieron leer las organizaciones."
       }
     },
     "documentsTab": {
@@ -603,7 +604,8 @@
       "publishSuccess": "Versión publicada",
       "warnings": {
         "markupRemoved": "Se guardó, pero se eliminó formato no admitido: {{tags}}. Los cuerpos de los acuerdos admiten títulos, negrita, cursiva, subrayado, listas y enlaces."
-      }
+      },
+      "unsavedConfirm": "Esta plantilla tiene texto sin guardar. ¿Salir de esta página y descartarlo?"
     },
     "hourBlock": {
       "form": {

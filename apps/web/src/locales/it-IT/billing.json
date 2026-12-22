@@ -526,7 +526,8 @@
         "nameRequired": "Inserisci un nome per il template.",
         "cancel": "Annulla",
         "create": "Crea modello di accordo",
-        "creating": "Creazione…"
+        "creating": "Creazione…",
+        "orgsUnread": "Non è stato possibile leggere le organizzazioni."
       }
     },
     "documentsTab": {
@@ -603,7 +604,8 @@
       "publishSuccess": "Versione pubblicata",
       "warnings": {
         "markupRemoved": "Salvato, ma è stata rimossa una formattazione non supportata: {{tags}}. Il corpo degli accordi supporta titoli, grassetto, corsivo, sottolineato, elenchi e collegamenti."
-      }
+      },
+      "unsavedConfirm": "Questo modello contiene testo non salvato. Lasciare questa pagina e scartarlo?"
     },
     "hourBlock": {
       "form": {

@@ -526,7 +526,8 @@
         "nameRequired": "Saisissez un nom de modèle.",
         "cancel": "Annuler",
         "create": "Créer le modèle d'entente",
-        "creating": "Création…"
+        "creating": "Création…",
+        "orgsUnread": "Les organisations n'ont pas pu être lues."
       }
     },
     "documentsTab": {
@@ -603,7 +604,8 @@
       "publishSuccess": "Version publiée",
       "warnings": {
         "markupRemoved": "Enregistré, mais une mise en forme non prise en charge a été supprimée : {{tags}}. Le corps des ententes prend en charge les titres, le gras, l'italique, le soulignement, les listes et les liens."
-      }
+      },
+      "unsavedConfirm": "Ce modèle contient du texte non enregistré. Quitter cette page et l'abandonner?"
     },
     "hourBlock": {
       "form": {

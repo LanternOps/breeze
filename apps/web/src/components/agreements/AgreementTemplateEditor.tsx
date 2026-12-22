@@ -24,6 +24,7 @@ import {
 } from '../../lib/api/contractTemplates';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -155,6 +156,7 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
   // Un-saved edits in the body buffer. Publishing while dirty would publish the
   // previously-stored draft, not what's on screen — block it and prompt a save.
   const dirty = body !== lastLoaded.current;
+  useUnsavedGuard(dirty, t('contracts.templateEditor.unsavedConfirm'));
   const variables = useMemo(() => detectVariables(body), [body]);
   const manualVariables = useMemo(() => variables.filter((v) => v.kind === 'manual'), [variables]);
 
@@ -199,6 +201,8 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
           return d;
         },
       });
+      // Stored now: also when the read below fails, this text is no longer unsaved.
+      lastLoaded.current = body;
       // Force-reseed from the server-normalized body just saved so `dirty` clears
       // even when the sanitizer canonicalized the body (entities/whitespace/attrs)
       // into a form the editor buffer doesn't string-equal.

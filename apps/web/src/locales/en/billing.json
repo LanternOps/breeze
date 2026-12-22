@@ -526,7 +526,8 @@
         "nameRequired": "Enter a template name.",
         "cancel": "Cancel",
         "create": "Create agreement template",
-        "creating": "Creating…"
+        "creating": "Creating…",
+        "orgsUnread": "The organizations could not be read."
       }
     },
     "documentsTab": {
@@ -603,7 +604,8 @@
       "publishSuccess": "Version published",
       "warnings": {
         "markupRemoved": "Saved, but some unsupported formatting was removed: {{tags}}. Agreement bodies support headings, bold, italic, underline, lists and links."
-      }
+      },
+      "unsavedConfirm": "This template has unsaved text. Leave this page and discard it?"
     },
     "hourBlock": {
       "form": {
