@@ -4,7 +4,7 @@
 - Marked in code at `059e574d53`, 2026-12-22. In the app: not run.
 - Not looked at: `ObjectList` internals (shared part); a conversion with real legacy rows; phone width. Roles: read in code only.
 
-Tabs: **All monitors** and **Needs conversion**. Their marks differ in rule 13 (All monitors passes with `ObjectList`, Needs conversion fails) and rule 15 (the same).
+Tabs: **All monitors** and **Needs conversion**. Both are Partial in rules 13 and 15. On All monitors the table itself is `ObjectList` and has all its states; the legacy rules under Needs conversion are a hand-drawn table without them.
 
 | # | Rule | Mark | Checked |
 |---|---|---|---|

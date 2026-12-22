@@ -42,91 +42,97 @@
 - Cost: B. Size: S.
 - Fix: `ConfirmDialog` with the number of alerts. Filed: . Fixed: .
 
-### F4. Device names are plain text.
+### F4. After a successful action the whole view turns into a spinner and is drawn again.
+- Rule: 15. Mark: Partial.
+- Evidence: A group action or Refresh loads the list again (`components/alerts/CorrelatedAlertGroups.tsx:433`, `components/alerts/CorrelatedAlertGroups.tsx:618`), which sets the page to loading (`components/alerts/CorrelatedAlertGroups.tsx:366`). Verified in code.
+- Cost: B. Size: S.
+- Fix: Load in the background and keep what is on screen. Filed: . Fixed: .
+
+### F5. Device names are plain text.
 - Rule: 2. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:672`, `components/alerts/CorrelatedAlertGroups.tsx:764`. Verified in code.
 - Cost: B. Size: S.
 - Fix: `EntityLink` with kind `device`. Filed: . Fixed: .
 
-### F5. A person without access sees a general load error, not the no-permission state.
+### F6. A person without access sees a general load error, not the no-permission state.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:377`. Verified in code.
 - Cost: B. Size: S.
 - Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: .
 
-### F6. Only the 50 most recent groups are loaded; the page has no paging, and its tiles count those 50 as the total.
+### F7. Only the 50 most recent groups are loaded; the page has no paging, and its tiles count those 50 as the total.
 - Rule: 13. Mark: Partial.
 - Evidence: `apps/api/src/routes/alerts/correlations.ts:361` limits the list, `components/alerts/CorrelatedAlertGroups.tsx:370` asks for no page, `components/alerts/CorrelatedAlertGroups.tsx:353` counts what came back. Verified in code.
 - Cost: B. Size: M.
 - Fix: Paging and a total from the API, and the shared pager. Filed: . Fixed: .
 
-### F7. A group has no link of its own: the open group is lost on reload, and "Open incident group" on an alert opens the page without that group.
+### F8. A group has no link of its own: the open group is lost on reload, and "Open incident group" on an alert opens the page without that group.
 - Rule: 12. Mark: Fail.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:345` keeps the open groups in memory; the chip in the list links to the bare page (`components/alerts/AlertList.tsx:710`) although its title names the group (`components/alerts/AlertList.tsx:713`). Verified in code.
 - Cost: B. Size: M.
 - Fix: The open group in the hash (`lib/useHashState.ts`). Filed: . Fixed: .
 
-### F8. The groups cannot be filtered or searched.
+### F9. The groups cannot be filtered or searched.
 - Rule: 6. Mark: Fail.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:610` to `components/alerts/CorrelatedAlertGroups.tsx:632`; a search for `filter` and `<input` found no control. Verified in code.
 - Cost: B. Size: M.
 - Fix: The generic filter bar (F1a): status, severity, organization, time. No wave mounts it here. Filed: . Fixed: .
 
-### F9. The alerts of a group carry no actions: each one has to be opened first.
+### F10. The alerts of a group carry no actions: each one has to be opened first.
 - Rule: 3. Mark: Fail.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:752` to `components/alerts/CorrelatedAlertGroups.tsx:786`. Verified in code.
 - Cost: B. Size: M.
 - Fix: The row menu of the alert list, once it exists. Filed: . Fixed: .
 
-### F10. After "Mark wrong group" or "Dismiss grouping" the group stays as it was.
+### F11. After "Mark wrong group" or "Dismiss grouping" the group stays as it was.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:512` to `components/alerts/CorrelatedAlertGroups.tsx:543` send feedback and do not load the list again; the acknowledge and resolve handlers do (`components/alerts/CorrelatedAlertGroups.tsx:433`). Verified in code.
 - Cost: B. Size: M.
 - Fix: Show the recorded answer on the group, or take the group off the list. Filed: . Fixed: .
 
-### F11. The palette does not find this page by its name.
+### F12. The palette does not find this page by its name.
 - Rule: 11. Mark: Fail.
 - Evidence: `components/layout/Sidebar.tsx:308` has only `/alerts`; `lib/__tests__/baselines/no-orphan-pages.txt:15`. A search for `correlations` in `lib/paletteIndex.ts` found nothing. Verified in code.
 - Cost: B. Size: M.
 - Fix: `lib/paletteIndex.ts` lists sidebar pages and Partner Settings tabs only; it needs entries for the tabs of a page. Filed: . Fixed: .
 
-### F12. Alerts are drawn in a layout and colours of this page alone.
+### F13. Alerts are drawn in a layout and colours of this page alone.
 - Rule: 1. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:93`, `components/alerts/CorrelatedAlertGroups.tsx:101` (no style for dismissed), `components/alerts/CorrelatedAlertGroups.tsx:752`. The shared ones are in `components/alerts/alertConfig.ts`. Verified in code.
 - Cost: C. Size: S.
 - Fix: `severityConfig` and `statusConfig`. Filed: . Fixed: .
 
-### F13. Parts of the page, and the note it writes into a ticket, are in English in every language.
+### F14. Parts of the page, and the note it writes into a ticket, are in English in every language.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:119`, `components/alerts/CorrelatedAlertGroups.tsx:205`, `components/alerts/CorrelatedAlertGroups.tsx:327`, `components/alerts/CorrelatedAlertGroups.tsx:394`. Verified in code.
 - Cost: C. Size: S.
 - Fix: Move the texts to `locales/`. Filed: . Fixed: .
 
-### F14. The page calls its groups "incidents", the word for the objects of Security Response.
+### F15. The page calls its groups "incidents", the word for the objects of Security Response.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:593`, `components/alerts/CorrelatedAlertGroups.tsx:691`. Verified in code.
 - Cost: C. Size: S.
 - Fix: "Alert group", and a row for it in the glossary. Filed: . Fixed: .
 
-### F15. The page heading is drawn by hand, not with `PageHeader`.
+### F16. The page heading is drawn by hand, not with `PageHeader`.
 - Rule: 13. Mark: Partial.
 - Evidence: `pages/alerts/correlations.astro:16`. Verified in code.
 - Cost: C. Size: S.
 - Fix: `shared/PageHeader.tsx`. Filed: . Fixed: .
 
-### F16. The ticket dialog is written by hand.
+### F17. The ticket dialog is written by hand.
 - Rule: 14. Mark: Partial.
 - Evidence: `components/alerts/CreateTicketFromAlertDialog.tsx:121`, `lib/__tests__/baselines/no-fixed-inset-overlay.txt:12`. Verified in code.
 - Cost: C. Size: S.
 - Fix: `Dialog`. Filed: . Fixed: .
 
-### F17. The empty states are drawn by hand and do not say what to do next, also when the feature is off.
+### F18. The empty states are drawn by hand and do not say what to do next, also when the feature is off.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:627`, `components/alerts/CorrelatedAlertGroups.tsx:555`. Verified in code.
 - Cost: C. Size: S.
 - Fix: `shared/EmptyState.tsx` with a next step. Filed: . Fixed: .
 
-### F18. The counts in the tiles are not links.
+### F19. The counts in the tiles are not links.
 - Rule: 5. Mark: Partial.
 - Evidence: `components/alerts/CorrelatedAlertGroups.tsx:591` to `components/alerts/CorrelatedAlertGroups.tsx:608`. Verified in code.
 - Cost: C. Size: M.

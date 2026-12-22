@@ -26,7 +26,7 @@
 
 ### F1. When Acknowledge or Resolve is refused, the whole alert disappears and only "Go back" is left.
 - Rule: 9 and 15. Mark: 9: Fail; 15: Partial.
-- Evidence: The action writes the page's load error (`components/alerts/AlertDetailPage.tsx:257`, `components/alerts/AlertDetailPage.tsx:297`), and `components/alerts/AlertDetailPage.tsx:317` then draws the error card in place of the record. The toast has already said why. Verified in code.
+- Evidence: The action writes the page's load error (`components/alerts/AlertDetailPage.tsx:257`, `components/alerts/AlertDetailPage.tsx:297`), and `components/alerts/AlertDetailPage.tsx:317` then draws the error card in place of the record. The toast has already said why. Only a Resolve that somebody else has done first (409) keeps the record. Verified in code.
 - Cost: A. Size: S.
 - Fix: Keep the record on screen; the toast is the answer. Filed: . Fixed: .
 
@@ -42,73 +42,79 @@
 - Cost: A. Size: S.
 - Fix: Add `detailHref` for alerts. Filed: . Fixed: .
 
-### F4. The page names neither the organization nor the site of the alert.
+### F4. After a successful action the whole view turns into a spinner and is drawn again.
+- Rule: 15. Mark: Partial.
+- Evidence: Acknowledge and Resolve load the record again (`components/alerts/AlertDetailPage.tsx:253`, `components/alerts/AlertDetailPage.tsx:279`), which sets the page to loading (`components/alerts/AlertDetailPage.tsx:137`). Verified in code.
+- Cost: B. Size: S.
+- Fix: Load in the background and keep what is on screen. Filed: . Fixed: .
+
+### F5. The page names neither the organization nor the site of the alert.
 - Rule: 10. Mark: Fail.
 - Evidence: `components/alerts/AlertDetailPage.tsx:353` to `components/alerts/AlertDetailPage.tsx:474` (header) and `components/alerts/AlertDetailPage.tsx:585` to `components/alerts/AlertDetailPage.tsx:598` (device information). `alert.orgId` is loaded and only passed on (`components/alerts/AlertDetailPage.tsx:482`). Verified in code.
 - Cost: B. Size: S.
 - Fix: `EntityLink` for the organization and the site. Filed: . Fixed: .
 
-### F5. The link of a linked ticket without a number opens the ticket queue, not the ticket.
+### F6. The link of a linked ticket without a number opens the ticket queue, not the ticket.
 - Rule: 2. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:571` writes an empty hash; the drawer falls back to the id (`components/alerts/AlertDetails.tsx:421`). Verified in code.
 - Cost: B. Size: S.
 - Fix: The same fallback, or `EntityLink` with kind `ticket`. Filed: . Fixed: .
 
-### F6. A failed load offers no Retry, only "Go back".
+### F7. A failed load offers no Retry, only "Go back".
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:317` to `components/alerts/AlertDetailPage.tsx:340`. Not found has its own text (`components/alerts/AlertDetailPage.tsx:142`). Verified in code.
 - Cost: B. Size: S.
 - Fix: The error state with a retry and the not-found state. Filed: . Fixed: .
 
-### F7. A person without access sees a general load error, not the no-permission state.
+### F8. A person without access sees a general load error, not the no-permission state.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:141`: only 404 differs. Verified in code.
 - Cost: B. Size: S.
 - Fix: The forbidden state of S1 (`shared/list/ListStates.tsx` has one, `shared/AccessDenied.tsx`). Filed: . Fixed: .
 
-### F8. Resolve asks for a note in one place, asks for a confirmation in a second and asks nothing in a third.
+### F9. Resolve asks for a note in one place, asks for a confirmation in a second and asks nothing in a third.
 - Rule: 8 and 9. Mark: 8: Partial; 9: Fail.
 - Evidence: Here it runs at once with an empty note (`components/alerts/AlertDetailPage.tsx:273`); the drawer asks for one (`components/alerts/AlertDetails.tsx:379`). Verified in code.
 - Cost: B. Size: M.
 - Fix: One resolve dialog with an optional note, for one or many alerts, beside `SuppressAlertDialog`. Filed: . Fixed: .
 
-### F9. The record lacks the notification history and the group of related alerts, which the list and its drawer have.
+### F10. The record lacks the notification history and the group of related alerts, which the list and its drawer have.
 - Rule: 13. Mark: Partial.
 - Evidence: The drawer loads the notifications (`components/alerts/AlertsPage.tsx:466`), the list has the group (`components/alerts/AlertList.tsx:708`). A search for `notification` and `correlation` in `components/alerts/AlertDetailPage.tsx` found no section. Verified in code.
 - Cost: B. Size: M.
 - Fix: Two sections on the record; the detail request already returns the notifications. Filed: . Fixed: .
 
-### F10. "Back to alerts" and the breadcrumb open the list without the filter the user came from.
+### F11. "Back to alerts" and the breadcrumb open the list without the filter the user came from.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:239`, `components/alerts/AlertDetailPage.tsx:348`. Verified in code.
 - Cost: B. Size: M.
 - Fix: Return to the list link with its hash, once the filters are in it. Filed: . Fixed: .
 
-### F11. Linked tickets are drawn by hand, with the status as the raw value in English.
+### F12. Linked tickets are drawn by hand, with the status as the raw value in English.
 - Rule: 1 and 4. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:568` to `components/alerts/AlertDetailPage.tsx:579`. Verified in code.
 - Cost: C. Size: S.
 - Fix: The ticket status label that the ticket pages use. Filed: . Fixed: .
 
-### F12. The ticket dialog is written by hand.
+### F13. The ticket dialog is written by hand.
 - Rule: 14. Mark: Partial.
 - Evidence: `components/alerts/CreateTicketFromAlertDialog.tsx:121`, `lib/__tests__/baselines/no-fixed-inset-overlay.txt:12`. Verified in code.
 - Cost: C. Size: S.
 - Fix: `Dialog`. Filed: . Fixed: .
 
-### F13. The section for external tickets offers no Retry after a failed load, while the one for linked tickets does.
+### F14. The section for external tickets offers no Retry after a failed load, while the one for linked tickets does.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:529`, `components/alerts/AlertDetailPage.tsx:565`. Verified in code.
 - Cost: C. Size: S.
 - Fix: The error state with a retry. Filed: . Fixed: .
 
-### F14. The rule and the users are plain text, and the monitor link does not say the monitor's name.
+### F15. The rule and the users are plain text, and the monitor link does not say the monitor's name.
 - Rule: 2. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:624`, `components/alerts/AlertDetailPage.tsx:644`, `components/alerts/AlertDeviceInfo.tsx:41`, `components/alerts/AlertDeviceInfo.tsx:52`. Verified in code.
 - Cost: C. Size: M.
 - Fix: `EntityLink` has no kind for a monitor or a user. Filed: . Fixed: .
 
-### F15. Header and sections are drawn by hand, not with the record layout.
+### F16. Header and sections are drawn by hand, not with the record layout.
 - Rule: 13. Mark: Partial.
 - Evidence: `components/alerts/AlertDetailPage.tsx:353`, `components/alerts/AlertDetailPage.tsx:585`. Verified in code.
 - Cost: C. Size: M.

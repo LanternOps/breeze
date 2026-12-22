@@ -86,9 +86,9 @@ Tabs: **Settings** and **Activity**. Marks that come from Activity alone: rule 2
 - Cost: B. Size: S.
 - Fix: Draw the panel above the tabs, or change to Settings. Filed: . Fixed: .
 
-### F11. A picker for scripts, software, AI agents, policies or sites that fails to load is empty, without a word.
+### F11. A picker for scripts, software, AI agents, policies, sites or the test device that fails to load is empty, without a word.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/monitoring/MonitorEditor.tsx:454`, `components/monitoring/MonitorEditor.tsx:466`, `components/monitoring/MonitorEditor.tsx:478`, `components/monitoring/DeployMonitorDialog.tsx:84`, `components/monitoring/DeployMonitorDialog.tsx:89`. Channels and escalation policies do have an error with a retry (`components/monitoring/MonitorEditor.tsx:1121`). Verified in code.
+- Evidence: `components/monitoring/MonitorEditor.tsx:454`, `components/monitoring/MonitorEditor.tsx:466`, `components/monitoring/MonitorEditor.tsx:478`, `components/monitoring/DeployMonitorDialog.tsx:84`, `components/monitoring/DeployMonitorDialog.tsx:89`. Channels and escalation policies do have an error with a retry (`components/monitoring/MonitorEditor.tsx:1121`). The device picker of the test is the same (`components/monitoring/MonitorEditor.tsx:778`). Verified in code.
 - Cost: B. Size: S.
 - Fix: The same error line that the channels have. Filed: . Fixed: .
 
@@ -100,7 +100,7 @@ Tabs: **Settings** and **Activity**. Marks that come from Activity alone: rule 2
 
 ### F13. The palette does not find this page by its name.
 - Rule: 11. Mark: Fail.
-- Evidence: `components/layout/Sidebar.tsx:308` has only `/alerts`; `lib/__tests__/baselines/no-orphan-pages.txt:18`. A search for `alerts/monitors` in `lib/paletteIndex.ts` found nothing. Verified in code.
+- Evidence: `components/layout/Sidebar.tsx:308` has only `/alerts`; `lib/__tests__/baselines/no-orphan-pages.txt:18` (the page for a new monitor). A search for `alerts/monitors` in `lib/paletteIndex.ts` found nothing. Verified in code.
 - Cost: B. Size: M.
 - Fix: `lib/paletteIndex.ts` lists sidebar pages and Partner Settings tabs only; it needs entries for the tabs of a page. Filed: . Fixed: .
 
@@ -122,7 +122,7 @@ Tabs: **Settings** and **Activity**. Marks that come from Activity alone: rule 2
 - Cost: C. Size: S.
 - Fix: Say why in the title or below the field. Filed: . Fixed: .
 
-### F17. A policy created with the monitor gets an English name in every language, and "policy" stands alone for a configuration policy.
+### F17. The name suggested for a new policy is in English in every language, and "policy" stands alone for a configuration policy.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/monitoring/DeployMonitorDialog.tsx:134`, `locales/en/monitoring.json:175`. Verified in code.
 - Cost: C. Size: S.

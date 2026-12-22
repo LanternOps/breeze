@@ -24,17 +24,17 @@
 
 ## Findings
 
-### F1. Every save, delete or test clears the whole page to "Loading", and the search, type filter and page of the channel list start over.
+### F1. Every save, delete or test replaces all three lists with "Loading", and the search, type filter and page of the channel list start over.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/alerts/delivery/useDeliveryResource.ts:14` drops the rows on each reload, `components/alerts/DeliveryPage.tsx:27` reloads all three lists, and the sections are mounted only after success (`components/alerts/DeliveryPage.tsx:38`, `components/alerts/DeliveryPage.tsx:54`), so `components/alerts/NotificationChannelList.tsx:176` loses its state. Verified in code.
 - Cost: B. Size: S.
 - Fix: Keep the last rows while a reload runs. Filed: . Fixed: .
 
-### F2. A Slack, Teams or webhook channel can be submitted without its address; the form says nothing, and only the server refuses it.
+### F2. A Slack, Teams, webhook or PagerDuty channel can be submitted without its address or key; the form says nothing, and only the server refuses it.
 - Rule: 9. Mark: Partial.
-- Evidence: `components/alerts/NotificationChannelForm.tsx:70` to `components/alerts/NotificationChannelForm.tsx:125` (the checks) and `components/alerts/NotificationChannelForm.tsx:371` (the field, without an error text). Verified in code.
+- Evidence: `components/alerts/NotificationChannelForm.tsx:70` to `components/alerts/NotificationChannelForm.tsx:125` (the checks) and `components/alerts/NotificationChannelForm.tsx:371` and `components/alerts/NotificationChannelForm.tsx:434` (two of the fields, without an error text). Verified in code.
 - Cost: B. Size: S.
-- Fix: Check the address in the form and say it at the field. Filed: . Fixed: .
+- Fix: Check the address or key in the form and say it at the field. Filed: . Fixed: .
 
 ### F3. Save in the routing and escalation drawers is disabled without a word on what is missing.
 - Rule: 9. Mark: Partial.
