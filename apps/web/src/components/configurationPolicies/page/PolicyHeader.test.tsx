@@ -204,6 +204,15 @@ describe('PolicyHeader: the shared record header (#14904)', () => {
     expect(screen.queryByRole('link', { name: 'Back to list' })).toBeNull();
   });
 
+  it('an open Parent of list stays open when a description is added', () => {
+    const props = { ...baseProps, childPolicies: [{ id: 'c-1', name: 'Child One' }] };
+    const { rerender } = render(<PolicyHeader {...props} description="" />);
+    const list = screen.getByTestId('config-policy-parent-of');
+    rerender(<PolicyHeader {...props} description="Now described" />);
+    expect(screen.getByText('Now described')).toBeInTheDocument();
+    expect(screen.getByTestId('config-policy-parent-of')).toBe(list);
+  });
+
   it('a refused state change is announced under the header', () => {
     render(<PolicyHeader {...baseProps} stateError="Not allowed" />);
     expect(screen.getByRole('alert')).toBe(screen.getByTestId('config-policy-state-error'));

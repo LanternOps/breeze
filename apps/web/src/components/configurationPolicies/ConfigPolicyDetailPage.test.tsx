@@ -84,6 +84,7 @@ vi.mock('./appliesTo/AppliesToPanel', () => ({ default: () => <div data-testid="
 
 import ConfigPolicyDetailPage from './ConfigPolicyDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
+import * as Toast from '../shared/Toast';
 import { i18n, loadLocale } from '../../lib/i18n';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -975,10 +976,11 @@ describe('ConfigPolicyDetailPage — record states (#14904)', () => {
       featureLinks: [], parentPolicyId: null, parentPolicy: null, childPolicies: [],
     });
 
-  it('the first load is a record skeleton, not a spinner', () => {
+  it('the first load is a record skeleton, not a spinner', async () => {
     policyReads(() => new Promise<Response>(() => {}));
     const { container } = render(<ConfigPolicyDetailPage policyId="pol-1" />);
     expect(screen.getByTestId('config-policy-record-loading')).toHaveAttribute('aria-busy', 'true');
+    expect(await screen.findByTestId('config-policy-record-skeleton')).toBeInTheDocument();
     expect(container.querySelector('.animate-spin')).toBeNull();
   });
 
@@ -1028,14 +1030,30 @@ describe('ConfigPolicyDetailPage — record states (#14904)', () => {
   });
 
   it('a re-read that fails without an answer keeps the policy and its unsaved edit', async () => {
+    const toast = vi.spyOn(Toast, 'showToast');
     let reads = 0;
     policyReads(() => (reads++ === 0 ? good() : answer(500)));
     render(<ConfigPolicyDetailPage policyId="pol-1" />);
     await screen.findByRole('heading', { name: 'Test Policy' });
     const editor = screen.getByTestId('patch-tab-editor');
+    fireEvent.input(screen.getByTestId('patch-field'), { target: { value: 'edited' } });
     fireEvent.click(screen.getByTestId('config-policy-applies-to-edit'));
     fireEvent.click(await screen.findByTestId('config-policy-applies-to-drawer-close'));
-    await waitFor(() => expect(reads).toBe(2));
+    // The read has failed once the page says it no longer knows where the policy applies.
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'warning',
+          message: i18n.t('policies:configurationPolicies.configPolicyDetailPage.refreshAppliesToFailed'),
+        }),
+      ),
+    );
+    expect(reads).toBe(2);
     expect(screen.getByTestId('patch-tab-editor')).toBe(editor);
+    expect((screen.getByTestId('patch-field') as HTMLInputElement).value).toBe('edited');
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    toast.mockRestore();
   });
 });

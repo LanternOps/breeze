@@ -86,12 +86,19 @@ export function policyHeader({
   showFixedNote = false,
   onCopy,
 }: PolicyHeaderOptions): RecordHeaderSpec<PolicyRef> {
-  const facts: ReactNode[] = [];
-  if (description) facts.push(<p className="basis-full text-sm text-muted-foreground">{description}</p>);
-  if (parentPolicy || childPolicies.length > 0 || (orgId && orgName)) {
-    facts.push(<PolicyLineage {...{ parentPolicy, childPolicies, canOpenParent }} managedBy={orgId ? orgName : null} />);
-  }
-  if (showFixedNote && !readOnly) facts.push(<FixedNote onCopy={onCopy} />);
+  const lineage = parentPolicy !== null || childPolicies.length > 0 || Boolean(orgId && orgName);
+  const fixedNote = showFixedNote && !readOnly;
+  // One node: a description that comes or goes leaves an open "Parent of" list open.
+  const facts =
+    description || lineage || fixedNote
+      ? [
+          <>
+            {description && <p className="basis-full text-sm text-muted-foreground">{description}</p>}
+            {lineage && <PolicyLineage {...{ parentPolicy, childPolicies, canOpenParent }} managedBy={orgId ? orgName : null} />}
+            {fixedNote && <FixedNote onCopy={onCopy} />}
+          </>,
+        ]
+      : [];
 
   const banners: ReactNode[] = [];
   if (readOnly) banners.push(<ReadOnlyNote reason={readOnlyReason} />);
