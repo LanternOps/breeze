@@ -255,6 +255,20 @@ describe('POST /devices/query/export', () => {
     },
   );
 
+  it.each(['agent', 'all'] as const)("class %s: the statement does not count a VM host's guests, with or without page columns (#14585)", async (cls) => {
+    read.impl = null;
+    const query = { ...QUERY, class: cls, include: [{ name: 'software', args: { name: 'App' } }] };
+    for (const projectionColumns of [undefined, [{ header: 'Version', projection: 'software', field: 'versions' }]]) {
+      tx.statements.length = 0;
+      const res = await post({ query, columns: ['hostname'], projectionColumns });
+      expect(res.status).toBe(200);
+      const reads = tx.statements.filter((s) => !s.sql.includes('set_config'));
+      expect(reads).toHaveLength(1);
+      expect(reads[0]!.sql).toContain('AS link_group_role');
+      expect(reads[0]!.sql).not.toContain('vm_guest');
+    }
+  });
+
   it('a projection field is not an export column: 400', async () => {
     const res = await post({
       query: { ...QUERY, include: [{ name: 'software', args: { name: 'App' } }] },
