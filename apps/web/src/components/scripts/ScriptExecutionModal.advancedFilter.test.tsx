@@ -280,8 +280,10 @@ describe('ScriptExecutionModal advanced filter', () => {
     toggleFilter();
     filterBy('alpha');
     await waitFor(() => expect(selectAll()).toBeInTheDocument());
+    expect(screen.queryByTestId('script-selection-removed')).toBeNull();
     fireEvent.click(selectAll()!);
     expect(box('beta-1')).toBeNull();
+    expect(screen.getByTestId('script-selection-removed')).toHaveTextContent('1 selected device outside the filters was removed');
     await run();
     expect(onExecute.mock.calls[0][1]).toEqual([uuid(1), uuid(2)]);
   });
@@ -418,8 +420,16 @@ describe('ScriptExecutionModal advanced filter', () => {
     const inputs = [...screen.getByTestId('script-advanced-filter').querySelectorAll('input')];
     expect(inputs).toHaveLength(21);
     for (const input of inputs) fireEvent.change(input, { target: { value: 'a' } });
-    expect(await screen.findByText(/too many conditions or nested groups/)).toBeInTheDocument();
+    // Status and operating system take 2 of the 20.
+    expect(await screen.findByText(/at most 18 conditions here/)).toBeInTheDocument();
     expect(selectAll()).toBeNull();
+    expect(server.queries).toHaveLength(sent);
+
+    // The search takes 2 more; without a status one is free again.
+    fireEvent.change(screen.getByLabelText('Search devices'), { target: { value: 'alpha' } });
+    expect(await screen.findByText(/at most 16 conditions here/)).toBeInTheDocument();
+    fireEvent.change(screen.getByDisplayValue('Online'), { target: { value: 'all' } });
+    expect(await screen.findByText(/at most 17 conditions here/)).toBeInTheDocument();
     expect(server.queries).toHaveLength(sent);
   });
 
@@ -458,5 +468,23 @@ describe('ScriptExecutionModal advanced filter', () => {
     }
     await waitFor(() => expect(box('alpha-2')).toBeEnabled());
     expect(box('beta-1')).toBeNull();
+  });
+
+  it('says how many devices Select all removed until the selection or the filters change', async () => {
+    serveFleet(fleet);
+    openDialog({ initialDeviceIds: [uuid(3), uuid(4)] });
+    toggleFilter();
+    filterBy('alpha');
+    await waitFor(() => expect(selectAll()).toBeInTheDocument());
+    // Unticking one on purpose is not a removal to report.
+    fireEvent.click(box('beta-1')!);
+    expect(screen.queryByTestId('script-selection-removed')).toBeNull();
+    fireEvent.click(selectAll()!);
+    expect(screen.getByTestId('script-selection-removed')).toHaveTextContent(/^1 selected device/);
+    fireEvent.click(box('alpha-1')!);
+    expect(screen.queryByTestId('script-selection-removed')).toBeNull();
+    // Nothing outside is left, so another Select all removes nothing.
+    fireEvent.click(selectAll()!);
+    expect(screen.queryByTestId('script-selection-removed')).toBeNull();
   });
 });
