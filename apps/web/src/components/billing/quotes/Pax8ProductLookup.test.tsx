@@ -92,7 +92,7 @@ describe('Pax8ProductLookup', () => {
     ['an answer without a list', () => pax8Pricing.mockResolvedValue(new Response('{}', { status: 200 }))],
   ])('says that the prices of a product could not be read after %s, and reads them again on Retry', async (_name, fail) => {
     fail();
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     lookUp();
     const error = await screen.findByTestId('pax8-product-pricing-error-p1');
     expect(error).toHaveTextContent('could not be read');
@@ -106,7 +106,7 @@ describe('Pax8ProductLookup', () => {
     pax8Pricing.mockRejectedValueOnce(new Error('boom'));
     // One Response body can be read once only: a fresh one per search.
     pax8Search.mockImplementation(async () => ok([{ pax8ProductId: 'p1', name: 'Microsoft 365', vendorName: null, vendorSku: null, shortDescription: null, raw: {} }]));
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     lookUp();
     await screen.findByTestId('pax8-product-pricing-error-p1');
     await waitFor(() => expect(screen.getByTestId('pax8-product-search-btn-b1')).toBeEnabled());
@@ -116,7 +116,7 @@ describe('Pax8ProductLookup', () => {
 
   it('says that a search has no match, and only after it was answered', async () => {
     pax8Search.mockResolvedValue(ok([]));
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     expect(screen.queryByTestId('pax8-product-no-results-b1')).toBeNull();
     lookUp();
     expect(await screen.findByTestId('pax8-product-no-results-b1')).toHaveTextContent('No matching products.');
@@ -128,7 +128,7 @@ describe('Pax8ProductLookup', () => {
   it('does not put the answer to one query under another', async () => {
     let answer: (r: Response) => void = () => {};
     pax8Search.mockImplementation(() => new Promise<Response>((r) => { answer = r; }));
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     lookUp();
     fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'other' } });
     answer(ok([]));
@@ -138,7 +138,7 @@ describe('Pax8ProductLookup', () => {
 
   it('says that a product has no prices', async () => {
     pax8Pricing.mockResolvedValue(ok([]));
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     lookUp();
     expect(await screen.findByTestId('pax8-product-no-prices-p1')).toHaveTextContent('no prices');
     expect(screen.queryByTestId('pax8-product-pricing-error-p1')).toBeNull();
@@ -146,7 +146,7 @@ describe('Pax8ProductLookup', () => {
 
   it('sends one read for two clicks on Retry', async () => {
     pax8Pricing.mockRejectedValueOnce(new Error('boom'));
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     lookUp();
     const retry = within(await screen.findByTestId('pax8-product-pricing-error-p1')).getByRole('button', { name: 'Retry' });
     const before = pax8Pricing.mock.calls.length;
@@ -159,7 +159,7 @@ describe('Pax8ProductLookup', () => {
 
   it('does not call a failed search a search without a match', async () => {
     pax8Search.mockResolvedValue(new Response('{}', { status: 200 }));
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     lookUp();
     expect(await screen.findByTestId('pax8-product-error-b1')).toBeInTheDocument();
     expect(screen.queryByTestId('pax8-product-no-results-b1')).toBeNull();
