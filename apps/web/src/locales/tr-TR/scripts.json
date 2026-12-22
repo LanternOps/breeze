@@ -45,6 +45,7 @@
       "everyMinute": "Her dakika",
       "everyNMinutes": "Her {{count}} dakikada bir",
       "everyHourAtMinute": "Her saat her dakika {{minute}}",
+      "timezone": "Saat dilimi: {{timezone}}",
       "quickPresets": "Hızlı ön ayarlar:",
       "presets": {
         "everyFifteenMin": "Her 15 dakikada bir",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "Değer gerekli",
       "nameRequired": "Otomasyon adı gerekli",
-      "actionRequired": "En az bir işlem gerekli"
+      "actionRequired": "En az bir işlem gerekli",
+      "failureChannelRequired": "“Bildir ve Devam Et” için bir kanal gerekir. Bir kanal seçin veya yukarıdan başka bir seçenek belirleyin."
     },
     "triggerTypes": {
       "schedule": {
@@ -135,7 +137,10 @@
       },
       "notify": {
         "label": "Bildir ve Devam Et",
-        "description": "Bildirim gönder ve devam et"
+        "description": "Bildirim gönder ve devam et",
+        "alsoNotified": "Ayrıca bildirim gönderilenler:",
+        "unknownChannel": "Bilinmeyen kanal ({{id}})",
+        "removeChannel": "{{name}} kanalına bildirimi durdur"
       }
     },
     "actions": {
@@ -166,6 +171,7 @@
       "command": "Komut",
       "whenOffline": "Cihaz çevrimdışıysa",
       "software": "Yazılım",
+      "scheduleTimezone": "Saat dilimi",
       "failureNotificationChannel": "Arıza Bildirim Kanalı",
       "actionType": "Eylem türü"
     },
@@ -250,21 +256,12 @@
     "managedByAgentHint": "Bu otomasyon, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın.",
     "never": "Hiçbir zaman",
     "actions": {
-      "viewHistory": "Geçmişi görüntüle",
       "runNow": "Şimdi çalıştır",
       "runHistory": "Çalıştırma Geçmişi"
     },
     "pagination": {
       "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
       "page": "Sayfa {{page}} / {{total}}"
-    },
-    "status": {
-      "idle": "Boşta",
-      "running": "Çalışıyor",
-      "success": "Başarılı",
-      "failed": "Başarısız",
-      "partial": "Kısmi",
-      "skipped": "Atlandı"
     }
   },
   "automationRunHistory": {
@@ -429,6 +426,9 @@
     "output": {
       "emptyMarker": "(boş)",
       "noOutput": "Çıkış yok",
+      "loading": "Çıktı yükleniyor…",
+      "loadFailed": "Çıktı yüklenemedi.",
+      "waiting": "Bu çalıştırma henüz bitmedi. Bittiğinde çıktısı burada görünür.",
       "purged": "Çıktı saklama süresi sonrasında kaldırıldı ({{date}})",
       "title": "Çıkış",
       "stdout": "Standart Çıkış (stdout)",
@@ -705,6 +705,15 @@
     },
     "status": {
       "maintenance": "Bakım"
+    },
+    "advancedFilter": {
+      "incomplete": "Filtreyi uygulamak için tüm koşulları tamamlayın veya filtresiz seçim yapmak için Gelişmiş Filtreler’i kapatın. O zamana kadar cihaz seçilemez ve komut dosyası çalıştırılamaz.",
+      "outside": "Filtrelerin dışında",
+      "notLoaded": "Şu ana kadar yüklenen cihazlar arasında değil",
+      "selectedOutside_one": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalır ve komut dosyası bu cihazda çalıştırılır.",
+      "selectedOutside_other": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalırlar ve komut dosyası bu cihazlarda çalıştırılır.",
+      "listChanged": "Eşleşen cihazlar yüklenirken değişti. Yeniden deneyin.",
+      "tooLarge": "Bu filtrede burada uygulanamayacak kadar çok koşul veya iç içe grup var. Bazılarını kaldırın."
     },
     "matchCount": "{{count}} eşleşmesi",
     "empty": {

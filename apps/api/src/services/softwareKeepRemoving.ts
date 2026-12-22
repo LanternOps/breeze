@@ -17,7 +17,7 @@
  * organization's default-list lock (taken first, held until the request
  * transaction ends), so a concurrent Approve, Deny, Clear or a second keep
  * removing call waits rather than interleaving with the check and the write.
- * The caller (the route) has already applied devices.write, devices.execute,
+ * The caller (the route, or the AI tool) has already applied devices.write, devices.execute,
  * MFA and the organization-wide governance gate.
  */
 import { and, asc, eq, isNull } from 'drizzle-orm';
@@ -28,7 +28,7 @@ import {
 } from '@breeze/shared';
 import { titleKeyIdentity } from '@breeze/shared/validators';
 import { db, withDbTransaction } from '../db';
-import { softwarePolicies, type SoftwarePolicyRulesDefinition } from '../db/schema';
+import { softwarePolicies, type SoftwarePolicyRuleDefinition, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import type { AuthContext } from '../middleware/auth';
 import { bumpApprovalGeneration } from './approvalGeneration';
@@ -42,7 +42,7 @@ import {
   type DefaultListTx,
 } from './softwareInventoryDefaultLists';
 import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
-import { readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
+import { evaluateRuleArming, matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
@@ -488,4 +488,60 @@ export async function stopRemovingTitles(params: KeepRemovingParams): Promise<Ke
     },
     extras: {},
   };
+}
+
+export interface KeepRemovingRuleRef {
+  name: string;
+  vendor: string | null;
+  /** The name is a pattern, so no title key names this rule; it is edited in the policy editor. */
+  wildcard: boolean;
+}
+
+export interface RulesStillKeepRemoving {
+  /** Rules that uninstall the title when it is found. */
+  removing: KeepRemovingRuleRef[];
+  /** The flag is set, but the list is not active or not enforced, so the rule uninstalls nothing now. */
+  notEnforced: KeepRemovingRuleRef[];
+}
+
+/**
+ * The list's rules that still carry the keep removing flag and reach this
+ * title (#14640). Stop removing clears only the rule with the title's exact
+ * name and vendor, while the workers also match a rule with no vendor and a
+ * wildcard rule. Whether a rule uninstalls anything is the workers' own gate
+ * (`evaluateRuleArming`). A title given without a vendor is compared by name
+ * alone. A protected title is never uninstalled, whatever rule matches it.
+ */
+export async function rulesStillKeepRemoving(
+  orgId: string,
+  policyId: string,
+  title: SoftwareTitleKey,
+): Promise<RulesStillKeepRemoving> {
+  const found: RulesStillKeepRemoving = { removing: [], notEnforced: [] };
+  if (isProtectedSoftwareTitle(title.name)) return found;
+  const [policy] = await db
+    .select({
+      rules: softwarePolicies.rules,
+      mode: softwarePolicies.mode,
+      isActive: softwarePolicies.isActive,
+      enforceMode: softwarePolicies.enforceMode,
+      remediationOptions: softwarePolicies.remediationOptions,
+    })
+    .from(softwarePolicies)
+    .where(and(eq(softwarePolicies.id, policyId), eq(softwarePolicies.orgId, orgId)))
+    .limit(1);
+  if (!policy) return found;
+  for (const rule of readRules(policy.rules).software) {
+    if (rule.autoRemove !== true || typeof rule.name !== 'string') continue;
+    const vendor = typeof rule.vendor === 'string' && rule.vendor !== '' ? rule.vendor : null;
+    // Any version: a rule limited to some versions still keeps removing those.
+    const pattern = {
+      ...rule, minVersion: undefined, maxVersion: undefined, vendor: title.vendor ? vendor ?? undefined : undefined,
+    } as unknown as SoftwarePolicyRuleDefinition;
+    if (!matchesSoftwareRule({ name: title.name, vendor: title.vendor, version: null, catalogId: null }, pattern)) continue;
+    const armed = evaluateRuleArming(policy, { name: rule.name, autoRemove: true }).armed;
+    (armed ? found.removing : found.notEnforced)
+      .push({ name: rule.name, vendor, wildcard: rule.name.includes('*') && rule.literalName !== true });
+  }
+  return found;
 }

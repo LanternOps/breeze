@@ -243,11 +243,11 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
     const run = async () => {
       try {
         const response = await fetchWithAuth(buildUrl(), { signal: controller.signal });
-        if (generation !== requestGeneration.current) return;
+        if (generation !== requestGeneration.current || controller.signal.aborted) return;
         if (!response.ok) throw await responseError(response);
 
         const body: unknown = await response.json();
-        if (generation !== requestGeneration.current) return;
+        if (generation !== requestGeneration.current || controller.signal.aborted) return;
         if (!isDeviceOptionPage(body)) throw new Error('Device options response was malformed');
 
         settledScopeKey.current = supportingScopeKey;
@@ -317,11 +317,12 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
     setRetryGeneration((generation) => generation + 1);
   }, []);
 
-  const resultState = state.state !== 'error'
-    && state.state !== 'loading'
-    && state.state !== 'stale'
-    && input.requireCompleteSet
-    && state.page?.hasMore
+  const settled = state.state !== 'error' && state.state !== 'loading' && state.state !== 'stale';
+  // Rows of another search are stale, also when a request for that search
+  // answers while the new one is still debounced.
+  const resultState = settled && rawSearch !== debouncedSearch
+    ? 'stale'
+    : settled && input.requireCompleteSet && state.page?.hasMore
       ? 'truncated'
       : state.state;
   const canSubmit = resultState === 'ready' || resultState === 'empty';

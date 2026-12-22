@@ -264,6 +264,8 @@
   },
   "ticketPartsCard": {
     "title": "Teile",
+    "loadFailed": "Die Teile konnten nicht geladen werden.",
+    "refreshFailed": "Die Teile konnten nicht aktualisiert werden. Die Liste ist möglicherweise veraltet.",
     "empty": "Keine Teile.",
     "nonBillableSuffix": "· nicht abrechenbar",
     "marginTitle": "Marge",
@@ -292,6 +294,8 @@
   },
   "ticketTimeBilling": {
     "title": "Zeit und Abrechnung",
+    "loadFailed": "Zeit und Abrechnung konnten nicht geladen werden.",
+    "refreshFailed": "Zeit und Abrechnung konnten nicht vollständig geladen werden. Die Anzeige ist möglicherweise unvollständig oder veraltet.",
     "totalTime": "Gesamtzeit",
     "billable": "Abrechnungsfähig",
     "timeAmount": "Zeitbetrag",
@@ -559,6 +563,8 @@
     },
     "invoice": {
       "create": "Rechnung erstellen",
+      "totalsLoading": "Die Zeit- und Abrechnungssummen des Tickets werden noch geladen.",
+      "totalsNotLoaded": "Die Zeit- und Abrechnungssummen des Tickets konnten nicht geladen werden. Versuchen Sie es zuerst oben erneut.",
       "creating": "Erstellen…",
       "createFailed": "Aus diesem Ticket konnte keine Rechnung erstellt werden.",
       "created": "Rechnungsentwurf erstellt",

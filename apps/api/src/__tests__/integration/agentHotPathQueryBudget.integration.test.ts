@@ -1315,7 +1315,7 @@ describe('agent hot-path DB budget (#8053) — real PostgreSQL', () => {
     const device = await enrollDevice(org, 'collector');
     const raw = getTestDb();
     const [integration] = await raw.insert(unifiIntegrations)
-      .values({ partnerId: org.partnerId, apiKeyEncrypted: 'test-cloud-key' })
+      .values({ partnerId: org.partnerId })
       .returning({ id: unifiIntegrations.id });
     await raw.insert(unifiCollectors).values({
       integrationId: integration!.id, orgId: org.orgId, siteId: org.siteId,

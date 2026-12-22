@@ -45,6 +45,7 @@
       "everyMinute": "Ogni minuto",
       "everyNMinutes": "Ogni {{count}} minuti",
       "everyHourAtMinute": "Ogni ora al minuto {{minute}}",
+      "timezone": "Fuso orario: {{timezone}}",
       "quickPresets": "Preset rapidi:",
       "presets": {
         "everyFifteenMin": "Ogni 15 min",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "Il valore è obbligatorio",
       "nameRequired": "Il nome dell'automazione è obbligatorio",
-      "actionRequired": "È richiesta almeno un'azione"
+      "actionRequired": "È richiesta almeno un'azione",
+      "failureChannelRequired": "«Notifica e continua» richiede un canale. Scegline uno o seleziona un’altra opzione qui sopra."
     },
     "triggerTypes": {
       "schedule": {
@@ -135,7 +137,10 @@
       },
       "notify": {
         "label": "Notifica e continua",
-        "description": "Invia una notifica e continua"
+        "description": "Invia una notifica e continua",
+        "alsoNotified": "Notificati anche:",
+        "unknownChannel": "Canale sconosciuto ({{id}})",
+        "removeChannel": "Non notificare più {{name}}"
       }
     },
     "actions": {
@@ -166,6 +171,7 @@
       "command": "Comando",
       "whenOffline": "Se il dispositivo è offline",
       "software": "Software",
+      "scheduleTimezone": "Fuso orario",
       "failureNotificationChannel": "Canale di notifica errore",
       "actionType": "Tipo di azione"
     },
@@ -250,21 +256,12 @@
     "managedByAgentHint": "Questa automazione è gestita dal suo agente AI. Configura l’agente anziché questa automazione.",
     "never": "Mai",
     "actions": {
-      "viewHistory": "Visualizza cronologia",
       "runNow": "Esegui ora",
       "runHistory": "Cronologia esecuzioni"
     },
     "pagination": {
       "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
       "page": "Pagina {{page}} di {{total}}"
-    },
-    "status": {
-      "idle": "Inattiva",
-      "running": "In esecuzione",
-      "success": "Completata",
-      "failed": "Non riuscita",
-      "partial": "Parziale",
-      "skipped": "Saltata"
     }
   },
   "automationRunHistory": {
@@ -429,6 +426,9 @@
     "output": {
       "emptyMarker": "(vuoto)",
       "noOutput": "Nessun output",
+      "loading": "Caricamento dell'output…",
+      "loadFailed": "Impossibile caricare l'output.",
+      "waiting": "Questa esecuzione non è terminata. L'output apparirà qui al termine.",
       "purged": "Output rimosso dopo il periodo di conservazione ({{date}})",
       "title": "Output",
       "stdout": "Output standard (stdout)",
@@ -705,6 +705,15 @@
     },
     "status": {
       "maintenance": "Manutenzione"
+    },
+    "advancedFilter": {
+      "incomplete": "Completa ogni condizione per applicare il filtro, oppure chiudi Filtri avanzati per scegliere senza. Fino ad allora non è possibile scegliere dispositivi né eseguire lo script.",
+      "outside": "Fuori dai filtri",
+      "notLoaded": "Non tra i dispositivi caricati finora",
+      "selectedOutside_one": "{{count}} dispositivo selezionato è fuori dai filtri. Resta selezionato e lo script verrà eseguito su di esso.",
+      "selectedOutside_other": "{{count}} dispositivi selezionati sono fuori dai filtri. Restano selezionati e lo script verrà eseguito su di essi.",
+      "listChanged": "I dispositivi corrispondenti sono cambiati durante il caricamento. Riprova.",
+      "tooLarge": "Questo filtro ha troppe condizioni o troppi gruppi annidati per essere applicato qui. Rimuovine alcuni."
     },
     "matchCount": "{{count}} corrispondenza",
     "empty": {
