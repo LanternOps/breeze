@@ -21,6 +21,7 @@ import {
   appendFilterParams,
   countActiveFilters,
   hasActiveFilters,
+  hasDateFilter,
   hasFiltersBesidesDates,
   lastSevenDaysIsShorter,
   type ActiveFilters
@@ -148,6 +149,9 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         // the UI can show "1 of ?" instead of a misleading "1 of 0".
         setTotalPages(data.pagination.totalPages ?? 1);
         setTotalCount(data.pagination.total ?? 0);
+        // Page 1 is not counted, so a full one may turn out to be the last.
+        const lastPage = data.pagination.totalPages ?? 1;
+        if (rawEntries.length === 0 && lastPage >= 1 && page > lastPage) setCurrentPage(lastPage);
       }
     } catch (err) {
       // Never no error at all: the page would then call the trail empty.
@@ -317,9 +321,9 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
           message={timedOut ? undefined : error.message}
           hint={!timedOut
             ? undefined
-            : offerSevenDays
-              ? t('audit.auditLogViewer.timeout.addDates')
-              : t('audit.auditLogViewer.timeout.shortenDates')}
+            : activeFilters && hasDateFilter(activeFilters)
+              ? t('audit.auditLogViewer.timeout.shortenDates')
+              : t('audit.auditLogViewer.timeout.addDates')}
           onRetry={error.retryable ? () => void fetchAuditLogs(currentPage, activeFilters) : undefined}
           testId="audit-error"
         />
@@ -537,7 +541,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         </table>
       </div>
 
-      {(totalCount > 0 || totalCount === -1) && (
+      {(totalCount > 0 || (totalCount === -1 && (entries.length > 0 || currentPage > 1))) && (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="text-sm text-muted-foreground">
             {totalCount === -1 ? (
@@ -605,7 +609,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
               disabled={
                 totalCount === -1
                   ? entries.length < pageSize
-                  : currentPage === totalPages
+                  : currentPage >= totalPages
               }
               className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
             >

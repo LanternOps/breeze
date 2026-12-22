@@ -88,7 +88,7 @@ export function appendFilterParams(params: URLSearchParams, filters: ActiveFilte
 }
 
 /** Whether the dates narrow the list. A custom range with neither date set does not. */
-function hasDateFilter(filters: ActiveFilters): boolean {
+export function hasDateFilter(filters: ActiveFilters): boolean {
   if (filters.datePreset === 'any') return false;
   return filters.datePreset !== 'custom' || !!(filters.startDate || filters.endDate);
 }
