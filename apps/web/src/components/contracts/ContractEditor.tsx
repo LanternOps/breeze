@@ -34,6 +34,7 @@ import {
 import { CONTRACT_DECIMAL_RE } from '@breeze/shared';
 import { contractQuantityIssue, type ContractQuantityIssue, isOnlyManualQuantityError, validationFieldErrors } from './manualQuantity';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
+import ReadFailed from '../shared/ReadFailed';
 import CatalogDistributorDrawer from '../settings/CatalogDistributorDrawer';
 import Pax8CatalogDrawer from '../settings/Pax8CatalogDrawer';
 import ContractPax8Drawer from './ContractPax8Drawer';
@@ -297,6 +298,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   const [deviceGroupsList, setDeviceGroupsList] = useState<Array<{ id: string; name: string; type: 'static' | 'dynamic' }>>([]);
   const [deviceGroupsLoadFailed, setDeviceGroupsLoadFailed] = useState(false);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
+  // The last catalog read failed: the field then shows that instead of going missing.
+  const [catalogFailed, setCatalogFailed] = useState(false);
 
   // ---- add-line form -------------------------------------------------------
   const [lineType, setLineType] = useState<ContractLineType>('flat');
@@ -415,12 +418,16 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   }, [stableT]);
 
   const loadCatalog = useCallback(async () => {
-    const res = await listCatalog({ isActive: true, limit: 200 });
-    if (res.status === 401) return UNAUTHORIZED();
-    if (!res.ok) return; // catalog is optional context; don't block the editor
-    const body = (await res.json().catch(() => null)) as { data?: CatalogItem[] } | null;
-    if (!body) return;
-    setCatalogItems((body.data ?? []).filter((i) => !i.isBundle));
+    try {
+      const res = await listCatalog({ isActive: true, limit: 200 });
+      if (res.status === 401) return UNAUTHORIZED();
+      const body = res.ok ? ((await res.json()) as { data?: CatalogItem[] } | null) : null;
+      if (!Array.isArray(body?.data)) throw new Error('catalog read failed');
+      setCatalogItems(body.data.filter((i) => !i.isBundle));
+      setCatalogFailed(false);
+    } catch {
+      setCatalogFailed(true); // the link is optional, so the editor stays usable
+    }
   }, []);
 
   const loadSites = useCallback(async (forOrg: string) => {
@@ -1462,6 +1469,12 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                                         />
                                       </div>
                                     )}
+                                    {catalogFailed && catalogItems.length === 0 && (
+                                      <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                                        {t('contracts.contractEditor.addLine.linkCatalogItemOptional')}
+                                        <ReadFailed testId={`line-edit-catalog-error-${idx}`} message={t('contracts.contractEditor.addLine.catalogUnread')} onRetry={() => void loadCatalog()} />
+                                      </div>
+                                    )}
                                     <label className="flex items-center gap-2 text-xs text-muted-foreground">
                                       <input
                                         type="checkbox" checked={d.taxable} disabled={d.catalogItemId !== null}
@@ -1968,6 +1981,12 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                           placeholder={t('contracts.contractEditor.addLine.searchCatalog')}
                         />
                       )}
+                    </div>
+                  )}
+                  {catalogFailed && catalogItems.length === 0 && (
+                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      {t('contracts.contractEditor.addLine.linkCatalogItemOptional')}
+                      <ReadFailed testId="contract-line-catalog-error" message={t('contracts.contractEditor.addLine.catalogUnread')} onRetry={() => void loadCatalog()} />
                     </div>
                   )}
                   <label className="flex items-center gap-2 text-sm">

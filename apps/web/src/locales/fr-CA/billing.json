@@ -106,7 +106,8 @@
         "outcomeDevicesEvaluated": "Appareils évalués : {{count}}",
         "outcomeBilledOverage": "Dépassement facturé : {{count}}",
         "empty": "Aucune facture n'a encore été générée.",
-        "viewInvoice": "Voir la facture"
+        "viewInvoice": "Voir la facture",
+        "outcomeLoadError": "Impossible de charger le résultat de cette période."
       },
       "summary": {
         "active": "Ce contrat est actif et générera des factures selon sa périodicité.",
@@ -280,7 +281,8 @@
         "resolvingPrice": "Recherche du prix en {{currency}}…",
         "priceLookupFailed": "Impossible d’obtenir le prix en {{currency}}.",
         "priceNotRepresentable": "Le prix en {{currency}} enregistré pour cet article n’est pas valide en {{currency}} — corrigez-le dans le catalogue, ou retirez le lien au catalogue et saisissez une ligne manuelle.",
-        "priceSourceOrgOverride": "Prix propre à l’organisation {{org}}"
+        "priceSourceOrgOverride": "Prix propre à l’organisation {{org}}",
+        "catalogUnread": "Le catalogue n'a pas pu être lu."
       },
       "editLine": {
         "save": "Enregistrer la ligne",

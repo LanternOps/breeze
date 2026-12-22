@@ -106,7 +106,8 @@
         "outcomeDevicesEvaluated": "Değerlendirilen cihazlar: {{count}}",
         "outcomeBilledOverage": "Faturalanan aşım: {{count}}",
         "empty": "Henüz fatura oluşturulmadı.",
-        "viewInvoice": "Faturayı görüntüle"
+        "viewInvoice": "Faturayı görüntüle",
+        "outcomeLoadError": "Bu dönemin sonucu yüklenemedi."
       },
       "summary": {
         "active": "Bu sözleşme aktiftir ve kendi ritmine göre faturalar oluşturacaktır.",
@@ -280,7 +281,8 @@
         "resolvingPrice": "{{currency}} fiyatı aranıyor…",
         "priceLookupFailed": "{{currency}} fiyatı alınamadı.",
         "priceNotRepresentable": "Bu ürün için kayıtlı {{currency}} fiyatı {{currency}} para biriminde geçerli değil — katalogda düzeltin ya da katalog bağlantısını kaldırıp elle satır girin.",
-        "priceSourceOrgOverride": "{{org}} için kuruluşa özel fiyat"
+        "priceSourceOrgOverride": "{{org}} için kuruluşa özel fiyat",
+        "catalogUnread": "Katalog okunamadı."
       },
       "editLine": {
         "save": "Satırı kaydet",

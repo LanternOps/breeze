@@ -106,7 +106,8 @@
         "outcomeDevicesEvaluated": "Ausgewertete Geräte: {{count}}",
         "outcomeBilledOverage": "Abgerechneter Mehrverbrauch: {{count}}",
         "empty": "Es wurden noch keine Rechnungen erstellt.",
-        "viewInvoice": "Rechnung ansehen"
+        "viewInvoice": "Rechnung ansehen",
+        "outcomeLoadError": "Das Ergebnis dieses Zeitraums konnte nicht geladen werden."
       },
       "summary": {
         "active": "Dieser Vertrag ist aktiv und generiert in seinem Rhythmus Rechnungen.",
@@ -280,7 +281,8 @@
         "resolvingPrice": "{{currency}}-Preis wird ermittelt…",
         "priceLookupFailed": "Der {{currency}}-Preis konnte nicht ermittelt werden.",
         "priceNotRepresentable": "Der gespeicherte {{currency}}-Preis dieses Artikels ist in {{currency}} ungültig — korrigieren Sie ihn im Katalog oder heben Sie die Katalogverknüpfung auf und erfassen Sie eine manuelle Position.",
-        "priceSourceOrgOverride": "Organisationsspezifischer Preis für {{org}}"
+        "priceSourceOrgOverride": "Organisationsspezifischer Preis für {{org}}",
+        "catalogUnread": "Der Katalog konnte nicht gelesen werden."
       },
       "editLine": {
         "save": "Position speichern",
