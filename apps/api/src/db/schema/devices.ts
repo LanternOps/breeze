@@ -995,6 +995,12 @@ export const deviceCommands = pgTable('device_commands', {
   keepNewestIdx: index('idx_device_commands_keep_newest')
     .on(table.deviceId, table.type, sql`${table.createdAt} DESC`)
     .where(sql`${table.type} IN ('patch_scan', 'set_log_level', 'self_uninstall', 'oem_update_run', 'oem_update_release')`),
+  // #14948: the look for a newer command of the type before a reconcile re-send
+  // (services/commandReconcile.ts notSuperseded). set_log_level is served by
+  // keepNewestIdx. See 2027-02-28-170000 (built CONCURRENTLY).
+  latestWinsIdx: index('idx_device_commands_latest_wins')
+    .on(table.deviceId, table.type, sql`${table.createdAt} DESC`)
+    .where(sql`${table.type} IN ('set_auto_update', 'apply_browser_policy', 'peripheral_policy_sync', 'peripheral_policy_sync_v2')`),
 }));
 
 export const connectionProtocolEnum = pgEnum('connection_protocol', ['tcp', 'tcp6', 'udp', 'udp6']);

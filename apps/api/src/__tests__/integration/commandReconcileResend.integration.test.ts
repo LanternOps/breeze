@@ -461,6 +461,17 @@ describe('something else happens to the command before it is sent again', () => 
     expect(socket.commands()).toEqual([]);
     expect(await rowOf(id)).toMatchObject({ redeliveredAt: null });
   });
+
+  // Checked before the wait for the record too, so here only the last check can stop it.
+  it.each([
+    ['the switch was turned off', async () => { vi.stubEnv('COMMAND_RECONCILE', 'off'); }],
+    ['its time ran out', async () => { vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 26 * 60_000 + 1_000); }],
+  ])('%s while its delivery was being recorded: nothing is sent', async (_name, change) => {
+    const { id, socket } = await beforeTheWrite(change);
+    expect(await readCommandDeliveries(id)).toHaveLength(2); // the first delivery, and the one that was about to be
+    expect(socket.commands()).toEqual([]);
+    expect(await rowOf(id)).toMatchObject({ status: 'sent', redeliveredAt: null });
+  });
 });
 
 describe('a re-send that cannot be made leaves the row as it is, never back in the queue', () => {

@@ -556,6 +556,7 @@ const EXEMPT: Record<string, string> = {
   'services/scriptCancellation.ts': 'derived: deviceId/executionIds derived from scriptExecutions rows created by the guarded scriptDispatch path',
   'services/commandAuthorizationSubject.ts': 'derived: reads the org and site of the one device that is claiming its own queued rows, after partitionClaimable has already cancelled everything for a parked device; selects no targets',
   'services/scriptCommandRevalidation.ts': 'derived: row.deviceId is from a queued device_commands row already created by guarded scriptDispatch',
+  'services/scriptRequesterAuthority.ts': 'derived: reads the type of the one org whose device a script run or queued command already targets, to judge its requester; selects no targets',
   'services/scriptExecution.ts': 'request path: Route callers only; device gated by auth.canAccessOrg',
   'services/remediationApprovalBinding.ts': 'request path: reads the one device a remediation suggestion targets, by id and pinned to the suggestion org, to resolve the parameter values an approval covers; selects no targets and runs nothing (dispatch refuses a parked device)',
   'services/scriptExitCodeAlerts.ts': 'derived: Acts on the single device tied to the execution row being ingested; no device-set selection',
