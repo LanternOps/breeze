@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rateLimiterMock = vi.hoisted(() => vi.fn());
-vi.mock('../rate-limit', () => ({ rateLimiter: rateLimiterMock }));
+const refundMock = vi.hoisted(() => vi.fn(async (_redis: unknown, _key: string, _entries: readonly string[]) => true));
+vi.mock('../rate-limit', () => ({ rateLimiter: rateLimiterMock, refundRateLimitEntries: refundMock }));
 
 import { createEdrRateLimiter } from './rateLimiter';
 
@@ -10,7 +11,7 @@ const allow = () => ({ allowed: true, remaining: 1, resetAt: new Date(Date.now()
 const deny = (ms: number) => ({ allowed: false, remaining: 0, resetAt: new Date(Date.now() + ms) });
 
 describe('edr rate limiter', () => {
-  beforeEach(() => rateLimiterMock.mockReset());
+  beforeEach(() => { rateLimiterMock.mockReset(); refundMock.mockClear(); });
 
   it('keys by fingerprint, window and operation class', async () => {
     rateLimiterMock.mockResolvedValue(allow());
@@ -107,6 +108,86 @@ describe('edr rate limiter', () => {
       const l = createEdrRateLimiter({ redis, fingerprint: 'fp', budget: { perSecond: 1 }, operationBudgets: budgets });
       await l.acquire('inventory');
       expect(rateLimiterMock.mock.calls[0]![2]).toBe(1);
+    });
+  });
+
+  describe('provider-wide windows (opt-in, #8169)', () => {
+    /** A counting stand-in for the sliding windows, shared by every limiter in a test. */
+    const windows = (preset: Record<string, number> = {}) => {
+      const used = new Map(Object.entries(preset));
+      let n = 0;
+      rateLimiterMock.mockImplementation(async (_r: unknown, key: string, limit: number) => {
+        const count = used.get(key) ?? 0;
+        if (count >= limit) return deny(500);
+        used.set(key, count + 1);
+        return { ...allow(), entries: [`m${(n += 1)}`] };
+      });
+      refundMock.mockImplementation(async (_r, key, entries) => { used.set(key, (used.get(key) ?? 0) - entries.length); return true; });
+      return used;
+    };
+    const limiter = (fingerprint: string, over: Partial<Parameters<typeof createEdrRateLimiter>[0]> = {}) => createEdrRateLimiter({
+      redis, fingerprint, budget: { perSecond: 10 }, providerKey: 'examplevendor', providerBudget: { perSecond: 2 }, maxWaitMs: 0, ...over,
+    });
+
+    it('two connections with different credentials share the provider window', async () => {
+      const used = windows();
+      await limiter('fp-1').acquire();
+      await limiter('fp-2').acquire();
+      await expect(limiter('fp-2').acquire()).rejects.toMatchObject({ code: 'rate_budget_exhausted', reauth: false, scope: 'connection' });
+      expect(used.get('edr:provider:examplevendor:s')).toBe(2);
+    });
+
+    it('another provider has its own window', async () => {
+      windows({ 'edr:provider:examplevendor:s': 2 });
+      await expect(limiter('fp-1', { providerKey: 'othervendor' }).acquire()).resolves.toBeUndefined();
+    });
+
+    it('waits for the shared window like any other, then goes', async () => {
+      const used = windows({ 'edr:provider:examplevendor:s': 2 });
+      const sleep = vi.fn(async () => { used.set('edr:provider:examplevendor:s', 0); });
+      await limiter('fp-1', { maxWaitMs: 60_000, sleep }).acquire();
+      expect(sleep).toHaveBeenCalledTimes(1);
+    });
+
+    it('a pass the shared window refuses costs the credential nothing (its windows are given back)', async () => {
+      const used = windows({ 'edr:provider:examplevendor:s': 2 });
+      const l = limiter('fp-1', { budget: { perSecond: 10, perHour: 100 }, operationBudgets: { inventory: { perMinute: 5 } } });
+      await expect(l.acquire('inventory')).rejects.toMatchObject({ code: 'rate_budget_exhausted' });
+      expect([used.get('edr:fp-1:s'), used.get('edr:fp-1:h'), used.get('edr:fp-1:m:inventory')]).toEqual([0, 0, 0]);
+      expect(used.get('edr:provider:examplevendor:s')).toBe(2);
+    });
+
+    it('a call the credential budget refuses never touches the shared window', async () => {
+      const used = windows({ 'edr:fp-1:s': 10 });
+      await expect(limiter('fp-1').acquire()).rejects.toMatchObject({ code: 'rate_budget_exhausted' });
+      expect(used.has('edr:provider:examplevendor:s')).toBe(false);
+    });
+
+    it('the actions reserve applies to the shared window the same way', async () => {
+      windows({ 'edr:provider:examplevendor:s': 8 });
+      const l = limiter('fp-1', { providerBudget: { perSecond: 10 }, operationBudgets: { inventory: { perSecond: 5 }, actions: { perMinute: 30 } } });
+      await expect(l.acquire('inventory')).rejects.toMatchObject({ code: 'rate_budget_exhausted' });
+      await expect(l.acquire('actions')).resolves.toBeUndefined();
+    });
+
+    it('without a provider budget nothing changes: same windows, no refund on a refused pass', async () => {
+      const used = windows({ 'edr:fp-1:m:inventory': 5 });
+      const l = createEdrRateLimiter({
+        redis, fingerprint: 'fp-1', budget: { perSecond: 10 }, operationBudgets: { inventory: { perMinute: 5 } }, providerKey: 'examplevendor', maxWaitMs: 0,
+      });
+      await expect(l.acquire('inventory')).rejects.toMatchObject({ code: 'rate_budget_exhausted' });
+      expect(rateLimiterMock.mock.calls.map((c) => c[1])).toEqual(['edr:fp-1:s', 'edr:fp-1:m:inventory']);
+      expect(used.get('edr:fp-1:s')).toBe(1);
+      expect(refundMock).not.toHaveBeenCalled();
+    });
+
+    it('no Redis still fails closed', async () => {
+      await expect(limiter('fp-1', { redis: null }).acquire()).rejects.toMatchObject({ code: 'rate_budget_exhausted' });
+      expect(rateLimiterMock).not.toHaveBeenCalled();
+    });
+
+    it('a provider budget with no provider key is a bug, not an unmetered window', () => {
+      expect(() => limiter('fp-1', { providerKey: undefined })).toThrow(/providerKey/);
     });
   });
 
