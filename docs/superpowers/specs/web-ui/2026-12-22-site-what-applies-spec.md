@@ -148,9 +148,8 @@ Devices counted are those of the site's device list: not ephemeral, not parked, 
 The role and OS filters are then applied in code with the existing `matchesRoleOsFilter`
 (`services/featureConfigResolver.ts:220-235`). The number of statements is fixed. No device id leaves the database.
 
-**Why assignments come first.** Most of the time goes into the row security check on each membership row, so fewer rows matter more
-than a better join. Measured on a scratch Postgres 16 with the repository's schema and policies, as `breeze_app`, a partner
-caller with about 50 organizations, 10 groups per device (one run each, warm cache):
+**Why assignments come first.** Fewer membership rows read matters more than a better join. Measured on a scratch Postgres 16 with the repository's schema and policies, as `breeze_app`, a partner
+caller, 10 groups per device (one run each, warm cache):
 
 | Devices at the site | Step 1 | Step 4, five assigned groups | Rejected: step 4 over every group |
 |---|---|---|---|
@@ -158,7 +157,7 @@ caller with about 50 organizations, 10 groups per device (one run each, warm cac
 | 2,000 | 76 ms | 202 ms | 1,082 ms |
 | 10,000 | 385 ms | 1,479 ms | not run |
 
-For an organization caller, step 4 at 10,000 devices took 332 ms. The 40 and 2,000 rows were measured in a partner with
+The 40 and 2,000 rows were measured in a partner with
 20,000 devices: cost follows the site, not the fleet. Existing indexes serve every step (`devices_site_id_idx`, `config_assignments_level_target_idx`,
 `device_group_memberships_group_device_idx`), so there is no migration.
 
