@@ -500,3 +500,35 @@ describe('an ordinary partial backup and a first backup in parts', () => {
     });
   });
 });
+
+// An ordinary partial backup is not a complete one for the rules around it.
+it('accepts a part although an ordinary partial backup finished after its start', async () => {
+  const t = await tenant();
+  const base = await snapshot(t, ago(48), {});
+  expect((await dispatch(t, t.jobId, true)).seed).toMatchObject({autoSlice: true});
+  await getTestDb().update(backupJobs).set({status: 'running'}).where(eq(backupJobs.id, t.jobId));
+  await snapshot(t, new Date(), {status: 'partial', errorCount: 3});
+  const part = await publish(t, t.jobId, firstPart, 'partial');
+  expect(await job(t.jobId)).toMatchObject({status: 'checkpointed', errorLog: null});
+  expect(part.snapshotDbId).toBeTruthy();
+  expect(await seriesOf(t)).toMatchObject([{closedAt: null, baseSnapshotDbId: base.id, pendingSnapshotDbId: part.snapshotDbId}]);
+});
+
+it('keeps the parts of a closed series after an ordinary partial backup and releases them after a complete one', async () => {
+  const t = await tenant();
+  await dispatch(t, t.jobId, true);
+  const [open] = await seriesOf(t);
+  await getTestDb().update(backupJobs).set({status: 'failed', completedAt: ago(72)}).where(eq(backupJobs.id, t.jobId));
+  const at = ago(48);
+  const part = await snapshot(t, at, {status: 'checkpointed', seedSeriesId: open!.id, seedOrdinal: 1, seedBaseEpoch: 0},
+    {coverageKind: 'seed_checkpoint', seedSeriesId: open!.id, seedOrdinal: 1, seedPromotedAt: at, captureStartedAt: at, captureEndedAt: at});
+  await getTestDb().update(backupSeedSeries).set({epoch: 1, nextOrdinal: 2, baseSnapshotDbId: part.id,
+    phase: 'superseded', closeReason: 'base_lost', closedAt: ago(40)}).where(eq(backupSeedSeries.id, open!.id));
+  const indexed = {fileIndexStatus: 'complete' as const, fileIndexManifestSha256: digest};
+  await snapshot(t, ago(24), {status: 'partial', errorCount: 3}, indexed);
+  expect((await cleanupExpiredSnapshots(t.orgId)).deleted).toBe(0);
+  expect(await stored(part.id)).toMatchObject({id: part.id});
+  await snapshot(t, ago(12), {}, indexed);
+  expect((await cleanupExpiredSnapshots(t.orgId)).deleted).toBe(1);
+  expect(await stored(part.id)).toBeUndefined();
+});
