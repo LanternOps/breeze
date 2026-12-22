@@ -934,12 +934,49 @@ describe('backup jobs routes', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.data).toEqual({
+    expect(body.data).toMatchObject({
       deviceCount: 1,
       deviceIds: ['device-online'],
       alreadyRunning: 0,
       offline: 1,
     });
+  });
+
+  it('run-all preview names every device that would be left out, with the reason', async () => {
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+      { deviceId: 'ok', configId: 'config-1' }, { deviceId: 'broken', configId: 'config-1', selectionError: 'profile gone' },
+      { deviceId: 'busy', configId: 'config-1' }, { deviceId: 'off', configId: 'config-1' },
+      { deviceId: 'no-dest', configId: null },
+    ] as any);
+    selectMock
+      .mockReturnValueOnce(makeSelectChain([
+        { id: 'ok', status: 'online', displayName: 'Ok' }, { id: 'broken', status: 'online', displayName: 'Broken' },
+        { id: 'busy', status: 'online', displayName: 'Busy' }, { id: 'off', status: 'offline', hostname: 'off-host' },
+        { id: 'no-dest', status: 'online', displayName: 'No destination' },
+      ]))
+      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'busy' }]));
+    const { data } = await (await app.request('/jobs/run-all/preview')).json();
+    expect(data).toMatchObject({ deviceCount: 1, deviceIds: ['ok'], alreadyRunning: 1, offline: 1 });
+    expect(data.leftOut).toEqual([
+      { deviceId: 'broken', deviceName: 'Broken', reason: 'broken_profile' },
+      { deviceId: 'busy', deviceName: 'Busy', reason: 'already_running' },
+      { deviceId: 'off', deviceName: 'off-host', reason: 'offline' },
+      { deviceId: 'no-dest', deviceName: 'No destination', reason: 'no_config' },
+    ]);
+  });
+
+  it('run-all preview says why when no policy has a destination, only for the caller\'s sites', async () => {
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+      { deviceId: 'in', configId: null }, { deviceId: 'out', configId: null },
+    ] as any);
+    selectMock.mockReturnValueOnce(makeSelectChain([
+      { id: 'in', siteId: SITE_A, status: 'online', displayName: 'In' },
+      { id: 'out', siteId: SITE_B, status: 'online', displayName: 'Out' },
+    ])).mockReturnValueOnce(makeSelectChain([]));
+    const { data } = await (await app.request('/jobs/run-all/preview')).json();
+    expect(data.deviceCount).toBe(0);
+    expect(data.leftOut).toEqual([{ deviceId: 'in', deviceName: 'In', reason: 'no_config' }]);
   });
 
   // Strix on #13630: every preview count, not just the online subset, stays
@@ -969,7 +1006,8 @@ describe('backup jobs routes', () => {
 
     expect(res.status).toBe(200);
     const { data } = await res.json();
-    expect(data).toEqual({ deviceCount: 1, deviceIds: ['in-idle'], alreadyRunning: 1, offline: 1 });
+    expect(data).toMatchObject({ deviceCount: 1, deviceIds: ['in-idle'], alreadyRunning: 1, offline: 1 });
+    expect(data.leftOut.map((d: { deviceId: string }) => d.deviceId)).toEqual(['in-running', 'in-offline']);
     // The three buckets add up to the in-site assigned devices, never the org's.
     expect(data.deviceCount + data.alreadyRunning + data.offline).toBe(3);
   });
@@ -991,7 +1029,7 @@ describe('backup jobs routes', () => {
     const res = await app.request('/jobs/run-all/preview');
 
     expect(res.status).toBe(200);
-    expect((await res.json()).data).toEqual({ deviceCount: 1, deviceIds: ['a-idle'], alreadyRunning: 1, offline: 1 });
+    expect((await res.json()).data).toMatchObject({ deviceCount: 1, deviceIds: ['a-idle'], alreadyRunning: 1, offline: 1 });
   });
 
   it('run-all neither runs nor counts devices outside a site-restricted caller\'s sites', async () => {

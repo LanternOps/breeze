@@ -6,7 +6,7 @@ import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
-import { type BackupRunOutcome, groupNotStarted, parseRunAllOutcome } from './BackupRunResult';
+import { type BackupRunOutcome, groupNotStarted, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
 import BackupVerificationOverview from './BackupVerificationOverview';
 import {
@@ -158,6 +158,7 @@ function BackupDashboardInner() {
   const [stats, setStats] = useState<BackupStat[]>([]);
   const [recentJobs, setRecentJobs] = useState<BackupJob[]>([]);
   const [overdueDevices, setOverdueDevices] = useState<OverdueDevice[]>([]);
+  const [overdueTotal, setOverdueTotal] = useState(0);
   const [storageProviders, setStorageProviders] = useState<StorageProvider[]>([]);
   const [usageHistory, setUsageHistory] = useState<UsageHistoryPoint[]>([]);
   const [usageHistoryError, setUsageHistoryError] = useState<string>();
@@ -168,7 +169,7 @@ function BackupDashboardInner() {
   const [showAllJobs, setShowAllJobs] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [runAllPreview, setRunAllPreview] = useState<{ deviceCount: number; alreadyRunning: number; offline: number } | null>(null);
+  const [runAllPreview, setRunAllPreview] = useState<RunAllPreview | null>(null);
   const [runAllLoading, setRunAllLoading] = useState(false);
   const [runAllResult, setRunAllResult] = useState<BackupRunOutcome>();
   const [runOverdueLoading, setRunOverdueLoading] = useState(false);
@@ -241,6 +242,7 @@ function BackupDashboardInner() {
             ? overview.devicesOverdue
             : []
       );
+      setOverdueTotal(typeof overview.overdueTotal === 'number' ? overview.overdueTotal : 0);
       setStorageProviders(
         Array.isArray(overview.storageProviders)
           ? overview.storageProviders
@@ -335,6 +337,7 @@ function BackupDashboardInner() {
     setError(undefined);
 
     let started = 0;
+    let devicesStarted = 0;
     const notStarted: Array<{ name: string; reason: string }> = [];
     try {
       for (const { id, name } of targets) {
@@ -345,12 +348,14 @@ function BackupDashboardInner() {
           const body = await response.json().catch(() => null);
           if (response.ok) {
             // One job per kind of data the device backs up.
+            devicesStarted += 1;
             started += typeof body?.jobCount === 'number' ? body.jobCount : 1;
             continue;
           }
           // A refusal over one part of the backup can come after the others started.
           const startedAnyway = Array.isArray(body?.jobIds) ? body.jobIds.length : 0;
           if (startedAnyway > 0) {
+            devicesStarted += 1;
             started += startedAnyway;
             continue;
           }
@@ -361,12 +366,17 @@ function BackupDashboardInner() {
           notStarted.push({ name, reason: 'request_failed' });
         }
       }
-      setRunOverdueResult({ started, notStarted: groupNotStarted(notStarted) });
+      const total = Math.max(overdueTotal, targets.length);
+      setRunOverdueResult({
+        started,
+        notStarted: groupNotStarted(notStarted),
+        overdue: { notStarted: total - devicesStarted, notListed: total - targets.length },
+      });
       await fetchOverview();
     } finally {
       setRunOverdueLoading(false);
     }
-  }, [fetchOverview, overdueDevices]);
+  }, [fetchOverview, overdueDevices, overdueTotal]);
 
   const hasData = useMemo(
     () =>

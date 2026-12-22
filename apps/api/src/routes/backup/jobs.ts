@@ -426,20 +426,16 @@ jobsRoutes.get('/jobs/run-all/preview', requireOrgReadOrOwnOrgRead(BACKUP_OWN_OR
   }
 
   const assigned = await resolveAllBackupAssignedDevices(orgId);
-  const deviceIds = new Set(assigned.filter((a) => a.configId).map((a) => a.deviceId));
+  const assignedById = new Map(assigned.map((a) => [a.deviceId, a]));
 
-  if (deviceIds.size === 0) {
-    return c.json({ data: { deviceCount: 0, deviceIds: [], alreadyRunning: 0 } });
+  if (assignedById.size === 0) {
+    return c.json({ data: { deviceCount: 0, deviceIds: [], alreadyRunning: 0, offline: 0, leftOut: [] } });
   }
 
   const visibleDevices = await loadSiteVisibleAssignedDevices(
     orgId,
-    Array.from(deviceIds),
+    Array.from(assignedById.keys()),
     c.get('permissions') as UserPermissions | undefined,
-  );
-  const visibleDeviceIds = visibleDevices.map((device) => device.id);
-  const onlineDeviceIds = new Set(
-    visibleDevices.filter((device) => device.status === 'online').map((device) => device.id)
   );
 
   // Check which devices already have a running/pending job
@@ -454,16 +450,30 @@ jobsRoutes.get('/jobs/run-all/preview', requireOrgReadOrOwnOrgRead(BACKUP_OWN_OR
     );
   const activeDeviceIds = new Set(activeJobs.map((j) => j.deviceId));
 
-  const eligibleIds = visibleDeviceIds.filter((id) => onlineDeviceIds.has(id) && !activeDeviceIds.has(id));
-  const offlineDeviceIds = visibleDeviceIds.filter((id) => !onlineDeviceIds.has(id));
-  const alreadyRunningDeviceIds = visibleDeviceIds.filter((id) => onlineDeviceIds.has(id) && activeDeviceIds.has(id));
+  // The order of the checks is the one the run itself uses.
+  const leftOutReason = (device: { id: string; status: string }): RunAllNotStartedReason | null => {
+    const assignment = assignedById.get(device.id);
+    if (!assignment?.configId) return 'no_config';
+    if (device.status !== 'online') return 'offline';
+    if (assignment.selectionError) return 'broken_profile';
+    return activeDeviceIds.has(device.id) ? 'already_running' : null;
+  };
+  const eligibleIds: string[] = [];
+  const leftOut: Array<{ deviceId: string; deviceName: string | null; reason: RunAllNotStartedReason }> = [];
+  for (const device of visibleDevices) {
+    const reason = leftOutReason(device);
+    if (reason) leftOut.push({ deviceId: device.id, deviceName: device.name, reason });
+    else eligibleIds.push(device.id);
+  }
 
   return c.json({
     data: {
       deviceCount: eligibleIds.length,
       deviceIds: eligibleIds,
-      alreadyRunning: alreadyRunningDeviceIds.length,
-      offline: offlineDeviceIds.length,
+      alreadyRunning: leftOut.filter((device) => device.reason === 'already_running').length,
+      offline: leftOut.filter((device) => device.reason === 'offline').length,
+      // Every device a run would leave out, so the dialog can say which and why.
+      leftOut,
     },
   });
 });

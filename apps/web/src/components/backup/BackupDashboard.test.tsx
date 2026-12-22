@@ -528,6 +528,40 @@ describe('BackupDashboard usage history chart', () => {
     expect(tile).not.toHaveTextContent('0%');
   });
 
+  it('names the devices that "Run all" would leave out, with the reason, when none is eligible', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/jobs/run-all/preview') {
+        return makeJsonResponse({ data: { deviceCount: 0, deviceIds: [], alreadyRunning: 0, offline: 0, leftOut: [
+          { deviceId: 'd1', deviceName: 'Alpha', reason: 'no_config' }, { deviceId: 'd2', deviceName: 'Beta', reason: 'no_config' },
+        ] } });
+      }
+      return makeJsonResponse({ data: url === '/backup/dashboard' ? { overdueDevices: [], attentionItems: [] } : { points: [] } });
+    });
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run all backups/i }));
+    expect(await screen.findByTestId('backup-run-all-left-out')).toHaveTextContent('No backup destination is set (2) – Alpha, Beta');
+    expect(screen.queryByRole('button', { name: /^Run backups$/i })).toBeNull();
+  });
+
+  it('says how many overdue devices were not started, also those that are not listed', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({ data: { attentionItems: [], overdueDevices: [{ id: 'd1', name: 'Alpha' }, { id: 'd2', name: 'Beta' }], overdueTotal: 34 } });
+      }
+      if (url === '/backup/jobs/run/d1') return makeJsonResponse({ id: 'j', jobCount: 3 }, true, 201);
+      if (url === '/backup/jobs/run/d2') return makeJsonResponse({ code: 'offline' }, false, 409);
+      return makeJsonResponse({ data: { points: [] } });
+    });
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
+    const result = await screen.findByTestId('backup-run-overdue-result');
+    expect(result).toHaveTextContent('33 overdue devices were not started.');
+    expect(result).toHaveTextContent('32 of them are not in the list on this page');
+    expect(result).toHaveAttribute('data-tone', 'warning');
+  });
+
   it('runs overdue backups from the overview card', async () => {
     fetchWithAuthMock.mockImplementation(async (input, init) => {
       const url = String(input);

@@ -13,8 +13,8 @@ import { cn, widthPercentClass } from '@/lib/utils';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupJobList from './BackupJobList';
-import BackupLoadError from './BackupLoadError';
-import BackupRunResult, { type BackupRunOutcome } from './BackupRunResult';
+import { ErrorState } from '../shared/states/ErrorState';
+import BackupRunResult, { type BackupRunOutcome, groupDevices, NotStartedList, type RunAllPreview } from './BackupRunResult';
 import {
   type AttentionItem,
   type BackupJob,
@@ -150,7 +150,7 @@ export type BackupOverviewContentProps = {
   error?: string;
   runAllResult?: BackupRunOutcome;
   runAllLoading: boolean;
-  runAllPreview: { deviceCount: number; alreadyRunning: number; offline: number } | null;
+  runAllPreview: RunAllPreview | null;
   runOverdueResult?: BackupRunOutcome;
   runOverdueLoading: boolean;
   runAllDialogRef: RefObject<HTMLDialogElement | null>;
@@ -177,6 +177,12 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
     fetchOverview, healthOrgId
   } = props;
+  const runAllLeftOut = runAllPreview?.leftOut && runAllPreview.leftOut.length > 0 && (
+    <div className="mt-3 text-sm text-muted-foreground" data-testid="backup-run-all-left-out">
+      <p>{t('backupOverviewContent.run.leftOutHeading')}</p>
+      <NotStartedList groups={groupDevices(runAllPreview.leftOut)} />
+    </div>
+  );
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -404,9 +410,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           </div>
           <div className="mt-4 space-y-3">
             {overdueUnknown && (
-              <BackupLoadError
+              <ErrorState
                 testId="backup-overdue-unknown"
-                message={t('backupOverviewContent.overdueUnknown')}
+                title={t('backupOverviewContent.overdueUnknown')}
                 onRetry={fetchOverview}
               />
             )}
@@ -454,14 +460,15 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             </div>
           </div>
           {attentionUnknown && (
-            <BackupLoadError
-              className="mt-4"
-              testId={attentionItems.length === 0 ? 'backup-attention-unknown' : 'backup-attention-partial'}
-              message={attentionItems.length === 0
-                ? t('backupOverviewContent.attentionUnknown')
-                : t('backupOverviewContent.attentionPartial')}
-              onRetry={fetchOverview}
-            />
+            <div className="mt-4">
+              <ErrorState
+                testId={attentionItems.length === 0 ? 'backup-attention-unknown' : 'backup-attention-partial'}
+                title={attentionItems.length === 0
+                  ? t('backupOverviewContent.attentionUnknown')
+                  : t('backupOverviewContent.attentionPartial')}
+                onRetry={fetchOverview}
+              />
+            </div>
           )}
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             {attentionItems.length === 0 ? attentionUnknown ? null : (
@@ -537,11 +544,12 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           <>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('backupOverviewContent.noEligibleDevicesAreReadyForAManual')} </p>
+            {runAllLeftOut}
             <div className="mt-3 space-y-1 text-sm text-muted-foreground">
-              {runAllPreview.alreadyRunning > 0 && (
+              {!runAllPreview.leftOut && runAllPreview.alreadyRunning > 0 && (
                 <p>{t('backupOverviewContent.alreadyRunningCount', { count: runAllPreview.alreadyRunning })}</p>
               )}
-              {runAllPreview.offline > 0 && (
+              {!runAllPreview.leftOut && runAllPreview.offline > 0 && (
                 <p>{t('backupOverviewContent.offlineCount', { count: runAllPreview.offline })}</p>
               )}
             </div>
@@ -561,7 +569,8 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 {t('backupOverviewContent.runAllDescription', { count: runAllPreview?.deviceCount ?? 0 })}
               </span>
             </p>
-            {((runAllPreview?.alreadyRunning ?? 0) > 0 || (runAllPreview?.offline ?? 0) > 0) && (
+            {runAllLeftOut}
+            {!runAllPreview?.leftOut && ((runAllPreview?.alreadyRunning ?? 0) > 0 || (runAllPreview?.offline ?? 0) > 0) && (
               <div className="mt-3 space-y-1 text-sm text-muted-foreground">
                 {(runAllPreview?.alreadyRunning ?? 0) > 0 && (
                   <p>{t('backupOverviewContent.alreadyRunningSkipped', { count: runAllPreview?.alreadyRunning ?? 0 })}</p>

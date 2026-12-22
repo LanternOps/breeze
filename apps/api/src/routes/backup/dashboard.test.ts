@@ -1682,6 +1682,15 @@ describe('backup dashboard routes', () => {
       expect(data.overdueDevices).toMatchObject([{ id: DEVICE_ID, lastBackup: null, seeding: true }]);
     });
 
+    it('says how many devices are overdue when the list is cut (F17)', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce(
+        Array.from({ length: 23 }, (_, n) => ({ deviceId: `overdue-${n}`, configId: 'config-1', featureLinkId: 'feature-1' })),
+      );
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.overdueDevices).toHaveLength(20);
+      expect(data.overdueTotal).toBe(23);
+    });
+
     it('lists an assigned device with no fresh backup under overdueDevices', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([
         { deviceId: DEVICE_ID, configId: 'config-1', featureLinkId: 'feature-1' },
