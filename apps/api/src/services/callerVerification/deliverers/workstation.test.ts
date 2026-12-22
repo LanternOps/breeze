@@ -247,11 +247,12 @@ describe('deliverWorkstation', () => {
   });
 
   it.each(['offline', 'expired', 'owner_mismatch'])('releases the claim for heartbeat delivery when %s', async (status) => {
-    state.results.push([loaded]);
+    state.results.push([loaded], [{ status: 'pending' }]);
     m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status });
     await expect(deliverWorkstation(ID)).resolves.toBeUndefined();
     expect(m.release).toHaveBeenCalledWith(CMD, executedAt);
+    expect(state.calls.some((c) => c.name === 'update')).toBe(false); // the command stays
   });
 
   it('keeps an indeterminate send claimed (the frame may have arrived)', async () => {
@@ -263,12 +264,41 @@ describe('deliverWorkstation', () => {
   });
 
   it('releases and throws on an infrastructure error so the publisher retries the same command', async () => {
-    state.results.push([loaded]);
+    state.results.push([loaded], [{ status: 'pending' }]);
     m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status: 'infrastructure_error', message: 'redis down' });
     await expect(deliverWorkstation(ID)).rejects.toThrow('redis down');
     expect(m.release).toHaveBeenCalledWith(CMD, executedAt);
     expect(inserted()).toHaveLength(0); // a retry never mints a second command
+  });
+
+  it('without a delivery record leaves the command to the heartbeat: released, and no failure for the publisher to count', async () => {
+    state.results.push([loaded], [{ status: 'pending' }]);
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
+    m.dispatch.mockResolvedValue({ status: 'infrastructure_error', reason: 'not_recorded', message: 'x' });
+    await expect(deliverWorkstation(ID)).resolves.toBeUndefined();
+    expect(m.release).toHaveBeenCalledWith(CMD, executedAt);
+  });
+
+  it.each([[{ status: 'cancelled' }], [undefined]])('withdraws the command when the verification has ended meanwhile (%j), and is done', async (verification) => {
+    state.results.push([loaded], verification ? [verification] : []);
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
+    m.dispatch.mockResolvedValue({ status: 'infrastructure_error', message: 'redis down' });
+    await expect(deliverWorkstation(ID)).resolves.toBeUndefined();
+    const at = (name: string) => state.calls.findIndex((c) => c.name === name);
+    expect(at('for')).toBeGreaterThan(-1); // the verification is locked before its command
+    expect(at('update')).toBeGreaterThan(at('for'));
+    expect(state.calls.find((c) => c.name === 'set')!.args[0]).toMatchObject({
+      status: 'cancelled', result: { status: 'cancelled', reason: `caller_verification_${verification?.status ?? 'deleted'}` },
+    });
+  });
+
+  it('still fails when the claim could not be given back: nothing would deliver the command', async () => {
+    state.results.push([loaded]);
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
+    m.dispatch.mockResolvedValue({ status: 'infrastructure_error', reason: 'not_recorded', message: 'x' });
+    m.release.mockRejectedValueOnce(new Error('database down'));
+    await expect(deliverWorkstation(ID)).rejects.toThrow('database down');
   });
 
   it('refuses a stored payload that no longer matches the frozen shape', async () => {
