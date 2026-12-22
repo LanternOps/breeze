@@ -251,11 +251,14 @@ function normalizeSoftwareKey(name: string, version: string | null | undefined):
  * The (name, version) keys of every unfinished `software_uninstall` on the
  * device, from any source (#14640 W1): this policy, another policy, the device
  * page or a removal run. The same uninstall is never sent twice. Each key says
- * whether the command is this policy's own, whose result settles this row.
+ * whether the command is this policy's own: the one that names this compliance
+ * row, whose result, cancel or expiry all settle it. A removal run with keep
+ * removing carries the policy but not the row, so its cancel or expiry would
+ * settle nothing, and the row must not wait on it (#14841).
  */
 async function readInFlightUninstallKeys(
   deviceId: string,
-  policyId: string
+  complianceStatusId: string
 ): Promise<Map<string, { ownedByPolicy: boolean }>> {
   const cutoff = new Date(Date.now() - inFlightUninstallLookbackMs());
   const rows = await db
@@ -276,7 +279,7 @@ async function readInFlightUninstallKeys(
     if (!name) continue;
     const version = typeof payload.version === 'string' ? payload.version : undefined;
     const key = normalizeSoftwareKey(name, version);
-    const ownedByPolicy = payload.policyId === policyId || keys.get(key)?.ownedByPolicy === true;
+    const ownedByPolicy = payload.complianceStatusId === complianceStatusId || keys.get(key)?.ownedByPolicy === true;
     keys.set(key, { ownedByPolicy });
   }
 
@@ -673,7 +676,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     }
 
     const remediationErrors: RemediationError[] = [];
-    const inFlightKeys = await readInFlightUninstallKeys(data.deviceId, policy.id);
+    const inFlightKeys = await readInFlightUninstallKeys(data.deviceId, compliance.id);
     let skippedInFlight = 0;
     // Deduped against another source's command: its result never settles this
     // row, so the row must not wait on it as `pending`.
@@ -776,7 +779,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     }
 
     // `pending` only while this row waits on a command of its own (queued now,
-    // or this policy's earlier one still in flight): only those results and
+    // or this row's earlier one still in flight): only those results and
     // their cancel or expiry settle the row (#14640 W1).
     const waitingOnOwnCommand = commandsQueued > 0 || skippedInFlight > skippedForeign;
     const remediationStatus = (() => {
