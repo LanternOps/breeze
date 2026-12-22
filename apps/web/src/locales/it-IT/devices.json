@@ -3583,7 +3583,8 @@
       },
       "noTemplate": "SNMP è attivo, ma non è assegnato alcun modello, quindi non viene interrogato nulla.",
       "pickTemplate": "Scegli un modello",
-      "viewAllOids": "Visualizza tutti i {{count}} OID"
+      "viewAllOids": "Visualizza tutti i {{count}} OID",
+      "loadFailed": "Impossibile caricare i dati di monitoraggio"
     },
     "printer": {
       "low": "Basso",

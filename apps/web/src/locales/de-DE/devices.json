@@ -3583,7 +3583,8 @@
       },
       "noTemplate": "SNMP ist aktiviert, aber es ist keine Vorlage zugewiesen — daher wird nichts abgefragt.",
       "pickTemplate": "Vorlage auswählen",
-      "viewAllOids": "Alle {{count}} OIDs anzeigen"
+      "viewAllOids": "Alle {{count}} OIDs anzeigen",
+      "loadFailed": "Die Überwachungsdaten konnten nicht geladen werden"
     },
     "printer": {
       "low": "Niedrig",

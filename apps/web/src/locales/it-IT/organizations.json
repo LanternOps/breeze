@@ -660,6 +660,11 @@
       }
     }
   },
+  "orgRecordPage": {
+    "object": "organizzazione",
+    "breadcrumb": "Organizzazioni",
+    "forbidden": "Non hai accesso a questa organizzazione."
+  },
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} organizzazioni)",
     "partnerOption_one": "{{id}}… ({{count}} organizzazione)",
@@ -706,7 +711,8 @@
       "openTicketsSub": "{{count}} SLA violati",
       "pending": "Verifica delle organizzazioni…",
       "partial": "Non è stato possibile verificare alcune organizzazioni.",
-      "unlinked": "Non collegati"
+      "unlinked": "Non collegati",
+      "partialMark": "I numeri con un + non le includono."
     },
     "chips": {
       "noSite": "Nessun sito",
@@ -735,7 +741,7 @@
     "repair": {
       "sites": "Apri la scheda Siti di {{orgName}}",
       "devices": "Apri la scheda Dispositivi di {{orgName}}",
-      "policies": "Apri i criteri di configurazione",
+      "policies": "Apri i criteri di configurazione di {{orgName}}",
       "contacts": "Apri la scheda Contatti di {{orgName}}",
       "settings": "Apri le impostazioni di {{orgName}}",
       "billing": "Apri la scheda Fatturazione di {{orgName}}",
@@ -800,7 +806,8 @@
     "empty": {
       "title": "Ancora nessuna organizzazione",
       "description": "Aggiungi il tuo primo cliente per iniziare a monitorare configurazione e dati anagrafici.",
-      "noMatches": "Nessuna organizzazione corrisponde alla ricerca o al filtro."
+      "noMatches": "Nessuna organizzazione corrisponde alla ricerca o al filtro.",
+      "noCheckedMatches": "Nessuna delle organizzazioni verificate corrisponde."
     },
     "archived": {
       "loading": "Caricamento delle organizzazioni archiviate…",
@@ -831,6 +838,20 @@
       "saveOrder": "Impossibile salvare l'ordine delle organizzazioni",
       "saveOrganization": "Impossibile salvare l'organizzazione",
       "readiness": "Impossibile verificare la completezza di alcune organizzazioni."
+    },
+    "unchecked": {
+      "title_one": "Non è stato possibile verificare {{count}} organizzazione",
+      "title_other": "Non è stato possibile verificare {{count}} organizzazioni",
+      "hint": "Non compaiono in questo elenco, anche se potrebbero farne parte."
+    },
+    "mergeNotice": {
+      "dismiss": "Ignora",
+      "unknown": "Impossibile leggere l’avanzamento dell’unione di {{loser}} con {{survivor}}. L’unione continua; controlla di nuovo per vedere quando è terminata.",
+      "running": "L’unione di {{loser}} con {{survivor}} è ancora in corso.",
+      "done": "{{loser}} è stata unita a {{survivor}}.",
+      "failed": "{{loser}} non è stata unita a {{survivor}}.",
+      "check": "Controlla di nuovo",
+      "notFound": "L’esito dell’unione di {{loser}} con {{survivor}} non è noto: il server non ne ha più traccia. Controlla l’elenco delle organizzazioni qui sotto."
     }
   },
   "shared": {

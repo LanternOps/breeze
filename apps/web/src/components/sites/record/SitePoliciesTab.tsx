@@ -5,12 +5,14 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { runAction, ActionError } from '@/lib/runAction';
+import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
 import { usePermissions } from '@/lib/permissions';
 import { orgPolicies } from '@/lib/siteLinks';
 import { showToast } from '@/components/shared/Toast';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { ObjectList, type ListColumn, type ObjectAction } from '@/components/shared/list';
+import { ErrorState, StateRegion, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
 import { useStableT } from '@/lib/i18n/useStableT';
 import SiteAppliedPoliciesList from './SiteAppliedPoliciesList';
 
@@ -57,6 +59,8 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
   const [assignmentsError, setAssignmentsError] = useState<string>();
   const [error, setError] = useState<string>();
   const [availablePolicies, setAvailablePolicies] = useState<AvailablePolicy[]>([]);
+  const [choicesLoading, setChoicesLoading] = useState(true);
+  const [choicesError, setChoicesError] = useState<LoadError | null>(null);
   const [selectedPolicyId, setSelectedPolicyId] = useState('');
   const [assignPriority, setAssignPriority] = useState('0');
   const [assigning, setAssigning] = useState(false);
@@ -82,18 +86,24 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
     }
   }, [siteId, stableT]);
 
+  // Every active policy: the route answers 25 by default and at most 100.
   const fetchAvailablePolicies = useCallback(async () => {
+    setChoicesLoading(true);
+    setChoicesError(null);
     try {
-      // Pinned to the site's organization, not the header switcher's.
-      const res = await fetchWithAuth('/configuration-policies?status=active', { orgIdOverride: site.orgId });
-      if (!res.ok) {
-        console.error('Failed to fetch available policies:', res.status);
-        return;
-      }
-      const data = await res.json();
-      setAvailablePolicies(Array.isArray(data.data) ? data.data : []);
+      const policies = await fetchAllPages<AvailablePolicy>(async (page, limit) => {
+        // Pinned to the site's organization, not the header switcher's.
+        const res = await fetchWithAuth(`/configuration-policies?status=active&limit=${limit}&page=${page}`, { orgIdOverride: site.orgId });
+        if (!res.ok) throw new ListFetchError(res.status, `Policies read failed (status ${res.status})`);
+        return res.json();
+      }, { strictShape: true });
+      if (policies === null) throw new Error('Policies response was empty');
+      setAvailablePolicies(policies);
     } catch (err) {
       console.error('Failed to fetch available policies:', err);
+      setChoicesError(loadErrorFromThrown(err));
+    } finally {
+      setChoicesLoading(false);
     }
   }, [site.orgId]);
 
@@ -290,50 +300,64 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
       {canWrite && (
         <div className="rounded-lg border bg-card p-6 shadow-xs">
           <h2 className="text-lg font-semibold">{t('siteDetailPage.policies.assignTitle')}</h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-3">
-            <div>
-              <label htmlFor="site-policy-select" className="text-sm font-medium">{t('siteDetailPage.policies.policy')}</label>
-              <select
-                id="site-policy-select"
-                data-testid="site-policy-select"
-                value={selectedPolicyId}
-                onChange={(e) => setSelectedPolicyId(e.target.value)}
-                className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              >
-                <option value="">{t('siteDetailPage.policies.selectPolicy')}</option>
-                {unassignedPolicies.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="site-policy-priority" className="text-sm font-medium">{t('siteDetailPage.policies.priority')}</label>
-              <input
-                id="site-policy-priority"
-                data-testid="site-policy-priority"
-                type="number"
-                min={0}
-                max={1000}
-                value={assignPriority}
-                onChange={(e) => setAssignPriority(e.target.value)}
-                className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          <StateRegion label={t('siteDetailPage.policies.assignTitle')} className="mt-4">
+            {choicesError ? (
+              <ErrorState
+                testId="site-policy-choices-error"
+                size="sm"
+                kind={choicesError.kind === 'timeout' ? 'timeout' : 'error'}
+                title={t('siteDetailPage.errors.loadPolicyChoices')}
+                message={choicesError.message}
+                onRetry={choicesError.retryable ? () => void fetchAvailablePolicies() : undefined}
               />
-            </div>
-            <div className="flex items-end">
-              <button
-                type="button"
-                data-testid="site-policy-assign"
-                onClick={handleAssignPolicy}
-                disabled={assigning || !selectedPolicyId}
-                className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
-              >
-                <Plus className="h-4 w-4" />
-                {assigning ? t('siteDetailPage.policies.assigning') : t('siteDetailPage.policies.assign')}
-              </button>
-            </div>
-          </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="site-policy-select" className="text-sm font-medium">{t('siteDetailPage.policies.policy')}</label>
+                  <select
+                    id="site-policy-select"
+                    data-testid="site-policy-select"
+                    value={selectedPolicyId}
+                    disabled={choicesLoading}
+                    onChange={(e) => setSelectedPolicyId(e.target.value)}
+                    className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="">{choicesLoading ? t('common:states.loading') : t('siteDetailPage.policies.selectPolicy')}</option>
+                    {unassignedPolicies.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="site-policy-priority" className="text-sm font-medium">{t('siteDetailPage.policies.priority')}</label>
+                  <input
+                    id="site-policy-priority"
+                    data-testid="site-policy-priority"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={assignPriority}
+                    onChange={(e) => setAssignPriority(e.target.value)}
+                    className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    data-testid="site-policy-assign"
+                    onClick={handleAssignPolicy}
+                    disabled={assigning || !selectedPolicyId}
+                    className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {assigning ? t('siteDetailPage.policies.assigning') : t('siteDetailPage.policies.assign')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </StateRegion>
         </div>
       )}
 

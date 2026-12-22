@@ -2,7 +2,9 @@ import type { MouseEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import type { PrinterFleetRow } from '@breeze/shared';
-import { ResponsiveTable, DataCard, CardField } from '../../shared/ResponsiveTable';
+import { ResponsiveTable, DataCard, CardActions, CardField } from '../../shared/ResponsiveTable';
+import { MissingValue } from '../../shared/states';
+import { NetworkAssetWebUiButton } from '../../devices/networkDevice/NetworkAssetWebUiButton';
 import { buildDetailHash } from '../../devices/networkDevice/settings/settingsHash';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate, formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
@@ -41,11 +43,14 @@ const stopRowClick = (e: MouseEvent) => e.stopPropagation();
 /**
  * `loading` renders the same table with a single progress row, so the table
  * stays mounted from the first frame to the loaded rows instead of swapping in.
+ * `estimatesMissing`: the supply history was not read, so a row without an
+ * estimate says nothing about its readings.
  */
-export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
+export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimatesMissing = false }: {
   rows: readonly PrinterFleetRow[];
   showOrg: boolean;
   loading?: boolean;
+  estimatesMissing?: boolean;
 }) {
   const { t } = useTranslation('monitoring');
 
@@ -147,6 +152,9 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
         </span>
       );
     }
+    if (estimatesMissing && row.state !== 'not_monitored' && row.supplies.some((s) => s.percent !== null)) {
+      return <MissingValue reason="unknown" hint={t('printers.runsOut.historyTooLong')} />;
+    }
     if (row.supplies.length > 0 && row.state !== 'not_monitored') {
       return <span className="text-muted-foreground" title={t('printers.runsOut.learning')}>{DASH}</span>;
     }
@@ -193,12 +201,13 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
               <th className={th}>{t('printers.columns.runsOut')}</th>
               <th className={`${th} text-right`}>{t('printers.columns.pages30d')}</th>
               <th className={th}>{t('printers.columns.lastReading')}</th>
+              <th className={`${th} text-right`}>{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {loading && (
               <tr>
-                <td colSpan={showOrg ? 8 : 7} className="px-4 py-8">
+                <td colSpan={showOrg ? 9 : 8} className="px-4 py-8">
                   <LoadingLine />
                 </td>
               </tr>
@@ -218,6 +227,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
                 <td className={td}>{renderRunsOut(row)}</td>
                 <td className={`${td} text-right`}>{renderPages(row)}</td>
                 <td className={td}>{renderLastReading(row)}</td>
+                <td className={`${td} text-right`}>{row.ipAddress && <NetworkAssetWebUiButton assetId={row.assetId} />}</td>
               </tr>
             ))}
           </tbody>
@@ -234,6 +244,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
             <CardField label={t('printers.columns.runsOut')}>{renderRunsOut(row)}</CardField>
             <CardField label={t('printers.columns.pages30d')}>{renderPages(row)}</CardField>
             <CardField label={t('printers.columns.lastReading')}>{renderLastReading(row)}</CardField>
+            {row.ipAddress && <CardActions><NetworkAssetWebUiButton assetId={row.assetId} /></CardActions>}
           </div>
         </DataCard>
       ))}
