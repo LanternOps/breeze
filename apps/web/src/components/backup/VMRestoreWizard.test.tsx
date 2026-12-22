@@ -153,6 +153,28 @@ describe('VMRestoreWizard', () => {
       expect(screen.getByTestId('vm-specs-suggested')).toBeTruthy();
     });
 
+    it.each([
+      ['its answer', () => makeJsonResponse({ memoryMb: 12288, cpuCount: 6, diskSizeGb: 180 })],
+      ['its failure', () => makeJsonResponse({}, false)],
+    ])('starts no restore before the estimate gave %s', async (_name, answer) => {
+      let settle!: (r: Response) => void;
+      estimates({ a: () => new Promise<Response>((resolve) => { settle = resolve; }) });
+      render(<VMRestoreWizard />);
+      await screen.findByText('Select backup snapshot');
+      await pick('a');
+      fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
+      fireEvent.click(await screen.findByRole('radio'));
+      fireEvent.click(screen.getByRole('button', { name: /5\. VM Name/i }));
+      fireEvent.change(screen.getByLabelText(/VM name/i), { target: { value: 'Restored' } });
+      fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+      const start = screen.getByRole('button', { name: /Start Full Restore/i });
+      expect(start).toBeDisabled();
+      expect(screen.getByTestId('vm-restore-waiting-estimate')).toBeTruthy();
+      await act(async () => settle(answer()));
+      expect(start).toBeEnabled();
+      expect(screen.queryByTestId('vm-restore-waiting-estimate')).toBeNull();
+    });
+
     it('does not carry the values of one snapshot to the next, nor take a late answer for it', async () => {
       let late!: (r: Response) => void;
       estimates({ a: () => new Promise<Response>((resolve) => { late = resolve; }), b: () => makeJsonResponse({}, false) });

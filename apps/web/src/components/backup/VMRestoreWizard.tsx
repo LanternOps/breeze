@@ -24,7 +24,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import { formatNumber } from '@/lib/i18n/format';
 import VMRestoreSpecsStep, { type SpecsSource } from './VMRestoreSpecsStep';
-import BackupLoadError from './BackupLoadError';
+import { ErrorState } from '../shared/states/ErrorState';
 import VMRestoreConfirmStep from './VMRestoreConfirmStep';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
@@ -435,6 +435,10 @@ export default function VMRestoreWizard() {
       ? Boolean(snapshotId && rebuildHostDeviceId && outputPathValid && rebuildHostOptions.canSubmit)
       : mode !== null && Boolean(snapshotId && targetDeviceId && vmName.trim() && deviceOptions.canSubmit);
 
+  // Until the estimate answers or fails, the VM size on screen is neither
+  // measured nor chosen by anyone, so nothing starts with it.
+  const waitingForEstimate = specsSource === 'loading' && (mode !== 'rebuild' || hypervRequested);
+
   // Full restore / instant boot need a VM name; the rebuild engine takes none (#7213).
   const vmNameMissing = (mode === 'full' || mode === 'instant') && !vmName.trim();
 
@@ -604,9 +608,9 @@ export default function VMRestoreWizard() {
                   {t('vMRestoreWizard.chooseTheSnapshotToRestoreAsAVirtual')} </p>
               </div>
               {snapshotsFailed ? (
-                <BackupLoadError
+                <ErrorState
                   testId="vm-restore-snapshots-error"
-                  message={t('vMRestoreWizard.snapshotsLoadFailed')}
+                  title={t('vMRestoreWizard.snapshotsLoadFailed')}
                   onRetry={() => void fetchSnapshots()}
                 />
               ) : snapshots.length === 0 ? (
@@ -833,7 +837,7 @@ export default function VMRestoreWizard() {
               cpuCount={cpuCount}
               memoryMB={memoryMB}
               diskGB={diskGB}
-              specsSuggested={specsSource !== 'measured'}
+              specsSuggested={specsSource === 'suggested'}
               mode={mode}
               vmName={vmName}
               outputPath={outputPath.trim()}
@@ -855,6 +859,11 @@ export default function VMRestoreWizard() {
             {isLastStep && vmNameMissing ? (
               <p className="text-xs text-muted-foreground">{t('vMRestoreWizard.enterAVmNameOnTheVmNameStep')}</p>
             ) : null}
+            {isLastStep && !vmNameMissing && waitingForEstimate ? (
+              <p role="status" data-testid="vm-restore-waiting-estimate" className="text-xs text-muted-foreground">
+                {t('vMRestoreWizard.waitingForEstimate')}
+              </p>
+            ) : null}
             {!isLastStep ? (
               <button
                 type="button"
@@ -868,7 +877,7 @@ export default function VMRestoreWizard() {
               <button
                 type="button"
                 onClick={handleRestore}
-                disabled={restoring || !canSubmit}
+                disabled={restoring || !canSubmit || waitingForEstimate}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {restoring ? (
