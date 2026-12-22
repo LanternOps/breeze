@@ -295,14 +295,8 @@ func TestBrokeredRun_ReadOnlyCompletionOnlyReportsThePublishedManifest(t *testin
 	t.Run("manifest present", func(t *testing.T) {
 		p, mgr := setup(t, true)
 		job, err := mgr.RunBackupContext(context.Background(), nil)
-		if err != nil {
-			t.Fatalf("RunBackupContext: %v", err)
-		}
-		if job.Snapshot == nil || job.Snapshot.ID != brokeredJournalID {
-			t.Fatalf("did not report the published snapshot: %+v", job.Snapshot)
-		}
-		if job.Attestation != nil {
-			t.Fatal("attested a manifest another job published")
+		if err == nil || job.Status != jobStatusFailed || job.Snapshot != nil || job.Attestation != nil {
+			t.Fatalf("reported another job's read-only snapshot: %+v, %v", job, err)
 		}
 		for _, e := range p.eventList() {
 			if strings.HasPrefix(e, "upload:") || strings.HasPrefix(e, "delete:") {
