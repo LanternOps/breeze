@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Perfil",
-      "subnet": "Subred"
+      "subnet": "Subred",
+      "noAddress": "Sin dirección",
+      "otherSubnets": "Otras subredes"
     },
     "loading": "Cargando activos descubiertos...",
     "monitored": "Monitoreado",
@@ -532,7 +534,9 @@
       "details": "Detalles",
       "goToProfiles": "Ir a perfiles",
       "link": "Enlace",
-      "resetFilters": "Restablecer filtros"
+      "resetFilters": "Restablecer filtros",
+      "loadMore": "Cargar más",
+      "loadingMore": "Cargando más..."
     },
     "columns": {
       "detected": "Detectado",
@@ -557,7 +561,8 @@
       "loadChanges": "No se pudieron cargar los cambios de red",
       "loadDevices": "No se pudieron cargar los dispositivos",
       "loadMetadata": "No se pudieron cargar los metadatos de la red",
-      "loadProfileFilters": "No se pudieron cargar los filtros de perfil"
+      "loadProfileFilters": "No se pudieron cargar los filtros de perfil",
+      "loadMore": "No se pudieron cargar los eventos siguientes"
     },
     "eventsLoaded": "eventos {{count}} cargados",
     "fields": {
@@ -590,7 +595,9 @@
       "unacknowledged": "No reconocido"
     },
     "title": "Cambios de red",
-    "unknownHost": "Anfitrión desconocido"
+    "unknownHost": "Anfitrión desconocido",
+    "eventsLoadedOf": "{{shown}} de {{total}} eventos cargados",
+    "eventsLoadedMore": "{{shown}} eventos cargados, hay más"
   },
   "networkEvents": {
     "type": {

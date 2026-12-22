@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Profilo",
-      "subnet": "Sottorete"
+      "subnet": "Sottorete",
+      "noAddress": "Nessun indirizzo",
+      "otherSubnets": "Altre sottoreti"
     },
     "loading": "Caricamento degli asset rilevati...",
     "monitored": "Monitorato",
@@ -532,7 +534,9 @@
       "details": "Dettagli",
       "goToProfiles": "Vai ai profili",
       "link": "Collega",
-      "resetFilters": "Reimposta filtri"
+      "resetFilters": "Reimposta filtri",
+      "loadMore": "Carica altri",
+      "loadingMore": "Caricamento di altri..."
     },
     "columns": {
       "detected": "Rilevato",
@@ -557,7 +561,8 @@
       "loadChanges": "Impossibile caricare le modifiche della rete",
       "loadDevices": "Impossibile caricare i dispositivi",
       "loadMetadata": "Impossibile caricare i metadati di rete",
-      "loadProfileFilters": "Impossibile caricare i filtri dei profili"
+      "loadProfileFilters": "Impossibile caricare i filtri dei profili",
+      "loadMore": "Impossibile caricare gli eventi successivi"
     },
     "eventsLoaded": "{{count}} eventi caricati",
     "fields": {
@@ -590,7 +595,9 @@
       "unacknowledged": "Non confermato"
     },
     "title": "Modifiche della rete",
-    "unknownHost": "Host sconosciuto"
+    "unknownHost": "Host sconosciuto",
+    "eventsLoadedOf": "{{shown}} eventi caricati su {{total}}",
+    "eventsLoadedMore": "{{shown}} eventi caricati, ce ne sono altri"
   },
   "networkEvents": {
     "type": {

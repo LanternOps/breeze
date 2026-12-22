@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DiscoveryPage from './DiscoveryPage';
@@ -69,6 +69,8 @@ async function openEditor(overrides: Partial<typeof stored> & Record<string, unk
   await screen.findAllByText('HQ sweep');
   fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTitle('Edit profile'));
   await screen.findByLabelText('Profile name');
+  // The form fills its fields once more in an effect after it is drawn.
+  await act(async () => {});
 }
 
 const rename = () => fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Renamed' } });

@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Profil",
-      "subnet": "Sous-réseau"
+      "subnet": "Sous-réseau",
+      "noAddress": "Sans adresse",
+      "otherSubnets": "Autres sous-réseaux"
     },
     "loading": "Chargement des ressources découvertes...",
     "monitored": "Surveillé",
@@ -532,7 +534,9 @@
       "details": "Détails",
       "goToProfiles": "Aller dans Profils",
       "link": "Lier",
-      "resetFilters": "Réinitialisation des filtres"
+      "resetFilters": "Réinitialisation des filtres",
+      "loadMore": "Charger plus",
+      "loadingMore": "Chargement de la suite..."
     },
     "columns": {
       "detected": "Détecté",
@@ -557,7 +561,8 @@
       "loadChanges": "Impossible de charger les changements réseau",
       "loadDevices": "Impossible de charger les appareils",
       "loadMetadata": "Impossible de charger les métadonnées réseau",
-      "loadProfileFilters": "Impossible de charger les filtres de profil"
+      "loadProfileFilters": "Impossible de charger les filtres de profil",
+      "loadMore": "Les événements suivants n’ont pas pu être chargés"
     },
     "eventsLoaded": "{{count}} événements chargés",
     "fields": {
@@ -590,7 +595,9 @@
       "unacknowledged": "Non reconnu"
     },
     "title": "Changements du réseau",
-    "unknownHost": "Hôte inconnu"
+    "unknownHost": "Hôte inconnu",
+    "eventsLoadedOf": "{{shown}} événements chargés sur {{total}}",
+    "eventsLoadedMore": "{{shown}} événements chargés, il y en a d’autres"
   },
   "networkEvents": {
     "type": {

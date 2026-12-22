@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Profile",
-      "subnet": "Subnet"
+      "subnet": "Subnet",
+      "noAddress": "No address",
+      "otherSubnets": "Other subnets"
     },
     "loading": "Loading discovered assets...",
     "monitored": "Monitored",
@@ -532,7 +534,9 @@
       "details": "Details",
       "goToProfiles": "Go to Profiles",
       "link": "Link",
-      "resetFilters": "Reset filters"
+      "resetFilters": "Reset filters",
+      "loadMore": "Load more",
+      "loadingMore": "Loading more..."
     },
     "columns": {
       "detected": "Detected",
@@ -557,7 +561,8 @@
       "loadChanges": "Failed to load network changes",
       "loadDevices": "Failed to load devices",
       "loadMetadata": "Failed to load network metadata",
-      "loadProfileFilters": "Failed to load profile filters"
+      "loadProfileFilters": "Failed to load profile filters",
+      "loadMore": "The next events could not be loaded"
     },
     "eventsLoaded": "{{count}} events loaded",
     "fields": {
@@ -590,7 +595,9 @@
       "unacknowledged": "Unacknowledged"
     },
     "title": "Network Changes",
-    "unknownHost": "Unknown host"
+    "unknownHost": "Unknown host",
+    "eventsLoadedOf": "{{shown}} of {{total}} events loaded",
+    "eventsLoadedMore": "{{shown}} events loaded, there are more"
   },
   "networkEvents": {
     "type": {

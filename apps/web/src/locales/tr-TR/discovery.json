@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Profil",
-      "subnet": "Alt ağ"
+      "subnet": "Alt ağ",
+      "noAddress": "Adres yok",
+      "otherSubnets": "Diğer alt ağlar"
     },
     "loading": "Keşfedilen varlıklar yükleniyor...",
     "monitored": "İzlendi",
@@ -532,7 +534,9 @@
       "details": "Ayrıntılar",
       "goToProfiles": "Profillere Git",
       "link": "Bağlantı",
-      "resetFilters": "Filtreleri sıfırla"
+      "resetFilters": "Filtreleri sıfırla",
+      "loadMore": "Daha fazla yükle",
+      "loadingMore": "Daha fazlası yükleniyor..."
     },
     "columns": {
       "detected": "Algılandı",
@@ -557,7 +561,8 @@
       "loadChanges": "Ağ değişiklikleri yüklenemedi",
       "loadDevices": "Cihazlar yüklenemedi",
       "loadMetadata": "Ağ meta verileri yüklenemedi",
-      "loadProfileFilters": "Profil filtreleri yüklenemedi"
+      "loadProfileFilters": "Profil filtreleri yüklenemedi",
+      "loadMore": "Sonraki olaylar yüklenemedi"
     },
     "eventsLoaded": "{{count}} olaylar yüklendi",
     "fields": {
@@ -590,7 +595,9 @@
       "unacknowledged": "Onaylanmadı"
     },
     "title": "Ağ Değişiklikleri",
-    "unknownHost": "Bilinmeyen sunucu"
+    "unknownHost": "Bilinmeyen sunucu",
+    "eventsLoadedOf": "{{total}} olaydan {{shown}} tanesi yüklendi",
+    "eventsLoadedMore": "{{shown}} olay yüklendi, daha fazlası var"
   },
   "networkEvents": {
     "type": {
