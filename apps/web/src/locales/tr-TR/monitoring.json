@@ -257,7 +257,8 @@
       "scriptsFailed": "Komut dosyaları yüklenemedi.",
       "softwareFailed": "Yazılım başlıkları yüklenemedi.",
       "aiAgentsFailed": "Yapay zeka aracıları yüklenemedi.",
-      "truncated": "Yalnızca ilk {{shown}} kayıt listeleniyor."
+      "truncated": "Yalnızca ilk {{shown}} kayıt listeleniyor.",
+      "unknownPolicy": "Bilinmeyen yükseltme politikası ({{id}})"
     }
   },
   "kinds": {

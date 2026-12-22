@@ -257,7 +257,8 @@
       "scriptsFailed": "Impossibile caricare gli script.",
       "softwareFailed": "Impossibile caricare i titoli software.",
       "aiAgentsFailed": "Impossibile caricare gli agenti IA.",
-      "truncated": "Sono elencate solo le prime {{shown}} voci."
+      "truncated": "Sono elencate solo le prime {{shown}} voci.",
+      "unknownPolicy": "Criterio di escalation sconosciuto ({{id}})"
     }
   },
   "kinds": {

@@ -20,6 +20,9 @@
  * - A protected title (the Breeze agent, Breeze Assist) is skipped by the
  *   server for every device; the dialog shows the protected-title message (the
  *   code the remove route refuses with) and never offers the removal.
+ * - An automatic uninstall that waits for a maintenance window to end does not
+ *   stop the removal (#14841): the dialog says on how many devices the removal
+ *   replaces one.
  * - The organization the user saw is pinned for the preview and the remove.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -87,6 +90,8 @@ interface RemovalPlan {
   skipped: Array<[SoftwareRemovalSkipReason, number]>;
   protectedTitle: boolean;
   notInRun: number;
+  /** Devices whose waiting automatic uninstall the removal replaces. */
+  replacesWaiting: number;
 }
 
 /** What the dialog shows and posts, from the server's preview and the user's selection. Pure. */
@@ -141,6 +146,8 @@ export function planRemoval(
     skipped,
     protectedTitle: skippedTotals.has('protected'),
     notInRun,
+    // An API from before #14841 sends no count.
+    replacesWaiting: preview.orgs.reduce((n, o) => n + (o.replacesWaiting ?? 0), 0),
   };
 }
 
@@ -368,6 +375,12 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
           {count > 0 && plan.offline !== null && plan.offline > 0 && (
             <p data-testid="software-removal-offline" className="text-muted-foreground">
               {t('policies:software.removal.offline', { count: plan.offline })}
+            </p>
+          )}
+
+          {count > 0 && plan.replacesWaiting > 0 && (
+            <p data-testid="software-removal-replaces-waiting" className="text-muted-foreground">
+              {t('policies:software.removal.replacesWaiting', { count: plan.replacesWaiting })}
             </p>
           )}
 
