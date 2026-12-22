@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { decodeListFilter, encodeListFilter } from '../shared/list/useListHashState';
+import { decodeListFilter, encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import { adoptVendorUpdatesLink, fleetCountsView } from './vendorUpdatesList';
 
 const filterOf = (hash: string) => {
   const raw = new URLSearchParams(hash.replace(/^#/, '').split('&').slice(1).join('&')).get('vendor.filters');
   return raw ? decodeListFilter(raw) : null;
 };
+const unreadableIn = (hash: string) => parseListHash(hash, { hashPrefix: 'vendor', knownTabs: ['vendor-updates'] }).unreadableFilter;
 const failing = { field: 'oemUpdate.state', operator: 'equals', value: 'failing' } as const;
 const hp = { field: 'oemUpdate.lane', operator: 'equals', value: 'hp' } as const;
 const listHash = (conditions: unknown[], rest = '') =>
@@ -31,9 +32,23 @@ describe('adoptVendorUpdatesLink', () => {
     expect(next).toContain('foo=1');
   });
 
-  it('a value outside the vocabulary filters nothing, and clears the old filter', () => {
-    const next = adoptVendorUpdatesLink(`${listHash([hp])}&state=bogus`)!;
-    expect(next).toBe('#vendor-updates');
+  it('a value outside the vocabulary holds the list, whatever filter it had', () => {
+    for (const hash of ['#vendor-updates&state=bogus', '#vendor-updates&state=failing&lane=acer', `${listHash([hp])}&state=bogus`]) {
+      const next = adoptVendorUpdatesLink(hash)!;
+      expect(next).not.toMatch(/[&#](state|lane)=/);
+      expect(unreadableIn(next)).toBeTruthy();
+      expect(fleetCountsView(next)).toEqual({ apply: false, lane: null });
+    }
+  });
+
+  it('a filter that cannot be read is kept beside a state, known or not', () => {
+    for (const state of ['bogus', 'failing']) {
+      expect(unreadableIn(adoptVendorUpdatesLink(`#vendor-updates&vendor.filters=broken&state=${state}`)!)).toBe('broken');
+    }
+  });
+
+  it('an empty state is no link', () => {
+    expect(adoptVendorUpdatesLink('#vendor-updates&state=')).toBeNull();
   });
 });
 
@@ -77,6 +92,8 @@ describe('fleetCountsView', () => {
     expect(fleetCountsView(`${listHash([hp])}&vendor.q=lap`)).toEqual(hidden);
     expect(fleetCountsView('#vendor-updates&vendor.q=lap')).toEqual(hidden);
     expect(fleetCountsView('#vendor-updates&vendor.group=g1')).toEqual(hidden);
+    // A filter that cannot be read is not "no filter": the list shows nothing.
+    expect(fleetCountsView('#vendor-updates&vendor.filters=broken')).toEqual(hidden);
     expect(fleetCountsView('#vendor-updates&vendor.class=all')).toEqual(hidden);
   });
 });

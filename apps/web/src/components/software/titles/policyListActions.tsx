@@ -18,6 +18,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { knownTitleRemovalSummary } from '../removal/TitleRemovalStatus';
 import { bulkResultMessage } from '../../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
+import { useListSetChange } from '../../shared/list/useListSetChange';
 import {
   competitorList,
   SOFTWARE_POLICY_WOULD_NOT_APPLY,
@@ -253,6 +254,12 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   const [pendingClear, setPendingClear] = useState<PendingClear | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const resolveSeq = useRef(0);
+  // Another filter or search: what was chosen before it is dropped, asked or not.
+  useListSetChange(() => {
+    resolveSeq.current += 1;
+    setPending(null);
+    setPendingClear(null);
+  });
 
   /** One title by the row route, several in one bulk request; whether the write landed. */
   const writeTitles = useCallback(

@@ -233,6 +233,14 @@ func (c *seedCrashes) saveRate(rate float64) error {
 }
 
 func (c *seedCrashes) replace(name string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return c.replaceBytes(name, data)
+}
+
+func (c *seedCrashes) replaceBytes(name string, data []byte) error {
 	const tmp = "admission.tmp"
 	if stale, err := stateFileExists(c.dir, tmp); err != nil {
 		return err
@@ -241,7 +249,7 @@ func (c *seedCrashes) replace(name string, value any) error {
 			return err
 		}
 	}
-	return writeSeedRecord(c.dir, tmp, name, value, true)
+	return writeSeedBytes(c.dir, tmp, name, data, true)
 }
 
 // Outstanding entries can outnumber the manifest sample. Index their

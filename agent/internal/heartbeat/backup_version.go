@@ -396,6 +396,8 @@ func backupProtocolRetryDelay(n int) time.Duration {
 // when the helper answered (0 included), JSON null for all fields when it did
 // not (see HeartbeatPayload.BackupReadProtocolVersion).
 func (p *HeartbeatPayload) setBackupProtocols(v backupipc.ProtocolInfo, known bool) {
+	// Auto slicing is optional even on a version 1 helper.
+	p.BackupSeedAutoSlice = known && v.BackupSeedProtocolVersion == 1 && v.BackupSeedAutoSlice
 	if !known {
 		p.BackupReadProtocolVersion = nil
 		p.BackupIntegrityProtocolVersion = nil
@@ -474,7 +476,7 @@ func (h *Heartbeat) readInstalledBackupProtocols() backupProtocolProbe {
 // anything that is not a JSON object carrying an integer read version (the
 // field every helper with the flag prints): an answer overrides what the
 // server last stored, so output that merely decodes to zeros is not one. Every
-// field follows the same rule: a present field must be a non-negative
+// version field follows the same rule: a present field must be a non-negative
 // integer, and a negative or null one makes the whole output unreadable
 // (unknown). An absent integrity, write, Hyper-V checkpoint, manifest or seed
 // field (a helper that predates it) is 0.
