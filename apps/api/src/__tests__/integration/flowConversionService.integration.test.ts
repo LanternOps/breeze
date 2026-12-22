@@ -17,7 +17,7 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { automations, flowAutomationConversions, flows, scripts } from '../../db/schema';
 import { saveDraftFlow } from '../../services/flows/service';
@@ -33,6 +33,7 @@ import {
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { interactiveOrgAuth, interactivePartnerAuth, orgContext, partnerContext } from './helpers/flowRls';
 import { waitForLockWaiter } from './helpers/lockWaiters';
+import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -138,9 +139,35 @@ describe('flow conversion service (real Postgres, #5221 B1)', () => {
     const [edited, converted] = await Promise.allSettled([edit, bulk]);
     expect(edited, JSON.stringify(edited)).toMatchObject({ status: 'fulfilled' });
     // The edit committed first, so the bulk run converted the Job as it now is.
-    expect(converted, JSON.stringify(converted)).toMatchObject({ status: 'fulfilled', value: { ok: true, created: 2, skipped: {} } });
+    expect(converted, JSON.stringify(converted)).toMatchObject({ status: 'fulfilled', value: { ok: true, created: 2, skipped: {}, failed: {} } });
     expect(await ledgerFor(first.id)).toHaveLength(1);
     expect((await flowById((await ledgerFor(second.id))[0]!.flowId))!.name).toContain('Edited meanwhile');
+  });
+
+  // #12444: an unexpected database error in the middle of the list.
+  runDb('a Job that fails in the middle keeps the earlier conversions and the later ones still run', async () => {
+    const t = await tenant();
+    const actions = [{ type: 'run_script', scriptId: t.orgScript, whenOffline: 'queue' }];
+    const names = ['before', 'broken', 'after'].map((n) => `${n}-${randomUUID().slice(0, 8)}`);
+    const rows = [];
+    for (const [i, name] of names.entries()) {
+      rows.push(await job({ orgId: t.orgId, actions, name, createdAt: new Date(Date.UTC(2026, 6, i + 1)) }));
+    }
+    const admin = getTestDb();
+    await admin.execute(sql.raw(`
+      CREATE FUNCTION public.it_12444_refuse_flow() RETURNS trigger LANGUAGE plpgsql AS $f$
+      BEGIN RAISE EXCEPTION 'it-12444 internal detail'; END $f$;
+      CREATE TRIGGER it_12444_refuse_flow BEFORE INSERT ON public.flows
+      FOR EACH ROW WHEN (position('${names[1]}' in NEW.name) > 0) EXECUTE FUNCTION public.it_12444_refuse_flow();`));
+    try {
+      const r = await createConversionsForOwner(t.orgAuth, { ownerScope: 'organization' });
+      expect(r).toEqual({ ok: true, created: 2, skipped: {}, failed: { internal_error: 1 } });
+    } finally {
+      await admin.execute(sql.raw('DROP TRIGGER it_12444_refuse_flow ON public.flows; DROP FUNCTION public.it_12444_refuse_flow();'));
+    }
+    expect(await ledgerFor(rows[0]!.id)).toHaveLength(1);
+    expect(await ledgerFor(rows[1]!.id)).toHaveLength(0);
+    expect(await ledgerFor(rows[2]!.id)).toHaveLength(1);
   });
 
   runDb("draft is on the automation's axis", async () => {

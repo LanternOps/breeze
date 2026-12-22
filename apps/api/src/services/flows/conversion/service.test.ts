@@ -12,6 +12,7 @@ const dbh = vi.hoisted(() => ({
   inserts: [] as unknown[],
   locks: [] as string[],
   contexts: [] as string[],
+  afterCommit: [] as string[],
 }));
 
 vi.mock('../../../db', () => {
@@ -34,6 +35,7 @@ vi.mock('../../../db', () => {
     db: { select: chain, selectDistinctOn: chain, insert: chain, update: chain, execute: async () => [] },
     withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
     runOutsideDbContext: (fn: () => unknown) => fn(),
+    runAfterDbContextCommit: (label: string, work: () => unknown) => { dbh.afterCommit.push(label); work(); },
     withSystemDbAccessContext: async (fn: () => Promise<unknown>) => fn(),
     withDbAccessContext: async (ctx: { scope: string }, fn: () => Promise<unknown>) => { dbh.contexts.push(ctx.scope); return fn(); },
   };
@@ -41,9 +43,11 @@ vi.mock('../../../db', () => {
 vi.mock('./context', () => ({ loadConversionContext: vi.fn() }));
 vi.mock('../service', () => ({ saveDraftFlow: vi.fn() }));
 vi.mock('../../auditEvents', () => ({ writeAuditEvent: vi.fn(), requestLikeFromSnapshot: () => ({}) }));
+vi.mock('../../sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../../automationRuntime', () => ({ checkAutomationTargetsWithinSiteScope: vi.fn() }));
 
 import type { AuthContext } from '../../../middleware/auth';
+import { captureException } from '../../sentry';
 import { saveDraftFlow } from '../service';
 import { loadConversionContext } from './context';
 import { automationSourceDigest } from './convertAutomation';
@@ -98,6 +102,8 @@ beforeEach(() => {
   dbh.inserts.length = 0;
   dbh.locks.length = 0;
   dbh.contexts.length = 0;
+  dbh.afterCommit.length = 0;
+  vi.mocked(captureException).mockClear();
   vi.mocked(loadConversionContext).mockReset().mockResolvedValue(ctx());
   vi.mocked(saveDraftFlow).mockReset();
 });
@@ -252,9 +258,36 @@ describe('createConversionsForOwner', () => {
       [c], [{ id: CONV }],                        // c: a live generation exists
     );
     const r = await createConversionsForOwner(orgAuth(), { ownerScope: 'organization' });
-    expect(r).toEqual({ ok: true, created: 1, skipped: { managed_row: 1, conversion_exists: 1 } });
+    expect(r).toEqual({ ok: true, created: 1, skipped: { managed_row: 1, conversion_exists: 1 }, failed: {} });
     // One caller-scoped transaction for the listing and one per Job, never one for the whole list (#12444).
     expect(dbh.contexts).toEqual(['organization', 'organization', 'organization', 'organization']);
+  });
+
+  it('a Job that fails in the middle is counted with a safe reason and the rest still convert', async () => {
+    savedDraft();
+    const jobs = ['15151515-1515-4151-8151-151515151515', '16161616-1616-4161-8161-161616161616', '17171717-1717-4171-8171-171717171717', '18181818-1818-4181-8181-181818181818']
+      .map((id) => row({ id })) as [ReturnType<typeof row>, ReturnType<typeof row>, ReturnType<typeof row>, ReturnType<typeof row>];
+    const [a, b, c, d] = jobs;
+    const converts = (j: typeof a) => [[j], [], [j], [], [ledgerRow({ automationId: j.id })]];
+    dbh.results.push(
+      jobs,
+      ...converts(a),
+      new Error('relation "secret_table" does not exist'),                 // b: unexpected
+      Object.assign(new Error('deadlock detected'), { code: '40P01' }),    // c: lost a lock race
+      ...converts(d),
+    );
+    const r = await createConversionsForOwner(orgAuth(), { ownerScope: 'organization' });
+    expect(r).toEqual({ ok: true, created: 2, skipped: {}, failed: { internal_error: 1, busy: 1 } });
+    expect(JSON.stringify(r)).not.toContain('secret_table');
+    expect(captureException).toHaveBeenCalledTimes(2);
+    // Each conversion's audit waits for its own commit.
+    expect(dbh.afterCommit).toEqual(['flows.conversion.create_audit', 'flows.conversion.create_audit']);
+    for (const j of [b, c]) {
+      expect(captureException).toHaveBeenCalledWith(
+        expect.any(Error), undefined,
+        { org_id: ORG, automation_id: j.id, flow_site: 'conversion.bulk' }, { fingerprint: ['flow', 'conversion.bulk'] },
+      );
+    }
   });
 
   it('a partner-wide bulk needs the partner-wide capability', async () => {

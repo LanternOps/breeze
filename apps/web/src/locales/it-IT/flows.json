@@ -810,6 +810,8 @@
       "convertAll": "Avvia l'ombra per tutte le attività convertibili",
       "converting": "Avvio…",
       "bulkSummary": "Avviate {{created}}, saltate {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} attività non riuscita. Riprova.",
+      "bulkFailedJobs_other": "{{count}} attività non riuscite. Riprova.",
       "newJobOpensFlows": "Nuovo flusso"
     }
   },

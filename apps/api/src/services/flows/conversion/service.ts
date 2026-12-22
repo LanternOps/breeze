@@ -37,10 +37,10 @@ import {
   type FlowConversionSwitchBlocker,
   type FlowValidationResult,
 } from '@breeze/shared';
-import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction } from '../../../db';
+import { db, runAfterDbContextCommit, runOutsideDbContext, withDbAccessContext, withDbTransaction } from '../../../db';
 import { automations, flowAutomationConversions, type FlowAutomationConversionRow } from '../../../db/schema';
 import { dbAccessContextFromAuth, isInteractiveUserSession, type AuthContext } from '../../../middleware/auth';
-import { isPgUniqueViolation } from '../../../utils/pgErrors';
+import { isPgUniqueViolation, isTransientLockError } from '../../../utils/pgErrors';
 import { resolveWritableToolOrgId } from '../../aiToolWriteOrg';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../../auditEvents';
 import { checkAutomationTargetsWithinSiteScope } from '../../automationRuntime';
@@ -63,8 +63,11 @@ export type CreateConversionResult =
   | { ok: false; error: 'unconvertible'; findings: FlowConversionFinding[] }
   | { ok: false; error: 'draft_rejected'; reason: string | null; validation?: FlowValidationResult };
 
+/** Why a Job could not be converted, in words safe for the client: a lost lock race, or anything unexpected. */
+export type BulkFailureReason = 'busy' | 'internal_error';
+
 export type BulkConversionResult =
-  | { ok: true; created: number; skipped: Record<string, number> }
+  | { ok: true; created: number; skipped: Record<string, number>; failed: Partial<Record<BulkFailureReason, number>> }
   | { ok: false; error: 'interactive_session_required' | 'partner_wide_forbidden' | 'owner_forbidden'; message?: string };
 
 /** Bulk converts at most this many of an owner's Jobs per request; the rest are counted as `bulk_limit`. */
@@ -332,7 +335,9 @@ export async function createConversion(
         throw err;
       }
       if (!inserted) throw new Error('flow conversion insert returned no row');
-      auditCreated(auth, row, inserted);
+      // Written only if the transaction commits, as the switch's and the revert's are.
+      const conversion = inserted;
+      runAfterDbContextCommit('flows.conversion.create_audit', () => auditCreated(auth, row, conversion));
       return { ok: true, conversion: toConversionDto(inserted, result.sourceDigest) };
     });
   } catch (err) {
@@ -356,7 +361,8 @@ function skipReason(r: Exclude<CreateConversionResult, { ok: true }>): string {
  * draft write holds the partner-export locks until its transaction commits
  * (#12444): one transaction for the whole list would block the partner's other
  * exported writes for as long as it runs, and could deadlock with a Job edit,
- * which locks its row first. The route is in selfManagedDbContextRoutes.ts, so no
+ * which locks its row first. A Job that fails unexpectedly is reported, counted
+ * under `failed` with a safe reason, and the next one runs. The route is in selfManagedDbContextRoutes.ts, so no
  * request transaction stays open around the list.
  */
 export async function createConversionsForOwner(
@@ -391,13 +397,28 @@ export async function createConversionsForOwner(
 
   let created = 0;
   const skipped: Record<string, number> = {};
+  const failed: Partial<Record<BulkFailureReason, number>> = {};
   for (const [i, row] of rows.entries()) {
     if (i >= BULK_CONVERSION_LIMIT) {
       skipped.bulk_limit = (skipped.bulk_limit ?? 0) + 1;
       continue;
     }
-    const r = await inOwnTransaction(() =>
-      createConversion(auth, row.id, { expectedSourceDigest: automationSourceDigest(row) }));
+    let r: CreateConversionResult;
+    try {
+      r = await inOwnTransaction(() =>
+        createConversion(auth, row.id, { expectedSourceDigest: automationSourceDigest(row) }));
+    } catch (err) {
+      const reason: BulkFailureReason = isTransientLockError(err) ? 'busy' : 'internal_error';
+      failed[reason] = (failed[reason] ?? 0) + 1;
+      console.error(`[flows] bulk conversion failed (automation=${row.id})`, err);
+      captureException(
+        err,
+        undefined,
+        { ...(row.orgId ? { org_id: row.orgId } : {}), automation_id: row.id, flow_site: 'conversion.bulk' },
+        { fingerprint: ['flow', 'conversion.bulk'] },
+      );
+      continue;
+    }
     if (r.ok) {
       created += 1;
       continue;
@@ -405,7 +426,7 @@ export async function createConversionsForOwner(
     const reason = skipReason(r);
     skipped[reason] = (skipped[reason] ?? 0) + 1;
   }
-  return { ok: true, created, skipped };
+  return { ok: true, created, skipped, failed };
 }
 
 // ── read ───────────────────────────────────────────────────────────────────

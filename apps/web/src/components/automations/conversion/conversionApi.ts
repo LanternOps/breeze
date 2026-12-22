@@ -175,7 +175,12 @@ export function createConversion(automationId: string, expectedSourceDigest: str
 export interface BulkConversionResult {
   created: number;
   skipped: Record<string, number>;
+  /** Jobs that failed unexpectedly, by reason; the others are converted. */
+  failed: Record<string, number>;
 }
+
+export const countOf = (reasons: Record<string, number> | undefined): number =>
+  Object.values(reasons ?? {}).reduce((a, n) => a + n, 0);
 
 export function createConversionsBulk(
   body: { ownerScope: 'organization'; orgId?: string } | { ownerScope: 'partner' },
@@ -183,7 +188,8 @@ export function createConversionsBulk(
   return runAction<BulkConversionResult>({
     request: () => fetchWithAuth(`${BASE}/bulk`, postInit(body)),
     errorFallback: i18n.t('flows:conversion.errors.bulkFailed'),
-    successMessage: (r) => i18n.t('flows:conversion.toast.bulkCreated', { count: r?.created ?? 0 }),
+    // Empty = no success toast: with failures the banner reports them instead.
+    successMessage: (r) => (countOf(r?.failed) > 0 ? '' : i18n.t('flows:conversion.toast.bulkCreated', { count: r?.created ?? 0 })),
     friendly,
   });
 }

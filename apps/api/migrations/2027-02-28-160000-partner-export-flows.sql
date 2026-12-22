@@ -25,10 +25,26 @@
 
 SELECT set_config('breeze.scope', 'system', true);
 
--- Every table this file locks, up front and in the writers' order: an enable, a
--- draft delete and an org merge write flows before flow_versions, and an
--- organization insert and a configuration write both reach the state table last.
-LOCK TABLE public.organizations, public.flows, public.flow_versions IN SHARE ROW EXCLUSIVE MODE;
+-- Every table this file locks, up front, each wait bounded at 5 s. A lock that is
+-- queued for makes later writers of that table queue behind it, so the tables
+-- others need most come last: organizations is held only while the export state
+-- table, which every configuration write and export needs, is waited for.
+--
+-- No single order matches every writer. A flow enable writes flows, then
+-- flow_versions, and reaches the state table through the export triggers; an
+-- organization insert reaches the state table after organizations. But a
+-- conversion switch with generated scripts writes scripts, and so the state
+-- table, BEFORE it updates flows (an org merge moves other configuration first
+-- too). Against such a writer one side can lose with a deadlock.
+--
+-- What an operator sees when a wait runs out: the API stops during start with
+-- "canceling statement due to lock timeout" (55P03; "deadlock detected", 40P01,
+-- in the case above) after "[auto-migrate] Applying:
+-- 2027-02-28-160000-partner-export-flows.sql". Nothing of this file is kept, and
+-- the next start tries it again.
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.flows, public.flow_versions, public.organizations IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE public.partner_export_configuration_org_state IN ACCESS EXCLUSIVE MODE;
 
 ALTER TABLE public.partner_export_configuration_org_state
   DROP CONSTRAINT IF EXISTS partner_export_configuration_org_state_resource_check;

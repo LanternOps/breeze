@@ -91,6 +91,7 @@ import {
   grantRolePermissions,
 } from './db-utils';
 import { interactiveOrgAuth, interactivePartnerAuth, orgContext, partnerContext } from './helpers/flowRls';
+import { waitForLockWaiter } from './helpers/lockWaiters';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -419,7 +420,8 @@ describe('flow conversion revert (real Postgres, #5221 B4)', () => {
       cIntent: (await system(() => db.select().from(actionIntents).where(eq(actionIntents.id, cRun.intentId))))[0]!,
     };
 
-    const disabled = await disableDrainedRevertedFlows();
+    const { disabled, failures } = await disableDrainedRevertedFlows();
+    expect(failures).toBe(0);
     expect(disabled.map((x) => x.id)).toContain(a.flowId);
     for (const kept of [b, c, d, e, f]) expect(disabled.map((x) => x.id)).not.toContain(kept.flowId);
 
@@ -433,9 +435,49 @@ describe('flow conversion revert (real Postgres, #5221 B4)', () => {
     expect((await system(() => db.select().from(actionIntents).where(eq(actionIntents.id, cRun.intentId))))[0]).toEqual(before.cIntent);
 
     // A second pass finds nothing more of ours.
-    const again = await disableDrainedRevertedFlows();
+    const { disabled: again } = await disableDrainedRevertedFlows();
     for (const x of [a, b, c, d, e, f]) expect(again.map((y) => y.id)).not.toContain(x.flowId);
   });
+
+  // #12444: disabling a flow takes its partner's export locks until commit. One
+  // partner whose locks are held (an org merge) must not make the others wait.
+  runDb('a partner whose export locks are held does not block another drained partner', async () => {
+    const aged = LEGACY_DRAIN_MIN_MS + 86_400_000;
+    // The export locks are taken in partner order, so the held partner sorts last.
+    const [free, busy] = [await tenant(), await tenant()].sort((x, y) => (x.partnerId < y.partnerId ? -1 : 1)) as [Tenant, Tenant];
+    const inFree = await switched(free, await job(free, { trigger: { type: 'manual' } }));
+    const inBusy = await switched(busy, await job(busy, { trigger: { type: 'manual' } }));
+    await revertedAt(inFree.conversionId, aged + 60_000);
+    await revertedAt(inBusy.conversionId, aged);
+
+    let locksHeld!: () => void;
+    const held = new Promise<void>((resolve) => { locksHeld = resolve; });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    // What the merge takes, for as long as it runs.
+    const merge = system(async () => {
+      await db.execute(sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${busy.orgId}]::uuid[])`);
+      locksHeld();
+      await released;
+    });
+    await held;
+    const drain = disableDrainedRevertedFlows();
+    let write: PromiseSettledResult<unknown>;
+    try {
+      await waitForLockWaiter('the reconciler');
+      [write] = await Promise.allSettled([system(async () => {
+        await db.execute(sql`SET LOCAL lock_timeout = '3s'`);
+        await db.update(flows).set({ name: 'Edited meanwhile' }).where(eq(flows.id, inFree.flowId));
+      })]) as [PromiseSettledResult<unknown>];
+    } finally {
+      release();
+      await merge;
+    }
+    const { disabled, failures } = await drain;
+    expect(write.status, String((write as PromiseRejectedResult).reason?.cause ?? '')).toBe('fulfilled');
+    expect(failures).toBe(0);
+    expect(disabled.map((x) => x.id)).toEqual(expect.arrayContaining([inFree.flowId, inBusy.flowId]));
+  }, 90_000);
 
   runDb('counters increment atomically under concurrency, only while shadow and only for the judged draft', async () => {
     const t = await tenant();

@@ -810,6 +810,8 @@
       "convertAll": "Start shadow for all convertible",
       "converting": "Starting…",
       "bulkSummary": "Started {{created}}, skipped {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} job failed. Try again.",
+      "bulkFailedJobs_other": "{{count}} jobs failed. Try again.",
       "newJobOpensFlows": "New flow"
     }
   },

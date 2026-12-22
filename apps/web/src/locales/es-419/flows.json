@@ -810,6 +810,8 @@
       "convertAll": "Iniciar sombra para todos los convertibles",
       "converting": "Iniciando…",
       "bulkSummary": "Iniciados {{created}}, omitidos {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} trabajo falló. Inténtalo de nuevo.",
+      "bulkFailedJobs_other": "{{count}} trabajos fallaron. Inténtalo de nuevo.",
       "newJobOpensFlows": "Flujo nuevo"
     }
   },

@@ -810,6 +810,8 @@
       "convertAll": "Dönüştürülebilir tümü için gölge başlat",
       "converting": "Başlatılıyor…",
       "bulkSummary": "{{created}} başlatıldı, {{skipped}} atlandı.",
+      "bulkFailedJobs_one": "{{count}} iş başarısız oldu. Tekrar deneyin.",
+      "bulkFailedJobs_other": "{{count}} iş başarısız oldu. Tekrar deneyin.",
       "newJobOpensFlows": "Yeni akış"
     }
   },

@@ -138,7 +138,8 @@ flowConversionRoutes.post('/bulk', ...requireConversionWrite, zValidator('json',
     ...(body.orgId ? { orgId: body.orgId } : {}),
   });
   if (!result.ok) return failure(c, BULK_STATUS, result);
-  return c.json({ created: result.created, skipped: result.skipped });
+  // 200 also when some Jobs failed: the others are committed, and the page shows the counts.
+  return c.json({ created: result.created, skipped: result.skipped, failed: result.failed });
 });
 
 flowConversionRoutes.get('/', zValidator('query', listQuerySchema), async (c) => {

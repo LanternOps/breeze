@@ -810,6 +810,8 @@
       "convertAll": "Démarrer le mode fantôme pour toutes les tâches convertibles",
       "converting": "Démarrage…",
       "bulkSummary": "{{created}} démarré(s), {{skipped}} ignoré(s).",
+      "bulkFailedJobs_one": "Échec de {{count}} tâche. Réessayez.",
+      "bulkFailedJobs_other": "Échec de {{count}} tâches. Réessayez.",
       "newJobOpensFlows": "Nouveau flux"
     }
   },

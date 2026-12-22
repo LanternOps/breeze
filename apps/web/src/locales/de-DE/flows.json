@@ -810,6 +810,8 @@
       "convertAll": "Schattenlauf für alle umwandelbaren starten",
       "converting": "Wird gestartet …",
       "bulkSummary": "{{created}} gestartet, {{skipped}} übersprungen.",
+      "bulkFailedJobs_one": "{{count}} Auftrag ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "bulkFailedJobs_other": "{{count}} Aufträge sind fehlgeschlagen. Versuchen Sie es erneut.",
       "newJobOpensFlows": "Neuer Ablauf"
     }
   },

@@ -15,6 +15,9 @@ const h = vi.hoisted(() => ({
   enqueue: vi.fn(async () => 'job'),
   pauseFlow: vi.fn(async () => {}),
   durable: true,
+  onQuery: undefined as ((q: string) => void) | undefined,
+  txSeq: 0,
+  updateTx: [] as number[],
   inTx: false,
   enqueuedInTx: [] as boolean[],
   failOn: new Map<string, Error>(),
@@ -30,6 +33,8 @@ vi.mock('../db', () => ({
     execute: vi.fn(async (q: SQL) => {
       const text = render(q);
       h.queries.push(text);
+      if (text.includes('UPDATE flows')) h.updateTx.push(h.txSeq);
+      h.onQuery?.(text);
       for (const [marker, err] of h.failOn) if (text.includes(marker)) throw err;
       for (const [marker, rows] of h.responses) if (text.includes(marker)) return rows;
       return [];
@@ -37,6 +42,7 @@ vi.mock('../db', () => ({
   },
   withSystemDbAccessContext: async (fn: () => unknown) => {
     h.inTx = true;
+    h.txSeq += 1;
     try { return await fn(); } finally { h.inTx = false; }
   },
   runOutsideDbContext: (fn: () => unknown) => fn(),
@@ -65,6 +71,8 @@ beforeEach(() => {
   h.enqueuedInTx.length = 0;
   h.failOn.clear();
   h.durable = true;
+  h.onQuery = undefined;
+  h.updateTx.length = 0;
 });
 
 describe('reconcileFlowRuns', () => {
@@ -213,9 +221,13 @@ describe('reconcileFlowRuns', () => {
     const summary = await reconcileFlowRuns();
     expect(summary.disabledRevertedFlows).toBe(1);
 
-    const q = h.queries.find((s) => s.includes("fac.state = 'reverted'"))!;
-    // One statement: the flow alone flips, with no publication and no pause reason.
+    const [pick, q] = h.queries.filter((s) => s.includes("fac.state = 'reverted'")) as [string, string];
+    // The pick writes nothing; each flow is disabled in its own transaction (#12444).
+    expect(pick).not.toContain('UPDATE flows');
+    expect(pick).toContain('LIMIT 500 FOR UPDATE OF f SKIP LOCKED');
+    // One statement per flow, drained re-checked: the flow alone flips, with no publication and no pause reason.
     expect(q.trim()).toMatch(/^WITH drained AS/);
+    expect(q).toContain('f.id = ');
     expect(q).toContain("SET status = 'disabled', enabled_publication_seq = NULL, paused_reason = NULL");
     expect(q).toContain("f.status IN ('enabled', 'paused')");
     expect(q).toContain(`fac.revert_at < now() - interval '${LEGACY_DRAIN_MIN_MS} milliseconds'`);
@@ -223,7 +235,7 @@ describe('reconcileFlowRuns', () => {
     expect(q).toMatch(/NOT EXISTS \( ?SELECT 1 FROM flow_runs r WHERE r\.flow_id = f\.id AND r\.status NOT IN \(/);
     for (const status of TERMINAL_FLOW_RUN_STATUSES) expect(q).toContain(`'${status}'`);
     expect(q).toContain("i.status NOT IN ('completed', 'failed', 'rejected', 'expired', 'cancelled')");
-    expect(q).toContain('LIMIT 500 FOR UPDATE OF f SKIP LOCKED');
+    expect(q).toContain('LIMIT 1 FOR UPDATE OF f SKIP LOCKED');
     // Cancels nothing: no run, intent or step is written.
     expect(h.queries.some((s) => /UPDATE (flow_runs|action_intents|flow_run_steps)/.test(s))).toBe(false);
     expect(h.enqueue).not.toHaveBeenCalled();
@@ -231,6 +243,26 @@ describe('reconcileFlowRuns', () => {
       action: 'flow.disable', resourceType: 'flow', resourceId: flowId, actorType: 'system',
       details: { reason: 'flow_conversion_reverted_drained', conversionId },
     }));
+  });
+
+  it('(f) disables each drained flow in its own transaction, and one failure does not stop the others', async () => {
+    const rows = [1, 2, 3].map((n) => ({
+      id: `ffffffff-0000-4000-8000-00000000000${n}`, org_id: `cccccccc-0000-4000-8000-00000000000${n}`, partner_id: null, name: `F${n}`, conversion_id: id(n),
+    }));
+    h.responses.set("fac.state = 'reverted'", rows as unknown as { id: string }[]);
+    let updates = 0;
+    h.onQuery = (q) => { if (q.includes('UPDATE flows') && (updates += 1) === 2) throw new Error('lock timeout'); };
+    const err = await reconcileFlowRuns().then(() => null, (e: unknown) => e);
+    expect(updates).toBe(3);
+    expect(new Set(h.updateTx).size).toBe(3);
+    expect(err).toBeInstanceOf(FlowRunReconcileError);
+    expect((err as FlowRunReconcileError).summary).toMatchObject({ disabledRevertedFlows: 2, disableFailures: 1 });
+    expect(h.capture).toHaveBeenCalledWith(
+      expect.any(Error),
+      undefined,
+      { org_id: rows[1]!.org_id, flow_id: rows[1]!.id, flow_site: 'reconciler.disable_reverted_flow' },
+      { fingerprint: ['flow', 'reconciler.disable_reverted_flow'] },
+    );
   });
 
   it('(f) a failing drain statement is collected like any clause', async () => {

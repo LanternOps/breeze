@@ -21,8 +21,9 @@
  *  (f) W06 (#5221) B4, Decision 7: the flow of a REVERTED legacy-Job
  *      conversion becomes `disabled` once the revert is older than
  *      LEGACY_DRAIN_MIN_MS and the flow has drained — no non-terminal run and
- *      no open intent. One statement; it cancels nothing (a revert closed the
- *      flow's admission at once; this only retires the drained flow).
+ *      no open intent. One statement and one transaction per flow (#12444);
+ *      it cancels nothing (a revert closed the flow's admission at once; this
+ *      only retires the drained flow).
  *
  * Each clause runs in its own try/catch, so one failing clause never starves
  * the rest; any clause, enqueue or pause failure then fails the pass as a
@@ -65,6 +66,8 @@ export interface FlowRunReconcileSummary {
   disabledRevertedFlows: number;
   enqueueFailures: number;
   pauseFailures: number;
+  /** (f) flows that could not be disabled this pass. */
+  disableFailures: number;
 }
 
 /**
@@ -78,7 +81,7 @@ export class FlowRunReconcileError extends AggregateError {
   constructor(errors: unknown[], summary: FlowRunReconcileSummary) {
     super(
       errors,
-      `${LOG} pass failed: ${errors.length} clause error(s), ${summary.enqueueFailures} enqueue failure(s), ${summary.pauseFailures} pause failure(s)`,
+      `${LOG} pass failed: ${errors.length} clause error(s), ${summary.enqueueFailures} enqueue failure(s), ${summary.pauseFailures} pause failure(s), ${summary.disableFailures} disable failure(s)`,
     );
     this.name = 'FlowRunReconcileError';
     this.summary = summary;
@@ -158,17 +161,12 @@ const TERMINAL_RUN_STATUSES = sql.raw(TERMINAL_FLOW_RUN_STATUSES.map((st) => `'$
 const DRAIN_INTERVAL = sql.raw(`interval '${LEGACY_DRAIN_MIN_MS} milliseconds'`);
 
 /**
- * (f) One statement: pick (SKIP LOCKED) the live flows of reverted
- * generations older than LEGACY_DRAIN_MIN_MS with no non-terminal run and no
- * open intent, and disable them — `enabled_publication_seq` and the pause
- * reason cleared as disableFlow clears them, and NOTHING else written: no run,
- * step or intent is touched. Holding the flow row lock, no run can be
- * admitted in between (createFlowRun locks the flow FOR SHARE, and refuses a
- * reverted generation's flow anyway), so "drained" cannot go stale.
+ * (f) The live flows of reverted generations older than LEGACY_DRAIN_MIN_MS
+ * with no non-terminal run and no open intent (SKIP LOCKED); `flowId` narrows
+ * the pick to that flow.
  */
-const drainedRevertedFlows = (): SQL => sql`
-  WITH drained AS (
-    SELECT f.id, fac.id AS conversion_id FROM flows f
+const drainedRevertedFlows = (flowId?: string): SQL => sql`
+    SELECT f.id, f.org_id, f.partner_id, fac.id AS conversion_id FROM flows f
     JOIN flow_automation_conversions fac ON fac.flow_id = f.id
     WHERE fac.state = 'reverted'
       AND fac.revert_at < now() - ${DRAIN_INTERVAL}
@@ -177,8 +175,19 @@ const drainedRevertedFlows = (): SQL => sql`
       AND NOT EXISTS (
         SELECT 1 FROM action_intents i JOIN flow_runs r ON r.id = i.requesting_flow_run_id
         WHERE r.flow_id = f.id AND i.status NOT IN (${TERMINAL_INTENT_STATUSES}))
+      ${flowId === undefined ? sql.empty() : sql`AND f.id = ${flowId}::uuid`}
     ORDER BY fac.revert_at
-    LIMIT ${LIMIT} FOR UPDATE OF f SKIP LOCKED
+    LIMIT ${flowId === undefined ? LIMIT : sql.raw('1')} FOR UPDATE OF f SKIP LOCKED`;
+
+/**
+ * One statement: the flow, picked again under its row lock, is disabled —
+ * `enabled_publication_seq` and the pause reason cleared as disableFlow clears
+ * them, and NOTHING else written: no run, step or intent is touched. Holding
+ * the row lock, no run can be admitted in between (createFlowRun locks the flow
+ * FOR SHARE, and refuses a reverted generation's flow anyway), so "drained"
+ * cannot go stale.
+ */
+const disableDrainedRevertedFlow = (flowId: string): SQL => sql`WITH drained AS (${drainedRevertedFlows(flowId)}
   )
   UPDATE flows SET status = 'disabled', enabled_publication_seq = NULL, paused_reason = NULL, updated_at = now()
   FROM drained WHERE flows.id = drained.id
@@ -192,13 +201,46 @@ export interface DisabledRevertedFlow {
   conversion_id: string;
 }
 
+export interface DisableRevertedFlowsResult {
+  disabled: DisabledRevertedFlow[];
+  failures: number;
+}
+
 /**
- * Clause (f) alone (exported for the integration suite). A failing statement
- * throws; the audit of each disabled flow is best effort.
+ * Clause (f) alone (exported for the integration suite). A failing pick
+ * throws; a flow that cannot be disabled is reported and counted, and the
+ * others are still disabled. The audit of each disabled flow is best effort.
+ *
+ * One transaction per flow (#12444): disabling a flow takes its partner's
+ * export locks until commit, so one statement over many partners would make
+ * all of them wait for whichever one is busy.
  */
-export async function disableDrainedRevertedFlows(): Promise<DisabledRevertedFlow[]> {
-  const rows = (await inFreshSystemTx(() => db.execute(drainedRevertedFlows()), 'flowRunReconciler.revertedFlows')) as unknown as DisabledRevertedFlow[];
-  for (const row of rows) {
+export async function disableDrainedRevertedFlows(): Promise<DisableRevertedFlowsResult> {
+  const candidates = await selectRows(drainedRevertedFlows(), 'flowRunReconciler.revertedFlows');
+  const disabled: DisabledRevertedFlow[] = [];
+  let failures = 0;
+  for (const flow of candidates) {
+    let row: DisabledRevertedFlow | undefined;
+    try {
+      [row] = (await inFreshSystemTx(
+        () => db.execute(disableDrainedRevertedFlow(flow.id)),
+        'flowRunReconciler.disableRevertedFlow',
+      )) as unknown as DisabledRevertedFlow[];
+    } catch (err) {
+      failures += 1;
+      console.error(`${LOG} disable failed (flow=${flow.id} org=${flow.org_id ?? '-'} partner=${flow.partner_id ?? '-'})`, err);
+      // Fingerprinted: a flow that cannot be disabled fails again every 60 s.
+      captureException(
+        asError(err),
+        undefined,
+        flowTags({ org_id: flow.org_id, partner_id: flow.partner_id, flow_id: flow.id, flow_site: 'reconciler.disable_reverted_flow' }),
+        { fingerprint: ['flow', 'reconciler.disable_reverted_flow'] },
+      );
+      continue;
+    }
+    // No longer drained, or locked by someone else: the next pass looks again.
+    if (!row) continue;
+    disabled.push(row);
     try {
       writeAuditEvent(requestLikeFromSnapshot({}), {
         orgId: row.org_id,
@@ -215,8 +257,8 @@ export async function disableDrainedRevertedFlows(): Promise<DisabledRevertedFlo
       console.error(`${LOG} audit of disabled reverted flow ${row.id} failed`, err);
     }
   }
-  if (rows.length > 0) console.log(`${LOG} disabled ${rows.length} drained flow(s) of reverted conversions`);
-  return rows;
+  if (disabled.length > 0) console.log(`${LOG} disabled ${disabled.length} drained flow(s) of reverted conversions`);
+  return { disabled, failures };
 }
 
 async function enqueueAll(rows: ReconcileRow[], summary: FlowRunReconcileSummary): Promise<void> {
@@ -286,7 +328,7 @@ const RUN_CLAUSES: ReadonlyArray<readonly [RunClauseKey, () => SQL, string]> = [
 export async function reconcileFlowRuns(): Promise<FlowRunReconcileSummary> {
   const summary: FlowRunReconcileSummary = {
     queued: 0, awaitingApproval: 0, leaseExpired: 0, overdueWaits: 0, pausedEventFlows: 0, disabledRevertedFlows: 0,
-    enqueueFailures: 0, pauseFailures: 0,
+    enqueueFailures: 0, pauseFailures: 0, disableFailures: 0,
   };
   const errors: unknown[] = [];
   const clauseFailed = (err: unknown, site: string): void => {
@@ -312,17 +354,19 @@ export async function reconcileFlowRuns(): Promise<FlowRunReconcileSummary> {
     clauseFailed(err, 'reconciler.event_flows');
   }
   try {
-    summary.disabledRevertedFlows = (await disableDrainedRevertedFlows()).length;
+    const { disabled, failures } = await disableDrainedRevertedFlows();
+    summary.disabledRevertedFlows = disabled.length;
+    summary.disableFailures = failures;
   } catch (err) {
     clauseFailed(err, 'reconciler.reverted_flows');
   }
 
-  const failed = errors.length > 0 || summary.enqueueFailures > 0 || summary.pauseFailures > 0;
+  const failed = errors.length > 0 || summary.enqueueFailures > 0 || summary.pauseFailures > 0 || summary.disableFailures > 0;
   const acted = summary.queued + summary.awaitingApproval + summary.leaseExpired + summary.overdueWaits + summary.pausedEventFlows
     + summary.disabledRevertedFlows;
   if (failed) {
     console.error(
-      `${LOG} pass failed: ${errors.length} clause error(s), ${summary.enqueueFailures} enqueue failure(s) (retried next pass), ${summary.pauseFailures} pause failure(s)`,
+      `${LOG} pass failed: ${errors.length} clause error(s), ${summary.enqueueFailures} enqueue failure(s) (retried next pass), ${summary.pauseFailures} pause failure(s), ${summary.disableFailures} disable failure(s)`,
       summary,
     );
     throw new FlowRunReconcileError(errors, summary);

@@ -230,11 +230,24 @@ describe('JobsMigrationBanner', () => {
     expect(onConverted).toHaveBeenCalled();
   });
 
+  it('a job that failed in the middle: the page refreshes and says how many failed', async () => {
+    toast.showToast.mockReset();
+    api.createConversionsBulk.mockResolvedValue({ created: 2, skipped: { managed_row: 1 }, failed: { busy: 1, internal_error: 2 } });
+    const onConverted = vi.fn();
+    render(<JobsMigrationBanner canWrite orgId="o-1" onConverted={onConverted} />);
+    fireEvent.click(screen.getByTestId('jobs-migration-convert-all'));
+    expect((await screen.findByTestId('jobs-migration-failed')).textContent).toMatch(/3 jobs failed/);
+    expect(screen.getByTestId('jobs-migration-summary').textContent).toMatch(/2.*1/);
+    expect(onConverted).toHaveBeenCalledTimes(1);
+    expect(toast.showToast).toHaveBeenCalledTimes(1);
+    expect(toast.showToast).toHaveBeenCalledWith({ type: 'error', message: expect.stringMatching(/3 jobs failed/) });
+  });
+
   it.each([
-    ['a network failure toasts once and re-enables the button', new Error('net'), 1],
-    ['an ActionError (already toasted by runAction) is not toasted again', new ActionError('x', 500), 0],
-    ['a 401 is left to the auth redirect', new ActionError('Unauthorized', 401), 0],
-  ] as const)('bulk: %s', async (_name, failure, toasts) => {
+    ['a network failure toasts once and re-enables the button', new Error('net'), 1, 1],
+    ['an ActionError (already toasted by runAction) is not toasted again', new ActionError('x', 500), 0, 1],
+    ['a 401 is left to the auth redirect', new ActionError('Unauthorized', 401), 0, 0],
+  ] as const)('bulk: %s', async (_name, failure, toasts, refreshes) => {
     toast.showToast.mockReset();
     api.createConversionsBulk.mockRejectedValue(failure);
     const onConverted = vi.fn();
@@ -243,7 +256,8 @@ describe('JobsMigrationBanner', () => {
     fireEvent.click(button);
     await waitFor(() => expect(button.disabled).toBe(false));
     expect(toast.showToast).toHaveBeenCalledTimes(toasts);
-    expect(onConverted).not.toHaveBeenCalled();
+    // Jobs commit one by one, so a request that failed may still have converted some.
+    expect(onConverted).toHaveBeenCalledTimes(refreshes);
     expect(screen.queryByTestId('jobs-migration-summary')).toBeNull();
   });
 

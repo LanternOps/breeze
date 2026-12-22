@@ -158,11 +158,18 @@ describe('flow conversion routes', () => {
     expect(createConversion).not.toHaveBeenCalled();
   });
 
-  it('bulk returns the counts', async () => {
-    vi.mocked(createConversionsForOwner).mockResolvedValue({ ok: true, created: 2, skipped: { managed_row: 1 } });
+  it('bulk answers 200 with the counts when some Jobs failed', async () => {
+    vi.mocked(createConversionsForOwner).mockResolvedValue({ ok: true, created: 2, skipped: {}, failed: { busy: 1 } });
     const res = await post('/conversions/bulk', { ownerScope: 'organization', orgId: ORG });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ created: 2, skipped: { managed_row: 1 } });
+    expect(await res.json()).toEqual({ created: 2, skipped: {}, failed: { busy: 1 } });
+  });
+
+  it('bulk returns the counts', async () => {
+    vi.mocked(createConversionsForOwner).mockResolvedValue({ ok: true, created: 2, skipped: { managed_row: 1 }, failed: {} });
+    const res = await post('/conversions/bulk', { ownerScope: 'organization', orgId: ORG });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ created: 2, skipped: { managed_row: 1 }, failed: {} });
     expect(createConversionsForOwner).toHaveBeenCalledWith(expect.anything(), { ownerScope: 'organization', orgId: ORG });
   });
 
