@@ -2,380 +2,444 @@
 
 Refs #14842, Refs #14640
 
-> **For agentic workers:** use superpowers:executing-plans, one wave at a time. Read "The design" and
+> **For agentic workers:** use superpowers:executing-plans, one wave at a time. Read "Rulings", section 3 and
 > "Tenant and permission rules" before any wave.
 
-All `path:line` references are on commit `da4c4ecc955b38a16140672ab8ea7cfdc0c6f0ac` (`main`). **(V)** means
-the author read the lines. **(I)** means inferred, estimated or not tested. No code was run.
-
-Short names used below:
+All `path:line` references are on `main` at `345ef930c0c77df939a88256dca1500e915fe1e8`, which contains pull
+request 14862. **(V)** means the author read the lines. **(I)** means inferred, estimated or not tested. No
+code was run.
 
 | Short name | File |
 |---|---|
-| compliance worker | `apps/api/src/jobs/softwareComplianceWorker.ts` |
-| remediation worker | `apps/api/src/jobs/softwareRemediationWorker.ts` |
+| pass | the compliance check, `apps/api/src/jobs/softwareComplianceWorker.ts` |
+| job | `processRemediateDevice` in `apps/api/src/jobs/softwareRemediationWorker.ts` |
 | result helpers | `apps/api/src/routes/agents/helpers.ts` |
-| schema | `apps/api/src/db/schema/softwarePolicies.ts` |
-| the row | one `software_compliance_status` row: one device and one policy |
+| row | one `software_compliance_status` row: one device and one policy |
+| state | one row of the new table: one device, policy and application |
+
+Other paths without a folder are under `apps/api/src/`.
 
 ## Problem
 
 A software policy can uninstall applications by itself. It should try each application five times, then
-stop and say "gave up". Today the count belongs to the row, so all applications the policy blocks on a
-device share it. A lab run showed two faults, and the code explains both:
+stop. Today the count, the status and the errors belong to the row, so all applications the policy blocks on
+a device share them. A lab run showed two faults, and the code explains both:
 
 1. **Shared limit.** A second application can be given up on after fewer than five failures of its own.
 2. **Lost failure.** When one application is removed, the failed state and the errors of the others are
-   cleared. Software Inventory stops showing the failure until a later compliance pass.
+   cleared. Software Inventory stops showing the failure until a later pass.
 
-**Wanted:** attempts, last status and last error per application, device and policy. Five attempts each.
-Its own "gave up" each. A success clears only its own state.
+**Wanted:** attempts, last status and last error per application, device and policy. Five attempts each. Its
+own "gave up" each. A success clears only its own state.
+
+## Rulings
+
+These were open decisions. They are settled.
+
+| | Ruling | Reason |
+|---|---|---|
+| OD-1 | The state lives in a new table | The two inventory readers search by application name across all devices |
+| OD-2 | An application is its name, trimmed and lowercased | A command carries no vendor, and with the version in the key each update would start five new attempts |
+| OD-3 | Rows that gave up and name no failed application are held until a person acts | An upgrade must not start uninstalls that had stopped |
+| OD-4 | Cooldown and grace period stay per device and policy | Timing changes are a separate issue |
+| OD-5 | A policy edit does not reset a count | Most edits do not make an uninstall more likely to work |
+| OD-6 | A device move deletes the device's states | The reason text belongs to the previous organization's work |
+| OD-7 | "Gave up" shows until it is reset | Only a person can end it |
+| OD-8 | The install counter is not changed | Installs have another identity (catalog id) and no reported fault |
 
 ## What exists
 
-**Storage.** The row holds `remediation_status`, `last_remediation_attempt`, `remediation_errors` and
-`uninstall_remediation_attempts`, and is unique on (device, policy) (schema `:151-194`, V). The counter
-column came with `2027-02-25-100400-software-compliance-uninstall-attempts.sql`. No release tag contains
-it yet (V, `git tag --contains`), so few installations have counts in progress.
-
-**Compliance pass**, every 15 minutes (compliance worker `:90`, V):
-
-- It finds the violations that an armed rule may remove (`:1222`). None: counter to 0 (`:1225-1234`).
-- `pending` or `in_progress`: it waits (`:1240`). Counter at the limit: the whole row becomes `gave_up`,
-  with one audit entry that names no application (`:1241-1259`). Otherwise it queues the device after the
-  grace period and the cooldown (`:1261-1277`). (V)
-- It rewrites the row of every device it evaluated, changed or not (`:1282-1294`, `:1345-1347`, V).
-- If evaluation throws, it stores `unknown` with an empty violation list (`:1321-1327`, V).
-
-**Remediation job**, one per device and policy. It clears the row's errors (`:592-598`), queues one
-command per armed violation (`:693-752`) and adds **one** attempt, whatever the number of applications
-(`:799-806`). A person's retry sets the counter to 0 (`:804-805`). (V)
-
-**Results** (result helpers, V):
-
-- Failure: append an error with the application's name; the row becomes `failed` (`:1198-1226`).
-- Success: the row becomes `completed` and **all** errors are cleared (`:1251-1260`). This is fault 2.
-- Expired or timed out: `failed` (`:1377-1396`). Cancelled: `none`, one attempt given back, once no other
-  command of the row is open (`:1421-1454`).
-
-**Readers (V):**
-
-| Reader | Reads |
-|---|---|
-| Titles row, `services/softwareRemoval/summary.ts:187-209` | errors of every row, expanded and matched by name, up to 200 titles per page |
-| Drawer column, `services/deviceListQuery/projections/softwareRemoval.ts:87-98`, `:135`, `:146-151` | the same for one title, also as a filter |
-| `GET /software-policies/violations`, `routes/softwarePolicies.ts:567-571` | row status and the newest error |
-| Policy dashboard, `apps/web/src/components/software/ComplianceDashboard.tsx:108-110` | the same; the text says "5 attempts" as a fixed word (`locales/en/policies.json:2070`) |
-| AI tool, `services/aiToolsCompliance.ts:170`, `:197` | row status |
-
-`services/softwareRemoval/automatic.ts:15-19` already documents fault 2 as a known limit (V).
-
-**Pull request 14862** (head `d8afe3a219`, not merged when this was written) adds `finishedCounts` to
-`summary.ts`, a CSV text for the Removal column, and new policy defaults in the worker and the editor. It
-does not change the attempt logic (V). Every wave starts from a `main` that contains it.
+- **Row.** Unique on (device, policy). It holds `remediation_status`, `last_remediation_attempt`,
+  `remediation_errors` and `uninstall_remediation_attempts` (`db/schema/softwarePolicies.ts:151-194`, V).
+- **Pass**, every 15 minutes (`:90`). It gives up for the whole row at the limit (`:1236-1259`), else it
+  queues the device after the grace period and the cooldown (`:1261-1277`), and then marks **every** target
+  `pending`, also those whose job was dropped as a duplicate (`:1352-1370`). (V)
+- **Job.** It locks the device (`:333-342`), clears the errors (`:592-598`), queues one command per armed
+  violation and version (`:693-752`) and adds one attempt (`:799-806`). (V)
+- **Results.** A success sets the row to `completed` and clears **all** errors (result helpers `:1251-1260`,
+  V). That is fault 2.
+- **Transports.** Each updates the command row to its final status and calls the result helper later in the
+  same transaction (`routes/agents/commands.ts:575-619`, `:678-680`; `routes/agentWs.ts:3038-3071`,
+  `:3128-3131`, V).
+- **Removal runs** already derive one status from all commands of a target
+  (`services/softwareRemoval/outcomes.ts:143-161`, V). This plan uses the same function.
 
 ## The design
 
-### 1. One small table
+### 1. One table
 
-`software_policy_uninstall_states`: one row per device, policy and application, only for applications the
-policy has tried to remove.
+`software_policy_uninstall_states`, primary key `(device_id, policy_id, title_key)`.
 
 | Column | Meaning |
 |---|---|
-| `device_id`, `policy_id`, `title_key` | primary key; `title_key` = `lower(btrim(name))`, always computed in SQL by one helper, because JavaScript `trim()` removes more characters |
-| `software_name` | the name as last reported, for display |
+| `title_key`, `software_name` | `lower(btrim(name))`, computed in SQL by one helper; and the name for display |
+| `status` | `none`, `pending`, `failed`, `uninstalled`, `gave_up`, `held` (CHECK) |
 | `attempts` | integer, 0 or more |
-| `status` | `none`, `pending`, `failed`, `uninstalled`, `gave_up` (CHECK) |
-| `last_attempt_at`, `last_command_id` | last dispatch, and the command that last set the state. No foreign key: finished commands can be pruned (`jobs/deviceCommandRetention.ts:1-8`, V) |
-| `last_error`, `last_error_status`, `last_failed_at` | redacted reason, at most 500 characters |
-| `automatic` | whether the last command was queued by the policy itself, not by a person |
-| `updated_at` | |
+| `round_command_ids` | `uuid[]`: every command of the present round. No foreign key: finished commands can be pruned (`jobs/deviceCommandRetention.ts:1-10`, V) |
+| `round_started_at`, `round_automatic`, `round_counted` | start of the round; queued by the policy or by a person; whether it counts as an attempt |
+| `round_error` | the reason when the queue refused one or more versions |
+| `last_error`, `last_error_status`, `last_failed_at` | redacted reason, cut to 500 characters as removal runs do (`outcomes.ts:58-59`, `:107-117`, V) |
 
 - Foreign key `(device_id, policy_id)` to the row, `ON DELETE CASCADE`. The unique index it needs exists
-  (schema `:193`, V). Deleting a policy, a device or the row clears the state.
-- Foreign key `device_id` to `devices`, `ON DELETE CASCADE`. The contract tests find device tables by it
-  (`installBoundaryContract.integration.test.ts:92-131`, V).
-- Partial index `(title_key, device_id) WHERE status IN ('failed','gave_up')` for the inventory readers.
-- The reason is cut by `shortenSoftwareRemovalReason`, as removal runs do
-  (`services/softwareRemoval/outcomes.ts:50-59`, V).
+  (`db/schema/softwarePolicies.ts:193`, V).
+- Foreign key `device_id` to `devices`, `ON DELETE CASCADE`. Contract tests find device tables by it
+  (`__tests__/integration/installBoundaryContract.integration.test.ts:92-131`, V).
+- Partial index `(title_key, device_id) WHERE status IN ('failed','gave_up','held')`.
+- Two columns on the row for the daily guard (section 4): `uninstall_window_started_at`,
+  `uninstall_window_jobs`.
 
-**Why a table.** The titles row asks "which devices failed for these 200 names?" across all devices. An
-index answers that. Today the readers expand only rows that are `failed` or `gave_up` (`automatic.ts:49`, V).
-With "gave up" kept until it is reset (OD-7), that set grows and stays. An allowlist policy can also block
-many applications per device, and each result would rewrite the whole JSON document.
+**Write rate (I, arithmetic).** 10,000 devices, one policy, cooldown 120 minutes. The pass already rewrites
+10,000 rows per 15 minutes, about 11 per second. One application failing everywhere adds about 3 state
+writes per second, and stops after five rounds. The pass writes a state only when it changes.
 
-**Write rate (I, arithmetic only).** 10,000 devices, one policy, default cooldown of 120 minutes
-(compliance worker `:91`, V):
+### 2. The present columns become a roll-up
 
-| Case | State writes |
+They stay, so old readers and old processes keep working.
+
+| Column | Meaning |
 |---|---|
-| Today, for scale: rows rewritten by each pass | 10,000 per 15 minutes, about 11 per second |
-| One application failing everywhere: dispatch and result | 20,000 per 2 hours, about 3 per second |
-| Fifty applications failing on every device | about 140 per second, for at most five rounds, then none |
+| `remediation_status` | first that applies among applications the policy still arms and the device still has: `pending`, `failed`, `gave_up` (also for `held`), `uninstalled` (stored as `completed`), else `none` |
+| `uninstall_remediation_attempts` | the highest `attempts` of all kept states; a `held` state counts as the limit |
+| `remediation_errors` | one entry per failed, given-up or held application, newest last, at most 25, with name, command, message, status and time |
 
-The limit ends the writes. The pass writes a state only when it changes.
+- A compliant device still settles to `completed` first, as today (pass `:1083-1094`, V).
+- The policy page therefore shows the right status and newest reason with no change.
+- Device-wide reasons (cooldown, tenant not active, policy not armed) are still written to the row. They
+  last until the next roll-up. A row is `in_progress` only inside the job's own transaction.
 
-### 2. What an application is
+### 3. Rounds, locks and settling
 
-The name, trimmed and lowercased. Not the vendor and not the version.
+All state writes are in one new file, `services/softwareUninstallStates.ts`.
 
-- The command carries name and version, never the vendor (remediation worker `:721-727`, V). The queue
-  cancels by lowercased name (`services/softwarePolicyUninstallCancel.ts:47-62`, V).
-- With the version in the key, each update of the application would start five new attempts.
-- Two installed versions are two commands but **one** attempt, because one job queued both.
+#### 3.1 Lock order
 
-### 3. State changes
+**policy, device, command, row, states.** Skip what a path does not need. Never take an earlier one later.
+Several rows or devices: ascending id.
 
-All writes go through one new file, `apps/api/src/services/softwareUninstallStates.ts`.
+| Path | Locks |
+|---|---|
+| Job | policy `FOR SHARE`, device `FOR UPDATE`, row `FOR UPDATE`, states |
+| Result, both transports | device `FOR KEY SHARE` **before** the terminal update of the command, then command, row, states |
+| Organization move | device `FOR UPDATE`, commands, rows, states |
+| Cancel, expiry, timeout | command, row, states. They never create a state, so they need no device lock |
+| Policy save or delete | policy, commands, rows, states |
+| Pass | rows, states. It never creates a state |
+| A person's removal run | device (by the insert trigger of its commands), rows, states |
 
-**A round** is the commands one job queued for one application: one per installed version. A state stays
-`pending` until no command of that application and row is open. Then it settles once. A command belongs to
-the present round if its `created_at` is not before `last_attempt_at`. Both are SQL `now()` in the job's
-transaction, so they are equal within a round.
+Why the result needs the early lock: a new state has a foreign key to the device, and that check takes the
+key lock. The move holds the device and then wants the commands and rows (`services/deviceOrgMove/
+moveDeviceOrgInTransaction.ts:511-516`, `:677-721`, V). Taking the device after the command could deadlock.
+The audit apply result has the same problem and already solves it so
+(`services/auditApplyResultLock.ts:6-24`; called at `routes/agents/commands.ts:582` and
+`routes/agentWs.ts:3039`, V).
 
-| Event | Allowed from | Effect on that application only |
+- Extend that helper to every `software_uninstall` result, successful or not, and rename it. Both call sites
+  stay where they are. A device that is not visible any more is not locked, and then no state is written.
+- The job locks the policy **before** the device. "Keep removing" writes the policy and then queues commands
+  in one transaction (`services/softwareRemoval/run.ts:203-208`, `:271-275`, V), and that insert takes the
+  device key lock (`2027-01-02-120100-device-commands-incarnation.sql:57-61`, V).
+- The five locked reads of a policy use `FOR UPDATE` today (`routes/softwarePolicies.ts:230`;
+  `services/aiToolsCompliance.ts:418`, `:626`; `services/softwareInventoryDefaultLists.ts:260`, V).
+  Change them to `FOR NO KEY UPDATE`. A result holds the row and inserts an audit entry, whose
+  foreign key needs only the policy's key lock. With `FOR UPDATE` that could wait on a save that waits for
+  the same row (I).
+
+#### 3.2 A round
+
+A round is every command one job queued for one application: one per installed version. Its ids are the ids
+the queue returned.
+
+- **No round starts while one is open.** Open means that a command of `round_command_ids` is `pending` or
+  `sent`.
+- **Recompute, do not step.** After any change, `recomputeRound` locks the row, reads **all** commands of the
+  round in a new statement, and derives the outcome with `deriveRemovalTargetState`. The input is the
+  commands, `round_error` as the queue error, and as expected count the number of ids plus one if
+  `round_error` is set. A round with no ids at all is `failed`.
+- Two results at the same time are safe. The second waits for the row lock and then sees the first (I, tested
+  below).
+
+| Commands of the round | State |
+|---|---|
+| one is `pending` or `sent` | `pending` |
+| none open; one failed, timed out, expired or was refused by the queue | `failed`, with the joined reasons |
+| none open; all completed | `uninstalled`, reason cleared |
+| none open, none failed; one was cancelled | `none` |
+| a command row no longer exists | that command counts as failed: "no result was recorded" |
+
+So version 1 failed and version 2 timed out is `failed`. If version 2 then succeeds late, the round is still
+`failed`, because of version 1. If version 1 had succeeded, the late success makes it `uninstalled`.
+
+**Attempts.** An automatic round adds 1 when it starts (`round_counted` true). It gives the 1 back, once, only
+if **every** command was cancelled and has no `executed_at`, and no version was refused. If a late result
+changes that, the 1 is added again.
+
+**`gave_up` and `held` are sticky.** A recompute that gives `failed` updates the reason and keeps the status.
+Only `uninstalled` replaces them.
+
+#### 3.3 State table
+
+| Event | From | Effect on that application only |
 |---|---|---|
-| Automatic job queues it, or fails to queue it | any but `gave_up` | `attempts` + 1, once per job; the old error is cleared; `pending`, or `failed` with the reason |
-| Person's retry queues it | any | `attempts` = 0, error cleared, `pending` |
-| Command fails, expires or times out | `pending`, present round | store the reason. No other command open: `failed`. Else stay `pending` |
-| Command succeeds | `pending`, present round | no other command open: `failed` if this round stored a reason, else `uninstalled` |
-| Late success, after a timeout | `failed` or `gave_up`, and `last_command_id` is this command | `uninstalled`, error cleared |
-| Late failure | `failed`, `gave_up` | the reason is updated; the status stays |
-| Command is cancelled | `pending`, no other command open | `failed` if this round stored a reason, else `none` and `attempts` − 1 |
-| Result of an older round while a new one is `pending` | | nothing |
-| Pass finds `attempts` at the limit and the cooldown over | any but `pending`, `gave_up` | `gave_up`, one audit entry |
+| Job starts an automatic round | `none`, `failed`, `uninstalled`; `attempts` below the limit; no open round | `attempts` + 1, new ids, reason cleared, recompute |
+| Job starts a person's round | any, no open round | `attempts` = 0, new ids, reason cleared, recompute |
+| Job finds the round open, or the same uninstall in flight from another source | any | no change, no attempt. The row keeps today's treatment (job `:703-713`, `:778-798`, V) |
+| Job stops because the tenant is not active | any | applications not reached: no change |
+| Result, cancel, expiry or timeout of a command in the round | any | recompute |
+| Result of a command that is in no round (section 3.5) | any | adopt or ignore |
+| Pass: round closed, `attempts` at the limit, cooldown over | `none`, `failed`, `uninstalled` | `gave_up`, one audit entry with the application's name |
+| Pass: `pending`, but no command of the round is open | `pending` | recompute |
+| Pass: absence proven (section 4) | not `pending` | state deleted; `gave_up` and `held`: see section 4 |
+| A person removes the application from Software Inventory | no open round | state deleted, in every policy on those devices |
+| Device moved | any | deleted in the move, after its commands are cancelled |
 
-- **Two versions.** The failure of one version is kept, whatever the other does and in either order.
-- **A success does not reset `attempts`.** An uninstaller can report success and leave the application.
-  Only its absence from the violations proves the removal.
-- **The cooldown before "gave up"** gives the inventory time to report a success on the fifth attempt.
-- **Skipped by the job.** An application is not counted and its state does not change when its uninstall is
-  already in flight from this policy, is in flight from another source, or was not reached because the
-  tenant is not active. The row keeps today's treatment (remediation worker `:703-713`, `:742-745`,
-  `:754-787`, V).
-- **A result with no state** (queued by an old process) creates the state. `attempts` is the row's counter,
-  at least 1, for an automatic command, and 0 for a person's. A cancel, an expiry or a timeout creates
-  nothing. Nothing is created when the command was queued in another organization than the device's present
-  one.
-- **A lost result.** One `pending` state holds back the whole row, so the pass repairs it. When no command of
-  the application and row is open and the round ended more than 5 minutes ago, it settles from the
-  commands. If none exists any more, it sets `failed`. Removal runs already have such a repair
-  (`outcomes.ts:495-500`, V).
+The person's removal replaces today's reset of the whole row (`services/softwareRemoval/run.ts:159-180`, V).
+An open round is left alone there: its result settles it.
 
-**Lock order: device, row, states, everywhere.** The job already locks the device first (remediation worker
-`:333-342`, V), and so does the organization move. A new state needs a key lock on the device for its
-foreign key. So a result that may create a state takes `FOR KEY SHARE` on the device first, as
-`services/auditApplyResultLock.ts:18-24` does (V). Then the row `FOR UPDATE`, several rows ordered by id.
-Cancel, expiry and timeout never create a state, so they start at the row.
+#### 3.4 Facts at dispatch
 
-**The pass** groups the armed violations by application. It deletes states of applications no longer armed,
-except `pending` ones, whose result is still due. It skips this when evaluation failed, because the empty
-list then does not mean "gone". A full pass also deletes the states, except `pending` ones, of devices the
-policy no longer covers. It queues the device if at least one application is below its limit; the
-grace period is measured over those applications only.
+**Rule: the job decides on facts it reads under its locks, never on what the pass saw.** Before it queues an
+application it checks, in this order:
 
-The pass reads the row before it loads the inventory (compliance worker `:928`, `:947`, V), so a result can
-arrive in between. It therefore takes these decisions after the evaluation, just before it writes the rows:
-per chunk of 500 it locks the rows, reads the states again, then decides. The rows stay locked until the
-pass commits, which is about as long as its writes hold them today.
+1. The policy is active, not in audit mode, and owns the device. As today (`:310`, `:385-414`, `:446-527`,
+   V), but read under the policy lock, so a save that disarms waits for the job and then sees its commands.
+2. The policy still covers the device: the winner for this one device is this policy
+   (`services/featureConfigResolver.ts:1420`). A generated policy uses its own resolver (`:2183-2191`). Do not
+   use `remediationCoveredDeviceIds`: it expands every assigned device first (`:2235-2242`). (V)
+3. The application is still a violation: evaluate the device's present inventory against the present rules,
+   with the function the pass uses (`services/softwarePolicyService.ts:534`, `:631`, V). It must also be in
+   the row's stored violations, read under the row lock. An application in only one of the two is skipped.
+4. An automatic job: the present rules arm removal of **this** application (`matchArmedUninstallViolations`,
+   `softwarePolicyService.ts:335-359`, V), the grace period of the eligible applications is over, the cooldown
+   is over, the daily guard is not reached, and the state is not `gave_up`, not `held` and below the limit.
+5. A person's verified retry skips check 4 and the attempt limit, as today. It does not skip checks 1 to 3.
 
-**The job** reads the states again and leaves out applications at their limit. A person's retry leaves out
-none. Without this, one eligible application would bring back the exhausted ones.
+If nothing is left, no round starts and nothing is counted. The row gets its roll-up, never `pending`.
 
-### 4. The present columns stay, as a roll-up
+#### 3.5 Commands that are in no round
 
-| Column | New meaning |
+An old process queues commands without a state during the deploy. A keep-removing run queues a person's
+commands for the policy. The result carries all that is needed: name, time, requester and organization stay
+on a finished command (`services/sensitiveCommandPayload.ts:177-189`, `:206-225`, V).
+
+| Command compared with the state | Effect |
 |---|---|
-| `remediation_status` | the first that applies: any `pending`, `failed`, `gave_up`, `uninstalled` (stored as `completed`), else `none` |
-| `uninstall_remediation_attempts` | the highest `attempts` of the applications |
-| `remediation_errors` | one entry per failed application, newest last, at most 25 |
+| No state | new round with this command and its open siblings; `attempts` 1 if automatic, 0 if a person's |
+| Same `created_at` as the round, or newer while the round is open | added to the round |
+| Newer, round closed | new round with this command; automatic: `attempts` + 1; a person's: 0 |
+| Older than the round | ignored |
 
-- **Compliant wins.** The present rule that a compliant device settles to `completed` (compliance worker
-  `:1083-1094`, V) stays ahead of the roll-up.
-- An error entry keeps the application's name, message, command, status and time. Version and exit code are
-  dropped: no reader uses them, and the command keeps them. Given-up applications are included.
-- **The row is still written directly** by the pass when it queues a device (`:1360-1370`), by the retry
-  route (`routes/softwarePolicies.ts:1247-1255`) and by the job (`in_progress`, and its device-wide reasons:
-  cooldown, not armed, tenant not active). The roll-up is recomputed only when a state changes. A result
-  that arrives while a job waits in the queue can replace the row's `pending`, as it can today. The job
-  still runs, and an automatic job has a fixed id, so it is not queued twice (remediation worker `:1547`, V).
+- Only a **result** adopts. A cancel, expiry or timeout of an unknown command changes only the row, as today.
+- `round_started_at` is SQL `now()` in the job's transaction, as is the commands' `created_at`. That column
+  has no time zone and is stored as UTC (`outcomes.ts:436-437`, V). Compare it with `AT TIME ZONE 'UTC'`.
+- Nothing is written when `submitted_org_id` is set and is not the device's present organization.
+- Open siblings are found through the index on open commands per device
+  (`2027-01-02-120200-device-install-incarnation-validate.sql:103-105`, V).
 
-Old readers and old processes keep working. The counter column can be dropped one release later. The cooldown and the grace period stay per device and policy (OD-4).
+#### 3.6 Nothing stays pending
 
-### 5. Rows with a count in progress
+`pending` can be left with nothing behind it in three ways: the queue dropped the job as a duplicate and the
+pass marked the row anyway (job `:1549-1553`, pass `:1354-1370`, V); the job threw, and its own failure
+write (`:835-852`) was in the transaction that rolled back (`:1397`; `db/index.ts:1147-1148`, `:1247-1248`,
+V; the effect is I); or a settle failed and was only logged (`jobs/staleCommandReaper.ts:388-402`, V).
 
-A second migration, in W2 with the code that uses the table, fills it once. If W1 filled it, the copies would be
-stale by the time W2 runs. Only rows with a counter above 0 are read:
+- **Accepted ids.** `scheduleSoftwareRemediation` returns the device ids it enqueued, as its install sibling
+  already does (job `:1590-1606`, V). The pass marks only those. The retry route locks and marks its rows
+  first, enqueues, then gives the devices that were not accepted their roll-up. Today it enqueues first
+  (`routes/softwarePolicies.ts:1232-1256`, V), so a fast job could be overwritten.
+- **Failure outside the transaction.** When BullMQ will not retry a job any more, the worker's `failed`
+  listener (job `:1421`, V) writes, in its own transaction and only if the row is still `pending`: row
+  `failed` with the reason, the cooldown stamp, and one job in the daily guard. No application gets an
+  attempt, because no command exists.
+- **Orphans.** The pass reconciles a row that is `pending` or `in_progress` when all of these are true: no
+  state has an open round; no open command names the row; the automatic job id is not live in the queue; no
+  retry authorization is unused and unexpired (at most one hour, job `:59`, V). The row then gets its roll-up.
 
-| Row | Result |
-|---|---|
-| `failed` or `gave_up`, with errors that carry a `commandId` | each application named gets the row's count, its newest reason, and the row's status |
-| `gave_up`, with no error that can be copied | every unauthorized application on the row gets the count and `gave_up` (OD-3) |
-| Anything else | nothing is copied; an open command follows the "no state" rule; otherwise the count starts again |
+#### 3.7 The pass
 
-An entry is copied only if its command still exists and was queued in the device's present organization.
-Entries without a `commandId` are not copied: some are notes, such as "already queued from another source"
-(remediation worker `:707-710`, V). `automatic` is true unless the command names a requester.
+The pass reads the rows before it loads the inventory (`:928`, `:947`, V), so a result can arrive in between.
+It therefore decides after the evaluation. Just before it writes, for each chunk of 500: lock the rows by
+ascending id, read the states and the inventory evidence, repair, apply absence, give up, then decide whether to queue. The
+rows stay locked until the pass commits, as its writes already do today.
 
-The shared count is never lower than an application's own count (I), so no application gets more tries than
-it should where a count is copied. Where nothing is copied, an application can get up to five more.
+- It queues a device if one armed application may start a round. The grace period is measured over those only.
+- A failed evaluation stores an empty violation list (`:1321-1327`, V). For that device the pass changes no
+  state.
 
-### 6. Reset rules
+### 4. Attempt budget
+
+**Absence resets a count, and only proof of absence.** The state is deleted when one statement finds all of:
+
+- the device's latest accepted report has `absence_resolution_eligible`. Only a complete, untruncated report
+  that did not collapse has it (`services/softwareInventoryObservations.ts:178-205`, V);
+- the visible inventory is that report (`visible_observation_id = latest_accepted_observation_id`), as
+  removal runs require (`outcomes.ts:278-283`, V);
+- it was received after `round_started_at`, and it does not list the application.
+
+An empty violation list, a partial report, an older agent's report or a rule that no longer matches is not
+proof. Then the state and its count stay. The roll-up ignores its status, and readers do not show it.
+
+**An exhausted application** (`gave_up` or `held`) keeps its record after proven absence, for **30 days** from
+`round_started_at`. If it comes back in that time, it is still given up, and a person can retry. Thirty days
+covers a monthly update that puts the application back. After that it costs at most five rounds a month.
+Other states that are no longer armed or present are also deleted after 30 days. An exhausted application
+that is still armed and present never expires.
+
+**Daily guard.** At most **8 automatic jobs that queued something** per device and policy in 24 hours. One
+failing application needs five, so a normal case never reaches it. It bounds what the count cannot see: an
+application that changes its name under a wildcard rule, or one that comes back after each removal. The job
+counts under the row lock: a window older than 24 hours starts again at 1. At the guard the job queues
+nothing, no attempt is counted, and the row says why. It is a constant, not a setting. A person's retry is not limited
+and not counted.
+
+**Keep removing still works.** An application that was removed, was then reported absent and is installed
+again by a person has no state, so it is removed again with five new attempts. If the first complete report
+after the uninstall already lists it again, the count continues. An older agent that never sends a complete
+report cannot prove absence: after five rounds within 30 days a person must retry. State this in the
+documentation.
+
+### 5. Other resets
 
 | Event | Rule |
 |---|---|
-| Application gone from the device | state deleted at the next pass. If it returns, five new attempts |
-| Rule changed so that it is no longer armed, or enforcement switched off | the same |
-| Policy edited, application still armed | count kept (OD-5) |
-| Policy switched off, then on | count kept. While it is off, readers do not show its states |
-| Policy no longer covers the device | states deleted at the next full pass |
-| Policy deleted | state deleted with the row (`routes/softwarePolicies.ts:937-939`, V) |
-| Retry pressed | 0 for each application the retry queued |
-| A person removes the application from Software Inventory | state for that application deleted on those devices, in every policy. Today the whole row is reset (`services/softwareRemoval/run.ts:163-180`, V) |
-| Device moved to another organization | the device's states deleted in the move's transaction, after queued commands are cancelled (`services/deviceOrgMove/moveDeviceOrgInTransaction.ts:709-721`, V) (OD-6) |
-| Organizations merged | nothing. The table has no `org_id`; devices and policies are repointed (`services/orgMergeRegistry.ts:1111`, `:1384`, V). Counts are kept |
-| Device reinstalled (install boundary) | deleted with the row (`services/deviceInstallBoundary/handlers/installState.ts:115-116`, V) |
+| Policy edited, switched off and on, or no longer covering the device | count kept, up to 30 days when not armed. Readers do not show it meanwhile |
+| Policy deleted; device deleted or reinstalled | deleted with the row (`routes/softwarePolicies.ts:937-939`; `services/deviceInstallBoundary/handlers/installState.ts:115-116`, V) |
+| Organizations merged | nothing. No `org_id`; devices and policies are repointed (`services/orgMergeRegistry.ts:1111`, `:1384`, V) |
 
-### 7. What people see
+### 6. The two inventory readers
 
-| Place | Change |
+Titles row (`services/softwareRemoval/summary.ts:190-212`) and drawer column and filter
+(`services/deviceListQuery/projections/softwareRemoval.ts:87-98`, `:152-157`). Both use
+`services/softwareRemoval/automatic.ts:42-70` (V).
+
+- The failed part reads states: `failed` for 24 hours as today, `gave_up` and `held` until reset. Only
+  `round_automatic` states, and only for an active policy.
+- Both are returned as today's `failed`. No new API value, no new text, no web change, and the CSV text of
+  14862 stays right (`projections/softwareRemoval.ts:140-142`, V).
+- Not shown: applications the device does not report. The titles row checks this already (`summary.ts:207`,
+  V). The drawer's state gets the same check.
+- Not shown: a state that the row's stored violations no longer contain. This hides kept records of rules
+  that no longer match.
+- The queued and running parts still read open commands.
+
+### 7. Upgrade, overlap and rollback
+
+**Backfill**, in the migration of the wave that starts using the table. Only rows with a counter above 0:
+
+| Row | State |
 |---|---|
-| Titles row and summary counts | `automatic` gains `gave_up`. One state per device: running, queued, gave up, failed. A gave-up shows until it is reset, not only for 24 hours (OD-7) |
-| Drawer, Removal column, filter and CSV | "Automatic uninstall gave up after N attempts", with the reason. The reason is missing today (`apps/web/src/components/software/removal/removalColumn.tsx:120-127`, V) |
-| `GET /violations` | new optional list `uninstalls`: name, status, attempts, reason, last attempt; at most 25, failed and given-up first, plus a total |
-| Policy dashboard | one line per application, with the real count instead of the fixed "5" |
-| AI tool | name, status and attempts per application. No error text, because it comes from the device |
-| Audit | `remediation_gave_up` once **per application**, with `softwareName`, `attempts`, `maxAttempts`. `remediation_queued`, `_partial` and `_failed` list the application names |
+| `failed`, an error names an application, its command exists, failed, was automatic and was queued in the device's present organization | that application only: `failed`, its newest reason, and the row's count but at most 4 |
+| `gave_up`, the same | that application only: `gave_up`, its reason, the row's count |
+| `gave_up`, no such error | each unauthorized application on the row: `held`, `attempts` 0, no reason |
+| Anything else | nothing. An open command follows section 3.5 |
 
-Two audit entries (`remediation_command_failed`, `software_uninstalled`) pass only the policy's
-organization (result helpers `:1228-1229`, `:1269-1270`, V). A partner-wide policy has none, and
-the audit writer rejects an entry without an owner (`services/softwarePolicyService.ts:818-820`, V), so these entries are lost.
-Pass the device's organization and the policy's partner.
+A shared count is only an upper bound, so it goes only to an application with a failure of its own. The cap
+of 4 gives each at least one round of its own before "gave up". `held` is not a copied count: the policy does
+not try the application until a person retries it, removes it, or its record expires.
 
-### 8. The install verb is not changed
-
-Installs have their own counter on the same row, with a limit of 3 (compliance worker `:352-405`;
-`services/softwareInstallRemediationKnobs.ts:24`, V). It has the same shared-limit shape. But an install is
-identified by catalog id, not by name, and has deployment records of its own. A shared table would need two
-identities. See OD-8.
-
-## Tenant and permission rules
-
-- **Shape 5** in `docs/agents/tenancy-rls.md`: tenant reached through `device_id`, no `org_id`, the same as
-  its parent. The table holds machine state, not policy, so "partner-wide first" does not apply.
-- The migration that creates the table also enables and forces RLS and adds four policies (select, insert,
-  update, delete) on `breeze_has_org_access` of the device's organization. Copy
-  `2027-01-04-120500-software-compliance-rls-service-watches.sql` (V).
-- **Site is not in RLS.** Every reader keeps its join to `devices` and its present site filter: `siteIn` in
-  the summary (`summary.ts:189`), `allowedSiteIds` in `/violations` (`:539-548`), the AI tool's own
-  conditions (`:185`), and the drawer's device scope. No reader may start from the new table alone.
-- For `failed` and `gave_up`, inventory readers use `automatic` instead of the join to `device_commands`
-  (`automatic.ts:42-53`, V). A backfilled state has no command, and an old command can be pruned. What the
-  join protects is kept: a person's uninstall is not `automatic`, the move deletes the device's states, and
-  no state is created for a command queued in another organization. The readers also require an active
-  policy. The queued and running parts still read `device_commands` as today.
-- No new route and no new permission. Retry keeps its execute permission, MFA and site checks.
-- Text from the device is redacted before it is stored, as today (result helpers `:1206-1210`, V).
-
-**Registrations**
-
-| Where | Entry |
-|---|---|
-| `DEVICE_ID_JOIN_POLICY_TABLES`, `rls-coverage.integration.test.ts:1268-1275` | add |
-| `services/deviceCascadeTables.ts:245` | add before `software_compliance_status` |
-| `INTENTIONALLY_NO_ORG_ID`, `routes/devices/moveOrg.coverage.test.ts:36-105`, and the comment in `routes/devices/core.ts:145-149` | add |
-| `services/deviceInstallBoundary/classification.ts:284`, `handlers/installState.ts:58-72` | add, and delete before the row |
-| `services/deviceInstallBoundary/orgMoveParity.ts` | in W2, with the move's change: `call:` plus the name of the delete function, boundary `install_state`. The scan names imported functions, not their tables (`__tests__/helpers/orgMoveParityScan.ts:6-18`, V) |
-| `tenantCascadeFkChildren.integration.test.ts:376`, `:518` | add a child row |
-| Org cascade order, org merge registry, tenant export policy | **none**: all three take tables with `org_id`; the parent is in none of them |
-
-## Mixed versions during a deploy
-
-The migrations run before new code serves. Old and new processes then overlap for a short time.
+**Overlap of old and new processes:**
 
 | Mix | Effect |
 |---|---|
-| Old job, new result code | no state exists: the "no state" rule creates it |
-| New job, old result code | the state stays `pending`; the repair step settles it at the next pass |
-| Old job, a state exists | only the row's counter goes up, and the next roll-up replaces it. One extra attempt at most per overlap |
-| Old process moves a device | the backfilled states stay, with their reason. W2 adds the check below |
-| Old pass, new states | it reads the highest count and may mark the whole row `gave_up`. The next new pass corrects it |
-| New API, old web | the new fields are ignored. The drawer may show an untranslated word for `gave_up` until the web is updated (I) |
-| Old API, new web | the fields are optional; the web falls back to the row's status |
-| Rollback | the table is unused. The row's counter is the highest count, so old code gives up sooner, never later |
+| Old job, new result code | section 3.5 adopts the command |
+| New job, old result code | the round has no open command; the pass recomputes it from the commands |
+| Old job on a known state | the same as the first line. An attempt can be missed if the old code also handles the result |
+| Person's retry handled by an old process | it sets the row's counter to 0. In new code the counter is never 0 while a state has attempts or is `held`. So the pass reads that as a reset: every state of the row without an open round goes to `none` with 0 attempts |
+| Old pass or old removal code sets the counter to 0 | read the same way. This gives at most one new budget |
+| Old pass reads the highest count | it can give up the whole row. The next new pass writes the roll-up |
+| Old process moves a device | states stay. The pass deletes states older than the device's newest move (`db/schema/deviceOwnershipEpochs.ts:31-40`, cause `device_move`, V); until then readers compare the same time |
 
-The check for the moved device: the pass deletes states last updated before the device's newest move. The
-time is stored: `device_ownership_epochs`, cause `device_move`, `started_at`
-(`db/schema/deviceOwnershipEpochs.ts:17-40`, V).
+**A rollback loses** the separate counts, statuses and reasons, the daily guard and the held marks. The row
+keeps the highest count and up to 25 reasons, so old code gives up sooner, never later; a held row stays
+`gave_up`. The two old faults return. After a new upgrade the kept states can be out of date. The repair, the
+reset rule and adoption above correct them; an attempt made meanwhile can be missing.
+
+## Tenant and permission rules
+
+- **Shape 5** in `docs/agents/tenancy-rls.md`: reached through `device_id`, no `org_id`, like its parent. It
+  holds machine state, not policy, so "partner-wide first" does not apply.
+- The creating migration enables and forces RLS and adds the four policies on `breeze_has_org_access` of the
+  device's organization. Copy `2027-01-04-120500-software-compliance-rls-service-watches.sql` (V).
+- **Site is not in RLS.** Both readers keep the join to `devices` and their site filter (`siteIn` in
+  `summary.ts:114-116`, `:192`, V; the drawer's device scope). No reader starts from the new table alone.
+- No new route and no new permission. Retry keeps its execute permission, MFA and site checks.
+- Device text is redacted before it is stored, as today (result helpers `:1206-1210`, V).
+
+| Registration | Entry |
+|---|---|
+| `DEVICE_ID_JOIN_POLICY_TABLES`, `__tests__/integration/rls-coverage.integration.test.ts:1268-1275` | add |
+| `services/deviceCascadeTables.ts:245` | before `software_compliance_status` |
+| `INTENTIONALLY_NO_ORG_ID`, `routes/devices/moveOrg.coverage.test.ts:36-105`, and the comment in `routes/devices/core.ts:145-149` | add |
+| `services/deviceInstallBoundary/classification.ts:284`, `handlers/installState.ts:58-72` | add, and delete before the row |
+| `services/deviceInstallBoundary/orgMoveParity.ts` | with the move's change: `call:` plus the delete function's name, boundary `install_state` (`__tests__/helpers/orgMoveParityScan.ts:6-18`, V) |
+| `__tests__/integration/tenantCascadeFkChildren.integration.test.ts:376`, `:518` | add a child row |
+| Org cascade order, org merge registry, tenant export policy | none: they take tables with `org_id` |
 
 ## Waves
 
-Each wave is one pull request to `main`, in order, after 14862 has merged. Tests come first and must fail
-first. W1 to W4 ship in the same release.
+Three pull requests to `main`, in order, shipped in one release. Tests first; they must fail first.
 
-### W1: table and registrations (about 250 lines, half of them tests)
+### W1: table, locks and accepted ids (about 450 lines, 270 of them tests)
 
-**Files:** a new migration; `db/schema/softwarePolicies.ts`; the registration files above, except `orgMoveParity.ts`; new
-`src/__tests__/integration/softwarePolicyUninstallStates.integration.test.ts`.
+No behaviour change for a person. **Files:** migration; `db/schema/softwarePolicies.ts`; the registrations
+except `orgMoveParity.ts`; `services/auditApplyResultLock.ts`; both transports; the policy reads in 3.1;
+`scheduleSoftwareRemediation` and its two callers.
 
-- [ ] Tests: another organization cannot select, insert, update or delete a state. Deleting the policy, the
-  device or the row deletes it.
-- [ ] Migration. The newest file today is `2027-02-27-120000-ai-action-reviews.sql` (V); check again and sort
-  after it. No inner `BEGIN` or `COMMIT`. `IF NOT EXISTS`. It writes no rows.
-- [ ] Schema and registrations.
+- [ ] RLS test: another organization cannot select, insert, update or delete a state. Deleting the policy,
+  the device or the row deletes it.
+- [ ] Lock test, on **each** transport: the device key lock is taken before the terminal update of a
+  `software_uninstall`, for a success and for a failure.
+- [ ] Unit: a duplicate job is not in the returned ids, and its row is not marked `pending`, in the pass and
+  in the retry route.
+- [ ] Migration: no rows written, `IF NOT EXISTS`, no inner `BEGIN` or `COMMIT`. The newest file today is
+  `2027-02-27-120000-ai-action-reviews.sql` (V). Check again.
 
-### W2: count, settle and give up per application (about 950 lines, 550 of them tests)
+### W2: rounds, budget, dispatch and repair (about 850 lines, 550 of them tests)
 
-**Files:** a backfill migration; new `services/softwareUninstallStates.ts` and test; both workers; result helpers;
-`services/softwareRemoval/run.ts`; `moveDeviceOrgInTransaction.ts`; `orgMoveParity.ts`; `installState.ts`.
+**Files:** new `services/softwareUninstallStates.ts`; pass; job; result helpers; `softwareRemoval/run.ts`;
+`moveDeviceOrgInTransaction.ts`; `orgMoveParity.ts`; `installState.ts`; `softwareInstallRemediationKnobs.ts`;
+backfill migration.
 
-- [ ] Integration test, the lab case: A fails and B succeeds in one job. A stays `failed` with its error,
-  B is `uninstalled`. Also in the other order.
-- [ ] Integration test for each line of the state table, with "allowed from" broken once per line: a cancel
-  after a failure keeps the failure; an old round's result does not settle a new one.
-- [ ] Concurrent tests: job against result, move against result, result during a pass. No deadlock, and no
-  lost result.
-- [ ] Integration test: A has failed four times when B appears. A gives up at five. B still gets five.
-- [ ] Unit, pass: one application exhausted and one eligible still queues the device; one audit entry per
-  application; a failed evaluation deletes nothing; no give-up inside the cooldown.
-- [ ] Unit, job: an exhausted application is not queued; two versions count once; retry resets only what it
-  queued.
-- [ ] Integration, results on both transports: two versions in both orders; late success after a timeout;
-  cancel with and without another open command; a result with no state; a result after a device move.
-- [ ] Integration: the repair step; two results at the same time for one row; every line of the reset table.
-- [ ] Integration: each line of the backfill table. Running the migration twice changes nothing.
-- [ ] Backfill migration. It writes rows, so it starts with `SELECT set_config('breeze.scope', 'system', true);`.
-  `ON CONFLICT DO NOTHING`, one entry per application, and it reports its row counts.
-- [ ] Code: the new service, then the pass, the job, the results, the resets.
-- [ ] Update the assertions on the old counter in `softwareKeepRemoving.integration.test.ts` (`:439-444`,
-  `:502-506`) only where the meaning changed. `softwareComplianceWorker.uninstall.test.ts:226-251` must stay
-  green: a compliant device settles to `completed` with the counter at 0.
+Integration tests, real database:
 
-### W3: readers and audit (about 350 lines, half of them tests)
+- [ ] **Lab case.** One job, A fails and B succeeds, in both orders: A keeps `failed` and its reason.
+- [ ] **Own budget.** A has failed four times when B appears. A gives up at five; B still gets five.
+- [ ] **Move against result**, each transport, each starting first: no deadlock; no state left behind.
+- [ ] **Job against result**, each transport: no deadlock; no second round while one is open.
+- [ ] **Two results for one row**, the same application and two applications, each transport and one on each:
+  both outcomes are kept.
+- [ ] **Save against job and against result**: a save that disarms cancels the job's commands, or the job
+  queues none. Repeat with five jobs running: the save finishes.
+- [ ] **Result during a pass**: neither is lost.
+- [ ] **Rounds:** one version fails, the other times out and later succeeds; both succeed, one late; one
+  cancelled and one failed; all cancelled gives the attempt back once; one refused by the queue; a late
+  result of an older round.
+- [ ] **Never pending:** a duplicate job; a job that throws three times; a settle that failed; a pruned
+  command. Each ends in a pass with no `pending`. A row with a live job, or with an unused retry, is left alone.
+- [ ] **Dispatch:** between pass and job, the policy is disarmed, switched to audit, unassigned, or its rule
+  no longer matches; the application is gone. Nothing is queued and nothing is counted.
+- [ ] **Budget:** a partial, truncated, collapsed or older agent's report does not reset; a complete one
+  does. An exhausted application that returns within 30 days stays given up; after 30 days it is tried. New
+  names under a wildcard rule stop at eight jobs a day.
+- [ ] **Keep removing:** removed, reported absent, installed again by a person: removed again.
+- [ ] **Move and tenant:** the move deletes the states; a late result from the old organization writes nothing.
+- [ ] **Backfill:** each line of the table; running it twice changes nothing. **Overlap:** an old automatic
+  command is adopted; the counter set to 0 resets the states.
+- [ ] Keep `softwareComplianceWorker.uninstall.test.ts:226-251` green. Change
+  `softwareKeepRemoving.integration.test.ts:488` only where the meaning changed.
 
-**Files:** `packages/shared/src/constants/softwareRemoval.ts:54` and `types/softwareRemoval.ts`;
-`softwareRemoval/automatic.ts`, `summary.ts`; `projections/softwareRemoval.ts`; `routes/softwarePolicies.ts`;
-`services/aiToolsCompliance.ts`; result helpers (audit owner).
+The backfill writes rows, so it starts with `SELECT set_config('breeze.scope', 'system', true);`, uses
+`ON CONFLICT DO NOTHING` and reports its counts.
 
-- [ ] Tests: the failed application is still counted after another succeeded; `gave_up` is counted and can
-  be filtered; the order running, queued, gave up, failed; a backfilled state without a command shows; an inactive policy's states do not; a person limited to one site sees no state from
-  another site in the summary, the drawer, `/violations` and the AI tool.
-- [ ] Tests: `uninstalls` is capped and its total is right; the AI tool returns no error text; a
-  partner-wide policy's two audit entries are written.
-- [ ] `EXPLAIN (ANALYZE, BUFFERS)` of the summary with 200 titles, 10,000 devices and 100,000 states. The
-  partial index must be used. Put the plan in the pull request.
-- [ ] Read states instead of `remediation_errors`.
+### W3: the two readers, documentation (about 180 lines, 110 of them tests)
 
-### W4: web, texts and documents (about 300 lines)
+**Files:** `softwareRemoval/automatic.ts`, `summary.ts`; `projections/softwareRemoval.ts`;
+`apps/docs/src/content/docs/features/software-policies.mdx:304-323`; `docs/release-notes/next-release-draft.md`.
 
-**Files:** `ComplianceDashboard.tsx`; `removal/removalColumn.tsx`, `TitleRemovalStatus.tsx`; every locale
-that has the present keys; `apps/docs/src/content/docs/features/software-policies.mdx:304-321`;
-`docs/release-notes/next-release-draft.md`.
-
-- [ ] Tests: two applications with different states and counts; an API without `uninstalls`; the drawer
-  reason; the CSV text; the filter value.
-- [ ] Code and texts. No new table, overlay or formatter.
+- [ ] A failure still shows after another application succeeded, and while another is `pending`.
+- [ ] `gave_up` and `held` show as `failed` after 24 hours; not for an inactive policy, an application the
+  device does not report, a person's round, or a device that moved.
+- [ ] A person limited to one site sees nothing from another site, in the row, the drawer and the filter.
+- [ ] `EXPLAIN (ANALYZE, BUFFERS)` with 200 titles, 10,000 devices and 100,000 states uses the partial index.
 
 ### Commands
 
@@ -389,87 +453,30 @@ pnpm test-stack down
 pnpm pre-pr
 ```
 
-Also run `softwareUninstallPathSettlement`, `softwareKeepRemoving`, `deviceListSoftwareRemovalProjection`,
-`softwareRemovalSiteScope`, `installBoundary`, `installBoundaryContract` and `tenantCascadeFkChildren`. The
-cascade suites fail only in Integration Tests, never in Test API.
+Also run `softwareUninstallPathSettlement`, `softwareKeepRemoving`, `softwareRemovalOutcomes`,
+`deviceListSoftwareRemovalProjection`, `softwareRemovalSiteScope`, `installBoundary`,
+`installBoundaryContract` and `tenantCascadeFkChildren`. The cascade suites fail only in Integration Tests.
 
-## Rollout and release notes
+**Size:** about 1,480 lines in all, 930 of them tests (I). The first version was about 1,850.
 
-No flag and no new setting. `SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS` keeps its name and its default of
-5 (`softwareInstallRemediationKnobs.ts:28-29`, V). It now applies to each application. The migrations only
-add a table and copy counts, so rollback is a revert of the code.
+## Rollout and release note
 
-Release note: "Automatic uninstall now counts attempts for each application. One application that cannot be
-removed no longer uses up the attempts of another, and removing one no longer hides the failure of another.
-Software Inventory and the policy page show which application was given up on and why. **After the upgrade,
-some applications may be tried up to five more times.** Attempts already counted are kept where the
-application is known."
+No flag and no new setting. `SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS` keeps its name and default of 5
+(`services/softwareInstallRemediationKnobs.ts:26-29`, V) and now applies to each application.
 
-## Out of scope
+> Automatic uninstall now counts attempts for each application. One application that cannot be removed no
+> longer uses up the attempts of another, and removing one no longer hides the failure of another in Software
+> Inventory. An application that was given up on stays marked as failed until you retry or remove it. **After
+> the upgrade:** devices that had already given up stay stopped until you retry. Other applications may be
+> tried again, up to five times. A count starts again only when a complete inventory report shows that the
+> application is gone. A policy queues automatic uninstalls on one device at most eight times in 24 hours.
 
-- The install counter (OD-8), and a cooldown or grace period per application (OD-4).
-- A notification when an application is given up on.
+## Later, not planned here
+
+- A list per application in `GET /software-policies/violations`, and a policy page that shows it.
+- Name, status and attempts per application in the AI tool's answer.
+- A "gave up" text of its own in the drawer and the CSV.
+- Audit owner: two result audit entries carry only the policy's organization, so they are lost for a
+  partner-wide policy (result helpers `:1228-1229`, `:1269-1270`; `softwarePolicyService.ts:818-820`, V).
+- Cooldown and grace period per application (OD-4), and the install counter (OD-8).
 - Dropping the old counter column.
-- The error handler of the remediation job. The job runs in one transaction (`db/index.ts:1147-1148`,
-  `:1247-1248`; remediation worker `:1397`, V). The handler writes `failed` and throws again
-  (`:835-852`, V), so that write may be rolled back and the row may stay `pending` with no command and no
-  `pending` state (I, not tested). The repair in section 3 does not cover that. Check it in W2 with one
-  test. If it is true, open a separate issue.
-
-## Open decisions
-
-**OD-1. Where the state lives.** Three readers search by application name across all devices.
-- *New table.* Indexed by name; small writes; the database enforces one state each. Cost: a migration and
-  the registrations above.
-- *JSON on the row.* The smaller change: no RLS, registration or foreign key. But the readers expand every
-  failing row on each page load, that set grows with OD-7, and each result rewrites the whole document.
-- *Derive from removal targets or commands.* Nothing stored. But targets exist only for runs a person
-  started (`automatic.ts:2-3`, V). Finished commands have no index for this and are pruned. Neither can hold
-  a reset or a refused queue.
-
-**Recommend the new table**, because the main readers search by name and "gave up" now stays. If the owner
-prefers the 24-hour rule in OD-7, JSON on the row becomes a fair choice.
-
-**OD-2. What identifies an application.**
-- *Name.* Matches the command, the cancel and the readers. Two vendors with the same name share a count.
-- *Name and vendor.* Separates them, but a result cannot say which vendor it was for.
-- *Name and version.* Exact, but each update starts five new attempts.
-
-**Recommend the name**, because a result carries nothing better that is stable.
-
-**OD-3. Rows that already gave up, with no named error.** We cannot tell which application failed.
-- *Keep all given up.* No surprise uninstalls. Some applications wait for a person's retry.
-- *Start all again.* Self-correcting, but devices get a round of uninstalls just after the upgrade.
-
-**Recommend keeping them given up**, because an upgrade should not start uninstalls that had stopped.
-
-**OD-4. Cooldown and grace period per application.** Both are per row today. A new application can wait for
-another's cooldown, or be queued early because another has passed its grace period.
-- *Leave them.* Small change; not part of the reported problem.
-- *Move them too.* More correct, but it changes when software is removed.
-
-**Recommend leaving them**, in a separate issue, because timing changes need their own release note.
-
-**OD-5. Does an edit of the policy reset the count?**
-- *Keep.* Edits to unrelated fields do not restart failed uninstalls. A person can press retry.
-- *Reset.* Simple to explain, but renaming a policy would start five attempts on every device.
-
-**Recommend keeping the count**, because most edits do not make an uninstall more likely to work.
-
-**OD-6. Device moved to another organization.** A partner-wide policy can cover it before and after.
-- *Delete the states.* A clean start under the new owner. Up to five more attempts.
-- *Keep them.* No extra attempts, but the count and the reason come from the previous organization.
-
-**Recommend deleting**, because the reason text belongs to the previous organization's work.
-
-**OD-7. How long "gave up" shows in Software Inventory.** Failures show for 24 hours today.
-- *Until reset.* It is a lasting condition: nothing more happens until a person acts.
-- *24 hours.* Same as failures, but the title then looks healthy while it is still installed.
-
-**Recommend until reset**, because only a person can end it.
-
-**OD-8. Change installs too?**
-- *Not now.* Different identity, and no reported fault.
-- *Now.* Both verbs would match, but the change is about twice as large.
-
-**Recommend not now**, in a separate issue, because the reported problem is about uninstalls.
