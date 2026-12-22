@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   agentSessionEndedBefore,
+  type CommandDelivery,
   COMMAND_DELIVERY_RECORD_WAIT_MS,
   commandDeliveryRecordTtlMs,
   markAgentSessionConnection,
@@ -144,7 +145,9 @@ describe('the claim a delivery was made under', () => {
 });
 
 describe('session markers', () => {
-  const ended = (agent: string, session: string, epoch: number | null) => agentSessionEndedBefore(agent, session, epoch);
+  const ended = (agent: string, session: string, epoch: number | null, lastDeliveryAtMs = 0) =>
+    agentSessionEndedBefore(agent, session, epoch, lastDeliveryAtMs);
+  const sessionKey = (agent: string, session: string) => `cmd-reconcile:session:${agent}:${session}`;
 
   it('a session with no markers is not known to have ended', async () => {
     await expect(ended(newAgent(), randomUUID(), 100)).resolves.toBe(false);
@@ -169,6 +172,56 @@ describe('session markers', () => {
     await expect(ended(agent, session, 100)).resolves.toBe(false);
     await markAgentSessionConnection(agent, session, 20, 'closed');
     await expect(ended(agent, session, 100)).resolves.toBe(true);
+  });
+
+  it('a session whose live connection is no longer on record has not ended because another connection of it closed', async () => {
+    const [agent, session] = [newAgent(), randomUUID()];
+    await markAgentSessionConnection(agent, session, 10, 'open');
+    await getTestRedis().del(sessionKey(agent, session)); // expired: 26 h without a delivery over the socket
+    await markAgentSessionConnection(agent, session, 9, 'closed'); // an older socket, slow to close
+    await expect(ended(agent, session, 100)).resolves.toBe(false);
+  });
+
+  it('a session that was handed a command after its last connection closed has not ended: its heartbeats go on', async () => {
+    const [agent, session, id] = [newAgent(), randomUUID(), randomUUID()];
+    await markAgentSessionConnection(agent, session, 10, 'open');
+    await markAgentSessionConnection(agent, session, 10, 'closed');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR }], { sessionId: session, epoch: null, transport: 'heartbeat' });
+    const [{ atMs }] = (await readCommandDeliveries(id)) as [CommandDelivery];
+    await expect(ended(agent, session, 100, atMs)).resolves.toBe(false);
+    await expect(ended(agent, session, 100, atMs - 1_000)).resolves.toBe(true);
+  });
+
+  it('a heartbeat delivery keeps what is known about its session for as long as the record', async () => {
+    const [agent, session] = [newAgent(), randomUUID()];
+    await markAgentSessionConnection(agent, session, 10, 'open');
+    await getTestRedis().pexpire(sessionKey(agent, session), 60_000);
+    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: 25 * HOUR }], { sessionId: session, epoch: null, transport: 'heartbeat' });
+    expect(await getTestRedis().pttl(sessionKey(agent, session))).toBeGreaterThan(25 * HOUR);
+  });
+
+  it('a live socket renews its open marker well before it expires, and stops when it closes', async () => {
+    const [agent, session] = [newAgent(), randomUUID()];
+    await markAgentSessionConnection(agent, session, 30, 'open');
+    const lifetime = await getTestRedis().pttl(sessionKey(agent, session));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const marks = vi.spyOn(getRedis()!, 'eval').mockResolvedValue(1);
+    const tracked = trackAgentSessionConnection(agent, session, { epoch: 30 });
+    tracked.opened();
+    await vi.advanceTimersByTimeAsync(lifetime);
+    expect(marks.mock.calls.filter((call) => call.includes('open:30')).length).toBeGreaterThanOrEqual(3); // one missed renewal is not enough to lose it
+    tracked.closed();
+    const atClose = marks.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(2 * lifetime);
+    expect(marks.mock.calls.length).toBe(atClose);
+  });
+
+  it('a socket that was never installed says nothing about its session', async () => {
+    const [agent, session] = [newAgent(), randomUUID()];
+    const evalSpy = vi.spyOn(getRedis()!, 'eval');
+    trackAgentSessionConnection(agent, session, { epoch: 9 }).closed();
+    expect(evalSpy).not.toHaveBeenCalled();
   });
 
   it('an open marker that lands after its own close does not reopen the session', async () => {

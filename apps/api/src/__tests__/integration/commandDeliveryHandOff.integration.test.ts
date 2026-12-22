@@ -518,7 +518,7 @@ describe('a real connection', () => {
 
     await socket.close();
     await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${epoch}`, `open:${epoch}`]));
-    await expect(agentSessionEndedBefore(t.agentId, SESSION, epoch! + 1)).resolves.toBe(true);
+    await expect(agentSessionEndedBefore(t.agentId, SESSION, epoch! + 1, 0)).resolves.toBe(true);
   });
 
   it('a connection that ends in an error is marked closed too', async () => {
@@ -623,9 +623,9 @@ describe('a real connection', () => {
 
     await here.close(); // the older socket's close arrives after the newer one's open
     await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${older}`, `open:${newer}`, `open:${older}`].sort()));
-    await expect(agentSessionEndedBefore(t.agentId, SESSION, newer + 1)).resolves.toBe(false);
+    await expect(agentSessionEndedBefore(t.agentId, SESSION, newer + 1, 0)).resolves.toBe(false);
     await there.close();
-    await vi.waitFor(async () => expect(await agentSessionEndedBefore(t.agentId, SESSION, newer + 1)).toBe(true));
+    await vi.waitFor(async () => expect(await agentSessionEndedBefore(t.agentId, SESSION, newer + 1, 0)).toBe(true));
     await (await import('../../services/redis')).closeRedis();
   });
 });

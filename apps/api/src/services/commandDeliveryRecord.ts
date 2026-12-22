@@ -37,9 +37,11 @@ export type RecordedCommand = { id: string; ttlMs: number; claimedAt?: Date };
 export const COMMAND_DELIVERY_RECORD_WAIT_MS = 500;
 const HOUR_MS = 3_600_000;
 const MAX_RECORD_TTL_MS = 25 * HOUR_MS;
-/** Longer than any record, so a delivery never outlives what is known about its session. */
+/** Longer than any record. Every delivery to the session starts it again, over either transport. */
 const SESSION_TTL_MS = 26 * HOUR_MS;
 const OPEN_MARKER_RETRY_MS = 30_000;
+/** A live socket writes its open marker again this often, so a connection that lasts for days stays on record. */
+const OPEN_MARKER_RENEW_MS = 6 * HOUR_MS;
 
 const deliveryKey = (commandId: string) => `cmd-reconcile:delivery:${commandId.toLowerCase()}`;
 const sessionKey = (agentId: string, sessionId: string) => `cmd-reconcile:session:${agentId}:${sessionId}`;
@@ -72,14 +74,12 @@ export function commandDeliveryRecordTtlMs(type: string, payload: unknown): numb
 // marker field ('' for none), the markers' TTL, the part of the entry the
 // commands share, then per list its TTL and its claim ('null' for none). The
 // connection is marked open together with the delivery, so an open marker that
-// was lost earlier cannot hide it.
+// was lost earlier cannot hide it. PEXPIRE makes no key where there is none.
 const RECORD_LUA = `
 local t = redis.call('TIME')
 local at = string.format('%.0f', tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000))
-if ARGV[1] ~= '' then
-  redis.call('HSET', KEYS[1], ARGV[1], '1')
-  redis.call('PEXPIRE', KEYS[1], ARGV[2])
-end
+if ARGV[1] ~= '' then redis.call('HSETNX', KEYS[1], ARGV[1], at) end
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
 for i = 2, #KEYS do
   local ttl, claim = ARGV[2 * i], ARGV[2 * i + 1]
   redis.call('RPUSH', KEYS[i], ARGV[3] .. ',"claimedAtMs":' .. claim .. ',"atMs":' .. at .. '}')
@@ -88,9 +88,10 @@ end
 return #KEYS - 1
 `;
 
-// KEYS[1] the session's markers. ARGV: field, TTL.
+// KEYS[1] the session's markers, each with the Redis time (ms) it was first set. ARGV: field, TTL.
 const MARK_LUA = `
-redis.call('HSET', KEYS[1], ARGV[1], '1')
+local t = redis.call('TIME')
+redis.call('HSETNX', KEYS[1], ARGV[1], string.format('%.0f', tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)))
 return redis.call('PEXPIRE', KEYS[1], ARGV[2])
 `;
 
@@ -174,50 +175,67 @@ export async function markAgentSessionConnection(
 }
 
 /**
- * Whether every known connection of the session closed, and all of them were
- * accepted before `epoch`. False when nothing is known: a process that died
- * writes no `closed`, so its sessions are never taken to have ended. Rejects
- * when Redis cannot say.
+ * Whether the session is known to have ended before the connection `epoch` was
+ * accepted: every connection of it that is on record opened, closed, and was
+ * accepted earlier, and the last close came after the last delivery to it. A
+ * later delivery means its heartbeats went on without a socket. False when
+ * nothing is known: a process that died writes no `closed`, so its sessions are
+ * never taken to have ended. Rejects when Redis cannot say.
  */
-export async function agentSessionEndedBefore(agentId: string, sessionId: string, epoch: number | null): Promise<boolean> {
+export async function agentSessionEndedBefore(
+  agentId: string,
+  sessionId: string,
+  epoch: number | null,
+  lastDeliveryAtMs: number,
+): Promise<boolean> {
   if (epoch === null) return false;
-  const fields = new Set(await withinBound(redisClient().hkeys(sessionKey(agentId, sessionId))));
-  if (fields.size === 0) return false;
-  return [...fields].every((field) => {
-    const connection = field.slice(field.indexOf(':') + 1);
-    return Number(connection) < epoch && fields.has(`closed:${connection}`);
-  });
+  const markers = await withinBound(redisClient().hgetall(sessionKey(agentId, sessionId)));
+  const connections = new Set(Object.keys(markers).map((field) => field.slice(field.indexOf(':') + 1)));
+  let lastCloseAtMs = -Infinity;
+  for (const connection of connections) {
+    const closedAtMs = Number(markers[`closed:${connection}`]); // NaN when it has not closed
+    // A close alone: what else was known about the session has expired.
+    if (!(`open:${connection}` in markers) || !Number.isFinite(closedAtMs) || !(Number(connection) < epoch)) return false;
+    lastCloseAtMs = Math.max(lastCloseAtMs, closedAtMs);
+  }
+  return lastCloseAtMs > lastDeliveryAtMs;
 }
 
 /**
  * The markers of one socket. The connect does not wait for `opened`; it is
- * retried while the socket lives. `closed` is written once; losing it only
- * leaves the session looking open.
+ * retried, and later renewed, while the socket lives. `closed` is written once,
+ * and only for a socket that opened: one that was turned away says nothing
+ * about the session. Losing it only leaves the session looking open.
  */
 export function trackAgentSessionConnection(
   agentId: string,
   sessionId: string,
   socket: { readonly epoch: number | null },
 ): { opened(): void; closed(): void } {
-  let done = false;
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  let state: 'new' | 'open' | 'closed' = 'new';
+  let next: ReturnType<typeof setTimeout> | undefined;
   const open = async (): Promise<void> => {
+    let delayMs = OPEN_MARKER_RENEW_MS;
     try {
       await markAgentSessionConnection(agentId, sessionId, socket.epoch, 'open');
     } catch (err) {
       warnFailure('session open marker', err);
-      if (done) return;
-      retry = setTimeout(() => void open(), OPEN_MARKER_RETRY_MS);
-      retry.unref?.();
+      delayMs = OPEN_MARKER_RETRY_MS;
     }
+    if (state !== 'open') return;
+    next = setTimeout(() => void open(), delayMs);
+    next.unref?.();
   };
   return {
-    opened: () => void open(),
+    opened: () => {
+      state = 'open';
+      void open();
+    },
     closed: () => {
-      if (done) return;
-      done = true;
-      clearTimeout(retry);
-      if (socket.epoch === null) return;
+      const opened = state === 'open';
+      state = 'closed';
+      clearTimeout(next);
+      if (!opened || socket.epoch === null) return;
       markAgentSessionConnection(agentId, sessionId, socket.epoch, 'closed')
         .catch((err: unknown) => warnFailure('session closed marker', err));
     },
