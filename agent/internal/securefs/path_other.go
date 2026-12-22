@@ -133,7 +133,7 @@ func rejectLinkedPath(base, relative string, create bool) error {
 	return nil
 }
 
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader) ([]error, error) {
 	if err := rejectLinkedPath(base, filepath.Dir(relative), true); err != nil {
 		return nil, err
 	}
@@ -163,7 +163,11 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	if err != nil {
 		return nil, err
 	}
-	_, copyErr := io.Copy(dst, src)
+	var content io.Reader = src
+	if wrap != nil {
+		content = wrap(content)
+	}
+	_, copyErr := io.Copy(dst, content)
 	closeSrcErr := src.Close()
 	if copyErr != nil {
 		return nil, copyErr

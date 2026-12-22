@@ -488,6 +488,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // call `deliver()` after it commits.
   { method: 'POST', pattern: /^\/api\/v1\/software\/(deployments|deploy)\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/software\/deployments\/[^/]+\/retry\/?$/ },
+  // #13183 — fleet deployment request create. Same reason, once per
+  // organization: each organization's rows are written in their own short
+  // withAuthDbAccessContext block (so one organization's failure rolls back
+  // only its rows) and its pushes go out after that block commits. Preview and
+  // the reads keep the ambient transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/software\/deployment-requests\/?$/ },
   // #6597 — manual backup runs (single device and run-all). Each creates
   // backup_jobs rows and enqueues a dispatch the backup worker picks up on its
   // own connection within milliseconds. Under the ambient request transaction
@@ -499,6 +505,13 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // commits — the same shape as the #6849 patch-job route.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run\/[^/]+\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run-all\/?$/ },
+  // #7947 W8a bulk cancel — same connection-hold reason as devices/bulk/site.
+  // runBulkItems cancels each job (status-guarded UPDATE, then the queued
+  // dispatch removal and the stop command) in its own short caller-scoped
+  // transaction, up to BACKUP_JOB_BULK_MAX. Under the ambient request
+  // transaction one pooled connection would sit idle-in-transaction for the
+  // whole batch (#1105). The handler reads nothing outside those transactions.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/bulk\/?$/ },
   // On-demand MSSQL / Hyper-V backups. Each creates a backup_jobs row and
   // dispatches a backup write whose storage access is resolved at delivery,
   // on the delivery path's own connection: a helper that reports brokered

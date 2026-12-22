@@ -97,27 +97,26 @@ func TestExecBackupRestoreWithProgressUsesWrapperCommandID(t *testing.T) {
 	serverIPC := ipc.NewConn(serverConn)
 	clientIPC := ipc.NewConn(clientConn)
 
-	progressCh := make(chan backupipc.BackupProgress, 1)
+	progressCh := make(chan []map[string]any, 1)
 	go func() {
-		for i := 0; i < 2; i++ {
+		var frames []map[string]any
+		defer func() { progressCh <- frames }()
+		for {
 			clientIPC.SetReadDeadline(time.Now().Add(5 * time.Second))
 			env, recvErr := clientIPC.Recv()
 			if recvErr != nil {
-				t.Errorf("recv progress: %v", recvErr)
 				return
 			}
 			if env.Type != backupipc.TypeBackupProgress {
 				t.Errorf("unexpected message type: %s", env.Type)
 				return
 			}
-			var progress backupipc.BackupProgress
+			var progress map[string]any
 			if unmarshalErr := json.Unmarshal(env.Payload, &progress); unmarshalErr != nil {
 				t.Errorf("unmarshal progress: %v", unmarshalErr)
 				return
 			}
-			if i == 0 {
-				progressCh <- progress
-			}
+			frames = append(frames, progress)
 		}
 	}()
 
@@ -129,18 +128,30 @@ func TestExecBackupRestoreWithProgressUsesWrapperCommandID(t *testing.T) {
 		t.Fatalf("marshal payload: %v", err)
 	}
 
+	start := time.Now()
 	result := execBackupRestoreWithProgress(context.Background(), "wrapper-cmd-1", payload, mgr, nil, serverIPC)
 	if !result.Success {
 		t.Fatalf("expected restore to succeed, got stderr %q", result.Stderr)
 	}
 
-	select {
-	case progress := <-progressCh:
-		if progress.CommandID != "wrapper-cmd-1" {
-			t.Fatalf("progress CommandID = %q, want wrapper-cmd-1", progress.CommandID)
+	if err := serverConn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	frames := <-progressCh
+	// One immediate update, at most one per second and one final flush.
+	if len(frames) > 2+int(time.Since(start)/time.Second) {
+		t.Fatalf("too many progress frames: %v", frames)
+	}
+	if len(frames) < 2 {
+		t.Fatalf("missing progress: %v", frames)
+	}
+	for _, frame := range frames {
+		if frame["commandId"] != "wrapper-cmd-1" {
+			t.Fatalf("unexpected command ID: %v", frame)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for restore progress")
+	}
+	if frames[0]["phase"] != "reading_manifest" || frames[0]["filesRestored"] != float64(0) || frames[len(frames)-1]["filesRestored"] != float64(1) || frames[len(frames)-1]["bytesRestored"] != float64(11) {
+		t.Fatalf("unexpected restore progress: %v", frames)
 	}
 }
 
@@ -292,22 +303,17 @@ func TestDefaultVSS(t *testing.T) {
 
 func TestManagerFromBackupRunPayload(t *testing.T) {
 	tests := []struct {
-		name            string
-		payload         string
-		wantNil         bool // manager is nil (fall back to agent.yaml manager)
-		wantErr         bool
-		wantProvider    string   // "s3" | "local" | "" (skip provider assertion)
-		wantBucket      string   // for s3
-		wantBasePath    string   // for local
-		wantPaths       []string // expected manager paths
-		wantExcludes    []string // expected manager excludes (nil unless set)
-		wantSystemImage bool     // expected SystemStateEnabled
-		wantVSS         bool     // expected VSSEnabled
-		// expected CaptureSecurityDescriptors: true ONLY for a wholeMachine
-		// system_image run (systemImage + paths) — never a plain file backup
-		// or a files-less system_image run.
-		wantCaptureSD bool
-
+		name                      string
+		payload                   string
+		wantNil                   bool // manager is nil (fall back to agent.yaml manager)
+		wantErr                   bool
+		wantProvider              string   // "s3" | "local" | "" (skip provider assertion)
+		wantBucket                string   // for s3
+		wantBasePath              string   // for local
+		wantPaths                 []string // expected manager paths
+		wantExcludes              []string // expected manager excludes (nil unless set)
+		wantSystemImage           bool     // expected SystemStateEnabled
+		wantVSS                   bool     // expected VSSEnabled
 		wantBaseSnapshotID        *string
 		wantPublishLeaseExpiresAt time.Time
 	}{
@@ -390,7 +396,6 @@ func TestManagerFromBackupRunPayload(t *testing.T) {
 			wantExcludes:    []string{"/proc/**", "/sys/**"},
 			wantSystemImage: true,
 			wantVSS:         runtime.GOOS == "windows",
-			wantCaptureSD:   true,
 		},
 		{
 			// Without paths, system_image stays exactly as before: Paths nil,
@@ -517,8 +522,8 @@ func TestManagerFromBackupRunPayload(t *testing.T) {
 				t.Fatalf("VSSEnabled = %v, want %v", got, tt.wantVSS)
 			}
 
-			if got := mgr.GetCaptureSecurityDescriptors(); got != tt.wantCaptureSD {
-				t.Fatalf("CaptureSecurityDescriptors = %v, want %v", got, tt.wantCaptureSD)
+			if got, want := mgr.GetCaptureSecurityDescriptors(), len(tt.wantPaths) > 0; got != want {
+				t.Fatalf("CaptureSecurityDescriptors = %v, want %v", got, want)
 			}
 
 			gotBase := mgr.GetBaseSnapshotID()

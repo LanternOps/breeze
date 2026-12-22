@@ -7,6 +7,7 @@
  * - process-results: Updates job/snapshot rows from agent result payload
  */
 
+import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { randomUUID } from 'node:crypto';
 import { Worker, Job } from 'bullmq';
 import {
@@ -433,13 +434,11 @@ async function processCheckSchedules(): Promise<{ enqueued: number }> {
 
     for (const job of due) {
       try {
-        // enqueueBackupDispatch reads the config's approval generation, so it
-        // needs a context of its own — a fresh one, after the creation above
-        // has committed.
-        await runWithSystemDbAccess(() => (job.catchUpUntil
+        // enqueueBackupDispatch reads the config's approval generation in
+        // its own context after creation has committed, then releases it.
+        await (job.catchUpUntil
           ? enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId, undefined, { catchUpUntil: job.catchUpUntil })
-          : enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId))
-        );
+          : enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId));
         enqueued++;
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
@@ -2047,7 +2046,8 @@ async function settleUndeliveredDispatchTargets(
   });
   if (undelivered.length === 0) return;
 
-  const reason = cause instanceof Error ? cause.message : String(cause);
+  console.error(`[BackupWorker] Dispatch stopped before all targets were sent for backup ${data.jobId}.`, cause);
+  const reason = backupEnqueue.backupDispatchErrorCode(cause);
   try {
     await runWithSystemDbAccess(async () => {
       for (const target of undelivered) {
@@ -2057,7 +2057,7 @@ async function settleUndeliveredDispatchTargets(
             status: 'failed',
             completedAt: new Date(),
             updatedAt: new Date(),
-            errorLog: `Backup dispatch aborted; the ${target.commandType} target never reached the agent: ${reason}`,
+            errorLog: `Breeze stopped before sending this backup to the agent (${reason}). Retry this backup.`,
           })
           .where(and(
             eq(backupJobs.id, target.commandJobId),
@@ -2320,7 +2320,7 @@ async function processDispatchBackup(
       for (const failure of failedChildJobs) {
         await db
           .update(backupJobs)
-          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: failure.detail })
+          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: failure.detail, seedResult: clearBackupWriterPhase() })
           .where(eq(backupJobs.id, failure.commandJobId));
       }
 
@@ -2527,7 +2527,7 @@ async function markDispatchJobFailed(
 ): Promise<void> {
   await db
     .update(backupJobs)
-    .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date() })
+    .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date(), seedResult: clearBackupWriterPhase() })
     .where(and(dispatchJobRow(data), inArray(backupJobs.status, ['pending', 'running'])));
 }
 

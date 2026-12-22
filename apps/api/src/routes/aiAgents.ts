@@ -1644,7 +1644,7 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
   ])];
   const hostnameRows = sweepDeviceIds.length > 0
     ? await db
-      .select({ id: devices.id, hostname: devices.hostname })
+      .select({ id: devices.id, hostname: devices.hostname, displayName: devices.displayName })
       .from(devices)
       .where(and(
         inArray(devices.id, sweepDeviceIds),
@@ -1653,6 +1653,10 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
       ))
     : [];
   const deviceHostnames = new Map(hostnameRows.map((row) => [row.id, row.hostname]));
+  // Same row, same org pin: the display name rides along, never a second read.
+  const deviceDisplayNames = new Map(
+    hostnameRows.flatMap((row) => (row.displayName ? [[row.id, row.displayName] as const] : [])),
+  );
 
   // Phase 2 wave P2-3 (weekly org narrative), Task A7 — the linked narrative
   // artifact's provenance scalars (period + context-truncation), projected out
@@ -1916,6 +1920,7 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
     artifactRows.map(toArtifactDto),
     workspaceRow ?? null,
     isAnalysisRun ? { chainRows, siteName: siteRow?.name ?? null } : null,
+    deviceDisplayNames,
   );
   return c.json({
     data: {

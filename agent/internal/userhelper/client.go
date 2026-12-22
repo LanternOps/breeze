@@ -152,7 +152,7 @@ func NewWithOptions(socketPath string, role ipc.HelperRole, binaryKind, context 
 		context:        context,
 		stopChan:       make(chan struct{}),
 		desktopMgr:     newHelperDesktopManager(context),
-		executor:       executor.New(nil),
+		executor:       executor.NewForUserHelper(),
 		pending:        make(map[string]chan *ipc.Envelope),
 	}
 	show := showNativePromptOS

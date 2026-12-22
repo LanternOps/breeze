@@ -184,12 +184,12 @@ describe('FlowFormView', () => {
     }
   });
 
-  it('a partner-wide flow is offered only all devices and a filter in the chooser', () => {
+  it('a partner-wide flow is offered all devices, groups and a filter in the chooser', () => {
     render(<Harness initial={{ ...eventOnly, target: unset }} partnerWide onValues={() => {}} />);
     expect(screen.getByTestId('flow-form-target-pick-all')).toBeInTheDocument();
     expect(screen.getByTestId('flow-form-target-pick-filter')).toBeInTheDocument();
+    expect(screen.getByTestId('flow-form-target-pick-groups')).toBeInTheDocument();
     expect(screen.queryByTestId('flow-form-target-pick-manual')).toBeNull();
-    expect(screen.queryByTestId('flow-form-target-pick-groups')).toBeNull();
   });
 
   it('removing the schedule from a schedule and event flow on all devices keeps all devices (never narrowed behind the person\'s back)', () => {

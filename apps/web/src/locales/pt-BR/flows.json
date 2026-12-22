@@ -16,6 +16,29 @@
     "trigger": "Gatilho",
     "updated": "Atualizado"
   },
+  "bulk": {
+    "tableLabel": "Fluxos",
+    "open": "Abrir",
+    "deleteDraft": "Excluir rascunho",
+    "deleteDraftMessage_one": "Excluir {{count}} rascunho? Esta ação não pode ser desfeita.",
+    "deleteDraftMessage_other": "Excluir {{count}} rascunhos? Esta ação não pode ser desfeita.",
+    "alreadyEnabled": "Já ativado",
+    "notEnabled": "Não ativado",
+    "notDraft": "Só é possível excluir um rascunho que nunca foi publicado",
+    "failed": "Não foi possível concluir a ação em massa.",
+    "codes": {
+      "NOT_FOUND": "Não encontrado",
+      "PARTNER_WIDE_FORBIDDEN": "Fluxo de todo o parceiro que você não pode alterar",
+      "VERSION_CONFLICT": "Alterado desde que a lista foi carregada",
+      "ALREADY_ENABLED": "Já ativado",
+      "NOT_ENABLED": "Não ativado",
+      "FLOW_HAS_HISTORY": "Foi publicado ou movido de um job",
+      "VALIDATION_FAILED": "Precisa de ajustes antes de poder ser ativado",
+      "DELEGATION_SCOPE_RESTRICTED": "Seu acesso é limitado a alguns sites",
+      "SLUG_UNAVAILABLE": "Já existe um fluxo com este nome",
+      "CONVERSION_NOT_SWITCHED": "O job de origem não foi alternado"
+    }
+  },
   "status": {
     "draft": "Rascunho",
     "enabled": "Ativado",
@@ -551,10 +574,6 @@
         "title": "Dispositivos demais",
         "line": "Este job tem como destino mais de 400 dispositivos; uma etapa de fluxo executa no máximo 500."
       },
-      "partner_wide_group_target": {
-        "title": "Job de todas as organizações aponta para grupos",
-        "line": "Fluxos de todas as organizações ainda não podem ter grupos de dispositivos como alvo, então este job não pode se tornar um fluxo."
-      },
       "run_as_elevated": {
         "title": "Executa com privilégios elevados",
         "line": "Um script movido nunca executa com privilégios elevados sem alguém acompanhando."
@@ -861,7 +880,8 @@
         "unset": "Nenhum dispositivo foi escolhido. Escolha onde as ações serão executadas antes de salvar.",
         "choose": "Escolha em quais dispositivos as ações são executadas. Todos os dispositivos é apenas o ponto de partida.",
         "keep": "Usar todos os dispositivos",
-        "partnerWide": "Um fluxo para todas as organizações pode ter como alvo todos os dispositivos ou um filtro, não dispositivos ou grupos específicos."
+        "partnerWide": "Um fluxo para todas as organizações pode ter como alvo todos os dispositivos, um grupo de dispositivos para todas as organizações ou um filtro. Não pode ter como alvo dispositivos específicos nem grupos de uma única organização.",
+        "groupUnavailable": "Um grupo de dispositivos escolhido não está disponível para este fluxo. Desmarque-o para removê-lo."
       },
       "actions": {
         "title": "Ações",

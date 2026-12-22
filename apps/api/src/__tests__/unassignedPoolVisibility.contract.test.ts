@@ -245,8 +245,14 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * 94 → 97 (#14216 W2a-2): the portal performance readers moved into
  * services/metricsStore/read/{rollups,raw,interfaceHistory}.ts (EPHEMERAL_ONLY,
  * same reason as the read model they left).
+ * 97 → 98 (#7947 W1): services/softwareInventoryTargets.ts, the bulk route's
+ * re-read of titles in one organization (notParkedDeviceCondition() beside the
+ * filter; a parkedFanout read-model entry).
+ * 98 → 99 (#8959 W3a): services/softwareRemoval/scope.ts, the removal
+ * targets (notParkedDeviceCondition() beside the filter; a parkedFanoutModules
+ * entry).
  */
-const EPHEMERAL_DISCOVERED_FILES = 97;
+const EPHEMERAL_DISCOVERED_FILES = 99;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

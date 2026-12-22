@@ -577,6 +577,8 @@ export interface AiAgentRunSweepFindingDto {
   severity: AiSweepSeverity;
   deviceId: string | null;
   deviceHostname: string | null;
+  /** The device's display name, null when it has none or the device is not readable; show it, else the hostname. */
+  deviceDisplayName: string | null;
   title: string;
   detail: string;
   evidence: Record<string, string | number | boolean | null>;

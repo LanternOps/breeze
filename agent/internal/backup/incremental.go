@@ -62,7 +62,7 @@ func previousManifest(ctx context.Context, provider providers.BackupProvider, id
 	if identity == "" {
 		return nil, "this run has no known backup identity, nothing to safely match a previous snapshot against"
 	}
-	snapshots, err := ListSnapshots(provider)
+	snapshots, err := listSnapshots(provider, backupScratch(ctx))
 	if err != nil {
 		// ANY fetch/parse problem — including one corrupt manifest among
 		// several otherwise-valid ones (ListSnapshots joins per-item errors)
@@ -153,7 +153,7 @@ func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider
 // checkClose also fails the read on a manifest close error (the base spool
 // needs it to detect a full disk); fetchServerOwnedBase ignores it.
 //
-// Staging is manifestsource's default for every caller. Moving the base
+// Backup runs use private scratch for path-based staging. Moving the base
 // spool's staging into its run workspace needs a writer-based provider
 // download (DownloadTo(ctx, key, io.Writer) into a file created through the
 // run root), not a pathname.
@@ -180,7 +180,7 @@ func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider,
 	}
 	// Compared before decoding: nothing in bytes the server did not attest
 	// is interpreted.
-	src, err := manifestsource.OpenManifest(provider, baseSnapshotID, manifestsource.Options{Key: manifestKey, Expected: &providers.UploadDigest{Size: att.ManifestSize, SHA256: att.ManifestSHA256}})
+	src, err := manifestsource.OpenManifest(provider, baseSnapshotID, runManifestOptions(backupScratch(ctx), manifestKey, &providers.UploadDigest{Size: att.ManifestSize, SHA256: att.ManifestSHA256}))
 	if err != nil {
 		if errors.Is(err, manifestsource.ErrRootMismatch) {
 			return nil, fmt.Sprintf("%s: base %v", BaseFallbackAttestationMismatch, err), nil

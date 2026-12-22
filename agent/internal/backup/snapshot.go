@@ -318,6 +318,8 @@ type Snapshot struct {
 	attestationWithheld string
 	CoverageKind        string        `json:"coverageKind,omitempty"`
 	Coverage            *SeedCoverage `json:"coverage,omitempty"`
+
+	SeedExcludeFingerprint string `json:"seedExcludeFingerprint,omitempty"`
 }
 
 // SnapshotFile captures metadata for a backed up file.
@@ -424,7 +426,8 @@ type SnapshotFile struct {
 	// SDIndex is the 1-based slot of this entry's NTFS security descriptor
 	// in Snapshot.SecurityDescriptors — see sdTable. 0 = none captured
 	// (capture off, a symlink, non-Windows, a per-entry capture failure, or
-	// a manifest older than this field).
+	// a manifest older than this field). -1 = permission table limit reached,
+	// restore with restrictive permissions.
 	SDIndex int `json:"sdIndex,omitempty"`
 	// SeedRoot is the walk label, independent of the object key. A reference
 	// may name an older snapshot and overlapping roots share a live path.
@@ -492,21 +495,28 @@ type contextUploader interface {
 	UploadContext(ctx context.Context, localPath, remotePath string) error
 }
 
-// RunProgress is one backup_run progress report. Every counter is cumulative
-// for the run and never decreases.
+// RunProgress is one backup_run progress report. Counters are cumulative
+// for the run except the phase-local file count during scanning and checking.
 type RunProgress struct {
-	SeedFilesCovered, SeedBytesCovered                 int64
-	SliceSecondsLeft, SliceCallsLeft, SliceObjectsLeft int64
-	SliceStopReason                                    string
-	SeedPhase                                          string
-	SeedFilesInventoried, SeedBytesInventoried         int64
-	SeedInventoryComplete                              bool
-	// FilesDone/BytesDone are files and bytes completed so far (uploaded,
+	Phase, WriterWaitUntil                                   string
+	SeedFilesCovered, SeedFilesCoveredOnly, SeedBytesCovered int64
+	SeedBytesCoveredCumulative                               bool
+	SliceSecondsLeft, SliceCallsLeft, SliceObjectsLeft       int64
+	SliceStopReason                                          string
+	SeedPhase                                                string
+	SeedEntriesInventoried                                   int64
+	SeedFilesInventoried, SeedBytesInventoried               int64
+	SeedInventoryComplete                                    bool
+	// Scanning and checking report entries visited in PhaseFiles.
+	PhaseFiles int
+	// During the file pass FilesDone/BytesDone are files and bytes completed so far (uploaded,
 	// resumed from the checkpoint journal, or referenced from the dedupe
 	// base) out of the known FilesTotal/BytesTotal. Their meaning is
 	// unchanged by the Verified counters below (#5410 accounting).
 	FilesDone, FilesTotal int
 	BytesDone, BytesTotal int64
+	// UploadedBytes excludes resumed, referenced and recovered objects. BytesDone still measures logical progress.
+	UploadedBytes *int64
 	// VerifiedFiles/VerifiedBytes count files, and their source sizes, that
 	// the run has finished CHECKING before deciding whether to upload them:
 	// the resume pass that re-reads every journaled file (and, for a
@@ -705,7 +715,24 @@ func CreateSnapshotContext(ctx context.Context, provider providers.BackupProvide
 // site to pass an explicit zero value.
 type createSnapshotOption func(*createSnapshotOptions)
 
+// Count each worker result once, including successful uploads drained after
+// a stop. A recovered object was already present before this run.
+func (out fileUploadOutcome) uploadedSize() int64 {
+	if !out.committed() || out.stored.recoveredBy != "" {
+		return 0
+	}
+	return out.stored.Size
+}
+
+func (o *createSnapshotOptions) countUpload(out fileUploadOutcome) {
+	if o.uploadedBytes != nil {
+		*o.uploadedBytes += out.uploadedSize()
+	}
+}
+
 type createSnapshotOptions struct {
+	uploadedBytes         *int64
+	phases                *runPhases
 	runIdentity           string
 	uploadStagingDir      string
 	systemStateStagingDir string
@@ -978,7 +1005,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// The terminal result, not this mid-run value, sets the job's final
 	// transferred size.
 	inFlight := newInFlightProgress(onProgress != nil)
-	var reportedBytes int64
+	var reportedBytes, completedUploads, reportedUploads int64
 	emitProgress := func(force bool) {
 		if onProgress == nil {
 			return
@@ -989,10 +1016,12 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			return
 		}
 		lastProgressAt = time.Now()
-		reportedBytes = max(reportedBytes, bytesDone+inFlight.load())
+		active := inFlight.load()
+		reportedBytes = max(reportedBytes, bytesDone+active)
+		reportedUploads = max(reportedUploads, completedUploads+active)
 		onProgress(RunProgress{
 			FilesDone: filesDone, FilesTotal: filesTotal,
-			BytesDone: reportedBytes, BytesTotal: bytesTotal,
+			BytesDone: reportedBytes, BytesTotal: bytesTotal, UploadedBytes: new(reportedUploads),
 			VerifiedFiles: verifiedFiles, VerifiedBytes: verifiedBytes,
 			SnapshotID: snapshot.ID,
 		})
@@ -1016,10 +1045,11 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// markUploaded counts one uploaded file and drops its in-flight bytes
 	// under the same lock, so no emission sees the file counted twice (its
 	// in-flight bytes plus its full size) or not at all.
-	markUploaded := func(byteCount int64, slot inFlightSlot) {
+	markUploaded := func(byteCount, uploaded int64, slot inFlightSlot) {
 		progressMu.Lock()
 		filesDone++
 		bytesDone += byteCount
+		completedUploads += uploaded
 		inFlight.release(slot)
 		progressMu.Unlock()
 	}
@@ -1110,6 +1140,11 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// that no earlier pass recorded as checked: on a large resume that is
 	// hours of work, reported as it goes through the verified counters and
 	// stoppable between files (#11014).
+	var recovery recoverySummary
+	if journal != nil && journal.resumed {
+		recovery.id = snapshot.ID
+		defer recovery.finish()
+	}
 	resumedFiles := make(map[string]SnapshotFile)
 	// resumeChecked holds every file the resume pass examined, so a later
 	// dedupe hash of the same file is not counted as verified a second time.
@@ -1153,12 +1188,14 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 				if verifier.seed && errors.Is(endRun, errBackupStopped) {
 					return nil, errBackupStopped
 				}
-				log.Error("backup destination cannot serve this run; ending it before any upload",
+				message := runEndMessage(endRun, verifier.seed, journal != nil)
+				log.Error(message,
 					"snapshotId", snapshot.ID,
+					"headTimeouts", headTimeouts(provider),
 					"storeCode", providers.StoreErrorCode(endRun),
 					"error", endRun.Error(),
 				)
-				return nil, endRun
+				return nil, withRunEndGuidance(endRun, verifier.seed, journal != nil)
 			}
 			resumeChecked[key] = struct{}{}
 			// A completed check counts whether or not it matched: the read is
@@ -1174,6 +1211,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			}
 			entry.stripSeedMetadata()
 			resumedFiles[key] = entry
+			recovery.journalFiles = len(resumedFiles)
 			resumedBytes += entry.Size
 			keyClaims.claim(entry.BackupPath)
 		}
@@ -1220,10 +1258,32 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// learns the uploads ahead, in order, with the keys the loop below will
 	// assign. The dedupe decisions are made once, here, and reused below.
 	var plannedDecisions []plannedDecision
+	var recoverer recoveryPlanner
+	var remaining []providers.PlannedUpload
+	var granted, position, afterJournal int
+	var recorded []bool
+	var ahead recoveryPrefetch
+	prefetch := func() {
+		if ahead.scan.remaining == 0 {
+			return
+		}
+		var candidates []recoveryCandidate
+		for i, e := range remaining[:min(len(remaining), recoveryWindowSize)] {
+			if recorded[position+i] || position+i >= afterJournal {
+				candidates = append(candidates, recoveryCandidate{e.Key, recorded[position+i]})
+			}
+		}
+		ahead.start(ctx, candidates)
+	}
 	// plannedBytes is what the file pass plans to upload, known only when the
 	// decisions are made up front; it feeds the window forecast (#11014).
 	var plannedBytes int64
 	if planner, ok := unwrapProvider(provider).(providers.UploadPlanner); ok {
+		recoverer = recoveryFor(journal, planner)
+		if len(prevIndex) > 0 {
+			options.phases.start("checking")
+		}
+		checked := options.phases.countFiles("checking")
 		plannedDecisions = make([]plannedDecision, len(files))
 		claims := keyClaims.clone()
 		var entries []providers.PlannedUpload
@@ -1237,21 +1297,45 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			if file.kind != "" {
 				continue
 			}
+			hadRecord := false
+			if recoverer != nil {
+				_, hadRecord = journal.entries[journalLookupKey(file)]
+				if hadRecord {
+					afterJournal = len(entries)
+				}
+			}
 			if _, resumed := resumedFiles[journalLookupKey(file)]; resumed {
 				continue
 			}
 			decision, refEntry, hashed := decideFileHashed(file, prevIndex)
 			markDedupeHashed(file, hashed)
+			if checked != nil {
+				checked()
+			}
 			plannedDecisions[i] = plannedDecision{decided: true, decision: decision, ref: refEntry}
 			if decision == decideReference {
 				continue
 			}
 			naturalKey := ensureGzipExtension(path.Join(prefix, snapshotFilesDir, file.snapshotPath))
+			if recoverer != nil {
+				recorded = append(recorded, hadRecord)
+			}
 			entries = append(entries, providers.PlannedUpload{LocalPath: file.sourcePath, Key: claims.assign(prefix, file.snapshotPath, naturalKey)})
 			plannedBytes += max(file.size, 0)
 		}
 		if ctx.Err() == nil {
-			planner.PrepareUploads(entries)
+			if len(prevIndex) > 0 {
+				options.phases.afterCheck(journal)
+			}
+			if recoverer != nil {
+				remaining = entries
+				defer func() { _ = recoverer.PrepareRecovery(ctx, nil) }()
+				ahead.scan = newRecoveryScan(recoverer)
+				defer ahead.stop()
+				prefetch()
+			} else {
+				planner.PrepareUploads(entries)
+			}
 		}
 	}
 	forecast := newWindowForecast(provider, journal != nil)
@@ -1266,7 +1350,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// reaches them through ctx as before.
 	workers := max(uploadConcurrency, 1)
 	window := workers * uploadWindowPerWorker
-	workerCtx, cancelWorkers := context.WithCancel(withSharedWriterFence(ctx, provider))
+	workerCtx, cancelWorkers := context.WithCancel(withSharedWriterFence(forecast.track(ctx, provider), provider))
 	uploader := &fileUploader{provider: provider, stagingDir: stagingDir, sourceLiveness: sourceLiveness, snapshotID: snapshot.ID}
 	// Buffered to the worker bound so a worker never blocks handing back its
 	// outcome, even while drainUploads is waiting for it.
@@ -1299,7 +1383,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	drainUploads := func() {
 		cancelWorkers()
 		for uploadsInFlight > 0 {
-			<-doneCh
+			options.countUpload((<-doneCh).outcome)
 			uploadsInFlight--
 		}
 		// Nothing past this point is accounted: drop every slot's in-flight
@@ -1316,6 +1400,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	receiveUpload := func(d uploadDone) {
 		uploadsInFlight--
 		done := slots[d.index]
+		options.countUpload(d.outcome)
 		done.done, done.outcome = true, d.outcome
 		stagedBytes -= done.charged
 		done.charged = 0
@@ -1328,20 +1413,22 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	}
 
 	// endRunNow is the exit for an outcome that ends the run (endsRun): it is
-	// returned as is, one error for the whole run. Like writerStillActive it
+	// returned with its cause, one error for the whole run. Like writerStillActive it
 	// publishes nothing and deletes nothing: the destination can take
 	// neither, and with a journal the next job resumes from what is recorded.
 	endRunNow := func(cause error) (*Snapshot, error) {
 		drainUploads()
-		log.Error("backup destination cannot take this run's requests; ending the run",
+		message := runEndMessage(cause, false, journal != nil)
+		log.Error(message,
 			"snapshotId", snapshot.ID,
-			"filesUploaded", len(snapshot.Files),
+			"filesUploaded", recovery.uploaded,
 			"filesFailed", len(errs),
 			"filesTotal", filesTotal,
+			"headTimeouts", headTimeouts(provider),
 			"storeCode", providers.StoreErrorCode(cause),
 			"error", cause.Error(),
 		)
-		return nil, cause
+		return nil, withRunEndGuidance(cause, false, journal != nil)
 	}
 
 	// abortStopped is the single exit point for every errBackupStopped
@@ -1389,10 +1476,10 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		// loop's did.
 		drainUploads()
 		detail := fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)",
-			cause, len(snapshot.Files), filesTotal, len(errs))
+			cause, recovery.uploaded, filesTotal, len(errs))
 		log.Error("backup source snapshot is gone mid-run, aborting the run",
 			"snapshotId", snapshot.ID,
-			"filesUploaded", len(snapshot.Files),
+			"filesUploaded", recovery.uploaded,
 			"filesFailed", len(errs),
 			"filesTotal", filesTotal,
 			"resumable", journal != nil,
@@ -1427,14 +1514,14 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			log.Error("could not publish a partial manifest for the aborted run; the uploaded objects are RETAINED but unreachable without one",
 				"snapshotId", snapshot.ID,
 				"prefix", prefix,
-				"filesUploaded", len(snapshot.Files),
+				"filesUploaded", recovery.uploaded,
 				"error", pubErr.Error(),
 			)
 			return snapshot, errors.Join(detail, pubErr)
 		}
 		log.Warn("published a PARTIAL manifest for the aborted run; it restores the files that landed before the source snapshot went away",
 			"snapshotId", snapshot.ID,
-			"filesUploaded", len(snapshot.Files),
+			"filesUploaded", recovery.uploaded,
 			"filesTotal", filesTotal,
 		)
 		stopLeaseRefresh()
@@ -1452,7 +1539,14 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// decision. A worker's outcome is acted on only when its file reaches
 	// the head of the window, so the manifest, UploadFailures and the
 	// journal come out in walk order whatever order the uploads finish in.
+	recoveryEnd, committedUploads := -1, 0
+	if recoverer == nil || len(remaining) == 0 {
+		recoveryEnd = 0
+	}
 	for head < len(files) {
+		if committedUploads == recoveryEnd && recovery.finish() {
+			options.phases.start("uploading")
+		}
 		// Admit files in walk order while the window, the worker bound and
 		// the staged-bytes budget allow.
 		for next < len(files) && next-head < window && uploadsInFlight < workers && ctx.Err() == nil && !runEnding {
@@ -1471,6 +1565,31 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 					// Not admitted: the file is decided again on a later pass,
 					// so it is counted when it is admitted, not here.
 					break
+				}
+				if recoverer != nil {
+					if granted == 0 {
+						if err := ahead.wait(); err != nil {
+							if ctx.Err() != nil {
+								return abortStopped()
+							}
+							return endRunNow(err)
+						}
+						if recoveryEnd < 0 && ahead.scan.remaining == 0 {
+							recoveryEnd = position + min(recoveryWindowSize, len(remaining))
+						}
+						granted = min(recoveryWindowSize, len(remaining))
+						if ahead.scan.remaining == 0 {
+							granted = min(uploadPlanWindowSize, len(remaining))
+						}
+						recoverer.PrepareUploads(remaining[:granted])
+						remaining = remaining[granted:]
+						position += granted
+						prefetch()
+					}
+					if granted > 0 {
+						s.hadJournalRecord = hadRecoveryRecord(recorded, position-granted)
+						granted--
+					}
 				}
 				markDedupeHashed(file, hashed)
 				naturalKey := ensureGzipExtension(path.Join(prefix, snapshotFilesDir, file.snapshotPath))
@@ -1560,6 +1679,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		delete(slots, head)
 		file := files[head]
 		head++
+		if s.kind == slotUpload {
+			committedUploads++
+		}
 
 		switch s.kind {
 		case slotContentless:
@@ -1663,7 +1785,8 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		}
 		snapshot.Files = append(snapshot.Files, entry)
 		snapshot.Size += entry.Size
-		markUploaded(file.size, s.progress)
+		recovery.add(out.stored.recoveredBy, s.hadJournalRecord)
+		markUploaded(file.size, s.outcome.uploadedSize(), s.progress)
 		emitProgress(false)
 		uploadedBytes += max(file.size, 0)
 		// Bytes the other uploads in flight have already read count as moved:
@@ -1685,6 +1808,8 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			_ = out.stored.record(journal, entry)
 		}
 	}
+	recovery.finish()
+	options.phases.start("publishing")
 	// Unconditional final call: guarantees the server observes the true end
 	// state even if the last file(s) landed inside the throttle window and
 	// were swallowed by the `!force` check above.
@@ -1810,7 +1935,7 @@ func fetchPublishedManifestWithDigest(ctx context.Context, provider providers.Ba
 		}
 	}
 	manifestKey := path.Join(prefix, snapshotManifestKey)
-	src, err := manifestsource.OpenManifest(provider, path.Base(prefix), manifestsource.Options{Key: manifestKey})
+	src, err := manifestsource.OpenManifest(provider, path.Base(prefix), runManifestOptions(backupScratch(ctx), manifestKey, nil))
 	if err != nil {
 		if manifestsource.Kind(err) == "not_found" {
 			return nil, providers.UploadDigest{}, nil
@@ -1833,7 +1958,7 @@ func fetchPublishedManifestWithDigest(ctx context.Context, provider providers.Ba
 // leaseKey. Failure is logged, never fatal — see the upload.lease doc
 // comment in createSnapshotWithProgress.
 func refreshUploadLease(ctx context.Context, provider providers.BackupProvider, leaseKey string) {
-	tempFile, err := os.CreateTemp("", "upload-lease-*.txt")
+	tempFile, err := os.CreateTemp(backupScratch(ctx), "upload-lease-*.txt")
 	if err != nil {
 		log.Warn("failed to create upload lease temp file", "error", err.Error())
 		return
@@ -1848,7 +1973,7 @@ func refreshUploadLease(ctx context.Context, provider providers.BackupProvider, 
 		return
 	}
 	_ = tempFile.Close()
-	// Best-effort: tempPath is an OS temp file already uploaded (or about to
+	// Best-effort: tempPath is a temp file already uploaded (or about to
 	// fail trying) — a leftover on Remove failure is harmless temp-dir
 	// clutter, not a correctness issue worth surfacing.
 	defer func() { _ = os.Remove(tempPath) }()
@@ -1874,7 +1999,7 @@ func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvi
 		manifestPath = prepared[0].path
 	} else {
 		var manifestErr error
-		manifestPath, manifestErr = writeSnapshotManifest(snapshot)
+		manifestPath, manifestErr = writeSnapshotManifestIn(stagingDir, snapshot)
 		if manifestErr != nil {
 			return PublishedObject{}, manifestErr
 		}
@@ -1897,7 +2022,7 @@ func publishLayoutManifest(ctx context.Context, provider providers.BackupProvide
 	if err != nil {
 		return PublishedObject{}, fmt.Errorf("encode layout manifest: %w", err)
 	}
-	tmp, err := os.CreateTemp("", "breeze-layout-*.json")
+	tmp, err := os.CreateTemp(stagingDir, "breeze-layout-*.json")
 	if err != nil {
 		return PublishedObject{}, fmt.Errorf("stage layout manifest: %w", err)
 	}
@@ -1998,11 +2123,11 @@ func publishSystemState(ctx context.Context, provider providers.BackupProvider, 
 		}
 	}
 
-	manifestPath, manifestErr := writeSystemStateManifest(manifest)
+	manifestPath, manifestErr := writeSystemStateManifest(uploadStagingDir, manifest)
 	if manifestErr != nil {
 		return PublishedObject{}, manifestErr
 	}
-	// Best-effort: manifestPath is a local OS temp file, already uploaded (or
+	// Best-effort: manifestPath is a local temp file, already uploaded (or
 	// about to fail trying) — a leftover on Remove failure is harmless OS
 	// temp-dir clutter, not a correctness issue worth failing the publish
 	// over. Matches the sibling cleanup in publishSnapshotManifest above.
@@ -2020,8 +2145,8 @@ func publishSystemState(ctx context.Context, provider providers.BackupProvider, 
 
 // writeSystemStateManifest serializes manifest to a temp file for upload,
 // mirroring writeSnapshotManifest.
-func writeSystemStateManifest(manifest *systemstate.SystemStateManifest) (string, error) {
-	tempFile, err := os.CreateTemp("", "system-state-manifest-*.json")
+func writeSystemStateManifest(dir string, manifest *systemstate.SystemStateManifest) (string, error) {
+	tempFile, err := os.CreateTemp(dir, "system-state-manifest-*.json")
 	if err != nil {
 		return "", fmt.Errorf("failed to create system state manifest: %w", err)
 	}
@@ -2042,6 +2167,15 @@ func writeSystemStateManifest(manifest *systemstate.SystemStateManifest) (string
 // (see uploadWithDigest).
 func attemptFileUpload(ctx context.Context, provider providers.BackupProvider, stagingDir string, file backupFile, backupPath string) (fileUploadDigest, error) {
 	var stored fileUploadDigest
+	if p, ok := unwrapProvider(provider).(interface {
+		WithRecoveryEvidence(context.Context, func(string)) context.Context
+	}); ok {
+		ctx = p.WithRecoveryEvidence(ctx, func(method string) { stored.recoveredBy = method })
+	}
+	if f, ok := ctx.Value(forecastKey{}).(*windowForecast); ok {
+		f.putActivity(true)
+		defer f.putActivity(false)
+	}
 	if p, ok := unwrapProvider(provider).(uploadEvidenceProvider); ok && p.DigestsEnabled() {
 		receipt := new(uploadEvidence)
 		ctx = p.WithUploadEvidence(ctx, func(tier, digest string) {
@@ -2237,6 +2371,10 @@ func cleanupSnapshotPrefix(provider providers.BackupProvider, snapshotID string)
 
 // ListSnapshots returns snapshots available from the provider.
 func ListSnapshots(provider providers.BackupProvider) ([]Snapshot, error) {
+	return listSnapshots(provider, "")
+}
+
+func listSnapshots(provider providers.BackupProvider, scratch string) ([]Snapshot, error) {
 	if provider == nil {
 		return nil, errors.New("backup provider is required")
 	}
@@ -2254,7 +2392,7 @@ func ListSnapshots(provider providers.BackupProvider) ([]Snapshot, error) {
 			continue
 		}
 
-		src, err := manifestsource.OpenManifest(provider, path.Base(path.Dir(item)), manifestsource.Options{Key: item})
+		src, err := manifestsource.OpenManifest(provider, path.Base(path.Dir(item)), runManifestOptions(scratch, item, nil))
 		if err != nil {
 			err = fmt.Errorf("failed to download manifest %s: %w", item, err)
 			errs = append(errs, err)
@@ -2338,7 +2476,11 @@ func isManifestPath(item string) bool {
 }
 
 func writeSnapshotManifest(snapshot *Snapshot) (string, error) {
-	tempFile, err := os.CreateTemp("", "snapshot-manifest-*.json")
+	return writeSnapshotManifestIn("", snapshot)
+}
+
+func writeSnapshotManifestIn(dir string, snapshot *Snapshot) (string, error) {
+	tempFile, err := os.CreateTemp(dir, "snapshot-manifest-*.json")
 	if err != nil {
 		return "", fmt.Errorf("failed to create snapshot manifest: %w", err)
 	}
@@ -2479,6 +2621,19 @@ func recordIncompleteFilesOfTotal(snapshot *Snapshot, failures []error, failedSo
 	}
 }
 
+func (out fileUploadOutcome) skipSeedFailure(seed *seedCheckpoint, file backupFile) bool {
+	if seed == nil || seed.dispatch == nil || out.writerStillActive != nil || out.endRun != nil || out.sourceGone != nil {
+		return false
+	}
+	slice := seed.dispatch
+	if (slice.reason != "" && out.stopped) || (out.err != nil && slice.work.Err() != nil) {
+		return true
+	}
+	// A vanished inventory candidate adds no incomplete path. Only entries
+	// removed from a base count toward DroppedDeleted.
+	return out.err != nil && seed.reconcile == nil && seedSourceMissing(out.err, file.sourcePath)
+}
+
 // streamResult owns the read handle until the command builder finishes.
 // No file slice escapes the pass. The caller closes reader before workspace.
 type streamResult struct {
@@ -2491,6 +2646,27 @@ type streamResult struct {
 	checkpoint                  func(bool, SnapshotFile) error // crash injection around the journal append
 }
 
+// Keep the original session error available to errors.Is and errors.As.
+// Its own retry instructions would conflict with the checkpoint guidance.
+type sessionRunError struct {
+	message string
+	cause   error
+}
+
+func (e *sessionRunError) Error() string { return e.message }
+func (e *sessionRunError) Unwrap() error { return e.cause }
+
+func withRunEndGuidance(cause error, seed, journal bool) error {
+	if !journal {
+		return cause
+	}
+	message := runEndMessage(cause, seed, journal)
+	if errors.Is(cause, providers.ErrStorageSessionUnavailable) {
+		return &sessionRunError{message, cause}
+	}
+	return fmt.Errorf("%s %w", message, cause)
+}
+
 // createStreamingSnapshot is selected by RunBackupContext. The
 // caller supplies a walked selection and a base, and owns their sorters.
 // As in createSnapshotWithProgress, this call takes ownership of the journal.
@@ -2498,7 +2674,14 @@ type streamResult struct {
 func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass streamPass, walk *walkSink, base *baseSpool, onProgress ProgressFn, sourceLiveness sourceLivenessFn, result *streamResult, opts ...createSnapshotOption) (_ *Snapshot, runErr error) {
 	provider, journal := pass.provider, pass.journal
 	pass.dir, pass.workspace = workspace.Dir, workspace
-	defer func() { runErr = workspace.spoolError(runErr) }()
+	// A session can end during verification, upload, or publication. Give
+	// the job the same guidance as the log, preserving the original cause.
+	defer func() {
+		runErr = workspace.spoolError(runErr)
+		if endsRun(runErr) && !errors.Is(runErr, errBackupStopped) {
+			runErr = withRunEndGuidance(runErr, pass.seed != nil, journal != nil)
+		}
+	}()
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -2590,7 +2773,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 
 	prefix := path.Join(snapshotRootDir, snapshot.ID)
-	sdTbl := newSDTable()
+	sdTbl := walk.snapshotSDTable()
 	// Until one entry lands, the terminal error may need every line.
 	// Keep only five errors in memory and spool the rest in commit order.
 	var overflow *extsort.Sorter
@@ -2611,9 +2794,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	var verifiedBytes int64
 	lastProgressAt := time.Now()
 	inFlight := newInFlightProgress(onProgress != nil)
-	var reportedBytes int64
+	var reportedBytes, completedUploads, reportedUploads int64
 	var publishing string
-	var coveredFiles, coveredBytes int64
+	var coveredFiles, coveredFilesOnly, coveredBytes int64
 	emitProgress := func(force bool) {
 		if onProgress == nil {
 			return
@@ -2624,10 +2807,12 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return
 		}
 		lastProgressAt = time.Now()
-		reportedBytes = max(reportedBytes, bytesDone+inFlight.load())
+		active := inFlight.load()
+		reportedBytes = max(reportedBytes, bytesDone+active)
+		reportedUploads = max(reportedUploads, completedUploads+active)
 		p := RunProgress{
 			FilesDone: filesDone, FilesTotal: filesTotal,
-			BytesDone: reportedBytes, BytesTotal: bytesTotal,
+			BytesDone: reportedBytes, BytesTotal: bytesTotal, UploadedBytes: new(reportedUploads),
 			VerifiedFiles: verifiedFiles, VerifiedBytes: verifiedBytes,
 			SnapshotID: snapshot.ID,
 		}
@@ -2636,10 +2821,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			if seed.reconcile != nil {
 				p.SeedPhase = "reconciling"
 			}
-			p.SeedFilesCovered, p.SeedBytesCovered = int64(filesDone), bytesDone
+			p.SeedFilesCoveredOnly = coveredFilesOnly
+			p.SeedFilesCovered, p.SeedBytesCovered = coveredFiles, coveredBytes
 			if publishing != "" {
 				p.SeedPhase, p.SliceStopReason = "publishing", publishing
-				p.SeedFilesCovered, p.SeedBytesCovered = coveredFiles, coveredBytes
 			}
 		}
 		onProgress(p)
@@ -2657,10 +2842,11 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		progressMu.Unlock()
 		emitProgress(false)
 	}
-	markUploaded := func(byteCount int64, slot inFlightSlot) {
+	markUploaded := func(byteCount, uploaded int64, slot inFlightSlot) {
 		progressMu.Lock()
 		filesDone++
 		bytesDone += byteCount
+		completedUploads += uploaded
 		inFlight.release(slot)
 		progressMu.Unlock()
 	}
@@ -2732,11 +2918,26 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		return nil, err
 	}
 	pass.id, pass.markVerified = snapshot.ID, markVerified
+	var recovery recoverySummary
+	if journal != nil && journal.resumed {
+		recovery.id = snapshot.ID
+		defer recovery.finish()
+	}
+	_, planner := unwrapProvider(provider).(providers.UploadPlanner)
+	if planner && baseCount > 0 {
+		options.phases.start("checking")
+		pass.checked = options.phases.countFiles("checking")
+	}
 	decisions, err := pass.join(ctx, walk, base)
+	if planner && baseCount > 0 && err == nil {
+		options.phases.afterCheck(journal)
+	}
 	if err != nil {
 		if endsRun(err) {
-			log.Error("backup destination cannot serve this run; ending it before any upload",
+			message := runEndMessage(err, seed != nil, journal != nil)
+			log.Error(message,
 				"snapshotId", snapshot.ID,
+				"headTimeouts", headTimeouts(provider),
 				"storeCode", providers.StoreErrorCode(err),
 				"error", err.Error(),
 			)
@@ -2759,6 +2960,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			_ = journal.writeFailure(err)
 		}
 	}
+	recovery.journalFiles = decisions.resumedCount
 	markDone(decisions.resumedCount, decisions.resumedBytes)
 	if decisions.resumedCount > 0 {
 		log.Info("resuming interrupted snapshot from checkpoint journal",
@@ -2772,7 +2974,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		return nil, errBackupStopped
 	}
 	forecast := newWindowForecast(provider, journal != nil)
-	forecast.begin(decisions.plannedBytes)
+	// Seed slices are expected to leave work for the next slice.
+	if seed == nil {
+		forecast.begin(decisions.plannedBytes)
+	}
 	var uploadedBytes, failedBytes int64
 
 	manifest, err := workspace.createManifestSpool()
@@ -2866,7 +3071,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			uploadParent = providers.WithSeedAbortTimeout(uploadParent, min(slice.reserve, slice.grace))
 		}
 	}
-	workerCtx, cancelWorkers := context.WithCancel(withSharedWriterFence(uploadParent, provider))
+	workerCtx, cancelWorkers := context.WithCancel(withSharedWriterFence(forecast.track(uploadParent, provider), provider))
 	uploader := &fileUploader{seed: slice != nil, provider: provider, stagingDir: stagingDir, sourceLiveness: sourceLiveness, snapshotID: snapshot.ID}
 	doneCh := make(chan uploadDone, workers)
 	slots := make(map[int]*uploadSlot, window)
@@ -2875,20 +3080,54 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	next, head := 0, 0
 	runEnding := false
 	var runEndedBy error
+	// The seed sink stays empty until merge. Count actual worker outcomes,
+	// including completions out of order while draining a stopped run.
+	var uploaded int
+	if r := recoveryFor(journal, decisions.planner); r != nil {
+		defer func() { _ = r.PrepareRecovery(ctx, nil) }()
+	} else if recovery.finish() {
+		options.phases.start("uploading")
+	}
+	pending := make(map[int]backupFile, window)
+	account := func(file backupFile, out fileUploadOutcome) bool {
+		// Draining cancels the workers separately from the slice. Do not
+		// count an interrupted worker as an independent file failure.
+		if out.err != nil && workerCtx.Err() != nil && (errors.Is(out.err, context.Canceled) || errors.Is(out.err, context.DeadlineExceeded) || endsRun(out.err)) {
+			return true
+		}
+		if out.skipSeedFailure(seed, file) {
+			return true
+		}
+		if out.committed() {
+			if out.stored.recoveredBy == "" {
+				uploaded++
+			}
+		} else if out.err != nil {
+			result.failures++
+		}
+		return false
+	}
 	drainUploads := func() {
 		cancelWorkers()
 		for uploadsInFlight > 0 {
-			<-doneCh
+			d := <-doneCh
+			options.countUpload(d.outcome)
+			slots[d.index].outcome = d.outcome
 			uploadsInFlight--
 		}
-		for _, s := range slots {
+		for i, s := range slots {
+			if s.kind == slotUpload {
+				account(pending[i], s.outcome)
+			}
 			inFlight.release(s.progress)
+			delete(slots, i)
 		}
 	}
 	defer drainUploads()
 	receiveUpload := func(d uploadDone) {
 		uploadsInFlight--
 		done := slots[d.index]
+		options.countUpload(d.outcome)
 		done.done, done.outcome = true, d.outcome
 		if slice != nil {
 			o := d.outcome
@@ -2912,7 +3151,6 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 
 	// Workers only know their immutable task. The head of this bounded
 	// window is the sole writer of journal evidence and manifest entries.
-	pending := make(map[int]backupFile, window)
 	var gone error
 	commit := func() error {
 		s := slots[head]
@@ -2942,6 +3180,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return errBackupStopped
 		}
 		file := pending[head]
+		if err := walk.resolve(&file); err != nil {
+			return err
+		}
 		delete(pending, head)
 		delete(slots, head)
 		head++
@@ -2954,13 +3195,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					return err
 				}
 			}
+			ignored := account(file, out)
 			if out.writerStillActive != nil || out.sourceGone != nil || out.endRun != nil || out.stopped || out.err != nil {
 				inFlight.release(s.progress)
 			}
 			switch {
 			// An admission stop can leave workers running. Account for
 			// their independent failures just as in a full pass.
-			case slice != nil && slice.reason != "" && out.writerStillActive == nil && out.endRun == nil && out.sourceGone == nil && (out.stopped || out.err != nil && slice.work.Err() != nil):
+			case ignored:
 				return nil
 			case out.writerStillActive != nil:
 				return out.writerStillActive
@@ -2975,12 +3217,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				return gone
 			case out.stopped:
 				return errBackupStopped
-			case slice != nil && seed.reconcile == nil && seedSourceMissing(out.err, file.sourcePath):
-				// A vanished inventory candidate adds no incomplete path. Only entries
-				// removed from a base count toward DroppedDeleted.
-				return nil
 			case out.err != nil:
-				result.failures++
 				if seed != nil {
 					if err := seed.add(SnapshotFile{SourcePath: file.sourcePath, OriginalPath: file.originalPath}, true); err != nil {
 						return err
@@ -3055,6 +3292,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					return localWriteError(err)
 				}
 			}
+			recovery.add(out.stored.recoveredBy, s.hadJournalRecord)
 			if result.checkpoint != nil {
 				if err := result.checkpoint(true, entry); err != nil {
 					return err
@@ -3071,6 +3309,17 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			}
 			if err := seed.add(entry, false); err != nil {
 				return err
+			}
+			// Count stored sizes, including resumed entries, only once admitted.
+			// A volatile or placeholder replacement can lose to a prior copy.
+			if slice != nil && (seed.reconcile == nil || base == nil || !entry.Volatile && !entry.Placeholder) {
+				progressMu.Lock()
+				coveredFiles++
+				if entry.Kind != KindDir {
+					coveredFilesOnly++
+				}
+				coveredBytes += entry.Size
+				progressMu.Unlock()
 			}
 		} else {
 			if result.observe != nil {
@@ -3105,7 +3354,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		case slotContentless:
 			markDone(1, 0)
 		case slotUpload:
-			markUploaded(file.size, s.progress)
+			markUploaded(file.size, s.outcome.uploadedSize(), s.progress)
 			emitProgress(false)
 			uploadedBytes += max(file.size, 0)
 			if warning := forecast.check(uploadedBytes+inFlight.load(), failedBytes); warning != "" {
@@ -3132,11 +3381,23 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		return nil
 	}
 	decisions.beforePlan = flush
+	decisions.recoveryDone = func() error {
+		if err := flush(); err != nil {
+			return err
+		}
+		if recovery.finish() {
+			options.phases.start("uploading")
+		}
+		return nil
+	}
 	var position uint64
 	if slice != nil {
 		decisions.seedBatch = func(batch []fileDecision, visit func(fileDecision) error) error {
 			return seed.dispatchBatch(ctx, batch, decisions.planner, window, visit, flush)
 		}
+	}
+	if slice != nil {
+		decisions.recoveryContext = slice.work
 	}
 	err = decisions.emit(ctx, func(d fileDecision) error {
 		file := d.file
@@ -3195,7 +3456,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		if seed != nil && d.kind == slotReference && d.base != nil {
 			d.entry.CapturedLive = d.base.CapturedLive || d.base.OriginalPath == ""
 		}
-		slot := &uploadSlot{kind: d.kind, entry: d.entry, backupPath: d.key}
+		slot := &uploadSlot{kind: d.kind, entry: d.entry, backupPath: d.key, hadJournalRecord: d.journal != nil}
 		pending[next], slots[next] = file, slot
 		if d.kind == slotUpload {
 			backupPath := d.key
@@ -3233,6 +3494,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	if err == nil {
 		err = flush()
 	}
+	if slice != nil && decisions.recoverer != nil && err != nil {
+		if seedBudgetStop(err) {
+			seed.stop = err
+		}
+		if slice.interrupted() != "" && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+			err = errSliceEnd
+		}
+	}
 	// A low-water stop prevents further admission. The head still commits
 	// successful workers on either side of the stopped upload.
 	if seed != nil && seedBudgetStop(err) && seed.stop != nil && runEndedBy == nil {
@@ -3264,6 +3533,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			}
 		}
 	}
+	if err == nil {
+		recovery.finish()
+		options.phases.start("publishing")
+	}
 	if seed != nil && err == nil {
 		drainUploads()
 		// Retire the last file window before metadata lookahead can
@@ -3272,6 +3545,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			decisions.planner.PrepareUploads(nil)
 		}
 		if seed.stop != nil {
+			if seedBudgetStop(seed.stop) {
+				log.Info(runEndMessage(seed.stop, true, journal != nil), "snapshotId", snapshot.ID, "filesUploaded", uploaded, "filesFailed", result.failures, "filesTotal", filesTotal)
+			}
 			if slice != nil && seed.committed == 0 && base == nil {
 				return nil, nil
 			}
@@ -3297,6 +3573,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		if slice != nil {
 			ended = slice.now().UTC()
 		}
+		snapshot.SeedExcludeFingerprint = seed.excludeFingerprint()
 		if err := seed.merge(ctx, base, snapshot, sdTbl, sink, result); err != nil {
 			return nil, err
 		}
@@ -3311,6 +3588,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		if slice != nil {
 			progressMu.Lock()
+			coveredFilesOnly = seed.filesCoveredOnly
 			publishing, coveredFiles, coveredBytes = slice.reason, int64(sink.count), snapshot.Size
 			progressMu.Unlock()
 		}
@@ -3335,10 +3613,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 
 	if gone != nil {
 		drainUploads()
-		detail := fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)", gone, sink.count, filesTotal, result.failures)
+		detail := fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)", gone, uploaded, filesTotal, result.failures)
 		log.Error("backup source snapshot is gone mid-run, aborting the run",
 			"snapshotId", snapshot.ID,
-			"filesUploaded", sink.count,
+			"filesUploaded", uploaded,
 			"filesFailed", result.failures,
 			"filesTotal", filesTotal,
 			"resumable", journal != nil,
@@ -3360,14 +3638,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			log.Error("could not publish a partial manifest for the aborted run; the uploaded objects are RETAINED but unreachable without one",
 				"snapshotId", snapshot.ID,
 				"prefix", prefix,
-				"filesUploaded", sink.count,
+				"filesUploaded", uploaded,
 				"error", pubErr.Error(),
 			)
 			return failedPartialManifest(snapshot, detail, pubErr)
 		}
 		log.Warn("published a PARTIAL manifest for the aborted run; it restores the files that landed before the source snapshot went away",
 			"snapshotId", snapshot.ID,
-			"filesUploaded", sink.count,
+			"filesUploaded", uploaded,
 			"filesTotal", filesTotal,
 		)
 		stopLeaseRefresh()
@@ -3378,11 +3656,13 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 	if err != nil && runEndedBy != nil && endsRun(err) {
 		drainUploads()
-		log.Error("backup destination cannot take this run's requests; ending the run",
+		message := runEndMessage(err, seed != nil, journal != nil)
+		log.Error(message,
 			"snapshotId", snapshot.ID,
-			"filesUploaded", sink.count,
+			"filesUploaded", uploaded,
 			"filesFailed", result.failures,
 			"filesTotal", filesTotal,
+			"headTimeouts", headTimeouts(provider),
 			"storeCode", providers.StoreErrorCode(err),
 			"error", err.Error(),
 		)

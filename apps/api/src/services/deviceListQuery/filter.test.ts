@@ -68,6 +68,26 @@ describe('validateDeviceListFilter', () => {
     expect(() => validateDeviceListFilter(filter)).toThrow(expect.objectContaining({ status: 400, errorCode: 'INVALID_LIST_QUERY' }));
   });
 
+  // #8957
+  it('accepts siteId notIn', () => {
+    const filter = group([{ field: 'siteId', operator: 'notIn', value: ['33333333-3333-4333-8333-333333333333'] }] as FilterConditionGroup['conditions']);
+    expect(() => validateDeviceListFilter(filter)).not.toThrow();
+    expect(() => compileDeviceListFilter(filter)).not.toThrow();
+  });
+
+  it('answers INVALID_LIST_QUERY at the condition path for siteId notIn []', () => {
+    const filter = group([
+      { field: 'osType', operator: 'equals', value: 'windows' },
+      group([{ field: 'siteId', operator: 'notIn', value: [] }], 'OR'),
+    ] as FilterConditionGroup['conditions']);
+    expect(() => validateDeviceListFilter(filter)).toThrow(expect.objectContaining({
+      status: 400,
+      errorCode: 'INVALID_LIST_QUERY',
+      message: expect.stringContaining('Choose at least one site to exclude'),
+      details: { path: ['filter', 'conditions', 1, 'conditions', 0] },
+    }));
+  });
+
   it('an enum value outside the column set is a 400', () => {
     const filter = group([{ field: 'osType', operator: 'equals', value: 'beos' }] as FilterConditionGroup['conditions']);
     expect(() => validateDeviceListFilter(filter)).toThrow(expect.objectContaining({ status: 400 }));

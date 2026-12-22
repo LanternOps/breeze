@@ -182,7 +182,7 @@ func TestJournalReportsOemRunInterruptedFromTheMarker(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	outbox := newBackupResultOutbox(root)
+	outbox := newResultOutbox(root)
 	newCommandJournal(commandJournalDir(root)).Begin(Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun})
 	if n := newCommandJournal(commandJournalDir(root)).Recover(outbox); n != 1 {
 		t.Fatalf("recovered %d", n)
@@ -209,7 +209,7 @@ func TestJournalFallsBackWhenTheMarkerIsAnotherCommand(t *testing.T) {
 	t.Cleanup(func() { oemStore = prev })
 	_ = oemupdates.WriteMarker(store, oemupdates.Marker{CommandID: oemTestCmdID, Lane: "dell", StartedAt: time.Now()})
 
-	outbox := newBackupResultOutbox(root)
+	outbox := newResultOutbox(root)
 	newCommandJournal(commandJournalDir(root)).Begin(Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun})
 	newCommandJournal(commandJournalDir(root)).Recover(outbox)
 	got := flushAll(t, outbox)

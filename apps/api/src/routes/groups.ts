@@ -39,7 +39,7 @@ import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGr
 import { queueGroupRefresh } from '../services/groupEvaluationRequests';
 import { getRedis } from '../services/redis';
 import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
-import { canReadGroup, ensureOrgAccess, memberOrgCondition } from '../services/deviceGroupReadAccess';
+import { canReadGroup, ensureOrgAccess, memberOrgCondition, redactsPartnerGroup } from '../services/deviceGroupReadAccess';
 import { groupsExecutionRoutes } from './groupsExecution';
 import { groupsAdmissionsRoutes } from './groupsAdmissions';
 import { BULK_GROUP_MEMBERSHIP_CAP, ERROR_CODES, withFilterBounds, type GroupExecutionSummary } from '@breeze/shared';
@@ -249,10 +249,6 @@ async function getOrgIdsForAuth(
   return null;
 }
 
-function redactPartnerGroup(group: typeof deviceGroups.$inferSelect, auth: Pick<AuthContext, 'scope'>): boolean {
-  return isPartnerOwnedGroup(group) && auth.scope !== 'partner' && auth.scope !== 'system';
-}
-
 async function getGroupWithAccess(
   groupId: string,
   auth: Pick<AuthContext, 'scope' | 'partnerId' | 'partnerOrgAccess' | 'orgId' | 'accessibleOrgIds' | 'canAccessOrg'>
@@ -376,7 +372,7 @@ async function executionFor(
   auth: AuthContext,
   perms: UserPermissions | undefined,
 ): Promise<Map<string, GroupExecutionSummary>> {
-  return summarizeGroupExecution(groups.filter((group) => !redactPartnerGroup(group, auth)).map((group) => group.id), auth, perms);
+  return summarizeGroupExecution(groups.filter((group) => !redactsPartnerGroup(group, auth)).map((group) => group.id), auth, perms);
 }
 
 // GET / - List groups for the org
@@ -542,7 +538,7 @@ groupRoutes.get(
 
     // Query policy assignments for these groups
     const groupPolicyMap = new Map<string, { id: string; name: string }>();
-    const policyGroupIds = results.filter(group => !redactPartnerGroup(group, auth)).map(group => group.id);
+    const policyGroupIds = results.filter(group => !redactsPartnerGroup(group, auth)).map(group => group.id);
     if (policyGroupIds.length > 0) {
       const assignedRows = await db
         .select({
@@ -578,7 +574,7 @@ groupRoutes.get(
         group,
         auth,
         countMap.get(group.id) ?? 0,
-        redactPartnerGroup(group, auth),
+        redactsPartnerGroup(group, auth),
         membershipMap?.get(group.id),
         groupPolicyMap.get(group.id),
         execution,
@@ -630,7 +626,7 @@ groupRoutes.get(
 
     const deviceCount = await getDeviceCountForGroup(id, auth);
 
-    const assignedRows = redactPartnerGroup(group, auth) ? [] : await db
+    const assignedRows = redactsPartnerGroup(group, auth) ? [] : await db
       .select({
         policyId: configPolicyAssignments.configPolicyId,
         policyOrgId: configurationPolicies.orgId,
@@ -656,7 +652,7 @@ groupRoutes.get(
         group,
         auth,
         deviceCount,
-        redactPartnerGroup(group, auth),
+        redactsPartnerGroup(group, auth),
         undefined,
         assignedPolicy ? { id: assignedPolicy.policyId, name: assignedPolicy.policyName } : null,
         await executionFor([group], auth, perms),
@@ -796,7 +792,7 @@ groupRoutes.post(
 
     // Membership was materialized before responding (dynamic groups are
     // evaluated in this request), so the 201 carries a count the caller can trust.
-    return c.json({ data: mapGroupRow(group, auth, saved.deviceCount, redactPartnerGroup(group, auth)) }, 201);
+    return c.json({ data: mapGroupRow(group, auth, saved.deviceCount, redactsPartnerGroup(group, auth)) }, 201);
   }
 );
 
@@ -916,7 +912,7 @@ groupRoutes.patch(
 
     // The save answer carries the summary, so a narrowed rule's admitted devices
     // it no longer matches show as `removalProposed`.
-    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactPartnerGroup(updated, auth), undefined, undefined, await executionFor([updated], auth, perms)) });
+    return c.json({ data: mapGroupRow(updated, auth, saved.deviceCount, redactsPartnerGroup(updated, auth), undefined, undefined, await executionFor([updated], auth, perms)) });
   }
 );
 
@@ -1039,7 +1035,29 @@ groupRoutes.delete(
       details: { peripheralReconciliationFailed },
     });
 
-    return c.json({ data: mapGroupRow(group, auth, 0, redactPartnerGroup(group, auth)) });
+    return c.json({ data: mapGroupRow(group, auth, 0, redactsPartnerGroup(group, auth)) });
+  }
+);
+
+// GET /:id/report-usage - the reports and report series that name the group,
+// counted among the ones the caller can read, for the delete confirmation
+// (#14717). Deleting the group stays allowed.
+groupRoutes.get(
+  '/:id/report-usage',
+  requireScope('organization', 'partner', 'system'),
+  requireGroupRead,
+  zValidator('param', groupIdParamSchema),
+  requireReadableGroup,
+  async (c) => {
+    const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    if (!groupSiteAllowed(group, perms)) {
+      return c.json({ error: 'Access to this site denied' }, 403);
+    }
+    // Loaded on use: the report list predicates bring in the reports routes'
+    // module graph, which the rest of this router does not need.
+    const { readGroupReportUsage } = await import('./groupsReportUsage');
+    return c.json({ data: await readGroupReportUsage(group, c.get('auth'), perms) });
   }
 );
 

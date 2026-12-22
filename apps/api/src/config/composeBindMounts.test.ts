@@ -73,7 +73,7 @@ const DOTTED_DIRECTORY_SOURCES: Record<string, string> = {};
  * root-relative. A standalone file (deploy/docker-compose.prod.yml) is its own
  * project directory and must not be listed.
  */
-const ROOT_OVERLAYS = new Set(['docker/docker-compose.multi-api.test.yml']);
+const ROOT_OVERLAYS = new Set(['docker/docker-compose.multi-api.test.yml', 'deploy/docker-compose.multi-api.yml']);
 
 interface Mount {
   composeFile: string; // repo-root-relative
@@ -179,7 +179,10 @@ describe('Compose bind-mount sources', () => {
 
     // A listed overlay that was moved or deleted must leave the list too.
     expect(composeFiles).toEqual(expect.arrayContaining([...ROOT_OVERLAYS]));
-    expect(allMounts.map((m) => m.resolved)).toContain(path.join(REPO_ROOT, 'docker/Caddyfile.multi-api.test'));
+    expect(allMounts.map((m) => m.resolved)).toContain(path.join(REPO_ROOT, 'apps/api/src/__tests__/multiApi/llmStub.mjs'));
+    // The shipped multi-API override (#14260) mounts the proxy renderer from the root.
+    expect(allMounts.filter((m) => m.composeFile === 'deploy/docker-compose.multi-api.yml').map((m) => m.resolved))
+      .toContain(path.join(REPO_ROOT, 'docker/render-caddy-api-slots.sh'));
   });
 
   it('mounts every file-shaped source from a file that actually exists', () => {

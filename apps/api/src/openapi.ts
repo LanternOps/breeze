@@ -2755,7 +2755,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 schema: {
                   type: 'object',
                   properties: {
-                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
+                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, keyParked (a deploy key parked the source, now or before it was assigned out: a technician\'s hint-only reattach of it needs a full partner admin), and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
                     candidates: {
                       type: 'array',
                       items: {
@@ -2929,7 +2929,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'runDeviceVendorUpdates',
         tags: ['Devices'],
         summary: 'Run vendor updates on a device now',
-        description: "Runs the device maker's own update tool (Dell Command Update today), which can install drivers and applications and flash BIOS and firmware. Requires devices:execute, an interactive user session (API keys, MCP grants and AI agents are refused) and an MFA-assured session. Every category whose gate is open is requested. `reboot` has no default: `when_finished` queues a `schedule_reboot` with the device's patch policy delay and prompt text if the run reports it needs one; `leave_to_me` queues no reboot and skips BIOS and firmware, which need a reboot Breeze controls. Closed by default: the deployment flag and the per-vendor gates must be open.",
+        description: "Runs the device maker's own update tool (Dell Command Update today), which can install drivers and applications and flash BIOS and firmware. Requires devices:execute, an interactive user session (API keys, MCP grants and AI agents are refused) and an MFA-assured session. Every category whose gate is open is requested. `reboot` has no default: `when_finished` queues a `schedule_reboot` with the device's patch policy delay and prompt text if the run reports it needs one; `leave_to_me` queues no reboot and skips BIOS and firmware, which need a reboot Breeze controls. On a Dell every category needs one (the Dell tool restarts the device by itself when nobody is signed in), so `leave_to_me` on a Dell is refused with 409 `no_open_categories`. Closed by default: the deployment flag and the per-vendor gates must be open.",
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         requestBody: {
           required: true,
@@ -2988,6 +2988,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                     lane: { type: 'string', enum: ['dell', 'surface', 'hp', 'lenovo'], nullable: true },
                     status: { type: 'object', nullable: true, additionalProperties: true, description: 'The last run; null when none has been recorded' },
                     gates: { type: 'object', additionalProperties: { type: 'string', enum: ['open', 'closed'] } },
+                    notRunReason: { type: 'string', enum: ['restart_never', 'window_too_short'], nullable: true, description: 'Why a policy that reaches the device and turns this vendor on still sends it no scheduled run, whether or not its categories are open. `restart_never`: the policy never restarts, and every category it asks for needs a restart. `window_too_short`: no run of this vendor fits the window (Dell needs at least 3 hours). Null otherwise' },
                   },
                 },
               },

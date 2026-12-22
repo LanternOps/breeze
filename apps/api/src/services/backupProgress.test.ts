@@ -1,3 +1,8 @@
+import { DatabaseSync } from 'node:sqlite';
+import { sql } from 'drizzle-orm';
+import { reportedBackupPhase } from './backupWriterPhase';
+import { readFileSync } from 'node:fs';
+import { boundCriticalResultLists } from './agentCommandResultValidation';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,32 +16,42 @@ vi.mock('../db', () => ({
   },
 }));
 
-vi.mock('../db/schema', () => ({
-  backupJobs: {
-    id: 'backupJobs.id',
-    deviceId: 'backupJobs.deviceId',
-    orgId: 'backupJobs.orgId',
-    status: 'backupJobs.status',
-    seedOrdinal: 'backupJobs.seedOrdinal',
-    seedResult: 'backupJobs.seedResult',
-    createdAt: 'backupJobs.createdAt',
-    transferredSize: 'backupJobs.transferredSize',
-    totalSize: 'backupJobs.totalSize',
-    fileCount: 'backupJobs.fileCount',
-    totalFiles: 'backupJobs.totalFiles',
-    verifiedSize: 'backupJobs.verifiedSize',
-    verifiedFiles: 'backupJobs.verifiedFiles',
-    lastProgressAt: 'backupJobs.lastProgressAt',
-    lastKeepaliveAt: 'backupJobs.lastKeepaliveAt',
-    startedAt: 'backupJobs.startedAt',
-    updatedAt: 'backupJobs.updatedAt',
-  },
-  devices: {
-    id: 'devices.id',
-    agentId: 'devices.agentId',
-  },
-  IN_FLIGHT_BACKUP_JOB_STATUSES: ['pending', 'running'] as const,
-}));
+vi.mock('../db/schema', async () => {
+  const { sql } = await import('drizzle-orm');
+  return {
+    backupVerifications: {
+      id: sql.raw('v.id'), deviceId: sql.raw('v.deviceId'), details: sql.raw('v.details'), status: sql.raw('v.status'), filesVerified: sql.raw('v.filesVerified'),
+    },
+    backupStorageSessions: {
+      maxCalls: 'sessions.maxCalls', maxResolvedObjects: 'sessions.maxResolvedObjects', createdAt: 'sessions.createdAt',
+      commandId: 'sessions.commandId', deviceId: 'sessions.deviceId', scope: 'sessions.scope', deadline: 'sessions.deadline', revokedAt: 'sessions.revokedAt', expiresAt: 'sessions.expiresAt' },
+    deviceCommands: { id: 'commands.id', deviceId: 'commands.deviceId', status: 'commands.status', type: 'commands.type', executedAt: 'commands.executedAt', payload: 'commands.payload' },
+    restoreJobs: { id: 'restores.id', commandId: 'restores.commandId', deviceId: 'restores.deviceId', status: 'restores.status' },
+    backupJobs: {
+      id: 'backupJobs.id',
+      deviceId: 'backupJobs.deviceId',
+      orgId: 'backupJobs.orgId',
+      status: 'backupJobs.status',
+      seedOrdinal: 'backupJobs.seedOrdinal',
+      seedSeriesId: 'backupJobs.seedSeriesId',
+      seedBaseEpoch: 'backupJobs.seedBaseEpoch',
+      seedResult: 'backupJobs.seedResult',
+      createdAt: 'backupJobs.createdAt',
+      transferredSize: 'backupJobs.transferredSize',
+      totalSize: 'backupJobs.totalSize',
+      fileCount: 'backupJobs.fileCount',
+      totalFiles: 'backupJobs.totalFiles',
+      verifiedSize: 'backupJobs.verifiedSize',
+      verifiedFiles: 'backupJobs.verifiedFiles',
+      lastProgressAt: 'backupJobs.lastProgressAt',
+      lastKeepaliveAt: 'backupJobs.lastKeepaliveAt',
+      startedAt: 'backupJobs.startedAt',
+      updatedAt: 'backupJobs.updatedAt',
+    },
+    devices: Object.assign(sql.raw('devices'), { id: sql.raw('devices.id'), agentId: sql.raw('devices.agentId') }),
+    IN_FLIGHT_BACKUP_JOB_STATUSES: ['pending', 'running'] as const,
+  };
+});
 
 vi.mock('./agentWorkExpectation', () => ({
   refreshDispatchedExpectation: (...args: unknown[]) =>
@@ -51,6 +66,7 @@ vi.mock('./backupSnapshotOwnership', () => ({
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 
 import { db } from '../db';
+import { releaseVerificationProgress } from './backupVerificationThrottle';
 import {
   applyBackupProgress,
   applyBackupStartedAck,
@@ -92,6 +108,109 @@ describe('applyBackupProgress', () => {
     findForeignSnapshotClaimMock.mockResolvedValue(null);
   });
 
+  it('updates only the matching command on a device and leaves terminal rows alone', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    vi.useFakeTimers();
+    try {
+      sqlite.exec(`
+        create table devices(id integer, agentId text);
+        insert into devices values(1, 'agent-1');
+        create table v(id integer, deviceId integer, details text, status text, filesVerified integer);
+        insert into v values(1, 1, '{"commandId":"${JOB_UUID}"}', 'pending', 0),
+          (2, 1, '{"commandId":"${NOT_FOUND_UUID}"}', 'running', 1);
+      `);
+      const chain = updateChain([]);
+      chain.returning.mockImplementation(() => {
+        const guard = new PgDialect().sqlToQuery(chain.where.mock.lastCall[0]);
+        const patch = chain.set.mock.lastCall[0];
+        return sqlite.prepare(`update v set status = ?, filesVerified = ? where ${guard.sql.replace(/\$\d+/g, '?')} returning id`)
+          .all(patch.status, patch.filesVerified, ...guard.params as string[]);
+      });
+      vi.mocked(db.update).mockReturnValue(chain as any);
+      const send = (commandId: string, filesDone: number) => applyBackupProgress({
+        agentId: 'agent-1', commandId, progress: { phase: 'verifying', filesDone, current: filesDone },
+      });
+      const counts = () => sqlite.prepare('select filesVerified from v order by id').all().map(row => row.filesVerified);
+      expect(await send(JOB_UUID, 13)).toEqual({ applied: true });
+      expect(counts()).toEqual([13, 1]);
+      expect(await send(NOT_FOUND_UUID, 21)).toEqual({ applied: true });
+      expect(counts()).toEqual([13, 21]);
+      sqlite.exec("update v set status = 'passed' where id = 1");
+      vi.advanceTimersByTime(10001);
+      expect(await send(JOB_UUID, 55)).toMatchObject({ applied: false });
+      expect(counts()).toEqual([13, 21]);
+      expect(await send(JOB_UUID, 56)).toMatchObject({ applied: false, reason: 'not-found', suppressed: true });
+    } finally {
+      vi.useRealTimers();
+      sqlite.close();
+    }
+  });
+
+  it('throttles each agent independently for a command', async () => {
+    vi.mocked(db.update).mockReturnValue(updateChain([]) as any);
+    const report = (agentId: string) => applyBackupProgress({
+      agentId, commandId: JOB_UUID, progress: { phase: 'verifying', filesDone: 1, current: 1 },
+    });
+    await report('agent-1');
+    await report('agent-2');
+    expect(await report('agent-1')).toMatchObject({ applied: false, suppressed: true });
+    expect(db.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports drops at the verification throttle limit', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(db.update).mockReturnValue(updateChain([{ id: 'v' }]) as any);
+      const send = (n: number) => applyBackupProgress({
+        agentId: 'agent-1', commandId: JOB_UUID.slice(0, -6) + String(n).padStart(6, '0'),
+        progress: { phase: 'verifying', filesDone: 3, current: 3 },
+      });
+      for (let n = 0; n < 5000; n++) await send(n);
+      expect(db.update).toHaveBeenCalledTimes(5000);
+      expect(await send(5000)).toEqual({ applied: false, reason: 'throttled', suppressed: true });
+      expect(db.update).toHaveBeenCalledTimes(5000);
+      releaseVerificationProgress(JOB_UUID.slice(0, -6) + '000000');
+      expect(await send(5001)).toEqual({ applied: true });
+      vi.advanceTimersByTime(10001);
+      expect(await send(5000)).toEqual({ applied: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['verifying', 'test_restore'])('persists %s checks by device command at most once per ten seconds', async phase => {
+    vi.useFakeTimers();
+    try {
+      const update = updateChain([{ id: 'verification' }]);
+      vi.mocked(db.update).mockReturnValue(update as any);
+      vi.mocked(db.select).mockReturnValue(selectChain([]) as any);
+      const report = (filesDone: number) => applyBackupProgress({
+        agentId: 'agent-1', commandId: JOB_UUID, progress: { phase, filesDone, current: filesDone },
+      });
+      expect(await report(2147483648)).toMatchObject({ reason: 'invalid-payload' });
+      expect(await report(42)).toEqual({ applied: true });
+      expect(update.set).toHaveBeenCalledWith({ status: 'running', filesVerified: 42 });
+      const guard = new PgDialect().sqlToQuery(update.where.mock.calls[0][0]);
+      expect(guard.params).toEqual(expect.arrayContaining(['agent-1', JOB_UUID, 'running', 'pending', 42]));
+      expect(guard.sql).toContain("->>'commandId'");
+      expect(guard.sql).toContain('<');
+      expect(await report(43)).toMatchObject({ applied: false, suppressed: true });
+      expect(db.update).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(10000);
+      update.returning.mockResolvedValueOnce([]);
+      expect(await report(44)).toMatchObject({ applied: false });
+      expect(db.update).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('projects activity independently of legacy seed diagnostics', () => {
+    const projection = new PgDialect().sqlToQuery(reportedBackupPhase(sql`seed_result`));
+    expect(projection.sql).toContain("->>'jobPhase'");
+    expect(projection.sql).not.toContain('seedPhase');
+  });
+
   it.each(['off', 'on'])('preserves ordinary backup progress without seed capability (%s)', async (flag) => {
     vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
     try {
@@ -117,6 +236,35 @@ describe('applyBackupProgress', () => {
     }
   });
 
+  it.each(['waiting_for_previous_writer', 'scanning'])('handles %s on an ordinary job', async (seedPhase) => {
+    vi.mocked(db.select).mockReturnValue(selectChain([
+      { id: JOB_UUID, deviceId: 'device-1', agentId: 'agent-1', status: 'running' },
+    ]) as any);
+    const update = updateChain([{ id: JOB_UUID }]);
+    vi.mocked(db.update).mockReturnValue(update as any);
+    await applyBackupProgress({ agentId: 'agent-1', commandId: JOB_UUID, progress: {seedPhase} });
+    const merge = new PgDialect().sqlToQuery(update.set.mock.calls[0][0].seedResult);
+    if (seedPhase === 'scanning') {
+      expect(merge.sql).toMatch(/NULLIF\(.*- 'seedPhase', '\{\}'::jsonb\)/);
+      expect(merge.params).not.toContain(JSON.stringify({seedPhase}));
+    } else {
+      expect(merge.params).toContain(JSON.stringify({seedPhase}));
+    }
+  });
+
+  it('records a wait deadline on an ordinary backup', async () => {
+    vi.mocked(db.select).mockReturnValue(selectChain([
+      { id: JOB_UUID, deviceId: 'device-1', agentId: 'agent-1', status: 'running' },
+    ]) as any);
+    const update = updateChain([{ id: JOB_UUID }]);
+    vi.mocked(db.update).mockReturnValue(update as any);
+    const progress = {activity: 'waiting_for_previous_writer', writerWaitUntil: '2026-08-01T00:00:00Z'};
+    await applyBackupProgress({agentId: 'agent-1', commandId: JOB_UUID, progress});
+    const merge = new PgDialect().sqlToQuery(update.set.mock.calls[0][0].seedResult);
+    expect(merge.sql).toContain('IS DISTINCT FROM');
+    expect(merge.params).toContain(JSON.stringify({jobPhase: progress.activity, writerWaitUntil: progress.writerWaitUntil}));
+  });
+
   describe('seed inventory progress', () => {
     async function apply(progress: Record<string, unknown>) {
       vi.mocked(db.select).mockReturnValue(selectChain([
@@ -129,10 +277,66 @@ describe('applyBackupProgress', () => {
       return update.set.mock.calls[0][0];
     }
 
+    it('keeps processed bytes separate from uploaded bytes', async () => {
+      const set = await apply({phase: 'uploading', activity: 'uploading', current: 18, bytesProcessed: 3000});
+      expect(set.transferredSize).toBe(18);
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({jobPhase: 'uploading', bytesProcessed: 3000}));
+    });
+
+    it.each(['scanning', 'checking'])('keeps %s counts out of fileCount even without a result', async activity => {
+      const set = await apply({phase: 'uploading', activity, phaseFiles: 2000000});
+      expect(set.fileCount).toBeUndefined();
+      const dialect = new PgDialect();
+      expect(dialect.sqlToQuery(set.seedResult).params).toContain(JSON.stringify({jobPhase: activity, phaseFiles: 2000000}));
+      expect(dialect.sqlToQuery(set.lastProgressAt).sql).toContain('phaseFiles');
+    });
+
+    it.each(['preparing', 'recovering', 'checking', 'scanning', 'uploading', 'publishing', 'inventorying'])('stores the running phase %s', async phase => {
+      const set = await apply({phase: 'uploading', activity: phase});
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({jobPhase: phase}));
+    });
+
+    it.each(['inventorying', 'publishing'])('keeps legacy %s diagnostic separate from activity', async seedPhase => {
+      const set = await apply({phase: 'uploading', seedPhase, writerWaitUntil: 'invalid'});
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({seedPhase}));
+    });
+
+    it('drops an unknown activity while accepting counters', async () => {
+      const set = await apply({phase: 'uploading', activity: 'unknown', filesDone: 3});
+      expect(set.fileCount).toBe(3);
+      expect(set.seedResult).toBeUndefined();
+    });
+
+    it('keeps the helper deadline with the wait', async () => {
+      const frame = {seedPhase: 'waiting_for_previous_writer', writerWaitUntil: '2027-02-01T12:00:00Z'};
+      const set = await apply(frame);
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify(frame));
+    });
+
+    it('accepts a cumulative decrease to zero even with a larger transfer estimate', async () => {
+      const set = await apply({seedBytesCovered: 0, seedBytesCoveredCumulative: true, total: 90});
+      const merge = new PgDialect().sqlToQuery(set.seedResult);
+      expect(merge.sql).not.toContain('GREATEST');
+      expect(merge.params).toContainEqual(expect.stringContaining('"seedBytesCoveredCumulative":true'));
+      expect(set.totalSize).toBe(0);
+    });
+
+    it('advances on entries while reporting files separately', async () => {
+      const frame = {seedFilesInventoried: 0, seedEntriesInventoried: 3};
+      const set = await apply(frame);
+      const dialect = new PgDialect();
+      const merge = dialect.sqlToQuery(set.seedResult);
+      expect(merge.params).toContain(JSON.stringify(frame));
+      expect(merge.sql).toContain("'seedEntriesInventoried', GREATEST(");
+      const advance = dialect.sqlToQuery(set.lastProgressAt);
+      expect(advance.sql).toContain('seedEntriesInventoried');
+      expect(advance.params).toContain(3);
+    });
+
     it('merges only declared scalars into the stamped job and advances on increasing entries for at most 12 hours', async () => {
       const frame = {
         seedPhase: 'inventorying', seedFilesInventoried: 47, seedBytesInventoried: 201,
-        seedInventoryComplete: false, seedFilesCovered: 2, seedBytesCovered: 192,
+        seedInventoryComplete: false, seedFilesCovered: 2, seedFilesCoveredOnly: 0, seedBytesCovered: 192,
         sliceSecondsLeft: 100, sliceCallsLeft: 20, sliceObjectsLeft: 0, sliceStopReason: 'objects',
       };
       const set = await apply({ ...frame, dispatch: 'forged', seedCoverageKind: 'selection_complete' });
@@ -140,6 +344,8 @@ describe('applyBackupProgress', () => {
       expect(set.seedResult).toBeDefined();
       const merge = dialect.sqlToQuery(set.seedResult);
       expect(merge.sql).toContain('||');
+      expect(merge.sql).toContain("'seedBytesCovered', GREATEST(");
+      expect(merge.sql).toContain('bytes_covered');
       expect(merge.params).toContain('backupJobs.seedResult');
       const encoded = merge.params.find((param) => typeof param === 'string' && param.startsWith('{'));
       expect(JSON.parse(String(encoded))).toEqual(frame);
@@ -733,4 +939,140 @@ describe('queued backup lifecycle', () => {
     expect(JSON.stringify(update.set.mock.calls[0][0].startedAt)).toContain('ELSE');
     expect(refreshDispatchedExpectationMock).toHaveBeenCalledWith('backup', 'device-1', JOB_UUID);
   });
+});
+
+describe('file restore progress', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    resetUnmatchedBackupProgressCache();
+  });
+
+  function sentRestore(age: number, restoreProgress?: Record<string, unknown>) {
+    const chain = selectChain([]);
+    chain.for = vi.fn().mockResolvedValue([{
+      deviceId: 'device-1', executedAt: new Date(Date.now() - age), restoreProgress,
+    }]);
+    vi.mocked(db.select).mockReturnValue(chain as never);
+    return chain.where;
+  }
+
+  it('keeps the job restoring while later files download and tracks the raw phase for timeouts', async () => {
+    const chain = updateChain([{ id: JOB_UUID }]);
+    vi.mocked(db.update).mockReturnValue(chain as never);
+    const dialect = new PgDialect();
+    let prior: Record<string, unknown> | undefined;
+    for (const [phase, filesRestored, label] of [
+      ['downloading', 0, 'downloading'], ['installing', 0, 'restoring'],
+      ['checking', 0, 'restoring'], ['restoring', 1, 'restoring'],
+      ['downloading', 1, 'restoring'], ['checking', 2, 'restoring'],
+    ] as const) {
+      sentRestore(1000, prior);
+      chain.set.mockClear();
+      const result = await applyBackupProgress({ agentId: 'agent-1', commandId: JOB_UUID,
+        progress: { phase, current: 1, filesRestored, bytesRestored: filesRestored * 100 } });
+      expect(result.applied).toBe(true);
+      prior = JSON.parse(String(dialect.sqlToQuery(chain.set.mock.calls[0][0].payload).params.at(-1)));
+      expect(prior?.phase).toBe(phase);
+      expect(dialect.sqlToQuery(chain.set.mock.calls[2][0].targetConfig).params).toContain(label);
+    }
+  });
+
+  it('accepts a new phase once per file even when phases alternate', async () => {
+    const chain = updateChain([{ id: JOB_UUID }]);
+    vi.mocked(db.update).mockReturnValue(chain as never);
+    let prior: Record<string, unknown> | undefined;
+    for (const [phase, current, applied] of [['checking', 1, true], ['installing', 1, true], ['checking', 1, false], ['checking', 2, true]] as const) {
+      sentRestore(1000, prior);
+      chain.set.mockClear();
+      const result = await applyBackupProgress({ agentId: 'agent-1', commandId: JOB_UUID,
+        progress: { phase, current, filesRestored: 0, bytesRestored: 0 } });
+      expect(result.applied).toBe(applied);
+      if (applied) prior = JSON.parse(String(new PgDialect().sqlToQuery(chain.set.mock.calls[0][0].payload).params.at(-1)));
+    }
+  });
+
+  it('ignores repeated counters and stops after seven days plus reply grace', async () => {
+    const progress = { phase: 'checking', current: 10, filesRestored: 1, bytesRestored: 12, bytesProcessed: 300 };
+    const send = () => applyBackupProgress({ agentId: 'agent-1', commandId: JOB_UUID, progress });
+    const chain = updateChain([{ deviceId: 'device-1' }]);
+    vi.mocked(db.update).mockReturnValue(chain as never);
+    sentRestore(1000, progress);
+    await send();
+    expect(db.update).not.toHaveBeenCalled();
+    const week = 7 * 86_400_000;
+    sentRestore(week + 300_000, { ...progress, elapsedMs: week - 1000 });
+    progress.bytesProcessed++;
+    await send();
+    expect(db.update).not.toHaveBeenCalled();
+    sentRestore(36 * 60_000);
+    await send();
+    expect(db.update).not.toHaveBeenCalled();
+    sentRestore(week - 60_000, { ...progress, bytesProcessed: 300, elapsedMs: week - 61_000 });
+    expect((await send()).applied).toBe(true);
+    const deadline = new PgDialect().sqlToQuery(chain.set.mock.calls[1][0].deadline).params.at(-1);
+    expect(Date.parse(String(deadline))).toBeLessThanOrEqual(Date.now() + 360_000);
+  });
+
+  it('refreshes the command clock and saves completed counts while reading the manifest', async () => {
+    const where = vi.fn().mockReturnValue({ returning: async () => [{ deviceId: 'device-1' }] });
+    const set = vi.fn().mockReturnValue({ where });
+    vi.mocked(db.update).mockReturnValue({ set } as never);
+    const filter = sentRestore(1000);
+    const result = await applyBackupProgress({
+      agentId: 'agent-1', commandId: JOB_UUID,
+      progress: { phase: 'reading_manifest', filesRestored: 0, bytesRestored: 0 },
+    });
+    expect(result.applied).toBe(true);
+    const dialect = new PgDialect();
+    const commandFilter = dialect.sqlToQuery(filter.mock.calls[0]![0]);
+    expect(commandFilter.params).toEqual(expect.arrayContaining([
+      'sent', 'backup_restore', 'agent-1', JOB_UUID, 'restores.commandId', 'pending', 'running',
+    ]));
+    expect(dialect.sqlToQuery(where.mock.calls[1]![0]).params).toEqual(
+      expect.arrayContaining([JOB_UUID, 'device-1', 'snapshot_read', 'sessions.revokedAt', 'sessions.expiresAt']),
+    );
+    expect(dialect.sqlToQuery(set.mock.calls[2]![0].targetConfig).params).toContain('reading_manifest');
+    expect(set.mock.calls[0]![0]).not.toHaveProperty('executedAt');
+    expect(set.mock.calls[0]![0]).toHaveProperty('payload');
+    expect(dialect.sqlToQuery(set.mock.calls[0]![0].payload).sql).toContain('jsonb_set');
+    const session = set.mock.calls[1]![0];
+    for (const field of ['maxCalls', 'maxResolvedObjects']) {
+      const budget = dialect.sqlToQuery(session[field]);
+      expect(budget.params).toEqual([
+        `sessions.${field}`, 100, expect.any(String), 'sessions.createdAt', 120,
+        'sessions.deadline', 'sessions.createdAt', 120,
+      ]);
+      expect(budget.sql.match(/ceil\(/g)).toHaveLength(2);
+    }
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({
+      restoredFiles: expect.anything(), restoredSize: expect.anything(), targetConfig: expect.anything(),
+    }));
+  });
+
+  it('does not touch jobs when the agent owns no matching sent restore', async () => {
+    const set = vi.fn().mockReturnValue({ where: () => ({ returning: async () => [] }) });
+    vi.mocked(db.update).mockReturnValue({ set } as never);
+    const chain = selectChain([]);
+    chain.for = vi.fn().mockResolvedValue([]);
+    vi.mocked(db.select).mockReturnValue(chain as never);
+    const result = await applyBackupProgress({
+      agentId: 'other-agent', commandId: JOB_UUID,
+      progress: { filesRestored: 2, bytesRestored: 100 },
+    });
+    expect(result.applied).toBe(false);
+    expect(set).not.toHaveBeenCalled();
+  });
+});
+
+it('adds omitted restricted paths to earlier omissions', () => {
+  expect(boundCriticalResultLists({ securityDescriptorQuarantinedPaths: Array(120).fill('x'),
+    securityDescriptorQuarantinedPathsOmitted: 4 })).toMatchObject({ securityDescriptorQuarantinedPathsOmitted: 24 });
+});
+
+it('fences sent restore expiry against the observed progress including missing progress', () => {
+  const source = readFileSync(new URL('../jobs/staleCommandReaper.ts', import.meta.url), 'utf8');
+  const guard = source.slice(source.indexOf('const observedGuard'), source.indexOf('.where(observedGuard)'));
+  expect(guard).toContain('BACKUP_RESTORE');
+  expect(guard).toContain("->'restoreProgress' IS NOT DISTINCT FROM");
+  expect(guard).toContain('?? null');
 });

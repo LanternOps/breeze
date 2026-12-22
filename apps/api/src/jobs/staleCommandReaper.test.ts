@@ -439,6 +439,7 @@ describe('stale command reaper', () => {
       expect(backupSet).toHaveBeenCalledTimes(1);
       const set = (backupSet.mock.calls[0] as unknown as [Record<string, unknown>])[0];
       expect(set.status).toBe('failed');
+      expect(new PgDialect().sqlToQuery(set.seedResult as never).sql).toContain("- 'seedPhase'");
       // Marker-stamped so a late genuine completion can still flip the row
       // failed→completed (STALE_BACKUP_REAP_MARKER / FIX 7), and appended to
       // the existing log rather than replacing it.
@@ -1439,6 +1440,7 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
       expect(await reapStaleBackupJobs()).toBe(1);
       expect(set).toHaveBeenCalledWith({
         status: 'failed', completedAt: new Date(T), updatedAt: new Date(T),
+        seedResult: expect.anything(),
         errorLog: '[stale-backup-reaper] Backup stalled: no data transferred or verified for 2h 1m while the agent was still responding (limit 2h)',
       });
       expect(queueBackupStopCommandMock).toHaveBeenCalledWith('device-live', { jobId: 'stuck' });
@@ -1448,9 +1450,13 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
   });
 
   it.each([
+    { name: 'with only directories', elapsed: 12 * 60 * MIN,
+      extra: { seedResult: { seedFilesInventoried: 0, seedEntriesInventoried: 400 } }, expected: 1 },
     { name: 'at 12h despite fresh progress', elapsed: 12 * 60 * MIN, extra: {}, expected: 1 },
     { name: 'before the bound', elapsed: 12 * 60 * MIN - 1, extra: {}, expected: 0 },
     { name: 'after verification work', elapsed: 13 * 60 * MIN, extra: { verifiedFiles: 1 }, expected: 0 },
+    { name: 'after scanning started', elapsed: 13 * 60 * MIN,
+      extra: { seedResult: { seedFilesInventoried: 400, jobPhase: 'scanning', phaseFiles: 123 } }, expected: 0 },
     { name: 'after transfer', elapsed: 13 * 60 * MIN, extra: { transferredSize: 1 }, expected: 0 },
     { name: 'with no inventory yet', elapsed: 13 * 60 * MIN, extra: { seedResult: {} }, expected: 0 },
   ])('seed inventory timeout $name', async ({ elapsed, extra, expected }) => {
@@ -1469,6 +1475,8 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
       // The SQL candidate filter must let through inventory-only jobs even
       // when their last_progress_at was updated moments ago.
       const filter = new PgDialect().sqlToQuery(running.where.mock.calls[0][0]);
+      expect(filter.sql).toContain('seedEntriesInventoried');
+      expect(filter.sql).toContain('seedFilesInventoried');
       expect(filter.params).toContain('backup_jobs.seed_ordinal');
       expect(filter.params).toContain(new Date(T - elapsed).toISOString());
     } else {
@@ -1512,6 +1520,14 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
     selectMock
       .mockReturnValueOnce(selectChain([liveRow(0, { lastProgressAt: null, startedAt: new Date(T - BACKUP_NO_TRANSFER_MIN_WINDOW_MS - 1) })]))
       .mockReturnValueOnce(selectChain([]));
+    expect(await reapStaleBackupJobs()).toBe(1);
+  });
+
+  it('uses remaining logical work for the stall window when files are reused', async () => {
+    captureSet();
+    selectMock.mockReturnValueOnce(selectChain([liveRow(5 * 60 * MIN, {
+      totalSize: 100 * GiB, transferredSize: 18, seedResult: { bytesProcessed: 99 * GiB },
+    })])).mockReturnValueOnce(selectChain([]));
     expect(await reapStaleBackupJobs()).toBe(1);
   });
 

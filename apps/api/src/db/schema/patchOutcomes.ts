@@ -81,6 +81,10 @@ export const patchInstallOutcomes = pgTable('patch_install_outcomes', {
     .on(table.orgId, table.source, table.packageId, table.actedVersion, table.createdAt),
   index('patch_install_outcomes_device_package_idx')
     .on(table.deviceId, table.source, table.packageId, table.createdAt.desc()),
+  // The advisory aggregator's window scan (2027-02-24-100300-patch-advisories.sql).
+  index('patch_install_outcomes_bound_install_created_idx')
+    .on(table.createdAt)
+    .where(sql`kind = 'install' AND bound`),
   check('patch_install_outcomes_kind_chk', sql`kind IN ('install', 'restore', 'repair', 'verify')`),
   check('patch_install_outcomes_outcome_chk', sql`outcome IN ('updated', 'unchanged', 'missing', 'other', 'unverified')`),
   check('patch_install_outcomes_source_chk', sql`source IN ('winget')`),

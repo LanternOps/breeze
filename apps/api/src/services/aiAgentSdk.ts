@@ -22,9 +22,10 @@ import { aiMessages, aiToolExecutions, aiActionPlans, devices, deviceSessions, a
 import { randomUUID } from 'node:crypto';
 import { eq, and } from 'drizzle-orm';
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
-import type { AiPageContext, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
+import type { AiPageContext, AiApprovalAskReason, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
 import { DIAGNOSTIC_STATES } from '@breeze/shared/validators/topology';
 import { buildApprovalCardDetail } from './approvalCardDetail';
+import { approvalAskReason, targetDeviceCount } from './approvalAskReason';
 import { checkGuardrails, checkToolPermission, checkToolRateLimit, checkPermissionRequirements, describeSpecialistRequest, type GuardrailContext } from './aiGuardrails';
 import {
   attachProposalToSession, loadProposalGuardrailContext, loadProposalGuardrailContextInReach, resolveProposalOrgInReach,
@@ -67,7 +68,7 @@ import {
   TIER2_NOTE_WRITE_TOOLS,
 } from './aiNoteWrites';
 import { cardFreeNoteFits, countSessionCardFreeNotes, readCardFreeNoteBudget } from './brainDeviceContext';
-import { classifyWispUnattendedRead } from './wisp/unattendedReads';
+import { ceilingCoversUnattendedRead, classifyWispUnattendedRead } from './wisp/unattendedReads';
 import {
   STANDING_CHECK_UNAVAILABLE_MESSAGE,
   checkStandingInstructionsForCall,
@@ -91,6 +92,7 @@ import {
 import { closeOutUndecidedIntent, type IntentCloseOut } from './actionIntents/intentExpiry';
 import { buildActionLabel, hasDeviceIdStub } from './actionIntents/actionLabel';
 import { argumentTicketId, nameApprovalCardTargets, resolveApprovalTicketContext } from './actionIntents/approvalCardContext';
+import { resolveCallerRemovalDeviceList } from './approvals/removalDeviceList';
 import { argumentDeviceId } from './actionIntents/approvalDeviceName';
 import { publishIntentTerminalOutbox } from './aiOperator/taskOutbox';
 import { revalidateApprovedIntentForRelease } from './actionIntents/revalidateRelease';
@@ -467,7 +469,7 @@ type ApprovalMethod =
   | 'read_only_auto' // #3130 read-only Tier-2 allowlist; auto-executes in any un-paused mode
   | 'wisp_self_state_auto' // #10392 Wisp bookkeeping write under a live grant (wisp/selfStateTools.ts)
   | 'note_write_auto' // append-only Tier-2 note in a chat (aiNoteWrites.ts); a Wisp chat with unattended reads on records it as wisp_unattended_read
-  | 'wisp_unattended_read'; // #10973 one of the four reads under the grant's unattended-reads switch
+  | 'wisp_unattended_read'; // #10973 a read (or device note) the grant's unattended-reads consents cover
 
 type ApprovalRecord = { toolName: string; method: ApprovalMethod };
 /** #11989: the approval path each call took, per call (see CallKey). */
@@ -1111,11 +1113,67 @@ function unattendedReadsApply(
   wispState: WispCallState | null,
   customTool: boolean,
 ): boolean {
-  if (wispState?.ceiling.unattendedReads !== true || customTool || session.isPaused) return false;
+  return !session.isPaused && unattendedReadsApplyUnlessPaused(session, wispState, customTool);
+}
+
+/** `unattendedReadsApply` without its pause carve-out. Only for saying why a card asks. */
+function unattendedReadsApplyUnlessPaused(
+  session: ActiveSession,
+  wispState: WispCallState | null,
+  customTool: boolean,
+): boolean {
+  if (wispState?.ceiling.unattendedReads !== true || customTool) return false;
   if (session.auth.principal?.kind !== 'user_session' || session.auth.helperDeviceId) return false;
   const planInFlight = Boolean(session.activePlanId)
     && (session.approvalMode === 'action_plan' || session.approvalMode === 'hybrid_plan');
   return !planInFlight;
+}
+
+/**
+ * #11990 W01: would this call run without a card if the chat were not paused?
+ * Read only to say why the card of a PAUSED chat asks; nothing is decided on it.
+ * Follows the card-free paths of the gate below and their plan carve-out, and
+ * answers true only where the pause is certainly the difference: a path that
+ * depends on a lookup the gate skipped (another person's concern, a shared
+ * memory) answers false, and the card then gives no reason rather than a wrong
+ * one. The one bound it does not count is how many notes this chat or device
+ * already has.
+ */
+function skipsCardUnlessPaused(
+  session: ActiveSession,
+  toolName: string,
+  input: Record<string, unknown>,
+  check: { tier: number; readOnly?: boolean },
+  wispState: WispCallState | null,
+  customTool: boolean,
+): boolean {
+  const { tier } = check;
+  if (session.activePlanId && (session.approvalMode === 'action_plan' || session.approvalMode === 'hybrid_plan')) {
+    // While a plan runs, only its next step goes without a card.
+    return tier < 3
+      && !isSecretBearingTool(toolName)
+      && matchPlanStep(session, toolName, input).matches
+      && planStepWithinApprovedRisk(session, tier);
+  }
+  // The only Tier-3 call any path covers: the switch lowers it (checkGuardrails).
+  const read = unattendedReadsApplyUnlessPaused(session, wispState, customTool)
+    ? classifyWispUnattendedRead(toolName, input)
+    : null;
+  if (tier !== 2) return read?.kind === 'security_event_query';
+  if (session.approvalMode === 'auto_approve' || check.readOnly === true) return true;
+  if (customTool) return false;
+  if (TIER2_NOTE_WRITE_TOOLS.has(toolName)) return noteWriteFitsContentBounds(input);
+  if (read) return true;
+  switch (wispState ? WISP_SELF_STATE_TOOLS.get(toolName) : undefined) {
+    case 'adds_row':
+    case 'own_thread':
+    case 'own_check_in':
+      return true;
+    case 'own_memory':
+      return input.ownerKind === 'user';
+    default:
+      return false;
+  }
 }
 
 /**
@@ -1205,6 +1263,42 @@ function preFilingToolRefusal(toolName: string, input: Record<string, unknown>, 
   if (!validate) return null;
   const verdict = validate(input, auth());
   return verdict.ok ? null : verdict.error;
+}
+
+/**
+ * #11287: what `AiTool.precheckBeforeFiling` refuses for this call, or null.
+ *
+ * Its only outputs are a refusal and "no opinion": a pass, a throw and a
+ * malformed answer all return null, and the caller then does exactly what it
+ * does for a tool with no such check. A throw is reported, not turned into a
+ * refusal: the handler repeats the check after approval, so a database hiccup
+ * here must not block a call that may well succeed.
+ *
+ * A Helper call is judged on the input `executeTool` will run (its device
+ * forced to the helper's own), as in `preApprovalInputRefusal`.
+ */
+async function preFilingReadRefusal(
+  session: ActiveSession,
+  toolName: string,
+  input: Record<string, unknown>,
+  auth: () => AuthContext,
+): Promise<string | null> {
+  const precheck = registeredAiTools.get(toolName)?.precheckBeforeFiling;
+  if (!precheck) return null;
+  try {
+    let effectiveInput = input;
+    if (session.auth.helperDeviceId) {
+      const scoped = applyHelperDeviceScope(toolName, input, session.auth.helperDeviceId);
+      if ('error' in scoped) return scoped.error;
+      effectiveInput = scoped.input;
+    }
+    const verdict = await precheck(effectiveInput, auth());
+    return verdict.ok ? null : verdict.error;
+  } catch (err) {
+    console.error(`[AI-SDK] Pre-filing check failed for '${toolName}' (session ${session.breezeSessionId}); asking for approval as before`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, { service: 'aiAgentSdk', orgId: session.orgId });
+    return null;
+  }
 }
 
 // ============================================
@@ -1394,7 +1488,8 @@ async function specialistPreApprovalGate(
 /**
  * #10392 — may this Wisp bookkeeping call run without the per_step card? The
  * per-tool scopes live in wisp/selfStateTools.ts. Any doubt keeps the card:
- * a tool outside the map, a memory owner other than the grantor, a missing
+ * a tool outside the map, a memory that is neither the grantor's own nor a
+ * customer fact in the words they just typed (wisp/statedFact.ts), a missing
  * concernId, a concern this grant did not raise, or a lookup that fails.
  */
 async function wispSelfStateSkipsCard(
@@ -1416,8 +1511,30 @@ async function wispSelfStateSkipsCard(
     // before this; keeping the card here is defense in depth.
     case 'own_check_in':
       return input.mode === undefined || input.mode === 'notify' || input.mode === 'run';
-    case 'own_memory':
-      return input.ownerKind === 'user';
+    case 'own_memory': {
+      if (input.ownerKind === 'user') return true;
+      const turn = session.currentTurn;
+      if (!turn || turn.statedFactSaved) return false;
+      try {
+        const [{ isStatedFact }, { replacesAnothersMemory }, { scrubSubjectKey }] = await Promise.all([
+          import('./wisp/statedFact'), import('./wisp/memoryBroker'), import('./wisp/memoryTools'),
+        ]);
+        const subjectKey = String(input.subjectKey);
+        // A key the save would rewrite lands under another one than the lookup below asks about.
+        if (!isStatedFact(input, turn.userMessage) || scrubSubjectKey(subjectKey) !== subjectKey) return false;
+        // Taken before the lookup, so two calls the SDK runs in parallel cannot both pass.
+        if (turn.statedFactSaved) return false;
+        turn.statedFactSaved = true;
+        const replaces = await replacesAnothersMemory(wispState.ceiling, { orgId: String(input.orgId), blockType: 'fact', subjectKey });
+        if (replaces) turn.statedFactSaved = false;
+        return !replaces;
+      } catch (err) {
+        turn.statedFactSaved = false;
+        console.error(`[AI-SDK] Wisp stated-fact lookup failed for '${toolName}' (session ${session.breezeSessionId}); asking for approval`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)), undefined, { service: 'aiAgentSdk', orgId: session.orgId });
+        return false;
+      }
+    }
     case 'own_concern': {
       if (typeof input.concernId !== 'string') return false;
       try {
@@ -1850,6 +1967,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       }
     }
     const unattendedReads = unattendedReadsApply(session, wispCall.current, Boolean(flowTool || tenant));
+    const unattendedEventLogs = unattendedReads && wispCall.current?.ceiling.unattendedEventLogs === true;
     let guardrailCheck = flowTool
       ? (await import('./flows/flowToolGate')).guardrailCheckForFlowTool(flowTool)
       : tenant
@@ -1860,13 +1978,14 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         chatGuardrailContext(
           session,
           runScriptProposal ? runScriptProposal.context : await loadProposalGuardrailContext(input, session.orgId),
-          { unattendedReads },
+          { unattendedReads, unattendedEventLogs },
         ),
       );
     // #10973: the classified call, for the card skip below. Tier 2 only, so a
-    // Tier-3 resolution (and anything outside the four) never takes that path.
-    const unattendedRead = unattendedReads && guardrailCheck.tier === 2
-      ? guardrailCheck.wispUnattendedRead ?? classifyWispUnattendedRead(toolName, input)
+    // Tier-3 resolution (and anything the consents do not name) never takes that
+    // path, and a read that is card-free by its own rule keeps that rule's.
+    const unattendedRead = unattendedReads && guardrailCheck.tier === 2 && guardrailCheck.readOnly !== true
+      ? guardrailCheck.wispUnattendedRead ?? classifyWispUnattendedRead(toolName, input, { eventLogs: unattendedEventLogs })
       : null;
 
     if (!guardrailCheck.allowed) {
@@ -1961,6 +2080,12 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
     if (!flowTool && !tenant) {
       const filingRefusal = preFilingToolRefusal(toolName, input, () => callReach(session, wispCall.current));
       if (filingRefusal) return { allowed: false, error: filingRefusal };
+      // #11287: the same, for a refusal that needs a read. Tier 2+ only: a
+      // Tier 1 call raises no card, so its handler answers just as soon.
+      if (guardrailCheck.tier >= 2) {
+        const readRefusal = await preFilingReadRefusal(session, toolName, input, () => callReach(session, wispCall.current));
+        if (readRefusal) return { allowed: false, error: readRefusal };
+      }
     }
 
     // #10144: a launch_specialist call the coordinator would refuse
@@ -2267,7 +2392,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
           if (liveDenial) return liveDenial;
           // #10973: the refresh re-read the ceiling. The switch turned off in
           // between refuses the call rather than running it on the old answer.
-          if (unattendedReadSkip && wispCall.current?.ceiling.unattendedReads !== true) {
+          if (unattendedReadSkip && !(wispCall.current && ceilingCoversUnattendedRead(wispCall.current.ceiling, unattendedReadSkip))) {
             return { allowed: false, error: 'Authorization changed before execution; the action was not executed.' };
           }
           // #11994: the id is chosen here so postToolUse can close this row by id.
@@ -2713,6 +2838,11 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       const ticketContext = cardTicketId
         ? await resolveApprovalTicketContext(cardTicketId, intentOrgId, callReach(session, wispCall.current))
         : null;
+      // #14795: an assistant removal pins exact devices; the card names them under the call's own reach (the rest
+      // counted). Null for every other call; never fatal (the resolver reports and degrades to no list).
+      const deviceList = await resolveCallerRemovalDeviceList(
+        toolName, input as Record<string, unknown>, intentOrgId, callReach(session, wispCall.current),
+      );
       const namedCardDescription = nameApprovalCardTargets(description, {
         deviceId: deviceId ?? null,
         deviceName: deviceContext?.displayName ?? deviceContext?.hostname ?? null,
@@ -2723,7 +2853,40 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       // rule) carries that text on the card too, in full. Card only: the
       // description stays the short headline the stored label is cut from.
       const cardDetail = buildApprovalCardDetail(toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>);
-      const cardDescription = cardDetail ? `${namedCardDescription} ${cardDetail}` : namedCardDescription;
+      // #14795: a headline with no closing punctuation ("Manage software inventory: remove") ends its sentence first.
+      const cardDescription = cardDetail
+        ? `${namedCardDescription}${/[.!?:]$/.test(namedCardDescription.trim()) ? '' : '.'} ${cardDetail}`
+        : namedCardDescription;
+
+      // #11990 W01: why this card asks, for both cards below. It explains a card
+      // already decided on, so a failure here costs the line and nothing else.
+      // `cardInput` is the input the card shows (server-pinned for some calls).
+      const cardAskReason = (cardInput: Record<string, unknown>): { askReason?: AiApprovalAskReason } => {
+        try {
+          const customTool = Boolean(tenant || flowTool);
+          const askReason = approvalAskReason({
+            toolName,
+            input: cardInput,
+            tier: guardrailCheck.tier,
+            approvalScope: guardrailCheck.approvalScope,
+            customTool,
+            readOnly: guardrailCheck.readOnly === true,
+            standingConflict: standingConflict !== null,
+            pause: !session.isPaused ? 'none' : session.pauseStateUnknown ? 'unknown' : 'paused',
+            skipsCardUnpaused: session.isPaused
+              && skipsCardUnlessPaused(session, toolName, input, guardrailCheck, wispCall.current, customTool),
+            outsidePlan: planInFlight && !matchPlanStep(session, toolName, input).matches,
+            deviceCount: deviceList?.total
+              ?? targetDeviceCount(toolName, cardInput, registeredAiTools.get(toolName)?.deviceArgs ?? []),
+            runAs: scriptRunContext?.effectiveRunAs ?? null,
+          });
+          return askReason ? { askReason } : {};
+        } catch (err) {
+          captureException(err instanceof Error ? err : new Error(String(err)));
+          console.error('[AI-SDK] Failed to work out why an approval asks:', toolName, err);
+          return {};
+        }
+      };
 
       if (guardrailCheck.tier >= 3) {
         // Hoisted above the try below (unlike `intent`, which stays
@@ -2928,7 +3091,9 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             description: pinnedCard ? pinnedCard.description : cardDescription,
             deviceContext,
             ...(ticketContext ? { ticketContext } : {}),
+            ...(deviceList ? { deviceList } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),
+            ...cardAskReason(pinnedCard ? pinnedCard.input : input as Record<string, unknown>),
             intentBacked: true,
             // #10416: the requester can decide only an intent that fanned a
             // row out to them; otherwise someone else must (four-eyes).
@@ -3707,9 +3872,11 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             description: cardDescription,
             deviceContext,
             ...(ticketContext ? { ticketContext } : {}),
+            ...(deviceList ? { deviceList } : {}),
             scriptRunContext,
             ...(scriptProposal ? { scriptProposal } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),
+            ...cardAskReason(input as Record<string, unknown>),
             pushedToPhone,
             waitingOn: 'you',
           });
@@ -4248,7 +4415,8 @@ export function createSessionPostToolUse(session: ActiveSession): PostToolUseCal
         toolName === 'run_script'
           ? (await loadProposalGuardrailContextInReach(input, (orgId) => session.toolAuth.canAccessOrg(orgId))).context
           : await loadProposalGuardrailContext(input, session.orgId),
-        { unattendedReads: unattendedReadInputs.has(input) },
+        // Both consents: the pre hook already decided this exact call, and only the tier is read here.
+        { unattendedReads: unattendedReadInputs.has(input), unattendedEventLogs: unattendedReadInputs.has(input) },
       ));
 
     // Script-builder "apply" tools deliver their payload (code / metadata) to

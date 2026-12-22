@@ -1,6 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-const { supportsMock } = vi.hoisted(() => ({ supportsMock: vi.fn() }));
+const { supportsMock, loadHeldMock } = vi.hoisted(() => ({ supportsMock: vi.fn(), loadHeldMock: vi.fn() }));
+
+vi.mock('../patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('../patchHolds/match')>('../patchHolds/match');
+  return { ...match, loadHeldVersions: (...args: unknown[]) => loadHeldMock(...args) };
+});
 
 vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
@@ -36,6 +41,8 @@ describe('buildInstallPatchesPayload', () => {
     supportsMock.mockReset();
     // Default: the real gate, i.e. the shipped PATCH_OUTCOME_MIN_AGENT_VERSION placeholder.
     supportsMock.mockImplementation((v) => actual.agentSupportsPatchOutcomes(v));
+    loadHeldMock.mockReset();
+    loadHeldMock.mockResolvedValue(new Map());
   });
 
   it('with the shipped minimum version, adds expectedVersion and restoreOnMissing and no outcomeVerification', async () => {
@@ -159,12 +166,146 @@ describe('buildInstallPatchesPayload', () => {
     expect(decision.payload.patchIds).toEqual(['p-winget']);
   });
 
-  it('never refuses in this wave, whatever the hold inputs say', async () => {
+  it('reads no holds when no ref is a winget package', async () => {
+    await buildInstallPatchesPayload({ orgId: ORG, agentVersion: null, refs: [microsoft], base: {} });
+    expect(loadHeldMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('buildInstallPatchesPayload: version holds (#14133)', () => {
+  const NEW_AGENT = '9.9.9';
+  const OLD_AGENT = '0.1.0';
+  const EXPIRES = new Date('2027-01-10T00:00:00.000Z');
+
+  function holds(...versions: Array<[string, Date | null, ('partner_auto' | 'partner_manual')?]>) {
+    return new Map([['winget:zoom.zoom', versions.map(([version, expiresAt, origin]) => ({
+      provider: 'winget' as const,
+      packageId: 'Zoom.Zoom',
+      version,
+      origin: origin ?? 'partner_manual',
+      reasonCode: origin === 'partner_auto' ? 'removes_app' as const : 'manual' as const,
+      expiresAt,
+    }))]]);
+  }
+
+  beforeEach(() => {
+    supportsMock.mockImplementation((v) => v === NEW_AGENT);
+  });
+
+  it('refuses a ref whose expected version is held, naming the package, version, reason and expiry', async () => {
+    loadHeldMock.mockResolvedValue(holds(['6.4.1.1234', EXPIRES, 'partner_auto']));
     const decision = await buildInstallPatchesPayload({
-      orgId: ORG, agentVersion: null, refs: [winget], base: {},
-      followAutomaticHolds: false,
+      orgId: ORG, agentVersion: NEW_AGENT, refs: [winget, microsoft], base: {},
+    });
+    expect(decision).toEqual({
+      ok: false,
+      refused: [{
+        patchId: 'p-winget', reason: 'held_version', packageId: 'Zoom.Zoom', version: '6.4.1.1234',
+        reasonCode: 'removes_app', expiresAt: EXPIRES.toISOString(),
+      }],
+    });
+    expect(loadHeldMock).toHaveBeenCalledWith(ORG, [{ provider: 'winget', packageId: 'Zoom.Zoom' }], { includeAutomatic: true });
+  });
+
+  it('attaches every held version of the package when the expected version is not held', async () => {
+    loadHeldMock.mockResolvedValue(holds(['6.4.2', null], ['6.5.0', EXPIRES]));
+    const decision = await buildInstallPatchesPayload({ orgId: ORG, agentVersion: NEW_AGENT, refs: [winget], base: {} });
+    expect(decision.ok).toBe(true);
+    if (!decision.ok) return;
+    const [ref] = decision.payload.patches as Array<Record<string, unknown>>;
+    expect(ref!.heldVersions).toEqual(['6.4.2', '6.5.0']);
+    expect(decision.payload.confirmedHeld).toBeUndefined();
+  });
+
+  it('old agent is not sent a held package', async () => {
+    loadHeldMock.mockResolvedValue(holds(['6.4.2', null]));
+    const decision = await buildInstallPatchesPayload({ orgId: ORG, agentVersion: OLD_AGENT, refs: [winget], base: {} });
+    expect(decision).toEqual({
+      ok: false,
+      refused: [{
+        patchId: 'p-winget', reason: 'agent_too_old_for_held_package', packageId: 'Zoom.Zoom', version: '6.4.1.1234',
+        reasonCode: 'manual', expiresAt: null,
+      }],
+    });
+  });
+
+  it('with no expected version, sends the held list to a new agent and refuses an old one', async () => {
+    loadHeldMock.mockResolvedValue(holds(['6.4.2', null]));
+    const unknown = { ...winget, expectedVersion: null };
+    const ok = await buildInstallPatchesPayload({ orgId: ORG, agentVersion: NEW_AGENT, refs: [unknown], base: {} });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect((ok.payload.patches as Array<Record<string, unknown>>)[0]!.heldVersions).toEqual(['6.4.2']);
+
+    const old = await buildInstallPatchesPayload({ orgId: ORG, agentVersion: OLD_AGENT, refs: [unknown], base: {} });
+    expect(old.ok).toBe(false);
+    if (!old.ok) expect(old.refused[0]).toMatchObject({ reason: 'agent_too_old_for_held_package', version: null });
+  });
+
+  it('a confirmed version is installed: omitted from heldVersions and recorded as confirmedHeld', async () => {
+    loadHeldMock.mockResolvedValue(holds(['6.4.1.1234', null], ['6.5.0', null]));
+    const decision = await buildInstallPatchesPayload({
+      orgId: ORG, agentVersion: NEW_AGENT, refs: [winget], base: {},
+      confirmedHeld: [{ patchId: 'p-winget', version: ' 6.4.1.1234 ' }],
+    });
+    expect(decision.ok).toBe(true);
+    if (!decision.ok) return;
+    expect((decision.payload.patches as Array<Record<string, unknown>>)[0]!.heldVersions).toEqual(['6.5.0']);
+    expect(decision.payload.confirmedHeld).toEqual([{ patchId: 'p-winget', version: '6.4.1.1234' }]);
+  });
+
+  it('a confirmation for another patch does not lift the hold', async () => {
+    loadHeldMock.mockResolvedValue(holds(['6.4.1.1234', null]));
+    const decision = await buildInstallPatchesPayload({
+      orgId: ORG, agentVersion: NEW_AGENT, refs: [winget], base: {},
+      confirmedHeld: [{ patchId: 'p-other', version: '6.4.1.1234' }],
+    });
+    expect(decision.ok).toBe(false);
+  });
+
+  it('an old agent may install a confirmed version when no other version is held', async () => {
+    loadHeldMock.mockResolvedValue(holds(['6.4.1.1234', null]));
+    const decision = await buildInstallPatchesPayload({
+      orgId: ORG, agentVersion: OLD_AGENT, refs: [winget], base: {},
       confirmedHeld: [{ patchId: 'p-winget', version: '6.4.1.1234' }],
     });
     expect(decision.ok).toBe(true);
+    if (decision.ok) expect((decision.payload.patches as Array<Record<string, unknown>>)[0]!.heldVersions).toBeUndefined();
+  });
+
+  it('followAutomaticHolds: false asks the resolver for manual holds only', async () => {
+    await buildInstallPatchesPayload({
+      orgId: ORG, agentVersion: NEW_AGENT, refs: [winget], base: {}, followAutomaticHolds: false,
+    });
+    expect(loadHeldMock).toHaveBeenCalledWith(ORG, [{ provider: 'winget', packageId: 'Zoom.Zoom' }], { includeAutomatic: false });
+  });
+
+  it('records automatic holds switched off on the payload (for delivery), only for a winget install', async () => {
+    const off = await buildInstallPatchesPayload({
+      orgId: ORG, agentVersion: NEW_AGENT, refs: [winget], base: {}, followAutomaticHolds: false,
+    });
+    expect(off.ok && off.payload.followAutomaticHolds).toBe(false);
+    const on = await buildInstallPatchesPayload({ orgId: ORG, agentVersion: NEW_AGENT, refs: [winget], base: {} });
+    expect(on.ok && 'followAutomaticHolds' in on.payload).toBe(false);
+    const ms = await buildInstallPatchesPayload({
+      orgId: ORG, agentVersion: NEW_AGENT, refs: [microsoft], base: {}, followAutomaticHolds: false,
+    });
+    expect(ms.ok && 'followAutomaticHolds' in ms.payload).toBe(false);
+  });
+
+  it('never rewrites a ref identity when it attaches held versions', async () => {
+    loadHeldMock.mockResolvedValue(holds(['6.5.0', null]));
+    const reported = { ...winget, packageId: 'winget:Zoom.Zoom' };
+    const decision = await buildInstallPatchesPayload({ orgId: ORG, agentVersion: NEW_AGENT, refs: [reported], base: {} });
+    expect(decision.ok).toBe(true);
+    if (!decision.ok) return;
+    expect((decision.payload.patches as Array<Record<string, unknown>>)[0]).toMatchObject({
+      id: 'p-winget', source: 'third_party', externalId: 'winget:Zoom.Zoom', packageId: 'winget:Zoom.Zoom',
+    });
+  });
+
+  it('a resolver failure throws rather than sending an unchecked install', async () => {
+    loadHeldMock.mockRejectedValue(new Error('db down'));
+    await expect(buildInstallPatchesPayload({ orgId: ORG, agentVersion: NEW_AGENT, refs: [winget], base: {} }))
+      .rejects.toThrow('db down');
   });
 });

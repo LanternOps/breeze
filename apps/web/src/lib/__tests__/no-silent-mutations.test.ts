@@ -702,6 +702,8 @@ const TARGET_GLOBS = [
   'src/components/devices/GroupEvaluationStatus.tsx',
   // #13856: the shared list writes per-list preferences (PATCH /users/me/preferences/lists/:listId) through runAction.
   'src/lib/listPreferences.ts',
+  // #13139 W2b: showing a device group on the dashboard (PUT|DELETE /users/me/preferences/dashboard-groups/:groupId) goes through runAction.
+  'src/lib/dashboardGroups.ts',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

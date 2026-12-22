@@ -147,6 +147,13 @@ vi.mock('../services/commandCancelPropagation', () => ({
   cancelDeviceCommands: vi.fn(async () => []),
 }));
 
+// #14133: the install payload helper reads holds through the resolver; no hold unless a test says so.
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('../services/patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('../services/patchHolds/match')>('../services/patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
+
 vi.mock('../services/restorePointRequest', () => ({
   buildRestorePointRequest: vi.fn(),
   linkRestorePointCommand: vi.fn(),
@@ -248,6 +255,7 @@ function lastPayload(): any {
 describe('install_patches restore-point stamping (#4756)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    loadHeldMock.mockResolvedValue(new Map());
     shared.processorRef = undefined;
     shared.processorRefs = {};
     patchSelectFields = undefined;
@@ -426,6 +434,7 @@ describe('install_patches payload through buildInstallPatchesPayload (#14129)', 
 
   beforeEach(() => {
     vi.resetAllMocks();
+    loadHeldMock.mockResolvedValue(new Map());
     shared.processorRef = undefined;
     shared.processorRefs = {};
     patchSelectFields = undefined;
@@ -500,3 +509,111 @@ describe('install_patches payload through buildInstallPatchesPayload (#14129)', 
     expect(lastPayload().outcomeVerification).toBe(1);
   });
 });
+
+// #14133 W3a Task 5: the executor follows the ring's switches and skips a refused (held) patch.
+describe('install_patches version holds in the executor (#14133)', () => {
+  const NEW_AGENT = '999.0.0';
+  const WINGET_APPROVED = [
+    { patchId: 'patch-w', externalId: 'winget:Zoom.Zoom', requiresReboot: false, category: 'application' },
+    { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: true, category: 'definitions' },
+  ];
+
+  function prime(opts: { patches?: Record<string, unknown>; approved?: typeof WINGET_APPROVED } = {}) {
+    const approved = opts.approved ?? WINGET_APPROVED;
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createSelectChain([{
+        id: 'job-1',
+        orgId: 'org-1',
+        status: 'running',
+        patches: { ringId: null, autoApprove: {}, ...opts.patches },
+        targets: { deviceIds: ['device-1'], deployment: { rebootPolicy: 'if_required', offlineBehavior: 'queue' } },
+      }]) as any)
+      .mockImplementationOnce(() => createSelectChain([{ id: 'device-1', osType: 'windows', agentVersion: NEW_AGENT }]) as any)
+      .mockImplementationOnce((() => createWhereSelectChain([
+        { id: 'patch-w', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom', expectedVersion: '6.4.1.1234' },
+        { id: 'patch-1', source: 'microsoft', externalId: 'KB5000001', title: 'KB5000001', expectedVersion: null },
+      ].filter((r) => approved.some((a) => a.patchId === r.id)))) as any);
+    vi.mocked(db.select).mockImplementation(() => createSelectChain([]) as any);
+    vi.mocked(resolveApprovedPatchesForDevice).mockResolvedValueOnce(approved as any);
+  }
+
+  function zoomHeld(version = '6.4.1.1234') {
+    loadHeldMock.mockResolvedValue(new Map([['winget:zoom.zoom', [{
+      provider: 'winget', packageId: 'Zoom.Zoom', version, origin: 'partner_auto', reasonCode: 'removes_app', expiresAt: null,
+    }]]]));
+  }
+
+  let inserted: any[];
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    loadHeldMock.mockResolvedValue(new Map());
+    shared.processorRef = undefined;
+    shared.processorRefs = {};
+    inserted = [];
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(db.insert).mockImplementation(() => ({ values: vi.fn((v: any) => { inserted.push(v); return Promise.resolve(); }) }) as any);
+    vi.mocked(db.update).mockImplementation(() => ({
+      set: vi.fn(() => ({
+        where: vi.fn(() =>
+          Object.assign(Promise.resolve([{ id: 'w0' }]), {
+            returning: vi.fn(() => Promise.resolve([{ id: 'w0' }])),
+          }),
+        ),
+      })),
+    }) as any);
+    vi.mocked(buildRestorePointRequest).mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('writes a skipped row for a held patch and still installs the other patches', async () => {
+    prime();
+    zoomHeld();
+    queuedOk();
+    await runPrepared();
+
+    expect(lastPayload().patchIds).toEqual(['patch-1']);
+    expect(lastPayload().patches.map((p: any) => p.id)).toEqual(['patch-1']);
+    expect(inserted).toContainEqual(expect.objectContaining({
+      jobId: 'job-1', deviceId: 'device-1', patchId: 'patch-w', status: 'skipped', errorMessage: 'held_version',
+    }));
+    // The queued row is only for the patch that went out.
+    const queuedRows = inserted.filter((r) => r.status === 'queued');
+    expect(queuedRows.map((r) => r.patchId)).toEqual(['patch-1']);
+  });
+
+  it('skips the device when every patch is refused, dispatching nothing', async () => {
+    prime({ approved: [WINGET_APPROVED[0]!] });
+    zoomHeld();
+    const result: any = await runPrepared();
+
+    expect(dispatchDeviceCommand).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ kind: 'skipped' });
+    expect(inserted).toContainEqual(expect.objectContaining({ patchId: 'patch-w', status: 'skipped', errorMessage: 'held_version' }));
+    expect(inserted).toContainEqual(expect.objectContaining({ patchId: null, status: 'skipped', errorMessage: 'all_patches_held' }));
+  });
+
+  it('follows the ring switches frozen with the job: restore flag and automatic holds', async () => {
+    prime({ patches: { ringRestorePreviousOnMissing: false, ringHoldFailingVersions: false } });
+    queuedOk();
+    await runPrepared();
+
+    expect(loadHeldMock).toHaveBeenCalledWith('org-1', [{ provider: 'winget', packageId: 'Zoom.Zoom' }], { includeAutomatic: false });
+    expect(lastPayload().patches[0]).toMatchObject({ id: 'patch-w', restoreOnMissing: false });
+    expect(lastPayload().followAutomaticHolds).toBe(false);
+  });
+
+  it('a job frozen before the switches existed restores and follows automatic holds', async () => {
+    prime();
+    queuedOk();
+    await runPrepared();
+    expect(loadHeldMock).toHaveBeenCalledWith('org-1', expect.any(Array), { includeAutomatic: true });
+    expect(lastPayload().patches[0]).toMatchObject({ id: 'patch-w', restoreOnMissing: true });
+  });
+});
+

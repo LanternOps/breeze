@@ -6,7 +6,8 @@ import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
-import { json, serveDeviceList, summary } from './deviceListTestKit';
+import { navigateTo } from '@/lib/navigation';
+import { json, serveDeviceList, summary, uuid } from './deviceListTestKit';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../stores/auth')>()),
@@ -140,6 +141,73 @@ describe('DeviceListView: device classes', () => {
     renderView();
     await findRow('host-1');
     expect(screen.queryByTestId('device-class-segment')).toBeNull();
+  });
+
+  describe('opening network and manual rows (#14531)', () => {
+    const MIXED = () => ({
+      rows: [
+        summary(1, { hostname: 'agent-box' }),
+        summary(2, { class: 'network', hostname: 'printer-2', agentId: null }),
+        summary(3, { class: 'manual', hostname: 'ups-3', agentId: null }),
+      ],
+      total: 3,
+      classCounts: COUNTS,
+    });
+    beforeEach(() => vi.mocked(navigateTo).mockReset());
+
+    it('a network row\'s name links to its network page, and a click opens it', async () => {
+      serveDeviceList(fetchMock, MIXED);
+      window.history.replaceState(null, '', '/devices#class=all');
+      renderView();
+      const name = await findRow('printer-2');
+      const link = name.closest('a');
+      expect(link).not.toBeNull();
+      expect(link).toHaveAttribute('href', `/devices/network/${uuid(2)}`);
+      fireEvent.click(link!);
+      expect(navigateTo).toHaveBeenCalledWith(`/devices/network/${uuid(2)}`);
+    });
+
+    it('Enter on a network row opens its network page', async () => {
+      serveDeviceList(fetchMock, MIXED);
+      window.history.replaceState(null, '', '/devices#class=all');
+      // A bulk handler gives the rows their checkboxes, where Enter opens the row.
+      renderView({ handlers: { reboot: vi.fn() } });
+      await findRow('printer-2');
+      const box = within(table()).getByTestId(`${LIST}-table-select-network:${uuid(2)}`);
+      box.focus();
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(navigateTo).toHaveBeenCalledTimes(1);
+      expect(navigateTo).toHaveBeenCalledWith(`/devices/network/${uuid(2)}`);
+    });
+
+    it('a manual row\'s name opens it through onOpenManualRow, by click and by Enter', async () => {
+      serveDeviceList(fetchMock, MIXED);
+      window.history.replaceState(null, '', '/devices#class=all');
+      const onOpenManualRow = vi.fn();
+      renderView({ onOpenManualRow, handlers: { reboot: vi.fn() } });
+      const name = await findRow('ups-3');
+      const button = name.closest('button');
+      expect(button).not.toBeNull();
+      fireEvent.click(button!);
+      expect(onOpenManualRow).toHaveBeenCalledTimes(1);
+      expect(onOpenManualRow.mock.calls[0]![0]).toMatchObject({ id: uuid(3), class: 'manual' });
+
+      const box = within(table()).getByTestId(`${LIST}-table-select-manual:${uuid(3)}`);
+      box.focus();
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(onOpenManualRow).toHaveBeenCalledTimes(2);
+      expect(box).not.toBeChecked();
+      expect(navigateTo).not.toHaveBeenCalled();
+    });
+
+    it('without onOpenManualRow a manual row\'s name stays plain text, and an agent row still links to its device', async () => {
+      serveDeviceList(fetchMock, MIXED);
+      window.history.replaceState(null, '', '/devices#class=all');
+      renderView();
+      const manual = await findRow('ups-3');
+      expect(manual.closest('a, button')).toBeNull();
+      expect(within(table()).getByText('agent-box').closest('a')).toHaveAttribute('href', `/devices/${uuid(1)}`);
+    });
   });
 
   it('in "All", a column outside the common projection cannot be sorted and says why', async () => {

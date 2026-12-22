@@ -51,6 +51,12 @@ vi.mock('../../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
 
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('../../services/patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('../../services/patchHolds/match')>('../../services/patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
+
 vi.mock('@breeze/shared', async (importOriginal) => {
   const original = await importOriginal<typeof import('@breeze/shared')>();
   return { ...original, agentSupportsPatchOutcomes: (v: string | null | undefined) => v === '9.9.9' };
@@ -87,6 +93,7 @@ function post(path: string, body?: unknown, headers: Record<string, string> = { 
 describe('broken-install routes (#14129 W2a Task 9)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    loadHeldMock.mockResolvedValue(new Map());
     vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue(device as never);
     vi.mocked(loadBrokenInstallForDevice).mockResolvedValue(record as never);
     vi.mocked(listBrokenInstallsForDevice).mockResolvedValue([record] as never);
@@ -134,6 +141,20 @@ describe('broken-install routes (#14129 W2a Task 9)', () => {
     expect(vi.mocked(queueCommandForExecution).mock.calls[0]![2]).toEqual({
       outcomeVerification: 1, provider: 'winget', packageId: 'Zoom.Zoom',
     });
+  });
+
+  // #14133 (security review on #14602): the repair carries the package's held versions, which the
+  // agent's RepairPackage checks before it installs; "latest" would otherwise install a held release.
+  it('repair carries every held version of the package so the agent skips a held one', async () => {
+    loadHeldMock.mockResolvedValue(new Map([['winget:zoom.zoom', [
+      { provider: 'winget', packageId: 'Zoom.Zoom', version: '6.4.1', origin: 'partner_auto', reasonCode: 'removes_app', expiresAt: null },
+    ]]]));
+    const res = await post('repair', { target: 'latest' });
+    expect(res.status).toBe(200);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![2]).toEqual({
+      outcomeVerification: 1, provider: 'winget', packageId: 'Zoom.Zoom', heldVersions: ['6.4.1'],
+    });
+    expect(loadHeldMock).toHaveBeenCalledWith(ORG_ID, [{ provider: 'winget', packageId: 'Zoom.Zoom' }]);
   });
 
   it('repair previous is 409 when the version before the update is unknown', async () => {

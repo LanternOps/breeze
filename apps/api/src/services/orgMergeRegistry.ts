@@ -877,6 +877,9 @@ const REPOINT_TABLES: readonly string[] = [
   "agreement_request_recipients",
   "agreement_requests",
   "ai_action_plans",
+  // #11990: follows its session; the composite FK to ai_sessions(id, org_id)
+  // is DEFERRABLE, and execution_id is unique across orgs, so no collision.
+  "ai_action_reviews",
   // ai_invocations (#7600 W02) is append-only, but its trigger admits exactly
   // the org_id-only UPDATE this policy issues while the loser org is fenced
   // 'merging' (same partner), and breeze_app holds a column-level UPDATE
@@ -1381,6 +1384,12 @@ const REPOINT_TABLES: readonly string[] = [
   "software_policies",
   "software_policy_audit",
   "software_remediation_requests",
+  // #8959 W3a removal runs. Own org_id (shape 1); unique keys are the run id
+  // and (run_id, target_device_uuid), neither org-scoped, so a plain repoint
+  // cannot collide. The target's composite (run_id, org_id) FK is DEFERRABLE
+  // INITIALLY IMMEDIATE, so run and target repoint in separate statements.
+  "software_removal_run_targets",
+  "software_removal_runs",
   "software_upload_sessions",
   "sql_instances",
   "sso_providers",

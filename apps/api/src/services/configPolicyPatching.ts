@@ -69,6 +69,13 @@ export interface PatchRingResolution {
    * value that fails the schema (fail closed, reported).
    */
   featureUpdates: RingFeatureUpdates;
+  /**
+   * The ring's outcome switches (`patch_policies.hold_failing_versions`,
+   * `restore_previous_on_missing`, #14133). True (the column default) for
+   * every classification other than `valid_ring`.
+   */
+  holdFailingVersions: boolean;
+  restorePreviousOnMissing: boolean;
 }
 
 /** A resolution with no usable ring: no ring config of any kind. */
@@ -87,6 +94,8 @@ function noRingResolution(
     autoApprove: {},
     appRules: [],
     featureUpdates: DEFAULT_RING_FEATURE_UPDATES,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
   };
 }
 
@@ -278,6 +287,8 @@ export async function resolvePatchPolicyReference(
         autoApprove: patchPolicies.autoApprove,
         appRules: patchPolicies.appRules,
         featureUpdates: patchPolicies.featureUpdates,
+        holdFailingVersions: patchPolicies.holdFailingVersions,
+        restorePreviousOnMissing: patchPolicies.restorePreviousOnMissing,
       })
       .from(patchPolicies)
       .where(and(eq(patchPolicies.id, featurePolicyId), eq(patchPolicies.partnerId, partnerId)))
@@ -306,6 +317,9 @@ export async function resolvePatchPolicyReference(
         autoApprove: (patchPolicy.autoApprove ?? {}) as Record<string, unknown> | boolean,
         appRules: coerceRingAppRules(patchPolicy.appRules, patchPolicy.id),
         featureUpdates: coerceRingFeatureUpdates(patchPolicy.featureUpdates, patchPolicy.id),
+        // NOT NULL DEFAULT true; only an explicit false turns a switch off.
+        holdFailingVersions: patchPolicy.holdFailingVersions !== false,
+        restorePreviousOnMissing: patchPolicy.restorePreviousOnMissing !== false,
       };
     }
     return noRingResolution('legacy_patch_policy', false);

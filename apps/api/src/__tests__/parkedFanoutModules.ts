@@ -16,6 +16,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'services/postureEvidence.ts': { guards: 1, reason: 'posture evidence device population (report + trust page)' },
   'services/partnerFanoutOrgs.ts': { guards: 1, reason: 'the live partner-org predicate shared by the scheduled AI agent sweep fan-out (jobs/aiAgentSweepScheduler.ts loadPartnerOrgIds, also partner-wide flow schedules) and the partner-wide flow event trigger (#5219): holding org and Quick Support out' },
   'services/flows/builtins/fleetTargets.ts': { guards: 1, reason: "run-org target resolution of the flow fleet steps (#5221 W06): the typed fleetFilter selector (#12418) selects devices itself over deviceStats fleetConditions, which carries notParkedDeviceCondition, plus the explicit guard pinned here; target/condition selectors go through automationRuntime's resolveAutomationTargetsDetailed (its own entry), and the id re-read only narrows" },
+  'services/softwareRemoval/scope.ts': { guards: 1, reason: 'removal targets (#8959 W3a): devices that report a title, in the caller\'s organizations, for the preview and the confirmed removal; ephemeral and parked devices left out' },
   'services/externalDeviceMatching/candidates.ts': { guards: 1, reason: 'candidate devices for external vendor endpoint matching carry the parked-device predicate' },
   'services/featureConfigResolver.ts': { guards: 7, reason: 'per-device config resolution, partner-wide assignment fan-out, backup and scan device sets, batched security_agents winner walk (no partner-level assignment for a parked device); the batched backup legal-hold lookup gives a parked device no partner-wide hold' },
   'services/configurationPolicy.ts': { guards: 1, reason: 'effective configuration for a device (no partner-level assignment for a parked device)' },
@@ -133,6 +134,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
 
 /** These lookups follow an existing backup command or job and never choose work. */
 export const SEED_EXEMPT_MODULES = {
+  'services/backupStartup.ts': 'agent startup checks the authenticated install for previously dispatched work on its own device',
   'services/backupProgressiveSeedingFlag.ts': 'delivery rechecks helper capability for the exact queued job and device under the command delivery gate',
   'services/backupSeedBlock.ts': 'dispatch reads the helper version for one in-flight job on the device already checked by backupWorker, then validates its base',
   'services/backupSeedPromotion.ts': 'publication reads the result device version for the selection lock, and settlement follows one series pending snapshot',

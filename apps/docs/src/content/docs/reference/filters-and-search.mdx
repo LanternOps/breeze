@@ -369,7 +369,7 @@ Four additional core fields are yes/no checks -- they don't read a single column
 | Field Key | Label | Operators |
 |---|---|---|
 | `orgId` | Organization | `equals`, `in` |
-| `siteId` | Site | `equals`, `in` |
+| `siteId` | Site | `equals`, `notEquals`, `in`, `notIn` (an exclusion must name at least one site) |
 | `groupId` | Device Group | `equals`, `notEquals`, `in`, `notIn` (negations from v0.124.0; a device in no group matches `notEquals`, and excluding a dynamic group uses its last evaluated membership) |
 
   </TabItem>

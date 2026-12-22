@@ -24,6 +24,8 @@ vi.mock('@/lib/runAction', async () => {
 });
 
 const fetchMock = vi.mocked(fetchWithAuth);
+// The send tests below only see the sends: the availability read on open is answered "may be on" and kept out of this mock.
+const sendMock = vi.fn();
 const runActionMock = vi.mocked(runAction);
 
 const json = (payload: unknown, status = 200): Response =>
@@ -41,7 +43,7 @@ function devices(n: number, agentVersion = '0.100.0'): MessageTargetDevice[] {
 }
 
 function lastBody(): Record<string, unknown> {
-  const call = fetchMock.mock.calls[fetchMock.mock.calls.length - 1]!;
+  const call = sendMock.mock.calls[sendMock.mock.calls.length - 1]!;
   return JSON.parse(String((call[1] as RequestInit).body));
 }
 
@@ -57,22 +59,65 @@ const okResponse = (n = 1) => ({
   results: [{ deviceId: 'd1', orgId: 'o1', status: 'queued', commandId: 'c1' }],
 });
 
-describe('SendMessageDialog', () => {
+describe('SendMessageDialog availability pre-flight (#14587)', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    window.history.replaceState(null, '', '/devices');
+  });
+
+  it('asks on open and, when messaging is off, says so before the compose form with Send disabled', async () => {
+    fetchMock.mockResolvedValue(json({ available: false }));
+    const ds = devices(2);
+    render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
+    const notice = await screen.findByTestId('send-message-unavailable');
+    expect(notice.textContent).toBe('Endpoint messaging is not enabled for this organization.');
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('/endpoint-messages/availability');
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ targets: { deviceIds: ds.map((d) => d.id) } });
+    await compose();
+    expect((screen.getByTestId('send-message-submit') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows no notice and allows sending when messaging may be on', async () => {
+    fetchMock.mockResolvedValue(json({ available: true }));
+    const ds = devices(1);
+    render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
+    await compose();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('send-message-unavailable')).toBeNull();
+    expect((screen.getByTestId('send-message-submit') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('does not block the compose form when the availability read fails', async () => {
+    fetchMock.mockRejectedValue(new Error('network'));
+    const ds = devices(1);
+    render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
+    await compose();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('send-message-unavailable')).toBeNull();
+    expect((screen.getByTestId('send-message-submit') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('SendMessageDialog', () => {
+  beforeEach(() => {
+    sendMock.mockReset();
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (url, init) =>
+      url === '/endpoint-messages/availability' ? json({ available: true }) : sendMock(url, init));
     runActionMock.mockClear();
     window.history.replaceState(null, '', '/devices');
   });
 
   it('posts through runAction to /endpoint-messages with the composed message', async () => {
-    fetchMock.mockResolvedValue(json(okResponse()));
+    sendMock.mockResolvedValue(json(okResponse()));
     const ds = devices(2);
     render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
     await compose();
     await userEvent.click(screen.getByTestId('send-message-submit'));
 
     await waitFor(() => expect(runActionMock).toHaveBeenCalledTimes(1));
-    const [url, init] = fetchMock.mock.calls[0]!;
+    const [url, init] = sendMock.mock.calls[0]!;
     expect(url).toBe('/endpoint-messages');
     expect((init as RequestInit).method).toBe('POST');
     expect(lastBody()).toMatchObject({
@@ -92,14 +137,14 @@ describe('SendMessageDialog', () => {
     const real = globalThis.crypto;
     vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real), subtle: real.subtle });
     try {
-      fetchMock.mockResolvedValue(json(okResponse()));
+      sendMock.mockResolvedValue(json(okResponse()));
       const ds = devices(1);
       render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
       await compose();
       await userEvent.click(screen.getByTestId('send-message-submit'));
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0]![0]).toBe('/endpoint-messages');
+      await waitFor(() => expect(sendMock).toHaveBeenCalledTimes(1));
+      expect(sendMock.mock.calls[0]![0]).toBe('/endpoint-messages');
       expect(lastBody().messageId).toMatch(UUID);
       await screen.findByTestId('send-message-result');
     } finally {
@@ -108,7 +153,7 @@ describe('SendMessageDialog', () => {
   });
 
   it('preview shows exactly the submitted title and body', async () => {
-    fetchMock.mockResolvedValue(json(okResponse()));
+    sendMock.mockResolvedValue(json(okResponse()));
     const ds = devices(1);
     render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: [ds[0]!.id] }} devices={ds} />);
     await compose('Maintenance soon', 'Line one\nLine two');
@@ -116,7 +161,7 @@ describe('SendMessageDialog', () => {
     const previewBody = screen.getByTestId('message-preview-body').textContent;
     expect(screen.getByTestId('message-preview-card').textContent).toContain('Sent by your IT provider');
     await userEvent.click(screen.getByTestId('send-message-submit'));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(sendMock).toHaveBeenCalled());
     expect(lastBody().title).toBe(previewTitle);
     expect(lastBody().body).toBe(previewBody);
     expect(previewTitle).toBe('Maintenance soon');
@@ -124,25 +169,25 @@ describe('SendMessageDialog', () => {
   });
 
   it('requires the confirm step above 100 devices and sends confirmedCount', async () => {
-    fetchMock.mockResolvedValue(json(okResponse(101)));
+    sendMock.mockResolvedValue(json(okResponse(101)));
     const ds = devices(101);
     render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
     await compose();
     await userEvent.click(screen.getByTestId('send-message-submit'));
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
     await screen.findByTestId('send-message-confirm');
     expect(screen.getByTestId('send-message-confirm-count').textContent).toContain('101');
     expect(screen.getByTestId('message-preview-title').textContent).toBe('Reboot tonight');
     expect(window.location.hash).toBe('#send-message=confirm');
 
     await userEvent.click(screen.getByTestId('send-message-confirm-submit'));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sendMock).toHaveBeenCalledTimes(1));
     expect(lastBody().confirmedCount).toBe(101);
   });
 
   it('moves to the confirm step on 409 confirmation_required and resends with confirmedCount', async () => {
-    fetchMock
+    sendMock
       .mockResolvedValueOnce(json({ error: 'confirmation_required', deviceCount: 250 }, 409))
       .mockResolvedValueOnce(json(okResponse(250)));
     render(<SendMessageDialog open onClose={() => {}} targets={{ siteIds: ['00000000-0000-4000-8000-0000000000aa'] }} />);
@@ -153,24 +198,24 @@ describe('SendMessageDialog', () => {
     const firstId = lastBody().messageId;
 
     await userEvent.click(screen.getByTestId('send-message-confirm-submit'));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sendMock).toHaveBeenCalledTimes(2));
     expect(lastBody().confirmedCount).toBe(250);
     expect(lastBody().messageId).toBe(firstId);
   });
 
   it('reuses the same messageId when the user retries after a failure', async () => {
-    fetchMock
+    sendMock
       .mockResolvedValueOnce(json({ error: 'boom' }, 500))
       .mockResolvedValueOnce(json(okResponse()));
     const ds = devices(1);
     render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: [ds[0]!.id] }} devices={ds} />);
     await compose();
     await userEvent.click(screen.getByTestId('send-message-submit'));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sendMock).toHaveBeenCalledTimes(1));
     const first = lastBody().messageId;
     await waitFor(() => expect(screen.getByTestId('send-message-submit')).not.toBeDisabled());
     await userEvent.click(screen.getByTestId('send-message-submit'));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sendMock).toHaveBeenCalledTimes(2));
     expect(lastBody().messageId).toBe(first);
   });
 
@@ -181,7 +226,7 @@ describe('SendMessageDialog', () => {
   });
 
   it('explains a 403 feature_disabled response', async () => {
-    fetchMock.mockResolvedValue(json({ error: 'feature_disabled' }, 403));
+    sendMock.mockResolvedValue(json({ error: 'feature_disabled' }, 403));
     const ds = devices(1);
     render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: [ds[0]!.id] }} devices={ds} />);
     await compose();
@@ -191,7 +236,7 @@ describe('SendMessageDialog', () => {
   });
 
   it('labels per-device failures in the result list', async () => {
-    fetchMock.mockResolvedValue(
+    sendMock.mockResolvedValue(
       json({
         batchId: 'b',
         deviceCount: 2,
@@ -212,7 +257,7 @@ describe('SendMessageDialog', () => {
   });
 
   it('explains a device whose organization or partner is not active in the result list', async () => {
-    fetchMock.mockResolvedValue(
+    sendMock.mockResolvedValue(
       json({
         batchId: 'b',
         deviceCount: 2,
@@ -239,7 +284,7 @@ describe('SendMessageDialog', () => {
     ['no_devices_resolved', 400, 'No devices matched'],
     ['idempotency_conflict', 409, 'already used for a different message'],
   ])('shows a specific localized message for the %s error code', async (code, status, text) => {
-    fetchMock.mockResolvedValue(json({ error: code }, status));
+    sendMock.mockResolvedValue(json({ error: code }, status));
     const ds = devices(1);
     render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: [ds[0]!.id] }} devices={ds} />);
     await compose();

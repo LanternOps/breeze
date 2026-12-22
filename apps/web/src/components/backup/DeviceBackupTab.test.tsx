@@ -405,6 +405,18 @@ describe('DeviceBackupTab', () => {
       );
     });
 
+    it.each([
+      [undefined, null],
+      ['uploading', 'Checking files'],
+      ['publishing', 'Publishing backup'],
+    ])('shows history activity when reported (%s)', async (phase, label) => {
+      mockTab({ jobs: [{ ...baseJob, status: 'running', phase, transferredSize: 0, verifiedSize: 100 }] });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      const row = within(await historyRow());
+      expect(row.queryByText('Uploading')).toBeNull();
+      if (label) expect(row.getByText(label)).toBeVisible();
+    });
+
     it.each(['running', 'pending'] as const)('job history Size cell shows a dash, not the job total, while a job is %s (#11280)', async (status) => {
       mockTab({
         jobs: [{
@@ -535,9 +547,9 @@ describe('DeviceBackupTab', () => {
       expect(within(row).getByTestId('backup-failure-category').textContent).toBe('Cancelled');
     });
 
-    it('shows warning text on a completed job in the warning style', async () => {
+    it.each(['completed', 'checkpointed'])('shows warning text on a %s job in the warning style', async status => {
       mockTab({
-        jobs: [{ ...baseJob, status: 'completed', errorLog: 'VSS shadow copy could not be created', failureCategory: null }],
+        jobs: [{ ...baseJob, status, warning: 'VSS shadow copy could not be created', failureCategory: null }],
       });
 
       render(<DeviceBackupTab deviceId="device-1" />);

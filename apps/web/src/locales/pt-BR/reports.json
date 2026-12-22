@@ -485,7 +485,11 @@
         "adminsWithoutMfa": "Administradores sem MFA",
         "mfaUnknown": "Estado de MFA desconhecido",
         "dormant": "Contas ociosas"
-      }
+      },
+      "deviceGroup": "Grupo de dispositivos: {{name}}",
+      "deviceGroupEvaluated": "Membros avaliados em {{date}}",
+      "deviceGroupPending": "Avaliação pendente",
+      "deviceGroupStatic": "Grupo estático"
     },
     "reportsList": {
       "actions": {
@@ -717,14 +721,6 @@
               "iso27001": "ISO 27001"
             }
           },
-          "scope": {
-            "label": "Escopo de cobertura",
-            "options": {
-              "all_devices": "Todos os dispositivos",
-              "by_group": "Por grupo de dispositivos",
-              "by_site": "Por site"
-            }
-          },
           "scoring": {
             "label": "Metodo de pontuação",
             "options": {
@@ -810,7 +806,6 @@
       "dataSourceSummary": "{{label}}: {{value}}",
       "dayOfMonth": "Dia do mes",
       "dayOfWeek": "Dia da semana",
-      "deviceFilterDescription": "Restrinja este relatório a dispositivos que correspondam ao filtro abaixo.",
       "emailDistributionList": "Lista de distribuicao de e-mail",
       "errors": {
         "generatePreview": "Falha ao gerar pre-visualização",
@@ -900,10 +895,6 @@
         "reportName": "Nome do relatório",
         "saveAsTemplate": "Salvar como modelo",
         "templateName": "Nome do modelo"
-      },
-      "filterModes": {
-        "deviceFilter": "Filtro de Dispositivo",
-        "recordFilters": "Filtros de Registros"
       },
       "filterOperators": {
         "contains": "Contem",
@@ -1061,6 +1052,11 @@
         "logic": "Lógica do filtro",
         "field": "Campo do filtro",
         "operator": "Operador do filtro"
+      },
+      "deviceScope": {
+        "description": "Limite este relatório aos membros de um ou mais grupos de dispositivos. Ele se combina com qualquer outro filtro do relatório.",
+        "seriesDescription": "Somente grupos de dispositivos de todo o parceiro. O relatório de cada organização cobre os membros do grupo nessa organização.",
+        "title": "Grupo de dispositivos"
       }
     },
     "reportTemplates": {

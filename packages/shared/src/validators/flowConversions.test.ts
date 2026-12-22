@@ -74,6 +74,8 @@ describe('flow conversion contracts (#5221)', () => {
     expect(FLOW_CONVERSION_FINDING_SEVERITY.compliance_remediation_target).toBe('blocker');
     expect(FLOW_CONVERSION_FINDING_SEVERITY.event_filter_string_coercion).toBe('review');
     expect(FLOW_CONVERSION_FINDING_SEVERITY.duration_minutes_ignored).toBe('info');
+    // #14683: a partner-wide Job on a device group converts; the flow validator judges the group.
+    expect(codes.has('partner_wide_group_target')).toBe(false);
   });
 
   it('switch request requires acceptDelegatorLifecycle true', () => {

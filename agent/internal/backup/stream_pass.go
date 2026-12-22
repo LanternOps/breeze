@@ -21,6 +21,7 @@ import (
 // synchronous resume traversal can write evidence. The lookahead traversal
 // reads the same ordered inputs but never touches the current visit.
 type streamPass struct {
+	checked      func()
 	seed         *seedCheckpoint
 	dir          *extsort.Dir
 	workspace    *fileSpool
@@ -270,6 +271,9 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 	}
 	defer func() { err = errors.Join(err, repeats.Close()) }()
 	s.repeatSpilled = repeats.file != nil
+	// With overlapping roots, a visit in this window can retract the proof
+	// for a later occurrence. Plan its next window after those writes.
+	v.deferLookahead = slots > 0
 	ahead := func(yield func(journalEntryLine) error) error {
 		return matches.each(ctx, func(_ uint64, d fileDecision) error {
 			line := d.journal
@@ -377,6 +381,10 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	p.budget = joinSortBudget(p.budget)
 	s := &decisionSpool{sorted: p.dir.New(p.budget, walkLess), prefix: path.Join(snapshotRootDir, p.id)}
 	s.planner, _ = unwrapProvider(p.provider).(providers.UploadPlanner)
+	if r := recoveryFor(p.journal, s.planner); r != nil {
+		s.recoverer = r
+
+	}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, s.Close())
@@ -386,7 +394,7 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	defer func() { err = errors.Join(err, w.sorted.Close()) }()
 	// H1 drains in emission order, keeping the first walked snapshot
 	// path. The stable re-sort preserves that order within each join key.
-	err = walk.drain(func(f backupFile) error {
+	err = walk.drainSlots(func(f backupFile) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}
@@ -421,6 +429,9 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 				return err
 			}
 			if covered != nil {
+				if p.checked != nil {
+					p.checked()
+				}
 				return nil
 			}
 		}
@@ -455,6 +466,9 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 					s.plannedBytes += max(0, f.size)
 				}
 			}
+		}
+		if p.checked != nil {
+			p.checked()
 		}
 		return s.add(d)
 	})

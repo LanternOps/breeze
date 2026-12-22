@@ -70,6 +70,19 @@ describe('BackupVerificationTab', () => {
     });
   });
 
+  it('distinguishes running checks from verified files', async () => {
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({
+      data: [
+        { ...mockVerifications[0], id: 'live', status: 'running', filesChecked: 12345, filesVerified: 0, completedAt: null, sizeBytes: null },
+        mockVerifications[0],
+      ],
+    }));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    await screen.findByText('12,345 checked');
+    expect(screen.getByText('Files OK')).toBeTruthy();
+    expect(screen.getByText('42')).toBeTruthy();
+  });
+
   it('renders readiness score and verification history', async () => {
     render(<BackupVerificationTab deviceId={deviceId} />);
 
@@ -131,7 +144,7 @@ describe('BackupVerificationTab', () => {
               filesVerified: 0,
               filesFailed: 1,
               details: {
-                reason: 'sessionbroker: command timed out',
+                reason: 'sessionbroker: command timed out', errorDetail: 'Verification detail',
               },
             },
           ],
@@ -147,6 +160,7 @@ describe('BackupVerificationTab', () => {
 
     await screen.findByText('Failed');
     expect(await screen.findByText('sessionbroker: command timed out')).toBeTruthy();
+    expect(screen.getByText('Verification detail').closest('details')).toBeTruthy();
   });
 
   it('shows the reason on a partial verification (#6561)', async () => {

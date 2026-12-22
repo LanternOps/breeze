@@ -29,6 +29,12 @@
   },
   "seedSeries": {
     "title": "Erstsicherung",
+    "waiting_for_previous_writer": "Warten auf das Ende der vorherigen Sicherungssitzung",
+    "preparing": "Dateiliste der letzten Sicherung wird heruntergeladen",
+    "checking": "Dateien werden geprüft",
+    "publishing": "Sicherung wird veröffentlicht",
+    "recalculating": "{{size}} gesichert (wird neu berechnet)",
+    "waitRemaining": "noch höchstens {{minutes}} Min.",
     "inventorying": "Dateibestand wird erfasst",
     "seeding": "Dateien werden gesichert",
     "reconciling": "Änderungen werden abgeglichen",
@@ -103,6 +109,19 @@
     "noBackupJobsMatchYourFilters": "Keine Sicherungsjobs entsprechen Ihren Filtern.",
     "cancel": "Abbrechen",
     "stop": "Stoppen",
+    "failedToCancelJob": "Auftrag konnte nicht abgebrochen werden",
+    "notStoppable": "Nur wartende und laufende Aufträge können gestoppt werden",
+    "viewDetails": "Details anzeigen",
+    "stopManyTitle": "{{count}} Backup-Aufträge stoppen?",
+    "stopManyMessage": "{{count}} wartende oder laufende Backup-Aufträge werden gestoppt. Bereits beendete Aufträge bleiben unverändert.",
+    "jobDetailsTitle": "Backup-Auftrag auf {{device}}",
+    "bulkCode": {
+      "notFound": "Auftrag nicht gefunden",
+      "siteDenied": "Kein Zugriff auf den Standort des Geräts",
+      "notCancelable": "Bereits beendet",
+      "stopSignalNotSent": "Stopp nicht an das Gerät gesendet",
+      "stopSignalNotSentCount": "{{count}} gestoppt, ohne das Gerät zu erreichen; es lädt möglicherweise noch hoch"
+    },
     "stalled": "Blockiert",
     "stalledTooltip": "Seit {{minutes}} Min. keine Daten empfangen",
     "filesProgress": "{{done}} / {{total}} Dateien",
@@ -300,6 +319,8 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} Wiederherstellungspunkt",
     "restorePointCount_other": "{{count}} Wiederherstellungspunkte",
+    "filesScanned": "Gescannte Dateien: {{files}}",
+    "filesChecked": "Geprüfte Dateien: {{files}}",
     "activePhase": {
       "waiting_for_device": "An das Gerät gesendet, wartet auf den Start",
       "queued_on_device": "Wartet, bis eine andere Sicherung auf diesem Gerät abgeschlossen ist",
@@ -1407,7 +1428,7 @@
       "hint": "Die Upload-Sitzung wurde vor dem Ende des Laufs beendet. Der nächste Lauf setzt dort fort, wo dieser aufgehört hat."
     },
     "helper_stopped": {
-      "hint": "Der Sicherungsprozess auf dem Gerät wurde mitten im Lauf beendet, häufig weil das Gerät in den Ruhezustand ging, neu gestartet oder heruntergefahren wurde. Lassen Sie es während des Sicherungsfensters eingeschaltet und aktiv."
+      "hint": "Die Sitzung mit dem Sicherungsassistenten endete vorzeitig. Prüfen Sie, ob das Gerät in den Ruhezustand gewechselt ist, neu gestartet oder heruntergefahren wurde. Lassen Sie es während des Sicherungsfensters eingeschaltet und aktiv und führen Sie die Sicherung erneut aus."
     },
     "agent_restarted": {
       "label": "Durch einen Agent-Neustart unterbrochen",

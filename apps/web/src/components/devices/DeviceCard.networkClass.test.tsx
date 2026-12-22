@@ -147,9 +147,9 @@ describe('DeviceCard network-class guard (#4014)', () => {
     expect(screen.queryByTestId(`device-${agentDevice.id}-open-network`)).toBeNull();
     fireEvent.click(screen.getByLabelText(`Actions for ${agentDevice.hostname}`));
 
-    expect(screen.getByRole('button', { name: /remote terminal/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /run script/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^reboot/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /remote terminal/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /run script/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /^reboot/i })).toBeInTheDocument();
     expect(screen.getByTestId(`device-${agentDevice.id}-action-remove`)).toBeInTheDocument();
 
     await waitFor(() => {

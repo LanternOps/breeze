@@ -16,6 +16,11 @@ vi.mock('../../stores/auth', () => ({
   ),
 }));
 
+vi.mock('./ReportDeviceScopeField', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ReportDeviceScopeField')>()),
+  // The picker has its own tests; here it would only answer /device-groups.
+  ReportDeviceScopeField: () => null,
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 

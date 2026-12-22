@@ -21,6 +21,10 @@ import {
   SMB_VAULT_UNSUPPORTED_MESSAGE,
 } from '../../services/localStoreTargets';
 
+export const idParamSchema = z.object({ id: z.string().guid() });
+export const deviceIdParamSchema = z.object({ deviceId: z.string().guid() });
+export const snapshotIdParamSchema = z.object({ snapshotId: z.string().guid() });
+
 const queryBoolean = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;
   if (typeof value !== 'string') return value;

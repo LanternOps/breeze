@@ -533,10 +533,6 @@
     "sendAWakeOnLanPacket": "Envoyez un paquet Wake-on-LAN via un agent pair en ligne sur le LAN de l’appareil",
     "power": "Puissance",
     "editDetails": "Modifier les détails",
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — le terminal distant nécessite un agent connecté. Les commandes en file d'attente s'exécutent tout de même à la reconnexion.",
-      "allCommands": "{{reason}} — aucun agent n'est disponible pour exécuter des commandes."
-    },
     "installHomebrew": "Installer Homebrew",
     "restartAgent": "Redémarrer l’agent",
     "runVendorUpdates": "Exécuter les mises à jour du constructeur",
@@ -1376,17 +1372,29 @@
     "activeFilters": "Filtres actifs :"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Afficher sur le tableau de bord",
+      "remove": "Retirer du tableau de bord",
+      "limit": "Votre tableau de bord affiche jusqu’à {{count}} groupes d’appareils. Retirez-en un d’abord."
+    },
     "viewDevices": "Voir les appareils",
     "failedToFetchDeviceGroups": "Impossible de récupérer les groupes d’appareils",
     "windows": "Fenêtres",
     "put": "PUT",
     "post": "POST",
     "failedToSaveDeviceGroup": "Impossible d’enregistrer le groupe de périphériques",
+    "groupCreated": "Groupe « {{name}} » créé",
     "failedToDeleteGroup": "Impossible de supprimer le groupe",
+    "groupDeleted": "Groupe « {{name}} » supprimé",
     "billedByContracts": "Ce groupe est facturé par {{count}} contrat(s) : {{names}}. Supprimez d’abord ces lignes de contrat.",
     "billedByContractsCount": "Ce groupe est facturé par {{count}} contrat(s). Supprimez d’abord ces lignes de contrat.",
     "quotedByQuotes": "Ce groupe est tarifé par {{count}} soumission(s) ouverte(s) : {{names}}. Retirez d'abord ces lignes de soumission.",
     "quotedByQuotesCount": "Ce groupe est tarifé par {{count}} soumission(s) ouverte(s). Retirez d'abord ces lignes de soumission.",
+    "reportsUsingGroup": "{{count}} rapport(s) utilisent ce groupe :",
+    "reportSeriesUsingGroup": "{{count}} série(s) de rapports utilisent ce groupe :",
+    "reportUsageMore": "et {{count}} de plus",
+    "reportUsageNextRun": "Vous pouvez quand même le supprimer. Chacun échouera à sa prochaine exécution jusqu’à ce qu’un autre groupe soit choisi.",
+    "reportUsageUnavailable": "Impossible de vérifier quels rapports utilisent ce groupe.",
     "failedToRunScriptOnGroups": "Impossible d’exécuter un script sur les groupes",
     "bulkScriptMembershipFailed": "Impossible de charger les appareils du groupe {{group}}",
     "bulkScriptNoDevices": "Les groupes sélectionnés ne contiennent aucun appareil sur lequel vous pouvez exécuter un script.",
@@ -1433,7 +1441,7 @@
     "devicesMatchingTheseConditionsWillAutomatically": "Les appareils correspondant à ces conditions rejoindront automatiquement le groupe.",
     "manualDeviceAssignment": "Attribution manuelle des dispositifs",
     "selectDevicesThatShouldBelongTo": "Sélectionnez les appareils qui doivent appartenir à ce groupe.",
-    "searchDevicesByHostnameOrTag": "Rechercher les appareils par nom d’hôte ou tag",
+    "searchDevicesByHostnameOrTag": "Rechercher des appareils par nom, nom d’hôte ou tag",
     "noDevicesMatchYourSearch": "Aucun appareil ne correspond à votre recherche.",
     "cancel": "Annuler",
     "creating": "Création…",
@@ -2204,6 +2212,7 @@
       "excludedSourceTitle": "Les sources de la politique de correctifs ne couvrent pas ce correctif, alors les exécutions planifiées l'ignorent.",
       "excludedCategoryTitle": "L'anneau de mise à jour {{ring}} exclut la catégorie de ce correctif, alors les exécutions planifiées l'ignorent.",
       "excludedAppRuleTitle": "Une règle de blocage ou d'épinglage d'application de l'anneau de mise à jour lié retient ce correctif, alors les exécutions planifiées l'ignorent.",
+      "excludedHeldVersionTitle": "Cette version est retenue, alors les installations planifiées l'ignorent jusqu'à l'expiration ou à la levée de la retenue.",
       "excludedRingReferenceTitle": "Retenu : la politique de correctifs de cet appareil est liée à un anneau de mise à jour qui n'existe plus ou qui n'est pas offert à ce partenaire. Corrigez l'anneau de mise à jour de la politique pour reprendre l'application des correctifs.",
       "excludedUserScopeTitle": "Non installable : il s'agit d'une installation par utilisateur que Breeze ne peut pas encore appliquer; aucune exécution de correctifs ne l'installera.",
       "excludedFeatureUpdateTitle": "L'anneau de mise à jour {{ring}} bloque cette version de fonctionnalités Windows (ou épingle les appareils à une autre), donc les exécutions planifiées de correctifs l'ignorent.",
@@ -2217,9 +2226,24 @@
       "noRingLine": "Aucun anneau de mise à jour ne s'applique à cet appareil. Les correctifs ne s'installent qu'après une approbation manuelle.",
       "unavailable": "Impossible d'évaluer les approbations de l'anneau de mise à jour. Les badges n'indiquent que les approbations manuelles.",
       "autoApprovedUserScopeTitle": "{{ring}} approuve ce correctif, mais il s'agit d'une installation par utilisateur que Breeze ne peut pas encore appliquer.",
-      "otherRingApprovalTitle": "Ce correctif a une approbation manuelle pour un autre anneau de mise à jour, qui ne s'applique pas à {{ring}}. Les exécutions planifiées l'ignorent ici; le bouton Installer l'accepte quand même."
+      "otherRingApprovalTitle": "Ce correctif a une approbation manuelle pour un autre anneau de mise à jour, qui ne s'applique pas à {{ring}}. Les exécutions planifiées l'ignorent ici; le bouton Installer l'accepte quand même.",
+      "held": "Suspendue",
+      "heldUntil": "Suspendue jusqu'au {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} est géré par l'anneau de mise à jour {{ring}} et s'installe lors de la prochaine exécution planifiée des correctifs. L'installer maintenant nécessite une approbation manuelle."
+    "installPatchRingManagedTitle": "{{name}} est géré par l'anneau de mise à jour {{ring}} et s'installe lors de la prochaine exécution planifiée des correctifs. L'installer maintenant nécessite une approbation manuelle.",
+    "heldInstall": {
+      "title": "Installer une version suspendue ?",
+      "confirm": "Installer quand même",
+      "item": "{{name}} {{version}} est suspendue : {{why}}.",
+      "question_one": "L'installer quand même sur cet appareil ?",
+      "question_other": "Les installer quand même sur cet appareil ?",
+      "agentTooOld": "L'agent de cet appareil est trop ancien pour vérifier les versions suspendues d'un paquet de cette installation. Mettez l'agent à jour, puis réessayez.",
+      "why": {
+        "removesApp": "elle a supprimé l'application sur des appareils",
+        "failsToInstall": "son installation a échoué sur des appareils",
+        "manual": "elle a été suspendue manuellement"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "CPU, RAM, utilisation du disque et bande passante réseau au fil du temps",
@@ -2810,7 +2834,7 @@
       "deviceOnline": "{{hostname}} est maintenant en ligne.",
       "inventoryRefreshRequested": "Actualisation de l'inventaire demandée pour {{hostname}}. Données à jour dans 1–2 minutes.",
       "maintenanceOff": "Maintenance désactivée",
-      "maintenanceOn": "Maintenance en marche",
+      "maintenanceOn": "Maintenance démarrée",
       "multibootLinked": "{{count}} appareils liés comme profils à démarrage multiple.",
       "networkSkipped_one": "1 appareil réseau ignoré — cette action s’applique uniquement aux appareils avec agent.",
       "networkSkipped_other": "{{count}} appareils réseau ignorés — cette action s’applique uniquement aux appareils avec agent.",
@@ -3275,8 +3299,8 @@
     "title": "macOS Autorisations"
   },
   "maintenanceModeDialog": {
-    "title": "Activer le mode maintenance",
-    "titleMany": "Activer le mode maintenance sur {{deviceCount}} appareils",
+    "title": "Démarrer la maintenance",
+    "titleMany": "Démarrer la maintenance sur {{deviceCount}} appareils",
     "description": "Enregistre une fenêtre de maintenance sur {{hostname}} et indique qui l'a démarrée. Les alertes, la surveillance, les correctifs, les scripts et les redémarrages se poursuivent normalement.",
     "descriptionMany": "Enregistre une fenêtre de maintenance sur les appareils sélectionnés et indique qui l'a démarrée. Les alertes, la surveillance, les correctifs, les scripts et les redémarrages se poursuivent normalement.",
     "reasonLabel": "Motif",
@@ -4335,13 +4359,15 @@
     },
     "selectionCap": "Au plus {{max}} appareils peuvent être attribués par lot.",
     "partnerRequired": "La zone d'attente appartient à un partenaire. Choisissez une organisation de ce partenaire pour voir ses appareils en attente et ses clés de déploiement.",
+    "technicianRoleNeeded": "La zone d'attente exige un rôle avec devices:write pour lister et attribuer les appareils en attente, et aussi devices:delete pour les rattacher. Demandez-en un à un administrateur complet du partenaire.",
     "mfaRequired": {
       "title": "Connexion avec authentification multifacteur requise",
       "setUp": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. <link>Configurez l'AMF dans votre profil</link>, puis reconnectez-vous.",
       "signInAgain": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. Déconnectez-vous et reconnectez-vous avec votre deuxième facteur.",
       "sso": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. Votre organisation vous connecte au moyen d'un fournisseur d'identité : demandez à votre administrateur d'activer la confiance AMF pour celui-ci, ou inscrivez un facteur dans les paramètres de votre profil.",
       "action": "Cette action exige une session ouverte avec l'authentification multifacteur. Reconnectez-vous avec votre deuxième facteur, puis réessayez."
-    }
+    },
+    "descriptionTechnician": "Ceci est la zone d'attente de votre partenaire. Les appareils inscrits avec une clé de déploiement attendent ici ; vous pouvez les attribuer aux organisations que vous gérez."
   },
   "deployKeys": {
     "title": "Clés de déploiement",
@@ -4454,6 +4480,21 @@
       "retry": "La vérification a expiré. Vérifiez de nouveau.",
       "unavailable": "Impossible de démarrer la vérification. Réessayez.",
       "twoFactorUnavailable": "L'authentification à deux facteurs est désactivée sur ce serveur ; cette action ne peut donc pas être vérifiée."
+    },
+    "technicianTriage": {
+      "title": "Tri par les techniciens",
+      "on": "Activé",
+      "off": "Désactivé",
+      "turnOn": "Activer",
+      "turnOff": "Désactiver",
+      "turnedOn": "Le tri par les techniciens est activé.",
+      "turnedOff": "Le tri par les techniciens est désactivé. Seuls les administrateurs complets du partenaire peuvent attribuer les appareils en attente.",
+      "failed": "Impossible de modifier le tri par les techniciens.",
+      "loadFailed": "Impossible de charger le réglage du tri par les techniciens.",
+      "description": "Tant qu'il est activé, les techniciens limités à des organisations sélectionnées peuvent ouvrir cette zone d'attente et attribuer ou rattacher les appareils en attente aux organisations qu'ils gèrent. Les clés de déploiement, l'expiration et les deux interrupteurs restent aux administrateurs complets du partenaire. L'activer demande un second facteur ; le désactiver prend effet immédiatement.",
+      "exposure": "Chacun de ces techniciens voit tous les appareils en attente du partenaire, y compris le nom d'hôte et le numéro de série d'appareils qui peuvent appartenir à des clients qu'il ne gère pas.",
+      "stepUpIntro": "Cela permet aux techniciens limités à certaines organisations de voir tous les appareils en attente du partenaire ; il faut donc votre second facteur.",
+      "roleNeeded": "Les techniciens ont aussi besoin d'un rôle avec devices:write pour lister et attribuer les appareils en attente, et aussi devices:delete pour les rattacher. Le rôle intégré Partner Technician n'a ni l'un ni l'autre."
     }
   },
   "assignParkedDialog": {
@@ -4501,13 +4542,19 @@
       "DEVICE_IDENTITY_COLLISION": "Nom d'hôte déjà présent sur le site",
       "PARTNER_DEVICE_LIMIT_REACHED": "Limite d'appareils atteinte",
       "STEP_UP_REQUIRED": "Confirmation requise",
-      "ASSIGNMENT_FAILED": "Échec"
+      "ASSIGNMENT_FAILED": "Échec",
+      "TARGET_ORG_ACCESS_DENIED": "Pas une de vos organisations",
+      "PARTNER_WIDE_WRITE_DENIED": "Le tri par les techniciens est désactivé"
     },
     "modeLegend": "Que faire de cet appareil",
     "modeAssign": "Affecter comme nouvel appareil",
     "modeReattach": "Rattacher à {{hostname}} (réinstallation d’une fiche existante)",
     "reattachPending": "Un rattachement de cet appareil est en attente : la nouvelle installation le termine lorsque son agent se connecte. La demande expire le {{expiresAt}}.",
-    "cancelReattachConfirm": "Affecter cet appareil comme nouvel appareil annule son rattachement en attente. Je comprends."
+    "cancelReattachConfirm": "Affecter cet appareil comme nouvel appareil annule son rattachement en attente. Je comprends.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "Vous ne pouvez attribuer des appareils qu'aux organisations que vous gérez.",
+      "PARTNER_WIDE_WRITE_DENIED": "Le tri par les techniciens a été désactivé pour votre partenaire. Demandez à un administrateur complet du partenaire d'attribuer cet appareil."
+    }
   },
   "timeFleet": {
     "title": "Synchronisation de l’heure",
@@ -5196,6 +5243,8 @@
     "whenFinishedDescription": "Breeze redémarre l’appareil après l’exécution, avec l’avertissement que définit sa politique de correctifs. Les mises à jour du BIOS et du micrologiciel sont incluses.",
     "leaveToMeLabel": "Je m’occupe du redémarrage",
     "leaveToMeDescription": "Breeze ne redémarre pas l’appareil. Quelqu’un le redémarre plus tard pour terminer les mises à jour.",
+    "leaveToMeUnavailable": "Les mises à jour {{vendor}} ne sont pas exécutées avec ce choix. L’outil {{vendor}} redémarre l’appareil de lui-même quand personne n’a ouvert de session.",
+    "vendorRestartsItselfNote": "Quand personne n’a ouvert de session, l’outil {{vendor}} redémarre l’appareil quelques minutes après l’installation, sans le compte à rebours.",
     "skippedNote": "Les mises à jour du BIOS et du micrologiciel sont ignorées avec ce choix, car elles nécessitent un redémarrage que Breeze contrôle. Les pilotes et les applications sont tout de même exécutés.",
     "confirm": "Exécuter les mises à jour",
     "submitting": "Démarrage...",
@@ -5241,6 +5290,8 @@
       "failing": "La dernière exécution ne s’est pas terminée. Voir ci-dessous la marche à suivre.",
       "notSupported": "L’outil du constructeur ne prend pas en charge ce modèle.",
       "notManaged": "Aucune politique ne planifie ici les mises à jour du constructeur. Vous pouvez toujours les exécuter à la demande.",
+      "notManagedRestartNever": "La politique attribuée n’exécute pas les mises à jour {{vendor}}, car elle est réglée sur Ne jamais redémarrer.",
+      "notManagedWindowTooShort": "La politique attribuée n’exécute pas les mises à jour {{vendor}}, car sa fenêtre dure moins de {{hours}} heures.",
       "notOffered": "Les mises à jour du constructeur ne sont pas disponibles sur cet appareil pour le moment.",
       "waitingForReboot": "Les mises à jour sont installées et prennent effet après le prochain redémarrage.",
       "rebootOverdue": "Un redémarrage est en attente depuis plus de trois jours."
@@ -5280,6 +5331,10 @@
       "blockedNoRecoveryKey": "Le BIOS et le micrologiciel restent bloqués tant que Breeze ne détient pas la clé de récupération BitLocker actuelle de cet appareil. Sauvegardez la clé dans Breeze, puis exécutez de nouveau les mises à jour du constructeur.",
       "retryLater": "L’outil du constructeur a demandé de réessayer plus tard. Breeze n’a rien modifié sur l’appareil.",
       "interrupted": "L’exécution s’est arrêtée avant la fin, généralement parce que l’appareil a redémarré ou que l’agent s’est arrêté. Exécutez de nouveau les mises à jour du constructeur."
+    },
+    "biosUnchanged": {
+      "afterRestart": "La version du BIOS n'a pas changé après le redémarrage : la mise à jour a été préparée, mais pas appliquée. Relancez les mises à jour du fabricant et, si elle ne s'applique toujours pas, vérifiez les paramètres du BIOS de l'appareil.",
+      "needsDisplay": "La version du BIOS n'a pas changé après le redémarrage. Ce modèle n'applique une mise à jour du BIOS préparée que lorsqu'un écran est branché. Branchez un écran, puis relancez les mises à jour du fabricant."
     },
     "toolConfigOutcome": {
       "notManual": "Outil du constructeur hors du mode de mises à jour manuelles",
@@ -5386,7 +5441,7 @@
       "user_inactive": "Votre compte n’est pas actif.",
       "permission_denied": "Vous devez avoir l’autorisation de modifier et de retirer des appareils dans les organisations des deux appareils.",
       "org_access_denied": "Vous n’avez pas accès aux organisations des deux appareils.",
-      "full_admin_required": "Rattacher un appareil de la zone d’attente sur la base d’identifiants signalés nécessite un administrateur complet du partenaire.",
+      "full_admin_required": "Rattacher cet appareil sur la base d’identifiants signalés nécessite un administrateur complet du partenaire : il est dans la zone d’attente, ou une clé de déploiement l’y a placé avant son attribution.",
       "partner_mismatch": "Les appareils ne sont plus chez votre partenaire.",
       "MFA_REQUIRED": "Le rattachement nécessite une session ouverte avec l’authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
       "target_alive": "{{hostname}} est encore utilisé : son installation s’est authentifiée récemment. Un rattachement exige que l’ancienne installation soit silencieuse.",
@@ -5417,7 +5472,8 @@
       "targetKeyChanged": "La clé TPM ne compte pas : l’ancien enregistrement a un changement de clé en attente d’examen.",
       "keysDiffer": "Les deux enregistrements ont des clés TPM différentes.",
       "keyShared": "La clé TPM ne compte pas : un autre appareil de votre partenaire a la même clé (une machine virtuelle clonée, par exemple)."
-    }
+    },
+    "technicianHintBlocked": "Cet appareil a été inscrit avec une clé de déploiement, et cette correspondance repose uniquement sur des identifiants signalés par l'appareil. Un tel rattachement nécessite un administrateur complet du partenaire : demandez-lui, ou attribuez l'appareil comme nouveau."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Données de l’appareil",
@@ -5570,6 +5626,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Afficher sur le tableau de bord",
+      "remove": "Retirer du tableau de bord"
+    },
     "trigger": "Groupes",
     "title": "Groupes d’appareils",
     "showing": "Affichage",
@@ -5633,7 +5693,7 @@
       "sendMessage": "Envoyer un message",
       "runScript": "Exécuter un script",
       "deploySoftware": "Déployer un logiciel",
-      "maintenanceOn": "Activer la maintenance",
+      "maintenanceOn": "Démarrer la maintenance",
       "maintenanceOff": "Terminer la maintenance",
       "moveSite": "Déplacer vers un site",
       "addToGroup": "Ajouter au groupe",
@@ -5682,7 +5742,8 @@
         "admissionState": "L’état de révision ne permet pas cette action : {{formatted}}",
         "lockMacos": "Verrouiller n’est pas pris en charge sur macOS : {{formatted}}",
         "lockOsNotSupported": "Verrouiller n’est pas pris en charge sur cet appareil : {{formatted}}",
-        "lockAgentUpgrade": "Agent antérieur à {{version}} : {{formatted}}"
+        "lockAgentUpgrade": "Agent antérieur à {{version}} : {{formatted}}",
+        "noApprovedPatches": "Aucun correctif approuvé à installer : {{formatted}}"
       },
       "devices": "Appareils visés par cette décision",
       "deviceReported": "Sélectionnés par {{fields}}, des valeurs que les appareils déclarent eux-mêmes.",

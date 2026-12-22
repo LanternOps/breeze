@@ -11,7 +11,7 @@ import (
 // W09 (#8148): only journaled, server-tracked commands send their result to
 // the outbox while the socket is down; ephemeral ones keep buffering.
 func TestPersistResultWhileDisconnectedMatchesJournal(t *testing.T) {
-	h := &Heartbeat{backupOutbox: newBackupResultOutbox(t.TempDir())}
+	h := &Heartbeat{resultOutbox: newResultOutbox(t.TempDir())}
 	ws := websocket.New(&websocket.Config{ServerURL: "http://127.0.0.1:1", AgentID: "a", AuthToken: secmem.NewSecureString("t")}, nil)
 	h.SetWebSocketClient(ws)
 	if ws.PersistResultWhileDisconnected == nil {

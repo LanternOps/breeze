@@ -18,6 +18,7 @@ import type { Baseline } from './BaselineFormModal';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
 type ApplyApproval = {
   id: string;
@@ -77,7 +78,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
   const [deviceSearch, setDeviceSearch] = useState('');
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<Set<string>>(new Set());
   const [dryRunResult, setDryRunResult] = useState<{
-    skipped: Array<{ deviceId: string; hostname: string; reason: string }>;
+    skipped: Array<{ deviceId: string; hostname: string; displayName?: string | null; reason: string }>;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
@@ -348,7 +349,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                     <div key={s.deviceId} className="flex items-center gap-2 rounded-md border bg-yellow-500/5 px-3 py-2 text-xs">
                       <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />
                       <DeviceCell
-                        device={{ id: s.deviceId, name: s.hostname }}
+                        device={{ id: s.deviceId, name: deviceDisplayLabel(s.displayName, s.hostname, s.deviceId) }}
                         showOrg={false}
                         className="[&_span]:text-xs"
                       />

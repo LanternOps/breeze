@@ -55,6 +55,12 @@ describe('MaintenanceModeDialog (RMM-QA-176 D10)', () => {
     }));
   });
 
+  it('uses one verb: the title and the button both say Start maintenance', () => {
+    renderDialog();
+    expect(screen.getByRole('heading', { name: 'Start maintenance' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start maintenance' })).toBeInTheDocument();
+  });
+
   it('will not submit a reason shorter than the server minimum', async () => {
     renderDialog();
     await userEvent.type(screen.getByTestId('maintenance-reason'), 'ab');

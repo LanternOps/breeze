@@ -26,8 +26,15 @@ vi.mock('./unassignedPool/selectorPredicate', async () => {
   return { notParkedDeviceCondition: () => sql`not_parked` };
 });
 
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { listInventory, listInventoryDevices } from './softwareInventoryReads';
+import {
+  buildInventoryTitleFilter,
+  listInventory,
+  listInventoryDevices,
+  selectInventoryTitleKeys,
+} from './softwareInventoryReads';
 import type { AuthContext } from '../middleware/auth';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
@@ -121,7 +128,177 @@ describe('softwareInventoryReads site filter', () => {
 
     await listInventory({ auth, perms: undefined, ...listArgs });
 
-    // The only select is the policy-status map, after both aggregates.
-    expect(db.select).toHaveBeenCalledTimes(1);
+    // The policy status is part of the two aggregates now: no select at all.
+    expect(db.select).not.toHaveBeenCalled();
+  });
+});
+
+/** The statement as Postgres receives it, whitespace collapsed. */
+function render(value: unknown): { text: string; params: unknown[] } {
+  const query = new PgDialect().sqlToQuery(value as SQL);
+  return { text: query.sql.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim(), params: query.params };
+}
+
+function mockListReads(rows: unknown[] = [], total = rows.length) {
+  vi.mocked(db.execute)
+    .mockResolvedValueOnce([{ total: String(total) }] as never)
+    .mockResolvedValueOnce(rows as never);
+}
+
+const countCall = () => render(vi.mocked(db.execute).mock.calls[0]?.[0]);
+const pageCall = () => render(vi.mocked(db.execute).mock.calls[1]?.[0]);
+
+describe('softwareInventoryReads policy status in SQL', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("the order ends with lower name and lower vendor in the sort's direction", async () => {
+    for (const sortOrder of ['asc', 'desc'] as const) {
+      vi.resetAllMocks();
+      mockListReads();
+      await listInventory({ auth, perms: undefined, ...listArgs, sortOrder });
+
+      const dir = sortOrder.toUpperCase();
+      const { text } = pageCall();
+      // The tie-breaker columns are the GROUP BY expressions of the titles CTE.
+      expect(text).toMatch(/LOWER\(\$\d+\) AS name_key, LOWER\(COALESCE\(\$\d+, ''\)\) AS vendor_key/);
+      expect(text).toContain('GROUP BY name_key, vendor_key');
+      expect(text).toMatch(new RegExp(`ORDER BY t\\.device_count ${dir}, t\\.name_key ${dir}, t\\.vendor_key ${dir} LIMIT`));
+    }
+  });
+
+  it('policyStatus no_policy is an IS NULL on the LEFT JOIN to the status CTE', async () => {
+    mockListReads();
+    await listInventory({ auth, perms: undefined, ...listArgs, policyStatus: ['no_policy', 'blocked'] });
+
+    for (const { text, params } of [countCall(), pageCall()]) {
+      expect(text).toContain(
+        'LEFT JOIN policy_title_status ps ON ps.name_key = t.name_key AND ps.vendor_key = t.vendor_key',
+      );
+      expect(text).toMatch(/WHERE \(ps\.name_key IS NULL OR ps\.policy_status IN \(\$\d+\)\)/);
+      expect(params).toContain('blocked');
+      expect(params).not.toContain('no_policy');
+    }
+  });
+
+  it('no policyStatus, or every status, filters nothing', async () => {
+    for (const policyStatus of [undefined, [], ['no_policy', 'allowed', 'blocked', 'audit'] as const]) {
+      vi.resetAllMocks();
+      mockListReads();
+      await listInventory({ auth, perms: undefined, ...listArgs, policyStatus: policyStatus as never });
+      expect(pageCall().text).not.toContain('ps.name_key IS NULL');
+      expect(pageCall().text).not.toContain('ps.policy_status IN');
+    }
+  });
+
+  it('allowedRequired comes from the CTE row', async () => {
+    mockListReads([
+      {
+        name: 'Zoom', vendor: 'Zoom', device_count: '2', first_seen: null, last_seen: null, version_data: null,
+        policy_status: 'allowed', allowed_required: true,
+      },
+      {
+        name: 'Slack', vendor: null, device_count: '1', first_seen: null, last_seen: null, version_data: null,
+        policy_status: null, allowed_required: false,
+      },
+    ]);
+    const result = await listInventory({ auth, perms: undefined, ...listArgs });
+
+    expect(result).toMatchObject({
+      data: [
+        { name: 'Zoom', policyStatus: 'allowed', allowedRequired: true },
+        { name: 'Slack', policyStatus: 'no_policy', allowedRequired: false },
+      ],
+      pagination: { total: 2 },
+    });
+    const { text } = pageCall();
+    expect(text).toContain('ps.policy_status AS policy_status');
+    expect(text).toContain('COALESCE(ps.allowed_required, false) AS allowed_required');
+    // An allowlist rule without permittedOnly = true is a required one.
+    expect(text).toMatch(/bool_or\(r\.mode = 'allowlist' AND NOT r\.permitted_only\)/);
+    expect(text).toContain(`COALESCE(rule->'permittedOnly' = 'true'::jsonb, false) AS permitted_only`);
+  });
+
+  it('blocked wins over allowed in the CTE', async () => {
+    mockListReads();
+    await listInventory({ auth, perms: undefined, ...listArgs });
+
+    const { text } = pageCall();
+    expect(text).toMatch(
+      /CASE WHEN bool_or\(r\.mode = 'blocklist'\) THEN 'blocked' WHEN bool_or\(r\.mode = 'allowlist'\) THEN 'allowed' ELSE 'audit' END AS policy_status/,
+    );
+    // A blocked title is never "required" even when an allowlist also names it.
+    expect(text).toMatch(/CASE WHEN bool_or\(r\.mode = 'blocklist'\) THEN false ELSE bool_or/);
+    // One row per key, the key the badge used before.
+    expect(text).toMatch(/LOWER\(rule->>'name'\) AS name_key, LOWER\(COALESCE\(rule->>'vendor', ''\)\) AS vendor_key/);
+  });
+
+  it('reads only array rule lists and object rules with a string name', async () => {
+    mockListReads();
+    await listInventory({ auth, perms: undefined, ...listArgs });
+
+    const { text } = pageCall();
+    expect(text).toMatch(/jsonb_array_elements\(CASE WHEN jsonb_typeof\(\$\d+->'software'\) = 'array' THEN \$\d+->'software' ELSE '\[\]'::jsonb END\)/);
+    expect(text).toContain(`jsonb_typeof(rule) = 'object'`);
+    expect(text).toContain(`jsonb_typeof(rule->'name') = 'string'`);
+  });
+
+  it('a partner caller also reads partner-wide policies of its partner', async () => {
+    const partnerAuth = {
+      ...auth,
+      scope: 'partner',
+      partnerId: 'partner-1',
+      orgCondition: () => undefined,
+      canAccessOrg: () => true,
+    } as unknown as AuthContext;
+    mockListReads();
+    await listInventory({ auth: partnerAuth, perms: undefined, orgId: ORG_ID, ...listArgs });
+
+    const { text, params } = pageCall();
+    expect(text).toMatch(/IS NULL AND \$\d+ = \$\d+\)\)/);
+    expect(params).toContain('partner-1');
+    expect(params).toContain(ORG_ID);
+  });
+
+  it('total is the filtered title count', async () => {
+    mockListReads([], 7);
+    const result = await listInventory({ auth, perms: undefined, ...listArgs, policyStatus: ['audit'] });
+
+    expect(result).toMatchObject({ pagination: { total: 7 } });
+    expect(countCall().text).toMatch(/SELECT COUNT\(\*\) AS total FROM titles t LEFT JOIN policy_title_status ps/);
+  });
+});
+
+describe('buildInventoryTitleFilter / selectInventoryTitleKeys', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('returns the 403 for an unreachable org and the empty marker for an empty allowlist', async () => {
+    await expect(buildInventoryTitleFilter({ auth, perms: undefined, orgId: 'other-org' }))
+      .resolves.toEqual({ error: 'Access to this organization denied', status: 403 });
+    await expect(buildInventoryTitleFilter({ auth, perms: { allowedSiteIds: [] } }))
+      .resolves.toEqual({ kind: 'empty' });
+    expect(db.execute).not.toHaveBeenCalled();
+  });
+
+  it('reads keys in name then vendor order, at most limit, through the same predicate', async () => {
+    mockSiteLookup([{ id: SITE_A, orgId: ORG_ID }]);
+    const filter = await buildInventoryTitleFilter({
+      auth, perms: { allowedSiteIds: [SITE_A] }, siteId: SITE_A, search: 'zo', policyStatus: ['allowed'],
+    });
+    if ('error' in filter || filter.kind === 'empty') throw new Error('expected a filter');
+
+    vi.mocked(db.execute).mockResolvedValueOnce([
+      { name: 'Zoom', vendor: 'Zoom', policy_status: 'allowed', allowed_required: false },
+    ] as never);
+    const rows = await selectInventoryTitleKeys(filter, 101);
+
+    expect(rows).toEqual([{ name: 'Zoom', vendor: 'Zoom', policyStatus: 'allowed', allowedRequired: false }]);
+    const { text, params } = render(vi.mocked(db.execute).mock.calls[0]?.[0]);
+    expect(text).toMatch(/ORDER BY t\.name_key ASC, t\.vendor_key ASC LIMIT \$\d+$/);
+    expect(text).toMatch(/WHERE \(ps\.policy_status IN \(\$\d+\)\)/);
+    expect(params).toEqual(expect.arrayContaining([SITE_A, '%zo%', 'allowed', 101]));
   });
 });

@@ -84,7 +84,7 @@ describe('BackupVerificationOverview', () => {
               startedAt: '2026-04-01T00:00:00Z',
               filesVerified: 10,
               filesFailed: 2,
-              details: { simulated: false, reason: 'Snapshot manifest missing' },
+              details: { simulated: false, reason: 'Snapshot manifest missing', errorDetail: 'Verification detail' },
             },
             {
               id: 'verify-simulated',
@@ -117,6 +117,7 @@ describe('BackupVerificationOverview', () => {
   it('shows why a verification failed (#7213)', async () => {
     render(<BackupVerificationOverview />);
     expect(await screen.findByText('Snapshot manifest missing')).toBeTruthy();
+    expect(screen.getByText('Verification detail').closest('details')).toBeTruthy();
   });
 
   it('lists only devices under the API low-readiness threshold, matching the Low Readiness tile', async () => {

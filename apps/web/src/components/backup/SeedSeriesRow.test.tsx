@@ -19,6 +19,42 @@ function row(changes: Partial<SeedSeries> = {}, canExecute = true) {
 beforeEach(() => vi.resetAllMocks());
 
 describe('checkpoint coverage', () => {
+  it.each([
+    [0, 24, '0 / 24'],
+    [9, 24, '9 / 24'],
+    [10, 10, '10 / 10'],
+    [undefined, 24, '12 / 24'],
+    [undefined, 10, '10 / 10'],
+  ] as const)('uses file coverage %s with inventory %s', (filesCoveredOnly, filesInventoried, expected) => {
+    render(row({ filesCoveredOnly, filesInventoried, phase: 'reconciling' }));
+    expect(screen.getByText('Files covered: ' + expected)).toBeVisible();
+  });
+
+  it('shows the running phase and time left during a wait', () => {
+    const view = render(row());
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Backing up files');
+    view.rerender(row({ jobPhase: 'checking' }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Checking files');
+    view.rerender(row({ jobPhase: 'checking', phaseFiles: 1234 }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Files checked: 1,234');
+    view.rerender(row({ jobPhase: 'waiting_for_previous_writer', writerWaitUntil: new Date(Date.now() + 300000).toISOString() }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent(/session to end.*up to 5 min left/);
+    view.rerender(row({ jobPhase: 'publishing' }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Publishing backup');
+  });
+
+  it('marks previous coverage as provisional until a lower current figure arrives', () => {
+    const view = render(row({ bytesRecalculating: true }));
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('1.00 KB backed up (recalculating)');
+    view.rerender(row({ bytesCovered: 512 }));
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('25% of 2.00 KB backed up');
+  });
+
+  it('shows the reported writer wait without an estimated time', () => {
+    render(row({writerPhase: 'waiting_for_previous_writer'}));
+    expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();
+  });
+
   it('shows promoted coverage, checkpoint times and notices', () => {
     render(row({ lastAdvanceAt: '2026-01-02T12:00:00Z', nextEligibleAt: '2099-01-03T12:00:00Z',
       liveRoots: 1, restartedFromBytes: 4096 }));

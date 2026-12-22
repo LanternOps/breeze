@@ -46,7 +46,7 @@ describe('TargetSection', () => {
     expect(screen.getByTestId('mock-target-selector')).toBeInTheDocument();
   });
 
-  it('a partner-wide flow offers only all and filter targets', () => {
+  it('a partner-wide flow offers all, group and filter targets', () => {
     render(
       <TargetSection
         triggers={[{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }]}
@@ -57,7 +57,7 @@ describe('TargetSection', () => {
         onConfirm={vi.fn()}
       />,
     );
-    expect(screen.getByTestId('mock-target-selector')).toHaveAttribute('data-modes', 'all,filter');
+    expect(screen.getByTestId('mock-target-selector')).toHaveAttribute('data-modes', 'all,groups,filter');
     expect(screen.getByTestId('mock-target-selector')).toHaveAttribute('data-execution-target', 'true');
   });
 

@@ -4,7 +4,7 @@
  * Approve / Deny surface the API's SOFTWARE_POLICY_WOULD_NOT_APPLY refusal
  * (naming the winning policy) instead of a generic failure.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../stores/auth", async (importOriginal) => ({
@@ -18,6 +18,7 @@ vi.mock("./DeviceDrawer", () => ({ default: () => null }));
 import SoftwarePolicyCoverageBadge from "./SoftwarePolicyCoverageBadge";
 import SoftwareInventory from "./SoftwareInventory";
 import { fetchWithAuth } from "../../stores/auth";
+import { useOrgStore } from "../../stores/orgStore";
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -41,7 +42,22 @@ const WINNER = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
+  // The default lists belong to one organization: the row writes need one chosen.
+  useOrgStore.setState({
+    currentOrgId: "11111111-2222-4333-8444-555566667777",
+    allOrgs: false,
+    organizations: [{ id: "11111111-2222-4333-8444-555566667777", name: "Org One" }] as never,
+    organizationsLoaded: true,
+    error: null,
+  });
 });
+
+/** Opens the row menu of a title in the list's table (the phone cards draw a second one). */
+async function openRowMenu(name: string) {
+  const table = await screen.findByTestId("software-titles-table");
+  fireEvent.click(await within(table).findByRole("button", { name: `Actions for ${name}` }));
+}
 
 describe("SoftwarePolicyCoverageBadge", () => {
   it("shows 'Applies to 0 devices' and the winning policy when every assigned device is overridden", async () => {
@@ -153,8 +169,8 @@ describe("SoftwareInventory Deny refused by the API (#9635)", () => {
 
     render(<SoftwareInventory />);
 
-    fireEvent.click(await screen.findByTestId("software-inventory-actions-TeamViewer"));
-    fireEvent.click(screen.getByTestId("software-inventory-deny"));
+    await openRowMenu("TeamViewer");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Deny/ }));
 
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     const toast = showToast.mock.calls.at(-1)![0] as { type: string; message: string };
@@ -186,8 +202,8 @@ describe("SoftwareInventory Deny refused by the API (#9635)", () => {
 
     render(<SoftwareInventory />);
 
-    fireEvent.click(await screen.findByTestId("software-inventory-actions-Zoom"));
-    fireEvent.click(screen.getByTestId("software-inventory-approve"));
+    await openRowMenu("Zoom");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
@@ -216,8 +232,8 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
 
     render(<SoftwareInventory />);
 
-    fireEvent.click(await screen.findByTestId("software-inventory-actions-Zoom"));
-    fireEvent.click(screen.getByTestId("software-inventory-approve"));
+    await openRowMenu("Zoom");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })),
@@ -236,8 +252,8 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
 
     render(<SoftwareInventory />);
 
-    fireEvent.click(await screen.findByTestId("software-inventory-actions-Zoom"));
-    fireEvent.click(screen.getByTestId("software-inventory-approve"));
+    await openRowMenu("Zoom");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Approve/ }));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),

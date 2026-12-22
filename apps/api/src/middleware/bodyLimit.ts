@@ -29,6 +29,7 @@ export type BodyLimitRule =
   | 'software-package'
   | 'agent-command-result'
   | 'script-bundle'
+  | 'software-inventory-bulk'
   | 'image-upload'
   | 'avatar'
   | 'contract-template'
@@ -174,6 +175,15 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
   // caps answer with specific messages below it.
   if (path === '/api/v1/scripts/bundle/import' || path === '/api/v1/scripts/bundle/preview') {
     return { rule: 'script-bundle', maxSize: 20 * 1024 * 1024, error: 'Bundle too large (max 20MB)' };
+  }
+  // Software Inventory bulk (#7947, OD-4): up to 1,000 titles per request,
+  // and as many unticked keys in the "all matching" resolution. At the
+  // schema's longest name (500 UTF-16 units) and vendor (200), a body is about
+  // 1.4 MB in 4-byte characters, 2.1 MB in 3-byte ones and 4.2 MB when every
+  // character is written as a JSON \u escape (6 bytes per unit); 4.5 MiB
+  // covers that with the envelope. The schema's own cap answers above it.
+  if (path === '/api/v1/software-inventory/bulk' || path === '/api/v1/software-inventory/query/targets') {
+    return { rule: 'software-inventory-bulk', maxSize: 4.5 * 1024 * 1024, error: 'Request body too large' };
   }
   // Multipart image/document uploads that the UI advertises at 5 MB (10 MB for
   // contract templates). Each of these routes already registers its OWN

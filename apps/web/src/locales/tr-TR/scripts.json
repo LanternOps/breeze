@@ -1040,7 +1040,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} / {{total}}",
     "headers": {
       "language": "Dil",
       "category": "Kategori",
@@ -1049,14 +1048,22 @@
     },
     "empty": "Komut dosyası bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
     "actions": {
-      "runTitle": "Komut dosyasını çalıştır",
-      "editTitle": "Komut dosyasını düzenle",
-      "duplicateTitle": "Komut dosyasını çoğalt",
-      "deleteTitle": "Komut dosyasını sil"
+      "duplicateTitle": "Komut dosyasını çoğalt"
     },
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "page": "Sayfa {{page}} / {{total}}"
+    "bulk": {
+      "changeCategory": "Kategoriyi değiştir",
+      "deleteTitle": "Komut dosyalarını sil",
+      "deleteMessage": "Seçili komut dosyaları ({{formatted}}) silinsin mi? Silinemeyen komut dosyaları atlanır ve sonradan belirtilir.",
+      "categoryTitle": "Kategoriyi değiştir",
+      "categoryMessage": "Seçili komut dosyalarının ({{formatted}}) kategorisini belirleyin.",
+      "categoryPlaceholder": "Bir kategori seçin veya yazın",
+      "failed": "Komut dosyaları değiştirilemedi",
+      "codes": {
+        "NOT_FOUND": "Bulunamadı",
+        "SYSTEM_SCRIPT_READ_ONLY": "Sistem komut dosyaları salt okunurdur",
+        "PARTNER_WIDE_FORBIDDEN": "Partner genelindeki komut dosyaları için izin gerekir",
+        "ACTIVE_EXECUTIONS": "Etkin yürütmeleri var"
+      }
     },
     "status": {
       "active": "Aktif",

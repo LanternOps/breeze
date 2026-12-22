@@ -172,6 +172,8 @@ describe('BackupFailureCategoryBadge agent restart (#13804)', () => {
 
   it('keeps the crash presentation for a helper that stopped on its own', () => {
     render(<BackupFailureCategoryBadge category="agent" cause="helper_stopped" />);
+    expect(screen.getByTestId('backup-failure-category').title)
+      .toBe('The session with the backup helper ended early. Check whether the device went to sleep, restarted or shut down. Keep it awake and on during the backup window and run the backup again.');
 
     expect(screen.getByTestId('backup-failure-category').textContent).toBe(EN_COPY.agent.label);
   });

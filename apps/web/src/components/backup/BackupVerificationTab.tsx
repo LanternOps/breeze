@@ -1,3 +1,5 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
+import { formatNumber } from '@/lib/i18n/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -31,6 +33,7 @@ type Verification = {
   completedAt?: string | null;
   restoreTimeSeconds?: number | null;
   filesVerified: number;
+  filesChecked?: number;
   filesFailed: number;
   sizeBytes?: number | null;
   details?: Record<string, unknown> | null;
@@ -356,6 +359,7 @@ export default function BackupVerificationTab({
                             {reason}
                           </p>
                         )}
+                        <BackupErrorDetail detail={v.details?.errorDetail} />
                       </td>
                       <td className="py-2 pr-4 text-muted-foreground">
                         {formatDateTime(v.startedAt)}
@@ -363,8 +367,12 @@ export default function BackupVerificationTab({
                       <td className="py-2 pr-4">
                         {formatDuration(v.restoreTimeSeconds ?? duration)}
                       </td>
-                      <td className="py-2 pr-4 text-success">{v.filesVerified}</td>
-                      <td className="py-2 pr-4 text-destructive">{v.filesFailed}</td>
+                      <td className="py-2 pr-4">
+                        {v.status === 'running'
+                          ? t('deviceBackupTab.activeJobs.checked', { done: formatNumber(v.filesChecked ?? v.filesVerified) })
+                          : <span className="text-success">{formatNumber(v.filesVerified)}</span>}
+                      </td>
+                      <td className="py-2 pr-4 text-destructive">{formatNumber(v.filesFailed)}</td>
                       <td className="py-2">{formatBytes(v.sizeBytes, '-')}</td>
                     </tr>
                   );

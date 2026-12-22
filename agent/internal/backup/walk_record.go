@@ -29,7 +29,14 @@ func walkLess(a, b []byte) bool { return bytes.Compare(walkKey(a), walkKey(b)) <
 
 func encodeWalkRecord(f backupFile, seq uint64) ([]byte, error) {
 	fields := [...]string{f.snapshotPath, f.sourcePath, f.originalPath, f.linkTarget, f.kind}
-	size := 4*len(fields) + 24 + 12 + 1 + 4 + len(f.sd)
+	if len(f.sd) != 0 || f.walkSlot < sdOverflow {
+		return nil, errInvalidWalkRecord
+	}
+	// A signed varint fits common slots and the overflow marker in one
+	// byte without imposing a descriptor limit on whole-machine walks.
+	var slot [binary.MaxVarintLen64]byte
+	n := binary.PutVarint(slot[:], int64(f.walkSlot))
+	size := 4*len(fields) + 24 + 12 + 1 + n
 	if f.owner != nil {
 		size += 16
 	}
@@ -57,16 +64,12 @@ func encodeWalkRecord(f backupFile, seq uint64) ([]byte, error) {
 	if f.placeholder {
 		flags |= 2
 	}
-	if f.sd != nil {
-		flags |= 4
-	}
 	b = append(b, flags)
 	if f.owner != nil {
 		b = walkOrder.AppendUint64(b, uint64(f.owner.UID))
 		b = walkOrder.AppendUint64(b, uint64(f.owner.GID))
 	}
-	b = walkOrder.AppendUint32(b, uint32(len(f.sd)))
-	return append(b, f.sd...), nil
+	return append(b, slot[:n]...), nil
 }
 
 func decodeWalkRecord(b []byte) (backupFile, uint64, error) {
@@ -79,7 +82,7 @@ func decodeWalkRecord(b []byte) (backupFile, uint64, error) {
 		*dst = string(field)
 		b = b[4+len(field):]
 	}
-	if len(b) < 41 {
+	if len(b) < 38 {
 		return backupFile{}, 0, errInvalidWalkRecord
 	}
 	seq := walkOrder.Uint64(b)
@@ -92,17 +95,16 @@ func decodeWalkRecord(b []byte) (backupFile, uint64, error) {
 	f.placeholder = flags&2 != 0
 	b = b[37:]
 	if flags&1 != 0 {
-		if len(b) < 20 {
+		if len(b) < 17 {
 			return backupFile{}, 0, errInvalidWalkRecord
 		}
 		f.owner = &FileOwner{UID: int(walkOrder.Uint64(b)), GID: int(walkOrder.Uint64(b[8:]))}
 		b = b[16:]
 	}
-	if int(walkOrder.Uint32(b)) != len(b)-4 || flags > 7 || flags&4 == 0 && len(b) > 4 {
+	slot, n := binary.Varint(b)
+	f.walkSlot = int(slot)
+	if n <= 0 || n != len(b) || flags > 3 || slot < sdOverflow || int64(f.walkSlot) != slot {
 		return backupFile{}, 0, errInvalidWalkRecord
-	}
-	if flags&4 != 0 {
-		f.sd = bytes.Clone(b[4:])
 	}
 	return f, seq, nil
 }

@@ -35,6 +35,21 @@ describe('servingProbe (#14533)', () => {
   });
 });
 
+describe('servingProbe: drain (#14262)', () => {
+  it('answers 503 `draining` while an operator drain runs, so the proxy ejects the process before its sockets close', async () => {
+    const a = new Hono();
+    a.get('/health/serving', servingProbe(() => ({ ...SERVING, draining: true })));
+    const res = await a.request('/health/serving');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ status: 'draining' });
+  });
+
+  it('shutting down outranks draining, and a process not draining serves as before', () => {
+    expect(servingStatus({ ...SERVING, draining: true, shuttingDown: true })).toBe('shutting-down');
+    expect(servingStatus({ ...SERVING, draining: false })).toBe('ok');
+  });
+});
+
 describe('servingStatus (#14533)', () => {
   it('serves once boot is complete and until shutdown begins', () => {
     expect(servingStatus(SERVING)).toBe('ok');

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -28,17 +28,37 @@ describe('SoftwareInventory drawer state in the hash', () => {
       status: 200,
       json: async () => ({ data: [row], pagination: { total: 1 } }),
     } as unknown as Response);
+    window.localStorage.clear();
     window.history.replaceState(null, '', '/software#inventory');
   });
 
   it('writes the open application to the hash and removes it on close', async () => {
     render(<SoftwareInventory />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Chrome' }));
+    const table = await screen.findByTestId('software-titles-table');
+    fireEvent.click(await within(table).findByRole('button', { name: 'Chrome' }));
     expect(screen.getByTestId('drawer')).toHaveTextContent('Chrome|Google LLC');
-    expect(window.location.hash).toBe('#inventory&app=Chrome&vendor=Google%20LLC');
+    // The list keeps its own keys (sort, page size) beside the drawer's.
+    expect(window.location.hash).toBe('#inventory&sort=deviceCount.desc&size=50&app=Chrome&vendor=Google%20LLC');
     fireEvent.click(screen.getByText('close-drawer'));
     await waitFor(() => expect(screen.queryByTestId('drawer')).not.toBeInTheDocument());
-    expect(window.location.hash).toBe('#inventory');
+    expect(window.location.hash).toBe('#inventory&sort=deviceCount.desc&size=50');
+  });
+
+  it('opens the drawer from the device count too', async () => {
+    render(<SoftwareInventory />);
+    const table = await screen.findByTestId('software-titles-table');
+    fireEvent.click(within(table).getByTestId('software-title-devices-["Chrome","Google LLC"]'));
+    expect(screen.getByTestId('drawer')).toHaveTextContent('Chrome|Google LLC');
+  });
+
+  it('draws the titles on the shared list with row selection', async () => {
+    render(<SoftwareInventory />);
+    const table = await screen.findByTestId('software-titles-table');
+    expect(within(table).getByRole('button', { name: 'Chrome' })).toBeInTheDocument();
+    // #7947 W3: titles take bulk actions, so the rows can be ticked; the bar shows once one is.
+    expect(within(table).getByTestId('software-titles-table-select-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('software-titles-bulk')).not.toBeInTheDocument();
+    expect(screen.getByTestId('software-titles-search')).toHaveAttribute('placeholder', 'Filter this list by software name...');
   });
 
   it('opens the drawer from a link', async () => {

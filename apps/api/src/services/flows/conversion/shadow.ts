@@ -37,6 +37,7 @@ import {
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../../db';
 import { isCronDue } from '../../cronDue';
 import { captureException } from '../../sentry';
+import type { ToolOwnerRef } from '../../toolSources/resolver';
 import { resolveDeviceIdsInRunOrg, resolveTargetsOnce, type FleetRunOrg } from '../builtins/fleetTargets';
 import { eventMatchesFilter } from '../eventFilter';
 import { evaluateShadow, wouldParkSteps, type ShadowVerdict } from './shadowEvaluate';
@@ -155,17 +156,18 @@ const TRIGGER_DEVICE = '{{trigger.device.id}}';
  * The device set the draft's FIRST fleet step would resolve in the run org —
  * the step the converter seeds with the Job's selector (later fleet steps
  * chain on it) — or null when the draft has none (nothing to compare).
+ * `owner` is the automation's axes, the owner the converted flow would have.
  */
-async function flowTargetIds(document: FlowDocument, run: FleetRunOrg, trigger: ShadowRunTrigger): Promise<string[] | null> {
+async function flowTargetIds(document: FlowDocument, run: FleetRunOrg, owner: ToolOwnerRef, trigger: ShadowRunTrigger): Promise<string[] | null> {
   const step = document.steps.find((s) => FLEET_TOOLS.has(s.tool) && !s.forEach);
   if (!step) return null;
   const input = step.input as Record<string, unknown>;
   if (input.target !== undefined) {
-    const r = await resolveTargetsOnce(run, { target: input.target as never });
+    const r = await resolveTargetsOnce(run, { target: input.target as never }, owner);
     return r.problems.length > 0 ? [] : r.deviceIds;
   }
   if (input.conditions !== undefined) {
-    const r = await resolveTargetsOnce(run, { conditions: input.conditions as never });
+    const r = await resolveTargetsOnce(run, { conditions: input.conditions as never }, owner);
     return r.problems.length > 0 ? [] : r.deviceIds;
   }
   if (Array.isArray(input.deviceIds)) {
@@ -217,7 +219,10 @@ export async function observeShadowRun(o: ShadowRunObservation): Promise<void> {
     const partnerId = typeof subject.run_partner_id === 'string' ? subject.run_partner_id : null;
     let flowSet: readonly string[] = o.legacyTargetIds;
     if (flowMatched && orgId && partnerId) {
-      flowSet = (await flowTargetIds(document, { orgId, partnerId }, o.run)) ?? o.legacyTargetIds;
+      const owner: ToolOwnerRef = o.automation.orgId
+        ? { orgId: o.automation.orgId, partnerId }
+        : { orgId: null, partnerId: o.automation.partnerId ?? partnerId };
+      flowSet = (await flowTargetIds(document, { orgId, partnerId }, owner, o.run)) ?? o.legacyTargetIds;
     }
     const verdict = evaluateShadow({
       document,

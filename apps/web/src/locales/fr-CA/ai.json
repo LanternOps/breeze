@@ -16,6 +16,26 @@
     "pendingApproverTitle": "En attente d’un approbateur",
     "selfApproveTitle": "Votre approbation est requise",
     "pendingApproverDescription": "Cette action doit être approuvée dans la section Approbations ou dans l’application mobile Breeze.",
+    "askReason": {
+      "standing_instruction": "Demande faite parce qu’une consigne permanente vise un appareil de cette demande",
+      "chat_paused": "Demande faite parce que ce clavardage est en pause",
+      "pause_unknown": "Demande faite parce que Breeze n’a pas pu vérifier si ce clavardage est en pause",
+      "outside_plan": "Demande faite parce que ce n’est pas la prochaine étape du plan approuvé",
+      "many_devices": "Demande faite parce que cela touche {{count}} appareils",
+      "all_customers": "Demande faite parce que cela peut toucher toutes les organisations du partenaire",
+      "runs_as_admin": "Demande faite parce que cela s’exécute sur l’appareil en tant qu’administrateur",
+      "remote_control": "Demande faite parce que cela prend le contrôle à distance d’un appareil",
+      "customer_sees": "Demande faite parce que cela peut joindre un client ou un utilisateur final",
+      "changes_access": "Demande faite parce que cela modifie des comptes ou des accès",
+      "affects_billing": "Demande faite parce que cela touche la facturation",
+      "reads_private": "Demande faite parce que cela peut lire des données privées sur l’appareil",
+      "lowers_protection": "Demande faite parce que cela lève une protection de sécurité",
+      "cannot_undo": "Demande faite parce que c’est irréversible",
+      "changes_policy": "Demande faite parce que cela modifie une politique",
+      "runs_on_its_own": "Demande faite parce que cela modifie ce qui s’exécute automatiquement",
+      "changes_alerting": "Demande faite parce que cela modifie les alertes ou la surveillance",
+      "needs_approver": "Demande faite parce que ce type d’action exige un approbateur"
+    },
     "timeRemaining": "{{minutes}} minutes {{seconds}} secondes restantes",
     "urgentWarning": "Moins de 30 secondes restantes. Cette demande sera automatiquement rejetée.",
     "progressLabel": "Temps restant avant refus automatique",
@@ -86,7 +106,8 @@
     "waiting": "En attente de réponse...",
     "placeholder": "Demandez à propos de vos appareils...",
     "stopResponse": "Arrêter la réponse",
-    "send": "Envoyer le message"
+    "send": "Envoyer le message",
+    "armed": "Sera envoyé à la fin de cette réponse. Échap pour le retenir."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -97,6 +118,8 @@
     "unattendedRelease": "Vérifié par le réviseur de scripts de l'IA et publié sans carte d'approbation.",
     "openScriptProposal": "Ouvrir la proposition pour voir ses exécutions ou l’enregistrer dans la bibliothèque",
     "pauseAi": "Pause IA",
+    "paused": "Ce clavardage est en pause. Chaque modification demande d'abord une approbation.",
+    "resumeAi": "Reprendre",
     "quickActions": {
       "serverHealth": {
         "label": "Vérifier l’état du serveur",
@@ -727,6 +750,7 @@
       "opening": "Ouverture…",
       "grantEnded": "Wisp n’est plus activé pour cette portée. Confirmez votre identité pour le réactiver.",
       "unattendedReadsTitle": "Activer les lectures sans surveillance",
+      "eventLogsTitle": "Autoriser Wisp à lire d’autres journaux d’événements",
       "actingTitle": "Laisser Wisp agir dans le cadre de la politique",
       "actingExplain": "Cela permet à Wisp de redémarrer un service arrêté sans demander, mais uniquement là où votre politique des agents IA l’autorise et où deux personnes ont promu ce type de redémarrage. Vous pouvez réduire ce niveau à tout moment.",
       "actingNeedsFactor": "L’activer nécessite une clé d’accès ou une application d’authentification. Configurez-en une d’abord dans votre profil.",
@@ -770,6 +794,10 @@
         "registryKey": "Lire une clé de registre",
         "registryValue": "Lire une valeur de registre",
         "securityLog": "Rechercher dans le journal des événements de sécurité",
+        "eventLogs": "Rechercher dans ces journaux d’événements : Application, WMI, Windows Hello, connexion Microsoft Entra, Hyper-V, impression et tâches planifiées, et recherches filtrées dans Système et Installation",
+        "eventLogsNote": "Les programmes écrivent leur propre texte dans ces journaux, qui peuvent donc contenir des données personnelles ou un mot de passe. Les journaux PowerShell demandent toujours une confirmation.",
+        "eventLogsNew": "Nouveau : cette option peut aussi couvrir d’autres journaux d’événements, comme Application, Hyper-V et les journaux de connexion. Wisp demande toujours avant de les lire tant que vous n’avez pas confirmé.",
+        "eventLogsConfirm": "Vérifier et confirmer",
         "deviceNote": "Enregistrer une note sur un appareil",
         "applies": "S’applique aux nouvelles conversations et aux nouvelles exécutions en arrière-plan."
       },
@@ -832,6 +860,8 @@
       "resumeFailed": "Impossible de réactiver Wisp",
       "unattendedReadsOn": "Lectures sans surveillance activées",
       "unattendedReadsOnFailed": "Impossible d’activer les lectures sans surveillance",
+      "eventLogsOn": "Wisp peut désormais lire ces journaux d’événements sans demander",
+      "eventLogsOnFailed": "Impossible d’ajouter ces journaux d’événements",
       "unattendedReadsOff": "Lectures sans surveillance désactivées",
       "unattendedReadsOffFailed": "Impossible de désactiver les lectures sans surveillance",
       "summaryRefineOn": "Notes de session activées",
@@ -1014,7 +1044,8 @@
       },
       "cancel": "Annuler le suivi planifié",
       "cancelled": "Suivi planifié annulé",
-      "cancelFailed": "Impossible d’annuler le suivi planifié."
+      "cancelFailed": "Impossible d’annuler le suivi planifié.",
+      "labelledUntil": "{{label}} · jusqu’à {{time}}"
     },
     "welcome": {
       "title": "Je jette un coup d’œil à {{scope}}.",
@@ -1100,6 +1131,13 @@
         "patch_install": "installer des correctifs",
         "any_change": "effectuer un changement"
       }
+    },
+    "nextMoves": {
+      "label": "Réponses rapides",
+      "accept": "Oui, vas-y",
+      "acceptPrompt": "Oui, vas-y.",
+      "about": "En savoir plus sur {{name}}",
+      "aboutPrompt": "Dis-m’en plus sur {{name}}."
     }
   },
   "wispConcerns": {

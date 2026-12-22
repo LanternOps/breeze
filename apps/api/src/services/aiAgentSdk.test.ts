@@ -163,6 +163,8 @@ vi.mock('./aiAgentSdkTools', () => ({
     browse_device_event_log: 1,
     // #4883: the handler behind script builder's `execute_script_on_device`.
     run_script: 3,
+    // #14795: `remove` reaches Tier 3 via its action (stubbed through checkGuardrails); the card lists its devices.
+    manage_software_inventory: 1,
     // Network-isolation W13 (#10101): four-eyes release.
     release_containment: 3,
     // W16 PR A (#6786): the launch tools, and a control that also names an org.
@@ -342,6 +344,13 @@ vi.mock('./actionIntents/approvalCardContext', async (importOriginal) => {
     resolveApprovalTicketContext: async (...args: unknown[]) => (await mockResolveApprovalTicketContext(...args)) ?? null,
   };
 });
+
+// #14795: the chat card's removal device list (resolved under the caller's reach; real-Postgres proof in
+// softwareRemovalApprovalDevices.integration.test.ts).
+const mockResolveCallerRemovalDeviceList = vi.fn();
+vi.mock('./approvals/removalDeviceList', () => ({
+  resolveCallerRemovalDeviceList: async (...args: unknown[]) => (await mockResolveCallerRemovalDeviceList(...args)) ?? null,
+}));
 
 vi.mock('./sentry', () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
@@ -2259,6 +2268,42 @@ describe('createSessionPreToolUse', () => {
       expect(published.ticketContext).toEqual(ticketContext);
       const intentArgs = mockCreateActionIntent.mock.calls[0]![1] as { reason: string };
       expect(intentArgs.reason).toBe('Post PUBLIC comment on ticket #2aad0601... (customer-visible; emails the requester)');
+    });
+
+    it('sends the removal device list, read under the call\'s own reach, on the approval card (#14795)', async () => {
+      vi.mocked(checkGuardrails).mockReturnValue({
+        allowed: true,
+        tier: 3,
+        requiresApproval: true,
+        description: 'Manage software inventory: remove',
+      } as any);
+      const deviceList = {
+        orgName: 'Acme Dental', total: 2, notViewable: 1, notFound: 0,
+        devices: [{ id: '8f14580d-1111-4222-8333-444455556666', displayName: 'Front desk', hostname: 'fd-01' }],
+      };
+      mockResolveCallerRemovalDeviceList.mockResolvedValue(deviceList);
+      mockInsertReturning({ id: 'exec-r' });
+      mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-r', approvalRequestIds: ['appr-r'] }));
+      mockWaitForIntentDecision.mockResolvedValue('rejected');
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+      } as any);
+      const session = makeActiveSession({ approvalMode: 'auto_approve' });
+      const input = {
+        action: 'remove', orgId: session.orgId, softwareName: 'Zoom',
+        deviceIds: ['8f14580d-1111-4222-8333-444455556666', '9a14580d-1111-4222-8333-444455556666'],
+      };
+
+      await createSessionPreToolUse(session)('manage_software_inventory', input);
+
+      expect(mockResolveCallerRemovalDeviceList).toHaveBeenCalledWith(
+        'manage_software_inventory', input, session.orgId, session.toolAuth ?? session.auth,
+      );
+      expect(publishedApprovalRequired(session).deviceList).toEqual(deviceList);
+      // The impact line rides on the card too, so the count survives a list that could not be loaded.
+      // As its own sentence after the headline (the headline has no closing punctuation).
+      expect(publishedApprovalRequired(session).description)
+        .toBe('Manage software inventory: remove. Uninstalls "Zoom" from the 2 listed devices, and from no other device. An uninstall cannot be undone.');
     });
 
     it('names the device by its display name on the approval card', async () => {

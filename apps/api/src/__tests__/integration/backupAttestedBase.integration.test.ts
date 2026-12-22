@@ -9,7 +9,7 @@ import './setup';
 
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs,
@@ -91,12 +91,61 @@ async function seed(integrity: number | null, provider: 'local' | 's3' = 'local'
   });
 }
 
-function stamp(f: Awaited<ReturnType<typeof seed>>) {
+function stamp(f: Awaited<ReturnType<typeof seed>>, progressive = false) {
   return withSystemDbAccessContext(() => __testOnly.stampDispatchPinAndIdentity({
     deviceId: f.deviceId, configId: f.configId, jobId: f.dispatchJobId,
     mode: 'file', provider: f.provider, providerConfig: f.providerConfig,
+    ...(progressive ? { dispatch: { orgId: f.orgId, payload: { paths: ['data'] } } } : {}),
   }));
 }
+
+async function progressiveFixture() {
+  const f = await seed(1, 's3');
+  await withSystemDbAccessContext(() => db.update(devices).set({ backupSeedProtocolVersion: 1 })
+    .where(eq(devices.id, f.deviceId)));
+  return f;
+}
+
+runDb('progressive dispatch opens one series for a first backup and reuses it on retry', async () => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  try {
+    const f = await progressiveFixture();
+    const first = await stamp(f, true);
+    expect(first.seed?.seriesId).toBeTruthy();
+    expect((await stamp(f, true)).seed?.seriesId).toBe(first.seed?.seriesId);
+    await withSystemDbAccessContext(async () => {
+      const [job] = await db.select().from(backupJobs).where(eq(backupJobs.id, f.dispatchJobId));
+      expect(job).toMatchObject({ seedSeriesId: first.seed!.seriesId, seedOrdinal: 1, fullBackupReason: null });
+      expect(await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.configId, f.configId))).toHaveLength(1);
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+runDb('progressive dispatch pins a verified complete base without starting another series', async () => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  try {
+    const f = await progressiveFixture();
+    const base = await withSystemDbAccessContext(async () => {
+      const id = await f.snapshot('complete', 30, 'verified');
+      await db.update(backupJobs).set({ backupMode: 'file' }).where(eq(backupJobs.configId, f.configId));
+      return id;
+    });
+    const outcome = await stamp(f, true);
+    expect(outcome.seed).toBeUndefined();
+    expect(outcome.baseSnapshotId).toBe(base);
+    expect(outcome.baseAttestation?.manifestSha256).toBe(sha(`manifest ${base}`));
+    await withSystemDbAccessContext(async () => {
+      const [job] = await db.select().from(backupJobs).where(eq(backupJobs.id, f.dispatchJobId));
+      expect(job).toMatchObject({ baseSnapshotId: base, fullBackupReason: null,
+        seedSeriesId: null, seedOrdinal: null, seedResult: null });
+      expect(await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.configId, f.configId))).toEqual([]);
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 runDb('a capable helper gets the newest VERIFIED base and its attested manifest digest', async () => {
   const f = await seed(1);

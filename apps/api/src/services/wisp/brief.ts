@@ -14,7 +14,7 @@
  */
 import { and, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import { CONCERN_SEVERITIES, WISP_UNATTENDED_AUTHORIZED, foldedUnderRollup, resolveBriefTimezone, resolveWispNudgePrefs } from '@breeze/shared';
-import type { BriefSection, Concern, ConcernSeverity, ConcernSubjectKind, WispEntityKind } from '@breeze/shared';
+import type { BriefSection, Concern, ConcernSeverity } from '@breeze/shared';
 import { wispEnabled } from '../../config/env';
 import { db } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
@@ -23,8 +23,8 @@ import { wispGrants } from '../../db/schema/wisp';
 import { captureException } from '../sentry';
 import { listActivity } from './activity';
 import { spendSummary } from './budget';
+import { byUrgency, concernLine, concernSubjectNames, joinForLockScreen } from './concernLine';
 import { listConcernsForCeiling } from './concerns';
-import { createEntityResolver, isResolveFailure } from './entityRefs';
 import { GrantInactiveError, inSystemContext, resolveGrantCeiling, type GrantCeiling } from './grantAuthority';
 import type { SYSTEM_PAUSE_REASONS } from './grants';
 import { notifyUser } from './notifyUser';
@@ -48,17 +48,7 @@ const PAUSE_REASON_COPY: Record<SystemPauseReason, string> = {
 };
 const SYSTEM_PAUSE_REASON_VALUES = Object.keys(PAUSE_REASON_COPY) as SystemPauseReason[];
 
-/** One body item's problem text, in code points with the ellipsis (#11428; was 40). */
-const BODY_ITEM_MAX = 90;
-/** The subject name that may lead a body item. */
-const BODY_LABEL_MAX = 40;
 const BODY_ITEMS = 3;
-/**
- * The whole body: `buildWispNudgePush` clips a push body at 120 code points
- * (W06: a lock-screen body is ≤ 120), so the body is built to fit it rather
- * than be cut mid-word there.
- */
-const BODY_MAX = 120;
 const SECTION_LINES_MAX = 10;
 const ACTIVITY_LIMIT = 100;
 const DEFAULT_LOOKBACK_MS = 24 * 60 * 60 * 1000;
@@ -148,59 +138,7 @@ export function briefDue(
 // buildBrief (deterministic)
 // ---------------------------------------------------------------------------
 
-const flatten = (s: string): string => s.replace(/\s+/g, ' ').trim();
-
-/**
- * At most `max` code points, the ellipsis included, cut back to the last whole
- * word (a single word longer than half the room is cut where it falls).
- */
-function cutAtWord(s: string, max: number): string {
-  const chars = [...s];
-  if (chars.length <= max) return s;
-  const head = chars.slice(0, max - 1).join('');
-  const space = head.lastIndexOf(' ');
-  const wordEndsAtCut = chars[max - 1] === ' ';
-  const cut = wordEndsAtCut || space < head.length / 2 ? head : head.slice(0, space);
-  return `${cut.replace(/[\s,;:–—-]+$/u, '')}…`;
-}
-
-/** The summary's first sentence, without its full stop. A `.` inside `v0.127.0` or `2.5` does not end one. */
-function firstSentence(summary: string): string {
-  const flat = flatten(summary);
-  const end = /[.!?](?=\s|$)/.exec(flat);
-  const sentence = end ? flat.slice(0, end.index + 1) : flat;
-  return sentence.replace(/\.$/, '');
-}
-
-/** Whether the summary opens with the name as a whole word (`web-10 …` does not open with `web-1`). */
-function leadsWith(summary: string, name: string): boolean {
-  const s = flatten(summary).toLocaleLowerCase();
-  const n = name.toLocaleLowerCase();
-  return s.startsWith(n) && !/^[\p{L}\p{N}_-]/u.test(s.slice(n.length));
-}
-
-/** One lock-screen body item: `<subject name>: <problem>`, or the problem alone when the summary already leads with the name. */
-function bodyItem(c: Concern, label: string | undefined): string {
-  const problem = cutAtWord(firstSentence(c.summary), BODY_ITEM_MAX);
-  if (!label || leadsWith(c.summary, label)) return problem;
-  return `${cutAtWord(label, BODY_LABEL_MAX)}: ${problem}`;
-}
-
-/** As many whole items as fit `BODY_MAX`, most urgent first; a first item too long on its own is cut at a word. */
-function joinBodyItems(items: [string, ...string[]]): string {
-  let body = '';
-  for (const item of items) {
-    const next = body ? `${body} · ${item}` : item;
-    if ([...next].length > BODY_MAX) break;
-    body = next;
-  }
-  return body || cutAtWord(items[0], BODY_MAX);
-}
-
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const rank = (c: Concern) => SEVERITY_DESC.indexOf(c.severity);
-/** HIGH first, then the most recently updated. */
-const byUrgency = (a: Concern, b: Concern) => rank(a) - rank(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
 const usd = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 /** A live readiness concern (assessmentFinalizer `applyReadiness`): readiness subject (#10386), `evidence.readiness`. */
@@ -216,34 +154,6 @@ function needsYou(c: Concern): boolean {
 /** #11428: what "N open" counts and the body lists — open (not snoozed), and not Wisp's own readiness note. */
 function isOpenConcern(c: Concern): boolean {
   return c.status === 'open' && c.subject.kind !== 'readiness';
-}
-
-/**
- * Subjects whose own name may lead a body item: identifiers, never free text
- * (a ticket subject stays off the lock screen, as in ticket push D11).
- */
-const NAMED_SUBJECTS: Partial<Record<ConcernSubjectKind, WispEntityKind>> = { device: 'device', org: 'organization' };
-
-/**
- * Each item's subject name, read through the ceiling-checked entity resolver.
- * A refusal or a failed read leaves that item without a name, not the brief
- * unsent.
- */
-async function subjectNames(ceiling: GrantCeiling, items: Concern[]): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
-  const named = items.filter((c) => NAMED_SUBJECTS[c.subject.kind]);
-  if (named.length === 0) return names;
-  const resolve = createEntityResolver({ ceiling });
-  for (const c of named) {
-    try {
-      const entity = await resolve({ kind: NAMED_SUBJECTS[c.subject.kind]!, id: c.subject.id });
-      if (!isResolveFailure(entity)) names.set(c.id, entity.label);
-    } catch (error) {
-      console.warn('[wisp/brief] subject name read failed; the item goes without it', { grantId: ceiling.grantId, concernId: c.id, error });
-      captureException(error, undefined, { grantId: ceiling.grantId, concernId: c.id, area: 'wisp_brief' });
-    }
-  }
-  return names;
 }
 
 /** The `ai_agent_runs.profile` of an assessment (activity.ts reads the same literal). */
@@ -376,10 +286,10 @@ export async function buildBrief(
     ? `${greeting} — nothing needs you`
     : `${greeting} — ${needing.length} need you, ${open.length} open`;
   const items = open.slice(0, BODY_ITEMS);
-  const names = await subjectNames(ceiling, items);
-  const bodyItems = items.map((c) => bodyItem(c, names.get(c.id)));
-  const body = bodyItems.length > 0
-    ? joinBodyItems(bodyItems as [string, ...string[]])
+  const names = await concernSubjectNames(ceiling, items, 'wisp_brief');
+  const lines = items.map((c) => concernLine(c, names.get(c.id)));
+  const body = lines.length > 0
+    ? joinForLockScreen(lines as [string, ...string[]])
     // Only snoozed concerns with an approval card waiting: the title already counts them.
     : needing.length > 0 ? 'Open Wisp to review.' : 'Nothing needs you right now.';
 

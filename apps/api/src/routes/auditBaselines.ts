@@ -566,7 +566,7 @@ auditBaselineRoutes.post(
     }
 
     const targetDevices = await db
-      .select({ id: devices.id, osType: devices.osType, hostname: devices.hostname, siteId: devices.siteId })
+      .select({ id: devices.id, osType: devices.osType, hostname: devices.hostname, displayName: devices.displayName, siteId: devices.siteId })
       .from(devices)
       .where(and(
         eq(devices.orgId, baseline.orgId),
@@ -585,6 +585,7 @@ auditBaselineRoutes.post(
       .map((device) => ({
         deviceId: device.id,
         hostname: device.hostname,
+        displayName: device.displayName,
         reason: `OS mismatch (${device.osType})`,
       }));
 
@@ -968,7 +969,7 @@ auditBaselineRoutes.post(
     }
 
     const targetDevices = await db
-      .select({ id: devices.id, osType: devices.osType, hostname: devices.hostname, siteId: devices.siteId })
+      .select({ id: devices.id, osType: devices.osType, hostname: devices.hostname, displayName: devices.displayName, siteId: devices.siteId })
       .from(devices)
       .where(and(
         eq(devices.orgId, baseline.orgId),
@@ -988,6 +989,7 @@ auditBaselineRoutes.post(
       .map((device) => ({
         deviceId: device.id,
         hostname: device.hostname,
+        displayName: device.displayName,
         reason: `OS mismatch (${device.osType})`,
       }));
 

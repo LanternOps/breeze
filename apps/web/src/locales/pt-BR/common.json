@@ -128,7 +128,8 @@
     "findings": "Descobertas",
     "impact": "Impacto",
     "aiKnowledgeSources": "Fontes de conhecimento",
-    "wispLockedServer": "O Wisp é executado no Breeze Cloud. Ele não está disponível neste servidor."
+    "wispLockedServer": "O Wisp é executado no Breeze Cloud. Ele não está disponível neste servidor.",
+    "patchAdvisories": "Avisos de patches"
   },
   "documentTitles": {
     "dashboard": "Painel",
@@ -352,6 +353,17 @@
         "site": "Site",
         "page": "Página"
       }
+    },
+    "groups": {
+      "title": "Grupos de dispositivos",
+      "empty": "Mostre aqui os grupos de dispositivos que você acompanha.",
+      "emptyAction": "Abrir Grupos de dispositivos",
+      "remove": "Remover do painel",
+      "otherOrgs_one": "Mais {{count}} em outras organizações",
+      "otherOrgs_other": "Mais {{count}} em outras organizações",
+      "evaluated": "Avaliado {{time}}",
+      "loadFailed": "Não foi possível carregar a contagem de dispositivos desses grupos.",
+      "saveFailed": "Não foi possível atualizar seu painel."
     },
     "alerts": {
       "title": "Alertas recentes",
@@ -584,6 +596,7 @@
       "enterValue": "Digite um valor",
       "selectValue": "Selecione um valor",
       "unknownGroup": "Grupo desconhecido",
+      "unknownSite": "Site desconhecido",
       "units": {
         "minutes": "minutos",
         "hours": "horas",
@@ -3167,6 +3180,25 @@
     "preferences": {
       "saveFailed": "Não foi possível salvar as configurações da sua lista. Elas ficam salvas neste navegador."
     },
-    "actionFailed": "Não foi possível concluir a ação."
+    "actionFailed": "Não foi possível concluir a ação.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} alterados",
+      "succeeded_one": "{{formatted}} alterado",
+      "succeeded_other": "{{formatted}} alterados",
+      "partial": "{{changed}} de {{total}} alterados",
+      "nothingChanged": "Nada foi alterado: todos os itens já estavam assim",
+      "skippedReason": "{{formatted}} ignorados: {{reason}}",
+      "skippedReason_one": "{{formatted}} ignorado: {{reason}}",
+      "skippedReason_other": "{{formatted}} ignorados: {{reason}}",
+      "skipped": "{{formatted}} ignorados",
+      "skipped_one": "{{formatted}} ignorado",
+      "skipped_other": "{{formatted}} ignorados",
+      "failed": "Não foi possível alterar {{formatted}}",
+      "failed_one": "Não foi possível alterar {{formatted}}",
+      "failed_other": "Não foi possível alterar {{formatted}}",
+      "unchanged": "{{formatted}} já estavam assim",
+      "unchanged_one": "{{formatted}} já estava assim",
+      "unchanged_other": "{{formatted}} já estavam assim"
+    }
   }
 }

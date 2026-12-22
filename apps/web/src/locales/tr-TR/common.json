@@ -128,7 +128,8 @@
     "findings": "Bulgular",
     "impact": "Etki",
     "aiKnowledgeSources": "Bilgi kaynakları",
-    "wispLockedServer": "Wisp, Breeze Cloud üzerinde çalışır. Bu sunucuda kullanılamaz."
+    "wispLockedServer": "Wisp, Breeze Cloud üzerinde çalışır. Bu sunucuda kullanılamaz.",
+    "patchAdvisories": "Yama bildirimleri"
   },
   "documentTitles": {
     "dashboard": "Kontrol Paneli",
@@ -352,6 +353,17 @@
         "site": "Site",
         "page": "Sayfa"
       }
+    },
+    "groups": {
+      "title": "Cihaz grupları",
+      "empty": "Takip ettiğiniz cihaz gruplarını burada gösterin.",
+      "emptyAction": "Cihaz gruplarını aç",
+      "remove": "Kontrol panelinden kaldır",
+      "otherOrgs_one": "Diğer kuruluşlarda {{count}} tane daha",
+      "otherOrgs_other": "Diğer kuruluşlarda {{count}} tane daha",
+      "evaluated": "Değerlendirildi: {{time}}",
+      "loadFailed": "Bu grupların cihaz sayıları yüklenemedi.",
+      "saveFailed": "Kontrol paneliniz güncellenemedi."
     },
     "alerts": {
       "title": "Son Uyarılar",
@@ -584,6 +596,7 @@
       "enterValue": "Değeri girin",
       "selectValue": "Bir değer seçin",
       "unknownGroup": "Bilinmeyen grup",
+      "unknownSite": "Bilinmeyen site",
       "units": {
         "minutes": "dakika",
         "hours": "saat",
@@ -3167,6 +3180,25 @@
     "preferences": {
       "saveFailed": "Liste ayarlarınız kaydedilemedi. Bu tarayıcıda saklanıyor."
     },
-    "actionFailed": "İşlem tamamlanamadı."
+    "actionFailed": "İşlem tamamlanamadı.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} değiştirildi",
+      "succeeded_one": "{{formatted}} değiştirildi",
+      "succeeded_other": "{{formatted}} değiştirildi",
+      "partial": "{{total}} öğeden {{changed}} tanesi değiştirildi",
+      "nothingChanged": "Hiçbir şey değişmedi: tüm öğeler zaten bu şekilde ayarlıydı",
+      "skippedReason": "{{formatted}} atlandı: {{reason}}",
+      "skippedReason_one": "{{formatted}} atlandı: {{reason}}",
+      "skippedReason_other": "{{formatted}} atlandı: {{reason}}",
+      "skipped": "{{formatted}} atlandı",
+      "skipped_one": "{{formatted}} atlandı",
+      "skipped_other": "{{formatted}} atlandı",
+      "failed": "{{formatted}} değiştirilemedi",
+      "failed_one": "{{formatted}} değiştirilemedi",
+      "failed_other": "{{formatted}} değiştirilemedi",
+      "unchanged": "{{formatted}} zaten bu şekilde ayarlı",
+      "unchanged_one": "{{formatted}} zaten bu şekilde ayarlı",
+      "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı"
+    }
   }
 }

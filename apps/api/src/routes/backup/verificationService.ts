@@ -58,6 +58,9 @@ export {
   BACKUP_RECENT_COVERAGE_DAYS,
 } from './constants';
 
+// Retention can remove the snapshot between candidate selection and dispatch.
+export class BackupVerificationSnapshotUnavailable extends Error {}
+
 export class BackupVerificationDispatchError extends Error {
   statusCode: number;
 
@@ -303,6 +306,7 @@ export function toVerificationListItem(row: BackupVerification): BackupVerificat
   }
   return {
     ...row,
+    ...(row.status === 'running' ? { filesChecked: row.filesChecked ?? row.filesVerified, filesVerified: 0 } : {}),
     details: Object.keys(details).length > 0 ? details : null,
   };
 }
@@ -695,7 +699,7 @@ async function runBackupVerificationInternal(
   }
 
   if (scheduledSubject && !snapshot) {
-    throw new Error('Scheduled verification requires a current internal snapshot');
+    throw new BackupVerificationSnapshotUnavailable('Scheduled verification requires a current internal snapshot');
   }
 
   if (input.verificationType === 'test_restore' && !snapshot) {

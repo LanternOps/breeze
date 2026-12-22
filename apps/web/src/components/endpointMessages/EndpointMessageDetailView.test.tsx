@@ -35,4 +35,16 @@ describe('EndpointMessageDetailView delivery rows', () => {
     const row = screen.getByTestId('endpoint-delivery-row-d2');
     expect(within(row).getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
   });
+
+
+  it('names a device by its display name, keeping the hostname when there is none (#14589)', () => {
+    render(
+      <EndpointMessageDetailView
+        detail={{ ...detail, deliveries: [delivery({ displayName: 'Front Desk PC' }), delivery({ id: 'd2', deviceId: 'dev-2', displayName: null })] }}
+        canSend={false} busy={false} onRetract={vi.fn()} onResend={vi.fn()}
+      />,
+    );
+    expect(within(screen.getByTestId('endpoint-delivery-row-d1')).getByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(within(screen.getByTestId('endpoint-delivery-row-d2')).getByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-2');
+  });
 });

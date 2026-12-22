@@ -21,6 +21,7 @@ import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
 import { postureFilterFields } from './fleetPostureList';
+import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
 import { FilterAddDropdown } from './FilterAddDropdown';
 import { Chip } from './FilterChipBar';
 import { summarizeCondition } from './FilterValueEditor';
@@ -41,6 +42,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
+  softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
 };
 
 /** Calls the factory with English, recording each key it names that has no English text. */

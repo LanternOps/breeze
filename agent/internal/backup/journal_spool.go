@@ -77,14 +77,18 @@ func (b *journalReplay) finish(r *journalRead) (_ *journalSpool, err error) {
 			return errInvalidWalkRecord
 		}
 		var entry struct {
-			Size       int64  `json:"size"`
-			BackupPath string `json:"backupPath"`
+			Verification *struct{} `json:"verification"`
+			Size         int64     `json:"size"`
+			BackupPath   string    `json:"backupPath"`
 		}
 		if err := json.Unmarshal(last[offset:], &entry); err != nil {
 			return err
 		}
 		if err := paths.add(entry.BackupPath); err != nil {
 			return err
+		}
+		if r.tornAt != noTornTail && walkOrder.Uint64(last[offset-8:offset]) == r.epoch && entry.Verification != nil {
+			r.dropped++
 		}
 		spool.resumedBytes += entry.Size
 		return spool.sorted.Add(last)

@@ -16,6 +16,29 @@
     "trigger": "Auslöser",
     "updated": "Aktualisiert"
   },
+  "bulk": {
+    "tableLabel": "Flow-Liste",
+    "open": "Öffnen",
+    "deleteDraft": "Entwurf löschen",
+    "deleteDraftMessage_one": "{{count}} Entwurf löschen? Das kann nicht rückgängig gemacht werden.",
+    "deleteDraftMessage_other": "{{count}} Entwürfe löschen? Das kann nicht rückgängig gemacht werden.",
+    "alreadyEnabled": "Bereits aktiviert",
+    "notEnabled": "Nicht aktiviert",
+    "notDraft": "Nur ein Entwurf, der nie veröffentlicht wurde, kann gelöscht werden",
+    "failed": "Die Sammelaktion konnte nicht abgeschlossen werden.",
+    "codes": {
+      "NOT_FOUND": "Nicht gefunden",
+      "PARTNER_WIDE_FORBIDDEN": "Partnerweiter Flow, den Sie nicht ändern können",
+      "VERSION_CONFLICT": "Seit dem Laden der Liste geändert",
+      "ALREADY_ENABLED": "Bereits aktiviert",
+      "NOT_ENABLED": "Nicht aktiviert",
+      "FLOW_HAS_HISTORY": "Wurde veröffentlicht oder aus einem Job übernommen",
+      "VALIDATION_FAILED": "Braucht Änderungen, bevor er aktiviert werden kann",
+      "DELEGATION_SCOPE_RESTRICTED": "Ihr Zugriff ist auf einige Standorte beschränkt",
+      "SLUG_UNAVAILABLE": "Ein Flow mit diesem Namen wird bereits verwendet",
+      "CONVERSION_NOT_SWITCHED": "Der ursprüngliche Job ist nicht umgeschaltet"
+    }
+  },
   "status": {
     "draft": "Entwurf",
     "enabled": "Aktiviert",
@@ -551,10 +574,6 @@
         "title": "Zu viele Geräte",
         "line": "Dieser Auftrag zielt auf mehr als 400 Geräte; ein Ablaufschritt führt höchstens 500 aus."
       },
-      "partner_wide_group_target": {
-        "title": "Auftrag für alle Organisationen zielt auf Gruppen",
-        "line": "Organisationsübergreifende Abläufe können noch keine Gerätegruppen als Ziel haben, daher kann dieser Auftrag nicht zu einem Ablauf werden."
-      },
       "run_as_elevated": {
         "title": "Läuft mit erhöhten Rechten",
         "line": "Ein verschobenes Skript läuft nie mit erhöhten Rechten, ohne dass jemand zusieht."
@@ -861,7 +880,8 @@
         "unset": "Es sind keine Geräte ausgewählt. Wählen Sie vor dem Speichern aus, wo die Aktionen ausgeführt werden.",
         "choose": "Wählen Sie, auf welchen Geräten die Aktionen laufen. „Alle Geräte“ ist nur der Ausgangspunkt.",
         "keep": "Alle Geräte verwenden",
-        "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte oder einen Filter ansprechen, aber keine bestimmten Geräte oder Gruppen."
+        "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte, eine Gerätegruppe für alle Organisationen oder einen Filter ansprechen. Bestimmte Geräte oder Gruppen einer einzelnen Organisation kann er nicht ansprechen.",
+        "groupUnavailable": "Eine ausgewählte Gerätegruppe ist für diesen Ablauf nicht verfügbar. Entfernen Sie das Häkchen, um sie zu entfernen."
       },
       "actions": {
         "title": "Aktionen",

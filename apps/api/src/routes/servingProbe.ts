@@ -11,13 +11,20 @@ export interface ServingState {
    * relay consumer started there. The server listens before that.
    */
   bootComplete: boolean;
+  /**
+   * An operator drain runs on this process (#14262, services/apiProcessDrain.ts).
+   * Only with API slots configured; one process never drains.
+   */
+  draining?: boolean;
 }
 
-export type ServingStatus = 'ok' | 'starting' | 'shutting-down';
+export type ServingStatus = 'ok' | 'starting' | 'draining' | 'shutting-down';
 
 /**
  * - `shutting-down` from the moment shutdown begins.
  * - `starting` until boot is complete.
+ * - `draining` while an operator drain runs (#14262): withdrawn before the
+ *   drain closes its first socket, so the proxy has ejected the process by then.
  * - `ok` otherwise. Nothing else counts (round 3 of #14533): not Redis, not
  *   the relay consumer. Gating on the consumer ejected every process for good
  *   after a Redis outage they all shared at boot. With slots configured the
@@ -27,6 +34,7 @@ export type ServingStatus = 'ok' | 'starting' | 'shutting-down';
 export function servingStatus(state: ServingState): ServingStatus {
   if (state.shuttingDown) return 'shutting-down';
   if (!state.bootComplete) return 'starting';
+  if (state.draining) return 'draining';
   return 'ok';
 }
 

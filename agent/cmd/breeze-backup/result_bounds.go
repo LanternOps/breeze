@@ -399,7 +399,11 @@ func sendBackupResultWithBuild(conn *ipc.Conn, envelopeID, commandType string, r
 		)
 	}
 	if err := conn.SendTyped(envelopeID, backupipc.TypeBackupResult, fitted); err != nil {
-		log.Error("failed to send backup result — the job will have no terminal status server-side",
+		message := "The backup helper could not send the result to the agent. Check the command status before retrying."
+		if isBackupWorkload(commandType) || commandType == "backup_restore" || commandType == "backup_verify" || commandType == "backup_test_restore" {
+			message = "The backup helper could not send the result to the agent. The server marks the job failed when the agent restarts and reports it missing, or when the job times out. Check the job status before retrying."
+		}
+		log.Error(message,
 			"commandId", result.CommandID,
 			"envelopeId", envelopeID,
 			"sentBytes", marshalledSize(fitted),
@@ -827,7 +831,7 @@ func lastResortStdout(stdout string, limit deliveryLimit) string {
 		for _, key := range []string{
 			"seedCoverageKind", "seedOrdinal", "seedBaseEpoch", "seedStopReason",
 			"seedCaptureStartedAt", "seedCaptureEndedAt", "seedCutoffAt",
-			"seedFilesCovered", "seedBytesCovered", "seedFilesInventoried", "seedBytesInventoried",
+			"seedFilesCovered", "seedFilesCoveredOnly", "seedBytesCovered", "seedBytesCoveredCumulative", "seedFilesInventoried", "seedBytesInventoried",
 			"seedFilesCarried", "seedFilesReplaced", "seedFilesDroppedByFilter", "seedFilesDroppedDeleted",
 			"seedBytesRemaining", "seedInventoryComplete", "seedUnknownSubtrees", "seedOutstandingFiles", "seedLiveRoots",
 		} {
@@ -836,7 +840,7 @@ func lastResortStdout(stdout string, limit deliveryLimit) string {
 			}
 		}
 		if kind := string(obj["seedCoverageKind"]); kind == `"seed_checkpoint"` || kind == `"selection_complete"` {
-			for _, key := range []string{"filesBackedUp", "bytesBackedUp", "errorCount"} {
+			for _, key := range []string{"filesBackedUp", "bytesBackedUp", "uploadedBytes", "errorCount"} {
 				if raw := obj[key]; len(raw) > 0 && len(raw) <= 20 && !isJSONContainer(raw) {
 					minimal[key] = raw
 				}

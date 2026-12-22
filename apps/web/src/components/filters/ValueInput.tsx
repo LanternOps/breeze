@@ -413,12 +413,16 @@ const ENUM_VALUE_OVERRIDE_KEYS: Record<string, string> = {
 };
 
 // A value reads as its label (#14387): the field's own labels first. Only
-// Device Group carries them here, and an id without one is a group that is
-// not among the options (deleted, or of another organization) (#13448). Then
+// Device Group and Site carry them here, and an id without one is a group or
+// site that is not among the options (deleted, or of another organization)
+// (#13448). Then
 // the labels the app uses for the catalog's fixed values ("Online", "macOS");
 // a value none covers is Title-Cased.
 function enumLabel(field: FilterFieldDefinition | undefined, value: string, t: (key: string) => string): string {
-  if (field?.enumLabels) return Object.hasOwn(field.enumLabels, value) ? field.enumLabels[value] : t('filters.value.unknownGroup');
+  if (field?.enumLabels) {
+    if (Object.hasOwn(field.enumLabels, value)) return field.enumLabels[value];
+    return field.key === 'siteId' ? t('filters.value.unknownSite') : t('filters.value.unknownGroup');
+  }
   return filterValueLabel(field, value, 'none') ?? formatEnumValue(value, t);
 }
 

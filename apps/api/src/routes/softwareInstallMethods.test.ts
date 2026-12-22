@@ -442,6 +442,90 @@ describe('softwareInstallMethodRoutes', () => {
     });
   });
 
+  // #13183: a fleet deployment lists a partner-owned package's methods with no
+  // organization selected, for a caller with access to every organization.
+  describe('GET install-methods with no orgId (fleet deployments)', () => {
+    const PARTNER_ID = '33333333-3333-4333-8333-333333333333';
+    const OTHER_PARTNER_ID = '66666666-6666-4666-8666-666666666666';
+    const ORG_A = '44444444-4444-4444-8444-444444444444';
+    const ORG_B = '55555555-5555-4555-8555-555555555555';
+
+    const setPartnerAuth = (partnerOrgAccess: 'all' | 'selected') => {
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+          userId: 'user-123',
+          scope: 'partner',
+          orgId: null,
+          partnerId: PARTNER_ID,
+          partnerOrgAccess,
+          accessibleOrgIds: [ORG_A, ORG_B],
+          canAccessOrg: (orgId: string) => [ORG_A, ORG_B].includes(orgId),
+        });
+        return next();
+      });
+    };
+    const list = () => app.request(`/software/catalog/${CATALOG_ID}/install-methods`, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    afterEach(() => {
+      vi.mocked(db.select).mockReset().mockImplementation(() => chainMock([]));
+    });
+
+    it("a full-access partner caller with no orgId lists a partner-owned package's methods", async () => {
+      setPartnerAuth('all');
+      vi.mocked(db.select)
+        .mockReturnValueOnce(chainMock([ownedCatalogItem({ orgId: null, partnerId: PARTNER_ID })]) as any)
+        .mockReturnValueOnce(chainMock([installedMethod()]) as any);
+
+      const res = await list();
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toEqual([expect.objectContaining({ id: METHOD_ID })]);
+    });
+
+    it('the same caller with no orgId and an org-owned package gets 400 as today', async () => {
+      setPartnerAuth('all');
+      vi.mocked(db.select).mockReturnValueOnce(chainMock([ownedCatalogItem({ orgId: ORG_A, partnerId: null })]) as any);
+
+      const res = await list();
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('orgId is required for this scope');
+      expect(db.select).toHaveBeenCalledTimes(1);
+    });
+
+    it('a selected-access partner with no orgId gets 400 as today, with no read', async () => {
+      setPartnerAuth('selected');
+
+      const res = await list();
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('orgId is required for this scope');
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it("another partner's package is 404", async () => {
+      setPartnerAuth('all');
+      vi.mocked(db.select).mockReturnValueOnce(chainMock([ownedCatalogItem({ orgId: null, partnerId: OTHER_PARTNER_ID })]) as any);
+
+      const res = await list();
+
+      expect(res.status).toBe(404);
+      expect(db.select).toHaveBeenCalledTimes(1);
+    });
+
+    it('an unknown package is 404', async () => {
+      setPartnerAuth('all');
+
+      const res = await list();
+
+      expect(res.status).toBe(404);
+    });
+  });
+
   // Install-method writes apply the same ownership check as the package routes
   // (authorizeCatalogItemWrite, #12675): a partner-owned package is changed
   // only by a full-partner caller of its own partner.

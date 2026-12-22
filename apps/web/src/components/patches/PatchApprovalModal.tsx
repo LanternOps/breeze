@@ -226,8 +226,9 @@ export default function PatchApprovalModal({
 
   // Row Unapprove on an approved patch reuses the decline flow (#5585); name it
   // for what the user clicked while the decline tab is still selected.
-  const isUnapprove =
-    initialAction === 'decline' && patch.approvalStatus === 'approved' && action === 'decline';
+  // Opened from Unapprove, the dialog offers no other decision: the cards are
+  // hidden and the one outcome is stated instead.
+  const isUnapprove = initialAction === 'decline' && patch.approvalStatus === 'approved';
   const dialogTitle = isUnapprove ? t('patchApprovalModal.unapproveTitle') : t('patchApprovalModal.title');
 
   return (
@@ -248,6 +249,14 @@ export default function PatchApprovalModal({
           </button>
         </div>
 
+        {isUnapprove ? (
+          <p
+            data-testid="patch-unapprove-summary"
+            className="mt-5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            {t('patchApprovalModal.unapproveSummary')}
+          </p>
+        ) : (
         <div className="mt-5 space-y-3">
           {(['approve', 'decline', 'defer'] as PatchApprovalAction[]).map(option => {
             const config = actionConfig[option];
@@ -275,6 +284,7 @@ export default function PatchApprovalModal({
             );
           })}
         </div>
+        )}
 
         <div className="mt-6">
           <label htmlFor="patch-approval-notes" className="text-sm font-medium">{t('patchApprovalModal.notes.label')}</label>

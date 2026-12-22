@@ -10,13 +10,14 @@
  */
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { deviceGroups, devices, notificationChannels, scripts } from '../../db/schema';
+import { deviceGroups, devices, notificationChannels, organizations, scripts } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { scriptOwnershipCondition, type AutomationReferenceOwner } from '../automationReferenceAuthorization';
 import { normalizeSiteAllowlist } from '../siteAllowlist';
 import { hasExactDeviceCeiling, hasSiteCeiling, type SiteCeilingAuth } from '../siteCeilingAccess';
 import type { ToolOwnerRef } from '../toolSources/resolver';
 import { withFilterStatementTimeout } from '../filterEngine';
+import { groupExecutionKinds, type GroupExecutionKind } from '../executionGroupMembers';
 import { GroupCheckBudget, loadGatedGroups, type GroupReads } from './fleetFilterGroupGate';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -110,6 +111,68 @@ export async function findOwnedDeviceGroupIds(
     ? rows.filter((r) => reach.allowedDeviceIds === undefined && siteInReach(reach, r.siteId ?? null))
     : rows;
   return new Set(visible.map((r) => r.id));
+}
+
+/**
+ * #14682: which of `ids` name a device group of `partnerId` itself (no owning
+ * organization). A partner-wide flow may name these in `target.groupIds` and
+ * `fleetFilter.groupId`. With `reach`, none is kept for a caller limited to
+ * sites or devices: a partner group sits at no site, and no group is inside an
+ * exact-device ceiling (the rule `findOwnedDeviceGroupIds` applies to an
+ * organization group with no site).
+ */
+export async function findOwnedPartnerDeviceGroupIds(
+  partnerId: string,
+  ids: Iterable<string>,
+  opts: { reach?: ReferenceCallerReach } = {},
+): Promise<Set<string>> {
+  const wanted = uuidsOnly(ids);
+  if (wanted.length === 0) return new Set();
+  const rows = await system(
+    async () => db
+      .select({ id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId })
+      .from(deviceGroups)
+      .where(and(inArray(deviceGroups.id, wanted), isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, partnerId))),
+    'flowValidator.partnerDeviceGroups',
+  );
+  const { reach } = opts;
+  // The owner again on each row: a partner group of this partner, never an organization's.
+  const own = rows.filter((r) => r.orgId === null && r.partnerId === partnerId);
+  const visible = reach ? own.filter(() => reach.allowedDeviceIds === undefined && siteInReach(reach, null)) : own;
+  return new Set(visible.map((r) => r.id));
+}
+
+/**
+ * #14682: where each of `ids` (groups that passed `findOwnedPartnerDeviceGroupIds`)
+ * takes its devices from as an execution target, by lower-case id: the judge
+ * every execution target shares (`groupExecutionKinds`). Save judges a
+ * partner `fleetFilter.groupId` with it; a run judges again when the step
+ * resolves. System read: the ids are already pinned to the flow's partner.
+ */
+export function ownedPartnerGroupExecutionKinds(ids: string[]): Promise<Map<string, GroupExecutionKind>> {
+  const wanted = uuidsOnly(ids);
+  if (wanted.length === 0) return Promise.resolve(new Map());
+  return system(() => groupExecutionKinds(wanted), 'flowValidator.partnerGroupJudge');
+}
+
+/**
+ * #14682: which of `ids` name a device group of one of `partnerId`'s
+ * organizations. Lets a partner-wide flow's save say "an organization's group"
+ * for its own organizations only; any other id reads as not available, so the
+ * answer reveals nothing about another partner.
+ */
+export async function findPartnerOrgDeviceGroupIds(partnerId: string, ids: Iterable<string>): Promise<Set<string>> {
+  const wanted = uuidsOnly(ids);
+  if (wanted.length === 0) return new Set();
+  const rows = await system(
+    async () => db
+      .select({ id: deviceGroups.id, orgPartnerId: organizations.partnerId })
+      .from(deviceGroups)
+      .innerJoin(organizations, eq(organizations.id, deviceGroups.orgId))
+      .where(and(inArray(deviceGroups.id, wanted), eq(organizations.partnerId, partnerId))),
+    'flowValidator.partnerOrgDeviceGroups',
+  );
+  return new Set(rows.filter((r) => r.orgPartnerId === partnerId).map((r) => r.id));
 }
 
 /**

@@ -177,6 +177,7 @@ export function toStatusResponse(row: StatusRow) {
   return {
     deviceId: row.deviceId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName,
     orgId: row.orgId,
     os: row.os,
     providerId: row.provider,
@@ -239,6 +240,7 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
       deviceId: devices.id,
       orgId: devices.orgId,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       os: devices.osType,
       deviceState: devices.status,
       provider: securityStatus.provider,
@@ -265,6 +267,7 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
     deviceId: row.deviceId,
     orgId: row.orgId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName ?? null,
     os: row.os,
     deviceState: row.deviceState,
     provider: normalizeProvider(row.provider),
@@ -336,6 +339,7 @@ export async function listThreatRows(auth: AuthContext, deviceId?: string, orgId
       deviceId: securityThreats.deviceId,
       orgId: devices.orgId,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       provider: securityThreats.provider,
       threatName: securityThreats.threatName,
       threatType: securityThreats.threatType,
@@ -355,6 +359,7 @@ export async function listThreatRows(auth: AuthContext, deviceId?: string, orgId
     deviceId: row.deviceId,
     orgId: row.orgId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName ?? null,
     provider: normalizeProvider(row.provider),
     threatName: row.threatName,
     threatType: row.threatType ?? 'malware',
@@ -958,6 +963,7 @@ export async function loadThreatForCaller(c: any, id: string): Promise<
       deviceSiteId: devices.siteId,
       orgId: devices.orgId,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       provider: securityThreats.provider,
       threatName: securityThreats.threatName,
       threatType: securityThreats.threatType,
@@ -994,6 +1000,7 @@ export type ThreatRowWithDetails = {
   deviceSiteId: string | null;
   orgId: string;
   deviceName: string;
+  deviceDisplayName: string | null;
   provider: string;
   threatName: string;
   threatType: string | null;
@@ -1012,6 +1019,7 @@ export function toThreatRow(t: ThreatRowWithDetails): ThreatRow {
     deviceId: t.deviceId,
     orgId: t.orgId,
     deviceName: t.deviceName,
+    deviceDisplayName: t.deviceDisplayName ?? null,
     provider: normalizeProvider(t.provider),
     threatName: t.threatName,
     threatType: t.threatType ?? 'malware',
@@ -1029,6 +1037,7 @@ export function toThreatListItem(threat: ThreatRow) {
     id: threat.id,
     deviceId: threat.deviceId,
     deviceName: threat.deviceName,
+    deviceDisplayName: threat.deviceDisplayName,
     orgId: threat.orgId,
     providerId: threat.provider,
     provider: providerCatalog[threat.provider],

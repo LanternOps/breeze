@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import { navigateTo } from "@/lib/navigation";
 import { cn, friendlyFetchError } from "../../lib/utils";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { fetchHuntressIncidents, type HuntressIncident } from "../../lib/edr";
@@ -138,7 +139,7 @@ export default function HuntressIncidentList() {
     </span>
   );
   const deviceLabel = (incident: HuntressIncident) =>
-    incident.deviceHostname ?? incident.deviceId ?? "-";
+    deviceDisplayLabel(incident.deviceDisplayName, incident.deviceHostname, incident.deviceId ?? "-");
   const renderDevice = (incident: HuntressIncident, className?: string) =>
     incident.deviceId ? (
       <DeviceCell

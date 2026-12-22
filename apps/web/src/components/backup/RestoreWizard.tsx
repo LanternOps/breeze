@@ -1,3 +1,4 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1064,6 +1065,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>{latestKnownRestore.errorSummary}</span>
                     </div>
+                    <BackupErrorDetail detail={latestKnownRestore.resultDetails?.errorDetail} />
                   </div>
                 ) : null}
 
@@ -1168,6 +1170,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       {job.errorSummary ? (
                         <p className="mt-2 line-clamp-2 text-xs text-destructive">{job.errorSummary}</p>
                       ) : null}
+                      <BackupErrorDetail detail={job.resultDetails?.errorDetail} />
                     </div>
                   );
                 })

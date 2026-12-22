@@ -21,12 +21,14 @@ import {
   CardField,
 } from "../shared/ResponsiveTable";
 import { DeviceCell } from "../shared/list";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed";
 type Threat = {
   id: string;
   deviceId: string;
   deviceName: string;
+  deviceDisplayName?: string | null;
   name: string;
   category: string;
   severity: ThreatSeverity;
@@ -107,7 +109,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
         : [];
       if (deviceFilter !== "all") {
         nextThreats = nextThreats.filter(
-          (threat) => threat.deviceName === deviceFilter,
+          (threat) => threat.deviceId === deviceFilter,
         );
       }
       setThreats(nextThreats);
@@ -128,7 +130,15 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
   }, [fetchThreats]);
   const deviceOptions = useMemo(
     () =>
-      Array.from(new Set(threats.map((threat) => threat.deviceName))).sort(),
+      Array.from(
+        new Map(
+          threats.map((threat) => [
+            threat.deviceId,
+            deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName),
+          ]),
+        ),
+        ([id, label]) => ({ id, label }),
+      ).sort((a, b) => a.label.localeCompare(b.label)),
     [threats],
   );
   const handleSelectAll = (checked: boolean) => {
@@ -216,7 +226,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
         }
       : {};
   const renderDevice = (threat: Threat) => (
-    <DeviceCell device={{ id: threat.deviceId, name: threat.deviceName }} showOrg={false} />
+    <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName) }} showOrg={false} />
   );
   const renderThreatName = (threat: Threat) =>
     onSelectThreat ? (
@@ -319,8 +329,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
             >
               <option value="all">{t("securityThreatList.allDevices")}</option>
               {deviceOptions.map((device) => (
-                <option key={device} value={device}>
-                  {device}
+                <option key={device.id} value={device.id}>
+                  {device.label}
                 </option>
               ))}
             </select>

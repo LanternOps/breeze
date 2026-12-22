@@ -118,12 +118,12 @@ describe('ported: unified agent + network rows (old DeviceList.unified, #1322)',
     expect(inTable().getByTestId(`device-${uuid(2)}-class-badge`)).toHaveTextContent(/Network/i);
   });
 
-  it('prints a network row hostname as text, with no device link (its page is not /devices/:id)', async () => {
+  it('links a network row hostname to its network page, not /devices/:id (#14531)', async () => {
     serveDeviceList(fetchMock, () => ({ rows: [net(2, 'Lobby Printer')], total: 1, classCounts: COUNTS }));
     window.history.replaceState(null, '', '/devices#class=network');
     renderView();
     await ready('Lobby Printer');
-    expect(inTable().getByText('Lobby Printer').closest('a')).toBeNull();
+    expect(inTable().getByText('Lobby Printer').closest('a')).toHaveAttribute('href', `/devices/network/${uuid(2)}`);
   });
 
   it('the View button of a network row hands the page that row', async () => {
@@ -465,13 +465,14 @@ describe('ported: Enter opens the device (old DeviceList.polish, #13863)', () =>
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
-  it('Enter on a network row opens nothing: its name is not a link, as clicking it does nothing', async () => {
+  it('Enter on a network row opens its network page, as clicking its name does (#14531)', async () => {
     serveDeviceList(fetchMock, () => ({ rows: [net(2, 'Lobby Printer')], total: 1, classCounts: COUNTS }));
     window.history.replaceState(null, '', '/devices#class=network');
     renderView();
     await ready('Lobby Printer');
     fireEvent.keyDown(inTable().getByTestId(`${LIST}-table-select-${nid(2)}`), { key: 'Enter' });
-    expect(navigateTo).not.toHaveBeenCalled();
+    expect(navigateTo).toHaveBeenCalledTimes(1);
+    expect(navigateTo).toHaveBeenCalledWith(`/devices/network/${uuid(2)}`);
   });
 });
 

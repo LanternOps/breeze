@@ -80,6 +80,15 @@ it.each([[{ ...status, deviceId }, 'Device not found'], [outstanding, 'Series no
   },
 );
 
+it('pairs like units for current and legacy series', async () => {
+  const row = { ...series, filesCovered: 10, filesInventoried: 12, inventoryComplete: true };
+  rows([{ ...row, filesCoveredOnly: 0 }, row]);
+  expect((await read(status)).data).toMatchObject([
+    { filesCovered: 0, filesInventoried: 12 },
+    { filesCovered: 10, filesInventoried: 12 },
+  ]);
+});
+
 it('limits open series and projects progress and stall details without storage internals', async () => {
   const q = rows([series, series]);
   const result = await read({ ...status, limit: 1 });

@@ -310,6 +310,35 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // #14129 W4a (#14135): instance advisories for third-party patch versions, every 15 minutes in
+    // one system-scope transaction. Reads outcome rows and writes patch_advisories only; queues no
+    // command and touches no socket, so `global`.
+    name: 'patchAdvisoryAggregator',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryAggregator');
+      return {
+        init: m.initializePatchAdvisoryAggregatorWorker,
+        shutdown: m.shutdownPatchAdvisoryAggregatorWorker,
+      };
+    },
+  },
+  {
+    // #14129 W5a (#14137): hourly pull of the signed patch advisory feed (scheduled only when a
+    // feed URL and key are configured). A few outbound GETs (manifest, signature, new pages), then
+    // patch_advisories and signed_feed_cursors in one system transaction; no command, no socket,
+    // so `global`.
+    name: 'patchAdvisoryFeedSync',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryFeedSync');
+      return {
+        init: m.initializePatchAdvisoryFeedSyncWorker,
+        shutdown: m.shutdownPatchAdvisoryFeedSyncWorker,
+      };
+    },
+  },
+  {
     name: 'fleetFindingsWorker',
     placement: 'global',
     load: async () => {
@@ -649,6 +678,17 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/wispNudgeDigest');
       return { init: m.initializeWispNudgeDigestWorker, shutdown: m.shutdownWispNudgeDigestWorker };
+    },
+  },
+  {
+    // #11990: 15-minute silent trial of the AI action reviewer over approvals a
+    // person already decided; returns zeros, with no read, while
+    // BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS is empty.
+    name: 'aiActionReviewShadow',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/aiActionReviewShadow');
+      return { init: m.initializeAiActionReviewShadow, shutdown: m.shutdownAiActionReviewShadow };
     },
   },
   {

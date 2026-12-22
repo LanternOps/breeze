@@ -123,6 +123,13 @@ export async function setCooldown(
   const effectiveMinutes = cooldownMinutes * multiplier;
   const ttlSeconds = effectiveMinutes * 60;
 
+  // A cooldown of 0 means no cooldown. Redis rejects SETEX with a TTL below
+  // 1 second, so clear any cooldown still running instead of writing one.
+  if (ttlSeconds < 1) {
+    await redis.del(key);
+    return;
+  }
+
   // Set key with TTL - value includes multiplier for adaptive cooldown
   await redis.setex(key, ttlSeconds, JSON.stringify({ setAt: Date.now(), multiplier }));
 

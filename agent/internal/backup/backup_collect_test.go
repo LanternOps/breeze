@@ -382,7 +382,7 @@ func TestCollectBackupFiles_ExcludedDirectoriesStillGetManifestEntries(t *testin
 	mustFile("etc/hosts")
 
 	excl := newExcludeMatcher([]string{"/proc/**", "/tmp/**", "/var/tmp/**"})
-	files, err := NewBackupManager(BackupConfig{}).collectBackupFilesFromPaths(context.Background(), []string{root}, excl, nil)
+	files, err := NewBackupManager(BackupConfig{SystemStateEnabled: true}).collectBackupFilesFromPaths(context.Background(), []string{root}, excl, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

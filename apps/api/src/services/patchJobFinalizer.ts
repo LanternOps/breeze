@@ -37,7 +37,7 @@ import { evaluateRebootPolicy, executeReboot, type RebootResult } from './patchR
 import { recordPatchRestartNotSent } from './patchRestartHold';
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { cancelledCommandError } from './commandCancelMessage';
-import { registerTypeHold } from './commandClaimEligibility';
+import { registerTypeHold, type TypeHoldRow } from './commandClaimEligibility';
 import { followUpAfterCommit } from './commandResultFollowUp';
 import { captureException } from './sentry';
 import { emitPatchJobFailureAlert } from './patchAlerts';
@@ -156,8 +156,8 @@ export const APP_MISSING_AFTER_UPDATE_MESSAGE = 'The app was missing after the u
  * was enqueued. The hold leaves the row `pending` and re-evaluates on the next
  * heartbeat; it never cancels, because the window will close.
  */
-export async function installPatchesClaimHold(deviceId: string): Promise<boolean> {
-  const maintenance = await checkDeviceMaintenanceWindow(deviceId);
+export async function installPatchesClaimHold(row: TypeHoldRow): Promise<boolean> {
+  const maintenance = await checkDeviceMaintenanceWindow(row.deviceId);
   return maintenance.active && maintenance.suppressPatching;
 }
 

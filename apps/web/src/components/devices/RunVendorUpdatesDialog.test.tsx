@@ -12,7 +12,7 @@ vi.mock('../shared/Toast', async () => {
 });
 
 import RunVendorUpdatesDialog from './RunVendorUpdatesDialog';
-import type { OemDispatchRefusal } from '@breeze/shared';
+import type { OemDispatchRefusal, OemLane } from '@breeze/shared';
 
 // A new refusal in the API fails the typecheck here until it has its own copy. A 404
 // and a 403 are not answered inline, so those two are not the dialog's to word.
@@ -38,10 +38,10 @@ const DEVICE = { id: 'device-1', hostname: 'LAPTOP-07' };
 const respond = (status: number, body: unknown): Response =>
   ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
 
-function renderDialog() {
+function renderDialog(lane: OemLane = 'dell') {
   const onClose = vi.fn();
   const onCompleted = vi.fn();
-  render(<RunVendorUpdatesDialog open device={DEVICE} lane="dell" onClose={onClose} onCompleted={onCompleted} />);
+  render(<RunVendorUpdatesDialog open device={DEVICE} lane={lane} onClose={onClose} onCompleted={onCompleted} />);
   return { onClose, onCompleted };
 }
 
@@ -74,8 +74,8 @@ describe('RunVendorUpdatesDialog', () => {
     expect(confirm()).toBeEnabled();
   });
 
-  it('leave reboot to me names the skipped BIOS and firmware', async () => {
-    renderDialog();
+  it('leave reboot to me names the skipped BIOS and firmware (HP)', async () => {
+    renderDialog('hp');
     expect(screen.queryByTestId('run-vendor-updates-skipped-note')).toBeNull();
     await userEvent.click(leaveToMe());
     const note = screen.getByTestId('run-vendor-updates-skipped-note');
@@ -89,8 +89,8 @@ describe('RunVendorUpdatesDialog', () => {
   it.each([
     ['when_finished', whenFinished],
     ['leave_to_me', leaveToMe],
-  ])('posts the choice %s', async (reboot, choice) => {
-    const { onClose, onCompleted } = renderDialog();
+  ])('posts the choice %s (HP)', async (reboot, choice) => {
+    const { onClose, onCompleted } = renderDialog('hp');
     await userEvent.click(choice());
     await userEvent.click(confirm());
     await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
@@ -104,7 +104,7 @@ describe('RunVendorUpdatesDialog', () => {
 
   it('says on success what it skipped', async () => {
     fetchMock.mockResolvedValue(respond(202, { commandId: 'c-1', categories: ['driver'], skippedCategories: ['bios', 'firmware'] }));
-    renderDialog();
+    renderDialog('hp');
     await userEvent.click(leaveToMe());
     await userEvent.click(confirm());
     await waitFor(() => expect(toastMock).toHaveBeenCalled());
@@ -203,6 +203,41 @@ describe('RunVendorUpdatesDialog', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     release(respond(202, { commandId: 'c-1', categories: ['driver'], skippedCategories: [] }));
     await waitFor(() => expect(toastMock).toHaveBeenCalled());
+  });
+
+  // #14673: the Dell tool restarts a device by itself when nobody is signed in, so a Dell
+  // run needs a restart Breeze controls: "Leave reboot to me" is not offered, and says why.
+  describe('on a Dell', () => {
+    it('leave reboot to me is disabled, with the reason beside it, and cannot be chosen', async () => {
+      renderDialog('dell');
+      expect(leaveToMe()).toBeDisabled();
+      const reason = screen.getByTestId('run-vendor-updates-leave-to-me-unavailable');
+      expect(reason).toHaveTextContent(/not run with this choice/i);
+      expect(reason).toHaveTextContent(/restarts a device by itself when nobody is signed in/i);
+      await userEvent.click(leaveToMe());
+      expect(leaveToMe()).not.toBeChecked();
+      expect(confirm()).toBeDisabled();
+      expect(screen.queryByTestId('run-vendor-updates-skipped-note')).toBeNull();
+    });
+
+    it('reboot when finished says the Dell tool may restart it first, without the countdown', async () => {
+      renderDialog('dell');
+      const note = screen.getByTestId('run-vendor-updates-dell-restart-note');
+      expect(note).toHaveTextContent(/within a few minutes of the install/i);
+      expect(note).toHaveTextContent(/without the countdown/i);
+      expect(note).not.toHaveTextContent(/DCU/);
+      await userEvent.click(whenFinished());
+      await userEvent.click(confirm());
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ reboot: 'when_finished' });
+    });
+  });
+
+  it.each(['hp', 'surface'] as const)('on %s nothing changes: both choices offered, no Dell wording', (lane) => {
+    renderDialog(lane);
+    expect(leaveToMe()).toBeEnabled();
+    expect(screen.queryByTestId('run-vendor-updates-leave-to-me-unavailable')).toBeNull();
+    expect(screen.queryByTestId('run-vendor-updates-dell-restart-note')).toBeNull();
   });
 
   it('a new opening forgets the last choice', async () => {

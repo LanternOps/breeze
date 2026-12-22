@@ -53,6 +53,8 @@ type Options struct {
 	Done                                      func(snapshotPath string) bool
 	Progress                                  func(Progress)
 
+	FreeSpaceForTest extsort.FreeSpace
+
 	segmentSize  int
 	directoryTag func(*os.File, os.FileInfo) (uint32, error)
 	readDir      func(*os.File, int) ([]os.DirEntry, error)
@@ -131,6 +133,9 @@ func RunDetailed(ctx context.Context, o Options, visit func(Record) error) (err 
 	}
 	if checked != nil && !os.SameFile(checked, got) {
 		return errors.New("inventory directory changed during open")
+	}
+	if o.FreeSpaceForTest != nil {
+		o.free = o.FreeSpaceForTest
 	}
 	if o.free == nil {
 		o.free = func(string) (uint64, uint64, error) { return available(base) }

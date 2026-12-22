@@ -681,6 +681,7 @@ sessionRoutes.get(
         recordingUrl: remoteSessions.recordingUrl,
         createdAt: remoteSessions.createdAt,
         deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
         deviceOsType: devices.osType,
         userName: users.name,
         userEmail: users.email
@@ -712,6 +713,7 @@ sessionRoutes.get(
         createdAt: s.createdAt,
         device: {
           hostname: s.deviceHostname,
+          displayName: s.deviceDisplayName,
           osType: s.deviceOsType
         },
         user: {

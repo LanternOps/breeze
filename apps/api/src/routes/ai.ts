@@ -38,6 +38,7 @@ import { runPreFlightChecks, abortActivePlan, settleBlockedTurnForNewMessage } f
 import { sanitizeThrownToolError } from '../services/aiToolErrors';
 import { redactPersistedToolInput } from '../services/aiToolOutput';
 import { streamingSessionManager } from '../services/streamingSessionManager';
+import { setLivePause, storePause } from '../services/aiSessionPause';
 import { exitPreStreamTiming, timePreStreamPhase, withPreStreamTiming } from '../services/aiPreStreamTiming';
 import { registerAiAttachRoute } from './aiAttach';
 import { registerAiToolDiscoveryRoute } from './aiToolDiscovery';
@@ -959,6 +960,8 @@ aiRoutes.post(
     let standingState: { block: string; hash: string } | null = null;
     // Held from this import, so nothing after dispatch can fail on loading it.
     let markStandingStateSent: ((sessionId: string, hash: string) => Promise<void>) | null = null;
+    // The user's local date and time: on every turn, not only when the state changed.
+    let userClock: string | null = null;
     const wispGrantRevisionId = wispGrantId ? dbSession.wispGrantRevisionId : null;
     if (wispGrantId && wispGrantRevisionId) {
       try {
@@ -967,6 +970,7 @@ aiRoutes.post(
         standingState = await timePreStreamPhase('wispStandingState', () => standingStateTurn.standingStateForTurn({
           grantId: wispGrantId, revisionId: wispGrantRevisionId, sessionId, auth,
         }));
+        userClock = await standingStateTurn.userClockForTurn({ grantId: wispGrantId, revisionId: wispGrantRevisionId, auth });
       } catch (err) {
         console.warn('[AI] failed to build the Wisp standing state; sending the turn without it', {
           orgId: dbSession.orgId, sessionId, grantId: wispGrantId, error: err instanceof Error ? err.message : String(err),
@@ -1261,7 +1265,7 @@ aiRoutes.post(
         : continuationSummary ? withContinuationContext(continuationSummary, sanitizedContent) : sanitizedContent;
       // W04 (#10995) / #10426: after any analysis results (outermost), the
       // standing state, then fired check-ins; the user's own text stays last.
-      const turnContent = [standingState?.block, checkInBlock, baseTurn].filter(Boolean).join('\n\n');
+      const turnContent = [userClock, standingState?.block, checkInBlock, baseTurn].filter(Boolean).join('\n\n');
       // Subscribe BEFORE the turn is pushed: the session event bus has no
       // replay, and a fast transport can publish the turn's events (even its
       // error and done) before the SSE callback below would run.
@@ -1514,30 +1518,39 @@ aiRoutes.post(
       return c.json({ error: 'Session not found' }, 404);
     }
 
+    // Neither needs a live session. The chat rebuilds its session on every
+    // message, so a pause can arrive while there is none: it is saved, and the
+    // build reads it before the turn starts.
     const activeSession = streamingSessionManager.get(sessionId);
-    if (!activeSession) {
-      return c.json({ error: 'Session not active in memory' }, 404);
+
+    if (activeSession && paused) {
+      // The brake first: it holds even when the save below fails.
+      setLivePause([activeSession], true);
+      // If pausing while a plan is active, abort it
+      if (activeSession.activePlanId) await abortActivePlan(activeSession);
     }
 
-    activeSession.isPaused = paused;
+    // #11990 W01: on the row, so a rebuilt session and another process keep it.
+    await storePause(sessionId, session.orgId, paused);
 
-    // If pausing while a plan is active, abort it
-    if (paused && activeSession.activePlanId) {
-      await abortActivePlan(activeSession);
-    }
-
-    const effectiveMode = paused ? 'per_step' : activeSession.approvalMode;
-    activeSession.eventBus.publish({ type: 'approval_mode_changed', mode: effectiveMode });
+    const effectiveMode = paused ? 'per_step' : activeSession?.approvalMode;
+    // A resume takes effect only once it is saved. A pause is repeated here for
+    // a session the chat rebuilt while this request ran.
+    runAfterDbContextCommit('ai.session.pause', () => {
+      const current = streamingSessionManager.get(sessionId) ?? activeSession;
+      setLivePause(new Set([activeSession, current].filter((s) => s !== undefined)), paused);
+      current?.eventBus.publish({ type: 'approval_mode_changed', mode: paused ? 'per_step' : current.approvalMode, paused });
+    });
 
     writeRouteAudit(c, {
       orgId: session.orgId,
       action: 'ai.session.pause',
       resourceType: 'ai_session',
       resourceId: sessionId,
-      details: { paused, effectiveMode },
+      details: { paused, ...(effectiveMode ? { effectiveMode } : {}) },
     });
 
-    return c.json({ success: true, paused, effectiveMode });
+    return c.json({ success: true, paused, ...(effectiveMode ? { effectiveMode } : {}) });
   }
 );
 

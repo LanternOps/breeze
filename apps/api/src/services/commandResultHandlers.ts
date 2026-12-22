@@ -81,6 +81,8 @@ import {
   handleRepairPackageResult,
   handleVerifyPackagesResult,
 } from './patchOutcomes/resultHandlers';
+// #8959 W2: registers the software_uninstall claim-time hold at boot (side effect only).
+import './softwareUninstallClaimHold';
 // #6354 W02: caller verification's workstation tier. Both transports reach
 // this one leaf handler; it decides nothing itself (W01 applyDecision does).
 import { handleCallerVerifyResult } from './callerVerification/workstationResult';

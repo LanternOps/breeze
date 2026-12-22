@@ -12,7 +12,10 @@ import {
   type CommandRevalidationPreparation,
 } from './commandClaimEligibility';
 import { isTransientLockError, pgErrorCode } from '../utils/pgErrors';
+import { commandDeliveryRecordTtlMs, recordCommandDeliveries } from './commandDeliveryRecord';
+import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
+import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import {
   commandIncarnationAcceptedForCallerCondition,
@@ -244,9 +247,10 @@ async function claimInSavepoint(
         ),
       )
       .returning({ id: deviceCommands.id });
-    return flipped.length > 0
-      ? { status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId }
-      : { status: 'not_claimable', id: commandId };
+    if (flipped.length === 0) return { status: 'not_claimable', id: commandId };
+    // #8959 W3b: a claimed removal-run uninstall marks its run target running.
+    await syncOpenRemovalTargets(tx, [{ type: candidate.type, deviceId: candidate.deviceId, payload: candidate.payload }]);
+    return { status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId };
   });
 }
 
@@ -321,8 +325,8 @@ export async function releaseClaimedCommandDelivery(
   /** Why delivery was deferred, kept on the row for the stale reaper to report. */
   deferral?: string,
 ): Promise<void> {
-  await withSystemDbAccessContext(() =>
-    db
+  await withSystemDbAccessContext(async () => {
+    const released = await db
       .update(deviceCommands)
       .set(
         deferral === undefined
@@ -335,8 +339,11 @@ export async function releaseClaimedCommandDelivery(
           eq(deviceCommands.status, 'sent'),
           eq(deviceCommands.executedAt, executedAt),
         ),
-      ),
-  );
+      )
+      .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });
+    // #8959 W3b: a released removal-run uninstall puts its target back to queued.
+    await syncOpenRemovalTargets(db, released);
+  });
 }
 
 /**
@@ -360,8 +367,8 @@ export async function expireRefusedClaimedCommandDelivery(
   executedAt: Date,
   reason: string,
 ): Promise<void> {
-  await withSystemDbAccessContext(() =>
-    db
+  await withSystemDbAccessContext(async () => {
+    const released = await db
       .update(deviceCommands)
       .set({
         status: 'pending',
@@ -375,8 +382,11 @@ export async function expireRefusedClaimedCommandDelivery(
           eq(deviceCommands.status, 'sent'),
           eq(deviceCommands.executedAt, executedAt),
         ),
-      ),
-  );
+      )
+      .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });
+    // #8959 W3b: the reaper expires it on its next pass; until then the target is queued.
+    await syncOpenRemovalTargets(db, released);
+  });
 }
 
 /**
@@ -391,6 +401,8 @@ export async function expireRefusedClaimedCommandDelivery(
 export interface CommandClaimCaller extends CommandCallerIncarnation {
   deviceId: string;
   agentId: string;
+  /** The session the request's header named (#14621, `parseAgentSessionHeader`). Without one the delivery is recorded as to an unknown session. */
+  agentSessionId?: string | null;
 }
 
 /**
@@ -447,7 +459,8 @@ export async function claimPendingCommandsForDevice(
   // first `device_commands` row lock (the peripheral cancel or the parked-org
   // refused-row cancel when they apply, otherwise the scan).
   const prepared = await prepareCommandRevalidations(db, { deviceId, targetRole, typeAllowlist });
-  return db.transaction(async (tx) => {
+  let deviceOrgId: string | undefined;
+  const claimed = await db.transaction(async (tx) => {
     const peripheralV2IsClaimable =
       typeAllowlist === undefined || typeAllowlist.includes('peripheral_policy_sync_v2');
     if (
@@ -599,6 +612,7 @@ export async function claimPendingCommandsForDevice(
         .where(eq(devices.id, deviceId))
         .limit(1);
       if (!dev) return [];
+      deviceOrgId = dev.orgId;
 
       const [inFlightRow] = await tx
         .select({ inFlight: sql<number>`count(*)::int` })
@@ -665,6 +679,40 @@ export async function claimPendingCommandsForDevice(
       }
     }
 
+    // #8959 W3b: claimed removal-run uninstalls mark their run targets running.
+    if (claimed.length > 0) await syncOpenRemovalTargets(tx, claimed);
+
     return stripPamApplyDecidedByForClaim(claimed, capabilities);
   });
+  return recordClaimedDeliveries(caller, claimed, targetRole, deviceOrgId);
+}
+
+/**
+ * Record which agent session a claimed batch is about to be returned to
+ * (#14621). Without the record nothing may be returned: every claim goes back
+ * to `pending` for a later request, and the caller gets no commands. It runs
+ * here, before any caller marks a script execution running, in the caller's
+ * context; the wait is bounded and only a request that claimed something makes
+ * it. The watchdog has no command store to be asked about, so its recovery
+ * commands never depend on Redis.
+ */
+async function recordClaimedDeliveries(
+  caller: CommandClaimCaller,
+  claimed: DeviceCommandRow[],
+  targetRole: 'agent' | 'watchdog',
+  deviceOrgId: string | undefined,
+): Promise<DeviceCommandRow[]> {
+  if (claimed.length === 0 || targetRole !== 'agent' || !commandReconcileEnabledForOrg(deviceOrgId)) return claimed;
+  const deliveries = claimed.map(({ id, type, payload }) => ({ id, ttlMs: commandDeliveryRecordTtlMs(type, payload) }));
+  try {
+    await recordCommandDeliveries(
+      caller.agentId,
+      deliveries,
+      { sessionId: caller.agentSessionId ?? null, epoch: null, transport: 'heartbeat' },
+    );
+    return claimed;
+  } catch { // counted and logged there
+    for (const { id, executedAt } of claimed) await releaseClaimedCommandDelivery(id, executedAt!);
+    return [];
+  }
 }

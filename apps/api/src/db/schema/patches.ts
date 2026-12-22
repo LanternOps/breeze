@@ -10,8 +10,10 @@ import {
   integer,
   date,
   uniqueIndex,
-  index
+  index,
+  check
 } from 'drizzle-orm/pg-core';
+import type { HoldReasonCode, PatchProvider } from '@breeze/shared';
 import { sql } from 'drizzle-orm';
 import { organizations } from './orgs';
 import { partners } from './orgs';
@@ -184,6 +186,11 @@ export const patchPolicies = pgTable('patch_policies', {
   // ringFeatureUpdatesSchema. CHECK patch_policies_feature_updates_object_chk
   // (object) lives in the migration. Default block = pre-control behaviour.
   featureUpdates: jsonb('feature_updates').notNull().default({ mode: 'block' }),
+  // Third-party patch outcomes (#14129, spec §8.5). Both default on, also for rings created before
+  // the columns: follow automatic holds (and, later, advisories); put the previous version back
+  // when an update removed the app. `rollbackOnFailure` above is unrelated and unused.
+  holdFailingVersions: boolean('hold_failing_versions').notNull().default(true),
+  restorePreviousOnMissing: boolean('restore_previous_on_missing').notNull().default(true),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
@@ -210,6 +217,51 @@ export const patchApprovals = pgTable('patch_approvals', {
     sql`COALESCE(${table.ringId}, '00000000-0000-0000-0000-000000000000')`
   )
 }));
+
+/**
+ * "Do not install version V of package P" for every org under a partner (#14129, wave W3a; plan
+ * contract C7, spec §8.1-8.2). Migration: 2027-02-23-100300-patch-version-holds.sql, which also owns
+ * the pattern CHECKs on package ids and versions, the RLS policies (partner axis plus the SELECT-only
+ * own-partner branch) and `breeze_patch_held_versions()`, the only reader enforcement uses
+ * (services/patchHolds/resolver.ts).
+ *
+ * `source` is the provider (`winget`), never `patches.source`. Identity is case-insensitive:
+ * uniqueness is on lower(package_id), lower(version), so an upsert targets
+ * ON CONFLICT (partner_id, source, lower(package_id), lower(version)).
+ */
+export const patchVersionHolds = pgTable('patch_version_holds', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id, { onDelete: 'cascade' }),
+  source: text('source').$type<PatchProvider>().notNull(),
+  packageId: text('package_id').notNull(),
+  version: text('version').notNull(),
+  state: text('state').$type<'held' | 'released'>().notNull().default('held'),
+  origin: text('origin').$type<'auto' | 'manual'>().notNull(),
+  reasonCode: text('reason_code').$type<HoldReasonCode>().notNull(),
+  /** Distinct devices across the whole partner; shown only to callers with partner-wide access. */
+  damagedDevices: integer('damaged_devices').notNull().default(0),
+  failedDevices: integer('failed_devices').notNull().default(0),
+  /** A technician's words on a manual hold (<= 200 chars), never device text. */
+  note: text('note'),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  releasedBy: uuid('released_by').references(() => users.id, { onDelete: 'set null' }),
+  releasedAt: timestamp('released_at', { withTimezone: true }),
+  /** NULL = until released. */
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+  uniqueIndex('patch_version_holds_key_uidx').on(
+    table.partnerId,
+    table.source,
+    sql`lower(${table.packageId})`,
+    sql`lower(${table.version})`
+  ),
+  check('patch_version_holds_state_chk', sql`state IN ('held', 'released')`),
+  check('patch_version_holds_origin_chk', sql`origin IN ('auto', 'manual')`),
+  check('patch_version_holds_reason_code_chk', sql`reason_code IN ('removes_app', 'fails_to_install', 'manual')`),
+  check('patch_version_holds_source_chk', sql`source IN ('winget')`)
+]);
 
 export const devicePatches = pgTable('device_patches', {
   id: uuid('id').primaryKey().defaultRandom(),

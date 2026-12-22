@@ -16,6 +16,7 @@ import {
   type BrokenInstallRecord,
 } from '../../services/patchOutcomes/brokenInstalls';
 import { resolveAppMissingAlert } from '../../services/patchOutcomes/alerts';
+import { heldVersionsOf, loadHeldVersions } from '../../services/patchHolds/resolver';
 
 /**
  * A device's broken installs (#14129, plan W2a Task 9): apps a winget update left missing.
@@ -133,11 +134,18 @@ brokenInstallsRoutes.post(
       }, 409);
     }
 
+    // #14133: the package's held versions ride on the command (contract C1); the agent's
+    // RepairPackage skips a held named version, a held offered "latest", and "latest" with holds
+    // and no readable offer. Outside a ring, automatic holds count (spec §8.5). A resolver error
+    // throws: no repair goes out unchecked.
+    const key = { provider: record.source, packageId: record.packageId };
+    const heldVersions = heldVersionsOf(await loadHeldVersions(device.orgId, [key]), key).map((h) => h.version);
     const payload: Record<string, unknown> = {
       outcomeVerification: 1,
       provider: record.source,
       packageId: record.packageId,
       ...(target === 'previous' ? { version: record.fromVersion } : {}),
+      ...(heldVersions.length > 0 ? { heldVersions } : {}),
     };
     const queued = await queueCommandForExecution(device.id, 'repair_package', payload, {
       userId: auth.user.id,

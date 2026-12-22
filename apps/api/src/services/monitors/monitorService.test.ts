@@ -45,6 +45,8 @@ import {
   MonitorHasDependentsError,
   MonitorOwnershipError,
   MonitorValidationError,
+  MonitorNotFoundError,
+  setMonitorDefinitionEnabled,
 } from './monitorService';
 import * as monitorCompiler from './monitorCompiler';
 import type { AuthContext } from '../../middleware/auth';
@@ -324,6 +326,43 @@ function mockExisting(row: Record<string, unknown>) {
     }),
   });
 }
+
+describe('setMonitorDefinitionEnabled (#7947 bulk enable / disable)', () => {
+  it('a monitor already in the requested state is unchanged: nothing is written or recompiled', async () => {
+    mockExisting(existingRow({ enabled: true }));
+
+    await expect(setMonitorDefinitionEnabled('monitor-1', true, auth())).resolves.toMatchObject({
+      changed: false,
+      monitor: { id: 'monitor-1', enabled: true },
+    });
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+    expect(dbMock.update).not.toHaveBeenCalled();
+  });
+
+  it('ownership is judged before the no-op: an org caller is refused on an enabled partner-wide monitor', async () => {
+    mockExisting(existingRow({ orgId: null, partnerId: PARTNER, enabled: true }));
+
+    await expect(setMonitorDefinitionEnabled('monitor-1', true, auth())).rejects.toBeInstanceOf(MonitorOwnershipError);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('a monitor the caller cannot read is not found', async () => {
+    mockSelectQueue([undefined]);
+
+    await expect(setMonitorDefinitionEnabled('monitor-1', false, auth())).rejects.toBeInstanceOf(MonitorNotFoundError);
+    expect(dbMock.transaction).not.toHaveBeenCalled();
+  });
+
+  it('a state change goes through the PATCH write path and reports changed', async () => {
+    mockExisting(existingRow({ enabled: true }));
+    const written = existingRow({ enabled: false });
+    (dbMock.transaction as unknown as { mockImplementation: (fn: () => Promise<unknown>) => void })
+      .mockImplementation(async () => written);
+
+    await expect(setMonitorDefinitionEnabled('monitor-1', false, auth())).resolves.toEqual({ changed: true, monitor: written });
+    expect(dbMock.transaction).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('updateMonitorDefinition / deleteMonitorDefinition run for real (#5289 coverage gap)', () => {
   // Mock hygiene (mockReset for select/transaction) is handled by the

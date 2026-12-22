@@ -23,7 +23,7 @@ import {
 
 const POSTGRES_CONTAINER = 'breeze-multi-api-postgres';
 const CADDY_CONTAINER = 'breeze-multi-api-caddy';
-/** The proxy's check interval plus its timeout (docker/Caddyfile.multi-api.test), with a margin. */
+/** The proxy's check interval plus its timeout (docker/render-caddy-api-slots.sh), with a margin. */
 const PROXY_CHECK_MS = 6_000;
 /**
  * The requests counted in this file: `HEAD /health`. Exempt from the
@@ -269,12 +269,14 @@ describe('the proxy in front of two API processes (#14533)', () => {
       }
     }, 300_000);
 
-    it('stops picking a process that has died once its health check has failed', async () => {
+    it('sends no request to a process that has died: refused connections go to the other one, then its check fails', async () => {
       docker('kill', API_2_CONTAINER);
       const killedAt = Date.now();
       try {
-        // Until the next check, requests picked for the dead process fail:
-        // the proxy retries nothing (see the next case for why).
+        // Until its check fails, the proxy still picks the dead process. Its
+        // connection is refused, so the request never reached it and is sent
+        // to api-1 (#14260: dial-only retries with keep-alive off). Without the
+        // retry, 76-110 of about 430 requests here were 502 in the first 6 s.
         const first: number[] = [];
         while (Date.now() - killedAt < PROXY_CHECK_MS) {
           first.push(await status(`${PROXY}${COUNTED}`));
@@ -286,7 +288,32 @@ describe('the proxy in front of two API processes (#14533)', () => {
           await sleep(10);
         }
         console.log(`[multi-api] proxy ${COUNTED} after a kill: first ${PROXY_CHECK_MS} ms ${JSON.stringify(tally(first))}, next 3 s ${JSON.stringify(tally(after))}`);
+        expect(tally(first)).toEqual({ 200: first.length });
         expect(tally(after)).toEqual({ 200: after.length });
+      } finally {
+        await restoreApi2();
+      }
+    }, 300_000);
+
+    it('a refused connection reaches no client under concurrent requests either', async () => {
+      // One request at a time, the case above cannot fail: a retry is the next
+      // round-robin pick, so it is always the other process. With requests in
+      // parallel, other picks land between a request's attempts, and each
+      // retry can be the dead process again; with 2 retries, 555 of 4432
+      // requests here were 502, every one a failed dial (#14740). Load starts
+      // once the process is gone, so no request was in flight on it.
+      docker('kill', API_2_CONTAINER);
+      try {
+        await eventually('api-2 to have exited', 30_000, async () => !api2Running() || undefined);
+        const killedAt = Date.now();
+        const statuses: number[] = [];
+        await Promise.all(Array.from({ length: 32 }, async () => {
+          while (Date.now() - killedAt < PROXY_CHECK_MS) statuses.push(await counted(PROXY));
+        }));
+        console.log(`[multi-api] proxy ${COUNTED} after a kill, 32 at a time: first ${PROXY_CHECK_MS} ms ${JSON.stringify(tally(statuses))}`);
+        // Enough requests that some were picked for the dead process.
+        expect(statuses.length).toBeGreaterThan(200);
+        expect(tally(statuses)).toEqual({ 200: statuses.length });
       } finally {
         await restoreApi2();
       }
@@ -294,11 +321,12 @@ describe('the proxy in front of two API processes (#14533)', () => {
 
     it('never sends a request again once it may have reached a process', async () => {
       // A frozen process still accepts connections, so a request sent to it is
-      // written and then never answered: it may have run. With
-      // `lb_retries` (even with a never-matching `lb_retry_match`) this GET is
-      // answered 200 by api-1: Go's transport re-sends it on a new connection
-      // to the dead process, that dial fails, and Caddy retries the dial
-      // failure elsewhere.
+      // written and then never answered: it may have run. The proxy retries
+      // only failed connections (`lb_retries` with a never-matching
+      // `lb_retry_match`), and only because upstream keep-alive is off: with
+      // it on, this GET was answered 200 by api-1, since Go's transport
+      // re-sent it on a new connection to the dead process, that dial failed,
+      // and Caddy retried the dial failure elsewhere (#14545, #14260).
       // GET, the method Go's transport replays; `GET /health/live` because
       // nothing else sends it (the compose health check sends `GET /health`).
       const servedGets = (base: string) => servedRequests(base, '/health/live', true, 'GET');

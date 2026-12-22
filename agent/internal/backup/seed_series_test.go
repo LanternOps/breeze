@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -502,6 +503,46 @@ func TestSeedSeriesTakeover(t *testing.T) {
 				}
 				s.once(t, 3)
 			})
+		})
+	}
+}
+
+func TestFileBackupExcludedFolder(t *testing.T) {
+	for _, pattern := range []string{"g19/d1999/**", "d1999"} {
+		t.Run(pattern, func(t *testing.T) {
+			s := newSeriesServer(t, 4)
+			dir := filepath.Join(s.root, "g19", "d1999")
+			child := createTempFileIn(t, dir, "data", "old")
+			if err := os.Chmod(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			first := s.slice(t, 20, "", "inventory_exhausted")
+			check := func(snap *Snapshot, want bool) {
+				t.Helper()
+				found := map[string]bool{}
+				for _, f := range snap.Files {
+					found[f.SourcePath] = true
+				}
+				if found[child] != want || (!want && found[dir]) {
+					t.Errorf("paths %v, want subtree present %v", found, want)
+				}
+			}
+			check(first, true)
+			s.next.FilterFingerprint = "exclude-folder"
+			s.excludes = []string{pattern}
+			check(s.slice(t, 20, "", ""), false)
+			s.next.SliceKind = "reconcile"
+			check(s.slice(t, 20, "", ""), false)
+			j, err := s.run(t, 20, "ordinary")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire Snapshot
+			att := attestationOfStored(t, s.store, j.Snapshot.ID)
+			if err := json.Unmarshal(s.store.files[att.ManifestKey], &wire); err != nil {
+				t.Fatal(err)
+			}
+			check(&wire, false)
 		})
 	}
 }

@@ -57,12 +57,13 @@ type fileSpool struct {
 	// path names the run directory in errors and is where free space is
 	// measured. It is set only once the run directory is ours, so Close
 	// never removes a run directory it did not verify.
-	path         string
-	name         string
-	release      func()
-	free         extsort.FreeSpace
-	seedCoverage bool
-	seedMerge    bool
+	path           string
+	name           string
+	release        func()
+	free           extsort.FreeSpace
+	publicationDir string
+	seedCoverage   bool
+	seedMerge      bool
 }
 
 // Before journal replay and the walk, any workspace failure (including
@@ -460,14 +461,18 @@ var spoolVolume = func(dir string) (string, error) {
 }
 
 // The pinned manifest stays in the workspace. Path-based publication
-// makes a second private copy under os.TempDir, possibly on another disk.
+// makes a second private copy in private scratch, possibly on another disk.
 func (s *fileSpool) checkProjection(previous, base, journalBytes uint64) error {
 	workspace, temp := streamSpoolVolumes(previous, base, journalBytes)
 	a, err := spoolVolume(s.path)
 	if err != nil {
 		return err
 	}
-	b, err := spoolVolume(os.TempDir())
+	publication := s.publicationDir
+	if publication == "" {
+		publication = os.TempDir()
+	}
+	b, err := spoolVolume(publication)
 	if err != nil {
 		return err
 	}
@@ -508,7 +513,7 @@ func (s *fileSpool) checkProjection(previous, base, journalBytes uint64) error {
 	if err := s.checkSpace(workspace); err != nil {
 		return err
 	}
-	return s.checkVolume(os.TempDir(), temp)
+	return s.checkVolume(publication, temp)
 }
 
 func localDiskFull(err error) bool {

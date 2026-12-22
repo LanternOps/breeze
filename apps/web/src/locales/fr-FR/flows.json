@@ -16,6 +16,29 @@
     "trigger": "Déclencheur",
     "updated": "Mis à jour"
   },
+  "bulk": {
+    "tableLabel": "Flux",
+    "open": "Ouvrir",
+    "deleteDraft": "Supprimer le brouillon",
+    "deleteDraftMessage_one": "Supprimer {{count}} brouillon ? Cette action est irréversible.",
+    "deleteDraftMessage_other": "Supprimer {{count}} brouillons ? Cette action est irréversible.",
+    "alreadyEnabled": "Déjà activé",
+    "notEnabled": "Non activé",
+    "notDraft": "Seul un brouillon jamais publié peut être supprimé",
+    "failed": "L'action groupée n'a pas pu être effectuée.",
+    "codes": {
+      "NOT_FOUND": "Introuvable",
+      "PARTNER_WIDE_FORBIDDEN": "Flux à l'échelle du partenaire que vous ne pouvez pas modifier",
+      "VERSION_CONFLICT": "Modifié depuis le chargement de la liste",
+      "ALREADY_ENABLED": "Déjà activé",
+      "NOT_ENABLED": "Non activé",
+      "FLOW_HAS_HISTORY": "A été publié ou déplacé depuis une tâche",
+      "VALIDATION_FAILED": "Doit être corrigé avant de pouvoir être activé",
+      "DELEGATION_SCOPE_RESTRICTED": "Votre accès est limité à certains sites",
+      "SLUG_UNAVAILABLE": "Un flux portant ce nom est déjà utilisé",
+      "CONVERSION_NOT_SWITCHED": "La tâche d'origine n'est pas basculée"
+    }
+  },
   "status": {
     "draft": "Brouillon",
     "enabled": "Activé",
@@ -551,10 +574,6 @@
         "title": "Trop d'appareils",
         "line": "Cette tâche cible plus de 400 appareils ; une étape de flux en exécute au plus 500."
       },
-      "partner_wide_group_target": {
-        "title": "Une tâche toutes organisations cible des groupes",
-        "line": "Les flux pour toutes les organisations ne peuvent pas encore cibler des groupes d'appareils, donc cette tâche ne peut pas devenir un flux."
-      },
       "run_as_elevated": {
         "title": "S'exécute avec élévation",
         "line": "Un script déplacé ne s'exécute jamais avec élévation sans que quelqu'un le surveille."
@@ -861,7 +880,8 @@
         "unset": "Aucun appareil n’est choisi. Choisissez où les actions s’exécutent avant d’enregistrer.",
         "choose": "Choisissez les appareils sur lesquels les actions s'exécutent. Tous les appareils n'est que le point de départ.",
         "keep": "Utiliser tous les appareils",
-        "partnerWide": "Un flux pour toutes les organisations peut cibler tous les appareils ou un filtre, mais pas des appareils ou groupes précis."
+        "partnerWide": "Un flux pour toutes les organisations peut cibler tous les appareils, un groupe d'appareils pour toutes les organisations ou un filtre. Il ne peut pas cibler des appareils précis ni les groupes d'une seule organisation.",
+        "groupUnavailable": "Un groupe d'appareils choisi n'est pas disponible pour ce flux. Décochez-le pour le retirer."
       },
       "actions": {
         "title": "Actions à exécuter",

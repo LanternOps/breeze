@@ -46,3 +46,22 @@ export class UnexecutableReportScopeError extends Error {
     this.name = 'UnexecutableReportScopeError';
   }
 }
+
+/** The one user-facing text for a device group a report can no longer use
+ *  (#13138). The same words whether the group was deleted or is outside the
+ *  caller's reach, so a refusal discloses nothing about which. */
+export const REPORT_GROUP_UNAVAILABLE_MESSAGE =
+  'A device group this report uses is no longer available to you. Choose another group or remove it.';
+
+/** #13138: a group named in `filters.groupIds` is missing, owned by another
+ *  organization or partner, or outside the execution authority's sites.
+ *  Routes answer `report_group_unavailable` (400 on save, 409 on generate);
+ *  the schedule worker records a failed run with `scope_group_unavailable`. */
+export class ReportDeviceGroupUnavailableError extends Error {
+  readonly code = 'report_group_unavailable';
+
+  constructor() {
+    super(REPORT_GROUP_UNAVAILABLE_MESSAGE);
+    this.name = 'ReportDeviceGroupUnavailableError';
+  }
+}

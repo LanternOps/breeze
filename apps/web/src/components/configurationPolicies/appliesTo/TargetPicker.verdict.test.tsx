@@ -5,6 +5,19 @@ import { i18n } from '@/lib/i18n';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+const dialogProps = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
+vi.mock('../../devices/DeviceGroupFormDialog', () => ({
+  DeviceGroupFormDialog: (props: Record<string, unknown>) => {
+    dialogProps.current = props;
+    return props.open ? <div data-testid="device-group-form-dialog-stub" /> : null;
+  },
+}));
+vi.mock('../../devices/partnerGroups', () => ({
+  usePartnerGroupCapabilities: () => ({ canCreatePartnerGroup: true, canWritePartnerGroups: true }),
+}));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'devices' && a === 'write' }),
+}));
 
 import TargetPicker from './TargetPicker';
 
@@ -88,5 +101,30 @@ describe('TargetPicker group verdicts', () => {
     render(<Harness policyId={null} />);
     await pickGroup();
     expect(verdictCalls()).toEqual([]);
+  });
+
+  it("a created group's execution notice shows, read with the policy id", async () => {
+    const CREATED = '33333333-3333-4333-8333-333333333333';
+    fetchWithAuth.mockImplementation(async (url: string) => url === '/groups/execution-verdicts'
+      ? jsonResponse({ data: [{
+          groupId: CREATED,
+          execution: { source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: CREATED, memberCount: 0 },
+          policyEffect: { skips: ['software_policy'], applies: ['patch'] },
+        }] })
+      : jsonResponse({ data: [{ id: GROUP, name: 'Laptops' }] }));
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId('target-picker-level-device_group'));
+    await screen.findByTestId(`target-picker-option-${GROUP}`);
+    fireEvent.click(screen.getByTestId('target-picker-create-group'));
+    act(() => (dialogProps.current!.onSaved as (g: Record<string, unknown>) => void)({
+      id: CREATED, name: 'Front desk', type: 'dynamic', ownerScope: 'organization',
+    }));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+
+    const notice = screen.getByTestId(`group-execution-notice-${CREATED}`);
+    expect(notice.textContent).toContain('Front desk');
+    expect(notice.textContent).toContain('will skip this group');
+    expect(verdictCalls()).toHaveLength(1);
+    expect(JSON.parse(verdictCalls()[0]![1].body)).toEqual({ groupIds: [CREATED], policyId: POLICY });
   });
 });

@@ -426,10 +426,6 @@
       "notOnline": "El dispositivo no está en línea",
       "unknown": "El dispositivo aún no ha sido probado"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — la Terminal remota necesita un agente conectado. Los comandos en cola se ejecutan al reconectar.",
-      "allCommands": "{{reason}} — no tiene un agente que ejecute comandos."
-    },
     "confirm": {
       "reboot": {
         "title": "Reiniciar dispositivo",
@@ -1376,17 +1372,29 @@
     "activeFilters": "Filtros activos:"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Mostrar en el panel",
+      "remove": "Quitar del panel",
+      "limit": "Tu panel muestra hasta {{count}} grupos de dispositivos. Quita uno primero."
+    },
     "viewDevices": "Ver dispositivos",
     "failedToFetchDeviceGroups": "No se pudieron recuperar los grupos de dispositivos",
     "windows": "Windows",
     "put": "PUT",
     "post": "POST",
     "failedToSaveDeviceGroup": "No se pudo guardar el grupo de dispositivos",
+    "groupCreated": "Grupo \"{{name}}\" creado",
     "failedToDeleteGroup": "No se pudo eliminar el grupo",
+    "groupDeleted": "Grupo \"{{name}}\" eliminado",
     "billedByContracts": "Este grupo se factura mediante {{count}} contrato(s): {{names}}. Primero elimina esas líneas de contrato.",
     "billedByContractsCount": "Este grupo se factura mediante {{count}} contrato(s). Primero elimina esas líneas de contrato.",
     "quotedByQuotes": "Este grupo tiene precio en {{count}} cotización(es) abierta(s): {{names}}. Elimina primero esas líneas de cotización.",
     "quotedByQuotesCount": "Este grupo tiene precio en {{count}} cotización(es) abierta(s). Elimina primero esas líneas de cotización.",
+    "reportsUsingGroup": "{{count}} informe(s) usan este grupo:",
+    "reportSeriesUsingGroup": "{{count}} serie(s) de informes usan este grupo:",
+    "reportUsageMore": "y {{count}} más",
+    "reportUsageNextRun": "Aún puede eliminarlo. Cada uno fallará en su próxima ejecución hasta que se elija otro grupo.",
+    "reportUsageUnavailable": "No se pudo comprobar qué informes usan este grupo.",
     "failedToRunScriptOnGroups": "No se pudo ejecutar el script en grupos",
     "bulkScriptMembershipFailed": "No se pudieron cargar los dispositivos del grupo {{group}}",
     "bulkScriptNoDevices": "Los grupos seleccionados no tienen dispositivos en los que pueda ejecutar un script.",
@@ -1433,7 +1441,7 @@
     "devicesMatchingTheseConditionsWillAutomatically": "Los dispositivos que cumplan estas condiciones se unirán automáticamente al grupo.",
     "manualDeviceAssignment": "Asignación manual de dispositivos",
     "selectDevicesThatShouldBelongTo": "Seleccione los dispositivos que deberían pertenecer a este grupo.",
-    "searchDevicesByHostnameOrTag": "Buscar dispositivos por nombre de host o etiqueta",
+    "searchDevicesByHostnameOrTag": "Buscar dispositivos por nombre, nombre de host o etiqueta",
     "noDevicesMatchYourSearch": "Ningún dispositivo coincide con su búsqueda.",
     "cancel": "Cancelar",
     "creating": "Creando...",
@@ -2204,6 +2212,7 @@
       "excludedSourceTitle": "Los orígenes de la directiva de parches no incluyen este parche, así que las ejecuciones programadas lo omiten.",
       "excludedCategoryTitle": "El anillo de actualización {{ring}} excluye la categoría de este parche, así que las ejecuciones programadas lo omiten.",
       "excludedAppRuleTitle": "Una regla de bloqueo o fijación de aplicación del anillo de actualización vinculado retiene este parche, así que las ejecuciones programadas lo omiten.",
+      "excludedHeldVersionTitle": "Esta versión está retenida, por lo que las instalaciones programadas la omiten hasta que la retención venza o se libere.",
       "excludedRingReferenceTitle": "Retenido: la directiva de parches de este dispositivo vincula un anillo de actualización que ya no existe o no está disponible para este socio. Corrija el anillo de actualización de la directiva para reanudar la aplicación de parches.",
       "excludedUserScopeTitle": "No instalable: es una instalación por usuario que Breeze aún no puede aplicar, por lo que ninguna ejecución de parches la instalará.",
       "excludedFeatureUpdateTitle": "El anillo de actualización {{ring}} bloquea esta versión de funciones de Windows (o fija los dispositivos a otra), por lo que las ejecuciones de parches programadas la omiten.",
@@ -2217,9 +2226,24 @@
       "noRingLine": "Ningún anillo de actualización se aplica a este dispositivo. Los parches solo se instalan tras una aprobación manual.",
       "unavailable": "No se pudieron evaluar las aprobaciones del anillo de actualización. Las insignias solo muestran aprobaciones manuales.",
       "autoApprovedUserScopeTitle": "{{ring}} aprueba este parche, pero es una instalación por usuario que Breeze aún no puede aplicar.",
-      "otherRingApprovalTitle": "Este parche tiene una aprobación manual para otro anillo de actualización, que no se aplica a {{ring}}. Las ejecuciones programadas lo omiten aquí; el botón Instalar sí lo acepta."
+      "otherRingApprovalTitle": "Este parche tiene una aprobación manual para otro anillo de actualización, que no se aplica a {{ring}}. Las ejecuciones programadas lo omiten aquí; el botón Instalar sí lo acepta.",
+      "held": "Retenida",
+      "heldUntil": "Retenida hasta {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} lo gestiona el anillo de actualización {{ring}} y se instala en la próxima ejecución programada de parches. Instalarlo ahora requiere una aprobación manual."
+    "installPatchRingManagedTitle": "{{name}} lo gestiona el anillo de actualización {{ring}} y se instala en la próxima ejecución programada de parches. Instalarlo ahora requiere una aprobación manual.",
+    "heldInstall": {
+      "title": "¿Instalar una versión retenida?",
+      "confirm": "Instalar de todos modos",
+      "item": "{{name}} {{version}} está retenida: {{why}}.",
+      "question_one": "¿Instalarla de todos modos en este dispositivo?",
+      "question_other": "¿Instalarlas de todos modos en este dispositivo?",
+      "agentTooOld": "El agente de este dispositivo es demasiado antiguo para comprobar las versiones retenidas de un paquete de esta instalación. Actualice el agente e inténtelo de nuevo.",
+      "why": {
+        "removesApp": "eliminó la aplicación en dispositivos",
+        "failsToInstall": "falló su instalación en dispositivos",
+        "manual": "se retuvo manualmente"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "CPU, RAM, uso del disco y ancho de banda de la red a lo largo del tiempo",
@@ -2810,7 +2834,7 @@
       "deviceOnline": "{{hostname}} ya está en línea.",
       "inventoryRefreshRequested": "Se solicitó la actualización del inventario de {{hostname}}. Datos actualizados en 1–2 minutos.",
       "maintenanceOff": "Mantenimiento desactivado",
-      "maintenanceOn": "Mantenimiento activado",
+      "maintenanceOn": "Mantenimiento iniciado",
       "multibootLinked": "Se vincularon {{count}} dispositivos como perfiles de arranque múltiple.",
       "networkSkipped_one": "1 dispositivo de red omitido — esta acción solo aplica a dispositivos con agente.",
       "networkSkipped_other": "{{count}} dispositivos de red omitidos — esta acción solo aplica a dispositivos con agente.",
@@ -3275,8 +3299,8 @@
     "title": "Permisos macOS"
   },
   "maintenanceModeDialog": {
-    "title": "Activar el modo de mantenimiento",
-    "titleMany": "Activar el modo de mantenimiento en {{deviceCount}} dispositivos",
+    "title": "Iniciar mantenimiento",
+    "titleMany": "Iniciar mantenimiento en {{deviceCount}} dispositivos",
     "description": "Registra una ventana de mantenimiento en {{hostname}} y deja constancia de quién la inició. Las alertas, el monitoreo, los parches, los scripts y los reinicios continúan con normalidad.",
     "descriptionMany": "Registra una ventana de mantenimiento en los dispositivos seleccionados y deja constancia de quién la inició. Las alertas, el monitoreo, los parches, los scripts y los reinicios continúan con normalidad.",
     "reasonLabel": "Motivo",
@@ -4335,13 +4359,15 @@
     },
     "selectionCap": "Se pueden asignar como máximo {{max}} dispositivos por lote.",
     "partnerRequired": "El área de espera pertenece a un partner. Elija una organización de ese partner para ver sus dispositivos en espera y sus claves de implementación.",
+    "technicianRoleNeeded": "El área de espera requiere un rol con devices:write para listar y asignar dispositivos en espera, y además devices:delete para revincularlos. Pide uno a un administrador completo del partner.",
     "mfaRequired": {
       "title": "Se requiere iniciar sesión con autenticación multifactor",
       "setUp": "El área de espera requiere una sesión iniciada con autenticación multifactor. <link>Configure la MFA en su perfil</link> y vuelva a iniciar sesión.",
       "signInAgain": "El área de espera requiere una sesión iniciada con autenticación multifactor. Cierre sesión y vuelva a iniciarla con su segundo factor.",
       "sso": "El área de espera requiere una sesión iniciada con autenticación multifactor. Su organización inicia su sesión mediante un proveedor de identidad: pida a su administrador que habilite la confianza de MFA para él o registre un factor en la configuración de su perfil.",
       "action": "Esta acción requiere una sesión iniciada con autenticación multifactor. Vuelva a iniciar sesión con su segundo factor e inténtelo de nuevo."
-    }
+    },
+    "descriptionTechnician": "Esta es el área de espera de su partner. Los dispositivos inscritos con una clave de implementación esperan aquí; puede asignarlos a las organizaciones que administra."
   },
   "deployKeys": {
     "title": "Claves de implementación",
@@ -4454,6 +4480,21 @@
       "retry": "La verificación venció. Verifica de nuevo.",
       "unavailable": "No se pudo iniciar la verificación. Inténtalo de nuevo.",
       "twoFactorUnavailable": "La autenticación de dos factores está apagada en este servidor, así que esta acción no se puede verificar."
+    },
+    "technicianTriage": {
+      "title": "Clasificación por técnicos",
+      "on": "Encendida",
+      "off": "Apagada",
+      "turnOn": "Encender",
+      "turnOff": "Apagar",
+      "turnedOn": "La clasificación por técnicos está encendida.",
+      "turnedOff": "La clasificación por técnicos está apagada. Solo los administradores completos del partner pueden asignar dispositivos en espera.",
+      "failed": "No se pudo cambiar la clasificación por técnicos.",
+      "loadFailed": "No se pudo cargar la configuración de clasificación por técnicos.",
+      "description": "Mientras esté encendida, los técnicos limitados a organizaciones seleccionadas pueden abrir esta área de espera y asignar o volver a vincular dispositivos en espera a las organizaciones que administran. Las claves de implementación, la expiración y ambos interruptores siguen a cargo de los administradores completos del partner. Encenderla requiere un segundo factor; apagarla surte efecto de inmediato.",
+      "exposure": "Cada uno de esos técnicos ve todos los dispositivos en espera del partner, incluido el nombre de host y el número de serie de dispositivos que pueden pertenecer a clientes que no administra.",
+      "stepUpIntro": "Esto permite que los técnicos limitados a organizaciones seleccionadas vean todos los dispositivos en espera del socio, por eso requiere su segundo factor.",
+      "roleNeeded": "Los técnicos también necesitan un rol con devices:write para listar y asignar dispositivos en espera, y además devices:delete para revincularlos. El rol integrado Partner Technician no tiene ninguno de los dos."
     }
   },
   "assignParkedDialog": {
@@ -4501,13 +4542,19 @@
       "DEVICE_IDENTITY_COLLISION": "El nombre de host ya existe en el sitio",
       "PARTNER_DEVICE_LIMIT_REACHED": "Límite de dispositivos alcanzado",
       "STEP_UP_REQUIRED": "Se requiere confirmación",
-      "ASSIGNMENT_FAILED": "Error"
+      "ASSIGNMENT_FAILED": "Error",
+      "TARGET_ORG_ACCESS_DENIED": "No es una de sus organizaciones",
+      "PARTNER_WIDE_WRITE_DENIED": "La clasificación por técnicos está apagada"
     },
     "modeLegend": "Qué hacer con este dispositivo",
     "modeAssign": "Asignar como dispositivo nuevo",
     "modeReattach": "Volver a vincular a {{hostname}} (reinstalación de un registro existente)",
     "reattachPending": "Hay una revinculación pendiente de este dispositivo: la nueva instalación la completa cuando su agente se conecte. La solicitud vence el {{expiresAt}}.",
-    "cancelReattachConfirm": "Asignar este dispositivo como nuevo cancela su revinculación pendiente. Lo entiendo."
+    "cancelReattachConfirm": "Asignar este dispositivo como nuevo cancela su revinculación pendiente. Lo entiendo.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "Solo puede asignar dispositivos a las organizaciones que administra.",
+      "PARTNER_WIDE_WRITE_DENIED": "La clasificación por técnicos se apagó para su partner. Pida a un administrador completo del partner que asigne este dispositivo."
+    }
   },
   "timeFleet": {
     "title": "Sincronización de hora",
@@ -5196,6 +5243,8 @@
     "whenFinishedDescription": "Breeze reinicia el dispositivo después de la ejecución, con la advertencia que define su política de parches. Se incluyen las actualizaciones de BIOS y firmware.",
     "leaveToMeLabel": "Dejar el reinicio a mi cargo",
     "leaveToMeDescription": "Breeze no reinicia el dispositivo. Alguien lo reinicia más tarde para terminar las actualizaciones.",
+    "leaveToMeUnavailable": "Con esta opción no se ejecutan las actualizaciones de {{vendor}}. La herramienta de {{vendor}} reinicia el dispositivo por su cuenta cuando nadie tiene la sesión iniciada.",
+    "vendorRestartsItselfNote": "Cuando nadie tiene la sesión iniciada, la herramienta de {{vendor}} reinicia el dispositivo pocos minutos después de la instalación, sin la cuenta regresiva.",
     "skippedNote": "Con esta opción se omiten las actualizaciones de BIOS y firmware, porque requieren un reinicio que controla Breeze. Los controladores y las aplicaciones sí se ejecutan.",
     "confirm": "Ejecutar actualizaciones",
     "submitting": "Iniciando...",
@@ -5241,6 +5290,8 @@
       "failing": "La última ejecución no finalizó. Vea abajo qué hacer.",
       "notSupported": "La herramienta del fabricante no admite este modelo.",
       "notManaged": "Ninguna política programa aquí las actualizaciones del fabricante. Aun así, puede ejecutarlas a demanda.",
+      "notManagedRestartNever": "La política asignada no ejecuta las actualizaciones de {{vendor}} porque está configurada en No reiniciar nunca.",
+      "notManagedWindowTooShort": "La política asignada no ejecuta las actualizaciones de {{vendor}} porque su ventana dura menos de {{hours}} horas.",
       "notOffered": "Las actualizaciones del fabricante no están disponibles en este dispositivo por ahora.",
       "waitingForReboot": "Las actualizaciones están instaladas y surten efecto después del próximo reinicio.",
       "rebootOverdue": "Un reinicio lleva esperando más de tres días."
@@ -5280,6 +5331,10 @@
       "blockedNoRecoveryKey": "El BIOS y el firmware siguen bloqueados hasta que Breeze tenga la clave de recuperación de BitLocker actual de este dispositivo. Respalde la clave en Breeze y luego ejecute de nuevo las actualizaciones del fabricante.",
       "retryLater": "La herramienta del fabricante pidió intentarlo más tarde. Breeze no cambió nada en el dispositivo.",
       "interrupted": "La ejecución se detuvo antes de finalizar, normalmente porque el dispositivo se reinició o el agente se detuvo. Ejecute de nuevo las actualizaciones del fabricante."
+    },
+    "biosUnchanged": {
+      "afterRestart": "La versión del BIOS no cambió después del reinicio: la actualización se preparó, pero no se aplicó. Vuelve a ejecutar las actualizaciones del fabricante y, si sigue sin aplicarse, revisa la configuración del BIOS del dispositivo.",
+      "needsDisplay": "La versión del BIOS no cambió después del reinicio. Este modelo aplica una actualización de BIOS preparada solo cuando hay una pantalla conectada. Conecta una pantalla y vuelve a ejecutar las actualizaciones del fabricante."
     },
     "toolConfigOutcome": {
       "notManual": "Herramienta del fabricante sin modo de actualizaciones manuales",
@@ -5386,7 +5441,7 @@
       "user_inactive": "Tu cuenta no está activa.",
       "permission_denied": "Necesitas permiso para editar y eliminar dispositivos en las organizaciones de ambos dispositivos.",
       "org_access_denied": "No tienes acceso a las organizaciones de ambos dispositivos.",
-      "full_admin_required": "Volver a vincular un dispositivo del área de espera según identificadores informados requiere un administrador completo del socio.",
+      "full_admin_required": "Volver a vincular este dispositivo según identificadores informados requiere un administrador completo del socio: está en el área de espera, o una clave de implementación lo dejó allí antes de que se asignara.",
       "partner_mismatch": "Los dispositivos ya no están en tu socio.",
       "MFA_REQUIRED": "Volver a vincular requiere una sesión iniciada con autenticación de dos factores. Vuelve a iniciar sesión con tu segundo factor.",
       "target_alive": "{{hostname}} todavía está en uso: su instalación se autenticó hace poco. La revinculación requiere que la instalación anterior esté inactiva.",
@@ -5417,7 +5472,8 @@
       "targetKeyChanged": "La clave del TPM no cuenta: el registro anterior tiene un cambio de clave pendiente de revisión.",
       "keysDiffer": "Los dos registros tienen claves de TPM distintas.",
       "keyShared": "La clave del TPM no cuenta: otro dispositivo de tu socio tiene la misma clave (por ejemplo, una máquina virtual clonada)."
-    }
+    },
+    "technicianHintBlocked": "Este dispositivo se inscribió con una clave de implementación, y esta coincidencia se basa solo en identificadores que informa el dispositivo. Una revinculación así requiere un administrador completo del partner: pida ayuda a uno, o asigne el dispositivo como nuevo."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Datos del dispositivo",
@@ -5570,6 +5626,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Mostrar en el panel",
+      "remove": "Quitar del panel"
+    },
     "trigger": "Grupos",
     "title": "Grupos de dispositivos",
     "showing": "Mostrando",
@@ -5633,7 +5693,7 @@
       "sendMessage": "Enviar mensaje",
       "runScript": "Ejecutar script",
       "deploySoftware": "Implementar software",
-      "maintenanceOn": "Activar mantenimiento",
+      "maintenanceOn": "Iniciar mantenimiento",
       "maintenanceOff": "Finalizar mantenimiento",
       "moveSite": "Mover a sitio",
       "addToGroup": "Agregar al grupo",
@@ -5682,7 +5742,8 @@
         "admissionState": "El estado de revisión no permite esta acción: {{formatted}}",
         "lockMacos": "Bloquear no es compatible con macOS: {{formatted}}",
         "lockOsNotSupported": "Bloquear no es compatible con este dispositivo: {{formatted}}",
-        "lockAgentUpgrade": "Agente anterior a {{version}}: {{formatted}}"
+        "lockAgentUpgrade": "Agente anterior a {{version}}: {{formatted}}",
+        "noApprovedPatches": "No hay parches aprobados para instalar: {{formatted}}"
       },
       "devices": "Dispositivos que abarca esta decisión",
       "deviceReported": "Seleccionados por {{fields}}, valores que los dispositivos informan sobre sí mismos.",

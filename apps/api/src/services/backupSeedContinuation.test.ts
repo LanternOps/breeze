@@ -80,3 +80,41 @@ it('charges a rejected deferral to the series even when the raw reason survives'
     {series, allowed: true, targets: null} as Parameters<typeof seedDue>[1], completed);
   expect(series.consecutiveFailures).toBe(2);
 });
+
+it.each([true, false])('keeps the restart retry behind the gate (allowed %s)', async allowed => {
+  const tx = {
+    select: () => tx, from: () => tx, where: () => tx, orderBy: () => tx,
+    limit: vi.fn().mockResolvedValueOnce([{id: 'lost', completedAt: completed, status: 'failed',
+      result: {agentRestarted: true, seedFilesCovered: 1}}]).mockResolvedValueOnce([]),
+    update: () => tx, set: () => tx,
+  };
+  const series = {id: 'series', orgId: 'org', deviceId: 'device', consecutiveFailures: 3};
+  const due = await seedDue(tx as unknown as Parameters<typeof seedDue>[0],
+    {series, allowed, targets: null} as Parameters<typeof seedDue>[1], new Date(+completed + 1000));
+  expect(series.consecutiveFailures).toBe(3);
+  expect(due).toBe(allowed);
+});
+
+it.each([
+  [0, 11, 2, true],
+  [1, 10, 3, true],
+  [2, 11, 3, false],
+  [0, 10, 2, false],
+  [1, 10, 2, false],
+  [2, 10, 2, false],
+] as const)('after %i restarts with %i bytes and %i files, prompt retry is %s', async (count, bytes, files, prompt) => {
+  const result = {agentRestarted: true, seedBytesCovered: bytes, seedFilesCovered: files};
+  const tx = {
+    select: () => tx, from: () => tx, where: () => tx, orderBy: () => tx,
+    limit: vi.fn().mockResolvedValueOnce([{id: 'lost', completedAt: completed, status: 'failed', result}])
+      .mockResolvedValueOnce(Array(count).fill({result})),
+    update: () => tx, set: () => tx,
+  };
+  const series = {id: 'series', orgId: 'org', deviceId: 'device', nextOrdinal: 1, epoch: 0,
+    consecutiveFailures: 1, bytesCovered: 10, filesCovered: 2};
+  const due = await seedDue(tx as unknown as Parameters<typeof seedDue>[0],
+    {series, allowed: true, targets: null} as Parameters<typeof seedDue>[1], new Date(+completed + 1000));
+  expect(due).toBe(prompt);
+  expect(series).toMatchObject({consecutiveFailures: prompt ? 1 : 2,
+    nextEligibleAt: new Date(+completed + (prompt ? 1 : 1800000))});
+});

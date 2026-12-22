@@ -8,10 +8,19 @@ const showToast = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock('../../shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
 
+const useAssignmentPreview = vi.fn((..._args: unknown[]): Record<string, unknown> => ({}));
+// The counts have their own tests (useAssignmentPreview.test.ts); here the panel only passes them on.
+vi.mock('./useAssignmentPreview', () => ({
+  DRY_RUN_DEBOUNCE_MS: 400,
+  useAssignmentPreview: (...args: unknown[]) => useAssignmentPreview(...args),
+}));
+
 import AppliesToPanel from './AppliesToPanel';
 import { Drawer } from '../../shared/Drawer';
 import type { ConfigPolicyAppliesToSummary } from '../appliesToSummary';
 import type { ConfigPolicyReach } from './appliesToApi';
+// Creating a group from the picker has its own suites (CreateGroupTarget.test.tsx, TargetPicker.test.tsx).
+vi.mock('./CreateGroupTarget', () => ({ default: () => null }));
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({ ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -40,6 +49,8 @@ beforeEach(async () => {
   await i18n.changeLanguage('en');
   fetchWithAuth.mockReset();
   showToast.mockReset();
+  useAssignmentPreview.mockReset();
+  useAssignmentPreview.mockImplementation(() => ({}));
   assignments = [ORG_ROW];
   dryRun = () => jsonResponse({ dryRun: true, delta: { added: 5, removed: 0 } });
   apply = () => jsonResponse({ added: [], updated: [], removed: [] }, 201);
@@ -305,6 +316,32 @@ describe('AppliesToPanel', () => {
     renderPanel({ owner: { kind: 'msp' } });
     expect(await screen.findByTestId(`applies-to-row-${PARTNER_ROW}`)).toHaveTextContent('All organizations');
     expect(screen.getByTestId('applies-to-all-orgs')).toBeChecked();
+  });
+
+  it('each live row receives its preview', async () => {
+    assignments = [ORG_ROW, { ...ORG_ROW, id: PARTNER_ROW, level: 'site', targetId: SITE }];
+    useAssignmentPreview.mockImplementation(() => ({
+      [A1]: { state: 'ready', count: 12, href: '/devices#a', inOrganization: null, evaluating: false },
+      [PARTNER_ROW]: { state: 'ready', count: 3, href: '/devices#b', inOrganization: null, evaluating: false },
+    }));
+    renderPanel();
+    await screen.findByTestId(`applies-to-row-${A1}`);
+    expect(screen.getByTestId(`applies-to-row-count-${A1}`)).toHaveTextContent('12 devices you can see');
+    expect(screen.getByTestId(`applies-to-row-count-${PARTNER_ROW}`)).toHaveTextContent('3 devices you can see');
+    const last = useAssignmentPreview.mock.calls.at(-1)!;
+    expect((last[0] as { key: string }[]).map((r) => r.key)).toEqual([A1, PARTNER_ROW]);
+    expect(last[1]).toEqual(ORG_OWNER);
+    expect(last[2]).toBe(POLICY);
+  });
+
+  it('a removed row shows no count', async () => {
+    useAssignmentPreview.mockImplementation(() => ({
+      [A1]: { state: 'ready', count: 12, href: '/devices#a', inOrganization: null, evaluating: false },
+    }));
+    renderPanel();
+    expect(await screen.findByTestId(`applies-to-row-count-${A1}`)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`applies-to-row-remove-${A1}`));
+    expect(screen.queryByTestId(`applies-to-row-count-${A1}`)).toBeNull();
   });
 
   it('a failed load says so and can retry', async () => {

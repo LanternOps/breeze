@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPatchesSnapshot, type PatchesSnapshotInput } from './patchJobSnapshot';
+import { buildPatchesSnapshot, readSnapshotRingSwitches, type PatchesSnapshotInput } from './patchJobSnapshot';
 
 function makePolicyLocal(overrides: {
   settings?: Partial<PatchesSnapshotInput['settings']>;
@@ -21,6 +21,8 @@ function makePolicyLocal(overrides: {
       autoApprove: { security: true },
       appRules: [],
       featureUpdates: { mode: 'block' },
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       ...overrides.ring,
     },
   };
@@ -38,6 +40,8 @@ describe('buildPatchesSnapshot', () => {
           { source: 'custom', packageId: 'corp-tool', action: 'pin', pinnedVersion: '1.2.3' },
         ],
         featureUpdates: { mode: 'pin', product: 'windows-11', targetVersion: '25H2' },
+        holdFailingVersions: false,
+        restorePreviousOnMissing: false,
       },
     }));
 
@@ -54,6 +58,8 @@ describe('buildPatchesSnapshot', () => {
         { source: 'custom', packageId: 'corp-tool', action: 'pin', pinnedVersion: '1.2.3' },
       ],
       ringFeatureUpdates: { mode: 'pin', product: 'windows-11', targetVersion: '25H2' },
+      ringHoldFailingVersions: false,
+      ringRestorePreviousOnMissing: false,
       ringValidation: {
         classification: 'valid_ring',
         valid: true,
@@ -117,5 +123,37 @@ describe('buildPatchesSnapshot', () => {
       classification: 'missing_target',
       valid: false,
     });
+  });
+});
+
+// #14133: a job frozen before the ring switches existed carries neither key.
+// The columns default to on, so the job means on.
+describe('readSnapshotRingSwitches', () => {
+  it('an old snapshot without the keys resolves both switches to true', () => {
+    const old = {
+      ringId: 'ring-1', ringName: 'Pilot Ring', categoryRules: [], categories: [], excludeCategories: [],
+      autoApprove: {}, sources: ['os'], ringAppRules: [], ringFeatureUpdates: { mode: 'block' },
+      ringValidation: { classification: 'valid_ring', valid: true },
+    };
+    expect(readSnapshotRingSwitches(old)).toEqual({ holdFailingVersions: true, restorePreviousOnMissing: true });
+  });
+
+  it('a missing or non-object snapshot resolves both switches to true', () => {
+    expect(readSnapshotRingSwitches(null)).toEqual({ holdFailingVersions: true, restorePreviousOnMissing: true });
+    expect(readSnapshotRingSwitches(undefined)).toEqual({ holdFailingVersions: true, restorePreviousOnMissing: true });
+  });
+
+  it('reads switches the snapshot froze, including false', () => {
+    const snapshot = buildPatchesSnapshot(makePolicyLocal({
+      ring: { holdFailingVersions: false, restorePreviousOnMissing: true },
+    }));
+    // Round-trip through JSON, as the jsonb column does.
+    const stored = JSON.parse(JSON.stringify(snapshot));
+    expect(readSnapshotRingSwitches(stored)).toEqual({ holdFailingVersions: false, restorePreviousOnMissing: true });
+  });
+
+  it('a malformed value falls back to the column default (true)', () => {
+    expect(readSnapshotRingSwitches({ ringHoldFailingVersions: 'no', ringRestorePreviousOnMissing: 0 }))
+      .toEqual({ holdFailingVersions: true, restorePreviousOnMissing: true });
   });
 });

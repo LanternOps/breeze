@@ -82,6 +82,11 @@ export const TIER2_ACTIONS: Record<string, string[]> = {
   // launch kinds, derived from SPECIALIST_KIND_POLICY (leaf data module).
   launch_specialist: [...CHAT_TIER2_SPECIALIST_KINDS],
   manage_policy_feature_link: ['describe', 'list'], // list is a pure read (#10412); add/update/remove keep their tiers
+  // Breeze's own catalogue of monitor kinds and their condition shapes: it reads no tenant data. The tool tells the
+  // model to call it first, so it was a card before every monitor. Every write keeps base tier 3.
+  manage_monitor_definitions: ['describe'],
+  // A pure read of the deliverables domain; create / update / delete keep base tier 2 with a card.
+  manage_key_dates: ['list'],
   // EDR response actions (#8167 W03, spec §4.10): a scan is non-disruptive,
   // so it runs without approval. The tool's base tier is 3, so every OTHER
   // action — isolate, release, and any value not offered yet (no adapter
@@ -227,19 +232,16 @@ export const TIER2_ACTIONS: Record<string, string[]> = {
   //   - file_read: arbitrary-file exfiltration off a root/LocalSystem agent
   //     (same privileged-read rationale as file_operations read).
   //   - kill_process, start/stop/restart_service: mutating.
-  //   - list_services: agent/internal/remote/tools/services_{windows,linux}.go
-  //     populates ServiceInfo.Path from the service's full binary path/command
-  //     line (config.BinaryPathName / ExecStart), only length-truncated, never
-  //     credential-redacted. Legacy and third-party services routinely embed
-  //     secrets there (e.g. `-p <password>`, DB connection strings) — same
-  //     exfiltration class as file_read.
   //   - event_logs_query: logName is a free-form, caller-controlled string
   //     with no denylist excluding Security — combined with the raw, unredacted
   //     Message field (agent/internal/remote/tools/eventlogs_windows.go), a
   //     Security-log query can surface a mistyped password landing in a 4625
   //     failed-logon Account Name, or any credential/PII another app logged.
-  // Both would let an AI actor pull that content into its context with zero
+  // Either would let an AI actor pull that content into its context with zero
   // human review under auto_approve session mode.
+  //
+  // list_services is a read here: this command and manage_services:list give
+  // the assistant a fixed set of fields (aiServiceList.ts).
   //
   // #7906 narrows the event_logs_query case WITHOUT a static entry here: in
   // an interactive chat session only, a System/Setup query with no XPath and
@@ -251,6 +253,7 @@ export const TIER2_ACTIONS: Record<string, string[]> = {
     'event_logs_list',
     'file_list',
     'list_processes',
+    'list_services',
   ],
   // Fleet tools — Tier 2 actions (auto-execute + audit)
   manage_configuration_policy: ['activate', 'deactivate'],
@@ -309,9 +312,11 @@ export const TIER2_ACTIONS: Record<string, string[]> = {
 // prompt.
 export const TIER2_READONLY_ACTIONS: Record<string, string[]> = {
   manage_policy_feature_link: ['describe', 'list'],
+  manage_monitor_definitions: ['describe'],
+  manage_key_dates: ['list'],
   // Full-control W14 PR B (#6784): what the next billing run would bill — no write anywhere.
   manage_contracts: ['preview_invoice'],
-  execute_command: ['event_logs_list', 'file_list', 'list_processes'],
+  execute_command: ['event_logs_list', 'file_list', 'list_processes', 'list_services'],
   // Full-control W13 PR B (#6783): channel names and sizes only; query / get_event return event text and are tier 3
   // (#12453: a chat-session System / Setup query / get_event resolves Tier-2 read-only in checkGuardrails instead).
   browse_device_event_log: ['list_logs'],
@@ -338,6 +343,7 @@ export const TIER2_READONLY_TOOLS = new Set<string>([
   'list_contracts',
   // Deliverable template sets W05 (#5573): a pure read, like list_contracts.
   'list_deliverable_templates',
+  'list_deliverables',
   'list_invoices',
   'list_org_documents',
   'list_quotes',
@@ -450,7 +456,7 @@ export const TIER1_READ_ACTIONS: Record<string, readonly string[]> = {
   // Full-control W12 (#6782): the software reads.
   manage_software_catalog: ['list', 'get'],
   manage_software_deployments: ['list', 'get', 'summary', 'results'],
-  manage_software_inventory: ['list', 'names', 'devices'],
+  manage_software_inventory: ['list', 'names', 'devices', 'remove_preview'],
   // Full-control W13 (#6783): the device-record reads.
   manage_device_function: ['get'],
   manage_device_links: ['list', 'get', 'for_device'],
@@ -681,7 +687,7 @@ export const TIER3_ACTIONS: Record<string, string[]> = {
   ],
   manage_software_deployments: ['create', 'retry'],
   manage_device_software: ['update', 'uninstall'],
-  manage_software_inventory: ['approve', 'deny', 'clear'],
+  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removal'],
   manage_custom_fields: ['delete_definition', 'set_values'],
   // Full-control W13 (#6783): see TIER3_SUPERVISED_ACTIONS.
   manage_device_function: ['set'],
@@ -1080,6 +1086,9 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   // - deployment create/retry dispatch software_install; device-software update/uninstall queue a device command;
   // - inventory approve/deny/clear append to (or remove from) the org's default allow/blocklist, which with an
   //   enforcing policy drives auto-uninstall (plan fact 5);
+  // - inventory remove (#8959 W7, OD-6 ruled A: one approver) queues an uninstall on up to 500 devices; its approval
+  //   pins the organization, title, keepRemoving and the exact device ids (pinnedEffectPolicy.ts). stop_removal
+  //   cancels a title's removal commands no device has claimed yet;
   // - a custom-field definition delete cascades every device's value (irreversible); a value write changes installer
   //   arguments and dynamic-group targeting (quorum QW1; set_values returns the previous values).
   manage_software_catalog: [
@@ -1088,7 +1097,7 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   ],
   manage_software_deployments: ['create', 'retry'],
   manage_device_software: ['update', 'uninstall'],
-  manage_software_inventory: ['approve', 'deny', 'clear'],
+  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removal'],
   manage_custom_fields: ['delete_definition', 'set_values'],
   // Full-control W13 (#6783, plan class review). One approver (the requester):
   // - a device function is an ALLOWED execution-targeting filter (filterEngine.ts field table): setting or clearing it
@@ -1543,6 +1552,12 @@ export interface GuardrailContext {
    * the same switch through its own verified path in runLoop.ts, never this flag.
    */
   wispUnattendedReads?: true;
+  /**
+   * The second consent on that switch: the live ceiling also covers the named
+   * event logs (`UNATTENDED_EVENT_LOGS`). Set, honored and stripped exactly like
+   * `wispUnattendedReads`, and nothing without it.
+   */
+  wispUnattendedEventLogs?: true;
 }
 
 /** A `run_script` call that names a proposal instead of a library script. */
@@ -2852,6 +2867,11 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     approve: { resource: 'devices', action: 'write' },
     deny: { resource: 'devices', action: 'write' },
     clear: { resource: 'devices', action: 'write' },
+    // #8959 W7: POST /software-inventory/remove/preview, /remove and /removals/stop all take devices.execute;
+    // remove with keepRemoving adds devices.write (inputConditionalExtraPermissions).
+    remove_preview: { resource: 'devices', action: 'execute' },
+    remove: { resource: 'devices', action: 'execute' },
+    stop_removal: { resource: 'devices', action: 'execute' },
   },
   manage_fleet_findings: { resource: 'devices', action: 'write' },
   manage_custom_fields: { resource: 'devices', action: 'write' },
@@ -3253,7 +3273,7 @@ interface GuardrailCheckCommon {
    */
   pinnedDeviceEventLogRead?: PinnedDeviceEventLogRead;
   /**
-   * #10973: set only when `wispUnattendedReads` lowered a Security query to Tier
+   * #10973: set only when `wispUnattendedReads` lowered an event-log read to Tier
    * 2. The chat gate dispatches this classified call, never the raw input.
    */
   wispUnattendedRead?: WispUnattendedRead;
@@ -3373,6 +3393,29 @@ function buildProposalDenyReason(denyReason: ProposalContextDenyReason | undefin
 }
 
 /**
+ * #10973: an event-log read the grantor's unattended-reads consents cover, as a
+ * Tier-2 call with an audit row, or null. The callers have already established
+ * an interactive chat (`chatSession`).
+ */
+function unattendedEventLogRead(
+  toolName: string,
+  action: string | undefined,
+  input: Record<string, unknown>,
+  context: GuardrailContext,
+): GuardrailCheck | null {
+  if (context.wispUnattendedReads !== true) return null;
+  const read = classifyWispUnattendedRead(toolName, input, { eventLogs: context.wispUnattendedEventLogs === true });
+  if (read?.kind !== 'security_event_query' && read?.kind !== 'event_log_query') return null;
+  return {
+    tier: 2,
+    allowed: true,
+    requiresApproval: false,
+    wispUnattendedRead: read,
+    description: buildApprovalDescription(toolName, action, input, context)
+  };
+}
+
+/**
  * Check guardrails for a tool invocation.
  * Returns the effective tier and whether approval is needed.
  */
@@ -3460,6 +3503,12 @@ export function checkGuardrails(
         description: buildApprovalDescription(toolName, action, input, context)
       };
     }
+    // A named log under the second unattended-reads consent. Here for the same
+    // reason: query / get_event are in TIER3_ACTIONS.
+    if (toolName === 'browse_device_event_log') {
+      const lowered = unattendedEventLogRead(toolName, action, input, context);
+      if (lowered) return lowered;
+    }
   }
 
   if (action && TIER3_ACTIONS[toolName]?.includes(action)) {
@@ -3515,19 +3564,9 @@ export function checkGuardrails(
     // #10973: the grant-level switch. Not read-only: this read is Tier 2 only
     // because the grantor opted in, so it keeps a Tier-2 audit row and no
     // read-only presentation. Registry reads and set_device_context are Tier 2
-    // already; only this one needs lowering.
-    if (context.wispUnattendedReads === true) {
-      const wispUnattendedRead = classifyWispUnattendedRead(toolName, input);
-      if (wispUnattendedRead?.kind === 'security_event_query') {
-        return {
-          tier: 2,
-          allowed: true,
-          requiresApproval: false,
-          wispUnattendedRead,
-          description: buildApprovalDescription(toolName, action, input, context)
-        };
-      }
-    }
+    // already; only the event-log reads need lowering.
+    const lowered = unattendedEventLogRead(toolName, action, input, context);
+    if (lowered) return lowered;
   }
 
   // Use base tier from tool registration. Split by literal tier (rather than
@@ -3978,9 +4017,9 @@ export function checkAgentGuardrails(
 ): AgentGuardrailCheck {
   // #7906: the chat-session opt-in is never honored for an agent run, even if
   // a caller hands it in — headless principals keep event_logs_query at Tier 3.
-  // #10973: the same for the unattended-reads flag.
-  const agentContext = context?.chatSession || context?.wispUnattendedReads
-    ? { ...context, chatSession: undefined, wispUnattendedReads: undefined }
+  // #10973: the same for the unattended-reads flags.
+  const agentContext = context?.chatSession || context?.wispUnattendedReads || context?.wispUnattendedEventLogs
+    ? { ...context, chatSession: undefined, wispUnattendedReads: undefined, wispUnattendedEventLogs: undefined }
     : context;
   const base: GuardrailCheck = opts.resolvedTier === 1 && isFlowToolName(toolName)
     ? { tier: 1, allowed: true, requiresApproval: false, readOnly: true, description: `Run ${toolName}` }
@@ -4298,6 +4337,11 @@ function inputConditionalExtraPermissions(
       || (action === 'update_version' && versionUpdateChangesInstaller(input))) {
       return [{ resource: 'devices', action: 'execute' }];
     }
+  }
+  // POST /software-inventory/remove (#8959 W4a): keepRemoving also writes the organization's Default Blocklist, so
+  // the route asks for devices.write on top of devices.execute, the gate of POST /keep-removing.
+  if (toolName === 'manage_software_inventory' && action === 'remove' && input.keepRemoving === true) {
+    return [{ resource: 'devices', action: 'write' }];
   }
   return [];
 }
@@ -4927,9 +4971,11 @@ export function buildApprovalDescription(
     case 'file_operations':
       // #9853: a permanent delete cannot be restored from the agent trash; the
       // approver must see that before approving.
-      parts.push(action === 'delete' && input.permanent === true
-        ? `File delete (permanent, cannot be restored): ${input.path}`
-        : `File ${action}: ${input.path}`);
+      // A rename moves the file, and the agent replaces whatever is at the new
+      // path, so the approver sees both.
+      if (action === 'delete' && input.permanent === true) parts.push(`File delete (permanent, cannot be restored): ${input.path}`);
+      else if (action === 'rename') parts.push(`File rename: ${input.path} to ${input.newPath} (replaces any file already there)`);
+      else parts.push(`File ${action}: ${input.path}`);
       break;
 
     case 'diagnose_connectivity':
@@ -5014,6 +5060,11 @@ export function buildApprovalDescription(
 
     case 'manage_startup_items':
       parts.push(`${action?.toUpperCase()} startup item "${input.itemName}"`);
+      {
+        const program = input.itemPath === '' ? 'program not shown' : (input.itemPath as string | undefined)?.slice(0, 200);
+        const about = [input.itemType, program].filter(Boolean).join(', ');
+        if (about) parts.push(`(${about})`);
+      }
       if (input.deviceId) parts.push(`on device ${(input.deviceId as string).slice(0, 8)}...`);
       if (input.reason) parts.push(`(${(input.reason as string).slice(0, 50)})`);
       break;

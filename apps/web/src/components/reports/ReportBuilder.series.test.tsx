@@ -19,6 +19,17 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 
+// The picker has its own tests; here a stub records its props and emits ids.
+vi.mock('./ReportDeviceScopeField', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ReportDeviceScopeField')>()),
+  ReportDeviceScopeField: (props: { orgId: string | null; series: boolean; value: string[]; onChange: (ids: string[]) => void; onUnavailableGroupsChange?: (ids: string[]) => void }) => (
+    <div data-testid="report-device-scope" data-series={String(props.series)} data-org={props.orgId ?? ''} data-value={props.value.join(',')}>
+      <button type="button" data-testid="stub-pick-groups" onClick={() => props.onChange(['11111111-1111-4111-8111-111111111111'])} />
+      <button type="button" data-testid="stub-mark-unavailable" onClick={() => props.onUnavailableGroupsChange?.(['11111111-1111-4111-8111-111111111111'])} />
+    </div>
+  ),
+}));
+
 // W01's real OrgPickerField / useReportTargetOrg run here: with two orgs and no
 // focused org, its picker is visible and its org-required guard is armed.
 import ReportBuilder from './ReportBuilder';
@@ -105,7 +116,7 @@ describe('ReportBuilder — one report per organization (W03)', () => {
     render(<ReportBuilder mode="create" />);
     await user.click(await screen.findByTestId('covers-mode-series'));
     expect(screen.getByTestId('series-filters-disabled-note')).toBeInTheDocument();
-    expect(screen.getByTestId('report-builder-filter-mode-advanced')).toBeDisabled();
+    expect(screen.queryByTestId('report-builder-filter-mode-advanced')).toBeNull();
     await user.click(screen.getByRole('button', { name: /add condition/i }));
     const field = screen.getByRole('combobox', { name: 'Filter field' });
     expect(within(field).queryByRole('option', { name: 'Site' })).toBeNull();
@@ -153,5 +164,52 @@ describe('ReportBuilder — one report per organization (W03)', () => {
     render(<ReportBuilder mode="create" />);
     await screen.findByTestId('report-builder-submit');
     expect(screen.queryByTestId('report-builder-covers')).toBeNull();
+  });
+});
+
+describe('ReportBuilder — series device group scope (#13138)', () => {
+  const GROUP = '11111111-1111-4111-8111-111111111111';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    jwt.scope = 'partner';
+    useOrgStore.setState({
+      currentOrgId: null,
+      organizations: [
+        { id: 'o-1', partnerId: 'p-1', name: 'Acme', status: 'active', createdAt: '' },
+        { id: 'o-2', partnerId: 'p-1', name: 'Birch', status: 'active', createdAt: '' },
+      ],
+    });
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === '/reports/series' && init?.method === 'POST') return ok({ series: { id: 's-new' }, targets: [], orgs: [] }, 201);
+      if (url === '/reports/series/recipients/preview') return ok({ totalCustomerRecipients: 2, orgCount: 2, orgsWithoutCustomerRecipient: [] });
+      return ok({ data: { rows: [] } });
+    });
+  });
+
+  it('puts the picker in partner mode and keeps a partner group in the series config', async () => {
+    const user = userEvent.setup();
+    render(<ReportBuilder mode="create" defaultValues={{ name: 'Fleet', type: 'device_inventory', schedule: 'weekly' }} />);
+    await user.click(await screen.findByTestId('covers-mode-series'));
+    expect((await screen.findByTestId('report-device-scope')).dataset.series).toBe('true');
+    await user.click(screen.getByTestId('stub-pick-groups'));
+    await user.click(screen.getByTestId('series-target-mode-all'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(calls('/reports/series', 'POST')).toHaveLength(1));
+    const body = JSON.parse(String((calls('/reports/series', 'POST')[0][1] as { body: string }).body));
+    expect(body.config.filters).toEqual({ groupIds: [GROUP] });
+  });
+
+  it('drops a group the partner picker does not list', async () => {
+    const user = userEvent.setup();
+    render(<ReportBuilder mode="create" defaultValues={{ name: 'Fleet', type: 'device_inventory', schedule: 'weekly' }} />);
+    await user.click(await screen.findByTestId('covers-mode-series'));
+    await user.click(await screen.findByTestId('stub-pick-groups'));
+    await user.click(screen.getByTestId('stub-mark-unavailable'));
+    await user.click(screen.getByTestId('series-target-mode-all'));
+    await user.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(calls('/reports/series', 'POST')).toHaveLength(1));
+    const body = JSON.parse(String((calls('/reports/series', 'POST')[0][1] as { body: string }).body));
+    expect(body.config.filters?.groupIds).toBeUndefined();
   });
 });

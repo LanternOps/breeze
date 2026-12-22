@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,10 +57,22 @@ type wsSession struct {
 	ignoreRA bool // legacy-retry cohort: ignores Retry-After
 	simClose atomic.Int32
 
+	// The live connection's; used only by serve and the frames it reads.
+	link link
+
 	drainMu   sync.Mutex
 	drainSet  bool
 	drainWith time.Duration
 	drainEnds time.Time
+}
+
+// link is what one connection agreed on.
+type link struct {
+	session   string // announced on the upgrade
+	since     time.Time
+	reconnect bool // not the first connection of the run
+	helloSent bool
+	replay    *resultReplay
 }
 
 // newPacerRand is the deterministic per-agent source behind the pacer, so a
@@ -92,6 +105,30 @@ func (s *wsSession) setDrain(within time.Duration) {
 		return
 	}
 	s.drainSet, s.drainWith, s.drainEnds = true, within, nowFn().Add(within+drainHintGrace)
+}
+
+// parseDrainFrame mirrors internal/websocket/drain.go parseDrainHint, which is
+// unexported: reconnectWithinMs must be a present, non-negative JSON integer
+// (no null, string, boolean, fraction or exponent); setDrain clamps it.
+func parseDrainFrame(raw []byte) (time.Duration, bool) {
+	var msg struct {
+		ReconnectWithinMs json.RawMessage `json:"reconnectWithinMs"`
+	}
+	if json.Unmarshal(raw, &msg) != nil {
+		return 0, false
+	}
+	v := strings.TrimSpace(string(msg.ReconnectWithinMs))
+	if v == "" || (v[0] != '-' && (v[0] < '0' || v[0] > '9')) {
+		return 0, false
+	}
+	ms, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || ms < 0 {
+		return 0, false
+	}
+	if ms > agentws.MaxDrainWithin.Milliseconds() {
+		return agentws.MaxDrainWithin, true
+	}
+	return time.Duration(ms) * time.Millisecond, true
 }
 
 // takeDrain returns the live hint and clears it; -1 when there is none.
@@ -149,7 +186,8 @@ func (s *wsSession) Run(ctx context.Context) {
 	established := 0
 	for ctx.Err() == nil {
 		started := time.Now()
-		conn, status, retryAfter, err := s.dial(ctx)
+		session := s.agent.store.session()
+		conn, status, retryAfter, err := s.dial(ctx, session)
 		if err != nil {
 			rec.WSConnectFailed()
 			if s.ignoreRA {
@@ -163,7 +201,7 @@ func (s *wsSession) Run(ctx context.Context) {
 		rec.WSConnected(established > 0, time.Since(started))
 		established++
 		connStart := nowFn()
-		code := s.serve(ctx, conn)
+		code := s.serve(ctx, conn, link{session: session, since: connStart, reconnect: established > 1})
 		rec.WSDisconnected()
 		// A socket the simulator drops itself (drop-sockets) models a
 		// client-side network drop: no close frame, so abnormal, not local.
@@ -173,9 +211,10 @@ func (s *wsSession) Run(ctx context.Context) {
 	}
 }
 
-func (s *wsSession) dial(ctx context.Context) (*gws.Conn, int, time.Duration, error) {
+func (s *wsSession) dial(ctx context.Context, session string) (*gws.Conn, int, time.Duration, error) {
 	d := gws.Dialer{HandshakeTimeout: wsHandshake, Proxy: http.ProxyFromEnvironment}
 	header := http.Header{"Authorization": {"Bearer " + s.agent.identity().AuthToken}}
+	header.Set(agentws.AgentSessionHeader, session)
 	start := time.Now()
 	conn, resp, err := d.DialContext(ctx, s.url(), header)
 	status := 0
@@ -194,7 +233,7 @@ func (s *wsSession) dial(ctx context.Context) (*gws.Conn, int, time.Duration, er
 // serve runs one socket until it ends and returns the close code the pacer
 // should see: the server's close frame, the code the simulator stood in for
 // (drain-sockets), or 0 when the socket dropped without a close frame.
-func (s *wsSession) serve(ctx context.Context, conn *gws.Conn) int {
+func (s *wsSession) serve(ctx context.Context, conn *gws.Conn, l link) int {
 	s.simClose.Store(0)
 	s.drainMu.Lock()
 	s.drainSet = false // a hint belongs to one socket
@@ -207,6 +246,11 @@ func (s *wsSession) serve(ctx context.Context, conn *gws.Conn) int {
 	rec.SocketUp()
 	s.agent.hub.add(conn, s)
 	stop := make(chan struct{})
+	l.replay = &resultReplay{s: s, stop: stop}
+	s.link = l
+	if s.agent.store.session() != l.session {
+		_ = conn.Close() // the process that dialled was killed meanwhile
+	}
 	defer func() {
 		s.agent.hub.remove(conn)
 		rec.SocketDown()
@@ -278,9 +322,17 @@ func (s *wsSession) handle(data []byte) {
 	var probe struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
+		Code string `json:"code"`
 	}
 	if json.Unmarshal(data, &probe) != nil {
 		s.agent.rec.WSFrame("unparseable")
+		return
+	}
+	if probe.Type == "error" && probe.Code != "" { // a refused hello or result shows here
+		s.agent.rec.WSFrame("error " + probe.Code)
+	}
+	if s.handleReconcileFrame(probe.Type, data) {
+		s.agent.rec.WSFrame(probe.Type)
 		return
 	}
 	if (probe.Type == "ack" || probe.Type == "error") && s.handleResultFrame(data) {
@@ -291,11 +343,21 @@ func (s *wsSession) handle(data []byte) {
 	case probe.Type == "ping":
 		s.agent.rec.WSFrame("ping")
 		_ = s.writeJSON(map[string]any{"type": "pong", "timestamp": time.Now().UnixMilli()})
+	case probe.Type == "drain":
+		// A draining API process (W5c, #14262) sends this before it closes
+		// the socket. Handled before the command case, as in client.go, so a
+		// drain frame is never run as a command.
+		s.agent.rec.WSFrame("drain")
+		if within, ok := parseDrainFrame(data); ok {
+			s.setDrain(within)
+		}
 	case probe.ID != "":
 		var cmd agentws.Command
-		if json.Unmarshal(data, &cmd) == nil {
-			s.agent.enqueue(cmd, "ws")
+		if json.Unmarshal(data, &cmd) != nil {
+			s.agent.rec.WSFrame("unparseable")
+			return
 		}
+		s.agent.enqueue(cmd, "ws", s.link.session)
 	default:
 		kind := probe.Type
 		if kind == "" {

@@ -94,19 +94,34 @@ export async function seedDue(tx: Tx, gate: NonNullable<Awaited<ReturnType<typeo
   if (last?.completedAt && (last.status === 'failed' || deferredSlice(result))) {
     // The eligibility deadline consumes a job once, but the streak spans
     // deadlines. Promotion changes the ordinal and epoch, resetting it.
+    // Graceful service stops and updates can report the same text. They
+    // skip backoff only if startup reconciliation marked the job and the
+    // same progress and streak limits apply.
+    const frame = last.result as {agentRestarted?: boolean; seedBytesCovered?: number; seedFilesCovered?: number} | null;
+    const interruptedWithProgress = last.status === 'failed' && frame?.agentRestarted === true &&
+      ((frame.seedBytesCovered ?? 0) > (series.bytesCovered ?? 0) ||
+       (frame.seedFilesCovered ?? 0) > (series.filesCovered ?? 0));
+    let prompt = false;
     let previousEmpty = 0;
-    if (emptySlice(result)) {
+    if (emptySlice(result) || interruptedWithProgress) {
       const previous = await tx.select({result: backupJobs.seedResult}).from(backupJobs).where(and(
         eq(backupJobs.seedSeriesId, series.id), eq(backupJobs.orgId, series.orgId),
         eq(backupJobs.deviceId, series.deviceId), eq(backupJobs.seedBaseEpoch, series.epoch),
         eq(backupJobs.seedOrdinal, series.nextOrdinal), isNotNull(backupJobs.completedAt),
         sql`${backupJobs.id} <> ${last.id}`,
-        sql`coalesce(${backupJobs.seedResult}->>'seedStopReason', '') NOT IN
+        interruptedWithProgress ? undefined : sql`coalesce(${backupJobs.seedResult}->>'seedStopReason', '') NOT IN
           ('stop_requested', 'deferred_for_update', 'deferred_for_reboot')`,
       )).orderBy(desc(backupJobs.completedAt), desc(backupJobs.id)).limit(2);
-      previousEmpty = previous.filter(job => emptySlice(job.result)).length;
+      if (interruptedWithProgress) {
+        prompt = previous.length < 2 || previous.some(job =>
+          (job.result as {agentRestarted?: boolean} | null)?.agentRestarted !== true);
+      } else {
+        previousEmpty = previous.filter(job => emptySlice(job.result)).length;
+      }
     }
-    const retry = retryFields(series.consecutiveFailures, last.completedAt, result, previousEmpty);
+    const retry = prompt
+      ? {consecutiveFailures: series.consecutiveFailures, nextEligibleAt: new Date(+last.completedAt + 1)}
+      : retryFields(series.consecutiveFailures, last.completedAt, result, previousEmpty);
     await tx.update(seeds).set({...retry, updatedAt: now}).where(eq(seeds.id, series.id));
     Object.assign(series, retry);
   }

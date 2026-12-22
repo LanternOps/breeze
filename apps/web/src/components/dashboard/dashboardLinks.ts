@@ -12,7 +12,7 @@
 //   `exempt` with a reason; the alert / vulnerability / security / patch waves
 //   flip them.
 import type { FilterCondition } from '@breeze/shared';
-import { devicesListHref } from '../devices/list/devicesHref';
+import { deviceGroupDevicesHref, devicesListHref } from '../devices/list/devicesHref';
 import { encodeAlertsHash } from '../alerts/alertsHash';
 import { encodeVulnHash, type VulnHashInput } from '../vulnerabilities/vulnHash';
 import { encodeThreatsHash } from '../security/threatsHash';
@@ -25,6 +25,8 @@ export type MetricKind = 'count' | 'affected' | 'section' | 'exempt';
 /** What an href builder may read. Only what the registry actually needs. */
 export interface DashboardData {
   devices?: DeviceStats | null;
+  /** The device group a Device groups card row counts. */
+  groupId?: string;
 }
 
 export interface MetricDef {
@@ -345,6 +347,19 @@ export const DASHBOARD_METRICS = {
     href: () => vulnCvesHref({ patchAvailable: true }),
     visible: vulnGate,
     testId: 'dashboard-vuln-patch-ready-link',
+  },
+
+  // --- Device groups card (#13139) -----------------------------------------
+  'dashboardGroups.count': {
+    // The count is POST /devices/query/counts over the state this link opens
+    // (dashboardGroupCounts.ts), so it equals the list's rows.
+    kind: 'count',
+    href: (d) => (d.groupId ? deviceGroupDevicesHref(d.groupId) : null),
+    visible: DEVICES_GATE,
+  },
+  'dashboardGroups.otherOrgs': {
+    kind: 'exempt',
+    reason: "Counts the user's own dashboard settings (groups of other organizations), not devices.",
   },
 } as const satisfies Record<string, MetricDef>;
 

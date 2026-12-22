@@ -17,7 +17,7 @@ import { zValidator } from '../lib/validation';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
 import { softwareCatalog, softwareInstallMethods } from '../db/schema';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS } from '../services/permissions';
 import { resolveScopedOrgId, type AuthScopeContext } from '../services/softwareVersionShared';
@@ -64,6 +64,23 @@ export async function loadOwnedCatalogItem(catalogId: string, orgId: string) {
   return item;
 }
 
+/**
+ * #13183: the package a fleet deployment names, read with no organization
+ * selected. Only for a partner caller with access to every organization
+ * (`canManagePartnerWidePolicies`), and only a package owned by that caller's
+ * partner. `undefined`: not this caller's path, or an organization's package,
+ * which still needs an organization (today's answer stands). `null`: not found
+ * (unknown, archived, or another partner's).
+ */
+async function loadOwnPartnerCatalogItem(auth: AuthContext, catalogId: string) {
+  if (auth.scope !== 'partner' || !auth.partnerId || !canManagePartnerWidePolicies(auth)) return undefined;
+  const [item] = await db.select().from(softwareCatalog)
+    .where(and(eq(softwareCatalog.id, catalogId), isNull(softwareCatalog.deletedAt))).limit(1);
+  if (item && item.orgId !== null) return undefined;
+  if (!item || item.partnerId !== auth.partnerId) return null;
+  return item;
+}
+
 async function loadInstallMethod(catalogId: string, methodId: string) {
   const [method] = await db.select().from(softwareInstallMethods)
     .where(and(eq(softwareInstallMethods.id, methodId), eq(softwareInstallMethods.catalogId, catalogId)))
@@ -76,10 +93,19 @@ softwareInstallMethodRoutes.get(
   requireScope('organization', 'partner', 'system'),
   requireInstallMethodRead,
   async (c) => {
-    const auth = c.get('auth') as AuthScopeContext;
-    const orgResult = resolveScopedOrgId(auth, c.req.query('orgId'));
-    if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
-    const item = await loadOwnedCatalogItem(c.req.param('id')!, orgResult.orgId);
+    const auth = c.get('auth');
+    const requestedOrgId = c.req.query('orgId');
+    const orgResult = resolveScopedOrgId(auth as AuthScopeContext, requestedOrgId);
+    let item: Awaited<ReturnType<typeof loadOwnedCatalogItem>>;
+    if ('error' in orgResult) {
+      // No organization: a full-access partner caller may still read its own
+      // partner's package (fleet deployments, #13183).
+      const partnerItem = requestedOrgId === undefined ? await loadOwnPartnerCatalogItem(auth, c.req.param('id')!) : undefined;
+      if (partnerItem === undefined) return c.json({ error: orgResult.error }, orgResult.status);
+      item = partnerItem;
+    } else {
+      item = await loadOwnedCatalogItem(c.req.param('id')!, orgResult.orgId);
+    }
     if (!item) return c.json({ error: 'Catalog item not found or access denied' }, 404);
 
     const methods = await db.select().from(softwareInstallMethods)

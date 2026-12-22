@@ -259,8 +259,27 @@ require_grep 'releaseArtifactManifest' apps/api/src/services/installerBuilder.ts
   "installer fallback fetches must use API-side release artifact manifest verification"
 require_grep 'RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS' apps/api/src/services/releaseArtifactManifest.ts \
   "API release artifact verification must pin an Ed25519 public-key trust root"
-require_grep 'verifySignature' apps/api/src/services/releaseArtifactManifest.ts \
-  "API release artifact verification must verify Ed25519 signatures in Node"
+# The Ed25519 verify itself lives in services/signedFeed/keys.ts (shared with the
+# patch advisory feed, which has its own key list). Prove both halves: each
+# release-manifest verification path calls the shared verifier, and the shared
+# verifier calls Node's crypto verify.
+require_grep "^import \\{[^}]*verifyEd25519Signature[^}]*\\} from './signedFeed/keys';\$|^  verifyEd25519Signature,\$" \
+  apps/api/src/services/releaseArtifactManifest.ts \
+  "API release artifact verification must import verifyEd25519Signature from services/signedFeed/keys.ts"
+require_grep "from './signedFeed/keys';\$" apps/api/src/services/releaseArtifactManifest.ts \
+  "API release artifact verification must take its Ed25519 verifier from services/signedFeed/keys.ts"
+require_grep 'const trusted = verifyEd25519Signature\(manifestBytes, signature, publicKeys\);' \
+  apps/api/src/services/releaseArtifactManifest.ts \
+  "API release artifact verification (schema-v1 manifest path) must verify the Ed25519 signature with verifyEd25519Signature"
+require_grep 'return verifyEd25519Signature\(manifestBytes, signatureBytes, publicKeys\);' \
+  apps/api/src/services/releaseArtifactManifest.ts \
+  "API release artifact verification (official-keys-only legacy path) must verify the Ed25519 signature with verifyEd25519Signature"
+require_grep "^import \\{[^}]*verify as verifySignature[^}]*\\} from 'node:crypto';\$" \
+  apps/api/src/services/signedFeed/keys.ts \
+  "shared Ed25519 verifier (services/signedFeed/keys.ts) must use Node's crypto verify"
+require_grep 'return verifySignature\(null, bytes, publicKey, signature\);' \
+  apps/api/src/services/signedFeed/keys.ts \
+  "shared Ed25519 verifier (services/signedFeed/keys.ts) must verify Ed25519 signatures in Node"
 require_grep 'public key is required for GitHub fallback asset verification in production' apps/api/src/services/releaseArtifactManifest.ts \
   "API release artifact verification must fail closed in production without a public-key trust root"
 require_grep 'RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS must be set in production for both BINARY_SOURCE=github' apps/api/src/config/validate.ts \

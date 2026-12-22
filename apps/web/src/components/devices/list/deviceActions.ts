@@ -171,7 +171,8 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
  * The permission each page-only bulk action's API route requires (UX gate; the
  * API re-checks): POST /patches/scan, POST /patches/install and
  * POST /groups/:id/admissions, which needs `devices:write` too
- * (`useDeviceListReview` offers a decision only with both).
+ * (`useDeviceListReview` offers a decision only with both), and
+ * POST /software-inventory/remove.
  */
 export const DEVICE_PAGE_ACTION_PERMISSIONS: Record<
   DevicePageBulkActionId,
@@ -181,6 +182,7 @@ export const DEVICE_PAGE_ACTION_PERMISSIONS: Record<
   'patch-install': { resource: 'devices', action: 'execute' },
   'group-admit': { resource: 'devices', action: 'execute' },
   'group-dismiss': { resource: 'devices', action: 'execute' },
+  'software-remove': { resource: 'devices', action: 'execute' },
 };
 
 /** `resource:action` of a page-only bulk action, as `ObjectAction.permission` names it. */

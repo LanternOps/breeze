@@ -42,6 +42,19 @@ describe('backup AI tools failure fields (#11768)', () => {
     expect(out.failureCause).toBe('helper_stopped');
   });
 
+  it('reports completed job warnings without exposing dispatch fields', () => {
+    const out = withFailureFields({
+      status: 'completed', errorLog: null,
+      seedResult: { warning: 'Review snapshot coverage', internal: true },
+    });
+    expect(out).toMatchObject({ warning: 'Review snapshot coverage', failureSummary: null });
+    expect(out).not.toHaveProperty('seedResult');
+  });
+
+  it.each(['query_backups', 'get_backup_status', 'trigger_backup'])('fences warnings in %s', tool => {
+    expect(RAW_TEXT_FIELDS_BY_TOOL[tool]?.has('warning')).toBe(true);
+  });
+
   it('has nothing to say for a job that did not fail', () => {
     expect(withFailureFields({ id: 'j3', status: 'completed', errorLog: null })).toMatchObject({
       failureCategory: null,

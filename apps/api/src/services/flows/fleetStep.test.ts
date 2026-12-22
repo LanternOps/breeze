@@ -138,6 +138,27 @@ describe('executeFleetStep', () => {
     expect(out).toMatchObject({ kind: 'completed', approvalMode: 'pre_approved' });
   });
 
+  it('a pre-approved run reads group definitions for the run org and its partner (#14682)', async () => {
+    m.select.mockResolvedValue({ kind: 'set', requested: [id(1)], found: [id(1)], warnings: [] });
+    await executeFleetStep(input(), rendered, ctx, deps(binding()));
+    expect(m.groups).toHaveBeenCalledWith({ orgId: ORG, partnerId: PARTNER }, [GROUP]);
+  });
+
+  it('a partner group\'s rule edit after the grant is binding_drift and nothing is dispatched (#14682)', async () => {
+    m.select.mockResolvedValue({ kind: 'set', requested: [id(1)], found: [id(1)], warnings: [] });
+    const granted = buildFleetBinding({
+      publicationId: VERSION, step: STEP, owner, material: fleetScriptMaterialFromSnapshot(snap(), STEP.input), maxTargets: 40,
+      groupDefinitions: { [GROUP]: 'a'.repeat(64) },
+    });
+    m.groups.mockResolvedValue({ [GROUP]: 'b'.repeat(64) });
+    const out = await executeFleetStep(input(), rendered, ctx, deps(granted));
+    expect(out).toMatchObject({ kind: 'failed', code: 'binding_drift', message: expect.stringContaining('dynamic group definition changed') });
+    expect(m.execute).not.toHaveBeenCalled();
+    // The same rule (members moved under it): the digest is unchanged and the run dispatches.
+    m.groups.mockResolvedValue({ [GROUP]: 'a'.repeat(64) });
+    expect(await executeFleetStep(input(), rendered, ctx, deps(granted))).toMatchObject({ kind: 'completed', approvalMode: 'pre_approved' });
+  });
+
   it('count above maxTargets is binding_drift before dispatch', async () => {
     m.select.mockResolvedValue({ kind: 'set', requested: [id(1), id(2), id(3)], found: [id(1), id(2), id(3)], warnings: [] });
     const out = await executeFleetStep(input(), rendered, ctx, deps(binding(2)));

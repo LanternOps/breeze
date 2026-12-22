@@ -33,7 +33,10 @@ describe('globals.css toast anchor with a drawer open', () => {
   it('moves the stack to the top right at every width', () => {
     const rule = css.match(/html\[data-toast-drawer\]\s*\{([^}]*)\}/);
     expect(rule, 'expected an html[data-toast-drawer] rule').not.toBeNull();
-    expect(rule![1]).toMatch(/--breeze-toast-top:\s*4\.5rem/);
+    // 7rem, not the header's 4.5rem: a drawer whose close is blocked shows a
+    // reason bar under the header (to about 94px, more when it wraps), and the
+    // stack must start below it.
+    expect(rule![1]).toMatch(/--breeze-toast-top:\s*7rem/);
     expect(rule![1]).toMatch(/--breeze-toast-bottom:\s*auto/);
     expect(rule![1]).toMatch(/--breeze-toast-right:\s*1\.5rem/);
     expect(rule![1]).toMatch(/--breeze-toast-left:\s*auto/);

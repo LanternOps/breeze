@@ -133,6 +133,11 @@ import {
 } from './scriptRequesterAuthority';
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS } from './commandResultAcceptance';
 import { reportDeviceCommand } from './deviceCommandReports';
+import {
+  assertNotProtectedSoftwareUninstall,
+  isProtectedSoftwareUninstall,
+  PROTECTED_SOFTWARE_TITLE_MESSAGE,
+} from './softwareProtectedTitles';
 
 export interface CommandPayload {
   [key: string]: unknown;
@@ -822,6 +827,9 @@ export async function queueCommand(
   // is checked first, with the binary-update refusal below. Checked on the
   // caller's payload whatever the options say.
   assertNoRestartSuspendKey(payload);
+  // #8959: no caller may uninstall the Breeze agent or Breeze Assist. A pure
+  // name check, before any read or write.
+  assertNotProtectedSoftwareUninstall(type, payload);
   const bitlockerSuspend = options.bitlockerSuspend === true;
   if (bitlockerSuspend && !isRestartCommandType(type)) {
     throw new Error(`bitlockerSuspend is only for a restart command, not ${type}`);
@@ -1253,6 +1261,8 @@ export async function queueCommandForExecution(
     deferDelivery?: boolean;
   } = {}
 ): Promise<QueueCommandForExecutionResult> {
+  // #8959: answered as an error, like the refusals made outside the seam.
+  if (isProtectedSoftwareUninstall(type, payload)) return { error: PROTECTED_SOFTWARE_TITLE_MESSAGE };
   const res = await dispatchDeviceCommand({
     deviceId,
     type,
@@ -1276,6 +1286,7 @@ export async function queueCommandForExecutionWithSystemPrecheck(
   payload: CommandPayload = {},
   options: NonNullable<Parameters<typeof queueCommandForExecution>[3]> & { expectedOrgId: string },
 ): Promise<QueueCommandForExecutionResult> {
+  if (isProtectedSoftwareUninstall(type, payload)) return { error: PROTECTED_SOFTWARE_TITLE_MESSAGE };
   const res = await dispatchDeviceCommandWithSystemPrecheck({ deviceId, type, payload, ...options });
   return toQueueCommandForExecutionResult(res);
 }
@@ -1914,6 +1925,8 @@ async function dispatchPreparedCommand(
   payload: CommandPayload,
   options: ExecuteCommandOptions,
 ): Promise<CommandResult> {
+  // #8959: the executeCommand insert site refuses the protected titles too.
+  assertNotProtectedSoftwareUninstall(type, payload);
   const { timeoutMs = 30000 } = options;
   const dispatchViaWs = dispatchesViaWs(options);
 

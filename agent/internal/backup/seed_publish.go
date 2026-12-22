@@ -25,6 +25,7 @@ type seedPublishTime struct {
 	Remaining                                         int64
 	ErrorCount                                        int
 	Partial                                           bool
+	FilesCoveredOnly                                  *int64 `json:",omitempty"`
 	Outcomes                                          seedOutcomes
 	Inventoried, InventoryBytes, Unknown, Outstanding int64
 }
@@ -72,12 +73,12 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 			return err
 		}
 	}
-	record := seedPublishTime{Inputs: inputs, Ended: ended, SnapshotID: s.ID, Outcomes: c.outcomes,
+	record := seedPublishTime{FilesCoveredOnly: &c.filesCoveredOnly, Inputs: inputs, Ended: ended, SnapshotID: s.ID, Outcomes: c.outcomes,
 		Inventoried: c.inventoried, InventoryBytes: c.inventoryBytes, Unknown: c.unknownCount, Outstanding: c.outstandingCount}
 	if c.reconcile != nil {
 		record.Remaining = c.reconcile.remaining
 		record.ErrorCount = c.reconcile.scanErrors + int(c.outstandingCount)
-		record.Partial = classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, int(c.inventoried)+c.reconcile.scanErrors) == jobStatusPartial
+		record.Partial = classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, c.reconcile.entries+c.reconcile.scanErrors) == jobStatusPartial
 	}
 	if c.dispatch != nil {
 		record.StopReason = c.dispatch.reason
@@ -139,6 +140,7 @@ func (r *SeedResult) adopt(state *seedState, s *Snapshot, count int) error {
 	r.StopReason = record.StopReason
 	r.FilesInventoried, r.BytesInventoried = record.Inventoried, record.InventoryBytes
 	r.UnknownSubtrees, r.OutstandingFiles = record.Unknown, record.Outstanding
+	r.FilesCoveredOnly = record.FilesCoveredOnly
 	r.published(s, count, record.Outcomes)
 	return nil
 }

@@ -28,7 +28,17 @@ vi.mock('../db', () => ({
     update: (...args: unknown[]) => updateMock(...(args as [])),
   },
   withSystemDbAccessContext: vi.fn(async (fn: () => unknown) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => unknown) => fn()),
 }));
+
+// #13138: the scheduled run checks the report's device groups. Defaults to the
+// real resolver over the db stub; a test can make it refuse or fail.
+const resolveReportDeviceGroupsMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/reportDeviceGroups', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/reportDeviceGroups')>();
+  resolveReportDeviceGroupsMock.mockImplementation(actual.resolveReportDeviceGroups);
+  return { ...actual, resolveReportDeviceGroups: resolveReportDeviceGroupsMock };
+});
 
 vi.mock('../services/reportSeries/reconcile', () => ({
   reconcileAllSeries: vi.fn(async () => undefined),
@@ -68,6 +78,21 @@ vi.mock('../db/schema', () => ({
     id: 'organizations.id',
     partnerId: 'organizations.partner_id',
     settings: 'organizations.settings',
+  },
+  // #13138: the device group check of a scheduled run (reportDeviceGroups.ts).
+  deviceGroups: {
+    id: 'device_groups.id',
+    orgId: 'device_groups.org_id',
+    partnerId: 'device_groups.partner_id',
+    siteId: 'device_groups.site_id',
+    name: 'device_groups.name',
+    type: 'device_groups.type',
+    filterConditions: 'device_groups.filter_conditions',
+    filterRevision: 'device_groups.filter_revision',
+    evaluatedRevision: 'device_groups.evaluated_revision',
+    evaluatedAt: 'device_groups.evaluated_at',
+    evaluationFailedOrgs: 'device_groups.evaluation_failed_orgs',
+    evaluationFailedAt: 'device_groups.evaluation_failed_at',
   },
   partners: {
     id: 'partners.id',
@@ -1096,6 +1121,95 @@ describe('processRunScheduledReport', () => {
     expect(previousBaselineForMock).not.toHaveBeenCalled();
     expect(updateMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  describe('device groups (#13138)', () => {
+    const GROUP_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const SITE_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const SITE_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const scopedReport = { ...report, config: { filters: { groupIds: [GROUP_ID] }, emailRecipients: ['ops@example.com'] } };
+    let realResolver: typeof import('../services/reportDeviceGroups').resolveReportDeviceGroups;
+
+    beforeEach(async () => {
+      realResolver = (await vi.importActual<typeof import('../services/reportDeviceGroups')>('../services/reportDeviceGroups'))
+        .resolveReportDeviceGroups;
+      resolveReportDeviceGroupsMock.mockReset();
+      resolveReportDeviceGroupsMock.mockImplementation(realResolver);
+    });
+
+    function expectDeniedBeforeGeneration(failedInsert: ReturnType<typeof insertChain>, reason: string) {
+      expect(failedInsert.values).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'failed',
+        errorMessage: reason,
+        orgId: ORG_ID,
+      }));
+      expect(insertMock).toHaveBeenCalledTimes(1);
+      expect(generateReportMock).not.toHaveBeenCalled();
+      expect(previousBaselineForMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    }
+
+    it('a deleted group denies scope_group_unavailable before generation', async () => {
+      selectMock.mockReturnValueOnce(selectChain([scopedReport]));
+      selectMock.mockReturnValueOnce(selectChain([])); // the group read: no row
+      const failedInsert = insertChain([{ id: RUN_ID }]);
+      insertMock.mockReturnValueOnce(failedInsert);
+
+      await processRunScheduledReport({ type: 'run-scheduled-report', reportId: REPORT_ID, occurrenceKey: 202607010900 });
+
+      expect(resolveReportDeviceGroupsMock).toHaveBeenCalledWith(ORG_ID, [GROUP_ID], scopeState.intersection);
+      expectDeniedBeforeGeneration(failedInsert, 'scope_group_unavailable');
+    });
+
+    it('a restricted principal whose group site left the scope is denied', async () => {
+      const restricted = { version: 1 as const, kind: 'restricted' as const, orgId: ORG_ID, siteIds: [SITE_A] };
+      selectMock.mockReturnValueOnce(selectChain([{ ...scopedReport, executionScopeKind: 'restricted', executionScopeSiteIds: [SITE_A, SITE_B] }]));
+      // The group still exists in the org, but at SITE_B, which the live scope lost.
+      selectMock.mockReturnValueOnce(selectChain([{
+        id: GROUP_ID, orgId: ORG_ID, partnerId: null, siteId: SITE_B, name: 'Kiosks', type: 'static',
+        filterConditions: null, filterRevision: 1, evaluatedRevision: 1, evaluatedAt: null,
+        evaluationFailedOrgs: 0, evaluationFailedAt: null, orgPartnerId: null,
+      }]));
+      scopeState.decodedScope = { ...restricted, siteIds: [SITE_A, SITE_B] };
+      scopeState.intersection = restricted;
+      scopeState.liveResult = { ok: true, authority: { ...scopeState.liveResult.authority, scope: restricted } };
+      const failedInsert = insertChain([{ id: RUN_ID }]);
+      insertMock.mockReturnValueOnce(failedInsert);
+
+      await processRunScheduledReport({ type: 'run-scheduled-report', reportId: REPORT_ID, occurrenceKey: 202607010900 });
+
+      expect(resolveReportDeviceGroupsMock).toHaveBeenCalledWith(ORG_ID, [GROUP_ID], restricted);
+      expectDeniedBeforeGeneration(failedInsert, 'scope_group_unavailable');
+    });
+
+    it('a failed group read is scope_unverifiable, not a group refusal', async () => {
+      selectMock.mockReturnValueOnce(selectChain([scopedReport]));
+      resolveReportDeviceGroupsMock.mockRejectedValueOnce(new Error('connection reset'));
+      const failedInsert = insertChain([{ id: RUN_ID }]);
+      insertMock.mockReturnValueOnce(failedInsert);
+
+      await processRunScheduledReport({ type: 'run-scheduled-report', reportId: REPORT_ID, occurrenceKey: 202607010900 });
+
+      expectDeniedBeforeGeneration(failedInsert, 'scope_unverifiable');
+    });
+
+    it('available groups run the report and the email names them', async () => {
+      const deviceGroups = [{ id: GROUP_ID, name: 'Kiosks', owner: 'organization', evaluationState: 'current', evaluatedAt: null, static: true }];
+      resolveReportDeviceGroupsMock.mockResolvedValueOnce(deviceGroups);
+      selectMock.mockReturnValueOnce(selectChain([scopedReport]));
+      selectMock.mockReturnValueOnce(selectChain([])); // scheduled contact recipients
+      selectMock.mockReturnValueOnce(selectChain([])); // org/partner timezone lookup
+      insertMock.mockReturnValueOnce(insertChain([{ id: RUN_ID }]));
+      generateReportMock.mockResolvedValueOnce({ rows: [{ hostname: 'pc-1' }], rowCount: 1, deviceGroups });
+
+      await processRunScheduledReport({ type: 'run-scheduled-report', reportId: REPORT_ID, occurrenceKey: 202607010900 });
+
+      expect(generateReportMock).toHaveBeenCalledTimes(1);
+      expect(sendEmailMock).toHaveBeenCalledTimes(1);
+      const mail = sendEmailMock.mock.calls[0]![0] as { text: string };
+      expect(mail.text).toContain('Device group: Kiosks');
+    });
   });
 
   it('marks the run failed (and still stamps lastGeneratedAt) when generation throws', async () => {

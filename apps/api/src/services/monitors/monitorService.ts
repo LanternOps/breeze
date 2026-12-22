@@ -640,6 +640,26 @@ export async function updateMonitorDefinition(
   });
 }
 
+/**
+ * Enable or disable one definition (#7947 bulk). The checks of a PATCH of
+ * `{ enabled }`: read under the caller's scope, then ownership. A monitor
+ * already in the requested state is reported unchanged and is not rewritten or
+ * recompiled. Ownership is judged before that, so a caller who cannot write
+ * the monitor is refused, never told it is unchanged.
+ */
+export async function setMonitorDefinitionEnabled(
+  id: string,
+  enabled: boolean,
+  auth: AuthContext,
+  executor: DbExecutor = db,
+): Promise<{ monitor: MonitorDefinitionRow; changed: boolean }> {
+  const existing = await getMonitorDefinition(id, auth, executor);
+  if (!existing) throw new MonitorNotFoundError(id);
+  assertCanWrite(auth, { orgId: existing.orgId, partnerId: existing.partnerId });
+  if (existing.enabled === enabled) return { monitor: existing, changed: false };
+  return { monitor: await updateMonitorDefinition(id, { enabled }, auth, executor), changed: true };
+}
+
 export async function deleteMonitorDefinition(id: string, auth: AuthContext, executor: DbExecutor = db): Promise<void> {
   const existing = await getMonitorDefinition(id, auth, executor);
   if (!existing) throw new MonitorNotFoundError(id);

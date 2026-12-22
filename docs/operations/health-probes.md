@@ -10,7 +10,9 @@ Breeze exposes process liveness separately from admission readiness:
   (`{"status":"ok"}`) once boot has finished starting its workers
   (`initializeWorkers()`), whether or not the agent command relay consumer
   started there. Otherwise 503: `starting` before that (the server listens
-  first), `shutting-down` from the moment shutdown begins. Nothing else: it
+  first), `draining` from an operator drain until the process restarts or the drain is
+  cancelled (only with `BREEZE_API_SLOTS` set, #14262: the proxy ejects it
+  before its agent sockets close), `shutting-down` from the moment shutdown begins. Nothing else: it
   checks nothing outside the process, and not the relay consumer. An earlier
   version also answered `unavailable` while the consumer was down with
   `BREEZE_API_SLOTS` set; after a Redis outage every process shared at boot
@@ -37,8 +39,9 @@ balancer use `/ready`. Both can withhold traffic from an API whose workers are
 not attached without stopping anything else from running.
 
 **A proxy with more than one API upstream health-checks `/health/serving`,
-not `/ready`** (#14533; today only the test topology
-`docker/Caddyfile.multi-api.test`, and the shipped one of #14260 after it). The
+not `/ready`** (#14533; the shipped multi-API override
+`deploy/docker-compose.multi-api.yml`, whose proxy file, `docker/Caddyfile.prod`,
+`docker/render-caddy-api-slots.sh` renders for the slots, #14260). The
 proxy should take a process out of the rotation only for a fault of that
 process: it is not alive, or it is shutting down. `/ready` measures what every
 process shares (the database, Redis, the queue consumers), so one

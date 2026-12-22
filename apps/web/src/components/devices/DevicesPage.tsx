@@ -53,6 +53,7 @@ import { useCollapseLinkedProfilesItem } from './list/collapseLinkedProfilesItem
 import { DEVICES_DIALOG_TOKENS, dialogInHash, dialogSiteInHash, setDevicesDialogHash } from './devicesDialogHash';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
+import { fetchManualAssetForEdit } from './list/manualAssetForEdit';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirmedState, type UninstallState } from './ForcePermanentDeleteDialog';
@@ -740,12 +741,28 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     subscribe(['device.online', 'device.offline', 'device.updated', 'device.enrolled']);
   }, [subscribe]);
 
+  // A list row lacks fields the edit dialog saves (notes, purchase date, contact),
+  // so the dialog opens on the asset's full record, never on the row (#14531).
+  const openManualAsset = async (device: Device) => {
+    let full: Partial<Device> | null = null;
+    try {
+      full = await fetchManualAssetForEdit(device);
+    } catch (err) {
+      console.error('[DevicesPage] manual asset read failed:', err);
+    }
+    if (!full) {
+      showToast({ type: 'error', message: t('deviceCompare.failedToLoadDeviceDetails') });
+      return;
+    }
+    setEditingManualAsset({ ...device, ...full });
+  };
+
   const handleSelectDevice = (device: Device) => {
     // A manual asset has no detail page in v1 (#4622 W04 — #1424 owns the
     // full three-class detail-page story); it edits in the same modal it was
     // created from.
     if ((device.deviceClass ?? 'agent') === 'manual') {
-      setEditingManualAsset(device);
+      void openManualAsset(device);
       return;
     }
     // Network-discovered assets get a native, read-only detail/overview page in
@@ -2384,6 +2401,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
         refreshKey={listV2RefreshKey + (hosted?.list.refreshKey ?? 0)}
         onAccessDenied={handleListV2AccessDenied}
+        onOpenManualRow={(row: DeviceRow) => handleSelectDevice(deviceRowToLegacyDevice(row))}
         gridCard={
           viewMode === 'grid'
             ? (row: DeviceRow) => (

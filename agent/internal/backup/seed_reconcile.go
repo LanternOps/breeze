@@ -22,7 +22,7 @@ type seedReconcile struct {
 	evidence, emission, folded *extsort.Sorter
 	remaining                  int64
 	pending                    bool
-	scanErrors                 int
+	entries, scanErrors        int
 	protected                  int64
 }
 

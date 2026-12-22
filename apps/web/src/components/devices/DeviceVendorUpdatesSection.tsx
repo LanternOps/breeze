@@ -3,8 +3,12 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Loader2, RefreshCw } from 'lucide-react';
 import {
+  isOemBiosUnchangedErrorCode,
   isOemToolConfigErrorCode,
   OEM_CATEGORIES,
+  oemLaneNeedsRestartControlForEveryCategory,
+  oemMinWindowHours,
+  type OemBiosUnchangedErrorCode,
   type OemCategory,
   type OemLane,
   type OemOutcome,
@@ -76,6 +80,24 @@ function stateDescription(state: OemDisplayState, t: DevicesT): string {
       return t('vendorUpdates.stateDescription.waitingForReboot');
     case 'reboot_overdue':
       return t('vendorUpdates.stateDescription.rebootOverdue');
+  }
+}
+
+/**
+ * Not managed, in the words that fit: no lane can run here, a policy is assigned but its
+ * own settings run nothing for this vendor (#14713), or no policy schedules it.
+ */
+function notManagedDescription(view: OemStatusView, t: DevicesT): string {
+  const { lane, notRunReason } = view;
+  if (!lane) return t('vendorUpdates.stateDescription.notOffered');
+  const vendor = OEM_VENDOR_NAMES[lane];
+  switch (notRunReason) {
+    case 'restart_never':
+      return t('vendorUpdates.stateDescription.notManagedRestartNever', { vendor });
+    case 'window_too_short':
+      return t('vendorUpdates.stateDescription.notManagedWindowTooShort', { vendor, hours: oemMinWindowHours(lane) });
+    default:
+      return stateDescription('not_managed', t);
   }
 }
 
@@ -151,8 +173,19 @@ function runOutcomeLabel(outcome: OemOutcome, errorCode: string | null, t: Devic
 }
 
 /** What to do next. Nothing for an outcome that needs nothing. */
+/** Why a BIOS update the restart did not apply failed (#14541). */
+function biosUnchangedReason(code: OemBiosUnchangedErrorCode, t: DevicesT): string {
+  switch (code) {
+    case 'bios_unchanged_needs_display':
+      return t('vendorUpdates.biosUnchanged.needsDisplay');
+    case 'bios_unchanged_after_restart':
+      return t('vendorUpdates.biosUnchanged.afterRestart');
+  }
+}
+
 function outcomeHelp(outcome: OemOutcome, errorCode: string | null, t: DevicesT): string | null {
   if (outcome === 'tool_unavailable' && isOemToolConfigErrorCode(errorCode)) return toolConfigHelp(errorCode, t);
+  if (isOemBiosUnchangedErrorCode(errorCode)) return biosUnchangedReason(errorCode, t);
   switch (outcome) {
     case 'partial':
       return t('vendorUpdates.outcomeHelp.partial');
@@ -267,6 +300,11 @@ function RunRow({ run, t }: { run: OemRunView; t: DevicesT }) {
             </li>
           ))}
         </ul>
+      )}
+      {isOemBiosUnchangedErrorCode(run.errorCode) && (
+        <p data-testid="vendor-updates-run-reason" className="mt-2 text-xs text-muted-foreground">
+          {biosUnchangedReason(run.errorCode, t)}
+        </p>
       )}
     </li>
   );
@@ -410,10 +448,13 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
             <span className={`mr-2 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATE_BADGE[displayState]}`}>
               {stateLabel(displayState, t)}
             </span>
-            {displayState === 'not_managed' && !lane
-              ? t('vendorUpdates.stateDescription.notOffered')
-              : stateDescription(displayState, t)}
+            {displayState === 'not_managed' ? notManagedDescription(view, t) : stateDescription(displayState, t)}
           </div>
+          {lane && oemLaneNeedsRestartControlForEveryCategory(lane) && (
+            <p data-testid="vendor-updates-restart-note" className="mt-1 text-sm text-muted-foreground">
+              {t('runVendorUpdatesDialog.vendorRestartsItselfNote', { vendor })}
+            </p>
+          )}
         </div>
         <button
           type="button"

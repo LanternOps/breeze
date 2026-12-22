@@ -16,6 +16,7 @@ import {
   cleanupSoftwarePolicyElevations,
   compareSoftwareVersions,
   evaluateSoftwareInventory,
+  evaluateSoftwareInventoryDetailed,
   matchesSoftwareRule,
   normalizeSoftwarePolicyRules,
   withStableViolationTimestamps,
@@ -247,6 +248,19 @@ describe('softwarePolicyService', () => {
     expect(rules.software[0]?.name).toBe('Google Chrome');
   });
 
+  it('normalizeSoftwarePolicyRules keeps autoRemove true and drops anything else (#8959)', () => {
+    const rules = normalizeSoftwarePolicyRules({
+      software: [
+        { name: 'A', autoRemove: true },
+        { name: 'B', autoRemove: false },
+        { name: 'C', autoRemove: 'true' },
+        { name: 'D' },
+      ],
+    });
+    expect(rules.software.map((r) => r.autoRemove)).toEqual([true, undefined, undefined, undefined]);
+    expect(Object.keys(rules.software[1]!)).not.toContain('autoRemove');
+  });
+
   it('treats allowUnknown: false as default when not provided', () => {
     const rules = normalizeSoftwarePolicyRules({ software: [{ name: 'Chrome' }] });
     expect(rules.allowUnknown).toBe(false);
@@ -388,6 +402,100 @@ describe('SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS', () => {
  * option: rule names are not unique within a policy and nothing enforces that
  * they are.
  */
+describe('permittedOnly allowlist rules (#7947): permitted, not required', () => {
+  const ZOOM_CATALOG_ID = '88888888-8888-4888-8888-888888888888';
+
+  it('an allowlist rule with permittedOnly never yields missing', () => {
+    const rules = normalizeSoftwarePolicyRules({
+      software: [{ name: 'Zoom', catalogId: ZOOM_CATALOG_ID, permittedOnly: true }],
+      allowUnknown: false,
+    });
+
+    const violations = evaluateSoftwareInventory('allowlist', rules, []);
+    expect(violations.filter((v) => v.type === 'missing')).toEqual([]);
+  });
+
+  it('a permittedOnly rule still makes its installed title authorized', () => {
+    const rules = normalizeSoftwarePolicyRules({
+      software: [{ name: 'Zoom*', permittedOnly: true }],
+      allowUnknown: false,
+    });
+
+    const { violations, matchedRuleNames } = evaluateSoftwareInventoryDetailed('allowlist', rules, [
+      { name: 'Zoom Workplace', version: '6.0', vendor: 'Zoom', catalogId: null },
+      { name: 'VLC Media Player', version: '3.0.20', vendor: 'VideoLAN', catalogId: null },
+    ]);
+
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({ type: 'unauthorized', software: { name: 'VLC Media Player' } });
+    expect(matchedRuleNames.has('Zoom*')).toBe(true);
+  });
+
+  it('a required rule beside it still yields missing', () => {
+    const rules = normalizeSoftwarePolicyRules({
+      software: [
+        { name: 'Zoom', permittedOnly: true },
+        { name: '7-Zip' },
+      ],
+      allowUnknown: true,
+    });
+
+    const missing = evaluateSoftwareInventory('allowlist', rules, []).filter((v) => v.type === 'missing');
+    expect(missing.map((v) => v.rule?.name)).toEqual(['7-Zip']);
+  });
+
+  it('the normalizer keeps permittedOnly true and drops false', () => {
+    const rules = normalizeSoftwarePolicyRules({
+      software: [
+        { name: 'Zoom', reason: 'Meetings', permittedOnly: true },
+        { name: 'Slack', permittedOnly: false },
+        { name: 'Teams', permittedOnly: 'true' },
+      ],
+    });
+
+    expect(rules.software).toEqual([
+      { name: 'Zoom', reason: 'Meetings', permittedOnly: true },
+      { name: 'Slack' },
+      { name: 'Teams' },
+    ]);
+  });
+
+  it('the normalizer keeps literalName true and drops false', () => {
+    const rules = normalizeSoftwarePolicyRules({
+      software: [
+        { name: 'Weird*App', literalName: true, permittedOnly: true },
+        { name: 'Other*', literalName: false },
+      ],
+    });
+
+    expect(rules.software).toEqual([
+      { name: 'Weird*App', literalName: true, permittedOnly: true },
+      { name: 'Other*' },
+    ]);
+    // permittedOnly is written after literalName (the #8959 key goes after it).
+    expect(Object.keys(rules.software[0]!)).toEqual(['name', 'literalName', 'permittedOnly']);
+  });
+});
+
+describe('literalName rules match the inventory name as written', () => {
+  it('a literal rule with * matches only the same name', () => {
+    expect(matchesRuleName('Foo*', 'foo*', { literal: true })).toBe(true);
+    expect(matchesRuleName('Foo*', 'Foobar', { literal: true })).toBe(false);
+    expect(matchesRuleName('Foo*', 'Foobar')).toBe(true);
+    expect(matchesRuleName('Foo*', 'Foobar', { literal: false })).toBe(true);
+  });
+
+  it('a literalName rule with * matches only that exact name', () => {
+    const literal = normalizeSoftwarePolicyRules({ software: [{ name: 'Foo*', literalName: true }] }).software[0]!;
+    const wildcard = normalizeSoftwarePolicyRules({ software: [{ name: 'Foo*' }] }).software[0]!;
+    const row = (name: string) => ({ name, version: '1.0', vendor: null, catalogId: null });
+
+    expect(matchesSoftwareRule(row('FOO*'), literal)).toBe(true);
+    expect(matchesSoftwareRule(row('Foobar'), literal)).toBe(false);
+    expect(matchesSoftwareRule(row('Foobar'), wildcard)).toBe(true);
+  });
+});
+
 describe('missing violations carry the rule catalogId', () => {
   const CATALOG_ID = '99999999-9999-4999-8999-999999999999';
 

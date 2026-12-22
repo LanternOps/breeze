@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
+import { SOFTWARE_POLICY_STATUSES, softwarePolicyStatusFilterSchema } from '@breeze/shared';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { writeRouteAudit, type RouteAuditInput } from '../services/auditEvents';
@@ -16,6 +17,7 @@ import {
 } from '../services/softwareInventoryPolicy';
 
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+import { registerSoftwareInventoryBulkRoutes } from './softwareInventoryBulk';
 export const softwareInventoryRoutes = new Hono();
 const requireSoftwareInventoryRead = requirePermission(
   PERMISSIONS.DEVICES_READ.resource,
@@ -41,6 +43,12 @@ const listQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
   sortBy: z.enum(['name', 'vendor', 'deviceCount', 'lastSeen']).default('deviceCount'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
+  // Repeatable (`?policyStatus=blocked&policyStatus=no_policy`): the query
+  // validator hands one value as a string and repeats as an array.
+  policyStatus: z.preprocess(
+    (value) => (value === undefined || Array.isArray(value) ? value : [value]),
+    z.array(softwarePolicyStatusFilterSchema).max(SOFTWARE_POLICY_STATUSES.length).optional(),
+  ),
 });
 
 const approveSchema = z.object({
@@ -189,6 +197,17 @@ softwareInventoryRoutes.post('/clear', requireSoftwareInventoryWrite, requireMfa
     audit: routeAudit(c),
   });
   return c.json(result.body, result.status);
+});
+
+// ============================================
+// POST /bulk, POST /query/targets — many titles at once (#7947)
+// ============================================
+
+registerSoftwareInventoryBulkRoutes(softwareInventoryRoutes, {
+  requireRead: requireSoftwareInventoryRead,
+  requireWrite: requireSoftwareInventoryWrite,
+  resolveInventoryWriteOrg,
+  routeAudit,
 });
 
 // ============================================

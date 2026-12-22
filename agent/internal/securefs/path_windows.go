@@ -599,7 +599,7 @@ var (
 	publishTemporary = renameRelative
 )
 
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader) ([]error, error) {
 	parent := base
 	if dir := filepath.Dir(relative); dir != "." {
 		parent = filepath.Join(base, dir)
@@ -634,7 +634,11 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		// ACCESS_SYSTEM_SECURITY without SeSecurityPrivilege), so retry the
 		// exclusive create once with the base mask, skip Apply (the handle
 		// could not honour it) and report the file as restored with a warning.
-		secWarn = fmt.Errorf("could not reapply security descriptor: %w", err)
+		if sec.Failure != nil {
+			*sec.Failure = err
+		} else {
+			secWarn = fmt.Errorf("could not reapply security descriptor: %w", err)
+		}
 		sec = nil
 		tempHandle, err = createTemporary(parentHandle, tempName, baseTempAccess)
 	}
@@ -673,13 +677,17 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	if err != nil {
 		return nil, fmt.Errorf("open staging file: %w", err)
 	}
+	var content io.Reader = src
+	if wrap != nil {
+		content = wrap(content)
+	}
 	var holeWarn, copyErr error
 	if winAttrs&windows.FILE_ATTRIBUTE_SPARSE_FILE != 0 && sparseWarn == nil {
 		// #6446: the temporary really is sparse now, so recreate the holes
 		// instead of allocating every zero run the source left unallocated.
-		holeWarn, copyErr = copySparse(temp, tempHandle, src)
+		holeWarn, copyErr = copySparse(temp, tempHandle, content)
 	} else {
-		_, copyErr = io.Copy(temp, src)
+		_, copyErr = io.Copy(temp, content)
 	}
 	closeErr := src.Close()
 	if copyErr != nil {
@@ -938,8 +946,10 @@ func statFile(base, relative string) (os.FileInfo, error) {
 	defer chain.close()
 
 	name := filepath.Base(relative)
+	// Either a file or a directory, as on other platforms: the restore asks
+	// whether an excluded folder already exists. Links are refused below.
 	handle, err := openRelativeComponent(chain.leaf(), name, windows.FILE_READ_ATTRIBUTES,
-		shareFile, windows.FILE_OPEN, ntFileOptions, nil)
+		shareFile, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, nil)
 	if err != nil {
 		return nil, err
 	}

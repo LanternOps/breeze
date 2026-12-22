@@ -122,6 +122,8 @@ func boundCriticalResultLists(result backupipc.BackupCommandResult) (backupipc.B
 		}
 		if touched {
 			obj["securityDescriptorQuarantinedPaths"] = mustRawJSON(trimmed)
+			const key = "securityDescriptorQuarantinedPathsOmitted"
+			setCount(obj, key, decodeCount(obj[key])+len(paths)-len(trimmed))
 			changed = true
 			notes = append(notes, fmt.Sprintf("securityDescriptorQuarantinedPaths kept %d of %d", len(trimmed), len(paths)))
 		}
