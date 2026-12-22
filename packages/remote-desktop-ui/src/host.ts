@@ -19,7 +19,11 @@ export interface PrefsStore {
  */
 export interface RemoteDesktopHost {
   kind: 'tauri' | 'browser';
-  /** Which transports the host allows. Not read by the component yet. */
+  /**
+   * Which transports the host allows besides WebRTC. Without
+   * `websocketFallback` a WebRTC failure is shown and no WebSocket is opened;
+   * without `vncSwitch` nothing switches to VNC, by hand or automatically.
+   */
   transports: { websocketFallback: boolean; vncSwitch: boolean };
   clipboard: LocalClipboardIO;
   /** The text to paste as keystrokes; null when the clipboard cannot be read. */
@@ -41,6 +45,9 @@ export interface RemoteDesktopHost {
   /**
    * Tells the component that the window is closing. It cannot hold the close.
    * Returns the unsubscribe, which is safe to call before the subscription is up.
+   *
+   * With `lifecycle` present the handler ends the session, so report only a
+   * close that can no longer be cancelled (`pagehide`, not `beforeunload`).
    */
   onWindowClosing(handler: () => Promise<void>): () => void;
   /**
@@ -50,4 +57,17 @@ export interface RemoteDesktopHost {
   saveScreenshot(bytes: Uint8Array, suggestedName: string): Promise<string>;
   /** Opens a web page outside this window. Rejects when it could not. */
   openExternal(url: string): Promise<void>;
+  /**
+   * Events outside the component that end the session. A host that passes this
+   * leaves the whole teardown to the component, also on unmount and when the
+   * window closes: held input is released, media and clipboard stop, End is
+   * sent once, then `sessionEnd.disarm` is called. Absent on the native viewer.
+   */
+  lifecycle?: { subscribe(cb: (event: LifecycleEvent) => void): () => void };
 }
+
+/** The same device was opened elsewhere, or the operator signed out. */
+export type LifecycleEvent = { kind: 'replaced' } | { kind: 'signed-out' };
+
+/** Why the component ended the session without the operator asking. */
+export type EndedReason = LifecycleEvent;
