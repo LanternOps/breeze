@@ -656,9 +656,9 @@ System Tools commands are dispatched to the agent via the command queue with a 3
 | `agent_execution_failed` | 500 | The agent hit an error carrying out the command (I/O error, permissions). |
 | `invalid_agent_response` | 500 | The agent returned a payload the API could not parse — usually an outdated agent. Update the agent and retry. |
 
-Emptying the trash (`POST /files/trash/purge`) takes either `trashIds`, a list with at least one item, or `purgeAll: true` for the whole trash. Anything else is a 400.
+Emptying the trash (`POST /files/trash/purge`) takes either `trashIds`, a list with at least one item, or `purgeAll: true` for the whole trash. Anything else is a 400, and so is an ID made only of dots and spaces.
 
-Bulk operations (copy, move, delete, trash restore) always answer **200** once the batch has been processed, even when every item failed. Inspect the per-item `status`, `code`, `error`, and `unverified` fields in `results` rather than the HTTP status. A folder copy does not copy links; `skippedLinks` says how many it left out. Older agents do not say it.
+Bulk operations (copy, move, delete, trash restore) always answer **200** once the batch has been processed, even when every item failed. Inspect the per-item `status`, `code`, `error`, and `unverified` fields in `results` rather than the HTTP status. A folder copy does not copy links; `skippedLinks` says how many it left out, junctions on Windows included. Older agents do not say it. An item that is itself a link to a folder fails. So does a copy or move that would replace the folder the source lies in, with the code `source_inside_target`.
 
 :::note[These endpoints never return 502 or 504]
 Cloudflare replaces an origin 502 or 504 response with its own branded error page, which discards the JSON body — so on hosted deployments a 502 would hide the very message you need. Agent failures are therefore mapped onto statuses that pass through unchanged. Genuine proxy and tunnel endpoints elsewhere in the API may still return 502/504.

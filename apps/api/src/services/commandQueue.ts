@@ -17,6 +17,7 @@ import {
   type DispatchOutcome,
 } from './agentCommandRelay';
 import type { AgentCommand } from '../routes/agentWs';
+import { noteBeforeCommand } from './commandPhase';
 import { captureException, captureMessage } from './sentry';
 import { recordBackupCommandTimeout, recordRestoreTimeout } from './backupMetrics';
 import { randomUUID } from 'node:crypto';
@@ -1948,7 +1949,7 @@ async function dispatchPreparedCommand(
   const dispatchViaWs = dispatchesViaWs(options);
 
   return runOutsideDbContextSafe(async () => {
-    const command = await insertPreparedCommand(device, deviceId, type, payload, options);
+    const command = await notingBeforeCommand(() => insertPreparedCommand(device, deviceId, type, payload, options));
     if (!command) {
       // No row: nothing can have been sent.
       return { status: 'failed' as const, error: 'Failed to create command', provenance: 'no_row' as const };
@@ -2149,10 +2150,20 @@ export async function executeCommand(
   options: ExecuteCommandOptions = {}
 ): Promise<CommandResult> {
   assertBackupWriteDispatchedAfterCommit(type);
-  const precheck = await precheckCommandExecution(deviceId, type, payload, options);
+  const precheck = await notingBeforeCommand(() => precheckCommandExecution(deviceId, type, payload, options));
   // Every precheck refusal predates the row.
   if (!precheck.ok) return { ...precheck.result, provenance: 'no_row' };
   return dispatchPreparedCommand(precheck.device, deviceId, type, payload, options);
+}
+
+/** Runs a step that comes before the command is sent, and marks what it throws (commandPhase.ts). */
+async function notingBeforeCommand<T>(step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (err) {
+    noteBeforeCommand(err);
+    throw err;
+  }
 }
 
 /**

@@ -183,6 +183,14 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   const allSelected = items.length > 0 && selected.size === items.length;
   const someSelected = selected.size > 0 && selected.size < items.length;
 
+  // Unverified outcomes. Shown whatever the list looks like: after a change that
+  // may still happen, the list often cannot be read either.
+  const warningBanner = warning && (
+    <div role="status" className="w-full border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
+      {warning}
+    </div>
+  );
+
   // Loading state
   if (loading) {
     return (
@@ -196,6 +204,8 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   // Error state
   if (error && items.length === 0) {
     return (
+      <>
+      {warningBanner}
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
         <AlertTriangle className="h-8 w-8 text-red-400" />
         <p className="mt-3 text-sm text-red-400">{error}</p>
@@ -207,12 +217,15 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           {t('common:actions.retry')}
         </button>
       </div>
+      </>
     );
   }
 
   // Empty state
   if (items.length === 0 && !truncated) {
     return (
+      <>
+      {warningBanner}
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
         <Trash2 className="h-10 w-10 text-gray-600" />
         <p className="mt-3 text-sm">{t('trashView.empty')}</p>
@@ -225,6 +238,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           {t('common:actions.refresh')}
         </button>
       </div>
+      </>
     );
   }
 
@@ -303,12 +317,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           {error}
         </div>
       )}
-      {/* Warning banner — unverified outcomes */}
-      {warning && (
-        <div className="border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
-          {warning}
-        </div>
-      )}
+      {warningBanner}
 
       {truncated && (
         <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="trash-truncated">

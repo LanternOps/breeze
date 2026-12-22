@@ -48,6 +48,11 @@ vi.mock('../services/commandQueue', () => ({
   }
 }));
 
+vi.mock('../services/sentry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/sentry')>()),
+  captureException: vi.fn(),
+}));
+
 vi.mock('../services/auditService', () => ({
   createAuditLog: vi.fn().mockResolvedValue(undefined),
   // The file-download handler now records a sensitive-read audit, which reaches
@@ -153,6 +158,9 @@ vi.mock('../services/permissions', () => ({
 
 import { db } from '../db';
 import { createAuditLog } from '../services/auditService';
+import { noteBeforeCommand } from '../services/commandPhase';
+import { captureException } from '../services/sentry';
+import { DbPoolAcquireTimeoutError } from '../db/prologueDeadline';
 import { getUserPermissions } from '../services/permissions';
 
 describe('system tools routes', () => {
@@ -1652,6 +1660,8 @@ describe('system tools routes', () => {
       ['macos', '/Users/ann/caf\u00e9', '/Users/ann/cafe\u0301/copy'],
       ['windows', 'C:\\Data', 'c:/DATA/Data'],
       ['windows', 'C:\\', 'C:\\Data'],
+      ['windows', 'C:\\Data', 'C:\\Data. \\copy'],
+      ['windows', 'C:\\Data\\sub', 'C:\\Data.\\Sub \\copy'],
     ])('on %s refuses %s to %s, which lies inside it, and sends nothing', async (osType, from, to) => {
       const [result] = await send(osType, [[from, to]]);
       expect(result).toMatchObject({ sourcePath: from, destPath: to, status: 'failure', code: 'target_inside_source' });
@@ -1659,7 +1669,23 @@ describe('system tools routes', () => {
       expect(mockExecuteCommand).not.toHaveBeenCalled();
     });
 
+    // Replacing the folder that holds the source writes over the source.
     it.each([
+      ['linux', '/x/foo/foo', '/x/foo'],
+      ['linux', '/x/foo/sub/foo/', '/x/./foo'],
+      ['macos', '/Users/ann/Data/data', '/Users/ann/DATA'],
+      ['windows', 'C:\\Data\\Data', 'c:/data'],
+      ['windows', 'C:\\Data. \\sub\\Data', 'C:\\Data'],
+    ])('on %s refuses %s to %s, which holds it, and sends nothing', async (osType, from, to) => {
+      const [result] = await send(osType, [[from, to]]);
+      expect(result).toMatchObject({ sourcePath: from, destPath: to, status: 'failure', code: 'source_inside_target' });
+      expect(result.error).toContain(said);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['linux', '/x/foo2/foo', '/x/foo'],
+      ['linux', '/srv/data.', '/srv/data'],
       ['linux', '/srv/data', '/srv/data2/copy'],
       ['linux', '/srv/data', '/srv/DATA/copy'],
       ['windows', 'C:\\Data\\sub', 'C:\\Data\\other'],
@@ -1829,10 +1855,29 @@ describe('system tools routes', () => {
       ['nothing said', {}],
       ['a list and everything', { trashIds: ['trash-1'], purgeAll: true }],
       ['purgeAll: false', { purgeAll: false }],
+      // The trash folder itself, by a name that only Windows gives it or by any.
+      ...['.', '. ', ' ', '...', ' . '].map((id): [string, unknown] => [`the id "${id}"`, { trashIds: ['trash-1', id] }]),
     ])('refuses %s and sends nothing', async (_case, body) => {
       mockDeviceSelect();
       expect((await purge(body)).status).toBe(400);
       expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it.each(['.', '. ', ' ', '...'])('restore refuses the id "%s" too', async (id) => {
+      mockDeviceSelect();
+      const res = await app.request(`/system-tools/devices/${deviceId}/files/trash/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trashIds: [id] }),
+      });
+      expect(res.status).toBe(400);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it('takes an id with dots and spaces in it', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ purged: 1 }) });
+      expect((await purge({ trashIds: ['1700000000000-my report.txt'] })).status).toBe(200);
     });
 
     it('empties the whole trash only when that is said', async () => {
@@ -1867,6 +1912,14 @@ describe('system tools routes', () => {
     expect((vi.mocked(createAuditLog).mock.calls[0]![0].details as Record<string, unknown>).skippedLinks).toBe(skippedLinks);
   });
 
+  const poolTimeout = () => new DbPoolAcquireTimeoutError({ contextLabel: 'test', elapsedMs: 5, timeoutMs: 5 });
+  /** What executeCommand throws when it got no connection for writing the command. */
+  const busyBeforeCommand = () => {
+    const err = poolTimeout();
+    noteBeforeCommand(err);
+    return err;
+  };
+
   describe('a process, service, task or registry action whose answer is lost', () => {
     const key = 'hive=HKEY_LOCAL_MACHINE&path=SOFTWARE';
     const json = (method: string, body: unknown) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -1896,6 +1949,30 @@ describe('system tools routes', () => {
       const body = await res.json();
       expect(body).toMatchObject({ unverified: true, code: 'AGENT_EXECUTION_FAILED' });
       expect(JSON.stringify(body)).not.toContain('internal detail');
+    });
+
+    it.each(ACTIONS)('%s: a busy database before the command was written is a failure', async (_label, url, init) => {
+      mockExecuteCommand.mockRejectedValue(busyBeforeCommand());
+      const res = await act(url, init);
+      const body = await res.json();
+      expect(body.unverified).toBeUndefined();
+      expect(body).toMatchObject({ error: expect.stringMatching(/busy.*Nothing was sent/), code: 'AGENT_EXECUTION_FAILED' });
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it('a busy database after the command was written is unverified', async () => {
+      mockExecuteCommand.mockRejectedValue(poolTimeout());
+      const [, url, init] = ACTIONS[0]!;
+      expect(await (await act(url, init)).json()).toMatchObject({ unverified: true });
+      expect(captureException).toHaveBeenCalledTimes(1);
+    });
+
+    it('another error while the command was written is unverified', async () => {
+      const err = new Error('connection lost');
+      noteBeforeCommand(err);
+      mockExecuteCommand.mockRejectedValue(err);
+      const [, url, init] = ACTIONS[0]!;
+      expect(await (await act(url, init)).json()).toMatchObject({ unverified: true });
     });
 
     it.each(ACTIONS)('%s: what was done is told although the audit entry failed', async (_label, url, init) => {
@@ -1934,6 +2011,14 @@ describe('system tools routes', () => {
       expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({
         result: 'failure', details: { unverified: true }, errorMessage: expect.stringMatching(/^\[unverified\]/),
       });
+    });
+
+    it('an item that a busy database kept from being sent has failed, and the next one is still tried', async () => {
+      mockExecuteCommand.mockRejectedValueOnce(busyBeforeCommand()).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+      const { results } = await (await post('copy', { items: [...items, { sourcePath: '/srv/b.txt', destPath: '/srv/x/b.txt' }] })).json();
+      expect(results.map((r: { status: string }) => r.status)).toEqual(['failure', 'success']);
+      expect(results[0].error).toMatch(/Nothing was sent/);
+      expect(results[0].unverified).toBeFalsy();
     });
 
     it.each([

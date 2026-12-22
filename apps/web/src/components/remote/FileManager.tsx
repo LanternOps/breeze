@@ -34,7 +34,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo as navigateToPage } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
-import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isInsideRemoteFolder,
+import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isInsideRemoteFolder, wouldReplaceParent,
   isSameRemoteFolder, isWindowsPath, joinRemotePath, nameComparer } from './filePathUtils';
 import {
   isUnverifiedWrite,
@@ -598,6 +598,7 @@ export default function FileManager({
               ? { ...item, status: 'unverified', error: timeoutMessage }
               : item
           ));
+          refreshDirectory(currentPath);
           continue;
         }
         const message = error instanceof Error ? error.message : t('fileManager.errors.upload');
@@ -606,6 +607,8 @@ export default function FileManager({
         setTransfers(prev => prev.map(t =>
           t.id === transferId ? { ...t, status, error: message } : t
         ));
+        // The device may have written it: show what is there now.
+        if (status === 'unverified') refreshDirectory(currentPath);
       } finally {
         pendingUploads.current.delete(transferId);
         transferControllersRef.current.delete(transferId);
@@ -772,6 +775,7 @@ export default function FileManager({
   const targetProblem = (folder: string, paths: string[]): string | null => {
     if (paths.some((path) => isInsideRemoteFolder(folder, path, osType))) return t('fileManager.errors.intoItself');
     if (paths.some((path) => isSameRemoteFolder(getParentPath(path), folder, osType))) return t('fileManager.errors.sameFolder');
+    if (paths.some((path) => wouldReplaceParent(path, folder, osType))) return t('fileManager.errors.replacesParent');
     return null;
   };
 
@@ -799,6 +803,9 @@ export default function FileManager({
       setShowActivity(true);
     };
     setOperationLoading(true);
+    // An upload that ends while the folder is read may be in neither the answer
+    // nor the uploads that are left afterwards.
+    const uploadsBefore = [...pendingUploads.current.values()];
     let folder = chosenFolder;
     let present: string[];
     try {
@@ -827,7 +834,7 @@ export default function FileManager({
       return;
     }
     const comparable = nameComparer(folder, osType);
-    const onTheirWay = [...pendingUploads.current.values()]
+    const onTheirWay = [...uploadsBefore, ...pendingUploads.current.values()]
       .filter((upload) => isSameRemoteFolder(upload.folder, folder, osType))
       .map((upload) => upload.name);
     const names = new Set([...present, ...onTheirWay].map(comparable));

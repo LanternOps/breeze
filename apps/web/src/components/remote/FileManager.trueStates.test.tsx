@@ -142,6 +142,21 @@ describe('FileManager checks the target folder first', () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it.each(['Copy to', 'Move to'] as const)('%s: an item cannot replace the folder it lies in, and nothing is sent', async (label) => {
+    target = () => answer({ path: '/x', data: [] });
+    open('/x/Target/deep', opened('/x/Target/deep', ['a.txt']), done);
+    await screen.findByText('a.txt');
+    fireEvent.contextMenu(screen.getAllByText('Target').at(-1)!); // The first one is in the path above the list.
+    const picker = await openPicker(label);
+    await waitFor(() => expect(picker.getAllByRole('button', { name: 'Target' })).toHaveLength(2));
+    fireEvent.click(picker.getAllByRole('button', { name: 'Target' }).at(-1)!);
+    await picker.findByText('No Subdirectories');
+    expect(screen.getByTestId('folder-picker-refusal')).toHaveTextContent('would replace the folder');
+    fireEvent.click(selectFolder());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(posts()).toHaveLength(0);
+  });
+
   // A question too many does no harm; a file replaced without one does.
   it.each([
     ['Straße.txt', 'strasse.txt'],
@@ -425,6 +440,30 @@ describe('FileManager and an upload that still runs', () => {
     await waitFor(() => expect(posts()).toHaveLength(3));
   });
 
+  it('asks about a name whose upload ended while the folder was being read', async () => {
+    const writes: Array<(response: Response) => void> = [];
+    const reads: Array<(response: Response) => void> = [];
+    const listing = () => answer({ path: '/srv', data: [file('/srv/a.txt')] });
+    mockFetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Promise<Response>((resolve) => { writes.push(resolve); });
+      if (url.includes('/files/drives')) return Promise.resolve(answer({ data: [] }));
+      if (url.includes('limit=5000') && writes.length > 0) return new Promise<Response>((resolve) => { reads.push(resolve); });
+      return Promise.resolve(listing());
+    });
+    render(<FileManager deviceId="device-1" deviceHostname="host-1" initialPath="/srv" osType="linux" />);
+    await screen.findByText('a.txt');
+    chosen('report.txt');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    chosen('report.txt');
+    await waitFor(() => expect(reads).toHaveLength(1));
+    // The device listed the folder before the first file was there.
+    writes[0]!(answer({ success: true, data: {} }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    reads[0]!(listing());
+    expect(await screen.findByTestId('replace-names-list')).toHaveTextContent(/^report\.txt$/);
+    expect(writes).toHaveLength(1);
+  });
+
   it('says so when files were chosen while the folder is being read', async () => {
     open('/srv', { path: '/srv', data: [file('/srv/a.txt')] });
     await screen.findByText('a.txt');
@@ -459,7 +498,10 @@ describe('FileManager and a device that could not be reached', () => {
     open('/srv', { path: '/srv', data: [file('/srv/a.txt')] }, () => answer(waiting, 503));
     await screen.findByText('a.txt');
     fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'b.txt')] } });
+    const reads = () => mockFetchWithAuth.mock.calls.filter(([url]) => /\/files\?/.test(String(url)) && !String(url).includes('limit=5000')).length;
+    const before = reads();
     expect(await screen.findByText(said)).toBeInTheDocument();
+    await waitFor(() => expect(reads()).toBe(before + 1));
   });
 });
 

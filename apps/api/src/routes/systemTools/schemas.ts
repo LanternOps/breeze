@@ -148,6 +148,10 @@ export const fileDeleteBodySchema = z.object({
 const trashIdString = z.string().min(1).max(512).refine(
   (val) => !val.includes('/') && !val.includes('\\') && !val.includes('..') && !val.includes('\0'),
   { message: 'Invalid trash ID: must not contain path separators or traversal sequences' }
+).refine(
+  // Windows drops dots and spaces at the end of a path: what is left is the trash folder itself.
+  (val) => !/^[. ]+$/.test(val),
+  { message: 'Invalid trash ID: must name one item' }
 );
 
 export const fileTrashRestoreBodySchema = z.object({

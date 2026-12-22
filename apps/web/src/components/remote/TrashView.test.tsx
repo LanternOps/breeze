@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TrashView from './TrashView';
 import { UnverifiedOperationError } from './fileOperations';
@@ -54,6 +54,22 @@ describe('TrashView restore outcomes', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['cannot be read either', () => mockListTrash.mockRejectedValue(new Error('Device unreachable')), 'Device unreachable'],
+    ['is empty', () => mockListTrash.mockResolvedValue({ items: [], truncated: false }), '^Empty$'],
+  ])('says that emptying may still happen when the trash %s', async (_case, then, shown) => {
+    mockPurgeTrash.mockImplementation(async () => {
+      then();
+      throw new UnverifiedOperationError('not known, may still happen');
+    });
+    render(<TrashView deviceId="dev-1" onRestore={() => {}} />);
+    await screen.findByText('/tmp/one.txt');
+    fireEvent.click(screen.getByRole('button', { name: 'Empty Trash' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Empty Trash' }));
+    expect(await screen.findByText(new RegExp(shown))).toBeInTheDocument();
+    expect(screen.getByText('not known, may still happen').className).toMatch(/amber/);
   });
 
   it('reads the trash again and does not say "failed" when nobody knows the outcome', async () => {
