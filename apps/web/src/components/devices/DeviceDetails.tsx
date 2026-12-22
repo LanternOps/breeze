@@ -802,7 +802,14 @@ export default function DeviceDetails({
   useEffect(() => {
     const page = window.location.pathname + window.location.search;
     return claimSamePageHistory((event) => {
-      if (window.location.pathname + window.location.search !== page || event.state === null) return false;
+      if (window.location.pathname + window.location.search !== page) return false;
+      if ((event.state ?? null) === null) {
+        // A plain write of the hash, from any part of this page. The router
+        // ignores an entry without state, so Back to it from another device
+        // would change the address and leave that device on screen.
+        seedRouterHistoryState();
+        return false;
+      }
       // The sidebar mirrors the URL; its own popstate listener is skipped.
       window.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
       return true;
