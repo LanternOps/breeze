@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateCustomFieldValue } from './validateValue';
+import { uncheckablePattern, validateCustomFieldValue } from './validateValue';
 
 const text = { fieldKey: 'note', type: 'text' as const, options: null };
 const num = { fieldKey: 'slots', type: 'number' as const, options: { min: 0, max: 8 } };
@@ -116,5 +116,44 @@ describe('validateCustomFieldValue', () => {
   it('rejects objects and arrays outright', () => {
     expect(validateCustomFieldValue(text, { a: 1 })).toEqual({ ok: false, reason: 'invalid_type' });
     expect(validateCustomFieldValue(text, [1])).toEqual({ ok: false, reason: 'invalid_type' });
+  });
+});
+
+describe('constraints of the definition', () => {
+  const tag = { fieldKey: 'tag', type: 'text' as const, options: { minLength: 3, maxLength: 6, pattern: '^[A-Z]{2}-' } };
+
+  it.each([
+    ['A', 'too_short'],
+    ['AB-12345', 'too_long'],
+    ['abc-1', 'pattern_mismatch'],
+  ])('refuses %s as %s', (value, reason) => {
+    expect(validateCustomFieldValue(tag, value)).toEqual({ ok: false, reason });
+  });
+
+  it('accepts a value that keeps every rule, every time it is checked', () => {
+    for (let i = 0; i < 3; i += 1) expect(validateCustomFieldValue(tag, 'AB-12')).toEqual({ ok: true, value: 'AB-12' });
+  });
+
+  it('an empty value is a clear: only "required" refuses it', () => {
+    expect(validateCustomFieldValue(tag, '')).toEqual({ ok: true, value: '' });
+    for (const empty of ['', '  ', null]) {
+      expect(validateCustomFieldValue({ ...tag, required: true }, empty, 'AB-12')).toEqual({ ok: false, reason: 'required' });
+    }
+    expect(validateCustomFieldValue({ ...num, required: true }, null, 4)).toEqual({ ok: false, reason: 'required' });
+    expect(validateCustomFieldValue({ ...bool, required: true }, false)).toEqual({ ok: true, value: false });
+  });
+
+  it('a stored value stays valid until it is changed', () => {
+    expect(validateCustomFieldValue(tag, 'x', 'x')).toEqual({ ok: true, value: 'x' });
+    expect(validateCustomFieldValue(tag, 'y', 'x')).toEqual({ ok: false, reason: 'too_short' });
+    expect(validateCustomFieldValue(num, '99', 99)).toEqual({ ok: true, value: 99 });
+    expect(validateCustomFieldValue({ ...tag, required: true }, null)).toEqual({ ok: true, value: null });
+  });
+
+  it('a stored pattern that cannot be checked is no constraint', () => {
+    const options = { pattern: '(?=x)y' };
+    expect(uncheckablePattern(options)).toBe('(?=x)y');
+    expect(uncheckablePattern({ pattern: '^a$' })).toBeNull();
+    expect(validateCustomFieldValue({ ...tag, options }, 'anything')).toEqual({ ok: true, value: 'anything' });
   });
 });

@@ -1732,7 +1732,14 @@
     "purchaseDateSaved": "Kaufdatum gespeichert",
     "purchaseDateSaveFailed": "Kaufdatum konnte nicht gespeichert werden",
     "purchaseDateHelp": "Wird im Bericht zum Hardware-Lebenszyklus für die Austauschplanung verwendet.",
-    "purchaseDateVendorHint": "Aus dem Versanddatum des Herstellers übernommen. Geben Sie ein Datum ein, um es zu überschreiben."
+    "purchaseDateVendorHint": "Aus dem Versanddatum des Herstellers übernommen. Geben Sie ein Datum ein, um es zu überschreiben.",
+    "fieldErrors": {
+      "required": "„{{name}}“ ist erforderlich. Geben Sie einen Wert ein.",
+      "too_short": "„{{name}}“ ist zu kurz: Die Mindestlänge beträgt {{min}}.",
+      "too_long": "„{{name}}“ ist zu lang: Die Höchstlänge beträgt {{max}}.",
+      "pattern_mismatch": "„{{name}}“ entspricht nicht dem Muster dieses Feldes: {{pattern}}",
+      "out_of_range": "„{{name}}“ liegt außerhalb des Bereichs dieses Feldes."
+    }
   },
   "deviceIpHistoryTab": {
     "true": "wahr",

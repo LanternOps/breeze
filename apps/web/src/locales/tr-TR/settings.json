@@ -7801,7 +7801,9 @@
     "ownerScope": {
       "legend": "Şunlara uygulanır",
       "allOrganizations": "Tüm kuruluşlar (iş ortağı genelinde)",
-      "thisOrganizationOnly": "Yalnızca bu kuruluş"
+      "thisOrganizationOnly": "Yalnızca bu kuruluş",
+      "oneOrganizationOnly": "Yalnızca bir kuruluş",
+      "chooseOrganization": "Bir kuruluş seçin"
     },
     "actions": {
       "add": "Özel Alan Ekle",
@@ -7820,7 +7822,8 @@
       "keyFormat": "Alan anahtarı bir harfle başlamalı ve yalnızca küçük harf, rakam ve alt çizgi içermelidir",
       "dropdownChoices": "Açılan alanlarda en az 2 seçenek olmalıdır",
       "save": "Özel alan kaydedilemedi",
-      "delete": "Özel alan silinemedi"
+      "delete": "Özel alan silinemedi",
+      "organizationRequired": "Bu alanın ait olduğu kuruluşu seçin."
     },
     "empty": {
       "filtered": "Filtrelerinizle eşleşen özel alan yok",

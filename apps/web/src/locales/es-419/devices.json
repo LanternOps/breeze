@@ -1732,7 +1732,14 @@
     "purchaseDateSaved": "Fecha de compra guardada",
     "purchaseDateSaveFailed": "No se pudo guardar la fecha de compra",
     "purchaseDateHelp": "La usa el informe de ciclo de vida del hardware para planificar reemplazos.",
-    "purchaseDateVendorHint": "Tomada de la fecha de envío del fabricante. Ingresa una fecha para reemplazarla."
+    "purchaseDateVendorHint": "Tomada de la fecha de envío del fabricante. Ingresa una fecha para reemplazarla.",
+    "fieldErrors": {
+      "required": "“{{name}}” es obligatorio. Introduce un valor.",
+      "too_short": "“{{name}}” es demasiado corto: la longitud mínima es {{min}}.",
+      "too_long": "“{{name}}” es demasiado largo: la longitud máxima es {{max}}.",
+      "pattern_mismatch": "“{{name}}” no cumple el patrón definido para este campo: {{pattern}}",
+      "out_of_range": "“{{name}}” está fuera del rango definido para este campo."
+    }
   },
   "deviceIpHistoryTab": {
     "true": "true",

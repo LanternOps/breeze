@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   defaultOwnerScope: 'organization' as 'organization' | 'partner',
   currentOrgId: 'org-1' as string | null,
   organizations: [] as Array<{ id: string; name: string }>,
+  allOrgs: false,
   partnerId: 'partner-1',
 }));
 
@@ -31,8 +32,14 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
 
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (
-    selector: (s: { currentOrgId: string | null; organizations: Array<{ id: string; name: string }> }) => unknown,
-  ) => selector({ currentOrgId: state.currentOrgId, organizations: state.organizations }),
+    selector: (s: Record<string, unknown>) => unknown,
+  ) => selector({
+    currentOrgId: state.currentOrgId,
+    organizations: state.organizations,
+    allOrgs: state.allOrgs,
+    organizationsLoaded: state.organizations.length > 0,
+    error: null,
+  }),
 }));
 
 vi.mock('../../lib/authScope', () => ({
@@ -73,9 +80,10 @@ beforeEach(() => {
   state.defaultOwnerScope = 'organization';
   state.currentOrgId = 'org-1';
   state.organizations = [];
+  state.allOrgs = false;
   state.partnerId = 'partner-1';
-  fetchMock.mockImplementation(async (url: string) => {
-    if (String(url).startsWith('/custom-fields?')) {
+  fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+    if (String(url) === '/custom-fields' && !opts?.method) {
       return jsonResponse({ data: [PARTNER_WIDE_FIELD], total: 1 });
     }
     return jsonResponse({ data: PARTNER_WIDE_FIELD }, 201);
@@ -253,12 +261,8 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
     });
   });
 
-  // The org context can be genuinely unresolved (loading, or a partner-scope
-  // user who hasn't picked an org yet) when currentOrgId is null. Sending a
-  // literal { orgId: null } would fail createCustomFieldRequestSchema (orgId
-  // is .optional(), not .nullable()) and reproduce this PR's own 403 bug
-  // under that race — the key must be omitted entirely instead.
-  it('omits orgId rather than sending a literal null when the org context is unresolved', async () => {
+  // Without an organization the route would create the field for all of them.
+  it('does not send a create for one organization while no organization is known', async () => {
     state.canManagePartnerWide = false;
     state.currentOrgId = null;
     render(<CustomFieldsPage />);
@@ -269,15 +273,33 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /create field/i }));
 
-    await waitFor(() => {
-      const createCall = fetchMock.mock.calls.find(
-        ([url, opts]) => url === '/custom-fields' && (opts as RequestInit | undefined)?.method === 'POST',
-      );
-      expect(createCall).toBeTruthy();
-      const body = JSON.parse(String((createCall![1] as RequestInit).body));
-      expect(body.orgId).toBeUndefined();
-      expect('orgId' in body).toBe(false);
-    });
+    expect(await screen.findByText('Choose the organization this field is for.')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, opts]) => (opts as RequestInit | undefined)?.method === 'POST')).toBe(false);
+  });
+
+  it('with all organizations in view, asks which organization and creates the field for that one', async () => {
+    state.canManagePartnerWide = true;
+    state.defaultOwnerScope = 'partner';
+    state.currentOrgId = null;
+    state.allOrgs = true;
+    state.organizations = [{ id: 'org-2', name: 'Globex' }, { id: 'org-1', name: 'Acme' }];
+    render(<CustomFieldsPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /add custom field/i }));
+    expect(screen.queryByTestId('custom-field-owner-org-select')).toBeNull();
+    fireEvent.click(screen.getByTestId('custom-field-owner-org'));
+    fireEvent.change(screen.getByPlaceholderText('e.g., Asset Tag'), { target: { value: 'Contract Tier' } });
+    fireEvent.click(screen.getByRole('button', { name: /create field/i }));
+    expect(await screen.findByText('Choose the organization this field is for.')).toBeInTheDocument();
+    const posts = () => fetchMock.mock.calls.filter(([, opts]) => (opts as RequestInit | undefined)?.method === 'POST');
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.change(screen.getByTestId('custom-field-owner-org-select'), { target: { value: 'org-2' } });
+    fireEvent.click(screen.getByRole('button', { name: /create field/i }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const body = JSON.parse(String((posts()[0]![1] as RequestInit).body));
+    expect(body).toMatchObject({ ownerScope: 'organization', orgId: 'org-2' });
+    expect(body).not.toHaveProperty('partnerId');
   });
 });
 
@@ -297,8 +319,8 @@ describe('CustomFieldsPage dropdown choices — legacy string[] shape (#3257 Pha
   };
 
   beforeEach(() => {
-    fetchMock.mockImplementation(async (url: string) => {
-      if (String(url).startsWith('/custom-fields?')) {
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (String(url) === '/custom-fields' && !opts?.method) {
         return jsonResponse({ data: [LEGACY_DROPDOWN_FIELD], total: 1 });
       }
       return jsonResponse({ data: LEGACY_DROPDOWN_FIELD }, 200);

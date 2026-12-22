@@ -455,7 +455,10 @@
         "marker_too_large": "Il marcatore ha superato il limite di dimensione",
         "forbidden_key": "La chiave non è consentita",
         "envelope_unparseable": "Impossibile analizzare il risultato strutturato",
-        "envelope_unsupported_version": "Il risultato strutturato usa una versione non supportata"
+        "envelope_unsupported_version": "Il risultato strutturato usa una versione non supportata",
+        "too_short": "Il valore è più corto di quanto consentito dal campo",
+        "pattern_mismatch": "Il valore non rispetta il modello del campo",
+        "required": "Il campo è obbligatorio e non può essere svuotato"
       }
     },
     "actions": {

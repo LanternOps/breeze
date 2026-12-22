@@ -867,3 +867,23 @@ function sqlText(node: unknown, depth = 0): string {
   if (record.queryChunks) parts.push(sqlText(record.queryChunks, depth + 1));
   return parts.join(' ');
 }
+
+describe('rules of the definition in an import', () => {
+  const definitions = DEFINITIONS.map((d) =>
+    d.fieldKey === 'asset_tag' ? { ...d, options: { minLength: 4 } as never, required: true } : d);
+  const storedValues = [{ deviceId: D1, definitionId: DEF_TAG, fieldKey: 'asset_tag', valueText: 'OLD', valueNumber: null, valueBool: null, valueDate: null }];
+  const outcome = async (value: unknown, mode: 'skip' | 'update') => {
+    seed({ definitions, storedValues });
+    const [row] = await preview([{ deviceId: D1, values: [v('asset_tag', value)] }], { ...ctx, mode });
+    const { outcome: result, reason } = row!.values[0]!;
+    return reason ?? result;
+  };
+
+  it('refuses a value that breaks them, and leaves the stored one alone', async () => {
+    expect(await outcome('AB', 'update')).toBe('too_short');
+    expect(await outcome('', 'update')).toBe('required');
+    expect(await outcome('OLD', 'update')).toBe('skipped-already-set');
+    expect(await outcome('AB-12', 'update')).toBe('applied');
+    expect(await outcome(null, 'skip')).toBe('skipped-already-set');
+  });
+});

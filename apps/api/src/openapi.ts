@@ -3869,7 +3869,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                                     + 'not-applicable-to-device = the definition is scoped to other deviceTypes; '
                                     + 'device-unresolved = the row itself did not resolve, so no value on it can be judged.',
                                 },
-                                reason: { type: 'string', enum: ['invalid_type', 'out_of_range', 'not_a_choice', 'too_long', 'invalid_date'] },
+                                reason: { type: 'string', enum: ['invalid_type', 'out_of_range', 'not_a_choice', 'too_long', 'too_short', 'pattern_mismatch', 'required', 'invalid_date'] },
                                 warning: { type: 'string', description: 'Advisory and orthogonal to outcome — e.g. a key that feeds the device\'s partner-integration stableIdentifiers.' },
                               },
                             },

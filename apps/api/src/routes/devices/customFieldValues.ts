@@ -246,7 +246,7 @@ customFieldValuesRoutes.patch(
     // Record<string, string|number|boolean|null> was the wrong contract on
     // both branches of dualAuth (#3257 W04). All-or-nothing: one PATCH is one
     // operator action, unlike the importer's partial-apply bulk load.
-    const validation = await validateCustomFieldMap(device.orgId, device.osType, updates);
+    const validation = await validateCustomFieldMap(device.orgId, device.osType, updates, device.customFields);
     if (!validation.ok) {
       return c.json(
         {

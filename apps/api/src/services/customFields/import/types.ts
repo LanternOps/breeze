@@ -419,6 +419,9 @@ export type CustomFieldImportRejection =
   | 'out_of_range'
   | 'not_a_choice'
   | 'too_long'
+  | 'too_short'
+  | 'pattern_mismatch'
+  | 'required'
   | 'invalid_date';
 
 /**

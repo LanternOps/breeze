@@ -273,3 +273,35 @@ describe('CustomFieldsPage dropdown choice value auto-fill (#9677)', () => {
     ]);
   });
 });
+
+describe('CustomFieldsPage reading and searching', () => {
+  const rows = [customField(), customField({ id: 'f2', name: 'Building', fieldKey: 'building' })];
+
+  beforeEach(() => mockedFetchWithAuth.mockReset());
+
+  it('a failed read is one error with Retry, not also "no custom fields"', async () => {
+    mockedFetchWithAuth.mockResolvedValueOnce({ ...jsonResponse({ error: 'down' }, false), status: 500 } as Response);
+    render(<CustomFieldsPage />);
+    expect(await screen.findByTestId('custom-fields-error')).toBeInTheDocument();
+    expect(screen.queryByText(/No custom fields defined yet/)).toBeNull();
+
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: rows }));
+    fireEvent.click(screen.getByTestId('custom-fields-error-retry'));
+    expect(await screen.findByText('Building')).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-fields-error')).toBeNull();
+  });
+
+  it('typing in the search filters the loaded fields and keeps the box', async () => {
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: rows }));
+    render(<CustomFieldsPage />);
+    await screen.findByText('Building');
+    const box = screen.getByTestId('custom-field-search');
+    box.focus();
+    fireEvent.change(box, { target: { value: 'buil' } });
+    expect(screen.getByTestId('custom-field-search')).toBe(box);
+    expect(document.activeElement).toBe(box);
+    expect(screen.queryByText('RAM slot type')).toBeNull();
+    expect(screen.getByText('Building')).toBeInTheDocument();
+    expect(mockedFetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+});

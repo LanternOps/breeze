@@ -7801,7 +7801,9 @@
     "ownerScope": {
       "legend": "Applies to",
       "allOrganizations": "All organizations (partner-wide)",
-      "thisOrganizationOnly": "This organization only"
+      "thisOrganizationOnly": "This organization only",
+      "oneOrganizationOnly": "One organization only",
+      "chooseOrganization": "Choose an organization"
     },
     "actions": {
       "add": "Add Custom Field",
@@ -7820,7 +7822,8 @@
       "keyFormat": "Field key must start with a letter and contain only lowercase letters, numbers, and underscores",
       "dropdownChoices": "Dropdown fields need at least 2 choices",
       "save": "Failed to save custom field",
-      "delete": "Failed to delete custom field"
+      "delete": "Failed to delete custom field",
+      "organizationRequired": "Choose the organization this field is for."
     },
     "empty": {
       "filtered": "No custom fields match your filters",

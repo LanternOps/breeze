@@ -7801,7 +7801,9 @@
     "ownerScope": {
       "legend": "Aplica-se a",
       "allOrganizations": "Todas as organizações (em todo o parceiro)",
-      "thisOrganizationOnly": "Somente esta organização"
+      "thisOrganizationOnly": "Somente esta organização",
+      "oneOrganizationOnly": "Apenas uma organização",
+      "chooseOrganization": "Escolha uma organização"
     },
     "actions": {
       "add": "Adicionar campo personalizado",
@@ -7820,7 +7822,8 @@
       "keyFormat": "A chave do campo deve começar com uma letra e conter apenas letras minúsculas, números e sublinhados",
       "dropdownChoices": "Os campos suspensos precisam de pelo menos duas opções",
       "save": "Falha ao salvar o campo personalizado",
-      "delete": "Falha ao excluir o campo personalizado"
+      "delete": "Falha ao excluir o campo personalizado",
+      "organizationRequired": "Escolha a organização à qual este campo se destina."
     },
     "empty": {
       "filtered": "Nenhum campo personalizado corresponde aos seus filtros",

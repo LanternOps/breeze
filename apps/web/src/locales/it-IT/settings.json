@@ -7791,7 +7791,9 @@
     "ownerScope": {
       "legend": "Si applica a",
       "allOrganizations": "Tutte le organizzazioni (a livello di partner)",
-      "thisOrganizationOnly": "Solo questa organizzazione"
+      "thisOrganizationOnly": "Solo questa organizzazione",
+      "oneOrganizationOnly": "Una sola organizzazione",
+      "chooseOrganization": "Scegli un’organizzazione"
     },
     "actions": {
       "add": "Aggiungi campo personalizzato",
@@ -7810,7 +7812,8 @@
       "keyFormat": "La chiave campo deve iniziare con una lettera e contenere solo lettere minuscole, numeri e trattini bassi",
       "dropdownChoices": "I campi dropdown richiedono almeno 2 scelte",
       "save": "Salvataggio campo personalizzato non riuscito",
-      "delete": "Eliminazione campo personalizzato non riuscita"
+      "delete": "Eliminazione campo personalizzato non riuscita",
+      "organizationRequired": "Scegli l’organizzazione a cui è destinato questo campo."
     },
     "empty": {
       "filtered": "Nessun campo personalizzato corrisponde ai filtri",

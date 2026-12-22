@@ -304,6 +304,12 @@ async function loadAnnotationState(
   return state;
 }
 
+/** The one value a stored row holds, in the shape the validator compares. */
+function plainStoredValue(stored: CustomFieldValueColumns): string | number | boolean | null {
+  return stored.valueText ?? stored.valueNumber ?? stored.valueBool
+    ?? (stored.valueDate ? String(stored.valueDate).slice(0, 10) : null);
+}
+
 function sameStoredValue(stored: CustomFieldValueColumns, columns: CustomFieldValueColumns): boolean {
   const date = (value: string | null): string | null => (value === null ? null : String(value).slice(0, 10));
   return (
@@ -383,13 +389,17 @@ function decideValue(
   }
 
   // ONE validator, shared with the script write-back and both PATCH paths.
-  const result = validateCustomFieldValue(definition, entry.value);
+  const stored = state.storedByDevice.get(target.deviceId)?.get(definition.id);
+  const result = validateCustomFieldValue(definition, entry.value, stored && plainStoredValue(stored));
   if (!result.ok) {
+    // An empty cell for a value `skip` mode would keep anyway asks for nothing.
+    if (result.reason === 'required' && stored && state.mode === 'skip') {
+      return { annotation: { target: mapping, outcome: 'skipped-already-set' } };
+    }
     return { annotation: { target: mapping, outcome: 'type-error', reason: asImportRejection(result.reason) } };
   }
 
   const columns = valueColumnsFor(definition.type, result.value);
-  const stored = state.storedByDevice.get(target.deviceId)?.get(definition.id);
   if (stored && (state.mode === 'skip' || sameStoredValue(stored, columns))) {
     // Both readings of "already set": an identical re-import (a no-op in either
     // mode) and a differing value the default `skip` mode declines to overwrite.

@@ -1,3 +1,4 @@
+import { uncheckablePattern, UNCHECKABLE_PATTERN_MESSAGE } from '../services/customFields/validateValue';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
@@ -67,7 +68,11 @@ const customFieldOptionsSchema = z.object({
   max: z.number().optional(),
   minLength: z.number().int().nonnegative().optional(),
   maxLength: z.number().int().positive().optional(),
-  pattern: z.string().max(512).optional(),
+  pattern: z
+    .string()
+    .max(512)
+    .refine((pattern) => uncheckablePattern({ pattern }) === null, UNCHECKABLE_PATTERN_MESSAGE)
+    .optional(),
   placeholder: z.string().max(255).optional(),
 });
 

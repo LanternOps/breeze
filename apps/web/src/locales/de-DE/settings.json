@@ -7738,7 +7738,9 @@
     "ownerScope": {
       "legend": "Gilt für",
       "allOrganizations": "Alle Organisationen (partnerweit)",
-      "thisOrganizationOnly": "Nur diese Organisation"
+      "thisOrganizationOnly": "Nur diese Organisation",
+      "oneOrganizationOnly": "Nur eine Organisation",
+      "chooseOrganization": "Organisation wählen"
     },
     "actions": {
       "add": "Benutzerdefiniertes Feld hinzufügen",
@@ -7757,7 +7759,8 @@
       "keyFormat": "Der Feldschlüssel muss mit einem Buchstaben beginnen und darf nur Kleinbuchstaben, Zahlen und Unterstriche enthalten",
       "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten",
       "save": "Das benutzerdefinierte Feld konnte nicht gespeichert werden",
-      "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden"
+      "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden",
+      "organizationRequired": "Wählen Sie die Organisation, für die dieses Feld gilt."
     },
     "empty": {
       "filtered": "Keine benutzerdefinierten Felder entsprechen Ihren Filtern",

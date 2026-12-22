@@ -7738,7 +7738,9 @@
     "ownerScope": {
       "legend": "S'applique à",
       "allOrganizations": "Toutes les organisations (à l'échelle du partenaire)",
-      "thisOrganizationOnly": "Cette organisation uniquement"
+      "thisOrganizationOnly": "Cette organisation uniquement",
+      "oneOrganizationOnly": "Une seule organisation",
+      "chooseOrganization": "Choisir une organisation"
     },
     "actions": {
       "add": "Ajouter un champ personnalisé",
@@ -7757,7 +7759,8 @@
       "keyFormat": "La clé de champ doit commencer par une lettre et ne contenir que des lettres minuscules, des chiffres et des sous-points",
       "dropdownChoices": "Les champs déroulants nécessitent au moins 2 choix",
       "save": "Impossible d’enregistrer un champ personnalisé",
-      "delete": "Impossible de supprimer un champ personnalisé"
+      "delete": "Impossible de supprimer un champ personnalisé",
+      "organizationRequired": "Choisissez l’organisation à laquelle ce champ est destiné."
     },
     "empty": {
       "filtered": "Aucun champ personnalisé ne correspond à vos filtres",

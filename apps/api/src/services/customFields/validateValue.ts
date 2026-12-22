@@ -11,17 +11,24 @@
  * form).
  */
 
+import type { RE2 } from 're2-wasm';
+import { compileRe2 } from '../dlpRegexEngine';
+
 export type CustomFieldValueRejection =
   | 'invalid_type'
   | 'out_of_range'
   | 'not_a_choice'
   | 'too_long'
+  | 'too_short'
+  | 'pattern_mismatch'
+  | 'required'
   | 'invalid_date';
 
 export interface CustomFieldValidationTarget {
   fieldKey: string;
   type: 'text' | 'number' | 'boolean' | 'dropdown' | 'date';
   options: unknown;
+  required?: boolean;
 }
 
 export type CustomFieldValueResult =
@@ -59,7 +66,86 @@ function readChoices(options: unknown): string[] | null {
   return values.length > 0 ? values : null;
 }
 
+/**
+ * Compiled patterns, kept because an import checks one definition's pattern
+ * once per row. `null` marks a pattern the engine cannot compile.
+ */
+const compiledPatterns = new Map<string, RE2 | null>();
+const MAX_COMPILED_PATTERNS = 200;
+
+function compiledPattern(pattern: string): RE2 | null {
+  const cached = compiledPatterns.get(pattern);
+  if (cached !== undefined) return cached;
+  if (compiledPatterns.size >= MAX_COMPILED_PATTERNS) compiledPatterns.clear();
+  const result = compileRe2(pattern);
+  const re = result.ok ? result.re : null;
+  compiledPatterns.set(pattern, re);
+  return re;
+}
+
+/** A pattern that no value write could check is refused instead of saved. */
+export const UNCHECKABLE_PATTERN_MESSAGE =
+  'The pattern is not a regular expression that can be checked (lookaround and backreferences are not supported)';
+
+/** The pattern a definition carries, when it is one that cannot be checked. */
+export function uncheckablePattern(options: unknown): string | null {
+  const { pattern } = readOptions(options);
+  return typeof pattern === 'string' && pattern !== '' && compiledPattern(pattern) === null ? pattern : null;
+}
+
+/**
+ * What the definition demands of a value that already has the right type. An
+ * empty value is a clear: only `required` speaks about it.
+ */
+function brokenConstraint(
+  definition: CustomFieldValidationTarget,
+  value: string | number | boolean | null,
+): CustomFieldValueRejection | null {
+  if (value === null || (typeof value === 'string' && value.trim() === '')) {
+    if (definition.required === true) return 'required';
+    if (value === null || value === '') return null;
+  }
+  const options = readOptions(definition.options);
+  if (definition.type === 'number' && typeof value === 'number') {
+    if (typeof options.min === 'number' && value < options.min) return 'out_of_range';
+    if (typeof options.max === 'number' && value > options.max) return 'out_of_range';
+  }
+  if (definition.type === 'dropdown' && typeof value === 'string') {
+    const choices = readChoices(definition.options);
+    if (choices && !choices.includes(value)) return 'not_a_choice';
+  }
+  if (definition.type === 'text' && typeof value === 'string') {
+    if (typeof options.minLength === 'number' && value.length < options.minLength) return 'too_short';
+    if (typeof options.maxLength === 'number' && value.length > options.maxLength) return 'too_long';
+    if (typeof options.pattern === 'string' && options.pattern !== '') {
+      const re = compiledPattern(options.pattern);
+      if (re) {
+        re.lastIndex = 0;
+        if (re.exec(value) === null) return 'pattern_mismatch';
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * `stored` is the value the device holds now (undefined or null: none). A value
+ * that was accepted before its definition became stricter stays valid until it
+ * is changed, so sending it back as it is passes every constraint; a value of
+ * the wrong type never does.
+ */
 export function validateCustomFieldValue(
+  definition: CustomFieldValidationTarget,
+  raw: unknown,
+  stored?: unknown,
+): CustomFieldValueResult {
+  const coerced = coerceCustomFieldValue(definition, raw);
+  if (!coerced.ok || coerced.value === (stored ?? null)) return coerced;
+  const reason = brokenConstraint(definition, coerced.value);
+  return reason ? { ok: false, reason } : coerced;
+}
+
+function coerceCustomFieldValue(
   definition: CustomFieldValidationTarget,
   raw: unknown,
 ): CustomFieldValueResult {
@@ -93,13 +179,6 @@ export function validateCustomFieldValue(
       if (trimmed === '') return { ok: false, reason: 'invalid_type' };
       const value = Number(trimmed);
       if (!Number.isFinite(value)) return { ok: false, reason: 'invalid_type' };
-      const options = readOptions(definition.options);
-      if (typeof options.min === 'number' && value < options.min) {
-        return { ok: false, reason: 'out_of_range' };
-      }
-      if (typeof options.max === 'number' && value > options.max) {
-        return { ok: false, reason: 'out_of_range' };
-      }
       return { ok: true, value };
     }
     case 'boolean': {
@@ -121,8 +200,6 @@ export function validateCustomFieldValue(
     case 'dropdown': {
       const value = String(raw);
       if (value.length > MAX_TEXT_LENGTH) return { ok: false, reason: 'too_long' };
-      const choices = readChoices(definition.options);
-      if (choices && !choices.includes(value)) return { ok: false, reason: 'not_a_choice' };
       return { ok: true, value };
     }
     default:

@@ -43,10 +43,14 @@ When creating a field definition you can supply an `options` object to constrain
 | `choices` | `dropdown` | Array of allowed string values. Example: `["Finance", "Engineering", "Sales"]` |
 | `min` | `number` | Minimum numeric value |
 | `max` | `number` | Maximum numeric value |
-| `pattern` | `text` | Regular expression that text values must match |
+| `minLength` | `text` | Minimum number of characters |
+| `maxLength` | `text` | Maximum number of characters |
+| `pattern` | `text` | Regular expression that text values must match. It matches anywhere in the value: use `^` and `$` for the whole value. Lookaround and backreferences are not supported. |
 | `placeholder` | `text`, `number`, `date` | Placeholder hint displayed in the UI |
 
-You can also set a `defaultValue` on the definition. If a device does not have an explicit value for the field, the default is used. Setting `required: true` indicates that the field should always be populated for applicable devices.
+You can also set a `defaultValue` on the definition. If a device does not have an explicit value for the field, the default is used. Setting `required: true` means that a value cannot be cleared; a device that has no value yet is not blocked.
+
+The options and `required` are checked each time a value is written: on the device page, through the API, by an import, and by a script. A value stored before the rule existed stays valid until it is changed.
 
 <Aside>
   Every value is validated against the field's declared `type` and `options` on every write path -- `PATCH /api/v1/devices/:id`, `PATCH /api/v1/devices/:id/custom-fields`, and script write-back. See [Accepted value types](#accepted-value-types) for the rejection codes.
@@ -194,7 +198,10 @@ Each value must first match the Zod wire schema (`string`, `number`, `boolean`, 
 | `invalid_type` | The value's shape doesn't match the field's declared `type`. |
 | `out_of_range` | A `number` value falls outside the field's `min`/`max`. |
 | `not_a_choice` | A `dropdown` value isn't one of the field's declared `options.choices`. |
-| `too_long` | A `text` value exceeds the fixed 10,000-character limit. (`options.maxLength` on a definition is a client-side UI hint only -- it is not enforced by this check.) |
+| `too_long` | A `text` value exceeds the field's `maxLength`, or the fixed 10,000-character limit. |
+| `too_short` | A `text` value is shorter than the field's `minLength`. |
+| `pattern_mismatch` | A `text` value does not match the field's `pattern`. |
+| `required` | The field is `required` and the value is empty. |
 | `invalid_date` | A `date` value doesn't parse. |
 | `not_applicable_to_device` | The field's `deviceTypes` excludes this device's OS. |
 
@@ -273,7 +280,7 @@ Every execution that emitted at least one marker gets a `customFieldResult` summ
 | `unknown_field` | No custom field definition matches that key |
 | `not_script_writable` | The field exists but `scriptWrite` is off |
 | `not_applicable_to_device` | The field's `deviceTypes` excludes this device |
-| `invalid_type` / `out_of_range` / `not_a_choice` / `too_long` / `invalid_date` | The value failed type coercion or validation — see the table above |
+| `invalid_type` / `out_of_range` / `not_a_choice` / `too_long` / `too_short` / `pattern_mismatch` / `required` / `invalid_date` | The value failed type coercion or validation — see the table above |
 | `marker_unparseable` | The marker line's JSON could not be parsed — see the sanitizer caveat below |
 | `too_many_lines` / `too_many_keys` / `marker_too_large` | The marker exceeded the script's per-run limits (20 marker lines, 50 keys, 8 KB of marker JSON) |
 | `forbidden_key` | The key was `__proto__`, `constructor`, or `prototype` |
