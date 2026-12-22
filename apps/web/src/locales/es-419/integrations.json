@@ -1438,9 +1438,7 @@
     "errorLink": "No se pudo vincular el endpoint.",
     "errorLoadTenants": "No se pudieron cargar los inquilinos del proveedor. Inténtelo de nuevo.",
     "errorLoadEndpoints": "No se pudieron cargar los endpoints. Inténtelo de nuevo.",
-    "errorLoadDevices": "No se pudieron cargar los dispositivos",
     "tenantRemapConfirm": "Cambiar la asignación de {{tenant}} de {{from}} a {{to}} elimina los endpoints sincronizados de este inquilino de {{from}} y desvincula sus detecciones. Se volverán a sincronizar con la nueva asignación. ¿Continuar?",
-    "devicesTruncated": "Se muestran los primeros 200 dispositivos.",
     "createdToast": "Conexión agregada",
     "savedToast": "Conexión guardada",
     "deletedToast": "Conexión eliminada",
@@ -1525,7 +1523,6 @@
     "stateAsOf": "lectura: {{time}}",
     "health": "Estado de salud",
     "device": "Dispositivo",
-    "selectDevice": "Seleccionar dispositivo",
     "link": "Vincular",
     "healthValue": {
       "healthy": "Correcto",
@@ -1560,7 +1557,9 @@
     "pushTestError": "No se pudo enviar el evento de prueba.",
     "pushTestNote": "El evento de prueba puede tardar unos minutos en llegar.",
     "pushLast": "Último evento push: {{relative}}",
-    "pushNone": "Aún no se han recibido eventos push"
+    "pushNone": "Aún no se han recibido eventos push",
+    "linkDevice": "Vincular a un dispositivo",
+    "linkEndpointTitle": "Vincular {{name}} a un dispositivo"
   },
   "externalMatch": {
     "suggested": "Sugerencia: {{target}}",

@@ -118,6 +118,7 @@ Lab checks owed before the next tag:
 - **Connection health says what it covers.** "All connections are healthy" now reads "No problems in the connections you can see".
 - **Backup providers: one failed customer list no longer hides the others.** Each connection shows its own customers, or its own error with **Retry**.
 - **Microsoft 365: Retest reports the result.** A retest of the read-only connection that ends with a connection that still needs attention says so, instead of "Connection retest completed."
+- **EDR: every device can be linked to an endpoint.** The list for linking an endpoint held the first 200 devices of the organization. Linking now opens a picker that searches all of them.
 
 ## Migrations
 

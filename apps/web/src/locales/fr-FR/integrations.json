@@ -1438,9 +1438,7 @@
     "errorLink": "Impossible de lier le terminal.",
     "errorLoadTenants": "Impossible de charger les tenants du fournisseur. Réessayez.",
     "errorLoadEndpoints": "Impossible de charger les terminaux. Réessayez.",
-    "errorLoadDevices": "Impossible de charger les appareils",
     "tenantRemapConfirm": "Modifier l'association de {{tenant}} de {{from}} vers {{to}} supprime les terminaux synchronisés de ce tenant de {{from}} et détache ses détections. Ils seront resynchronisés avec la nouvelle association. Continuer ?",
-    "devicesTruncated": "Affichage des 200 premiers appareils.",
     "createdToast": "Connexion ajoutée",
     "savedToast": "Connexion enregistrée",
     "deletedToast": "Connexion supprimée",
@@ -1525,7 +1523,6 @@
     "stateAsOf": "relevé : {{time}}",
     "health": "État de santé",
     "device": "Appareil",
-    "selectDevice": "Sélectionner un appareil",
     "link": "Lier",
     "healthValue": {
       "healthy": "Sain",
@@ -1560,7 +1557,9 @@
     "pushTestError": "Impossible d’envoyer l’événement de test.",
     "pushTestNote": "L’événement de test peut mettre quelques minutes à arriver.",
     "pushLast": "Dernier événement push : {{relative}}",
-    "pushNone": "Aucun événement push reçu pour le moment"
+    "pushNone": "Aucun événement push reçu pour le moment",
+    "linkDevice": "Associer à un appareil",
+    "linkEndpointTitle": "Associer {{name}} à un appareil"
   },
   "externalMatch": {
     "suggested": "Suggestion : {{target}}",

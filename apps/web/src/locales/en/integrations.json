@@ -1417,9 +1417,7 @@
     "errorLink": "Could not link the endpoint.",
     "errorLoadTenants": "Could not load the vendor tenants. Try again.",
     "errorLoadEndpoints": "Could not load the endpoints. Try again.",
-    "errorLoadDevices": "Could not load devices",
     "tenantRemapConfirm": "Changing the mapping for {{tenant}} from {{from}} to {{to}} removes this tenant's synced endpoints from {{from}} and detaches its detections. They re-sync under the new mapping. Continue?",
-    "devicesTruncated": "Showing the first 200 devices.",
     "createdToast": "Connection added",
     "savedToast": "Connection saved",
     "deletedToast": "Connection deleted",
@@ -1504,7 +1502,6 @@
     "stateAsOf": "as of {{time}}",
     "health": "Health",
     "device": "Device",
-    "selectDevice": "Select device",
     "link": "Link",
     "healthValue": {
       "healthy": "Healthy",
@@ -1539,7 +1536,9 @@
     "pushTestError": "Could not send the test event.",
     "pushTestNote": "The test event can take a few minutes to arrive.",
     "pushLast": "Last push event: {{relative}}",
-    "pushNone": "No push events received yet"
+    "pushNone": "No push events received yet",
+    "linkDevice": "Link to a device",
+    "linkEndpointTitle": "Link {{name}} to a device"
   },
   "connectionHealthSettings": {
     "title": "Health notifications",

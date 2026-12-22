@@ -1438,9 +1438,7 @@
     "errorLink": "Impossibile collegare l'endpoint.",
     "errorLoadTenants": "Impossibile caricare i tenant del provider. Riprova.",
     "errorLoadEndpoints": "Impossibile caricare gli endpoint. Riprova.",
-    "errorLoadDevices": "Impossibile caricare i dispositivi",
     "tenantRemapConfirm": "Modificare l'associazione di {{tenant}} da {{from}} a {{to}} rimuove gli endpoint sincronizzati di questo tenant da {{from}} e scollega i relativi rilevamenti. Verranno risincronizzati con la nuova associazione. Continuare?",
-    "devicesTruncated": "Visualizzazione dei primi 200 dispositivi.",
     "createdToast": "Connessione aggiunta",
     "savedToast": "Connessione salvata",
     "deletedToast": "Connessione eliminata",
@@ -1525,7 +1523,6 @@
     "stateAsOf": "rilevato: {{time}}",
     "health": "Stato di salute",
     "device": "Dispositivo",
-    "selectDevice": "Seleziona dispositivo",
     "link": "Collega",
     "healthValue": {
       "healthy": "Integro",
@@ -1560,7 +1557,9 @@
     "pushTestError": "Impossibile inviare l’evento di prova.",
     "pushTestNote": "L’evento di prova può impiegare alcuni minuti per arrivare.",
     "pushLast": "Ultimo evento push: {{relative}}",
-    "pushNone": "Nessun evento push ricevuto finora"
+    "pushNone": "Nessun evento push ricevuto finora",
+    "linkDevice": "Collega a un dispositivo",
+    "linkEndpointTitle": "Collega {{name}} a un dispositivo"
   },
   "externalMatch": {
     "suggested": "Suggerito: {{target}}",
