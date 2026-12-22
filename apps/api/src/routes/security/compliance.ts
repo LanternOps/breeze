@@ -344,6 +344,7 @@ complianceRoutes.get(
         deviceName: row.deviceName,
         deviceDisplayName: row.deviceDisplayName,
         os: row.os,
+        reported: parsed.reported,
         adminAccounts: parsed.accounts,
         totalAdmins: parsed.totalAdmins,
         hasIssues: parsed.issueTypes.length > 0,
@@ -355,7 +356,9 @@ complianceRoutes.get(
     if (query.issue) {
       const issue = query.issue;
       if (issue === 'no_issues') {
-        rows = rows.filter((row) => !row.hasIssues);
+        rows = rows.filter((row) => row.reported && !row.hasIssues);
+      } else if (issue === 'not_reported') {
+        rows = rows.filter((row) => !row.reported);
       } else {
         rows = rows.filter((row) => row.issueTypes.includes(issue));
       }
@@ -385,6 +388,8 @@ complianceRoutes.get(
           deviceName: row.deviceName,
           deviceDisplayName: row.deviceDisplayName,
           os: row.os,
+          /** `false`: the device never sent its administrators, so `totalAdmins` 0 is not a reading. */
+          reported: row.reported,
           adminAccounts: row.adminAccounts,
           totalAdmins: row.totalAdmins,
           hasIssues: row.hasIssues,
@@ -396,6 +401,7 @@ complianceRoutes.get(
       summary: {
         totalDevices: rows.length,
         devicesWithIssues,
+        notReported: rows.filter((row) => !row.reported).length,
         totalAdmins,
         defaultAccounts,
         weakPasswords,

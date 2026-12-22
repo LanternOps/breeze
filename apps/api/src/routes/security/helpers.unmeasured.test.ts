@@ -15,6 +15,7 @@ import {
   deriveEncryptionMethod,
   normalizeEncryption,
   parseEncryptionVolumes,
+  parseLocalAdminSummary,
   parsePasswordPolicySummary,
   passwordComplianceOf,
   toStatusResponse,
@@ -106,5 +107,19 @@ describe('password settings nobody read', () => {
   it('are not common failures', () => {
     const { checks } = parsePasswordPolicySummary({ minLength: 8 });
     expect(commonPasswordPolicyFailures([{ deviceId: 'd1', checks }], [row()])).toEqual([{ rule: 'Minimum length (12+)', count: 1 }]);
+  });
+});
+
+describe('local administrators nobody sent', () => {
+  it('are not reported', () => {
+    for (const raw of [null, undefined, [], {}, { source: 'localgroup' }]) {
+      expect(parseLocalAdminSummary(raw).reported, JSON.stringify(raw)).toBe(false);
+    }
+  });
+
+  it('a summary that says none, or states a count, is a report', () => {
+    for (const raw of [{ accounts: [] }, { adminCount: 0 }, { localAccountCount: 3 }, { defaultAccountCount: 2 }]) {
+      expect(parseLocalAdminSummary(raw).reported, JSON.stringify(raw)).toBe(true);
+    }
   });
 });

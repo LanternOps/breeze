@@ -31,7 +31,7 @@ export const SECURITY_COMPLIANCE_FILTERS = {
   firewall: ['enabled', 'disabled'],
   encryption: ['encrypted', 'partial', 'unencrypted', 'unknown', 'not_reported'],
   password_policy: ['compliant', 'non_compliant', 'unknown', 'not_reported'],
-  admin_audit: ['default_account', 'weak_password', 'stale_account', 'no_issues'],
+  admin_audit: ['default_account', 'weak_password', 'stale_account', 'no_issues', 'not_reported'],
 } as const;
 const ALL_COMPLIANCE_FILTERS = [...new Set(Object.values(SECURITY_COMPLIANCE_FILTERS).flat())] as [string, ...string[]];
 

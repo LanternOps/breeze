@@ -435,6 +435,8 @@ The admin audit identifies three categories of risk in local administrator accou
 | **`weak_password`** | Admin accounts with passwords older than 180 days |
 | **`stale_account`** | Admin accounts with no login activity in 90+ days |
 
+A device that never sent its administrator list is **Not reported**, in the row, the summary and the filter (`issue=not_reported`). It is not counted as a device without issues.
+
 ### Compliance Trend Tracking
 
 ```bash

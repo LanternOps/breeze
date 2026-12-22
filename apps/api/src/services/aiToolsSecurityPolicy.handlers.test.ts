@@ -193,6 +193,19 @@ describe('get_security_compliance', () => {
     expect((out.devices as Array<{ encryptionStatus: string }>).map((d) => d.encryptionStatus)).toEqual(['not_reported', 'unknown']);
   });
 
+  it('admin_audit: a device that never sent its administrators is not reported, never without issues', async () => {
+    h.listStatusRows.mockResolvedValue([statusRow(DEV, { localAdminSummary: null }), statusRow(DEV2, { localAdminSummary: { accounts: [] } })]);
+    const ids = async (filter?: string) => {
+      const out = await run('get_security_compliance', { view: 'admin_audit', ...(filter ? { filter } : {}) });
+      return { out, ids: (out.devices as Array<{ deviceId: string; reported: boolean }>).map((d) => [d.deviceId, d.reported]) };
+    };
+    const all = await ids();
+    expect(all.ids).toEqual([[DEV, false], [DEV2, true]]);
+    expect(all.out.summary).toMatchObject({ totalDevices: 2, devicesWithIssues: 0, notReported: 1 });
+    expect((await ids('no_issues')).ids).toEqual([[DEV2, true]]);
+    expect((await ids('not_reported')).ids).toEqual([[DEV, false]]);
+  });
+
   it('applies the exact-device axis before paging and counting', async () => {
     h.listStatusRows.mockResolvedValue([statusRow(DEV), statusRow(DEV2)]);
     const out = await run('get_security_compliance', { view: 'status' }, deviceBound());

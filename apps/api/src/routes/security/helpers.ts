@@ -821,10 +821,18 @@ export function passwordComplianceCounts(devices: ReadonlyArray<{ compliance: Pa
   };
 }
 
+const ADMIN_LIST_KEYS = ['accounts', 'adminAccounts', 'members', 'users'];
+const ADMIN_COUNT_KEYS = [
+  'adminCount', 'totalAdmins', 'count', 'localAccountCount', 'localAccounts', 'accountCount',
+  'defaultAccountCount', 'defaultAccounts', 'defaultCount', 'weakPasswordCount', 'weakPasswords', 'weakCount',
+  'staleAccountCount', 'staleAccounts', 'staleCount'
+];
+
 export function parseLocalAdminSummary(raw: unknown): ParsedAdminSummary {
   const summary = toObject(raw);
   if (!summary) {
     return {
+      reported: false,
       accounts: [],
       totalAdmins: 0,
       localAccounts: 0,
@@ -912,6 +920,9 @@ export function parseLocalAdminSummary(raw: unknown): ParsedAdminSummary {
     Math.round(toNumber(summary.adminCount ?? summary.totalAdmins ?? summary.count) ?? accounts.length)
   );
 
+  const reported = ADMIN_LIST_KEYS.some((key) => Array.isArray(summary[key]))
+    || ADMIN_COUNT_KEYS.some((key) => toNumber(summary[key]) !== null);
+
   const localAccounts = Math.max(
     totalAdmins,
     Math.round(toNumber(summary.localAccountCount ?? summary.localAccounts ?? summary.accountCount) ?? totalAdmins)
@@ -928,6 +939,7 @@ export function parseLocalAdminSummary(raw: unknown): ParsedAdminSummary {
   }
 
   return {
+    reported,
     accounts,
     totalAdmins,
     localAccounts,

@@ -107,6 +107,8 @@ export type ParsedAdminAccount = {
 };
 
 export type ParsedAdminSummary = {
+  /** The device sent an account list or a count. Without one, the zeros below are not a reading. */
+  reported: boolean;
   accounts: ParsedAdminAccount[];
   totalAdmins: number;
   localAccounts: number;
@@ -319,7 +321,7 @@ export const passwordPolicyQuerySchema = z.object({
 export const adminAuditQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  issue: z.enum(['default_account', 'weak_password', 'stale_account', 'no_issues']).optional(),
+  issue: z.enum(['default_account', 'weak_password', 'stale_account', 'no_issues', 'not_reported']).optional(),
   os: z.enum(['windows', 'macos', 'linux']).optional(),
   search: z.string().optional(),
   orgId: z.string().guid().optional()

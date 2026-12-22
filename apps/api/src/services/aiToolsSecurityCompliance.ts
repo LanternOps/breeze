@@ -234,16 +234,20 @@ async function deviceView(view: Exclude<View, 'dashboard' | 'score_breakdown' | 
   const items = rows.map((row) => {
     const parsed = parseLocalAdminSummary(row.localAdminSummary);
     return {
-      deviceId: row.deviceId, deviceName: row.deviceName, os: row.os,
+      deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, reported: parsed.reported,
       adminAccounts: parsed.accounts.map((a) => ({ username: a.username, isBuiltIn: a.isBuiltIn, enabled: a.enabled, issues: a.issues })),
       totalAdmins: parsed.totalAdmins, issueTypes: parsed.issueTypes, issueCounts: parsed.issueCounts,
     };
-  }).filter((d) => (!filter || (filter === 'no_issues' ? d.issueTypes.length === 0 : (d.issueTypes as string[]).includes(filter)))
+  }).filter((d) => (!filter
+    || (filter === 'no_issues' ? d.reported && d.issueTypes.length === 0
+      : filter === 'not_reported' ? !d.reported
+        : (d.issueTypes as string[]).includes(filter)))
     && (!os || d.os === os)
     && (!search || matchesSearch(d.deviceName, search) || d.adminAccounts.some((a) => matchesSearch(a.username, search))));
   return finish(items.map(({ issueCounts: _c, ...rest }) => rest), {
     totalDevices: items.length,
     devicesWithIssues: items.filter((d) => d.issueTypes.length > 0).length,
+    notReported: items.filter((d) => !d.reported).length,
     totalAdmins: items.reduce((n, d) => n + d.totalAdmins, 0),
     defaultAccounts: items.reduce((n, d) => n + d.issueCounts.defaultAccounts, 0),
     weakPasswords: items.reduce((n, d) => n + d.issueCounts.weakPasswords, 0),
