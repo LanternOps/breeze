@@ -10,12 +10,13 @@ import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { formatDate } from '@/lib/dateTimeFormat';
+import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import {
   PRODUCT_DEFAULT_ENROLLMENT_DEVICE_COUNT,
   PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES,
 } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
+import DeleteExpiredKeysDialog, { deleteExpiredRequest } from './DeleteExpiredKeysDialog';
 import InstallerDownloadDialog, {
   type InstallerDownloadTarget,
   type InstallerPlatform,
@@ -142,7 +143,7 @@ export default function EnrollmentKeyManager() {
   const [selectedKey, setSelectedKey] = useState<EnrollmentKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [newlyCreatedKey, setNewlyCreatedKey] = useState<{ id: string; key: string } | null>(null);
+  const [newlyCreatedKey, setNewlyCreatedKey] = useState<{ id: string; key: string; expiresAt?: string | null } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [rotateTarget, setRotateTarget] = useState<EnrollmentKey | null>(null);
@@ -386,7 +387,11 @@ export default function EnrollmentKeyManager() {
         onUnauthorized: handleSessionExpired,
       });
       if (created && typeof created.key === 'string' && created.key.length > 0) {
-        setNewlyCreatedKey({ id: String(created.id), key: created.key });
+        setNewlyCreatedKey({
+          id: String(created.id),
+          key: created.key,
+          expiresAt: created.expiresAt as string | null | undefined,
+        });
       }
       if (usedDefaultCount && created && typeof created.id === 'string') {
         const createdId = created.id;
@@ -451,7 +456,11 @@ export default function EnrollmentKeyManager() {
         onUnauthorized: handleSessionExpired,
       });
       if (rotated && typeof rotated.key === 'string' && rotated.key.length > 0) {
-        setNewlyCreatedKey({ id: rotateTarget.id, key: rotated.key });
+        setNewlyCreatedKey({
+          id: rotateTarget.id,
+          key: rotated.key,
+          expiresAt: rotated.expiresAt as string | null | undefined,
+        });
       }
       await fetchKeys(currentPage);
     } catch (err) {
@@ -466,16 +475,12 @@ export default function EnrollmentKeyManager() {
     }
   };
 
-  const handleConfirmPurgeExpired = async () => {
+  const handleConfirmPurgeExpired = async (target: { orgId: string | null; expiredBefore: string }) => {
     setPurgeConfirmOpen(false);
     setSubmitting(true);
     try {
       await runAction<{ success: boolean; deletedCount: number }>({
-        request: () =>
-          fetchWithAuth('/enrollment-keys/purge-expired', {
-            method: 'POST',
-            body: JSON.stringify({})
-          }),
+        request: () => deleteExpiredRequest('POST', target),
         errorFallback: t('enrollmentKeys.purgeFailed'),
         successMessage: (data) => t('enrollmentKeys.purged', { count: data.deletedCount }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
@@ -686,13 +691,21 @@ export default function EnrollmentKeyManager() {
       )}
 
       {newlyCreatedKey && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+        <div
+          data-testid="new-enrollment-key"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+        >
           <p className="font-medium text-amber-700 dark:text-amber-300">
             {t('enrollmentKeys.saveNow')}
           </p>
           <code className="mt-2 block overflow-x-auto rounded bg-background px-2 py-1 font-mono text-xs">
             {newlyCreatedKey.key}
           </code>
+          {newlyCreatedKey.expiresAt && (
+            <p className="mt-2 text-xs">
+              {t('enrollmentKeys.validUntil', { date: formatDateTime(newlyCreatedKey.expiresAt) })}
+            </p>
+          )}
           <div className="mt-2 flex gap-2">
             <button
               type="button"
@@ -1187,18 +1200,34 @@ export default function EnrollmentKeyManager() {
         confirmLabel={t('enrollmentKeys.rotateKey')}
         variant="warning"
         isLoading={submitting}
-      />
-      <ConfirmDialog
-        open={purgeConfirmOpen}
-        onClose={() => setPurgeConfirmOpen(false)}
-        onConfirm={handleConfirmPurgeExpired}
-        title={t('enrollmentKeys.deleteExpiredTitle')}
-        message={t('enrollmentKeys.deleteExpiredConfirm')}
-        confirmLabel={t('enrollmentKeys.deleteExpired')}
-        variant="destructive"
-        isLoading={submitting}
-        confirmTestId="confirm-delete-expired-keys"
-      />
+        confirmTestId="confirm-rotate-key"
+        dialogTestId="rotate-key-dialog"
+      >
+        {rotateTarget && (
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            <li>{t('enrollmentKeys.rotateStopsKey')}</li>
+            <li>{t('enrollmentKeys.rotateStopsInstallers')}</li>
+            {(rotateTarget.hasShortLink || rotateTarget.shortCode) && <li>{t('enrollmentKeys.rotateStopsLink')}</li>}
+            <li>{t('enrollmentKeys.rotateResetsUses')}</li>
+            {rotateTarget.expiresAt && new Date(rotateTarget.expiresAt) <= new Date() && (
+              <li>{t('enrollmentKeys.rotateExpired')}</li>
+            )}
+          </ul>
+        )}
+      </ConfirmDialog>
+      {purgeConfirmOpen && (
+        <DeleteExpiredKeysDialog
+          onClose={() => setPurgeConfirmOpen(false)}
+          onConfirm={(target) => void handleConfirmPurgeExpired(target)}
+          organization={
+            currentOrgId
+              ? { id: currentOrgId, name: organizations.find((o) => o.id === currentOrgId)?.name ?? '' }
+              : null
+          }
+          canChooseAll={!currentOrgId || organizations.length > 1}
+          isLoading={submitting}
+        />
+      )}
     </div>
   );
 }
