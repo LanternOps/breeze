@@ -65,6 +65,7 @@ import {
   backupSystemStateManifestKey,
   isBackupObjectNotFound,
   MANIFEST_FETCH_MAX_BYTES,
+  type BackupObjectDeleteResult,
   type BackupObjectListing,
 } from '../services/backupSnapshotStorage';
 import { asRecord, getStringValue } from '../services/recoveryBootstrap';
@@ -1317,6 +1318,7 @@ export type BackupGcResult = {
 
 export type BackupGcRunOptions = {
   // Attempts include failed deletes, so the deleted count cannot tell the worker this.
+  // Also signals work left by the per-folder limit or an interrupted sweep.
   onCapReached?: (cap: number) => void;
   // #12061: wall-clock deadline (epoch ms). Checked between storage
   // identities and during v4 reads. Always start the first identity and
@@ -1908,6 +1910,7 @@ export async function markLiveBackupObjects<T extends LiveKeyBuilder>(
   groups?: ReadonlyMap<string, BackupGcSnapshotSummary>,
   originGuard?: BackupGcOriginGuard,
   deadlineMs?: number,
+  onMarked?: (snapshotId: string) => void,
 ): Promise<T | MarkFailure> {
   // Throws BackupGcLiveSetBudgetError rather than let the set grow past maxBytes.
   const addLive = (key: string): void => live.add(key, fingerprintGroup(key, groups));
@@ -1999,7 +2002,10 @@ export async function markLiveBackupObjects<T extends LiveKeyBuilder>(
     try {
       stateRaw = await fetchRootedObjectText(storage, stateManifestKey, MANIFEST_FETCH_MAX_BYTES);
     } catch (error) {
-      if (isBackupObjectNotFound(error)) continue;
+      if (isBackupObjectNotFound(error)) {
+        onMarked?.(snapshotId);
+        continue;
+      }
       console.error(
         `[BackupGC] System state manifest fetch failed for snapshot ${snapshotId} (key ${stateManifestKey}) — ` +
         `aborting sweep for this identity:`,
@@ -2034,6 +2040,7 @@ export async function markLiveBackupObjects<T extends LiveKeyBuilder>(
       );
       return new MarkFailure(error instanceof BackupGcLiveSetBudgetError ? 'live_set_budget' : 'system_state_unreadable');
     }
+    onMarked?.(snapshotId);
   }
 
   live.seal();
@@ -2080,8 +2087,11 @@ export async function loadGcFailedKeySkipSet(identityKey: string): Promise<Set<s
  */
 export async function recordGcFailedKeys(
   identityKey: string,
-  failedKeys: { key: string; error: string }[],
+  failedKeys: BackupObjectDeleteResult['failedKeys'],
 ): Promise<void> {
+  // The sweep and the drain share this set. A rejected request says
+  // nothing about the individual keys. Retry those on the next run.
+  failedKeys = failedKeys.filter(failure => !failure.requestFailed);
   if (failedKeys.length === 0 || !isRedisAvailable()) return;
   const redis = getRedis();
   if (!redis) return;
@@ -2160,7 +2170,7 @@ class OldestFirstCandidates {
 export async function deleteSelectedCandidates(
   storage: RootedStorage,
   selected: BackupObjectListing[],
-): Promise<{ deletedKeys: string[]; failedKeys: { key: string; error: string }[]; attempted: number }> {
+): Promise<BackupObjectDeleteResult & { attempted: number }> {
   if (selected.length === 0) return { deletedKeys: [], failedKeys: [], attempted: 0 };
   const toDelete = selected.map((c) => c.key);
   // Logical keys in, logical keys out: the delete goes to the root's
@@ -2369,6 +2379,7 @@ async function sweepStorageIdentity(
   deletesUsed: number;
   objectsDeferredByCap: number;
   groupsDeferredByCap: number;
+  retiredBacklog: boolean;
   // #6834: a per-group re-list failed. The sweep stopped at that group (no
   // later group was touched); everything above is still accurate — in
   // particular deletesUsed, so the per-run cap stays honest — and the caller
@@ -2429,6 +2440,7 @@ async function sweepStorageIdentity(
   let remaining = deletesRemaining;
   let objectsDeferredByCap = 0;
   let groupsVisited = 0;
+  let retiredBacklog = false;
   let unattributedKept = 0;
 
 
@@ -2557,6 +2569,7 @@ async function sweepStorageIdentity(
     const candidates = new OldestFirstCandidates(groupCap, skipSet);
     const { current, nonManifestNonLiveCount } = await listUnrootedCandidates(identity, snapshotId, summary, liveSet, candidates);
     if (!sameManifestState(summary.manifestItem, current.manifestItem)) {
+      if (unrecordedId === undefined) retiredBacklog = true;
       logGroupChanged(snapshotId, 'manifest changed');
       return;
     }
@@ -2565,14 +2578,16 @@ async function sweepStorageIdentity(
     const deletedKeys = await deleteAndCharge(selected, unrecordedId);
     warnIfCandidateBufferCapped(snapshotId, groupCap, remainingAtGroupStart, candidates);
 
+    const remainingNonManifest = remainingAfterDeletes(nonManifestNonLiveCount, selected, deletedKeys);
+    if (unrecordedId === undefined && remainingNonManifest > 0) retiredBacklog = true;
     if (!current.manifestItem) return; // manifest-less remnant — nothing further to gate
 
-    const remainingNonManifest = remainingAfterDeletes(nonManifestNonLiveCount, selected, deletedKeys);
     if (remaining <= 0 && !liveSet.has(manifestKey) && !skipSet.has(manifestKey)) objectsDeferredByCap++;
     if (remainingNonManifest === 0 && !liveSet.has(manifestKey) && remaining > 0) {
       const manifestCandidate = new OldestFirstCandidates(candidateBufferCap(remaining), skipSet);
       manifestCandidate.offer(current.manifestItem);
-      await deleteAndCharge(manifestCandidate.selected(), unrecordedId);
+      const removed = await deleteAndCharge(manifestCandidate.selected(), unrecordedId);
+      if (unrecordedId === undefined && !removed.includes(manifestKey)) retiredBacklog = true;
     }
   }
 
@@ -2684,6 +2699,11 @@ async function sweepStorageIdentity(
   const retiredSweptIds: string[] = [];
   for (const [snapshotId, retirementId] of retiredSnapshotIds) {
     if (!groups.has(snapshotId)) retiredSweptIds.push(retirementId);
+    else if (deferred || fenceProtection?.unresolved || relistFailure || foreignOwnedSnapshotIds.has(snapshotId)) {
+      // This run listed a retirement but could not complete its cleanup.
+      // The extra pass must reapply the same restrictions before it acts.
+      retiredBacklog = true;
+    }
   }
 
   return {
@@ -2691,6 +2711,7 @@ async function sweepStorageIdentity(
     unresolvedNullIdentityCount, unresolvedSnapshotIds,
     deletesUsed: deletesRemaining - remaining,
     objectsDeferredByCap,
+    retiredBacklog,
     groupsDeferredByCap: remaining <= 0 ? ownGroups.size - groupsVisited : 0,
     relistFailure,
   };
@@ -3125,14 +3146,15 @@ async function relistGroup(
   identity: GcUnitStorage,
   snapshotId: string,
   rootSummary: BackupGcSnapshotSummary,
-  onItem: (item: BackupObjectListing) => void,
+  onItem: (item: BackupObjectListing) => void | Promise<void>,
   checkTime?: () => void,
 ): Promise<BackupGcSnapshotSummary> {
   const summary = emptySnapshotSummary();
   const bareKey = bareSnapshotKey(snapshotId);
   if (rootSummary.bareItem) {
     foldIntoSnapshotSummary(summary, snapshotId, rootSummary.bareItem);
-    onItem(rootSummary.bareItem);
+    const pending = onItem(rootSummary.bareItem);
+    if (pending) await pending;
   }
   if (!rootSummary.hasPathKeys) return summary;
   const pages = iterateRootedObjects(identity, `${BACKUP_SNAPSHOT_ROOT_DIR}/${snapshotId}`);
@@ -3154,7 +3176,8 @@ async function relistGroup(
         if (snapshotIdOfKey(item.key) !== snapshotId) continue;
         if (item.key === bareKey) continue; // already replayed from the root pass (a provider ignoring Prefix)
         foldIntoSnapshotSummary(summary, snapshotId, item);
-        onItem(item);
+        const pending = onItem(item);
+        if (pending) await pending;
       }
     }
   } finally {
@@ -3167,7 +3190,7 @@ async function relistGroup(
 
 export async function listUnrootedCandidates(
   identity: GcUnitStorage, snapshotId: string, summary: BackupGcSnapshotSummary,
-  liveSet: LiveKeySet, candidates: { offer(item: BackupObjectListing): void }, checkTime?: () => void,
+  liveSet: LiveKeySet, candidates: { offer(item: BackupObjectListing): void | Promise<void> }, checkTime?: () => void,
 ) {
   const manifestKey = backupSnapshotManifestKey(snapshotId);
   let nonManifestNonLiveCount = 0;
@@ -3177,7 +3200,7 @@ export async function listUnrootedCandidates(
     // delete. Only a later manifest-less listing can reclaim its parts.
     if (summary.manifestItem && isManifestPartKey(snapshotId, item.key)) return;
     nonManifestNonLiveCount++;
-    candidates.offer(item);
+    return candidates.offer(item);
   }, checkTime);
   return { current, nonManifestNonLiveCount };
 }
@@ -3619,6 +3642,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
     : groupEntries;
   let resumeCursor: string | undefined;
   let groupsStarted = 0;
+  let retiredBacklog = false;
 
   sweepGroups: for (const [groupKey, orgIdentities] of groupsInRunOrder) {
     const physicalKey = orgIdentities[0]!.key;
@@ -3939,6 +3963,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
             if (!identityDeferred) deferredIdentities++; // avoid double-counting one identity across all deferral reasons
           }
 
+          retiredBacklog ||= identityResult.retiredBacklog;
           deleted += identityResult.deleted;
           retiredSwept += identityResult.retiredSweptIds.length;
           orphansSwept += identityResult.orphansSwept;
@@ -4066,9 +4091,11 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
     }
   }
 
+  // This signal is separate from the sweep's metrics, result and cursor.
+  // Even an unlimited sweep buffers only 5,000 candidates in one folder.
+  if (deletesRemaining <= 0 || retiredBacklog || resumeCursor) options.onCapReached?.(cap);
   let capSummary = '';
   if (deletesRemaining <= 0) {
-    options.onCapReached?.(cap);
     capSummary = 'Deletion cap reached. ';
     if (objectsDeferredByCap > 0) {
       capSummary += `${objectsDeferredByCap} ${objectsDeferredByCap === 1 ? 'object remains' : 'objects remain'} in the last snapshot. `;

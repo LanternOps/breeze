@@ -1,8 +1,12 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { drainRetiredBackupObjects } from '../../jobs/backupRetiredDrain';
+import { describe, expect, it, vi } from 'vitest';
+import postgres from 'postgres';
+import * as drain from '../../jobs/backupRetiredDrain';
+import * as redis from '../../services/redis';
+import * as checkpoint from '../../services/backupTreeCheckpointGc';
+import { __testOnly as worker, BACKUP_SNAPSHOT_CLEANUP_CURSOR_KEYS } from '../../jobs/backupSnapshotCleanupWorker';
 import * as fences from '../../services/backupErasureFence';
 import * as gc from '../../jobs/backupRetention';
 import * as sentry from '../../services/sentry';
@@ -12,127 +16,60 @@ import { eq, sql } from 'drizzle-orm';
 import * as rootedStorage from '../../services/backupRootedStorage';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
-  backupConfigs, backupJobs, backupSnapshotIdReservations, backupSnapshotRetirements, backupSnapshots, devices, organizations, partners, sites,
+  backupConfigs, backupJobs, backupSnapshotIdReservations, backupSnapshotRetirements, devices,
 } from '../../db/schema';
 import {
-  normalizeStorageIdentity, sweepUnreferencedBackupObjects,
+  sweepUnreferencedBackupObjects,
 } from '../../jobs/backupRetention';
 
+import { type Seeded, OLD, stored, batches, nextCursor, hooks, resetStored, putSnapshot, seed, insertLive, insertRetired, move, run, fixture } from './backupRetiredDrain.fixture';
+
 const runDb = it;
-const OLD = new Date(Date.now() - 20 * 86_400_000);
 
-let stored: Map<string, string>;
-let afterDelete: (() => Promise<void>) | undefined;
-let batches: string[][];
-let beforeFolder: (() => Promise<void>) | undefined;
+async function shareBucket(t: Seeded) {
+  const other = await seed();
+  await withSystemDbAccessContext(() => db.update(backupConfigs).set({
+    providerConfig: { bucket: 'bucket-' + t.u, region: 'test' },
+  }).where(eq(backupConfigs.id, other.configId)));
+  return { ...other, identity: t.identity };
+}
 
-/** One in-memory bucket. Only the explicitly young folder is recent. */
-function fakeStorage() {
-  vi.spyOn(rootedStorage, 'iterateRootedObjects').mockImplementation(async function* (_storage: unknown, prefix: string) {
-    if (prefix !== 'snapshots') await beforeFolder?.();
-    const items = [...stored.keys()].filter(key => key.startsWith(`${prefix}/`)).sort()
-      .map(key => ({ key, lastModified: key.startsWith('snapshots/young/') ? new Date() : OLD }));
-    if (items.length > 0) yield items;
+/** Hold the change on a second connection until the helper-version read
+ * waits on it. This commits after the reservation read, before the final
+ * ownership query, even if the client reuses a prepared statement. */
+async function heldChange(change: (tx: postgres.TransactionSql) => Promise<unknown>) {
+  const [{ pid }] = await db.execute(sql`SELECT pg_backend_pid() AS pid`) as unknown as [{ pid: number }];
+  const client = postgres(process.env.DATABASE_URL!, { max: 1 });
+  let locked!: () => void;
+  const ready = new Promise<void>(resolve => { locked = resolve; });
+  const done = client.begin(async tx => {
+    await tx`SELECT set_config('breeze.scope', 'system', true)`;
+    await change(tx);
+    await tx`LOCK TABLE devices IN ACCESS EXCLUSIVE MODE`;
+    locked();
+    const end = Date.now() + 5_000;
+    while (Date.now() < end) {
+      const [row] = await tx`SELECT pg_backend_pid() = ANY(pg_blocking_pids(${pid})) AS waiting`;
+      if (row?.waiting) return true;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    return false;
+  }).finally(() => client.end());
+  await Promise.race([ready, done]);
+  return async () => expect(await done).toBe(true);
+}
+
+function mockWorkerRedis() {
+  const cursors = new Map<string, string>();
+  vi.spyOn(redis, 'getRedis').mockReturnValue({
+    set: async (key: string, value: string) => { cursors.set(key, value); return 'OK'; },
+    get: async (key: string) => cursors.get(key) ?? null,
+    del: async (key: string) => cursors.delete(key),
+    smembers: async () => [],
+    eval: async () => 1,
   } as never);
-  vi.spyOn(rootedStorage, 'deleteRootedObjectKeys').mockImplementation((async (_storage: unknown, keys: string[]) => {
-    batches.push(keys);
-    for (const key of keys) stored.delete(key);
-    const action = afterDelete;
-    afterDelete = undefined;
-    await action?.();
-    return { deletedKeys: keys, failedKeys: [] };
-  }) as never);
-  const read = (key: string) => {
-    const body = stored.get(key);
-    if (body === undefined) throw Object.assign(new Error('not found'), { name: 'NoSuchKey' });
-    return body;
-  };
-  vi.spyOn(rootedStorage, 'openRootedObjectStream').mockImplementation((async (_s: unknown, key: string) => Readable.from([Buffer.from(read(key))])) as never);
-  vi.spyOn(rootedStorage, 'fetchRootedObjectText').mockImplementation((async (_s: unknown, key: string) => read(key)) as never);
+  return cursors;
 }
-
-function putSnapshot(id: string, backupPaths: string[], opts: { manifest?: boolean } = {}) {
-  for (const path of backupPaths) if (path.startsWith(`snapshots/${id}/`)) stored.set(path, 'x');
-  if (opts.manifest !== false) {
-    stored.set(`snapshots/${id}/manifest.json`, JSON.stringify({ id, files: backupPaths.map((backupPath) => ({ sourcePath: `/${backupPath}`, backupPath })) }));
-  }
-}
-
-async function seed() {
-  return withSystemDbAccessContext(async () => {
-    const u = randomUUID();
-    const [partner] = await db.insert(partners).values({ name: u, slug: u, type: 'msp', plan: 'pro', status: 'active' }).returning({ id: partners.id });
-    const org = async (name: string) => {
-      const [row] = await db.insert(organizations).values({
-        currencyCode: 'USD', partnerId: partner!.id, name, slug: `${name}-${u}`, type: 'customer', status: 'active',
-      }).returning({ id: organizations.id });
-      const [site] = await db.insert(sites).values({ orgId: row!.id, name }).returning({ id: sites.id });
-      return { orgId: row!.id, siteId: site!.id };
-    };
-    const from = await org('from');
-    const to = await org('to');
-    const [device] = await db.insert(devices).values({
-      orgId: from.orgId, siteId: from.siteId, agentId: u, hostname: u, osType: 'linux', osVersion: '1', architecture: 'x86_64',
-      agentVersion: '0.0.0-test', backupVersion: '0.133.0', status: 'online',
-    }).returning({ id: devices.id });
-    const providerConfig = { bucket: `bucket-${u}`, region: 'test' };
-    const [config] = await db.insert(backupConfigs).values({
-      orgId: from.orgId, name: u, type: 'file', provider: 's3', providerConfig,
-    }).returning({ id: backupConfigs.id });
-    return { u, from, to, deviceId: device!.id, configId: config!.id, identity: normalizeStorageIdentity('s3', providerConfig)! };
-  });
-}
-type Seeded = Awaited<ReturnType<typeof seed>>;
-
-type LiveExtra = Partial<typeof backupSnapshots.$inferInsert>;
-/** Attested, as every snapshot written since server-issued storage sessions; `extra` overrides. */
-const insertLive = (t: Seeded, snapshotId: string, extra: LiveExtra = {}) => withSystemDbAccessContext(async () => {
-  const [job] = await db.insert(backupJobs).values({
-    orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, status: 'completed', snapshotId, storageIdentity: t.identity,
-  }).returning({ id: backupJobs.id });
-  await db.insert(backupSnapshots).values({
-    orgId: t.from.orgId, jobId: job!.id, deviceId: t.deviceId, configId: t.configId, snapshotId, storageIdentity: t.identity, backupType: 'file', timestamp: OLD,
-    integrityStatus: 'attested', ...extra,
-  });
-});
-
-const insertRetired = (t: Seeded, snapshotId: string) => withSystemDbAccessContext(() => db.insert(backupSnapshotRetirements).values({
-  orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, snapshotId, storageIdentity: t.identity, backupType: 'file', reason: 'expired',
-}));
-
-const move = (t: { deviceId: string }, dest: { orgId: string; siteId: string }) => withSystemDbAccessContext(() => db.execute(sql`
-  UPDATE devices SET org_id = ${dest.orgId}::uuid, site_id = ${dest.siteId}::uuid WHERE id = ${t.deviceId}::uuid`));
-
-const run = (mode: 'on' | 'report' = 'on', deadlineMs = Date.now() + 60_000, cursor: string | null = null) =>
-  drainRetiredBackupObjects({ mode, cursor, deadlineMs, hardDeadlineMs: deadlineMs + 30_000, saveCursor });
-
-let nextCursor: string | null;
-async function saveCursor(value: string | null) { nextCursor = value; }
-
-async function fixture(count = 1) {
-  stored = new Map();
-  batches = [];
-  fakeStorage();
-  const t = await seed();
-  const id = 'old-' + t.u;
-  const live = 'new-' + t.u;
-  const prefix = 'snapshots/' + id + '/';
-  const used = prefix + 'files/shared';
-  const manifest = prefix + 'manifest.json';
-  const unused = Array.from({ length: count }, (_, i) => prefix + 'files/' + String(i).padStart(6, '0'));
-  putSnapshot(id, [used, ...unused]);
-  putSnapshot(live, [used]);
-  await insertRetired(t, id);
-  await insertLive(t, live);
-  return { t, id, live, used, manifest, unused };
-}
-
-afterEach(() => {
-  afterDelete = beforeFolder = undefined;
-  nextCursor = null;
-  vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-});
 
 describe('retired restore point cleanup', () => {
   runDb('reports exactly the deletions beyond the buffer, oldest retirement first, leaving confirmation to the sweep', async () => {
@@ -147,7 +84,7 @@ describe('retired restore point cleanup', () => {
     const before = new Map(stored);
     const metric = vi.spyOn(metrics, 'recordBackupGcUnit');
     const report = await run('report');
-    expect(report).toEqual({ objects: 5003, snapshots: 2, partial: false });
+    expect(report).toMatchObject({ objects: 5003, snapshots: 2, partial: false });
     expect(stored).toEqual(before);
     expect(batches).toEqual([]);
     expect(await run()).toEqual(report);
@@ -173,8 +110,8 @@ describe('retired restore point cleanup', () => {
     runDb('rechecks a moved retirement after ' + phase, async () => {
       const { t, used, unused, manifest } = await fixture(1002);
       const change = async () => { await move(t, t.to); };
-      if (phase === 'batch') afterDelete = change;
-      else if (phase === 'mark') beforeFolder = change;
+      if (phase === 'batch') hooks.afterDelete = change;
+      else if (phase === 'mark') hooks.beforeFolder = change;
       else {
         const method = { state: 'loadIdentityGcState', owners: 'loadSnapshotOwners', fences: 'loadGcFences' } as const;
         const original = gc[method[phase]];
@@ -195,7 +132,7 @@ describe('retired restore point cleanup', () => {
       const { t, id, used, unused, manifest } = await fixture(1002);
       const metric = vi.spyOn(metrics, 'recordBackupGcUnit');
       vi.stubEnv('BACKUP_GC_LIVE_SET_MAX_BYTES', '400');
-      afterDelete = () => withSystemDbAccessContext(async () => {
+      hooks.afterDelete = () => withSystemDbAccessContext(async () => {
         if (scenario === 'removed' || scenario === 'replaced') {
           await db.delete(backupSnapshotRetirements).where(eq(backupSnapshotRetirements.snapshotId, id));
           if (scenario === 'replaced') await insertRetired(t, id);
@@ -239,7 +176,7 @@ describe('retired restore point cleanup', () => {
     runDb('adds only the new ' + kind + ' manifest and continues', async () => {
       const { t, live, used, unused, manifest } = await fixture(1003);
       const late = 'late-' + t.u;
-      afterDelete = async () => {
+      hooks.afterDelete = async () => {
         putSnapshot(late, [unused[1000]!]);
         const other = kind === 'own' ? t : await seed();
         await insertLive(other, late, {
@@ -267,7 +204,7 @@ describe('retired restore point cleanup', () => {
         orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, storageIdentity: t.identity,
         snapshotId: id, source: 'server_minted', state: 'retired', keyLayout: 'prefixed_flat', keyPrefix: 'other',
       }));
-      expect(await run()).toMatchObject({ partial: true });
+      expect(await run()).toMatchObject({ partial: scenario === 'bad manifest' });
       expect(batches).toHaveLength(0);
       if (scenario === 'old helper') expect(rootedStorage.iterateRootedObjects).not.toHaveBeenCalled();
       if (scenario === 'foreign missing' || scenario === 'null missing') {
@@ -277,21 +214,24 @@ describe('retired restore point cleanup', () => {
   }
 
   runDb('keeps the manifest and its parts on a failed delete', async () => {
-    const { id, manifest } = await fixture();
+    const { t, id, unused, manifest } = await fixture();
+    const record = vi.spyOn(gc, 'recordGcFailedKeys').mockResolvedValue(undefined);
     const part = 'snapshots/' + id + '/manifest-parts/000001-' + 'a'.repeat(64) + '.bin';
     stored.set(part, 'x');
     vi.mocked(rootedStorage.deleteRootedObjectKeys).mockImplementationOnce(async (_, keys) =>
       ({ deletedKeys: [], failedKeys: keys.map(key => ({ key, error: 'failed' })) }));
     expect(await run()).toMatchObject({ objects: 0, partial: true });
     expect(rootedStorage.deleteRootedObjectKeys).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(t.identity, [{ key: unused[0], error: 'failed' }]);
     expect(stored.has(manifest) && stored.has(part)).toBe(true);
   });
 
   runDb('stops on a listing that does not shrink', async () => {
-    await fixture(5001);
+    const { manifest } = await fixture(5001);
     vi.mocked(rootedStorage.deleteRootedObjectKeys).mockImplementation(async (_, keys) => ({ deletedKeys: [...keys], failedKeys: [] }));
     expect(await run()).toMatchObject({ partial: true });
-    expect(rootedStorage.deleteRootedObjectKeys).toHaveBeenCalledTimes(5);
+    expect(rootedStorage.deleteRootedObjectKeys).toHaveBeenCalledTimes(6);
+    expect(vi.mocked(rootedStorage.deleteRootedObjectKeys).mock.calls.flatMap(([, keys]) => keys)).not.toContain(manifest);
   });
 
   runDb('stops and reports an actual reference missing from the live set', async () => {
@@ -324,29 +264,69 @@ describe('retired restore point cleanup', () => {
     }
   });
 
+  runDb('removes a batch on each of four runs when marking needs 60 percent of the budget after checkpoints', async () => {
+    const { used, unused } = await fixture(12_001);
+    mockWorkerRedis();
+    vi.stubEnv('BACKUP_GC_MAX_DELETES_PER_RUN', '');
+    vi.stubEnv('BACKUP_GC_DRAIN_RETIRED', 'on');
+    vi.stubEnv('BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS', '600000');
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.spyOn(checkpoint, 'collectUnreferencedCheckpoints').mockImplementation(async options => {
+      now = options.deadlineMs;
+      vi.mocked(rootedStorage.fetchRootedObjectText).mockImplementationOnce(async () => {
+        now += 360_000;
+        throw Object.assign(new Error('missing'), { name: 'NoSuchKey' });
+      });
+      return { deleted: 0, refused: 0, timedOut: 0, failed: 0 };
+    });
+    for (let i = 1; i <= 4; i++) {
+      await worker.processCleanupJob({ name: 'cleanup-expired-snapshots', data: { type: 'cleanup-expired-snapshots' } } as never);
+      expect(unused.filter(key => stored.has(key))).toHaveLength(12_001 - 3000 * i);
+      expect(stored.has(used)).toBe(true);
+    }
+  });
+
   runDb('keeps sweep calls, cap signal, result, cursor and metrics identical across modes', async () => {
-    await fixture(5);
+    const { manifest } = await fixture(2002);
     const snapshot = new Map(stored);
-    vi.stubEnv('BACKUP_GC_MAX_DELETES_PER_RUN', '2');
+    vi.stubEnv('BACKUP_GC_MAX_DELETES_PER_RUN', '');
     const metric = vi.spyOn(metrics, 'recordBackupGcUnit');
-    const results = [];
-    for (const mode of ['off', 'report', 'on']) {
-      vi.stubEnv('BACKUP_GC_DRAIN_RETIRED', mode);
-      stored = new Map(snapshot);
-      vi.clearAllMocks();
-      const cap = vi.fn();
-      const result = await sweepUnreferencedBackupObjects({ onCapReached: cap });
-      expect(cap).toHaveBeenCalledWith(2);
-      expect(result.deleted).toBe(2);
+    const pass = vi.spyOn(drain, 'drainRetiredBackupObjects');
+    const completed = vi.spyOn(checkpoint, 'collectUnreferencedCheckpoints').mockResolvedValue({ deleted: 0, refused: 0, timedOut: 0, failed: 0 });
+    const results: unknown[] = [];
+    const sweepUnreferencedBackupObjectsOriginal = gc.sweepUnreferencedBackupObjects;
+    const cursors = mockWorkerRedis();
+    // Snapshot the sweep's calls before the independent pass does any I/O.
+    const sweep = vi.spyOn(gc, 'sweepUnreferencedBackupObjects').mockImplementation(async options => {
+      const cap = vi.fn(options?.onCapReached);
+      const result = await sweepUnreferencedBackupObjectsOriginal({ ...options, onCapReached: cap });
       results.push(structuredClone({
-        result, metrics: metric.mock.calls, lists: vi.mocked(rootedStorage.iterateRootedObjects).mock.calls,
+        result, cap: cap.mock.calls, metrics: metric.mock.calls, lists: vi.mocked(rootedStorage.iterateRootedObjects).mock.calls,
         reads: vi.mocked(rootedStorage.openRootedObjectStream).mock.calls,
         fetches: vi.mocked(rootedStorage.fetchRootedObjectText).mock.calls,
         deletes: vi.mocked(rootedStorage.deleteRootedObjectKeys).mock.calls,
       }));
+      return result;
+    });
+    for (const mode of ['off', 'report', 'on']) {
+      vi.stubEnv('BACKUP_GC_DRAIN_RETIRED', mode);
+      resetStored(new Map(snapshot));
+      cursors.clear();
+      vi.clearAllMocks();
+      const job = await worker.processCleanupJob({ name: 'cleanup-expired-snapshots', data: { type: 'cleanup-expired-snapshots' } } as never);
+      expect(job).toMatchObject({ gcDeleted: 2000 });
+      expect(sweep).toHaveBeenCalledTimes(1);
+      expect(completed).toHaveBeenCalledTimes(1);
+      expect(pass).toHaveBeenCalledTimes(mode === 'off' ? 0 : 1);
+      if (mode !== 'off') expect(pass).toHaveBeenCalledWith(expect.objectContaining({ mode }));
+      expect(stored.has(manifest)).toBe(mode !== 'on');
+      const cursor = cursors.get(BACKUP_SNAPSHOT_CLEANUP_CURSOR_KEYS.gc);
+      results.push(structuredClone({ job, cursor, metrics: metric.mock.calls }));
     }
-    expect(results[1]).toEqual(results[0]);
-    expect(results[2]).toEqual(results[0]);
+    expect(results[0]).toMatchObject({ cap: [[2000]], result: { deleted: 2000 } });
+    expect(results.slice(2, 4)).toEqual(results.slice(0, 2));
+    expect(results.slice(4, 6)).toEqual(results.slice(0, 2));
   });
 
   runDb('continues to a later folder when the oldest is pinned', async () => {
@@ -360,7 +340,7 @@ describe('retired restore point cleanup', () => {
     });
     putSnapshot('later', []);
     await insertRetired(t, 'later');
-    expect(await run()).toEqual({ objects: 1, snapshots: 1, partial: true });
+    expect(await run()).toMatchObject({ objects: 1, snapshots: 1, partial: false });
     expect(batches.flat()).toEqual(['snapshots/later/manifest.json']);
     expect(stored.has(manifest)).toBe(true);
   });
@@ -374,7 +354,7 @@ describe('retired restore point cleanup', () => {
     let now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     for (let i = 0; i < 2; i++) {
-      afterDelete = async () => { now += 2000; };
+      hooks.afterDelete = async () => { now += 2000; };
       await run('on', now + 1000, nextCursor);
     }
     expect(new Set(batches.map(batch => batch[0]!.split('/')[1]))).toEqual(new Set([id, second]));
@@ -384,14 +364,14 @@ describe('retired restore point cleanup', () => {
   runDb('does not start a batch beyond the overrun allowance', async () => {
     await fixture();
     const now = Date.now();
-    beforeFolder = async () => { vi.spyOn(Date, 'now').mockReturnValue(now + 32_000); };
+    hooks.beforeFolder = async () => { vi.spyOn(Date, 'now').mockReturnValue(now + 32_000); };
     expect(await run('on', now + 1000)).toMatchObject({ partial: true });
     expect(batches).toEqual([]);
   });
 
   runDb('rechecks retirement after reading a newly completed manifest', async () => {
     const { t, id } = await fixture(1001);
-    afterDelete = async () => {
+    hooks.afterDelete = async () => {
       putSnapshot('late', []);
       await insertLive(t, 'late');
       vi.mocked(rootedStorage.fetchRootedObjectText).mockImplementationOnce(async () => {
@@ -405,7 +385,7 @@ describe('retired restore point cleanup', () => {
 
   runDb('keeps the folder when a new foreign live manifest is absent from storage listings', async () => {
     const { t } = await fixture(1001);
-    afterDelete = async () => {
+    hooks.afterDelete = async () => {
       await insertLive(await seed(), 'late', { configId: t.configId, storageIdentity: t.identity });
       vi.mocked(rootedStorage.openRootedObjectStream).mockResolvedValueOnce(Readable.from(['{"files":[]}']));
     };
@@ -451,7 +431,7 @@ describe('retired restore point cleanup', () => {
         else await db.update(backupConfigs).set({ providerConfig: { bucket: 'changed-' + t.u } }).where(eq(backupConfigs.id, t.configId));
       });
       const loadState = vi.spyOn(gc, 'loadIdentityGcState');
-      expect(await run()).toMatchObject({ partial: true });
+      expect(await run()).toMatchObject({ partial: false });
       expect(loadState).not.toHaveBeenCalled();
       expect(rootedStorage.iterateRootedObjects).not.toHaveBeenCalled();
     });
@@ -496,7 +476,7 @@ describe('retired restore point cleanup', () => {
       const resolved = vi.spyOn(fences, 'recordFenceRefsResolved').mockResolvedValue(undefined);
       const unreadable = vi.spyOn(fences, 'recordFenceRefsUnreadable').mockResolvedValue(1);
       const metric = vi.spyOn(metrics, 'recordBackupGcUnit');
-      expect(await run('report')).toMatchObject({ objects: readable ? 2 : 0, partial: !readable });
+      expect(await run('report')).toMatchObject({ objects: readable ? 2 : 0, partial: false });
       await run();
       expect(resolved).not.toHaveBeenCalled();
       expect(unreadable).not.toHaveBeenCalled();
@@ -547,25 +527,40 @@ describe('retired restore point cleanup', () => {
 
   runDb('rechecks ownership after the batch reads current live rows', async () => {
     const { t } = await fixture();
+    let finish!: () => Promise<void>;
     const original = gc.readGcLiveRows;
     vi.spyOn(gc, 'readGcLiveRows').mockImplementationOnce(((...args: Parameters<typeof original>) =>
       original(...args).then(async rows => {
-        await move(t, t.to);
+        finish = await heldChange(tx =>
+          tx`UPDATE devices SET org_id = ${t.to.orgId}, site_id = ${t.to.siteId} WHERE id = ${t.deviceId}`);
         return rows;
       })) as never);
-    expect(await run()).toMatchObject({ partial: true });
+    const result = await run();
+    await finish();
+    expect(result).toMatchObject({ objects: 0, partial: false, skips: { protected: 1 } });
     expect(batches).toHaveLength(0);
   });
 
   runDb('rechecks a folder that becomes live during the batch reads', async () => {
     const { id } = await fixture();
+    const other = await seed();
+    let finish!: () => Promise<void>;
     const original = gc.readGcNullRows;
     vi.spyOn(gc, 'readGcNullRows').mockImplementationOnce(((...args: Parameters<typeof original>) =>
       original(...args).then(async rows => {
-        await insertLive(await seed(), id);
+        finish = await heldChange(async tx => {
+          await tx`WITH published AS (
+            INSERT INTO backup_jobs (org_id, config_id, device_id, status, snapshot_id, storage_identity)
+            VALUES (${other.from.orgId}, ${other.configId}, ${other.deviceId}, 'completed', ${id}, ${other.identity})
+            RETURNING id, org_id, device_id, config_id, snapshot_id, storage_identity
+          ) INSERT INTO backup_snapshots (job_id, org_id, device_id, config_id, snapshot_id, storage_identity, integrity_status)
+            SELECT id, org_id, device_id, config_id, snapshot_id, storage_identity, 'attested' FROM published`;
+        });
         return rows;
       })) as never);
-    expect(await run()).toMatchObject({ partial: true });
+    const result = await run();
+    await finish();
+    expect(result).toMatchObject({ objects: 0, partial: false, skips: { protected: 1 } });
     expect(batches).toHaveLength(0);
   });
 
@@ -576,8 +571,111 @@ describe('retired restore point cleanup', () => {
       storageIdentity: t.identity, configId: t.configId, keyLayout: 'prefixed_flat', keyPrefix: 'other',
     });
     putSnapshot('prefixed', []);
-    expect(await run()).toMatchObject({ partial: true });
+    expect(await run()).toMatchObject({ partial: false });
     expect(rootedStorage.openRootedObjectStream).not.toHaveBeenCalled();
+    expect(batches).toEqual([]);
+  });
+
+  runDb('keeps skipped data and the manifest across runs and retries the other files', async () => {
+    const { t, manifest, unused } = await fixture(2);
+    const load = vi.spyOn(gc, 'loadGcFailedKeySkipSet').mockResolvedValue(new Set([unused[0]!]));
+    expect(await run('report')).toMatchObject({ objects: 1 });
+    expect(await run()).toMatchObject({ objects: 1 });
+    expect(load).toHaveBeenCalledWith(t.identity);
+    expect(batches.flat()).toEqual([unused[1]]);
+    expect(stored.has(manifest)).toBe(true);
+    expect(stored.has(unused[0]!)).toBe(true);
+    load.mockResolvedValue(new Set([manifest]));
+    expect(await run()).toMatchObject({ objects: 1 });
+    expect(stored.has(manifest)).toBe(true);
+  });
+
+  for (const claim of ['owner map', 'reservation'] as const) {
+    runDb('excludes a young folder protected by the ' + claim, async () => {
+      const { t, unused } = await fixture();
+      putSnapshot('young', [unused[0]!]);
+      if (claim === 'owner map') {
+        await insertLive(await shareBucket(t), 'young');
+      } else {
+        await withSystemDbAccessContext(() => db.insert(backupSnapshotIdReservations).values({
+          orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, storageIdentity: t.identity,
+          snapshotId: 'young', source: 'server_minted', state: 'reserved',
+        }));
+      }
+      expect(await run()).toMatchObject({ objects: 2 });
+      expect(rootedStorage.openRootedObjectStream).toHaveBeenCalledTimes(1);
+      expect(stored.has('snapshots/young/manifest.json')).toBe(true);
+    });
+  }
+
+  for (const scenario of ['unreadable layout', 'invalid key root', 'missing configuration'] as const) {
+    runDb('leaves the destination alone for a row with ' + scenario, async () => {
+      const { t } = await fixture();
+      if (scenario === 'unreadable layout') {
+        // A previous destination of this configuration. Only the layout
+        // check attributes the old row to the current destination.
+        await insertLive(t, 'previous', { storageIdentity: (await seed()).identity, keyLayout: 'device_scoped' });
+      } else if (scenario === 'invalid key root') {
+        await withSystemDbAccessContext(() => db.insert(backupSnapshotIdReservations).values({
+          orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, storageIdentity: t.identity,
+          snapshotId: 'previous', source: 'server_minted', state: 'retired', keyLayout: 'device_scoped',
+        }));
+      } else {
+        await insertLive(await seed(), 'previous', { configId: null });
+      }
+      await run();
+      expect(batches).toEqual([]);
+      expect(rootedStorage.openRootedObjectStream).not.toHaveBeenCalled();
+    });
+  }
+
+  runDb('marks a sibling configuration’s NULL identity row added between batches', async () => {
+    const { t, unused, manifest } = await fixture(1002);
+    const other = await shareBucket(t);
+    hooks.afterDelete = async () => {
+      putSnapshot('late', [unused[1000]!]);
+      await insertLive(other, 'late', { storageIdentity: null });
+    };
+    expect(await run()).toMatchObject({ objects: 1002 });
+    expect(stored.has(unused[1000]!)).toBe(true);
+    expect(stored.has(unused[1001]!)).toBe(false);
+    expect(stored.has(manifest)).toBe(false);
+  });
+
+  runDb('marks local claims on another destination before each batch', async () => {
+    const { t, unused, manifest } = await fixture(1002, 'local');
+    const other = await seed();
+    // Both manifests are on disk when listed, only one has been published.
+    putSnapshot('first', [unused[0]!]);
+    putSnapshot('second', [unused[1001]!]);
+    await insertLive(other, 'first');
+    hooks.afterDelete = async () => { await insertLive(other, 'second'); };
+    expect(await run()).toMatchObject({ objects: 1001 });
+    expect(rootedStorage.deleteRootedObjectKeys).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'local', configId: t.configId }), expect.any(Array),
+    );
+    expect(stored.has(unused[0]!)).toBe(true);
+    expect(stored.has(unused[1001]!)).toBe(true);
+    expect(stored.has(manifest)).toBe(false);
+  });
+
+  runDb('stops sibling units when marking finds a cross-root reference', async () => {
+    const { t, live } = await fixture();
+    const other = await shareBucket(t);
+    putSnapshot('sibling', []);
+    await insertRetired(other, 'sibling');
+    putSnapshot(live, ['snapshots/prefixed/files/1']);
+    await withSystemDbAccessContext(() => db.insert(backupSnapshotIdReservations).values({
+      orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, storageIdentity: t.identity,
+      snapshotId: 'prefixed', source: 'server_minted', state: 'retired', keyLayout: 'prefixed_flat', keyPrefix: 'team',
+    }));
+    const capture = vi.spyOn(sentry, 'captureException').mockImplementation(() => undefined);
+    const state = vi.spyOn(gc, 'loadIdentityGcState');
+    // Start in the unit with the cross-root manifest regardless of the random org IDs.
+    const cursor = gc.backupGcResumeCursorFor(JSON.stringify([t.identity, 'legacy', t.from.orgId, false]));
+    expect(await run('on', Date.now() + 60_000, cursor)).toMatchObject({ partial: true });
+    expect(state).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
     expect(batches).toEqual([]);
   });
 });

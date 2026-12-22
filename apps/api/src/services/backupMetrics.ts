@@ -10,11 +10,43 @@ const additionalSnapshots = gcGauge('additional_retired_snapshots', 'Expired res
 const estimatedRuns = gcGauge('estimated_runs', 'Estimated capped cleanup runs for those files');
 const countPartial = gcGauge('count_partial', 'One if the last retired cleanup count was incomplete');
 
-export function recordBackupGcCounts(counts: { objects: number; snapshots: number; runs: number; partial: boolean }) {
+// Keep the label set finite and identical across workers, including idle runs.
+export const backupGcSkipReasons = {
+  moved_configuration: 'a moved device uses a configuration from another organization',
+  missing_manifest: 'a live backup in another organization has no listed manifest',
+  legacy_helper: 'an old agent still uses this destination',
+  unresolved_fence: 'cleanup is waiting for an erasure check',
+  invalid_root: 'a backup has an invalid key root',
+  unreadable_destination: 'the server cannot read the destination',
+  no_time: 'there was no time left',
+  missing_configuration: 'the backup configuration is missing',
+  unsupported_layout: 'cleanup does not recognize the storage layout',
+  protected: 'a restore point is still protected',
+  unresolved_identity: 'cleanup could not confirm which destination holds the backup',
+  failed_key: 'a file could not be removed',
+} as const;
+export type BackupGcSkipReason = keyof typeof backupGcSkipReasons;
+const retiredSkips = new Gauge({
+  name: 'breeze_backup_gc_retired_skips',
+  help: 'Skips by reason in the last expired restore point cleanup pass',
+  labelNames: ['reason'] as const,
+  registers: [metricsRegistry],
+});
+
+export function recordBackupGcCounts(counts: {
+  objects: number;
+  snapshots: number;
+  runs: number;
+  partial: boolean;
+  skips?: Partial<Record<BackupGcSkipReason, number>>;
+}) {
   additionalObjects.set(counts.objects);
   additionalSnapshots.set(counts.snapshots);
   estimatedRuns.set(counts.runs);
   countPartial.set(Number(counts.partial));
+  for (const reason of Object.keys(backupGcSkipReasons) as BackupGcSkipReason[]) {
+    retiredSkips.labels(reason).set(counts.skips?.[reason] ?? 0);
+  }
 }
 
 const gcBlockReasons = [
