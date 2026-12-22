@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 process.env.APP_ENCRYPTION_KEY = process.env.APP_ENCRYPTION_KEY || 'test-app-encryption-key-for-vitest';
@@ -22,7 +22,7 @@ import {
 import { withDeviceCommandReports } from './deviceCommandReports';
 import { db } from '../db';
 import { createAuditLogAsync } from './auditService';
-import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
+import { sendCommandToAgent, isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { agentReachability, dispatchCommandToAgent } from './agentCommandRelay';
 import {
   claimPendingCommandForDelivery,
@@ -98,6 +98,7 @@ vi.mock('./auditService', () => ({
 vi.mock('../routes/agentWs', () => ({
   sendCommandToAgent: vi.fn(),
   isAgentConnected: vi.fn(),
+  writeCommandToLocalSocket: vi.fn(),
 }));
 
 // #4142: commandQueue reaches agents through the relay facade. The facade mock
@@ -1532,6 +1533,42 @@ describe('command queue service', () => {
       expect(db.insert).not.toHaveBeenCalled();
       expect(claimPendingCommandForDelivery).not.toHaveBeenCalled();
       expect(sendCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    // #14621 W2: these run the real facade over a mocked socket write, so the
+    // write result → outcome → retry/release chain is covered end to end.
+    async function useRealFacade() {
+      const actual = await vi.importActual<typeof import('./agentCommandRelay')>('./agentCommandRelay');
+      const bridge = vi.mocked(dispatchCommandToAgent).getMockImplementation()!;
+      vi.mocked(dispatchCommandToAgent).mockImplementation(actual.dispatchCommandToAgent);
+      // Restored here: clearAllMocks keeps implementations.
+      onTestFinished(() => { vi.mocked(dispatchCommandToAgent).mockImplementation(bridge); });
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+    }
+
+    it('writes a command once when the local write throws, and keeps the claim', async () => {
+      setupOnlineDeviceMocks();
+      await useRealFacade();
+      vi.mocked(writeCommandToLocalSocket).mockReturnValue('write_failed');
+
+      const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+      expect(writeCommandToLocalSocket).toHaveBeenCalledTimes(1);
+      expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+      // The claim is kept, so the call goes on to poll for the result.
+      expect(result.status).toBe('completed');
+    });
+
+    it('still retries and releases when the local socket is not connected', async () => {
+      setupOnlineDeviceMocks();
+      await useRealFacade();
+      vi.mocked(writeCommandToLocalSocket).mockReturnValue('not_connected');
+
+      const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+      expect(writeCommandToLocalSocket).toHaveBeenCalledTimes(SEND_RETRY_ATTEMPTS);
+      expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+      expect(result.error).toBe(DEVICE_UNREACHABLE_ERROR);
     });
 
     // #13624 — the executeCommand lane's twin of dispatchDeviceCommand's gate.
