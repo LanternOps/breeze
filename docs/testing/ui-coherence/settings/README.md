@@ -27,7 +27,7 @@ How to mark: [index](../README.md). Page file: [template](../TEMPLATE.md).
 | `/settings/profile`<br>`pages/settings/profile.astro` | `ProfilePage` | Editor | todo | not run | – |
 | `/settings/roles`<br>`pages/settings/roles.astro` | `RolesPage` | List | todo | not run | – |
 | `/settings/sso`<br>`pages/settings/sso.astro` | `SsoProvidersPage` | List | todo | not run | – |
-| `/settings/ticketing`<br>`pages/settings/ticketing.astro` | `TicketingHubPage` | Editor | todo | not run | – |
+| `/settings/ticketing`<br>`pages/settings/ticketing.astro` | `TicketingHubPage` | List | todo | not run | – |
 | `/settings/users`<br>`pages/settings/users.astro` | `UsersPage` | List | todo | not run | – |
 | `/settings/variables`<br>`pages/settings/variables.astro` | `TenantVariablesPage` | List | todo | not run | – |
 
@@ -36,13 +36,15 @@ How to mark: [index](../README.md). Page file: [template](../TEMPLATE.md).
 - Read `docs/agents/settings.md` too.
 - Rule 6 is mostly n/a on a settings page.
 - `IntegrationsPage` also mounts `WebhooksPage` and `PsaConnectionsPage` as tabs. Mark those two on their own routes.
+- `SettingsCatalog` also serves `/settings/ai`, with only the AI cards. That row is in [AI and Wisp](../ai/README.md); cover it in `settings.md` here.
 
 ## Types
 
 Read from each component at `345ef930c0`. These differ from the types the plan inferred:
 
-- `/integrations`: Overview, not Editor. Reason: opens on connection health; most other tabs are editors.
+- `/integrations`: Overview, not Editor. Reason: opens on connection health for partner users; most other tabs are editors.
 - `/settings/plan`: Record, not Editor. Reason: read-only facts of one plan and its features; no form.
+- `/settings/ticketing`: List, not Editor. Reason: opens on the ticket statuses list; some other tabs are forms.
 
 ## Findings by order of work
 

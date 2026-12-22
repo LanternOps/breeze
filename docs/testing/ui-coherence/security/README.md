@@ -31,6 +31,7 @@ How to mark: [index](../README.md). Page file: [template](../TEMPLATE.md).
 ## Notes for the reviewer
 
 - Three components show threats: the Threats page, the Threats tab of IOC Scans and the EDR list. Judge them under rules 7 and 11.
+- An in-app notice links to `/security/incidents` (`apps/api/src/jobs/callerVerificationPublisher.ts:126, 176`). Check under rule 11 where that link lands.
 
 ## Types
 

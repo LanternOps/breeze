@@ -32,7 +32,7 @@ Each folder has a `README.md` with one row per page, and gets one file per page 
 
 ## Before you write anything
 
-**Never describe a possible security gap**. These files are public, and so are issues, PRs, commit messages and
+**Never describe a possible security gap.** These files are public, and so are issues, PRs, commit messages and
 screenshots. If an action, a field or a page looks as if it lacks a permission, organization or site check:
 
 1. Write nothing about it in the page file, the inventory, the PR, an issue or a commit. Do not write "withheld" or

@@ -12,7 +12,7 @@ How to mark: [index](../README.md). Page file: [template](../TEMPLATE.md).
 | `/ai-agents/runs/[id]`<br>`pages/ai-agents/runs/[id].astro` | `RunDetailPage` | Record | todo | not run | – |
 | `/ai-agents/runs`<br>`pages/ai-agents/runs/index.astro` | `RunsListPage` | List | todo | not run | – |
 | `/ai-for-office`<br>`pages/ai-for-office.astro` | `AiForOfficePage` | List | todo | not run | – |
-| `/ai-risk`<br>`pages/ai-risk.astro` | `AiRiskDashboard` | Overview | todo | not run | – |
+| `/ai-risk`<br>`pages/ai-risk.astro` | `AiRiskDashboard` | List | todo | not run | – |
 | `/ai/chat`<br>`pages/ai/chat.astro` | `WorkspacePage` | None of the four | todo | not run | – |
 | `/ai/wisp/thread/[threadId]`<br>`pages/ai/wisp/thread/[threadId].astro` | `WispThreadPage` | None of the four | todo | not run | – |
 | `/approvals`<br>`pages/approvals.astro` | `ApprovalsInbox` | List | todo | not run | – |
@@ -38,6 +38,7 @@ Read from each component at `345ef930c0`. These differ from the types the plan i
 
 - `/ai-agents/fleet-design`: List, not Overview. Reason: the designs generated so far, with a form that starts a new one.
 - `/ai-for-office`: List, not Overview. Reason: opens on the organizations table.
+- `/ai-risk`: List, not Overview. Reason: opens on the searchable list of tools by tier and has no tiles; other tabs are reports.
 - `/fleet`: Overview, not List. Reason: counts, the findings feed and status bars.
 - `/wisp`: None of the four, not Overview. Reason: the conversation is the page, beside a rail.
 
