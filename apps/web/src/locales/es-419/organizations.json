@@ -660,6 +660,11 @@
       }
     }
   },
+  "orgRecordPage": {
+    "object": "organización",
+    "breadcrumb": "Organizaciones",
+    "forbidden": "No tiene acceso a esta organización."
+  },
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} organizaciones)",
     "partnerOption_one": "{{id}}… ({{count}} organización)",

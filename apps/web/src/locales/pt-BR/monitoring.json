@@ -840,7 +840,8 @@
       "days_many": "~{{count}} de dias",
       "capped": "Mais de 180 dias",
       "basis": "De {{from}} % para {{to}} % em {{days}} dias",
-      "learning": "Precisa de pelo menos 7 dias de leituras"
+      "learning": "Precisa de pelo menos 7 dias de leituras",
+      "historyTooLong": "O histórico de suprimentos é longo demais para ser lido"
     },
     "actions": {
       "setUp": "Configurar monitoramento",
@@ -850,7 +851,8 @@
     "empty": {
       "noPrinters": "Nenhuma impressora encontrada ainda",
       "noPrintersHint": "Execute uma descoberta de rede para encontrar impressoras",
-      "noMatch": "Nenhuma impressora corresponde a estes filtros"
+      "noMatch": "Nenhuma impressora corresponde a estes filtros",
+      "runsOutUnknown": "Não se sabe quais impressoras ficam sem suprimento em 14 dias"
     },
     "truncated": "Mostrando as primeiras {{count}} impressoras. Escolha uma organização para ver o restante.",
     "error": "Não foi possível carregar as impressoras",
@@ -858,7 +860,8 @@
       "forbidden": "Você não tem acesso às impressoras neste escopo."
     },
     "export": {
-      "truncated": "Esta exportação contém apenas as primeiras {{count}} impressoras. Restrinja a organização ou o local para exportar o restante."
+      "truncated": "Esta exportação contém apenas as primeiras {{count}} impressoras. Restrinja a organização ou o local para exportar o restante.",
+      "noEstimates": "Esta exportação não traz estimativas de término: o histórico de suprimentos é longo demais para ser lido."
     },
     "usage": {
       "period": {
@@ -924,6 +927,7 @@
       "partial": "Período parcial",
       "replaced": "Suprimentos substituídos",
       "notes": "Observações do contador"
-    }
+    },
+    "estimatesMissing": "O histórico de suprimentos é longo demais para ser lido, por isso nenhuma estimativa de término é exibida. Os suprimentos baixos são contados apenas pelo nível. Escolha uma organização ou um site para ver as estimativas."
   }
 }

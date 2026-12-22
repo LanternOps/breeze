@@ -4,6 +4,7 @@ export { default as AccessDenied } from '../AccessDenied';
 export { EmptyState, type EmptyStateProps } from '../EmptyState';
 export { OrgRequiredState } from '../OrgRequiredState';
 export { ErrorState, type ErrorStateProps } from './ErrorState';
+export { LoadErrorState, type LoadErrorStateProps } from './LoadErrorState';
 export { LoadingState, type LoadingStateProps } from './LoadingState';
 export { MissingValue, type MissingValueProps, type MissingValueReason } from './MissingValue';
 export { NoMatchState, type NoMatchStateProps } from './NoMatchState';

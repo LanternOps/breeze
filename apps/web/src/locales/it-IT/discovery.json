@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Profilo",
-      "subnet": "Sottorete"
+      "subnet": "Sottorete",
+      "noAddress": "Nessun indirizzo",
+      "otherSubnets": "Altre sottoreti"
     },
     "loading": "Caricamento degli asset rilevati...",
     "monitored": "Monitorato",
@@ -155,12 +157,13 @@
       "loadProfileDetails": "Impossibile caricare i dettagli del profilo",
       "loadProfileDetailsHttp": "Impossibile caricare i dettagli del profilo (HTTP {{status}})",
       "profileDeletedRefresh": "Questo profilo potrebbe essere stato eliminato. Aggiorna la pagina.",
-      "profileDetailsUnavailable": "Endpoint dei dettagli del profilo non disponibile. Le credenziali SNMP potrebbero non essere state caricate.",
       "runProfile": "Impossibile eseguire il profilo di rilevamento \"{{name}}\"",
       "saveProfile": "Impossibile salvare il profilo",
       "selectSite": "Seleziona un sito per questo profilo di rilevamento.",
       "snmpAuthPassphrase": "La passphrase di autenticazione SNMPv3 è obbligatoria.",
-      "snmpUsername": "Il nome utente SNMPv3 è obbligatorio."
+      "snmpUsername": "Il nome utente SNMPv3 è obbligatorio.",
+      "profileChanged": "Un'altra persona ha modificato questo profilo, quindi le tue modifiche non sono state salvate. Il modulo mostra ora ciò che è salvato: ripeti le modifiche.",
+      "profileChangedUnread": "Un'altra persona ha modificato questo profilo, quindi le tue modifiche non sono state salvate. Non è stato possibile rileggere il profilo: chiudi questo modulo e riaprilo."
     },
     "modal": {
       "closeAria": "Chiudi la finestra delle impostazioni del profilo",
@@ -242,7 +245,9 @@
       "hourly": "Ogni ora",
       "interval": "Intervallo personalizzato",
       "monthly": "Mensile",
-      "weekly": "Settimanale"
+      "weekly": "Settimanale",
+      "manual": "Manuale (solo se avviata a mano)",
+      "stored": "Mantieni: {{schedule}}"
     },
     "days": {
       "monday": "Lunedì",
@@ -294,11 +299,15 @@
     },
     "schedule": {
       "description": "Imposta quando devono essere eseguiti i processi di rilevamento.",
-      "title": "Pianificazione"
+      "title": "Pianificazione",
+      "manualHelp": "Questo profilo non ha una pianificazione. Esegue la scansione solo quando qualcuno la avvia.",
+      "storedHelp": "La pianificazione salvata è {{schedule}}. Questo modulo non ha campi per rappresentarla. Resta invariata finché non scegli un’altra frequenza."
     },
     "snmp": {
       "description": "Credenziali utilizzate per le sonde di rilevamento SNMP.",
-      "title": "Impostazioni SNMP"
+      "title": "Impostazioni SNMP",
+      "reentry": "Questo profilo eseguirà la scansione di indirizzi che prima non includeva. Inserisci di nuovo i segreti SNMP salvati, oppure rimuovili, prima di salvare.",
+      "reentryElsewhere": "Questo profilo eseguirà la scansione di indirizzi che prima non includeva, quindi i segreti SNMP salvati vanno inseriti di nuovo. Per alcuni di essi questo modulo non ha un campo: modifica le sottoreti o la sede tramite l’API, insieme ai segreti."
     },
     "subnetsHelp": "Inserisci intervalli CIDR separati da virgole o su righe distinte.",
     "validation": {
@@ -307,7 +316,8 @@
       "octet": "\"{{value}}\": il valore dell'ottetto supera 255",
       "prefix": "\"{{value}}\": la lunghezza del prefisso deve essere compresa tra 0 e 32",
       "subnetRequired": "È necessaria almeno una subnet o un indirizzo IP.",
-      "subnetTooLarge": "\"{{value}}\": la subnet è troppo grande. L’agente ignora le subnet con più di {{limit}} indirizzi (più grandi di una /16); suddividila in intervalli più piccoli"
+      "subnetTooLarge": "\"{{value}}\": la subnet è troppo grande. L’agente ignora le subnet con più di {{limit}} indirizzi (più grandi di una /16); suddividila in intervalli più piccoli",
+      "communityRequired": "Senza una community, queste impostazioni non raccolgono dati SNMP. Inseriscine una (molti dispositivi usano \"public\") oppure disattiva il metodo SNMP."
     },
     "actions": {
       "saveProfile": "Salva profilo"
@@ -329,7 +339,37 @@
       "pinned": "Le scansioni vengono eseguite solo da questo agente. Se è offline, la scansione non riesce invece di usare un altro agente.",
       "loadError": "Impossibile caricare gli agenti di questa sede. La selezione automatica è ancora disponibile."
     },
-    "subnetTopologyNote": "Le sottoreti indicate qui identificano anche le reti di questa sede nella mappa della topologia."
+    "subnetTopologyNote": "Le sottoreti indicate qui identificano anche le reti di questa sede nella mappa della topologia.",
+    "secret": {
+      "stored": "Salvato",
+      "communitiesStored_one": "{{count}} salvata",
+      "communitiesStored_other": "{{count}} salvate",
+      "replace": "Sostituisci",
+      "remove": "Rimuovi",
+      "keep": "Mantieni ciò che è salvato",
+      "willBeRemoved": "Ciò che è salvato verrà rimosso al salvataggio.",
+      "onePerLine": "Una per riga. Ogni scansione le prova in questo ordine.",
+      "communitiesWithV3": "La scansione prova ancora queste community dopo l'accesso SNMPv3. Rimuovile se deve usare solo SNMPv3.",
+      "empty": "Inserisci un nuovo valore oppure scegli \"Mantieni ciò che è salvato\".",
+      "keepAsWell": "Mantieni anche queste"
+    },
+    "kept": {
+      "title": "Impostazioni non mostrate in questo modulo",
+      "help": "Questo profilo ha anche queste impostazioni. Restano invariate quando salvi.",
+      "paused": "In pausa: la pianificazione non viene eseguita",
+      "description": "Descrizione",
+      "methods": "Altri metodi di rilevamento: {{methods}}",
+      "excludeIps": "Indirizzi esclusi: {{addresses}}",
+      "portRanges": "Intervalli di porte",
+      "network": "Limitato a una rete appresa",
+      "deepScan": "Scansione approfondita",
+      "identifyOs": "Rilevamento del sistema operativo",
+      "resolveHostnames": "Risoluzione dei nomi host",
+      "timeout": "Limite di tempo della scansione",
+      "concurrency": "Numero di indirizzi analizzati contemporaneamente",
+      "severalLogins": "Più accessi SNMP, provati uno dopo l’altro",
+      "loginFields": "Altri campi dell’accesso SNMP: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -500,7 +540,9 @@
       "details": "Dettagli",
       "goToProfiles": "Vai ai profili",
       "link": "Collega",
-      "resetFilters": "Reimposta filtri"
+      "resetFilters": "Reimposta filtri",
+      "loadMore": "Carica altri",
+      "loadingMore": "Caricamento di altri..."
     },
     "columns": {
       "detected": "Rilevato",
@@ -525,7 +567,8 @@
       "loadChanges": "Impossibile caricare le modifiche della rete",
       "loadDevices": "Impossibile caricare i dispositivi",
       "loadMetadata": "Impossibile caricare i metadati di rete",
-      "loadProfileFilters": "Impossibile caricare i filtri dei profili"
+      "loadProfileFilters": "Impossibile caricare i filtri dei profili",
+      "loadMore": "Impossibile caricare gli eventi successivi"
     },
     "eventsLoaded": "{{count}} eventi caricati",
     "fields": {
@@ -558,7 +601,9 @@
       "unacknowledged": "Non confermato"
     },
     "title": "Modifiche della rete",
-    "unknownHost": "Host sconosciuto"
+    "unknownHost": "Host sconosciuto",
+    "eventsLoadedOf": "{{shown}} eventi caricati su {{total}}",
+    "eventsLoadedMore": "{{shown}} eventi caricati, ce ne sono altri"
   },
   "networkEvents": {
     "type": {
