@@ -483,6 +483,7 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
    * `listed` of them are in the list the projection walks and the rest under a key
    * it does not read, so the stored size is the same whatever `listed` is.
    * `listed` null tests empty columns, then sets inline password and account summaries.
+   * Its encryption state is unread, so every encryption value takes the volumes.
    */
   const STORED = 100;
   async function storeReport(f: TwoPartners, listed: number | null) {
@@ -499,6 +500,7 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
       : sql`jsonb_build_object(${key}::text, ${list(key, 1, listed, entry)}, 'unread', ${list(key, listed + 1, STORED, entry)})`;
     await admin.execute(sql`
       UPDATE security_status SET
+        encryption_status = 'unknown',
         encryption_details = ${doc('volumes', sql`jsonb_build_object('mount', 'V' || n, 'method', '6', 'status', 1, 'protected', true, 'percentEncrypted', 100)`)} || '{"source": "BitLocker"}'::jsonb,
         password_policy_summary = ${doc('checks', sql`jsonb_build_object('key', 'c' || n, 'pass', true)`)},
         local_admin_summary = ${doc('accounts', sql`jsonb_build_object('username', 'u' || n)`)}
@@ -542,6 +544,9 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
       ...Object.keys(LISTS).map((key) => ({ columns: 0, page: 4, request: { sort: { key, dir: 'desc' } } })),
       ...Object.keys(LISTS).map((field) => ({ columns: 1, page: 4,
         request: one(field.split('.')[1]!, 'notEquals', field.endsWith('Method') ? 'x' : field.endsWith('Compliant') ? false : 1_000_000) })),
+      // The encryption state reads the volumes of a device whose state word is unread.
+      { columns: 0, page: 4, request: { sort: { key: 'securityStatus.encryptionStatus', dir: 'desc' } } },
+      { columns: 1, page: 4, request: one('encryptionStatus', 'notEquals', 'partial') },
       { columns: 2, page: 5, request: conditions('AND', 20, LIST_FIELDS) },
       { columns: 2, page: 6, request: { ...conditions('AND', 20, LIST_FIELDS), sort: { key: 'securityStatus.passwordPolicyCompliant', dir: 'desc' } } },
     ];
@@ -558,7 +563,7 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         const value = rowsOf(result).find((r) => r.hostname === 'large-1')?.projections.securityStatus;
         expect(value, JSON.stringify(request)).toBeTruthy();
         if (value && listed !== null) {
-          expect(value).toMatchObject({ encryptionMethod: 'bitlocker', passwordPolicyCompliant: true, localAccounts: listed, adminAccounts: listed });
+          expect(value).toMatchObject({ encryptionStatus: 'encrypted', encryptionMethod: 'bitlocker', passwordPolicyCompliant: true, localAccounts: listed, adminAccounts: listed });
           expect(value.encryptionVolumes).toHaveLength(listed);
           expect(value.encryptionVolumes![listed - 1]).toEqual({ drive: `V${listed}`, encrypted: true, method: 'xtsaes128', status: 'FullyEncrypted', percentEncrypted: 100 });
           expect(value.passwordPolicyChecks).toHaveLength(listed);

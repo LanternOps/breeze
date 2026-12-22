@@ -23,8 +23,10 @@ export function factorReading(key: SecurityFactorKey, factor: FactorLike, limit:
   const evidence = factor.evidence ?? {};
 
   if (key === 'av_health') {
+    // An open threat is a measured problem, whatever its weight in the score.
+    if (Number(evidence.activeThreats) > 0 || Number(evidence.threatCount) > 0) return 'below';
     // Partial readings: judge the score as if what was not read were good. Still
-    // below, a measured part (off, old definitions, threats) is the problem.
+    // below, a measured part (off, old definitions) is the problem.
     const protectionUnread = evidence.realTimeProtection === null;
     const definitionsUnread = evidence.definitionsAgeHours === null;
     if (protectionUnread || definitionsUnread) {
@@ -34,6 +36,9 @@ export function factorReading(key: SecurityFactorKey, factor: FactorLike, limit:
       return best < limit ? 'below' : 'no_data';
     }
   }
+
+  // A setting the agent left out because it is zero or false: failed, though not scored.
+  if (key === 'password_policy' && Number(evidence.failingLeftOut) > 0) return 'below';
 
   // A state the scorer has no rule for (`unsupported`: no way to encrypt) was
   // still reported, and is not encrypted, as on the Encryption page.

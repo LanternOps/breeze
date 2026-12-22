@@ -1,3 +1,4 @@
+import { failingSettingsLeftOut } from './passwordPolicySettings';
 import { and, asc, desc, eq, gte, ilike, inArray, lte, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
 import { db } from '../db';
@@ -318,6 +319,9 @@ export function scorePasswordPolicy(input: DeviceInput): FactorResult {
   const maxAgeDays = typeof policy.maxAgeDays === 'number' ? policy.maxAgeDays : null;
   const lockoutThreshold = typeof policy.lockoutThreshold === 'number' ? policy.lockoutThreshold : null;
 
+  // Not scored (the weighting is unchanged), but a measured failure to a reader that counts devices.
+  const failingLeftOut = failingSettingsLeftOut(raw, input.osType);
+
   const checks = [
     minLength !== null ? minLength >= 12 : null,
     complexityEnabled !== null ? complexityEnabled : null,
@@ -331,7 +335,7 @@ export function scorePasswordPolicy(input: DeviceInput): FactorResult {
       score: 60,
       confidence: 0.25,
       dataGap: 'Password policy summary had no parseable checks.',
-      evidence: { minLength, complexityEnabled, maxAgeDays, lockoutThreshold }
+      evidence: { minLength, complexityEnabled, maxAgeDays, lockoutThreshold, failingLeftOut }
     };
   }
 
@@ -339,7 +343,7 @@ export function scorePasswordPolicy(input: DeviceInput): FactorResult {
   return {
     score: clampScore((passed / knownChecks.length) * 100),
     confidence: Math.max(0.35, Math.min(0.9, knownChecks.length / 4)),
-    evidence: { minLength, complexityEnabled, maxAgeDays, lockoutThreshold, checksEvaluated: knownChecks.length }
+    evidence: { minLength, complexityEnabled, maxAgeDays, lockoutThreshold, checksEvaluated: knownChecks.length, failingLeftOut }
   };
 }
 

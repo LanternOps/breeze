@@ -114,7 +114,7 @@ describe('the securityStatus projection', () => {
       localAccounts: null, adminAccounts: null,
     });
     expect(Object.keys(securityStatusProjection.empty!).sort()).toEqual(Object.keys(securityStatusProjection.select).sort());
-    const { checks } = parsePasswordPolicySummary(null);
+    const { checks } = parsePasswordPolicySummary(null, 'windows');
     expect(THRESHOLD_CHECKS.map(({ rule, key, required }) => ({ rule, key, required })))
       .toEqual(checks.map(({ rule, key, required }) => ({ rule, key, required })));
     expect(PROVIDER_IDS).toEqual(Object.keys(providerCatalog));
@@ -208,7 +208,7 @@ describe('securityStatus filter fields', () => {
       // ...and nothing else is walked.
       const walks = text.match(/jsonb_array_elements\((jsonb_path_query_array|\w+\.\w+)/g) ?? [];
       expect(walks).toHaveLength(text.match(/jsonb_array_elements\(/g)!.length);
-      for (const walk of walks) expect(walk).toMatch(/\((jsonb_path_query_array|[br]\.json_(volumes|checks))$/);
+      for (const walk of walks) expect(walk).toMatch(/\((jsonb_path_query_array|[brs]\.json_(volumes|checks))$/);
     }
   });
 
@@ -223,7 +223,15 @@ describe('securityStatus filter fields', () => {
     // No other statement reads one.
     const others = [...Object.entries(securityStatusProjection.candidateSortKeys!).filter(([key]) => !LIST_FIELDS.includes(key)).map(([, value]) => render(value({})).sql),
       ...Object.values(securityStatusProjection.select).map((value) => render(value).sql), ...FILTERS.map(([field, operator, value]) => compile(field, operator, value))];
-    for (const text of others) expect(text).not.toMatch(/encryption_details|password_policy_summary|local_admin_summary/);
+    // But the encryption state, for a sort or a filter: the details, once, and only where the state word is unread.
+    const [encryption, rest] = [others.filter((text) => /encryption_details/.test(text)), others.filter((text) => !/encryption_details/.test(text))];
+    expect(encryption).toHaveLength(1 + FILTERS.filter(([field]) => field === 'securityStatus.encryptionStatus').length);
+    for (const text of encryption) {
+      expect(text.match(/encryption_details/g)).toHaveLength(1);
+      expect(text).toMatch(/= 'unknown' THEN coalesce\(\([\s\S]*encryption_details \|\| '\{\}'::jsonb AS json_encryption OFFSET 0\) doc\)/);
+      expect(text).toContain("'$[0 to 99]'");
+    }
+    for (const text of [...encryption, ...rest]) expect(text).not.toMatch(/password_policy_summary|local_admin_summary/);
   });
 
   it('an offline device with a report answers a posture filter whatever it reported', () => {

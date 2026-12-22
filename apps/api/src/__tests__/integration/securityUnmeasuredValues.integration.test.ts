@@ -23,6 +23,7 @@ import { securityRoutes } from '../../routes/security';
 import { computeAndPersistOrgSecurityPosture } from '../../services/securityPosture';
 import { withSystemDbAccessContext } from '../../db';
 import { setupTestEnvironment } from './db-utils';
+import { ENCRYPTION_CASES, PASSWORD_CASES } from './securityReportCases.fixtures';
 import { insertDevices, listQuery, partnerCaller, seedTwoPartners, type Caller } from './deviceListQuery.fixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -168,6 +169,47 @@ describe('the securityStatus projection of the device list', () => {
     const order = (await listed(caller, orgId, { sort: { key: 'securityStatus.encryptionStatus', dir: 'asc' } })).map((r) => r.hostname);
     expect(order.slice(0, 2)).toEqual(['bad', 'blank']);
     expect(order.at(-1)).toBe('silent');
+  });
+
+  runDb('reads every case of the shared table as the helpers do, in the row, the filter and the sort', async () => {
+    const f = await seedTwoPartners();
+    const cases = [
+      ...ENCRYPTION_CASES.map((c) => ({ name: c.name, os: c.os, report: { encryptionStatus: c.encryptionStatus, encryptionDetails: c.encryptionDetails } })),
+      ...PASSWORD_CASES.map((c) => ({ name: c.name, os: c.os, report: { encryptionStatus: 'encrypted', passwordPolicySummary: c.summary } })),
+    ];
+    const ids = await insertDevices(cases.map((c) => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: c.name, osType: c.os })));
+    await getTestDb().insert(securityStatus).values(cases.map((c, i) => ({
+      provider: 'windows_defender' as const, realTimeProtection: true, firewallEnabled: true, ...c.report, deviceId: ids[i]!, orgId: f.p1.orgA,
+    })));
+    const caller = await partnerCaller(f.p1.id);
+    const rows = Object.fromEntries((await listed(caller, f.p1.orgA)).map((r) => [r.hostname, r.projections.securityStatus]));
+
+    const compliant = { compliant: true, non_compliant: false, unknown: null } as const;
+    expect(ENCRYPTION_CASES.map(({ name }) => [name, rows[name].encryptionStatus, rows[name].encryptionMethod]))
+      .toEqual(ENCRYPTION_CASES.map((c) => [c.name, c.state, c.method]));
+    expect(PASSWORD_CASES.map(({ name }) => [name, rows[name].passwordPolicyCompliant, rows[name].passwordPolicyChecks.map((c: { result: string }) => c.result)]))
+      .toEqual(PASSWORD_CASES.map((c) => [c.name, compliant[c.compliance], c.results]));
+    // The posture reads the state word alone: every unread one keeps its point.
+    for (const c of ENCRYPTION_CASES.filter((e) => e.name !== 'enc-read-state')) expect(rows[c.name], c.name).toMatchObject({ status: 'at_risk', riskLevel: 'medium' });
+
+    const names = async (field: string, operator: string, value: unknown) =>
+      (await listed(caller, f.p1.orgA, { filter: where({ field: `securityStatus.${field}`, operator, value }) })).map((r) => r.hostname).sort();
+    for (const state of ['unencrypted', 'partial', 'unknown'] as const) {
+      expect(await names('encryptionStatus', 'equals', state), state).toEqual(ENCRYPTION_CASES.filter((c) => c.state === state).map((c) => c.name).sort());
+    }
+    const withMethod = await names('encryptionMethod', 'equals', 'none');
+    expect(withMethod).toEqual(ENCRYPTION_CASES.filter((c) => c.method === 'none').map((c) => c.name).sort());
+    const inState = (compliance: string) => PASSWORD_CASES.filter((c) => c.compliance === compliance).map((c) => c.name).sort();
+    const pw = (list: string[]) => list.filter((name) => name.startsWith('pw-'));
+    expect(await names('passwordPolicyCompliant', 'equals', false)).toEqual(inState('non_compliant'));
+    expect(await names('passwordPolicyCompliant', 'equals', true)).toEqual(inState('compliant'));
+    expect(pw(await names('passwordPolicyCompliant', 'isNull', ''))).toEqual(inState('unknown'));
+
+    const sorted = async (key: string) => (await listed(caller, f.p1.orgA, { sort: { key: `securityStatus.${key}`, dir: 'asc' } })).map((r) => rows[r.hostname][key]);
+    const states = await sorted('encryptionStatus');
+    expect(states).toEqual(['unencrypted', 'unknown', 'partial', 'encrypted'].flatMap((state) => states.filter((s) => s === state)));
+    const verdicts = await sorted('passwordPolicyCompliant');
+    expect(verdicts).toEqual([false, true, null].flatMap((verdict) => verdicts.filter((v) => v === verdict)));
   });
 
   runDb('the CSV names the missing readings', async () => {

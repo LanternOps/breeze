@@ -219,7 +219,7 @@ async function deviceView(view: Exclude<View, 'dashboard' | 'score_breakdown' | 
 
   if (view === 'password_policy') {
     const items = rows.map((row) => {
-      const policy = parsePasswordPolicySummary(row.passwordPolicySummary);
+      const policy = parsePasswordPolicySummary(row.passwordPolicySummary, row.os);
       const admin = parseLocalAdminSummary(row.localAdminSummary);
       return {
         deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, compliant: policy.compliant, compliance: passwordComplianceOf(row),

@@ -5,8 +5,8 @@ import { scoreAvHealth, scoreEncryption, scorePasswordPolicy } from './securityP
 const gap = (score: number, evidence: Record<string, unknown> = {}) => ({ score, confidence: 0.3, dataGap: 'x', evidence });
 
 type AvInput = Parameters<typeof scoreAvHealth>[0];
-const input = (security: Partial<AvInput['security']>, activeThreats = 0): AvInput => ({
-  orgId: 'o', deviceId: 'd', deviceName: 'pc', osType: 'windows', deviceStatus: 'online', osVersion: 'Windows 11',
+const input = (security: Partial<AvInput['security']>, activeThreats = 0, osType: AvInput['osType'] = 'windows'): AvInput => ({
+  orgId: 'o', deviceId: 'd', deviceName: 'pc', osType, deviceStatus: 'online', osVersion: 'Windows 11',
   security: {
     realTimeProtection: true, definitionsDate: new Date(), threatCount: 0, firewallEnabled: true, encryptionStatus: 'encrypted',
     encryptionDetails: null, localAdminSummary: null, passwordPolicySummary: null, ...security,
@@ -58,6 +58,13 @@ describe('factorReading', () => {
       expect(read({ realTimeProtection: null, definitionsDate: null }, 3)).toBe('below');
       expect(read({ definitionsDate: old })).toBe('below');
     });
+    it.each([1, 2, 3])('is below with %i open threat(s), whatever was read', (threats) => {
+      for (const security of [{}, { definitionsDate: null }, { realTimeProtection: null }, { realTimeProtection: null, definitionsDate: null }, { realTimeProtection: false }]) {
+        // As a threat record, and as the count the agent reports.
+        expect(read(security, threats), JSON.stringify(security)).toBe('below');
+        expect(read({ ...security, threatCount: threats }), JSON.stringify(security)).toBe('below');
+      }
+    });
     it('is ok when everything was read and is good', () => expect(read({})).toBe('ok'));
   });
 
@@ -70,6 +77,19 @@ describe('factorReading', () => {
       expect(read({ minLength: 14 })).toBe('no_data');
       expect(read({ minLength: 8 })).toBe('below');
       expect(read(all)).toBe('ok');
+    });
+    it('is below when the agent leaves a failing setting out, with the score unchanged', () => {
+      const on = (osType: AvInput['osType'], passwordPolicySummary: unknown) => {
+        const factor = scorePasswordPolicy(input({ passwordPolicySummary }, 0, osType));
+        return [factorReading('password_policy', factor, 85), factor.score];
+      };
+      const { maxAgeDays: _age, ...neverExpires } = all;
+      const { complexityEnabled: _complexity, ...noPwquality } = all;
+      expect(on('macos', neverExpires)).toEqual(['below', 100]);
+      expect(on('linux', noPwquality)).toEqual(['below', 100]);
+      expect(on('windows', noPwquality)).toEqual(['no_data', 100]);
+      expect(on('macos', { source: 'pwpolicy' })).toEqual(['below', 60]);
+      expect(on('macos', null)).toEqual(['no_data', 60]);
     });
   });
 });

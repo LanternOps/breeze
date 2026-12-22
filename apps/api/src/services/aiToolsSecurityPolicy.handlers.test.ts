@@ -169,6 +169,12 @@ describe('get_security_compliance', () => {
     expect(out.summary).toMatchObject({ total: 2, enabled: 1, unknown: 1 });
   });
 
+  it('password_policy: the percentage is null when no device was measured', async () => {
+    h.listStatusRows.mockResolvedValue([statusRow(DEV, { hasStatusRow: true, passwordPolicySummary: null })]);
+    const out = await run('get_security_compliance', { view: 'password_policy' });
+    expect(out.summary).toMatchObject({ total: 1, unknown: 1, compliancePercent: null });
+  });
+
   it('password_policy: a device with no security report is not reported, never non-compliant (#13852)', async () => {
     h.listStatusRows.mockResolvedValue([
       statusRow(DEV, { hasStatusRow: false, passwordPolicySummary: null }),

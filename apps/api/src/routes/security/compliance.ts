@@ -284,7 +284,7 @@ complianceRoutes.get(
     const statusRows = await listStatusRows(auth, query.orgId);
 
     let devicesData = statusRows.map((row) => {
-      const policy = parsePasswordPolicySummary(row.passwordPolicySummary);
+      const policy = parsePasswordPolicySummary(row.passwordPolicySummary, row.os);
       const adminSummary = parseLocalAdminSummary(row.localAdminSummary);
 
       return {

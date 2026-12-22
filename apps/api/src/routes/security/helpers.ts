@@ -12,6 +12,7 @@ import type { AuthContext } from '../../middleware/auth';
 import { canAccessSite, getUserPermissions, type UserPermissions } from '../../services/permissions';
 import { siteAllowlistOf, siteScopeCondition } from '../../services/aiToolsSiteScope';
 import { CommandTypes, queueCommand } from '../../services/commandQueue';
+import { rawPasswordSetting, type PasswordPolicySetting } from '../../services/passwordPolicySettings';
 import { factorReading } from '../../services/securityFactorReading';
 import type { SecurityPostureItem } from '../../services/securityPosture';
 import {
@@ -143,6 +144,26 @@ export function normalizeEncryption(encryptionStatus: string): 'encrypted' | 'pa
   return 'unencrypted';
 }
 
+/**
+ * The encryption state the security pages show. Windows reads the state and the
+ * volumes with separate probes, so a report can carry an `unknown` state beside
+ * BitLocker volumes that were read; those then decide. A volume read as
+ * unprotected is a measured gap: with a protected one beside it the device is
+ * `partial`, else `unencrypted`. It is `encrypted` only when every volume was
+ * read as protected.
+ *
+ * BitLocker only. FileVault's `false` is also what an answer the agent did not
+ * understand leaves behind, and on Linux the state is that of the root volume,
+ * which the other volumes do not tell.
+ */
+export function readEncryptionState(encryptionStatus: string, details: unknown): ReturnType<typeof normalizeEncryption> {
+  const state = normalizeEncryption(encryptionStatus);
+  if (state !== 'unknown' || toStringValue(toObject(details)?.source)?.toLowerCase() !== 'bitlocker') return state;
+  const volumes = (parseEncryptionVolumes(details) ?? []).map((volume) => volume.encrypted);
+  if (volumes.includes(false)) return volumes.includes(true) ? 'partial' : 'unencrypted';
+  return volumes.length > 0 && volumes.every((encrypted) => encrypted === true) ? 'encrypted' : 'unknown';
+}
+
 // ── Posture / Risk ──────────────────────────────────────────────────────────
 
 export function computePosture(row: StatusRow): { status: SecurityState; riskLevel: RiskLevel } {
@@ -157,7 +178,8 @@ export function computePosture(row: StatusRow): { status: SecurityState; riskLev
   if (row.realTimeProtection === false) riskScore += 2;
   if (row.firewallEnabled === false) riskScore += 1;
   // Encryption is the exception: an unknown state still adds its point, as it
-  // did when it read as unencrypted. This decision is not changed here.
+  // did when it read as unencrypted. This decision is not changed here, so it
+  // reads the state word alone, not the volumes (`readEncryptionState`).
   const encryption = normalizeEncryption(row.encryptionStatus);
   if (encryption === 'unencrypted' || encryption === 'unknown') riskScore += 1;
   riskScore += Math.min(3, row.threatCount);
@@ -225,7 +247,7 @@ export function toStatusResponse(row: StatusRow) {
     threatsDetected: row.threatCount,
     realTimeProtection: row.realTimeProtection,
     firewallEnabled: row.firewallEnabled,
-    encryptionStatus: normalizeEncryption(row.encryptionStatus),
+    encryptionStatus: readEncryptionState(row.encryptionStatus, row.encryptionDetails),
     gatekeeperEnabled: row.gatekeeperEnabled
   };
 }
@@ -734,7 +756,8 @@ function policyOf(checks: PolicyCheckResponse[]): ParsedPasswordPolicy {
   return { checks, compliant: compliance === 'compliant', compliance };
 }
 
-export function parsePasswordPolicySummary(raw: unknown): ParsedPasswordPolicy {
+/** `os`: the device's, which decides what a setting missing from the summary means (`passwordPolicySettings.ts`). */
+export function parsePasswordPolicySummary(raw: unknown, os: StatusRow['os']): ParsedPasswordPolicy {
   const summary = toObject(raw) ?? {};
 
   const checksRaw = Array.isArray(summary.checks) ? summary.checks : null;
@@ -756,11 +779,12 @@ export function parsePasswordPolicySummary(raw: unknown): ParsedPasswordPolicy {
     if (checks.length > 0) return policyOf(checks);
   }
 
-  const minLength = toNumber(summary.minLength ?? summary.minimumLength ?? summary.passwordMinLength);
-  const complexityEnabled = toBoolean(summary.complexityEnabled ?? summary.complexity ?? summary.passwordComplexity);
-  const maxAgeDays = toNumber(summary.maxAgeDays ?? summary.maxPasswordAgeDays ?? summary.passwordMaxAgeDays);
-  const lockoutThreshold = toNumber(summary.lockoutThreshold ?? summary.accountLockoutThreshold ?? summary.maxFailedAttempts);
-  const historyCount = toNumber(summary.historyCount ?? summary.passwordHistoryCount ?? summary.passwordHistory);
+  const setting = (name: PasswordPolicySetting) => rawPasswordSetting(raw, name, os);
+  const minLength = toNumber(setting('minLength'));
+  const complexityEnabled = toBoolean(setting('complexity'));
+  const maxAgeDays = toNumber(setting('maxAge'));
+  const lockoutThreshold = toNumber(setting('lockout'));
+  const historyCount = toNumber(setting('history'));
 
   return policyOf([
     policyCheck({
@@ -801,11 +825,11 @@ export function parsePasswordPolicySummary(raw: unknown): ParsedPasswordPolicy {
 export type PasswordCompliance = ParsedPasswordPolicy['compliance'] | 'not_reported';
 
 /** The device's compliance: a device with no security report is `not_reported`, whatever its checks default to. */
-export function passwordComplianceOf(row: Pick<StatusRow, 'hasStatusRow' | 'passwordPolicySummary'>): PasswordCompliance {
-  return row.hasStatusRow ? parsePasswordPolicySummary(row.passwordPolicySummary).compliance : 'not_reported';
+export function passwordComplianceOf(row: Pick<StatusRow, 'hasStatusRow' | 'os' | 'passwordPolicySummary'>): PasswordCompliance {
+  return row.hasStatusRow ? parsePasswordPolicySummary(row.passwordPolicySummary, row.os).compliance : 'not_reported';
 }
 
-/** The counts of the password policy summary. The percentage is of the devices that were measured. */
+/** The counts of the password policy summary. The percentage is of the devices that were measured, null when none was. */
 export function passwordComplianceCounts(devices: ReadonlyArray<{ compliance: PasswordCompliance }>) {
   const count = (compliance: PasswordCompliance) => devices.filter((device) => device.compliance === compliance).length;
   const compliant = count('compliant');
@@ -817,7 +841,7 @@ export function passwordComplianceCounts(devices: ReadonlyArray<{ compliance: Pa
     nonCompliant,
     unknown: count('unknown'),
     notReported: count('not_reported'),
-    compliancePercent: measured ? Math.round((compliant / measured) * 100) : 0
+    compliancePercent: measured ? Math.round((compliant / measured) * 100) : null
   };
 }
 

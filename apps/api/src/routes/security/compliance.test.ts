@@ -343,6 +343,12 @@ describe('GET /password-policy', () => {
     expect(body.data.find((d) => d.deviceId === DEV_ESCROWED)!.checks).toHaveLength(5);
   });
 
+  it('compliancePercent is null when no device was measured', async () => {
+    listStatusRowsMock.mockResolvedValue([statusRow({ deviceId: DEV_BARE, passwordPolicySummary: null })]);
+    const body = await (await buildApp().request('/password-policy')).json() as { summary: unknown };
+    expect(body.summary).toMatchObject({ total: 1, compliant: 0, nonCompliant: 0, unknown: 1, compliancePercent: null });
+  });
+
   it('compliancePercent is over the devices that were measured', async () => {
     const good = { minLength: 14, complexityEnabled: true, maxAgeDays: 60, lockoutThreshold: 5, historyCount: 10 };
     listStatusRowsMock.mockResolvedValue([
