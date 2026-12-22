@@ -9,8 +9,7 @@ import (
 
 // callTrace collects short notes about how one Prove call ran: which mechanism,
 // which OS call returned which code, which wait the BPF reader used. The lab
-// harness attaches one per call and prints it, so the lab can answer the
-// plan's unknowns from the harness output. Notes carry codes and states only,
+// harness attaches one per call and prints it. Notes carry codes and states only,
 // never an address, MAC or interface name. Production callers attach none and
 // tracef is then a no-op.
 type callTrace struct {

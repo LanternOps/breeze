@@ -2966,12 +2966,12 @@ jobs:
       # does not depend on remote/desktop.
       #
       # ./internal/gatewayproof (#12369 W02b) carries windows-tagged tests that
-      # run nowhere else: that the ResolveIpNetEntry2, GetIpNetEntry2,
-      # DeleteIpNetEntry2, FlushIpNetTable2 and SendARP exports resolve on the
-      # runner, the SOCKADDR_INET bytes the calls are given, and that a rejected
-      # request or an unknown spike method reaches no iphlpapi call (the
-      # MIB_IPNET_ROW2 layout is also asserted at compile time). None of them
-      # sends a frame; TestProve_Lab skips unless GATEWAYPROOF_LAB=1. Verified
+      # run nowhere else: that the ResolveIpNetEntry2, GetIpNetEntry2 and
+      # DeleteIpNetEntry2 exports resolve on the runner, that a missing export
+      # is an error, the SOCKADDR_INET bytes the calls are given, that every
+      # call has its own row, and that a rejected request reaches no iphlpapi
+      # call (the MIB_IPNET_ROW2 layout is also asserted at compile time). None
+      # of them sends a frame; TestProve_Lab skips unless GATEWAYPROOF_LAB=1. Verified
       # with GOOS=windows GOARCH=amd64 CGO_ENABLED=0: it vets, its test binary
       # compiles, and its dependency graph has no remote/desktop and no cgo.
       - name: Run Windows Go tests

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// TestProve_Lab is the W02b lab harness. It sends real ARP requests (or asks
+// TestProve_Lab is the lab harness. It sends real ARP requests (or asks
 // iphlpapi to), so it skips unless GATEWAYPROOF_LAB=1 and runs only on the lab
 // rig, launched under the agent's service account. It prints one line per
 // call and never prints a MAC or an address, so its output can be pasted into
@@ -27,7 +27,7 @@ import (
 // Inputs: GATEWAYPROOF_IFACE (interface name), GATEWAYPROOF_SOURCE,
 // GATEWAYPROOF_GATEWAY, GATEWAYPROOF_EXPECT_MAC, GATEWAYPROOF_PLANTED_MAC
 // (optional), GATEWAYPROOF_CALLS (default 1), GATEWAYPROOF_TIMEOUT (default
-// 1s), GATEWAYPROOF_WINDOWS_METHOD (Windows; W1 when unset).
+// 1s).
 func TestProve_Lab(t *testing.T) {
 	if os.Getenv("GATEWAYPROOF_LAB") != "1" {
 		t.Skip("lab only: set GATEWAYPROOF_LAB=1 on the lab rig (sends ARP requests)")
@@ -105,19 +105,15 @@ func labConfigFromEnv(getenv func(string) string, byName func(string) (*net.Inte
 			return cfg, errors.New("GATEWAYPROOF_TIMEOUT: want a positive duration such as 1s")
 		}
 	}
-	cfg.method, err = labMethod(runtime.GOOS, getenv("GATEWAYPROOF_WINDOWS_METHOD"))
+	cfg.method, err = labMethod(runtime.GOOS)
 	return cfg, err
 }
 
 // labMethod names the mechanism the harness exercises on goos.
-func labMethod(goos, windowsMethodEnv string) (string, error) {
+func labMethod(goos string) (string, error) {
 	switch goos {
 	case "windows":
-		m, err := parseWindowsMethod(windowsMethodEnv)
-		if err != nil {
-			return "", err
-		}
-		return m.String(), nil
+		return windowsMethodName, nil
 	case "linux":
 		return "L1-af_packet", nil
 	case "darwin":

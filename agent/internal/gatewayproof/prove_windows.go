@@ -4,11 +4,9 @@ package gatewayproof
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"net"
 	"net/netip"
-	"os"
 	"runtime"
 	"sync/atomic"
 	"unsafe"
@@ -23,8 +21,6 @@ var (
 	procResolveIpNetEntry2 = iphlpapi.NewProc("ResolveIpNetEntry2")
 	procGetIpNetEntry2     = iphlpapi.NewProc("GetIpNetEntry2")
 	procDeleteIpNetEntry2  = iphlpapi.NewProc("DeleteIpNetEntry2")
-	procFlushIpNetTable2   = iphlpapi.NewProc("FlushIpNetTable2")
-	procSendARP            = iphlpapi.NewProc("SendARP")
 )
 
 // procCalls counts iphlpapi calls; tests read it to prove a rejected request
@@ -68,23 +64,10 @@ var (
 	_ [84 - unsafe.Offsetof(layoutRow.ReachabilityTime)]struct{}
 )
 
-// prove runs the Windows candidate selected for this spike.
+// prove asks Windows to resolve the gateway again: GetIpNetEntry2,
+// DeleteIpNetEntry2 for a dynamic entry, then ResolveIpNetEntry2.
 func prove(ctx context.Context, iface Interface, gateway netip.Addr) (net.HardwareAddr, error) {
-	m, err := spikeMethod()
-	if err != nil {
-		return nil, err
-	}
-	return proveWith(ctx, iface, gateway, m)
-}
-
-// spikeMethod reads GATEWAYPROOF_WINDOWS_METHOD (W1 when unset). It exists for
-// the lab runs only; the decision task removes it with the losing methods.
-func spikeMethod() (windowsMethod, error) {
-	return parseWindowsMethod(os.Getenv("GATEWAYPROOF_WINDOWS_METHOD"))
-}
-
-func proveWith(ctx context.Context, iface Interface, gateway netip.Addr, m windowsMethod) (net.HardwareAddr, error) {
-	return runMethod(ctx, windowsOps{index: iface.Index, gateway: gateway, source: iface.Source}, m)
+	return deleteAndResolve(ctx, windowsOps{index: iface.Index, gateway: gateway, source: iface.Source})
 }
 
 // windowsOps implements neighborOps with iphlpapi. Every method allocates its
@@ -129,17 +112,6 @@ func (o windowsOps) deleteEntry() error {
 	return nil
 }
 
-func (o windowsOps) flushInterface() error {
-	code, err := callProc(procFlushIpNetTable2, uintptr(windows.AF_INET), uintptr(o.index))
-	if err != nil {
-		return err
-	}
-	if code != 0 {
-		return &iphlpError{call: "FlushIpNetTable2", code: uint32(code)}
-	}
-	return nil
-}
-
 func (o windowsOps) resolve() (neighborResult, error) {
 	r := o.row()
 	var source windows.RawSockaddrInet
@@ -157,27 +129,8 @@ func (o windowsOps) resolve() (neighborResult, error) {
 	return neighborResult{
 		mac:           append([]byte(nil), r.PhysicalAddress[:n]...),
 		state:         neighborState(r.State),
-		hasState:      true,
 		lastReachable: r.ReachabilityTime,
 	}, nil
-}
-
-func (o windowsOps) sendARP() (neighborResult, error) {
-	var buf [8]byte // ULONG[2]; SendARP needs at least 6 bytes
-	size := uint32(len(buf))
-	code, err := callProc(procSendARP,
-		uintptr(ipAddrValue(o.gateway)), uintptr(ipAddrValue(o.source)),
-		uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
-	runtime.KeepAlive(&buf)
-	runtime.KeepAlive(&size)
-	if err != nil {
-		return neighborResult{}, err
-	}
-	if code != 0 {
-		return neighborResult{}, &iphlpError{call: "sendarp", code: uint32(code)}
-	}
-	n := min(int(size), len(buf))
-	return neighborResult{mac: append([]byte(nil), buf[:n]...)}, nil
 }
 
 // callProc checks that the export exists, then calls it, returning its status
@@ -199,11 +152,4 @@ func setSockaddrInet4(sa *windows.RawSockaddrInet, a netip.Addr) {
 	s4 := (*windows.RawSockaddrInet4)(unsafe.Pointer(sa))
 	s4.Family = windows.AF_INET
 	s4.Addr = a.As4()
-}
-
-// ipAddrValue is the IPAddr (in_addr as a ULONG) SendARP takes: the address
-// bytes in network order in memory.
-func ipAddrValue(a netip.Addr) uint32 {
-	b := a.As4()
-	return binary.NativeEndian.Uint32(b[:])
 }

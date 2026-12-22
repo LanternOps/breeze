@@ -13,9 +13,8 @@ import (
 
 // The offsets are derived by hand from netioapi.h (MIB_IPNET_ROW2 after a
 // 28-byte SOCKADDR_INET) and also asserted at compile time in prove_windows.go;
-// this test re-asserts them under the native toolchain. Whether they match
-// what Windows writes is shown only by a real ResolveIpNetEntry2 result, which
-// the lab records.
+// this test re-asserts them under the native toolchain. That they match what
+// Windows writes was shown in the lab, where the row returned the real MAC.
 func TestMibIpnetRow2Layout(t *testing.T) {
 	var r mibIpnetRow2
 	if got := unsafe.Sizeof(r); got != 88 {
@@ -39,7 +38,7 @@ func TestMibIpnetRow2Layout(t *testing.T) {
 func TestIphlpapiProcsResolve(t *testing.T) {
 	for _, p := range []interface {
 		Find() error
-	}{procResolveIpNetEntry2, procGetIpNetEntry2, procDeleteIpNetEntry2, procFlushIpNetTable2, procSendARP} {
+	}{procResolveIpNetEntry2, procGetIpNetEntry2, procDeleteIpNetEntry2} {
 		if err := p.Find(); err != nil {
 			t.Errorf("Find: %v", err)
 		}
@@ -58,16 +57,26 @@ func TestProveWindows_RejectsBeforeCalling(t *testing.T) {
 	}
 }
 
-func TestProveWindows_BadMethodIsAnError(t *testing.T) {
-	t.Setenv("GATEWAYPROOF_WINDOWS_METHOD", "W9")
-	before := procCalls.Load()
-	_, err := Prove(context.Background(), Interface{Name: "Ethernet", Index: 1, Source: netip.MustParseAddr("192.168.1.57")},
-		netip.MustParseAddr("192.168.1.1"))
-	if err == nil {
-		t.Fatal("an unknown method was accepted")
+// callProc checks Find() first: an export missing on an older Windows build is
+// an error. LazyProc.Call on its own would panic.
+func TestCallProc_MissingExportIsAnError(t *testing.T) {
+	code, err := callProc(iphlpapi.NewProc("BreezeNoSuchExport"))
+	if err == nil || code != 0 {
+		t.Fatalf("callProc = %d, %v; want an error", code, err)
 	}
-	if n := procCalls.Load() - before; n != 0 {
-		t.Fatalf("%d iphlpapi calls for an unknown method", n)
+}
+
+// A resolve can outlive the caller's deadline and still write its row, so no
+// two calls may share one.
+func TestWindowsOps_EveryCallHasItsOwnRow(t *testing.T) {
+	o := windowsOps{index: 7, gateway: netip.MustParseAddr("192.168.1.1")}
+	first, second := o.row(), o.row()
+	if first == second {
+		t.Fatal("two calls share one MIB_IPNET_ROW2")
+	}
+	first.PhysicalAddressLength = 6
+	if second.PhysicalAddressLength != 0 || o.row().PhysicalAddressLength != 0 {
+		t.Fatal("a write to one call's row is visible in another's")
 	}
 }
 
@@ -87,14 +96,5 @@ func TestSetSockaddrInet4Layout(t *testing.T) {
 	r := windowsOps{index: 7, gateway: netip.MustParseAddr("192.168.1.1")}.row()
 	if r.InterfaceIndex != 7 || r.Address != sa {
 		t.Fatalf("row = %+v", r)
-	}
-}
-
-func TestIPAddrValue(t *testing.T) {
-	// IPAddr holds the address in network byte order in memory.
-	v := ipAddrValue(netip.MustParseAddr("192.168.1.57"))
-	b := (*[4]byte)(unsafe.Pointer(&v))
-	if *b != [4]byte{192, 168, 1, 57} {
-		t.Fatalf("IPAddr bytes = %v", *b)
 	}
 }

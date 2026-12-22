@@ -95,8 +95,8 @@ func openBPF(ctx context.Context, ifr [32]byte) (*bpfConn, error) {
 		return nil, fmt.Errorf("%s BIOCSRTIMEOUT: %w", dev, err)
 	}
 	// os.NewFile puts a non-blocking descriptor into Go's poller when kqueue
-	// accepts it. Whether it accepts a BPF device is a lab unknown; when it
-	// does not, read in blocking mode with the BIOCSRTIMEOUT above.
+	// accepts it. It did not accept a BPF device in the lab; then the reads are
+	// blocking, with the BIOCSRTIMEOUT above.
 	f := os.NewFile(uintptr(fd), dev)
 	ok = true
 	c := newBPFConn(f, blen)
@@ -144,16 +144,15 @@ func setFilter(fd int, prog []bpf.Instruction) error {
 }
 
 // ioctlPtr issues ioctl(fd, req, arg) with unix.Syscall, which on darwin is a
-// direct kernel trap (not a libSystem call) and needs no cgo. Whether that
-// works for BIOCSETIF from the agent's LaunchDaemon is the plan's first M1
-// unknown; the lab records it.
+// direct kernel trap (not a libSystem call) and needs no cgo. The lab showed
+// that it works for BIOCSETIF from a root LaunchDaemon.
 //
 // x/sys/unix keeps its libSystem ioctlPtr unexported, and the std syscall
 // package's libSystem BPF helpers (SetBpfInterface, SetBpf, SetBpfTimeout)
 // are deprecated, so they are not used here.
 func ioctlPtr(fd int, req uint, arg unsafe.Pointer) error {
 	for {
-		//nolint:staticcheck // SA1019: the plan's M1 candidate; see the comment above.
+		//nolint:staticcheck // SA1019: works without cgo; see the comment above.
 		_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(req), uintptr(arg))
 		switch errno {
 		case 0:

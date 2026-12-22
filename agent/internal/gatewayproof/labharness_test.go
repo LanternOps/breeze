@@ -65,16 +65,15 @@ func TestLabConfigFromEnv(t *testing.T) {
 }
 
 func TestLabMethod(t *testing.T) {
-	for _, tc := range []struct{ goos, env, want string }{
-		{"windows", "", "W1-resolve"}, {"windows", "W3", "W3-delete-sendarp"},
-		{"linux", "W3", "L1-af_packet"}, {"darwin", "", "M1-bpf"},
+	for goos, want := range map[string]string{
+		"windows": "W2-delete-resolve", "linux": "L1-af_packet", "darwin": "M1-bpf",
 	} {
-		if got, err := labMethod(tc.goos, tc.env); err != nil || got != tc.want {
-			t.Errorf("labMethod(%s, %q) = %q, %v; want %q", tc.goos, tc.env, got, err, tc.want)
+		if got, err := labMethod(goos); err != nil || got != want {
+			t.Errorf("labMethod(%s) = %q, %v; want %q", goos, got, err, want)
 		}
 	}
-	if _, err := labMethod("windows", "W7"); err == nil {
-		t.Error("unknown Windows method accepted")
+	if _, err := labMethod("plan9"); err == nil {
+		t.Error("an OS without a gateway proof was accepted")
 	}
 }
 

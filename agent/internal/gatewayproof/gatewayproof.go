@@ -5,8 +5,8 @@
 // Linux sends an ARP request on an AF_PACKET socket and macOS on a BPF device;
 // both use the pure-Go frame codec and send-and-wait loop in this package's
 // untagged files. Windows, where user-mode code cannot send a raw Ethernet
-// frame without a driver, asks iphlpapi to resolve the neighbour. Every file
-// builds with CGO_ENABLED=0.
+// frame without a driver, deletes the gateway's dynamic neighbour entry and has
+// iphlpapi resolve it again. Every file builds with CGO_ENABLED=0.
 package gatewayproof
 
 import (
@@ -57,6 +57,10 @@ var proveImpl = prove
 // result is the gateway's MAC; ErrNoAnswer when no fresh answer came (see
 // ErrNoAnswer); context.Canceled when the caller cancels; any other error
 // wrapped with "gatewayproof:".
+//
+// On Windows an answered call can take about half a second, so a caller should
+// not set a deadline under one second: a shorter one can take a gateway that
+// answers for a silent one.
 func Prove(ctx context.Context, iface Interface, gateway netip.Addr) (net.HardwareAddr, error) {
 	if err := validate(iface, gateway); err != nil {
 		return nil, err
