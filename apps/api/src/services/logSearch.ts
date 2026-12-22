@@ -293,7 +293,10 @@ export function resolveSavedTimeRange(
   if (savedFilters.timeRange?.start && !savedFilters.timeRange.end) {
     return { start: savedFilters.timeRange.start, end: now.toISOString() };
   }
-  return savedFilters.timeRange;
+  return savedFilters.timeRange ?? {
+    start: new Date(now.getTime() - DEFAULT_TIME_RANGE_MS).toISOString(),
+    end: now.toISOString(),
+  };
 }
 
 export function mergeSavedLogSearchFilters(
@@ -546,6 +549,8 @@ async function runFleetSearch(
     total = Number(totalRows[0]?.count ?? 0);
   } else if (countMode === 'estimated') {
     total = await estimateCount();
+    // A range no longer than the sample was counted in full.
+    if (timeRange.end.getTime() - timeRange.start.getTime() <= ESTIMATED_COUNT_SAMPLE_RANGE_MS) totalMode = 'exact';
   }
 
   if (total !== null && !usingCursor) {

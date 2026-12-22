@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, desc, eq, gte, lte, ilike, inArray, not, or, sql, SQL } from 'drizzle-orm';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
 import { auditLogs as auditLogsTable, users, devices } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
@@ -594,21 +594,28 @@ async function countRows(where: SQL | undefined): Promise<number> {
 
 /**
  * The rows of one export, newest first, and how many lines the filters match.
- * One row past the limit is read, so a complete file costs no count.
+ * One row past the limit is read, so a complete file costs no count. `matched`
+ * is null when a cut file's total could not be counted: the file is still given.
  */
-async function queryExportRows(where: SQL | undefined): Promise<{ rows: DbRow[]; matched: number; cut: boolean }> {
+async function queryExportRows(where: SQL | undefined): Promise<{ rows: DbRow[]; matched: number | null; cut: boolean }> {
   const read = await queryRows(where, AUDIT_EXPORT_MAX_ROWS + 1, 0);
   if (read.length <= AUDIT_EXPORT_MAX_ROWS) return { rows: read, matched: read.length, cut: false };
-  // The trail grows while it is read, so the count is never taken below what was read.
-  const matched = Math.max(await countRows(where), read.length);
+  let matched: number | null = null;
+  try {
+    // The trail grows while it is read, so the count is never taken below what was read.
+    matched = Math.max(await withDbTransaction(() => countRows(where)), read.length);
+  } catch (err) {
+    console.error('[audit-logs] the matching lines of a cut export could not be counted:', err);
+  }
   return { rows: read.slice(0, AUDIT_EXPORT_MAX_ROWS), matched, cut: true };
 }
 
 /** Last line of a cut CSV. It stands after the rows, so the header stays the first line. */
-function csvCutNote(rowCount: number, matched: number): string {
-  return csvRow([
-    `INCOMPLETE: this file holds the newest ${rowCount} of ${matched} matching lines. Export a shorter date range to get the rest.`
-  ]);
+function csvCutNote(rowCount: number, matched: number | null): string {
+  const holds = matched === null
+    ? `newest ${rowCount} matching lines, and more match`
+    : `newest ${rowCount} of ${matched} matching lines`;
+  return csvRow([`INCOMPLETE: this file holds the ${holds}. Export a shorter date range to get the rest.`]);
 }
 
 async function fetchAllForReports(orgCond: SQL | undefined, filters: { from?: string; to?: string }): Promise<DbRow[]> {
@@ -651,7 +658,7 @@ function pickExportColumns(
   return Object.fromEntries(columns.map((column) => [column, record[column]]));
 }
 
-function toCsv(rows: DbRow[], options: { columns?: AuditExportColumn[]; includeDetails?: boolean; cutOf?: number } = {}): string {
+function toCsv(rows: DbRow[], options: { columns?: AuditExportColumn[]; includeDetails?: boolean; cutOf?: number | null } = {}): string {
   const includeDetails = options.includeDetails ?? true;
   const headers = normalizeExportColumns(options.columns, includeDetails);
 

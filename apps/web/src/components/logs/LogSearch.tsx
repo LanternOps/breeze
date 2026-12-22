@@ -197,8 +197,11 @@ export default function LogSearch() {
       if (controller.signal.aborted) return;
       const responseLimit = data.limit > 0 ? data.limit : limit;
       setResults(Array.isArray(data.results) ? data.results : []);
-      setTotal(data.total ?? null);
-      setTotalIsEstimate(data.totalMode === 'estimated');
+      const rowsRead = nextOffset + (Array.isArray(data.results) ? data.results.length : 0);
+      const isEstimate = data.totalMode === 'estimated';
+      // With more lines to come, an estimate no higher than the lines read so far says nothing.
+      setTotal(isEstimate && data.hasMore && (data.total ?? 0) <= rowsRead ? null : data.total ?? null);
+      setTotalIsEstimate(isEstimate);
       setAnswered(true);
       if (savedQueryId) pageRange.current = data.timeRange;
       setPageSize(responseLimit);
@@ -273,6 +276,7 @@ export default function LogSearch() {
                   },
                 }),
             limit,
+            countMode: 'estimated',
             sortBy: 'timestamp',
             sortOrder: 'desc',
           },

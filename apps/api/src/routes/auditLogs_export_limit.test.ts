@@ -8,6 +8,7 @@ import { AUDIT_EXPORT_MAX_ROWS } from '@breeze/shared';
 const state = vi.hoisted(() => ({
   stored: 0,
   counted: 0,
+  countFails: false,
   limits: [] as number[],
   countWheres: [] as unknown[],
   rowWheres: [] as unknown[],
@@ -32,6 +33,7 @@ vi.mock('../db', () => {
       then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
         state.counted += 1;
         state.countWheres.push(where);
+        if (state.countFails) return Promise.reject(new Error('canceling statement')).then(resolve, reject);
         return Promise.resolve([{ count: state.stored }]).then(resolve, reject);
       },
       orderBy: vi.fn(() => ({
@@ -47,6 +49,7 @@ vi.mock('../db', () => {
   };
   return {
     db: { select: vi.fn(() => ({ from: vi.fn(() => chain) })) },
+    withDbTransaction: vi.fn(async (fn: () => unknown) => fn()),
     withDbAccessContext: vi.fn(async (_c: unknown, fn: () => unknown) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: () => unknown) => fn()),
     runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
@@ -90,7 +93,7 @@ describe('audit export line limit', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    Object.assign(state, { stored: 0, counted: 0, limits: [], countWheres: [], rowWheres: [] });
+    Object.assign(state, { stored: 0, counted: 0, countFails: false, limits: [], countWheres: [], rowWheres: [] });
     const { auditLogRoutes } = await import('./auditLogs');
     app = new Hono();
     app.route('/audit-logs', auditLogRoutes);
@@ -128,6 +131,20 @@ describe('audit export line limit', () => {
     expect(cut.data).toHaveLength(AUDIT_EXPORT_MAX_ROWS);
     state.stored = 2;
     expect(await (await post(app, 'json')).json()).toMatchObject({ total: 2, matched: 2, truncated: false });
+  });
+
+  it('still gives the file when the matching lines cannot be counted, and says that there are more', async () => {
+    const { withDbTransaction } = await import('../db');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.stored = AUDIT_EXPORT_MAX_ROWS + 5;
+    state.countFails = true;
+    const res = await get(app);
+    expect(res.status).toBe(200);
+    const lines = (await res.text()).split('\n');
+    expect(lines).toHaveLength(1 + AUDIT_EXPORT_MAX_ROWS + 1);
+    expect(lines.at(-1)).toContain('newest 10000 matching lines, and more match');
+    expect(withDbTransaction).toHaveBeenCalledTimes(1);
+    expect(await (await post(app, 'json')).json()).toMatchObject({ matched: null, truncated: true });
   });
 
   it('the audit entry of a cut export names both numbers', async () => {

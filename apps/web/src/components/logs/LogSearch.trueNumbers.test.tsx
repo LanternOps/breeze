@@ -94,6 +94,13 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
     expect(screen.getByTestId('log-search-page')).toHaveTextContent('Page 1 of 120');
   });
 
+  it('gives no total when the estimate is only the lines read so far', async () => {
+    serve(response({ results: rows(2), total: 2, totalMode: 'estimated', limit: 2, hasMore: true }));
+    render(<LogSearch />);
+    await waitFor(() => expect(screen.getByTestId('log-search-count')).toHaveTextContent(/^2 shown$/));
+    expect(screen.getByTestId('log-search-page')).toHaveTextContent(/^Page 1$/);
+  });
+
   it('Search again reaches the logs written since, and a second page stays on the same time', async () => {
     serve(response({ results: rows(2), total: 9, totalMode: 'exact', limit: 2, hasMore: true }));
     render(<LogSearch />);
@@ -149,6 +156,8 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
       fireEvent.change(screen.getByTestId('log-search-range'), { target: { value: '168' } });
       const filters = await save();
       expect(filters.lastHours).toBe(168);
+      // Counted as the form counts.
+      expect(filters.countMode).toBe('estimated');
       expect(filters).not.toHaveProperty('timeRange');
       const { start, end } = searches().at(-1).timeRange;
       expect(Date.parse(end) - Date.parse(start)).toBe(168 * HOUR);

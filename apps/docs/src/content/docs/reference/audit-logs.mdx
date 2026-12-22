@@ -546,7 +546,7 @@ POST /audit-logs/export
 - `format`: `"csv"` or `"json"` (default: `"json"`)
 - `filters`: Optional object with `user`, `action`, and `resource` fields
 - `dateRange`: Optional object with `from` and `to` ISO 8601 timestamps
-- Maximum 10,000 rows per export, newest first. A cut CSV says so in its last line; a JSON answer carries `matched` (all matching rows) and `truncated`
+- Maximum 10,000 rows per export, newest first. A cut CSV says so in its last line; a JSON answer carries `matched` (all matching rows, `null` when they could not be counted) and `truncated`
 
 When `format` is `"csv"`, the response is returned with `Content-Type: text/csv` and a `Content-Disposition` header for file download. The CSV columns are: `id`, `timestamp`, `actorId`, `actorName`, `actorEmail`, `action`, `resourceType`, `resourceId`, `resourceName`, `category`, `result`, `ipAddress`, `userAgent`, `details`.
 

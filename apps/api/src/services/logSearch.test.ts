@@ -84,7 +84,11 @@ describe('a saved search with a relative range', () => {
     const fixed = { start: '2026-06-01T00:00:00.000Z', end: '2026-06-02T00:00:00.000Z' };
     expect(mergeSavedLogSearchFilters({ timeRange: fixed }, {}, now).timeRange).toEqual(fixed);
     expect(mergeSavedLogSearchFilters({ lastHours: 24 }, { timeRange: fixed }, now).timeRange).toEqual(fixed);
-    expect(mergeSavedLogSearchFilters({}, {}, now).timeRange).toBeUndefined();
+  });
+
+  it('covers the last 24 hours when no range was saved, so that every page can cover the same time', () => {
+    expect(mergeSavedLogSearchFilters({ level: ['error'] }, {}, now).timeRange)
+      .toEqual({ start: '2026-06-09T12:00:00.000Z', end: '2026-06-10T12:00:00.000Z' });
   });
 });
 
