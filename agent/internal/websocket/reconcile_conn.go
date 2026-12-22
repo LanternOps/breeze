@@ -24,8 +24,11 @@ type ReconcileConn struct {
 	requests int
 }
 
-// ErrReconcileConnOver: the connection has ended, or takes no more frames.
-var ErrReconcileConnOver = errors.New("the connection of this reconcile exchange is over")
+var (
+	// ErrReconcileConnOver: the connection has ended.
+	ErrReconcileConnOver = errors.New("the connection of this reconcile exchange is over")
+	errReconcileBacklog  = errors.New("earlier reconcile frames are not written yet")
+)
 
 // Session is the agent session the connection was opened under, "" for none.
 func (r *ReconcileConn) Session() string { return r.session }
@@ -76,7 +79,7 @@ func (r *ReconcileConn) send(frame any) error {
 	case r.client.boundChan <- boundFrame{r.conn, data}:
 		return nil
 	default:
-		return ErrReconcileConnOver
+		return errReconcileBacklog
 	}
 }
 

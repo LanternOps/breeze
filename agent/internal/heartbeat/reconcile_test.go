@@ -228,7 +228,7 @@ func TestRequestRacesTheOriginal(t *testing.T) {
 				})
 				time.Sleep(rand.N(flush))
 				start := time.Now()
-				state := p.reconcileState(id, deliveryTestType, req.RequestID, p.store.Identity().StoreID, time.Now().Add(time.Minute))
+				state, _ := p.reconcileState(id, deliveryTestType, req.RequestID, p.store.Identity().StoreID, time.Now().Add(time.Minute))
 				if took := time.Since(start); took > time.Millisecond { // else it did not come to that
 					flush = min(took, 50*time.Millisecond)
 				}

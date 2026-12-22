@@ -43,12 +43,14 @@ func (h *Heartbeat) sayHello(conn *websocket.ReconcileConn) {
 	guard := h.commandJournal.guard()
 	session := guard.Session()
 	if session == "" {
-		return // nothing here can vouch for a command
+		log.Debug("not offering command reconcile: no command store that can vouch for a command")
+		return
 	}
 	identity := guard.store.Identity()
 	if identity.SessionID != conn.Session() {
 		// The server notes what it hands over on this connection under the session
 		// that opened it. The client is about to reconnect.
+		log.Info("not offering command reconcile: the agent session has just changed")
 		return
 	}
 	if err := conn.SendHello(websocket.ReconcileHello{StoreID: identity.StoreID, SessionID: identity.SessionID,
@@ -79,6 +81,8 @@ func (h *Heartbeat) answerReconcile(conn *websocket.ReconcileConn, req websocket
 	answered := make(map[string]bool, len(req.Commands))
 	counts := make(map[websocket.ReconcileState]int)
 	var owed []string
+	var kept int // could have been given up, but for keptWhy
+	var keptWhy error
 	for _, item := range req.Commands {
 		id := strings.ToLower(item.ID)
 		if answered[id] {
@@ -87,21 +91,31 @@ func (h *Heartbeat) answerReconcile(conn *websocket.ReconcileConn, req websocket
 		answered[id] = true
 		select {
 		case <-conn.Ended():
-			log.Info("not answering a reconcile request: its connection is over")
+			log.Info("not answering a reconcile request: its connection is over", "requestId", req.RequestID,
+				"givenUp", counts[websocket.ReconcileNeverAccepted])
 			return
 		default:
 		}
 		// The server hands commands over by their id in lower case, and that is how
 		// their results are stored.
-		state := h.reconcileState(id, item.Type, req.RequestID, conn.StoreID(), deadline)
+		state, err := h.reconcileState(id, item.Type, req.RequestID, conn.StoreID(), deadline)
+		if err != nil {
+			if kept++; keptWhy == nil {
+				keptWhy = err
+			}
+		}
 		if state == websocket.ReconcileFinished && h.hasStoredResult(id) {
 			owed = append(owed, id)
 		}
 		counts[state]++
 		answer.Answers = append(answer.Answers, websocket.ReconcileAnswerItem{ID: item.ID, State: state})
 	}
+	if keptWhy != nil {
+		log.Warn("could not say of some commands that they never arrived; they end at their deadlines",
+			"requestId", req.RequestID, "commands", kept, "firstError", keptWhy.Error())
+	}
 	if err := conn.SendAnswer(answer); err != nil {
-		log.Warn("a reconcile answer was not sent", "error", err.Error(), "givenUp", counts[websocket.ReconcileNeverAccepted])
+		log.Warn("a reconcile answer was not sent", "requestId", req.RequestID, "error", err.Error(), "givenUp", counts[websocket.ReconcileNeverAccepted])
 		return
 	}
 	log.Info("answered a reconcile request", "requestId", req.RequestID,
@@ -112,41 +126,42 @@ func (h *Heartbeat) answerReconcile(conn *websocket.ReconcileConn, req websocket
 	}
 }
 
-// reconcileState is the answer for one command (spec §5.2).
-func (h *Heartbeat) reconcileState(id, typ, requestID, storeID string, deadline time.Time) websocket.ReconcileState {
+// reconcileState is the answer for one command (spec §5.2). The error, with
+// "indeterminate", is why a command that is not known here was not given up.
+func (h *Heartbeat) reconcileState(id, typ, requestID, storeID string, deadline time.Time) (websocket.ReconcileState, error) {
 	guard := h.commandJournal.guard()
 	if !journalable(Command{ID: id, Type: typ}) {
-		return websocket.ReconcileIndeterminate
+		return websocket.ReconcileIndeterminate, nil
 	}
 	if state, known := h.recordedState(guard, id, typ); known {
-		return state
+		return state, nil
 	}
 	if h.handled.knows(id) {
 		// It ran without a record, was refused, or is about to be decided on. Its
 		// result says which.
-		return websocket.ReconcileIndeterminate
+		return websocket.ReconcileIndeterminate, nil
 	}
 	if isLifecycleCommand(typ) {
 		// Such a command does not need a record to run, so none proves nothing.
-		return websocket.ReconcileIndeterminate
+		return websocket.ReconcileIndeterminate, nil
 	}
 	switch err := h.reconciles.disown(guard, id, requestID, storeID, deadline); {
 	case errors.Is(err, cmdstore.ErrAlreadyRecorded):
 		// It arrived just now, or was given up for an earlier request.
 		if state, known := h.recordedState(guard, id, typ); known {
-			return state
+			return state, nil
 		}
-		return websocket.ReconcileIndeterminate
+		return websocket.ReconcileIndeterminate, nil
 	case err != nil:
 		log.Debug("a command could not be given up", "commandId", id, "error", err.Error())
-		return websocket.ReconcileIndeterminate
+		return websocket.ReconcileIndeterminate, err
 	}
 	// The original can have arrived in the meantime and be run without a record. In
 	// one step with what lets it through: it is one or the other.
 	if !h.handled.giveUp(id) {
-		return websocket.ReconcileIndeterminate
+		return websocket.ReconcileIndeterminate, nil
 	}
-	return websocket.ReconcileNeverAccepted
+	return websocket.ReconcileNeverAccepted, nil
 }
 
 // recordedState is the answer for a command that is on record here.

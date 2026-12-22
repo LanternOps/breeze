@@ -1210,7 +1210,8 @@ func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
 			c.connMu.RUnlock()
 
 			if conn == nil || conn != frame.conn {
-				continue // it means nothing on another connection
+				log.Info("dropping a reconcile frame: its connection ended before it was written")
+				continue // it means nothing on another one
 			}
 
 			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
