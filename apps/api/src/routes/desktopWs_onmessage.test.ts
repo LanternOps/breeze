@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // -------------------------------------------------------------------
 // Mocks — must be declared before any import that triggers the modules
@@ -101,6 +101,12 @@ vi.mock('./remote/helpers', () => ({
   buildRemoteSessionPromptPayload: vi.fn(async () => undefined),
 }));
 
+// The ping tick's authority re-check: the user keeps their access throughout.
+vi.mock('../services/remoteWsAuthorization', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/remoteWsAuthorization')>()),
+  revalidateRemoteWsAuthorityBounded: vi.fn(async () => ({ ok: true })),
+}));
+
 vi.mock('../services/clientIp', () => ({
   getTrustedClientIp: vi.fn(() => '127.0.0.1'),
 }));
@@ -134,6 +140,7 @@ import { db } from '../db';
 import { consumeWsTicket, consumeDesktopConnectCode, getViewerAccessTokenExpirySeconds } from '../services/remoteSessionAuth';
 import { createAccessToken } from '../services/jwt';
 import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { DESKTOP_INPUT_BUCKET_CAPACITY, DESKTOP_INPUT_MAX_WAITING } from './desktopInputQueue';
 import {
   handleDesktopFrame,
   registerDesktopFrameCallback,
@@ -626,4 +633,105 @@ describe('desktopWs', () => {
     });
   });
 
+  // #15000: every input event reaches the agent once and in order.
+  describe('input delivery', () => {
+    let handlers: any;
+    let ws: ReturnType<typeof wsMock>;
+
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      setupSuccessfulValidation();
+      handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
+      ws = wsMock();
+      await handlers.onOpen({}, ws);
+      acceptPublishedStart();
+      ws.send.mockClear();
+      vi.mocked(sendCommandToAgent).mockClear();
+    });
+
+    afterEach(() => {
+      __resetDesktopWsForTest();
+      vi.useRealTimers();
+    });
+
+    const input = (event: Record<string, unknown>) =>
+      handlers.onMessage({ data: JSON.stringify({ type: 'input', event }) }, ws);
+    const press = (n: number) => input({ type: 'key_press', key: `k${n}` });
+    const delivered = () => vi.mocked(sendCommandToAgent).mock.calls
+      .map(([, cmd]) => cmd as unknown as { id: string; type: string; payload: { event: { type: string; key?: string } } })
+      .filter((cmd) => cmd.type === 'desktop_input');
+    const viewerFrames = () => ws.send.mock.calls
+      .map(([frame]: any[]) => frame)
+      .filter((frame: unknown): frame is string => typeof frame === 'string')
+      .map((frame: string) => JSON.parse(frame) as { type: string; code?: string });
+
+    it('gives two events of the same millisecond different command ids', async () => {
+      await press(1);
+      await press(2);
+      expect(delivered().map((cmd) => cmd.payload.event.key)).toEqual(['k1', 'k2']);
+      expect(new Set(delivered().map((cmd) => cmd.id)).size).toBe(2);
+      for (const { id } of delivered()) expect(id).toMatch(/^desk-input-[a-zA-Z0-9_-]+$/);
+    });
+
+    it('gives two config changes of the same millisecond different command ids', async () => {
+      await handlers.onMessage({ data: JSON.stringify({ type: 'config', quality: 50 }) }, ws);
+      await handlers.onMessage({ data: JSON.stringify({ type: 'config', quality: 60 }) }, ws);
+      const ids = vi.mocked(sendCommandToAgent).mock.calls.map(([, cmd]) => (cmd as { id: string }).id);
+      expect(new Set(ids).size).toBe(2);
+    });
+
+    it('delivers 500 events sent at once, complete and in order', async () => {
+      for (let i = 0; i < 500; i++) await press(i);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(delivered().map((cmd) => cmd.payload.event.key)).toEqual(
+        Array.from({ length: 500 }, (_, i) => `k${i}`),
+      );
+      expect(new Set(delivered().map((cmd) => cmd.id)).size).toBe(500);
+    });
+
+    it('at the limit refuses presses, still delivers a key-up, and tells the viewer once without ending the session', async () => {
+      const limit = DESKTOP_INPUT_BUCKET_CAPACITY + DESKTOP_INPUT_MAX_WAITING;
+      for (let i = 0; i < limit + 10; i++) await press(i);
+      await input({ type: 'key_up', key: 'shift' });
+      expect(viewerFrames()).toEqual([
+        expect.objectContaining({ type: 'notice', code: 'INPUT_OVERFLOW' }),
+      ]);
+      await vi.advanceTimersByTimeAsync(20_000);
+      // The pings of the open session go on; answer them so it stays open.
+      await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) }, ws);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(delivered()).toHaveLength(limit + 1);
+      expect(delivered().at(-1)?.payload.event).toMatchObject({ type: 'key_up', key: 'shift' });
+      expect(ws.close).not.toHaveBeenCalled();
+    });
+
+    it('delivers nothing after the session ended', async () => {
+      for (let i = 0; i < 200; i++) await press(i);
+      const before = delivered().length;
+      expect(before).toBeLessThan(200);
+      await handlers.onClose({}, ws);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(delivered()).toHaveLength(before);
+    });
+
+    it('keeps input that arrives while the ownership lease is being renewed', async () => {
+      let finish!: () => void;
+      testSharedLeases.renew.mockImplementationOnce((claim: any) =>
+        new Promise((resolve) => { finish = () => resolve(claim); }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      await input({ type: 'key_down', key: 'a' });
+      await input({ type: 'key_up', key: 'a' });
+      expect(delivered()).toHaveLength(0);
+      finish();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(delivered().map((cmd) => cmd.payload.event.type)).toEqual(['key_down', 'key_up']);
+    });
+
+    it('reports a disconnected agent once, not once for every waiting event', async () => {
+      for (let i = 0; i < 200; i++) await press(i);
+      vi.mocked(sendCommandToAgent).mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(viewerFrames().filter((frame) => frame.code === 'AGENT_DISCONNECTED')).toHaveLength(1);
+    });
+  });
 });

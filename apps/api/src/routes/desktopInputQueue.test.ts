@@ -1,0 +1,175 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DESKTOP_INPUT_BUCKET_CAPACITY,
+  DESKTOP_INPUT_MAX_WAITING,
+  DESKTOP_INPUT_MAX_EXTRA_RELEASES,
+  DESKTOP_INPUT_PER_SEC,
+  DesktopInputQueue,
+  type DesktopInputLink,
+} from './desktopInputQueue';
+
+interface Ev { type: string; key?: string; button?: string; x?: number }
+
+function setup() {
+  const sent: Ev[] = [];
+  const link = { state: 'ready' as DesktopInputLink, accepts: true };
+  const onRefusing = vi.fn();
+  const onError = vi.fn();
+  const queue = new DesktopInputQueue<Ev>({
+    link: () => link.state,
+    send: (event) => {
+      if (!link.accepts) return false;
+      sent.push(event);
+      return true;
+    },
+    onRefusing,
+    onError,
+  });
+  return { queue, sent, link, onRefusing, onError };
+}
+
+const press = (n: number): Ev => ({ type: 'key_press', key: `k${n}` });
+
+/** Fill the bucket's burst and then the whole waiting line. */
+function fill(queue: DesktopInputQueue<Ev>): void {
+  for (let i = 0; i < DESKTOP_INPUT_BUCKET_CAPACITY + DESKTOP_INPUT_MAX_WAITING; i++) {
+    expect(queue.offer(press(i))).toBe('taken');
+  }
+}
+
+describe('DesktopInputQueue', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('sends at once while the rate allows it', () => {
+    const { queue, sent } = setup();
+    queue.offer(press(1));
+    expect(sent).toEqual([press(1)]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('delivers 500 events offered at once completely, in order, no faster than the ceiling', () => {
+    const { queue, sent } = setup();
+    const events = Array.from({ length: 500 }, (_, i) => press(i));
+    for (const event of events) queue.offer(event);
+    expect(sent).toHaveLength(DESKTOP_INPUT_BUCKET_CAPACITY);
+
+    vi.advanceTimersByTime(1000);
+    expect(sent.length).toBeGreaterThan(DESKTOP_INPUT_BUCKET_CAPACITY + DESKTOP_INPUT_PER_SEC / 2);
+    expect(sent.length).toBeLessThanOrEqual(DESKTOP_INPUT_BUCKET_CAPACITY + DESKTOP_INPUT_PER_SEC);
+
+    vi.advanceTimersByTime(30_000);
+    expect(sent).toEqual(events);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps only the newest of consecutive waiting moves, and keeps a move before the click after it', () => {
+    const { queue, sent } = setup();
+    for (let i = 0; i < DESKTOP_INPUT_BUCKET_CAPACITY; i++) queue.offer(press(i));
+    sent.length = 0;
+    queue.offer({ type: 'mouse_move', x: 1 });
+    queue.offer({ type: 'mouse_move', x: 2 });
+    queue.offer({ type: 'mouse_down', x: 2, button: 'left' });
+    queue.offer({ type: 'mousemove', x: 3 });
+    queue.offer({ type: 'mouse_move', x: 4 });
+    queue.offer({ type: 'mouse_up', x: 4, button: 'left' });
+    vi.advanceTimersByTime(1000);
+    expect(sent.map((e) => `${e.type}@${e.x}`)).toEqual([
+      'mouse_move@2', 'mouse_down@2', 'mouse_move@4', 'mouse_up@4',
+    ]);
+  });
+
+  it('refuses presses at the bound, still delivers every release, and says so once', () => {
+    const { queue, sent, onRefusing } = setup();
+    fill(queue);
+    expect(queue.offer({ type: 'key_down', key: 'a' })).toBe('refused');
+    expect(queue.offer({ type: 'mouse_scroll' })).toBe('refused');
+    expect(queue.offer({ type: 'mouse_move', x: 9 })).toBe('refused');
+    expect(queue.offer({ type: 'key_up', key: 'shift' })).toBe('taken');
+    expect(queue.offer({ type: 'mouse_up', button: 'left' })).toBe('taken');
+    expect(queue.offer({ type: 'key_down', key: 'b' })).toBe('refused');
+    expect(onRefusing).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(120_000);
+    expect(sent).toHaveLength(DESKTOP_INPUT_BUCKET_CAPACITY + DESKTOP_INPUT_MAX_WAITING + 2);
+    expect(sent.slice(-2).map((e) => e.type)).toEqual(['key_up', 'mouse_up']);
+  });
+
+  it('takes presses again only once everything waiting has gone out', () => {
+    const { queue, sent } = setup();
+    fill(queue);
+    expect(queue.offer(press(-1))).toBe('refused');
+    // Half drained: letting single presses through now would type fragments.
+    vi.advanceTimersByTime((DESKTOP_INPUT_MAX_WAITING / DESKTOP_INPUT_PER_SEC) * 500);
+    expect(queue.offer(press(-2))).toBe('refused');
+    vi.advanceTimersByTime(120_000);
+    expect(queue.offer(press(-3))).toBe('taken');
+    expect(sent.at(-1)).toEqual(press(-3));
+  });
+
+  it('merges a repeated release that already waits, so releases cannot grow without end', () => {
+    const { queue, sent } = setup();
+    fill(queue);
+    queue.offer(press(-1));
+    for (let i = 0; i < 5000; i++) {
+      expect(queue.offer({ type: 'key_up', key: 'shift' })).toBe('taken');
+    }
+    vi.advanceTimersByTime(120_000);
+    expect(sent.filter((e) => e.type === 'key_up')).toHaveLength(1);
+  });
+
+  it('reports a flood when more different releases wait than any keyboard has', () => {
+    const { queue } = setup();
+    fill(queue);
+    queue.offer(press(-1));
+    for (let i = 0; i < DESKTOP_INPUT_MAX_EXTRA_RELEASES; i++) {
+      expect(queue.offer({ type: 'key_up', key: `x${i}` })).toBe('taken');
+    }
+    expect(queue.offer({ type: 'key_up', key: 'one-more' })).toBe('flood');
+  });
+
+  it('holds input while the link is paused and delivers it afterwards', () => {
+    const { queue, sent, link } = setup();
+    link.state = 'paused';
+    queue.offer({ type: 'key_down', key: 'a' });
+    queue.offer({ type: 'key_up', key: 'a' });
+    vi.advanceTimersByTime(100);
+    expect(sent).toEqual([]);
+    link.state = 'ready';
+    vi.advanceTimersByTime(100);
+    expect(sent.map((e) => e.type)).toEqual(['key_down', 'key_up']);
+  });
+
+  it('forgets everything, timer included, when cleared, when the link is gone and when a send fails', () => {
+    for (const end of ['clear', 'gone', 'send'] as const) {
+      const { queue, sent, link } = setup();
+      for (let i = 0; i < 200; i++) queue.offer(press(i));
+      const before = sent.length;
+      if (end === 'clear') queue.clear();
+      if (end === 'gone') link.state = 'gone';
+      if (end === 'send') link.accepts = false;
+      vi.advanceTimersByTime(60_000);
+      link.state = 'ready';
+      link.accepts = true;
+      vi.advanceTimersByTime(60_000);
+      expect(sent).toHaveLength(before);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  });
+
+  it('hands an error from a timed send to onError instead of throwing it into the process', () => {
+    let fail = false;
+    const onError = vi.fn();
+    const queue = new DesktopInputQueue<Ev>({
+      link: () => 'ready',
+      send: () => { if (fail) throw new Error('boom'); return true; },
+      onRefusing: () => undefined,
+      onError,
+    });
+    for (let i = 0; i < 100; i++) queue.offer(press(i));
+    fail = true;
+    expect(() => vi.advanceTimersByTime(1000)).not.toThrow();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
