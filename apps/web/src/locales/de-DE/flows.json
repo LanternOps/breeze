@@ -83,6 +83,10 @@
     "deleteHasHistory": "Dieser Ablauf wurde aktiviert oder aus einem Auftrag verschoben und kann daher nicht mehr gelöscht werden. Deaktivieren Sie ihn stattdessen.",
     "deleteHasHistoryLink": "Auftrag öffnen"
   },
+  "flowRecord": {
+    "object": "Ablauf",
+    "slug": "Kurzname"
+  },
   "step": {
     "tool": "Werkzeug",
     "tier": "Stufe {{tier}}",

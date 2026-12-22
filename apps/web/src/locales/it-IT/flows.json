@@ -83,6 +83,10 @@
     "deleteHasHistory": "Questo flusso è stato abilitato o spostato da un'attività, quindi non può più essere eliminato. Disattivalo invece.",
     "deleteHasHistoryLink": "Apri l'attività"
   },
+  "flowRecord": {
+    "object": "flusso",
+    "slug": "Identificativo"
+  },
   "step": {
     "tool": "Strumento",
     "tier": "Livello {{tier}}",

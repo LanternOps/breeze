@@ -95,6 +95,8 @@ function detail() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // jsdom measures every width as 0, and the tab strip would fold its tabs away.
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
   window.location.hash = '';
   gate.value = { enabled: true, loaded: true };
   perms.write = true;
@@ -103,6 +105,12 @@ beforeEach(() => {
   viewer.canManagePartnerWide = undefined;
   api.getFlow.mockResolvedValue(detail());
 });
+
+/** Every action but the primary one and Edit is under More actions, which is drawn only when it holds something. */
+async function openMore() {
+  const more = screen.queryByTestId('flow-more');
+  if (more) await userEvent.click(more);
+}
 
 describe('FlowDetailPage', () => {
   it('renders the steps in order with tier badges and the trigger summary', async () => {
@@ -146,6 +154,7 @@ describe('FlowDetailPage', () => {
     render(<FlowDetailPage flowId={ID} />);
     await screen.findByTestId('flow-steps');
     expect(screen.getByTestId('flow-enable')).toBeTruthy();
+    await openMore();
     expect(screen.queryByTestId('flow-disable')).toBeNull();
   });
 
@@ -153,6 +162,7 @@ describe('FlowDetailPage', () => {
     perms.write = false;
     render(<FlowDetailPage flowId={ID} />);
     await screen.findByTestId('flow-steps');
+    await openMore();
     expect(screen.queryByTestId('flow-enable')).toBeNull();
     expect(screen.queryByTestId('flow-disable')).toBeNull();
     expect(screen.queryByTestId('flow-run-now')).toBeNull();
@@ -179,6 +189,7 @@ describe('FlowDetailPage', () => {
     render(<FlowDetailPage flowId={ID} />);
     await screen.findByTestId('flow-steps');
     expect(screen.getByTestId('flow-run-now')).toBeTruthy();
+    await openMore();
     await user.click(screen.getByTestId('flow-disable'));
     expect(api.disableFlow).not.toHaveBeenCalled();
     await user.click(screen.getByTestId('flow-disable-confirm'));
@@ -274,7 +285,9 @@ describe('FlowDetailPage', () => {
     api.getFlow.mockResolvedValue(d);
     render(<FlowDetailPage flowId={ID} />);
     await screen.findByTestId('flow-moved-from');
+    await openMore();
     expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /delete/i })).toBeNull();
   });
 
   it('shows the not-found state for a 404', async () => {
@@ -303,6 +316,7 @@ describe('FlowDetailPage', () => {
     api.getFlow.mockResolvedValue(d);
     render(<FlowDetailPage flowId={ID} />);
     await screen.findByTestId('flow-steps');
+    await openMore();
     expect(screen.getByTestId('flow-disable')).toBeTruthy();
     expect(screen.getByTestId('flow-enable')).toBeTruthy();
     expect(screen.queryByTestId('flow-run-now')).toBeNull();
@@ -316,6 +330,7 @@ describe('FlowDetailPage', () => {
     const user = userEvent.setup();
     render(<FlowDetailPage flowId={ID} />);
     await screen.findByTestId('flow-steps');
+    await openMore();
     await user.click(screen.getByTestId('flow-disable'));
     await user.click(screen.getByTestId('flow-disable-confirm'));
     await vi.waitFor(() => expect(api.getFlow).toHaveBeenCalledTimes(2));
@@ -383,6 +398,8 @@ describe('FlowDetailPage', () => {
 
     it('Delete draft shows only for a never-published, never-converted draft', async () => {
       render(<FlowDetailPage flowId={ID} />);
+      await screen.findByTestId('flow-steps');
+      await openMore();
       expect(await screen.findByTestId('flow-delete')).toBeTruthy();
       cleanup();
 
@@ -395,6 +412,7 @@ describe('FlowDetailPage', () => {
         withFlow(patch);
         const { unmount } = render(<FlowDetailPage flowId={ID} />);
         await screen.findByTestId('flow-steps');
+        await openMore();
         expect(screen.queryByTestId('flow-delete')).toBeNull();
         unmount();
       }
@@ -403,6 +421,7 @@ describe('FlowDetailPage', () => {
       perms.del = false;
       render(<FlowDetailPage flowId={ID} />);
       await screen.findByTestId('flow-steps');
+      await openMore();
       expect(screen.queryByTestId('flow-delete')).toBeNull();
       // automations.delete alone governs Delete; Edit still shows with write.
       expect(screen.getByTestId('flow-edit')).toBeTruthy();
@@ -414,6 +433,7 @@ describe('FlowDetailPage', () => {
       const first = render(<FlowDetailPage flowId={ID} />);
       await screen.findByTestId('flow-steps');
       expect(screen.queryByTestId('flow-edit')).toBeNull();
+      await openMore();
       expect(screen.queryByTestId('flow-delete')).toBeNull();
       // Enable is not governed by this rule here (the enable dialog handles it).
       expect(screen.getByTestId('flow-enable')).toBeTruthy();
@@ -423,6 +443,7 @@ describe('FlowDetailPage', () => {
       withFlow({});
       const second = render(<FlowDetailPage flowId={ID} />);
       expect(await screen.findByTestId('flow-edit')).toBeTruthy();
+      await openMore();
       expect(screen.getByTestId('flow-delete')).toBeTruthy();
       second.unmount();
 
@@ -433,6 +454,7 @@ describe('FlowDetailPage', () => {
       const third = render(<FlowDetailPage flowId={ID} />);
       await screen.findByTestId('flow-steps');
       expect(screen.queryByTestId('flow-edit')).toBeNull();
+      await openMore();
       expect(screen.queryByTestId('flow-delete')).toBeNull();
       third.unmount();
 
@@ -440,6 +462,7 @@ describe('FlowDetailPage', () => {
       viewer.canManagePartnerWide = undefined;
       render(<FlowDetailPage flowId={ID} />);
       expect(await screen.findByTestId('flow-edit')).toBeTruthy();
+      await openMore();
       expect(screen.getByTestId('flow-delete')).toBeTruthy();
     });
 
@@ -447,6 +470,8 @@ describe('FlowDetailPage', () => {
       api.deleteFlowDraft.mockResolvedValue(undefined);
       const user = userEvent.setup();
       render(<FlowDetailPage flowId={ID} />);
+      await screen.findByTestId('flow-steps');
+      await openMore();
       await user.click(await screen.findByTestId('flow-delete'));
       expect(api.deleteFlowDraft).not.toHaveBeenCalled();
       await user.click(screen.getByTestId('flow-delete-confirm'));
@@ -460,6 +485,8 @@ describe('FlowDetailPage', () => {
       );
       const user = userEvent.setup();
       render(<FlowDetailPage flowId={ID} />);
+      await screen.findByTestId('flow-steps');
+      await openMore();
       await user.click(await screen.findByTestId('flow-delete'));
       await user.click(screen.getByTestId('flow-delete-confirm'));
       const alert = await screen.findByTestId('flow-delete-has-history');
@@ -473,6 +500,8 @@ describe('FlowDetailPage', () => {
       api.deleteFlowDraft.mockRejectedValue(new ActionError('x', 409, 'flow_has_history', { error: 'flow_has_history' }));
       const user = userEvent.setup();
       render(<FlowDetailPage flowId={ID} />);
+      await screen.findByTestId('flow-steps');
+      await openMore();
       await user.click(await screen.findByTestId('flow-delete'));
       await user.click(screen.getByTestId('flow-delete-confirm'));
       const alert = await screen.findByTestId('flow-delete-has-history');
@@ -483,6 +512,8 @@ describe('FlowDetailPage', () => {
       api.deleteFlowDraft.mockRejectedValue(new ActionError('x', 409, 'version_conflict', { error: 'version_conflict' }));
       const user = userEvent.setup();
       render(<FlowDetailPage flowId={ID} />);
+      await screen.findByTestId('flow-steps');
+      await openMore();
       await user.click(await screen.findByTestId('flow-delete'));
       await user.click(screen.getByTestId('flow-delete-confirm'));
       await vi.waitFor(() => expect(api.getFlow).toHaveBeenCalledTimes(2));
@@ -621,6 +652,8 @@ describe('FlowDetailPage — a document with several triggers (#13824)', () => {
     const d = detail();
     api.getFlow.mockResolvedValue({ ...d, flow: { ...d.flow, status: 'enabled', enabledPublicationSeq: 1 } });
     render(<FlowDetailPage flowId={ID} />);
+    await screen.findByTestId('flow-steps');
+    await openMore();
     await screen.findByTestId('flow-disable');
     expect(screen.queryByTestId('flow-run-now')).not.toBeInTheDocument();
   });

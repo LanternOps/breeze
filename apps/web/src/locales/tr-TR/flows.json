@@ -83,6 +83,10 @@
     "deleteHasHistory": "Bu akış etkinleştirildi veya bir işten taşındı, bu nedenle artık silinemez. Bunun yerine devre dışı bırakın.",
     "deleteHasHistoryLink": "İşi aç"
   },
+  "flowRecord": {
+    "object": "akış",
+    "slug": "Kısa ad"
+  },
   "step": {
     "tool": "Araç",
     "tier": "Düzey {{tier}}",

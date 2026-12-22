@@ -83,6 +83,10 @@
     "deleteHasHistory": "Este flujo se habilitó o se movió desde un trabajo, por lo que ya no se puede eliminar. Deshabilítalo en su lugar.",
     "deleteHasHistoryLink": "Abrir el trabajo"
   },
+  "flowRecord": {
+    "object": "flujo",
+    "slug": "Identificador"
+  },
   "step": {
     "tool": "Herramienta",
     "tier": "Nivel {{tier}}",
