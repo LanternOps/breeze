@@ -1,14 +1,12 @@
 package heartbeat
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/oemupdates"
 	"github.com/breeze-rmm/agent/internal/oemupdates/bitlockerguard"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
@@ -52,9 +50,7 @@ func TestOemBitLockerPassSaysWhenTheRecordClosed(t *testing.T) {
 
 // Every ten minutes for days is not a useful number of warnings about one failure.
 func TestOemBitLockerPassWarnsOncePerDistinctFailure(t *testing.T) {
-	var buf bytes.Buffer
-	logging.Init("text", "debug", &buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 	failure := errors.New("access denied")
 	installBitLockerSeams(t, func() (bitlockerguard.Result, error) {
 		return bitlockerguard.Result{Action: bitlockerguard.ActionHeld}, failure
