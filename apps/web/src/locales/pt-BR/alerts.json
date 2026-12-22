@@ -99,7 +99,8 @@
         "builtin": "padrão integrado",
         "legacy": "regra de alerta"
       }
-    }
+    },
+    "refreshFailed": "Não foi possível atualizar este alerta. O que você vê pode estar desatualizado."
   },
   "alertDetails": {
     "closePanel": "Fechar painel",

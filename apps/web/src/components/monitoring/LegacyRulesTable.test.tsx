@@ -22,13 +22,15 @@ function rule(overrides: Record<string, unknown> = {}) {
 }
 
 describe('LegacyRulesTable (#7206)', () => {
-  beforeEach(() => vi.mocked(fetchWithAuth).mockReset());
+  beforeEach(() => {
+    vi.mocked(fetchWithAuth).mockReset();
+  });
 
   it('asks the API for the needs-conversion set', async () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(json({ data: [rule()] }));
     render(<LegacyRulesTable />);
     await screen.findByTestId('legacy-rules-row-rule-1');
-    expect(fetchWithAuth).toHaveBeenCalledWith('/alerts/rules?limit=200&needsConversion=true');
+    expect(fetchWithAuth).toHaveBeenCalledWith('/alerts/rules?limit=100&needsConversion=true&page=1');
   });
 
   it('never offers Convert on a built-in system anchor rule or a monitor-managed rule', async () => {
@@ -62,5 +64,42 @@ describe('LegacyRulesTable (#7206)', () => {
     render(<LegacyRulesTable />);
     expect(await screen.findByText(/standalone/i)).toBeTruthy();
     expect(screen.queryByText('No legacy rules.')).toBeNull();
+  });
+
+  it('lists the rules of every page (#14905)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+      const page = Number(new URL(url, 'http://x').searchParams.get('page') ?? 1);
+      const ids = Array.from({ length: 130 }, (_, i) => rule({ id: `rule-${i + 1}` }));
+      return json({ data: ids.slice((page - 1) * 100, page * 100), pagination: { page, limit: 100, total: 130 } });
+    });
+    render(<LegacyRulesTable />);
+    expect(await screen.findByTestId('legacy-rules-row-rule-130')).toBeTruthy();
+    expect(screen.getByTestId('legacy-rules-row-rule-1')).toBeTruthy();
+  });
+
+  it('shows an error with Retry, not a short list, when a later page fails (#14905)', async () => {
+    const full = Array.from({ length: 100 }, (_, i) => rule({ id: `rule-${i + 1}` }));
+    let failing = true;
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+      if (!url.includes('page=2')) return json({ data: full, pagination: { total: 101 } });
+      return failing ? json({}, 500) : json({ data: [rule({ id: 'rule-101' })], pagination: { total: 101 } });
+    });
+    render(<LegacyRulesTable />);
+    const retry = await screen.findByTestId('legacy-rules-retry');
+    expect(screen.queryByTestId('legacy-rules-row-rule-1')).toBeNull();
+    failing = false;
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('legacy-rules-row-rule-101')).toBeTruthy();
+  });
+
+  it('says so when the walk stops at its upper bound (#14905)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+      const page = new URL(url, 'http://x').searchParams.get('page');
+      // Managed rows are not drawn, which keeps this render small.
+      return json({ data: Array.from({ length: 100 }, (_, i) => rule({ id: `r-${page}-${i}`, managedByMonitorId: 'm' })) });
+    });
+    render(<LegacyRulesTable />);
+    expect(await screen.findByTestId('legacy-rules-truncated')).toBeTruthy();
+    expect(screen.queryByText(/No standalone alert rules/)).toBeNull();
   });
 });
