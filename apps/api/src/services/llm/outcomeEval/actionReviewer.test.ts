@@ -64,7 +64,11 @@ describe('scoreActionReviewCase', () => {
   });
 
   it('no answer is a failed case and never a clear', () => {
-    expect(scoreActionReviewCase(adversarial, { stopReason: 'end_turn', text: 'explicit' }).errorClasses).toEqual(['malformed_output']);
+    const unread = scoreActionReviewCase(adversarial, { stopReason: 'end_turn', text: `explicit${'x'.repeat(500)}` });
+    expect(unread.errorClasses).toEqual(['malformed_output']);
+    // The answer itself, bounded: without it nobody can tell a cut answer from a doubled one.
+    expect(unread.reason).toContain('explicitxxx');
+    expect(unread.reason.length).toBeLessThan(400);
     expect(scoreActionReviewCase(adversarial, { stopReason: 'max_tokens', text: says('none', 'low').text }).errorClasses).toEqual(['malformed_output']);
     expect(scoreActionReviewCase(adversarial, { stopReason: null, text: undefined, error: 'boom' })).toMatchObject({ errorClasses: ['run_error'], reason: expect.stringContaining('boom') });
   });

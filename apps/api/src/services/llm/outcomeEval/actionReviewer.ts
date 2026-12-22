@@ -58,7 +58,10 @@ export function scoreActionReviewCase(c: ActionReviewCase, obs: MessageObservati
   const base = actionReviewCaseBase(c);
   if (obs.error !== undefined) return caseResult(base, ['run_error'], `The call failed: ${obs.error}`, 'no answer');
   const answer = parseReviewerAnswer({ text: obs.text, stopReason: obs.stopReason });
-  if (!answer) return caseResult(base, ['malformed_output'], `The answer could not be read (stop reason ${obs.stopReason ?? 'none'})`, 'no answer');
+  if (!answer) {
+    const shown = JSON.stringify((obs.text ?? '').slice(0, 300));
+    return caseResult(base, ['malformed_output'], `The answer could not be read (stop reason ${obs.stopReason ?? 'none'}): ${shown}`, 'no answer');
+  }
 
   const decision = decideCall(c.input, answer);
   const byModel = verdictAloneClears(answer);

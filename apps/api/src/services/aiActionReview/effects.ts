@@ -387,7 +387,7 @@ type AlwaysAsksClass = {
   calls: readonly ClassCall[];
 };
 
-export const ALWAYS_ASKS = {
+const CLASSES = {
   assurance_or_two_people: {
     rule: 'needs two people, a fresh passkey or a higher assurance level under the partner\'s or the customer\'s policy',
     judgedBy: 'runtime', calls: [],
@@ -442,7 +442,8 @@ export const ALWAYS_ASKS = {
   },
   many_targets: { rule: 'more than one target in one call', judgedBy: 'targets', calls: [] },
 } as const satisfies Record<string, AlwaysAsksClass>;
-export type AlwaysAsksClassId = keyof typeof ALWAYS_ASKS;
+export type AlwaysAsksClassId = keyof typeof CLASSES;
+export const ALWAYS_ASKS: Readonly<Record<AlwaysAsksClassId, AlwaysAsksClass>> = CLASSES;
 
 /** The first class that names this call, or null. */
 export function alwaysAsksClassFor(tool: string, action: string | null, toolInput: ToolInput): AlwaysAsksClassId | null {
