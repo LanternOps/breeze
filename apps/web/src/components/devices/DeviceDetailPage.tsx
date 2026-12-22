@@ -119,6 +119,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   // Each fetch takes a number; only the newest may apply its result, so two
   // refreshes in a row cannot land out of order and put older data back.
   const fetchSeq = useRef(0);
+  const currentDeviceId = useRef(deviceId);
+  currentDeviceId.current = deviceId;
 
   // `silent` refetches in place: no loading state, and when it fails without an
   // answer the device stays on screen (the edit itself was saved) with a warning
@@ -126,6 +128,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   // device, so it is shown either way. Used after an edit in the Details tab, so
   // the header picks up the new display name without unmounting the tab.
   const fetchDevice = useCallback(async (opts?: { silent?: boolean }) => {
+    // A late callback of the device shown before this one.
+    if (currentDeviceId.current !== deviceId) return;
     const silent = opts?.silent === true;
     const seq = ++fetchSeq.current;
     const superseded = () => seq !== fetchSeq.current;

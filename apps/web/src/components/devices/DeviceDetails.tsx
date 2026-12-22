@@ -5,7 +5,8 @@ import { parseHashGrammar, writeHashKeys } from "@/lib/hashParams";
 import { useHashState } from "@/lib/useHashState";
 import { eventLogFilterFromHash } from "@/lib/deviceEventLogLink";
 import { usePermissions } from "@/lib/permissions";
-import { seedRouterHistoryState } from "@/lib/replaceUrl";
+import { seedRouterHistoryState, URL_CHANGE_EVENT } from "@/lib/replaceUrl";
+import { claimSamePageHistory } from "@/lib/samePageHistory";
 import { fetchWithAuth } from "../../stores/auth";
 import {
   Monitor,
@@ -794,6 +795,19 @@ export default function DeviceDetails({
     }
     place.setHash(next.slice(1));
   };
+
+  // Back / Forward between tabs stays on this page. The router would fetch and
+  // swap it when it was opened without a hash, and the device would load again.
+  // `hashchange` still follows, so the tab is read from the hash as ever.
+  useEffect(() => {
+    const page = window.location.pathname + window.location.search;
+    return claimSamePageHistory((event) => {
+      if (window.location.pathname + window.location.search !== page || event.state === null) return false;
+      // The sidebar mirrors the URL; its own popstate listener is skipped.
+      window.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
+      return true;
+    });
+  }, [device.id]);
 
   useEffect(() => {
     let cancelled = false;

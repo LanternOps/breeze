@@ -22,14 +22,18 @@ vi.mock('../remote/ActiveSessionsBanner', () => ({ default: () => null }));
 vi.mock('./ChangeSiteModal', () => ({ default: () => null }));
 vi.mock('./MoveDeviceOrgDialog', () => ({ default: () => null }));
 vi.mock('./ScriptPickerModal', () => ({ default: () => null }));
+const shown = vi.hoisted(() => ({ refresh: () => {} }));
 vi.mock('./DeviceDetails', () => ({
-  default: ({ device, onDeviceUpdated }: { device: { hostname: string; status: string }; onDeviceUpdated(): void }) => (
-    <div data-testid="record">
-      <h1>{device.hostname}</h1>
-      <span data-testid="live-status">{device.status}</span>
-      <button type="button" data-testid="saved" onClick={onDeviceUpdated}>Saved</button>
-    </div>
-  ),
+  default: ({ device, onDeviceUpdated }: { device: { hostname: string; status: string }; onDeviceUpdated(): void }) => {
+    shown.refresh = onDeviceUpdated;
+    return (
+      <div data-testid="record">
+        <h1>{device.hostname}</h1>
+        <span data-testid="live-status">{device.status}</span>
+        <button type="button" data-testid="saved" onClick={onDeviceUpdated}>Saved</button>
+      </div>
+    );
+  },
 }));
 
 const ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -92,7 +96,7 @@ describe('DeviceDetailPage: the first read', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('shows the record skeleton while it loads, and no error for an ended session', async () => {
+  it('is busy while it loads, and no error for an ended session', async () => {
     answer(401);
     render(<DeviceDetailPage deviceId={ID} />);
     expect(screen.getByTestId('device-record-loading')).toHaveAttribute('aria-busy', 'true');
@@ -135,5 +139,36 @@ describe('DeviceDetailPage: a silent refresh', () => {
     fireEvent.click(saved);
     expect(await screen.findByTestId('device-record-not-found')).toBeInTheDocument();
     expect(recentIds()).toEqual([]);
+  });
+
+  const OTHER = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+  const opened = async () => {
+    ok();
+    const page = render(<DeviceDetailPage deviceId={ID} />);
+    await screen.findByTestId('saved');
+    return { page, refresh: shown.refresh };
+  };
+
+  it('that fails in the place of a load still under way ends that load', async () => {
+    const { page, refresh } = await opened();
+    vi.mocked(fetchWithAuth).mockImplementation(() => new Promise(() => {}));
+    page.rerender(<DeviceDetailPage deviceId={OTHER} />);
+    page.rerender(<DeviceDetailPage deviceId={ID} />);
+    expect(screen.getByTestId('device-record-loading')).toBeInTheDocument();
+    answer(503);
+    act(() => refresh());
+    expect(await screen.findByTestId('device-record-error')).toBeInTheDocument();
+  });
+
+  it('of the device shown before leaves the one that is loading alone', async () => {
+    const { page, refresh } = await opened();
+    let arrive!: (response: Response) => void;
+    vi.mocked(fetchWithAuth).mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+    page.rerender(<DeviceDetailPage deviceId={OTHER} />);
+    ok();
+    await act(async () => refresh());
+    expect(screen.getByTestId('device-record-loading')).toBeInTheDocument();
+    await act(async () => arrive(new Response(JSON.stringify({ id: OTHER, hostname: 'beta-02', status: 'online', orgId: 'org-1' }))));
+    expect(await screen.findByRole('heading', { name: 'beta-02' })).toBeInTheDocument();
   });
 });

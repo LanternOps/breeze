@@ -1,4 +1,6 @@
 /** What the device record asks of the shared record layout. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
@@ -80,6 +82,30 @@ describe('the device in the shared record layout', () => {
     extensions.tabs = [{ key: 'demo:main', extensionName: 'demo', label: 'Demo' }];
     act(() => rerender(<DeviceDetails device={{ ...device }} />));
     expect(view()).toBe('ext demo:main');
+  });
+
+  it('adds one history entry per tab, and keeps Back between them away from the router', () => {
+    // The shipped script every layout loads ahead of the router.
+    // eslint-disable-next-line no-new-func -- our own committed file
+    new Function(readFileSync(join(process.cwd(), 'public/same-page-history.js'), 'utf8'))();
+    const router = vi.fn();
+    window.addEventListener('popstate', router);
+    const { unmount } = render(<DeviceDetails device={device} />);
+    const entries = history.length;
+    choose('details');
+    expect(history.length).toBe(entries + 1);
+    const back = () => window.dispatchEvent(new PopStateEvent('popstate', { state: { index: 0 } }));
+    router.mockClear();
+    back();
+    expect(router).not.toHaveBeenCalled();
+    open('?view=other');
+    back();
+    expect(router).toHaveBeenCalledTimes(1);
+    open('');
+    unmount();
+    back();
+    expect(router).toHaveBeenCalledTimes(2);
+    window.removeEventListener('popstate', router);
   });
 
   it('names the panel by its tab', () => {

@@ -5878,9 +5878,9 @@
     "object": "cihaz",
     "hostname": "Ana bilgisayar adı",
     "os": "İşletim sistemi",
-    "agent": "Aracı",
+    "agent": "Temsilci",
     "forbidden": "Bu cihaza erişiminiz yok.",
     "errorTitle": "Bu cihaz yüklenemedi",
-    "notFoundDetail": "Cihaz bulunamadı. Silinmiş olabilir veya bağlantının süresi geçmiş olabilir."
+    "notFoundDetail": "Cihaz bulunamadı. Silinmiş olabilir veya bağlantı güncel olmayabilir."
   }
 }
