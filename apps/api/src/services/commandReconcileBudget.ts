@@ -54,8 +54,8 @@ const AGENT_ASKS_PER_SECOND = RECONCILE_ASKS_PER_AGENT / 60;
 export const RECONCILE_RESENDS_PER_SECOND = 10;
 /**
  * A re-send whose eligibility could not be read is tried again on the same
- * connection after this long, then after twice as long each time up to the
- * maximum, for as long as the command has time left.
+ * connection after this long, up to twice that at random, and the wait doubles
+ * each time up to the maximum, for as long as the command has time left.
  */
 export const RECONCILE_RECHECK_MIN_MS = 15_000;
 export const RECONCILE_RECHECK_MAX_MS = 10 * 60_000;

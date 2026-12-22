@@ -301,8 +301,8 @@ export async function resendOnce(
   if (!(await reconcileResendQueue.take(timeLeftMs))) return 'over_budget';
   await earlierFollowUps(connection.agentId);
   const frame = await prepareRedelivery(row, connection).catch((err: unknown) => {
+    // No Sentry: with the database down, every row of every connection comes here, at each try.
     console.error(`[commandReconcile] whether command ${row.id} may be sent again could not be read:`, err);
-    captureException(err instanceof Error ? err : new Error(String(err)));
     return 'check_failed' as const;
   });
   if (typeof frame === 'string') return frame;

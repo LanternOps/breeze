@@ -39,10 +39,11 @@ import {
 } from '../../db/schema';
 import { authorizationSubjectFor } from '../../services/commandAuthorizationSubject';
 import { claimPendingCommandForDelivery } from '../../services/commandDispatch';
-import { RECONCILE_RECHECK_MAX_MS, RECONCILE_RECHECK_MIN_MS } from '../../services/commandReconcileBudget';
+import { reconcileResendQueue, RECONCILE_RECHECK_MAX_MS, RECONCILE_RECHECK_MIN_MS } from '../../services/commandReconcileBudget';
 import { cancelledCommandError } from '../../services/commandCancelMessage';
 import { dispatchDeviceCommand, type DispatchDeviceCommandInput } from '../../services/dispatchDeviceCommand';
 import { metricsRegistry } from '../../services/metricsRegistry';
+import { getRedis } from '../../services/redis';
 import { connectAgent, lostCommand, rowOf, seedDevice, settle, type AgentSocket, type Seeded } from './commandReconcileFixtures';
 import { assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
 import { getTestDb } from './setup';
@@ -70,13 +71,15 @@ async function losePermission() {
     .where(and(eq(rolePermissions.roleId, roleId), eq(rolePermissions.permissionId, execute!.id))).returning();
   expect(gone).toHaveLength(1);
 }
-/** A real SQL error inside the check: the role may not call the resolver. */
-async function whileUnreadable<T>(work: () => Promise<T>): Promise<T> {
-  await getTestDb().execute(sql`REVOKE EXECUTE ON FUNCTION public.breeze_command_requester_memberships(uuid[], uuid) FROM breeze_app`);
+const RESOLVER = sql`EXECUTE ON FUNCTION public.breeze_command_requester_memberships(uuid[], uuid)`;
+const COMMANDS = sql`SELECT ON public.device_commands`;
+/** A real SQL error: the role may not call the resolver, or not read the command itself. */
+async function whileUnreadable<T>(work: () => Promise<T>, what = RESOLVER): Promise<T> {
+  await getTestDb().execute(sql`REVOKE ${what} FROM breeze_app`);
   try {
     return await work();
   } finally {
-    await getTestDb().execute(sql`GRANT EXECUTE ON FUNCTION public.breeze_command_requester_memberships(uuid[], uuid) TO breeze_app`);
+    await getTestDb().execute(sql`GRANT ${what} TO breeze_app`);
   }
 }
 async function measured(work: () => Promise<unknown>): Promise<string[]> {
@@ -233,12 +236,15 @@ describe('the re-send after a reconnect, with the switch on', () => {
     await socket.hello();
     return { id, socket, request: await socket.request(), before: await rowOf(id) };
   }
-  async function outcomesOf(act: () => Promise<unknown>): Promise<Record<string, number>> {
-    const read = async () => Object.fromEntries((await (metricsRegistry.getSingleMetric('breeze_command_reconcile_outcomes_total') as Counter).get())
+  const outcomeCounts = async (): Promise<Record<string, number>> =>
+    Object.fromEntries((await (metricsRegistry.getSingleMetric('breeze_command_reconcile_outcomes_total') as Counter).get())
       .values.map(({ labels, value }) => [String(labels.outcome), value]));
-    const before = await read();
+  const gained = (before: Record<string, number>, after: Record<string, number>) =>
+    Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value - (before[name] ?? 0)] as const).filter(([, n]) => n > 0));
+  async function outcomesOf(act: () => Promise<unknown>): Promise<Record<string, number>> {
+    const before = await outcomeCounts();
     await act();
-    return Object.fromEntries(Object.entries(await read()).map(([name, value]) => [name, value - (before[name] ?? 0)] as const).filter(([, n]) => n > 0));
+    return gained(before, await outcomeCounts());
   }
   /** The waits for another try, held until `run`. */
   function holdRechecks() {
@@ -271,9 +277,10 @@ describe('the re-send after a reconnect, with the switch on', () => {
   });
 
   it.each([
-    ['still holds the permission: sent then', async () => {}, 'resent', 1],
-    ['has lost the permission: not sent', losePermission, 'not_eligible', 0],
-  ] as const)('the check could not be read: the row is left as it is and tried again; the requester %s', async (_name, change, outcome, sent) => {
+    ['the check could not be read', 'still holds the permission: sent then', RESOLVER, async () => {}, 'resent', 1],
+    ['the check could not be read', 'has lost the permission: not sent', RESOLVER, losePermission, 'not_eligible', 0],
+    ['the command could not be read', 'still holds the permission: sent then', COMMANDS, async () => {}, 'resent', 1],
+  ] as const)('%s: the row is left as it is and tried again; the requester %s', async (_what, _name, unreadable, change, outcome, sent) => {
     const { id, socket, request, before } = await asking();
     const rechecks = holdRechecks();
     await whileUnreadable(async () => {
@@ -284,16 +291,14 @@ describe('the re-send after a reconnect, with the switch on', () => {
         rechecks.run();
         await vi.waitFor(() => expect(rechecks.waiting()).toBe(1), { timeout: 5_000 });
       })).toEqual({ check_failed: 1 });
-    });
+    }, unreadable);
     expect(socket.commands()).toEqual([]);
     expect(await rowOf(id)).toEqual(before);
 
     await change();
-    expect(await outcomesOf(async () => {
-      rechecks.run();
-      if (sent) await vi.waitFor(() => expect(socket.commands()).toHaveLength(1), { timeout: 5_000 });
-      await settle(500);
-    })).toEqual({ [outcome]: 1 });
+    const counted = await outcomeCounts();
+    rechecks.run();
+    await vi.waitFor(async () => expect(gained(counted, await outcomeCounts())).toEqual({ [outcome]: 1 }), { timeout: 5_000 });
     expect(socket.commands()).toHaveLength(sent);
     expect((await rowOf(id)).redeliveredAt !== null).toBe(sent === 1);
     expect(rechecks.waiting()).toBe(0);
@@ -305,9 +310,49 @@ describe('the re-send after a reconnect, with the switch on', () => {
     await whileUnreadable(() => socket.answer(request, 'never_accepted'));
     expect(rechecks.waiting()).toBe(1);
     await socket.close();
-    expect(await outcomesOf(async () => { rechecks.run(); await settle(300); })).not.toHaveProperty('resent');
+    expect(await outcomesOf(async () => { rechecks.run(); await settle(300); })).toEqual({});
     expect(socket.commands()).toEqual([]);
     expect(await rowOf(id)).toEqual(before);
+  });
+
+  it('a connection that ends while the check is being read is not tried again', async () => {
+    const { id, socket, request, before } = await asking();
+    const rechecks = holdRechecks();
+    let go!: () => void;
+    const take = vi.spyOn(reconcileResendQueue, 'take').mockImplementation(() => new Promise((resolve) => { go = () => resolve(true); }));
+    await whileUnreadable(async () => {
+      const answered = socket.answer(request, 'never_accepted');
+      await vi.waitFor(() => expect(take).toHaveBeenCalled(), { interval: 5 });
+      await socket.close();
+      expect(await outcomesOf(async () => { go(); await answered; })).toEqual({ check_failed: 1 });
+    });
+    expect(rechecks.waiting()).toBe(0);
+    expect(await rowOf(id)).toEqual(before);
+  });
+
+  it('is not tried again once too little of the command\'s time is left', async () => {
+    const { id, socket, request, before } = await asking();
+    const rechecks = holdRechecks();
+    vi.spyOn(Date, 'now').mockReturnValue(before.executedAt!.getTime() + 27 * 60_000 + 1_000); // of 30 minutes, a tenth must be left
+    await whileUnreadable(async () => {
+      expect(await outcomesOf(() => socket.answer(request, 'never_accepted'))).toEqual({ check_failed: 1 });
+    });
+    expect(rechecks.waiting()).toBe(0);
+    expect(await rowOf(id)).toEqual(before);
+  });
+
+  it('the delivery records could not be read at the second try: tried once more', async () => {
+    const { socket, request } = await asking();
+    const rechecks = holdRechecks();
+    await whileUnreadable(() => socket.answer(request, 'never_accepted'));
+    const pipelines = vi.spyOn(getRedis()!, 'pipeline').mockImplementation(() => { throw new Error('injected Redis error'); });
+    expect(rechecks.waiting()).toBe(1);
+    rechecks.run();
+    await vi.waitFor(() => expect(rechecks.waiting()).toBe(1), { timeout: 5_000 });
+    pipelines.mockRestore();
+    expect(socket.commands()).toEqual([]);
+    rechecks.run();
+    await vi.waitFor(() => expect(socket.commands()).toHaveLength(1), { timeout: 5_000 });
   });
 
   it('costs one read with a stored requester, and none without', async () => {

@@ -258,11 +258,11 @@ export class AgentReconcile {
     if (never.length > 0) await this.settleAll(never, answer);
   }
 
-  private async settleAll(never: readonly ReconcileRow[], answer: ReconcileAnswer): Promise<void> {
+  private async settleAll(never: readonly ReconcileRow[], answer: ReconcileAnswer, retry = false): Promise<void> {
     // Read again: another delivery may have been recorded since the ask.
     const { socket } = this;
     const evidence = await readDeliveryEvidence(socket.agentId, socket.sessionId!, never.map(({ id }) => id)).catch((err: unknown) => {
-      console.error(`[AgentWsReconcile] no delivery records to check agent ${socket.agentId}'s answer against; left to end at their deadline: ${never.map(({ id }) => id).join(', ')}:`, err);
+      console.error(`[AgentWsReconcile] no delivery records to check agent ${socket.agentId}'s answer against; ${retry ? 'tried again later' : 'left to end at their deadline'}: ${never.map(({ id }) => id).join(', ')}:`, err);
       return null;
     });
     const again: ReconcileRow[] = [];
@@ -273,7 +273,9 @@ export class AgentReconcile {
         outcome = believed ? await this.settle(row, answer) : 'not_believed';
       }
       recordReconcileOutcome(outcome);
-      if (outcome === 'check_failed' && worthAsking(row)) again.push(row);
+      // One that waits for another try is not given up because the records could not be read this time.
+      const unread = outcome === 'check_failed' || (retry && outcome === 'evidence_unavailable');
+      if (unread && worthAsking(row)) again.push(row);
       if (outcome === 'resent' || outcome === 'not_received') observeReconcileResolution((performance.now() - this.helloAt) / 1_000);
     }
     if (again.length > 0) this.tryAgain(again, answer);
@@ -290,12 +292,12 @@ export class AgentReconcile {
     this.unchecked.set(answer, [...(this.unchecked.get(answer) ?? []), ...rows]);
     if (this.timers.has('check_failed')) return;
     // Spread out, so that connections that failed together do not come back together.
-    const wait = RECONCILE_RECHECK_MIN_MS * 2 ** Math.min(this.failedChecks, 10) * (1 + Math.random());
+    const wait = Math.min(RECONCILE_RECHECK_MIN_MS * 2 ** this.failedChecks, RECONCILE_RECHECK_MAX_MS / 2) * (1 + Math.random());
     this.failedChecks += 1;
-    this.later('check_failed', Math.min(wait, RECONCILE_RECHECK_MAX_MS), () => {
+    this.later('check_failed', wait, () => {
       const due = [...this.unchecked];
       this.unchecked.clear();
-      for (const [kept, waiting] of due) void this.inTurn(() => this.settleAll(waiting, kept));
+      for (const [kept, waiting] of due) void this.inTurn(() => this.settleAll(waiting, kept, true));
     });
   }
 
