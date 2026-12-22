@@ -29,7 +29,7 @@ Close behind: `/fleet` F1 and F2 (failed reads drawn as 0, figures that stop at 
 
 Review run: in-session reviewer subagent, one round. No cost A finding was false. One false claim (`/approvals` F3) and two wrong shared-fault lines (`/ai-risk`, `/operator`) were corrected, three costs were lowered, two findings were added. The rest was wording and exact evidence. The reviewer did not reach most single citations under SF5, SF6, SF7 and SF9, nor every Pass and n/a mark.
 
-One private note for the orchestrator: `docs/testing/ui-coherence/ai/fleet.md`.
+Private notes for the orchestrator: none.
 
 ## Checks
 
