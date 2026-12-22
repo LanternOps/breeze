@@ -25,7 +25,10 @@ export class LaunchStepError extends Error {
 }
 
 export interface LaunchDeps {
-  /** Takes no abort signal: a cancelled request could leave a session whose id nobody learns. */
+  /**
+   * Takes no abort signal: a cancelled request could leave a session whose id
+   * nobody learns. One that answers after this rejected ends its session itself.
+   */
   createSession(deviceId: string): Promise<{ id: string }>;
   mintCode(sessionId: string): Promise<{ code: string }>;
   /** Sent once per code, whatever comes back: the server uses the code up before it decides. */
@@ -34,8 +37,10 @@ export interface LaunchDeps {
     hostname?: string | null;
     osType?: string | null;
   }>;
-  /** Best effort. Called without waiting, also while the page is going away. */
+  /** With the dashboard login. Called without waiting, also while the page is going away. */
   endSession(sessionId: string): Promise<void>;
+  /** The same with the viewer token, for when the operator signed out and `endSession` failed. */
+  endWithViewerToken(sessionId: string, accessToken: string): Promise<void>;
   apiUrl: string;
 }
 
@@ -56,6 +61,8 @@ export interface LaunchController {
 interface Attempt {
   settled: boolean;
   sessionId: string | null;
+  /** Set once End was sent: whether it worked. */
+  ended: Promise<boolean> | null;
   settle(outcome: LaunchOutcome): void;
 }
 
@@ -71,6 +78,11 @@ function failure(step: LaunchStep, error: unknown): LaunchOutcome {
   };
 }
 
+/** Fixed text: the error may carry the request. */
+export function warnNotEnded(): void {
+  console.warn('Could not end the unused remote desktop session; the server ends it later.');
+}
+
 /** The one-tab launch: create a session, mint its connect code, exchange the code for a viewer token. */
 export function createLaunchController(deps: LaunchDeps): LaunchController {
   let current: Attempt | null = null;
@@ -80,8 +92,10 @@ export function createLaunchController(deps: LaunchDeps): LaunchController {
   const end = async (sessionId: string) => {
     try {
       await deps.endSession(sessionId);
+      return true;
     } catch {
-      console.warn('Could not end the unused remote desktop session; the server ends it later.');
+      warnNotEnded();
+      return false;
     }
   };
 
@@ -115,6 +129,12 @@ export function createLaunchController(deps: LaunchDeps): LaunchController {
 
       step = 'exchange';
       const { accessToken, hostname, osType } = await deps.exchange(id, code);
+      if (attempt.settled) {
+        if (accessToken && await attempt.ended === false) {
+          await deps.endWithViewerToken(id, accessToken).catch(warnNotEnded);
+        }
+        return;
+      }
       if (!accessToken) throw new LaunchStepError('bad-answer');
       attempt.settle({
         kind: 'connected',
@@ -137,11 +157,12 @@ export function createLaunchController(deps: LaunchDeps): LaunchController {
         const attempt: Attempt = {
           settled: false,
           sessionId: null,
+          ended: null,
           settle(outcome) {
             if (attempt.settled) return;
             attempt.settled = true;
             if (current === attempt) current = null;
-            if (outcome.kind !== 'connected' && attempt.sessionId) void end(attempt.sessionId);
+            if (outcome.kind !== 'connected' && attempt.sessionId) attempt.ended = end(attempt.sessionId);
             resolve(outcome);
           },
         };

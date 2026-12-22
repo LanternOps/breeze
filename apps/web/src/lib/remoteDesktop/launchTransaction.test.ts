@@ -14,6 +14,7 @@ function deferred<T>() {
 
 const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
 
+/** `deps` are the default steps; one that `overrides` replaces is never called. */
 function setup(overrides: Partial<LaunchDeps> = {}) {
   let created = 0;
   const deps = {
@@ -23,10 +24,9 @@ function setup(overrides: Partial<LaunchDeps> = {}) {
       accessToken: TOKEN, hostname: 'HOST-1', osType: 'windows',
     } as { accessToken: string; hostname?: string | null; osType?: string | null })),
     endSession: vi.fn(async (_sessionId: string) => {}),
-    apiUrl: API,
-    ...overrides,
+    endWithViewerToken: vi.fn(async (_sessionId: string, _accessToken: string) => {}),
   };
-  return { deps, launch: createLaunchController(deps) };
+  return { deps, launch: createLaunchController({ ...deps, apiUrl: API, ...overrides }) };
 }
 
 const DEVICE = { deviceId: 'd1' };

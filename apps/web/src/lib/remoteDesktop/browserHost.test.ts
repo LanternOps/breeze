@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PeerMediaContext } from '@breeze/remote-desktop-ui';
-import { registerLogoutHook, runLogoutHooks } from '@/stores/logoutHooks';
+import { runLogoutHooks } from '@/stores/logoutHooks';
 import { useAuthStore, type User } from '@/stores/auth';
 import { LATE_CLAIM_MS, createBrowserHost, type BrowserHost } from './browserHost';
 import { DEFAULT_THRESHOLDS } from './mediaWatchdog';
@@ -25,12 +25,13 @@ const hosts: BrowserHost[] = [];
 const reload = vi.fn();
 let userId: string | null = 'u1';
 let userChanged: () => void = () => {};
+const offUser = vi.fn(() => { userChanged = () => {}; });
 
 function makeHost(deviceId = 'd1') {
   const host = createBrowserHost({
     deviceId,
     getUserId: () => userId,
-    subscribeToUser: (cb) => { userChanged = cb; return () => { userChanged = () => {}; }; },
+    subscribeToUser: (cb) => { userChanged = cb; return offUser; },
     reload,
   });
   hosts.push(host);
@@ -262,6 +263,13 @@ describe('sign-out', () => {
     expect(events.mock.calls).toEqual(signedOut);
   });
 
+  it('another tab that stores no user and then removes the key signs out once', () => {
+    const { events } = connect();
+    storage('breeze-auth', stored(null));
+    storage('breeze-auth', null);
+    expect(events.mock.calls).toEqual(signedOut);
+  });
+
   it('a cleared storage emits signed-out', () => {
     const { events } = connect();
     storage(null, null);
@@ -475,6 +483,32 @@ describe('media.attach', () => {
     expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
   });
 
+  it('a frame callback that exists but never fires does not end a working picture', async () => {
+    const { ctx, video, run } = attach();
+    Object.assign(video, { videoWidth: 1920, readyState: 4, currentTime: 0 });
+    await run(60, (s) => { video.currentTime = s; return { packetsReceived: s, framesDecoded: s }; });
+    expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
+    expect(ctx.failTerminal).not.toHaveBeenCalled();
+  });
+
+  it('a frame callback that works is not second-guessed: nothing is presented before it says so', async () => {
+    const { ctx, video, run, present } = attach();
+    Object.assign(video, { videoWidth: 1920, readyState: 4 });
+    await run(1, (s) => ({ packetsReceived: s, framesDecoded: s }));
+    expect(ctx.markFirstFrame).not.toHaveBeenCalled();
+    present();
+    expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
+  });
+
+  it.each([[{ framesDecoded: 5 }], [{}]])('without frame callbacks a frozen picture is still a stall (%o)', async (decoded) => {
+    const { ctx, video, run } = attach({ callbacks: false });
+    Object.assign(video, { videoWidth: 1920, readyState: 4, currentTime: 5 });
+    await run(20, (s) => ({ packetsReceived: s, ...decoded }));
+    expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
+    expect(ctx.requestKeyframe).toHaveBeenCalledOnce();
+    expect(ctx.failTerminal.mock.calls).toEqual([['stall']]);
+  });
+
   it('statistics that cannot be read, or never come, conclude nothing', async () => {
     const failing = attach();
     failing.getStats.mockRejectedValue(new Error('closed'));
@@ -539,7 +573,10 @@ it('dispose unregisters every listener', () => {
       return (removeEventListener as (...a: unknown[]) => void).apply(target, args);
     });
   });
+  const logoutHooks = () => (globalThis as { __breezeLogoutHooks_v1?: Set<unknown> }).__breezeLogoutHooks_v1?.size ?? 0;
+  const hooksBefore = logoutHooks();
   const { host, events } = connect();
+  expect(logoutHooks()).toBe(hooksBefore + 1);
   const closing = vi.fn(async () => {});
   host.onWindowClosing(closing);
   const video = { requestVideoFrameCallback: () => 1, cancelVideoFrameCallback: () => {} };
@@ -554,9 +591,6 @@ it('dispose unregisters every listener', () => {
   transition('pagehide', false);
   expect(events).not.toHaveBeenCalled();
   expect(closing).not.toHaveBeenCalled();
-  // The registry itself still works for others.
-  const other = vi.fn();
-  registerLogoutHook(other)();
-  runLogoutHooks();
-  expect(other).not.toHaveBeenCalled();
+  expect(logoutHooks()).toBe(hooksBefore);
+  expect(offUser).toHaveBeenCalledOnce();
 });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '@/stores/auth';
-import { EXCHANGE_TIMEOUT_MS, createLaunchDeps } from './launchDeps';
+import { STEP_TIMEOUT_MS, createLaunchDeps } from './launchDeps';
 import { createLaunchController } from './launchTransaction';
 
 const CODE = 'SECRET-connect-code';
@@ -64,7 +64,7 @@ describe('the real requests', () => {
   it('an exchange without an answer is given up, and its session ended', async () => {
     routes['/connect/exchange'] = () => new Promise<Response>(() => {});
     const outcome = launch().connect(DEVICE);
-    await vi.advanceTimersByTimeAsync(EXCHANGE_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(STEP_TIMEOUT_MS);
     expect(await outcome).toEqual({ kind: 'failed', step: 'exchange', reason: 'unreachable' });
     expect(callsTo('/connect/exchange')).toHaveLength(1);
     expect(callsTo('/remote/sessions/s1/end')).toHaveLength(1);
@@ -108,6 +108,32 @@ describe('the real requests', () => {
     expect(callsTo('/remote/sessions/s9/end')).toHaveLength(1);
   });
 
+  it('a create that answers after its limit still has its session ended, and is never cancelled', async () => {
+    let answer!: (r: Response) => void;
+    let signal: AbortSignal | null | undefined;
+    routes['/remote/sessions'] = (init) => { signal = init.signal; return new Promise((resolve) => { answer = resolve; }); };
+    const outcome = launch().connect(DEVICE);
+    await vi.advanceTimersByTimeAsync(STEP_TIMEOUT_MS);
+    expect(await outcome).toEqual({ kind: 'failed', step: 'create', reason: 'unreachable' });
+    await vi.advanceTimersByTimeAsync(STEP_TIMEOUT_MS * 4);
+    expect(signal?.aborted).toBe(false);
+    answer(json({ id: 's9' }, 201));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo('/remote/sessions/s9/end')).toHaveLength(1);
+  });
+
+  it('a create whose body never ends does not block the next Connect', async () => {
+    const stuck = new Response(new ReadableStream({ start() {} }), { status: 201 });
+    routes['/remote/sessions'] = vi.fn().mockReturnValueOnce(stuck).mockImplementation(() => json({ id: 's2' }, 201));
+    const controller = launch();
+    const first = controller.connect(DEVICE);
+    await vi.advanceTimersByTimeAsync(0);
+    const second = controller.connect(DEVICE);
+    expect(await first).toEqual({ kind: 'aborted' });
+    await vi.advanceTimersByTimeAsync(STEP_TIMEOUT_MS);
+    expect(await second).toMatchObject({ kind: 'connected', auth: { sessionId: 's2' } });
+  });
+
   it('End outlives the page, and one that was already ended is not a failure', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     routes['/desktop-connect-code'] = () => json({ error: 'no' }, 403);
@@ -120,6 +146,69 @@ describe('the real requests', () => {
     await launch().connect(DEVICE);
     await vi.advanceTimersByTimeAsync(0);
     expect(warn).toHaveBeenCalledOnce();
+  });
+});
+
+describe('End around a sign-out', () => {
+  const signOut = () => useAuthStore.setState({ isAuthenticated: false, tokens: null, user: null });
+
+  it('an End refused because the operator signed out refreshes nothing', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    routes['/desktop-connect-code'] = () => new Promise<Response>(() => {});
+    routes['/end'] = () => json({ error: 'revoked' }, 401);
+    const controller = launch();
+    const outcome = controller.connect(DEVICE);
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort(); // From the logout hook, which runs just before the store is cleared.
+    signOut();
+    expect(await outcome).toEqual({ kind: 'aborted' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo('/remote/sessions/s1/end')).toHaveLength(1);
+    expect(callsTo('/auth/refresh')).toHaveLength(0);
+  });
+
+  it('an End refused because the login ran out is sent again with a fresh one', async () => {
+    routes['/desktop-connect-code'] = () => json({ error: 'no' }, 403);
+    const end = vi.fn().mockReturnValueOnce(json({}, 401)).mockReturnValueOnce(json({}, 401)).mockImplementation(() => json({}));
+    routes['/end'] = end;
+    await launch().connect(DEVICE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo('/auth/refresh')).toHaveLength(1);
+    expect(new Headers(end.mock.lastCall![0].headers).get('Authorization')).toBe('Bearer refreshed');
+  });
+
+  it('a late viewer token ends the session when the dashboard login no longer can', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let answer!: (r: Response) => void;
+    routes['/connect/exchange'] = () => new Promise((resolve) => { answer = resolve; });
+    routes['/remote/sessions/s1/end'] = () => json({}, 401);
+    routes['/desktop-ws/s1/viewer/end'] = () => json({});
+    delete routes['/end'];
+    const controller = launch();
+    const outcome = controller.connect(DEVICE);
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    signOut();
+    expect(await outcome).toEqual({ kind: 'aborted' });
+    answer(json({ accessToken: TOKEN }));
+    await vi.advanceTimersByTimeAsync(0);
+    const [[url, init]] = callsTo('/desktop-ws/s1/viewer/end') as [[string, RequestInit]];
+    expect(url).not.toContain('SECRET');
+    expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${TOKEN}`);
+    expect(init.keepalive).toBe(true);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('SECRET');
+  });
+
+  it('a late viewer token is not used when the session was ended already', async () => {
+    let answer!: (r: Response) => void;
+    routes['/connect/exchange'] = () => new Promise((resolve) => { answer = resolve; });
+    const controller = launch();
+    void controller.connect(DEVICE);
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    answer(json({ accessToken: TOKEN }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo('/end').map(([url]) => pathOf(url))).toEqual(['/api/v1/remote/sessions/s1/end']);
   });
 });
 
@@ -164,7 +253,7 @@ describe('the code and the token never leave the two request bodies', () => {
       ...(['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {})),
     ];
     const outcome = await launch().connect(DEVICE);
-    await vi.advanceTimersByTimeAsync(EXCHANGE_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(STEP_TIMEOUT_MS);
 
     expect(outcome.kind).toBe(name === 'success' ? 'connected' : 'failed');
     // The token is handed over in memory, and only on success.

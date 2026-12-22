@@ -49,7 +49,7 @@ const MAX_STEP_MS = 2_000;
  * Decides from the real stream whether the browser shows the remote desktop.
  *
  * All limits are measured in time the tab was visible. An unreported counter is
- * unknown, never 0: then only what was presented counts.
+ * unknown, never 0: only then does what was presented decide about a stall.
  */
 export function createMediaWatchdog(io: WatchdogIO, thresholds: Partial<WatchdogThresholds> = {}): MediaWatchdog {
   const limits = { ...DEFAULT_THRESHOLDS, ...thresholds };
@@ -131,7 +131,8 @@ export function createMediaWatchdog(io: WatchdogIO, thresholds: Partial<Watchdog
     const presented = presentedSinceSample;
     presentedSinceSample = false;
 
-    if (presented || (sample?.framesDecoded !== undefined && sample.framesDecoded !== before?.framesDecoded)) {
+    const decoded = sample?.framesDecoded;
+    if (decoded === undefined ? presented : decoded !== before?.framesDecoded) {
       stalledMs = 0;
       keyframeAskedAt = null;
       return;

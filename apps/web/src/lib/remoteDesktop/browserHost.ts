@@ -16,6 +16,8 @@ const AUTH_STORAGE_KEY = 'breeze-auth';
 const PREFS_PREFIX = 'breeze-remote-desktop-prefs:';
 const CHANNEL_PREFIX = 'breeze-remote-desktop:';
 const STATS_INTERVAL_MS = 1_000;
+/** Readings without a frame callback before the video itself is looked at. */
+const SILENT_POLLS = 2;
 
 /**
  * A new session makes the server end the older one, which this tab can notice
@@ -139,18 +141,34 @@ function watchMedia(ctx: PeerMediaContext): () => void {
     onNoMedia: () => {},
   });
 
+  // Frame callbacks say when a frame is shown. Some browsers have none, and some
+  // WebKit views offer them but never call for a WebRTC stream (#5292), so a
+  // video that has a picture while they stay silent is taken at its word.
   const hasFrameCallback = typeof video.requestVideoFrameCallback === 'function';
+  let pictureSeen = false;
+  let silentPolls = 0;
+  let lastTime = video.currentTime;
   const onFrame: VideoFrameRequestCallback = (_now, { width }) => {
     if (detached) return;
     frameHandle = video.requestVideoFrameCallback(onFrame);
+    pictureSeen = true;
+    silentPolls = 0;
     watchdog.onFramePresented({ width });
+  };
+  const checkPicture = () => {
+    silentPolls = document.hidden ? 0 : silentPolls + 1;
+    if (silentPolls < (hasFrameCallback ? SILENT_POLLS : 1) || video.readyState < 2 || !video.videoWidth) return;
+    // A frozen video keeps its picture; only its clock tells.
+    const moved = video.currentTime !== lastTime;
+    lastTime = video.currentTime;
+    if (pictureSeen && !moved) return;
+    pictureSeen = true;
+    watchdog.onFramePresented({ width: video.videoWidth });
   };
   if (hasFrameCallback) frameHandle = video.requestVideoFrameCallback(onFrame);
 
   const poll = async () => {
-    if (!hasFrameCallback && !document.hidden && video.readyState >= 2) {
-      watchdog.onFramePresented({ width: video.videoWidth });
-    }
+    checkPicture();
     if (reading) {
       watchdog.onStats(null);
       return;
@@ -294,11 +312,7 @@ export function createBrowserHost({
   // Another tab signed out, or signed in as someone else. A null key is a cleared storage.
   const onStorage = ({ key, newValue }: StorageEvent) => {
     if (key !== null && key !== AUTH_STORAGE_KEY) return;
-    if (newValue === null) {
-      signedOut();
-      return;
-    }
-    const userId = storedUserId(newValue);
+    const userId = newValue === null ? null : storedUserId(newValue);
     if (userId !== undefined) checkUser(userId);
   };
 
