@@ -62,7 +62,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: a status filter and a Reactivate action. Filed: . Fixed: .
 
-### F4. "Recent violations" stops at 25 devices without a total or a way to the rest, and the four numbers above it do not open anything.
+### F4. "Recent violations" stops at 25 rows without saying so and without a way to the rest, and the four numbers above it do not open anything.
 - Rule: 5. Mark: Partial.
 - Evidence: `components/software/ComplianceDashboard.tsx:413`, `:1071-1084` and `:794-821`, verified in code.
 - Cost: A. Size: M.
@@ -97,7 +97,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: S1.
 - Fix: keep the section and draw the error with Retry. Filed: . Fixed: .
 
-### F9. One failed read of three empties the whole Policies tab.
+### F9. On the first load, one failed read of three leaves the policies, the four numbers and the violations all empty.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/software/ComplianceDashboard.tsx:410-421`, verified in code.
 - Cost: B. Size: S.
@@ -107,7 +107,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 ### F10. A violation does not say which policy it breaks or which application it is about; the user opens each device to find out.
 - Rule: 2. Mark: Partial.
 - Evidence: `components/software/ComplianceDashboard.tsx:1085-1135` shows the device, a count and the kinds; the row has the policy id (`:1087`), verified in code.
-- Cost: B. Size: M.
+- Cost: A. Size: M.
 - Belongs to: this area.
 - Fix: name the policy and the application, as links. Filed: . Fixed: .
 
@@ -172,7 +172,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/software/titles/policyListActions.tsx:48-50` and `:144`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: this area.
-- Fix: translate the names. Filed: . Fixed: .
+- Fix: translate the name on screen only; the server finds the lists by the stored English name. Filed: . Fixed: .
 
 ### F20. Turning on "Enforce" or "Auto-uninstall" in the policy form never says how many devices it will reach; only automatic install has a preview.
 - Rule: 8. Mark: Partial.

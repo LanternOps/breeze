@@ -28,11 +28,11 @@ The marks are for the shell and its tabs together. Paths are under `apps/web/src
 
 | Tab | Where it differs |
 |---|---|
-| Compliance (opens first) | The shared device list with patch columns, quick filters and paging on the server. The best tab for rules 1, 5, 6, 10, 12 and 13. Its totals fail without a Retry (F16). |
+| Compliance (opens first) | The shared device list with patch columns, quick filters and paging on the server. The best tab for rules 1, 5, 6, 10, 12 and 13. When its totals fail, the only way to try again is Refresh (F16). |
 | Patches | The patch catalog, loaded whole into the browser. Most findings are here: F1 to F7, F10 to F14 and F23. |
 | Held versions | A hand-written table without search, sorting or paging (F20). Its first load has a Retry; a later refresh has none (F16). |
 | Vendor updates | The shared device list. Loading, error with a retry, pending and organization required are all built. Shown only while the server has the feature on. |
-| Jobs | A hand-written table; no organization is named and nothing can be filtered (F8, F9, F17, F21, F22). |
+| Jobs | A hand-written table; no organization is named and nothing can be filtered (F8, F9, F14, F17, F21, F22). |
 | Missing apps | The shared device list with a fixed filter. The actions on a missing app are only on the device (F18). |
 | Update rings | A hand-written table with its own search and pages, for partner users only (F2, F15, F19). |
 
@@ -64,7 +64,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 ### F3. Approving or declining many patches starts on the first click, while approving one patch asks first and says that it covers every organization.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/patches/PatchList.tsx:319-345` and `:687-712`, against `components/patches/PatchApprovalModal.tsx:392-418`, verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: the same confirmation for many patches, with the number of patches and the scope. Filed: . Fixed: .
 
@@ -75,7 +75,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: say it in the confirmation of F3, with the same choice as for one patch. Filed: . Fixed: .
 
-### F5. After a bulk approve or decline that works there is no message; the selection just disappears.
+### F5. After a bulk approve or decline that works there is no message; the badges change and the selection clears.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/patches/PatchList.tsx:324-325` and `:338-339`; `components/patches/PatchesPage.tsx:590-600` and `:656-665` report only failures, verified in code.
 - Cost: B. Size: S.
@@ -105,8 +105,8 @@ Described once in the [area's inventory](README.md#shared-faults).
 
 ### F9. The Jobs tab never says which organization a job is for, also with all organizations selected.
 - Rule: 10. Mark: Partial.
-- Evidence: The row type and the columns: `components/patches/PatchJobsList.tsx:38-51` and `:144-153`, verified in code.
-- Cost: B. Size: M.
+- Evidence: The row type and the columns: `components/patches/PatchJobsList.tsx:38-51` and `:144-153`; the server does send the organization's id with each job (`apps/api/src/routes/patches/operations.ts:214-216`), verified in code.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: an Organization column while all organizations are selected. Filed: . Fixed: .
 
@@ -131,7 +131,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: S1.
 - Fix: the shared states: "no patches yet, run a scan" and "nothing matches, clear the filters". Filed: . Fixed: .
 
-### F13. The number of devices behind a patch opens a small popup of names; those devices cannot be selected, installed on or opened as a list.
+### F13. The number of devices behind a patch opens a small popup of names; those devices cannot be selected or installed on together, or opened as a list.
 - Rule: 5. Mark: Partial.
 - Evidence: `components/patches/PatchDevicesPopover.tsx:157-229`; used at `components/patches/PatchList.tsx:498-505`, verified in code.
 - Cost: A. Size: M.
@@ -152,7 +152,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: return the figure with the ring, or remove the column. Filed: . Fixed: .
 
-### F16. When the compliance totals fail, or held versions cannot be refreshed, the message has no Retry beside it.
+### F16. When held versions cannot be refreshed there is no way to try again; when the compliance totals fail, there is only the Refresh in the bar above the error.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/patches/PatchComplianceDeviceList.tsx:268-272`; `components/patches/HeldVersionsTab.tsx:159-161`, verified in code.
 - Cost: B. Size: S.
@@ -169,7 +169,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 ### F18. Reinstall, Re-check and Dismiss are not on the Missing apps list; for each device the technician opens its record first.
 - Rule: 3. Mark: Partial.
 - Evidence: `components/patches/MissingAppsTab.tsx:19-24` says where they live, and the mount passes no actions (`:32-45`), verified in code.
-- Cost: B. Size: M.
+- Cost: A. Size: M.
 - Belongs to: this area.
 - Fix: pass them as page actions for a row and for ticked rows. Filed: . Fixed: .
 

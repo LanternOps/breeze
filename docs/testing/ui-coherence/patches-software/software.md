@@ -28,8 +28,8 @@ The marks are for the shell and its tabs together. Paths are under `apps/web/src
 
 | Tab | Where it differs |
 |---|---|
-| Catalog (opens first) | Cards, not a table. Holds the package dialog, the version manager, the add dialog and the deployment wizard: F1 to F6, F9 to F12, F17, F19 and F21 to F25. |
-| Deployments | A hand-written table; the open deployment and the open fleet request are in the URL. Its filters and counts cover one page only: F7, F8, F13 to F16, F18, F20, F26 and F27. |
+| Catalog (opens first) | Cards, not a table. Holds the package dialog, the version manager, the add dialog and the deployment wizard: F1 to F6, F9 to F12, F15, F17, F19 and F21 to F25. |
+| Deployments | A hand-written table; the open deployment and the open fleet request are in the URL. Its filters and counts cover one page only: F7, F8, F13 to F16, F18 to F20 and F26 to F28. |
 
 ## Shared faults
 
@@ -49,16 +49,16 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: S1.
 - Fix: draw the shared error state in place of the empty one. Filed: . Fixed: .
 
-### F2. In the deployment wizard a failed read looks like an empty catalog: "No software packages available.", without an error.
+### F2. When the server refuses the catalog read, the deployment wizard says "No software packages available." and shows no error.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/software/DeploymentWizard.tsx:424-426` and `:490` act only on a good answer; the text is at `:1165-1170`. A failed read of a package's versions makes it a package without versions (`:443`, `:480-485`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: S1.
 - Fix: draw the error with Retry; mark a package whose versions could not be read. Filed: . Fixed: .
 
-### F3. When a package's versions cannot be read, the page says "No versions found." and shows no error.
+### F3. When the server refuses the read of a package's versions, the page says "No versions found." and shows no error.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/software/SoftwareVersionManager.tsx:288-308` has no branch for a refused answer; the text is at `:1537-1546`, verified in code.
+- Evidence: `components/software/SoftwareVersionManager.tsx:288-308` has no branch for a refused answer; the text is at `:1537-1546`. Only a request that fails on the way is reported (`:309-310`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: S1.
 - Fix: the shared error state with Retry. Filed: . Fixed: .
@@ -91,12 +91,12 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: send the filters to the server and show its total. Filed: . Fixed: .
 
-### F8. A deployment to more than 200 devices shows 200 results without saying so.
+### F8. For a deployment to more than 200 devices, the table of results stops at 200 without saying so.
 - Rule: 13. Mark: Partial.
 - Evidence: `components/software/DeploymentProgress.tsx:27`, `:199` and `:556-557`, verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: page the results and show the total. Filed: . Fixed: .
+- Fix: page the results. Filed: . Fixed: .
 
 ### F9. The library loads the first 50 packages and does not say that there are more; search, category and source look only at those.
 - Rule: 13. Mark: Partial.
@@ -119,16 +119,16 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: use `runAction` with a success message. Filed: . Fixed: .
 
-### F12. "Open software policies" in a fleet deployment opens the software catalog.
+### F12. "Open software policies" in a fleet deployment does not open the policies: the wizard stays open, and at most the tab behind it changes.
 - Rule: 2. Mark: Partial.
 - Evidence: `components/software/DeploymentWizard.tsx:1380` and `components/software/fleetDeployment/FleetDeploymentOutcome.tsx:77` link to `/software#policies`, which `components/software/SoftwareCatalog.tsx:145-170` does not know, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: link to `/software-policies`. Filed: . Fixed: .
 
-### F13. The "to" date leaves out the day that was chosen.
+### F13. The "to" date leaves out all or most of the day that was chosen.
 - Rule: 6. Mark: Fail.
-- Evidence: `components/software/DeploymentList.tsx:226-228` and `:238-242` compare with the start of the day, verified in code.
+- Evidence: `components/software/DeploymentList.tsx:226-228` and `:238-242` compare with midnight UTC at the start of that day, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: compare with the end of the day, in the user's time zone. Filed: . Fixed: .
@@ -149,14 +149,14 @@ Described once in the [area's inventory](README.md#shared-faults).
 
 ### F16. The deployments list and an open deployment never name the organization.
 - Rule: 10. Mark: Partial.
-- Evidence: The row and its cells: `components/software/DeploymentList.tsx:502-604`; the row does carry the organization's id (`:190-192`), verified in code.
+- Evidence: The row and its cells: `components/software/DeploymentList.tsx:502-604`; the row does carry the organization's id (`:190-192`). The open deployment: `components/software/DeploymentProgress.tsx:386-393` and `:585`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: an Organization column while all organizations are selected. Filed: . Fixed: .
+- Fix: an Organization column while all organizations are selected, and the name on the open deployment. Filed: . Fixed: .
 
-### F17. With all organizations selected, a user without the fleet mode is told to pick a customer, but the wizard still lets them go through every step.
+### F17. With all organizations selected and no fleet mode, the whole wizard can be filled in and is refused only at the end; the notice at the top is easy to pass.
 - Rule: 10. Mark: Partial.
-- Evidence: `components/software/DeploymentWizard.tsx:1765-1772`; `canProceed` (`:680-703`) does not look at the organization, verified in code.
+- Evidence: `components/software/DeploymentWizard.tsx:1765-1772`; the steps stay open (`:680-703`), and the server refuses a deployment without an organization (`apps/api/src/routes/software.ts:1171-1172`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: stop at the first step with the shared "organization required" state. Filed: . Fixed: .
@@ -177,17 +177,17 @@ Described once in the [area's inventory](README.md#shared-faults).
 
 ### F20. The numbers above the deployments (active, scheduled, completed, failed) do not open the deployments they count.
 - Rule: 5. Mark: Partial.
-- Evidence: `components/software/SoftwareCatalog.tsx:708-719`, verified in code.
-- Cost: B. Size: S.
+- Evidence: `components/software/SoftwareCatalog.tsx:708-719`; what they count: `:172-177`, verified in code.
+- Cost: B. Size: M.
 - Belongs to: this area.
-- Fix: each number sets the status filter; needs F7 first. Filed: . Fixed: .
+- Fix: each number sets status, type and dates together (completed and failed count seven days); needs F7 first. Filed: . Fixed: .
 
 ### F21. A package's name, vendor and description cannot be changed after it was added; the package dialog offers Delete and Deploy.
 - Rule: 3. Mark: Partial.
-- Evidence: `components/software/SoftwareCatalog.tsx:1073-1100`; a search for `PATCH` in the file finds nothing, verified in code.
-- Cost: B. Size: M.
+- Evidence: `components/software/SoftwareCatalog.tsx:1073-1100`; a search for `PATCH` in the file finds nothing, although the server has the route (`apps/api/src/routes/software.ts:473-515`), verified in code.
+- Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: an Edit action. Filed: . Fixed: .
+- Fix: an Edit action on the route that exists. Filed: . Fixed: .
 
 ### F22. Adding a package and the four-step deployment are dialogs, although both are long forms; the open package is a dialog with tabs.
 - Rule: 14. Mark: Partial.
@@ -196,9 +196,9 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: needs a spec.
 - Fix: a page for the deployment and one for the package; the wizard is also opened from Devices, so its links have to be kept. Filed: . Fixed: .
 
-### F23. The wizard picks devices from a list of its own, without the columns and filters of the device list.
+### F23. By default the wizard picks devices from a list of its own, without the columns and filters of the device list.
 - Rule: 1. Mark: Partial.
-- Evidence: `components/software/DeploymentWizard.tsx:1472-1480`, verified in code.
+- Evidence: `components/software/DeploymentWizard.tsx:1472-1480`; "Advanced" in the same step uses the shared picker (`:1433-1442`), verified in code.
 - Cost: C. Size: M.
 - Belongs to: this area.
 - Fix: the shared target picker as the one way to choose. Filed: . Fixed: .
@@ -230,3 +230,10 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: make the name a link to `#deployment=<id>` and the mark a link to the policy. Filed: . Fixed: .
+
+### F28. With all organizations selected and no fleet mode, the Deployments tab says that loading failed, instead of asking for an organization.
+- Rule: 15. Mark: Fail.
+- Evidence: The list treats every refusal as a failure: `components/software/DeploymentList.tsx:159-168`; the server asks for one organization (`apps/api/src/services/softwareVersionShared.ts:128-133`), verified in code.
+- Cost: B. Size: S.
+- Belongs to: S1.
+- Fix: the shared "organization required" state. Filed: . Fixed: .
