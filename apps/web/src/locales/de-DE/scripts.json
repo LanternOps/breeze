@@ -136,7 +136,9 @@
       },
       "notify": {
         "label": "Benachrichtigen und fortfahren",
-        "description": "Benachrichtigung senden und fortfahren"
+        "description": "Benachrichtigung senden und fortfahren",
+        "otherChannels_one": "{{count}} weiterer Kanal dieses Auftrags wird ebenfalls benachrichtigt. Beim Speichern bleibt er erhalten.",
+        "otherChannels_other": "{{count}} weitere Kanäle dieses Auftrags werden ebenfalls benachrichtigt. Beim Speichern bleiben sie erhalten."
       }
     },
     "actions": {

@@ -380,3 +380,108 @@ describe('AutomationEditPage — the time zone of a schedule', () => {
     expect(sentBody('PUT').trigger).toEqual({ type: 'schedule', cronExpression: '0 9 * * *', timezone: 'America/Denver' });
   });
 });
+
+describe('AutomationEditPage — what the form does not show survives a save', () => {
+  const runScript = {
+    type: 'run_script', scriptId: 's1', parameters: { path: 'C:\\Temp', retries: 3, force: true }, runAs: 'elevated', whenOffline: 'skip',
+  };
+  const notification = {
+    type: 'send_notification', notificationChannelId: 'c1', title: 'Cleanup done', message: 'All went well', severity: 'low',
+  };
+  const alert = { type: 'create_alert', alertSeverity: 'high', alertMessage: 'Disk is full', alertTitle: 'Disk' };
+  const command = { type: 'execute_command', command: 'Restart-Service Spooler', shell: 'powershell', whenOffline: 'queue' };
+  const deploy = { type: 'deploy_software', catalogId: 'k1' };
+
+  const fullJob = {
+    ...baseAutomation,
+    trigger: { type: 'schedule', cronExpression: '0 2 * * *', timezone: 'Europe/Berlin' },
+    conditions: { type: 'all' },
+    actions: [runScript, notification, alert, command, deploy],
+    onFailure: 'notify',
+    notificationTargets: { channelIds: ['c1', 'c2', 'c3'], emails: ['oncall@example.com'] },
+  };
+  const actionsSent = () => sentBody('PUT').actions as Array<Record<string, unknown>>;
+
+  it('a job with every field, renamed, is sent as it was stored apart from the name', async () => {
+    mockEndpoints(fullJob);
+    render(<AutomationEditPage automationId="automation-1" />);
+    await renameAndSave('Renamed');
+    const { name, description, trigger, conditions, actions, onFailure, notificationTargets } = { ...fullJob, name: 'Renamed' };
+    expect(sentBody('PUT')).toEqual({ name, description, trigger, conditions, actions, onFailure, notificationTargets });
+  });
+
+  it('a webhook job keeps its address and sends no secret it was not given', async () => {
+    mockEndpoints({
+      ...fullJob,
+      trigger: {
+        type: 'webhook', webhookUrl: 'https://hooks.example.com/job',
+        secret: { redacted: true, hasSecret: true, masked: '********' },
+      },
+    });
+    render(<AutomationEditPage automationId="automation-1" />);
+    await renameAndSave('Renamed');
+    expect(sentBody('PUT').trigger).toEqual({ type: 'webhook', webhookUrl: 'https://hooks.example.com/job' });
+  });
+
+  it('removing an action leaves each other action with its own fields', async () => {
+    mockEndpoints({ ...fullJob, actions: [runScript, notification, { ...notification, title: 'Second', message: 'Other text' }, command] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Remove action' }))[1]!);
+    await renameAndSave('Renamed');
+    expect(actionsSent()).toEqual([runScript, { ...notification, title: 'Second', message: 'Other text' }, command]);
+  });
+
+  it('an action added after a removal takes nothing from the removed one', async () => {
+    mockEndpoints({ ...fullJob, actions: [deploy, runScript] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Remove action' }))[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Action' }));
+    await renameAndSave('Renamed');
+    expect(actionsSent()[0]).toEqual(deploy);
+    expect(actionsSent()[1]).not.toHaveProperty('parameters');
+    expect(actionsSent()[1]).not.toHaveProperty('runAs');
+  });
+
+  it('a changed action type drops what belongs to the old type and leaves the other actions alone', async () => {
+    mockEndpoints({ ...fullJob, actions: [runScript, notification] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.change((await screen.findAllByLabelText('Action type'))[0]!, { target: { value: 'execute_command' } });
+    fireEvent.change(screen.getByPlaceholderText('systemctl restart nginx'), { target: { value: 'whoami' } });
+    await renameAndSave('Renamed');
+    expect(actionsSent()).toEqual([{ type: 'execute_command', command: 'whoami', whenOffline: 'skip' }, notification]);
+  });
+
+  it('an action type changed there and back is as it was stored', async () => {
+    mockEndpoints({ ...fullJob, actions: [notification] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    const type = (await screen.findAllByLabelText('Action type'))[0]!;
+    fireEvent.change(type, { target: { value: 'create_alert' } });
+    fireEvent.change(type, { target: { value: 'send_notification' } });
+    await renameAndSave('Renamed');
+    expect(actionsSent()).toEqual([notification]);
+  });
+
+  it('clearing a field the form does show is not undone by the stored value', async () => {
+    mockEndpoints({ ...fullJob, actions: [{ ...runScript, runAs: 'user' }] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.change(await screen.findByTestId('action-0-run-as-select'), { target: { value: '' } });
+    await renameAndSave('Renamed');
+    expect(actionsSent()[0]).not.toHaveProperty('runAs');
+    expect(actionsSent()[0]).toMatchObject({ parameters: runScript.parameters });
+  });
+
+  it('another first failure channel replaces only that one, and the form says the others are notified too', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/automations/automation-1') return Promise.resolve(json({ automation: fullJob }));
+      if (url === '/alerts/channels') {
+        return Promise.resolve(json({ data: ['c1', 'c2', 'c3', 'c9'].map((id) => ({ id, name: `Channel ${id}`, type: 'email' })) }));
+      }
+      return Promise.resolve(json({ data: [] }));
+    });
+    render(<AutomationEditPage automationId="automation-1" />);
+    expect(await screen.findByTestId('automation-other-failure-channels')).toHaveTextContent('2');
+    fireEvent.change(screen.getByTestId('automation-failure-channel'), { target: { value: 'c9' } });
+    await renameAndSave('Renamed');
+    expect(sentBody('PUT').notificationTargets).toEqual({ channelIds: ['c9', 'c2', 'c3'], emails: ['oncall@example.com'] });
+  });
+});

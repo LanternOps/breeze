@@ -136,7 +136,9 @@
       },
       "notify": {
         "label": "Notifier et continuer",
-        "description": "Envoyer une notification et continuer"
+        "description": "Envoyer une notification et continuer",
+        "otherChannels_one": "{{count}} autre canal de cette tâche est également notifié. Il est conservé à l'enregistrement.",
+        "otherChannels_other": "{{count}} autres canaux de cette tâche sont également notifiés. Ils sont conservés à l'enregistrement."
       }
     },
     "actions": {

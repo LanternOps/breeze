@@ -98,7 +98,10 @@ export const actionSchema = z.object({
   alertSeverity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
   alertMessage: z.string().optional(),
   command: z.string().optional(),
-  catalogId: z.string().optional()
+  catalogId: z.string().optional(),
+  // The action as the server stored it, with the fields no control shows. It
+  // travels with its row; `buildActionPayload` sends those fields back.
+  stored: z.record(z.string(), z.unknown()).optional()
 });
 
 const createAutomationSchema = (t: ScriptsT) => {
@@ -146,6 +149,8 @@ type AutomationFormProps = {
   webhookUrl?: string;
   /** The time zone the schedule runs in, shown beside it. */
   scheduleTimezone?: string;
+  /** How many stored failure channels there are beside the one the form shows. */
+  otherFailureChannels?: number;
   submitLabel?: string;
   loading?: boolean;
   sites?: Site[];
@@ -220,6 +225,7 @@ export default function AutomationForm({
   defaultValues,
   webhookUrl,
   scheduleTimezone,
+  otherFailureChannels = 0,
   submitLabel,
   loading,
   sites = [],
@@ -840,6 +846,7 @@ export default function AutomationForm({
             <label className="text-sm font-medium">{t('automationForm.fields.failureNotificationChannel')}</label>
             <select
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              data-testid="automation-failure-channel"
               {...register('notifyOnFailureChannelId')}
             >
               <option value="">{t('automationForm.placeholders.selectChannel')}</option>
@@ -849,6 +856,11 @@ export default function AutomationForm({
                 </option>
               ))}
             </select>
+            {otherFailureChannels > 0 && (
+              <p className="text-xs text-muted-foreground" data-testid="automation-other-failure-channels">
+                {t('automationForm.failure.notify.otherChannels', { count: otherFailureChannels })}
+              </p>
+            )}
           </div>
         )}
       </div>

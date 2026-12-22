@@ -136,7 +136,9 @@
       },
       "notify": {
         "label": "Notificar y continuar",
-        "description": "Enviar notificación y continuar"
+        "description": "Enviar notificación y continuar",
+        "otherChannels_one": "También se notifica a {{count}} canal más de este trabajo. Se conserva al guardar.",
+        "otherChannels_other": "También se notifica a {{count}} canales más de este trabajo. Se conservan al guardar."
       }
     },
     "actions": {

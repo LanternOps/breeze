@@ -136,7 +136,9 @@
       },
       "notify": {
         "label": "Notificar e continuar",
-        "description": "Enviar notificação e continuar"
+        "description": "Enviar notificação e continuar",
+        "otherChannels_one": "Mais {{count}} canal deste job também é notificado. Ele é mantido ao salvar.",
+        "otherChannels_other": "Mais {{count}} canais deste job também são notificados. Eles são mantidos ao salvar."
       }
     },
     "actions": {
