@@ -49,7 +49,7 @@ async function readPages(key: string, from: number, until: number, mayMove: bool
       if (row) rows.push(row);
     }
     read += page.length;
-    const before = total;
+    const before: number | null = total;
     total = typeof payload?.pagination?.total === 'number' ? payload.pagination.total : null;
     if (!mayMove && read > from + page.length && total !== before) return null;
     more = page.length > 0 && (total === null ? page.length === CHANGES_PAGE_SIZE : read < total);
