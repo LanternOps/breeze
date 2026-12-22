@@ -141,7 +141,7 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, t: T
   const covering = result?.stillCoveredBy ?? [];
   for (const [key, rules] of coverMessages(covering)) {
     if (rules.length === 0) continue;
-    showToast({ type: 'warning', message: t(`software.softwareInventory.${key}`, { name: title.name, rules: ruleNames(rules) }) });
+    showToast({ type: 'warning', message: t(/* i18n-dynamic */ `software.softwareInventory.${key}`, { name: title.name, rules: ruleNames(rules) }) });
   }
 }
 
@@ -208,7 +208,7 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
       const titles = covered.filter((title) => title.rules.some((rule) => rules.includes(rule))).length;
       showToast({
         type: 'warning',
-        message: t(`software.softwareInventory.bulk.${key}`, { formatted: formatNumber(titles), rules: ruleNames(rules) }),
+        message: t(/* i18n-dynamic */ `software.softwareInventory.bulk.${key}`, { formatted: formatNumber(titles), rules: ruleNames(rules) }),
       });
     }
   } catch (err) {
