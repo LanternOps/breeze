@@ -253,21 +253,12 @@
     "managedByAgentHint": "Diese Automatisierung wird von ihrem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten.",
     "never": "Niemals",
     "actions": {
-      "viewHistory": "Verlauf anzeigen",
       "runNow": "Jetzt ausführen",
       "runHistory": "Ausführungsverlauf"
     },
     "pagination": {
       "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
       "page": "Seite {{page}} von {{total}}"
-    },
-    "status": {
-      "idle": "Leerlauf",
-      "running": "Wird ausgeführt",
-      "success": "Erfolg",
-      "failed": "Fehlgeschlagen",
-      "partial": "Teilweise",
-      "skipped": "Übersprungen"
     }
   },
   "automationRunHistory": {

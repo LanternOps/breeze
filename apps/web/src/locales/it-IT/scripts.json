@@ -253,21 +253,12 @@
     "managedByAgentHint": "Questa automazione è gestita dal suo agente AI. Configura l’agente anziché questa automazione.",
     "never": "Mai",
     "actions": {
-      "viewHistory": "Visualizza cronologia",
       "runNow": "Esegui ora",
       "runHistory": "Cronologia esecuzioni"
     },
     "pagination": {
       "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
       "page": "Pagina {{page}} di {{total}}"
-    },
-    "status": {
-      "idle": "Inattiva",
-      "running": "In esecuzione",
-      "success": "Completata",
-      "failed": "Non riuscita",
-      "partial": "Parziale",
-      "skipped": "Saltata"
     }
   },
   "automationRunHistory": {

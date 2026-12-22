@@ -253,21 +253,12 @@
     "managedByAgentHint": "Bu otomasyon, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın.",
     "never": "Hiçbir zaman",
     "actions": {
-      "viewHistory": "Geçmişi görüntüle",
       "runNow": "Şimdi çalıştır",
       "runHistory": "Çalıştırma Geçmişi"
     },
     "pagination": {
       "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
       "page": "Sayfa {{page}} / {{total}}"
-    },
-    "status": {
-      "idle": "Boşta",
-      "running": "Çalışıyor",
-      "success": "Başarılı",
-      "failed": "Başarısız",
-      "partial": "Kısmi",
-      "skipped": "Atlandı"
     }
   },
   "automationRunHistory": {

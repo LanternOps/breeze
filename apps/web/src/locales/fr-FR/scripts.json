@@ -253,21 +253,12 @@
     "managedByAgentHint": "Cette automatisation est maintenue par son agent IA. Configurez plutôt l’agent.",
     "never": "Jamais",
     "actions": {
-      "viewHistory": "Voir l’historique",
       "runNow": "Exécuter maintenant",
       "runHistory": "Historique d’exécution"
     },
     "pagination": {
       "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
       "page": "Page {{page}} sur {{total}}"
-    },
-    "status": {
-      "idle": "Inactif",
-      "running": "En cours",
-      "success": "Réussi",
-      "failed": "Échec",
-      "partial": "Partiel",
-      "skipped": "Ignorée"
     }
   },
   "automationRunHistory": {
