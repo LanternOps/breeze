@@ -4,6 +4,7 @@ import { replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import type { Permission } from '@/stores/auth';
 import type { RecordTab } from './types';
+import { useRecordHistory } from './useRecordHistory';
 
 /** The tabs the viewer has, in their own order. While permissions load, only those that need no grant. */
 export function permittedTabs<Tab extends Pick<RecordTab<never>, 'permission'>>(
@@ -106,6 +107,7 @@ export interface RecordHash {
 
 export function useRecordHash(): RecordHash {
   const [hash, setHash] = useHashState<string>('', (raw) => raw);
+  useRecordHistory();
   const rewritten: RecordHash['rewritten'] = useRef(null);
   const openTab = useCallback(
     (id: string, ownKeys?: OwnKeys, { clearSelection = false }: { clearSelection?: boolean } = {}) => {

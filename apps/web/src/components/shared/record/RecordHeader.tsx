@@ -14,6 +14,7 @@ import { EntityLink, entityHref, type EntityKind } from '../EntityLink';
 import { ScopeBadge } from '../ScopeBadge';
 import { showToast } from '../Toast';
 import { useFocusAfterAction } from './useFocusAfterAction';
+import { useRecordHistory } from './useRecordHistory';
 import type { RecordAction, RecordContext, RecordHeaderSlot, RecordHeaderSpec, RecordScopeLine } from './types';
 
 export interface RecordHeaderProps<T> {
@@ -61,6 +62,7 @@ function reasonFor<T>(action: RecordAction<T>, record: T): string | null {
  */
 export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, className, testId }: RecordHeaderProps<T>): JSX.Element {
   const { t } = useTranslation('common');
+  useRecordHistory();
   // As it was when the dialog opened: its words, should the action go meanwhile. Never what runs.
   const [asked, setAsked] = useState<RecordAction<T> | null>(null);
   const [running, setRunning] = useState(false);
