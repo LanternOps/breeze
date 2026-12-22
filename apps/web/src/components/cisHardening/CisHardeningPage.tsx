@@ -24,7 +24,7 @@ export default function CisHardeningPage() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [activeTab, setActiveTab] = useState<Tab>('compliance');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [failed, setFailed] = useState(false);
   const [summary, setSummary] = useState<CisSummary | null>(null);
   const [baselinesCount, setBaselinesCount] = useState(0);
   const [pendingRemediations, setPendingRemediations] = useState(0);
@@ -32,7 +32,8 @@ export default function CisHardeningPage() {
   const abortRef = useRef<AbortController | null>(null);
 
   const fetchSummary = useCallback(async () => {
-    setError(undefined);
+    // `failed` stays set until a read succeeds, so a retry does not unmount the
+    // tabs below (and what is being typed in them).
     setLoading(true);
 
     // That cold-session re-fetch puts two bursts in flight at once. Without a
@@ -60,20 +61,24 @@ export default function CisHardeningPage() {
       const baselinesData = await baselinesRes.json();
       const remediationsData = await remediationsRes.json();
 
-      setSummary(complianceData.summary ?? null);
+      if (!complianceData.summary) throw new Error('compliance answer without a summary');
+
+      setSummary(complianceData.summary);
       setBaselinesCount(baselinesData.pagination?.total ?? 0);
       setPendingRemediations(remediationsData.pagination?.total ?? 0);
+      setFailed(false);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      setError(err instanceof Error ? err.message : t('cisHardeningCisHardeningPage.messages.loadFailed'));
+      // A burst that was superseded must not fail the one that replaced it.
+      if (abortRef.current !== controller) return;
+      console.error('[CisHardeningPage] summary could not be read:', err);
+      setFailed(true);
     } finally {
       // Only the newest request may clear the spinner: an aborted one still
       // runs its `finally`, and clearing there would render the page as loaded
       // while its replacement is still in flight.
       if (abortRef.current === controller) setLoading(false);
     }
-    // `t` is deliberately omitted — it changes identity when i18n resources
-    // finish loading, which would fire a third redundant burst.
   }, [currentOrgId]);
 
   useEffect(() => {
@@ -103,23 +108,36 @@ export default function CisHardeningPage() {
         </button>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      {loading && !summary ? (
+      {loading && !summary && !failed ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
         <>
-          <CisSummaryCards
-            summary={summary}
-            baselinesCount={baselinesCount}
-            pendingRemediations={pendingRemediations}
-          />
+          {failed && (
+            <div
+              role="alert"
+              data-testid="cis-summary-error"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center"
+            >
+              <p className="text-sm text-destructive">{t('cisHardeningCisHardeningPage.messages.loadFailed')}</p>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={loading}
+                className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+              >
+                {t('common:actions.retry')}
+              </button>
+            </div>
+          )}
+          {!failed && summary && (
+            <CisSummaryCards
+              summary={summary}
+              baselinesCount={baselinesCount}
+              pendingRemediations={pendingRemediations}
+            />
+          )}
 
           <div className="border-b">
             <nav className="-mb-px flex gap-6">

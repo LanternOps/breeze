@@ -127,9 +127,8 @@ The `config_policy_maintenance_settings` table stores:
 | `suppressAutomations` | `boolean` | Default: `false` |
 | `suppressScripts` | `boolean` | Default: `false` |
 | `rebootIfPending` | `boolean` | Reboot devices that already have a reboot outstanding once the window opens. Default: `false`. See [Rebooting Devices with a Pending Reboot](#rebooting-devices-with-a-pending-reboot) below. |
-| `notifyBeforeMinutes` | `integer` | Minutes before the window opens to send a notification. Default: `15`. |
-| `notifyOnStart` | `boolean` | Send a notification when the window becomes active. Default: `true`. |
-| `notifyOnEnd` | `boolean` | Send a notification when the window closes. Default: `true`. |
+
+The table also has `notifyBeforeMinutes`, `notifyOnStart` and `notifyOnEnd`. Breeze sends no notification when a maintenance window is about to open, opens or closes, so the policy form does not offer them. Values stored earlier are kept.
 
 ### Via Standalone API (Legacy)
 

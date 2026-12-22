@@ -4945,6 +4945,7 @@
           "clear": "Azzerare una decisione sul software",
           "deny": "Bloccare un software",
           "devices": "Dispositivi con un software",
+          "keep_removing_off": "Disattiva \"Continua a rimuovere\"",
           "list": "Elencare l'inventario software",
           "names": "Cercare nomi di software",
           "remove": "Rimuovi software dai dispositivi",
