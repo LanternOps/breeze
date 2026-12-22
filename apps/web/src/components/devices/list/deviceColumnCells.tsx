@@ -137,7 +137,7 @@ function nameOpener(row: DeviceRow, primary: string, hash?: string, onOpenManual
  * OneDrive page's list opens `#onedrive`).
  */
 export function deviceNameCell(row: DeviceRow, hash?: string, onOpenManualRow?: (row: DeviceRow) => void): ReactNode {
-  const primary = deviceDisplayLabel(row.displayName, row.hostname);
+  const primary = deviceDisplayLabel(row.displayName, row.hostname, row.hostname);
   const secondaryHostname = deviceSecondaryHostname(primary, row.hostname);
   return (
     <div className="min-w-0">
