@@ -531,6 +531,9 @@
         "generic": "An error occurred",
         "noCompletedRun": "No completed run to open yet"
       },
+      "notes": {
+        "pdfTooLarge": "The report was saved as CSV: it is too large for a PDF."
+      },
       "formats": {
         "csv": "CSV",
         "excel": "Excel",

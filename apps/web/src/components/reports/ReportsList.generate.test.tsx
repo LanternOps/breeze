@@ -101,5 +101,8 @@ describe('ReportsList generate now', () => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }))
     );
     expect(screen.getByText('Never')).toBeInTheDocument();
+    // The refused run is stored with its reason, so the runs are read again.
+    const runReads = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/reports/runs?'));
+    await waitFor(() => expect(runReads()).toHaveLength(2));
   });
 });
