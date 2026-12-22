@@ -122,6 +122,25 @@ describe('RecordPage: states of its own read', () => {
     render(page(() => Promise.reject({ status: 400, body: { error: 'Bad id' } })));
     expect(await screen.findByTestId('thing-error')).toHaveTextContent('Bad id');
     expect(screen.queryByTestId('thing-error-action')).toBeNull();
+    // No Retry: the way back to the list is what is left.
+    expect(screen.getByTestId('thing-error-home')).toHaveAttribute('href', '/things');
+  });
+
+  it('a loader that passes the signal on ends in the timeout state, with Retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const load: Load = (_id, signal) =>
+        new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+      render(page(load));
+      await act(() => vi.advanceTimersByTimeAsync(29_000));
+      expect(screen.queryByTestId('thing-error')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(screen.getByTestId('thing-error')).toHaveTextContent('This took too long to load');
+      expect(screen.getByTestId('thing-error-action')).toBeInTheDocument();
+      expect(screen.queryByTestId('thing-error-home')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a 401 is left to the auth redirect: no error is drawn', async () => {
@@ -173,6 +192,16 @@ describe('RecordPage: reload and setRecord', () => {
     fireEvent.click(screen.getByTestId('thing-refresh-retry'));
     await waitFor(() => expect(title()).toBe('Newer'));
     expect(screen.queryByTestId('thing-refresh-failed')).toBeNull();
+  });
+
+  it('keyboard focus goes from the Retry of a failed refresh to the title', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const load = vi.fn<Load>().mockResolvedValueOnce(thing('a')).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(thing('a', 'Newer'));
+    await open(load);
+    await act(() => ctx.reload({ silent: true }));
+    screen.getByTestId('thing-refresh-retry').focus();
+    fireEvent.click(screen.getByTestId('thing-refresh-retry'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
   it.each([['forbidden'], ['notFound']] as const)('a silent reload answered %s shows that answer, not the record', async (kind) => {
@@ -253,6 +282,29 @@ describe('RecordPage: controlled', () => {
     render(controlled({ status: { kind: 'error' } }));
     expect(screen.getByTestId('thing-error')).toBeInTheDocument();
     expect(screen.queryByTestId('thing-error-action')).toBeNull();
+  });
+
+  it('an open confirmation does not pass to the next record', () => {
+    const run = vi.fn(async () => undefined);
+    const at = (id: string) => (
+      <RecordPage<Thing>
+        {...base(id)}
+        header={(r) => ({
+          title: r.name,
+          scope: { orgId: null },
+          actions: [{ id: 'delete', label: 'Delete', confirm: 'destructive', appliesTo: () => true, surfaces: ['record'], run }],
+        })}
+        record={thing(id)}
+        status="ready"
+      />
+    );
+    const view = render(at('a'));
+    fireEvent.click(screen.getByTestId('thing-more'));
+    fireEvent.click(screen.getByTestId('thing-action-delete'));
+    expect(screen.getByTestId('thing-confirm')).toBeInTheDocument();
+    view.rerender(at('b'));
+    expect(title()).toBe('Thing b');
+    expect(screen.queryByTestId('thing-confirm')).toBeNull();
   });
 
   it('activeTab and onTabChange leave the hash alone', () => {

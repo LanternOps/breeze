@@ -79,7 +79,8 @@ describe('RecordHeader: actions', () => {
     expect(item.className).toContain('text-destructive');
     fireEvent.click(item);
     expect(remove.run).not.toHaveBeenCalled();
-    expect(screen.getByRole('heading', { name: 'Delete: Main Office' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Delete' })).toBeInTheDocument();
+    expect(screen.getByTestId('rec-confirm-dialog')).toHaveTextContent('Main Office: this cannot be undone.');
     fireEvent.click(screen.getByTestId('rec-confirm'));
     expect(remove.run).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByTestId('rec-confirm')).toBeNull());
@@ -138,6 +139,18 @@ describe('RecordHeader: actions', () => {
     expect(navigateTo).not.toHaveBeenCalled();
     await act(async () => void fireEvent.click(screen.getByTestId('rec-confirm')));
     expect(navigateTo).toHaveBeenCalledWith('/leave');
+  });
+
+  it('a second click while an action runs does nothing; once it is done it can run again', async () => {
+    let finish!: () => void;
+    const sync = action('Sync', { primary: true, run: vi.fn(() => new Promise<void>((done) => { finish = done; })) });
+    draw({ actions: [sync] });
+    fireEvent.click(screen.getByTestId('rec-action-Sync'));
+    fireEvent.click(screen.getByTestId('rec-action-Sync'));
+    expect(sync.run).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    fireEvent.click(screen.getByTestId('rec-action-Sync'));
+    expect(sync.run).toHaveBeenCalledTimes(2);
   });
 
   it('an action that throws is reported', async () => {

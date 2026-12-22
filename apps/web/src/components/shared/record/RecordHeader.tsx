@@ -1,4 +1,4 @@
-import { useState, type JSX, type ReactNode } from 'react';
+import { useRef, useState, type JSX, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import { useOrgScope } from '@/hooks/useOrgScope';
@@ -62,13 +62,18 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, test
   const plain = others.filter((a) => !isDestructive(a));
   const destructive = others.filter(isDestructive);
 
+  const underWay = useRef(new Set<string>());
   const run = async (action: RecordAction<T>): Promise<void> => {
+    if (underWay.current.has(action.id)) return; // a second click
+    underWay.current.add(action.id);
     try {
       if (action.run) await action.run({ mode: 'ids', ids: [id], facts: [] });
       else if (action.href !== undefined) await navigateTo(action.href); // a link that was confirmed first
     } catch (err) {
       console.error(`[record] action "${action.id}" failed`, err);
       handleActionError(err, t('list.actionFailed'));
+    } finally {
+      underWay.current.delete(action.id);
     }
   };
   const start = (action: RecordAction<T>) => {
@@ -180,8 +185,8 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, test
             if (!running) setConfirming(null);
           }}
           onConfirm={() => void confirmed(confirming)}
-          title={custom?.title ?? t('recordPage.confirm.title', { action: confirming.label, name: spec.title })}
-          message={custom?.message ?? t('recordPage.confirm.message')}
+          title={custom?.title ?? confirming.label}
+          message={custom?.message ?? t('recordPage.confirm.message', { name: spec.title })}
           confirmLabel={custom?.confirmLabel ?? confirming.label}
           isLoading={running}
           confirmTestId={`${testId}-confirm`}

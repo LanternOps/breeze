@@ -12,7 +12,7 @@ import { LoadingState } from '../states/LoadingState';
 import type { LoadError } from '../states/loadError';
 import { NotFoundState } from '../states/NotFoundState';
 import { STATE_BUTTON } from '../states/stateButton';
-import { StateRegion } from '../states/StateRegion';
+import { StateRegion, useStateRegion } from '../states/StateRegion';
 import { RecordHeader } from './RecordHeader';
 import { RecordTabs } from './RecordTabs';
 import { permittedTabs, useActiveRecordTab, useRecordHash } from './recordTabHash';
@@ -137,28 +137,12 @@ function RecordView<T>({
           <LoadingState layout="record" testId={`${testId}-skeleton`} />
         </div>
       ) : (
-        <div className="space-y-6">
+        // Keyed: an open confirmation or a panel's draft never passes to the next record.
+        <div key={id} className="space-y-6">
           <RecordHeader kind={kind} id={id} record={loaded} spec={spec} breadcrumbs={breadcrumbs(loaded)} can={can} testId={testId} />
           {/* Mounted before it has words, so that they are announced. */}
           <div role="status" className={refreshFailed ? undefined : 'sr-only'}>
-            {refreshFailed && (
-              <div
-                data-testid={`${testId}-refresh-failed`}
-                className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
-              >
-                <span>{t('recordPage.refreshFailed')}</span>
-                {reload && (
-                  <button
-                    type="button"
-                    className="font-medium underline underline-offset-2"
-                    data-testid={`${testId}-refresh-retry`}
-                    onClick={() => void reload({ silent: true })}
-                  >
-                    {t('stateParts.error.retry')}
-                  </button>
-                )}
-              </div>
-            )}
+            {refreshFailed && <RefreshNotice testId={testId} onRetry={reload && (() => void reload({ silent: true }))} />}
           </div>
           <RecordTabs
             tabs={visible}
@@ -171,6 +155,33 @@ function RecordView<T>({
         </div>
       )}
     </StateRegion>
+  );
+}
+
+/** Inside the page's `StateRegion`: the notice goes when Retry succeeds, and focus goes to the record's title. */
+function RefreshNotice({ testId, onRetry }: { testId: string; onRetry?: () => void }): JSX.Element {
+  const { t } = useTranslation('common');
+  const region = useStateRegion();
+  return (
+    <div
+      data-testid={`${testId}-refresh-failed`}
+      className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+    >
+      <span>{t('recordPage.refreshFailed')}</span>
+      {onRetry && (
+        <button
+          type="button"
+          className="font-medium underline underline-offset-2"
+          data-testid={`${testId}-refresh-retry`}
+          onClick={(event) => {
+            region?.retryStarted(event.currentTarget);
+            onRetry();
+          }}
+        >
+          {t('stateParts.error.retry')}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -209,14 +220,23 @@ function Failure({
       />
     );
   }
+  const retry = failure.retryable ? onRetry : undefined;
   return (
-    <ErrorState
-      kind={failure.kind}
-      title={failure.kind === 'error' ? copy?.errorTitle : undefined}
-      message={failure.message}
-      onRetry={failure.retryable ? onRetry : undefined}
-      testId={`${testId}-error`}
-      retryTestId={`${testId}-error-action`}
-    />
+    <div className="space-y-4">
+      <ErrorState
+        kind={failure.kind}
+        title={failure.kind === 'error' ? copy?.errorTitle : undefined}
+        message={failure.message}
+        onRetry={retry}
+        testId={`${testId}-error`}
+        retryTestId={`${testId}-error-action`}
+      />
+      {/* What would fail again leaves one way on. */}
+      {!retry && (
+        <a href={home.href} className={STATE_BUTTON} data-testid={`${testId}-error-home`}>
+          {home.label}
+        </a>
+      )}
+    </div>
   );
 }

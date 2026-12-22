@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { parseHashGrammar } from '@/lib/hashParams';
 import { hasPermission } from '@/lib/permissions';
 import { replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
@@ -56,6 +56,8 @@ function resolve(
   if (!recordTabInHash(hash, allIds)) {
     const claimed = resolveTab?.(bare(hash));
     if (claimed && visibleIds.includes(claimed)) return { tab: claimed, valid: true };
+    // Claimed for a tab that is still to come (an extension's): the hash waits for it.
+    if (claimed && !allIds.includes(claimed)) return { tab: fallback, valid: true };
   }
   return { tab: fallback, valid: false };
 }
@@ -72,11 +74,22 @@ export interface RecordTabHashOptions {
   resolveTab?: (hash: string) => string | undefined;
 }
 
-/** The hash as it was last read, and the change to another tab: a history entry. */
-export function useRecordHash(): { hash: string; setHash(hash: string): void; openTab(id: string): void } {
+export interface RecordHash {
+  /** The hash as it was last read, without `#`. */
+  hash: string;
+  setHash(hash: string): void;
+  /** The change to another tab: a history entry. */
+  openTab(id: string): void;
+  /** The last hash that lost its tab, and what it became. */
+  rewritten: MutableRefObject<{ from: string; to: string } | null>;
+}
+
+export function useRecordHash(): RecordHash {
   const [hash, setHash] = useHashState<string>('', (raw) => raw);
+  const rewritten: RecordHash['rewritten'] = useRef(null);
   const openTab = useCallback(
     (id: string) => {
+      rewritten.current = null; // the viewer chose: nothing to put back
       // The live hash, not the state: a hosted list rewrites its keys in place, without an event.
       const live = window.location.hash;
       const next = recordTabInHash(live, [id]) ? live : withRecordTab(live, id);
@@ -88,16 +101,29 @@ export function useRecordHash(): { hash: string; setHash(hash: string): void; op
     },
     [setHash],
   );
-  return { hash, setHash, openTab };
+  return { hash, setHash, openTab, rewritten };
 }
 
-/** The selected tab. A tab that is not there becomes the first one, in place, once `settled`. */
+/**
+ * The selected tab. A tab that is not there becomes the first one, in place, once
+ * `settled`. The grants at hand may be those of the last session: when newer ones
+ * bring the tab after all, the hash that was opened is put back.
+ */
 export function useActiveRecordTab(
-  { hash, setHash }: { hash: string; setHash(hash: string): void },
+  { hash, setHash, rewritten }: RecordHash,
   { enabled, settled, visibleIds, allIds, resolveTab }: RecordTabHashOptions,
 ): string | undefined {
   const { tab, valid } = resolve(hash, visibleIds, allIds, resolveTab);
   const rewrite = enabled && settled && !valid && tab !== undefined;
+  const lost = rewritten.current;
+  const restore =
+    enabled && lost !== null && lost.to === hash && resolve(lost.from, visibleIds, allIds, resolveTab).valid ? lost.from : null;
+  useEffect(() => {
+    if (restore === null || bare(window.location.hash) !== hash) return;
+    rewritten.current = null;
+    replaceUrl(`${window.location.pathname}${window.location.search}#${restore}`);
+    setHash(restore);
+  }, [restore, hash, setHash, rewritten]);
   useEffect(() => {
     if (!rewrite) return;
     const live = window.location.hash;
@@ -105,7 +131,8 @@ export function useActiveRecordTab(
     if (bare(live) !== hash) return;
     const next = withRecordTab(live, tab);
     replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+    rewritten.current = { from: hash, to: bare(next) };
     setHash(bare(next));
-  }, [rewrite, tab, hash, setHash]);
+  }, [rewrite, tab, hash, setHash, rewritten]);
   return tab;
 }

@@ -3239,8 +3239,7 @@
     "scopeLineAll": "L'intestazione mostra tutte le organizzazioni; questa pagina mostra {{orgName}}",
     "refreshFailed": "Impossibile aggiornare questa pagina. Mostra i dati caricati in precedenza.",
     "confirm": {
-      "title": "{{action}}: {{name}}",
-      "message": "Questa operazione non può essere annullata."
+      "message": "{{name}}: questa operazione non può essere annullata."
     },
     "siteObject": "sede"
   }

@@ -3239,8 +3239,7 @@
     "scopeLineAll": "Die Kopfzeile zeigt alle Organisationen; diese Seite zeigt {{orgName}}",
     "refreshFailed": "Diese Seite konnte nicht aktualisiert werden. Sie zeigt die zuvor geladenen Daten.",
     "confirm": {
-      "title": "{{action}}: {{name}}",
-      "message": "Dies kann nicht rückgängig gemacht werden."
+      "message": "{{name}}: Dies kann nicht rückgängig gemacht werden."
     },
     "siteObject": "Standort"
   }

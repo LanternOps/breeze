@@ -3239,8 +3239,7 @@
     "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
     "refreshFailed": "Bu sayfa yenilenemedi. Daha önce yüklenen bilgileri gösteriyor.",
     "confirm": {
-      "title": "{{action}}: {{name}}",
-      "message": "Bu işlem geri alınamaz."
+      "message": "{{name}}: Bu işlem geri alınamaz."
     },
     "siteObject": "site"
   }

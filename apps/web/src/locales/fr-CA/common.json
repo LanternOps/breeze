@@ -3239,8 +3239,7 @@
     "scopeLineAll": "L'en-tête affiche toutes les organisations; cette page affiche {{orgName}}",
     "refreshFailed": "Impossible d'actualiser cette page. Elle affiche les données chargées précédemment.",
     "confirm": {
-      "title": "{{action}} : {{name}}",
-      "message": "Cette action est irréversible."
+      "message": "{{name}} : cette action est irréversible."
     },
     "siteObject": "site"
   }

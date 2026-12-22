@@ -14,6 +14,9 @@ function toLoadError(err: unknown): LoadError | null {
   return isRecordError ? completeLoadError(err as RecordLoadError) : loadErrorFromThrown(err);
 }
 
+/** As long as `fetchWithAuth` waits, which sets no limit of its own once it is given a signal. */
+const READ_TIMEOUT_MS = 30_000;
+
 interface State<T> {
   /** The id this state is about: an answer for another id is never shown. */
   id: string;
@@ -45,13 +48,15 @@ export function useRecordSource<T>(
       inFlight.current?.abort();
       const controller = new AbortController();
       inFlight.current = controller;
+      const timer = setTimeout(() => controller.abort(new DOMException('The record took too long to load', 'TimeoutError')), READ_TIMEOUT_MS);
       if (!silent) setState({ id, record: null, status: 'loading', refreshFailed: false });
       try {
         const record = await loadRef.current(id, controller.signal);
-        if (controller.signal.aborted) return;
+        if (inFlight.current !== controller) return;
         setState({ id, record, status: 'ready', refreshFailed: false });
       } catch (err) {
-        if (controller.signal.aborted) return;
+        // Not `signal.aborted`: a read that timed out is still the current one, and has to say so.
+        if (inFlight.current !== controller) return;
         const failure = toLoadError(err);
         // An ended session: the auth redirect is on its way, and there is nothing to say here.
         if (!failure) return;
@@ -62,24 +67,31 @@ export function useRecordSource<T>(
             ? { ...prev, refreshFailed: true }
             : { id, record: null, status: failure, refreshFailed: false },
         );
+      } finally {
+        clearTimeout(timer);
       }
     },
     [id],
   );
 
+  const drop = useCallback(() => {
+    inFlight.current?.abort();
+    inFlight.current = null;
+  }, []);
+
   const setRecord = useCallback(
     (next: T) => {
       if (currentId.current !== id) return; // a save of the previous record
-      inFlight.current?.abort();
+      drop();
       setState({ id, record: next, status: 'ready', refreshFailed: false });
     },
-    [id],
+    [id, drop],
   );
 
   useEffect(() => {
     void reload();
-    return () => inFlight.current?.abort();
-  }, [reload]);
+    return drop;
+  }, [reload, drop]);
 
   return useMemo(() => {
     const own = state.id === id;

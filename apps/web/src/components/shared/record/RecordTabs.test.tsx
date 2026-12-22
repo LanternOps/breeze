@@ -177,6 +177,41 @@ describe('record tabs', () => {
     expect(panel()).toBe('devices');
     expect(window.location.hash).toBe('#devices&devices.page=2');
   });
+
+  it('a hash claimed for a tab that comes later is kept, and opens it then', () => {
+    const resolveTab = (hash: string) => (hash.startsWith('ext:') ? 'ext:probe:main' : undefined);
+    at('#ext:probe:main&x=1');
+    const view = render(page(resolveTab));
+    expect(panel()).toBe('overview');
+    expect(window.location.hash).toBe('#ext:probe:main&x=1');
+    view.rerender(page(resolveTab, [...TABS, tab('ext:probe:main')]));
+    expect(panel()).toBe('ext:probe:main');
+    expect(window.location.hash).toBe('#ext:probe:main&x=1');
+  });
+
+  it('newer permissions that bring the tab put the opened hash back', () => {
+    perms.current = []; // what the last session left
+    at('#devices/row-1&devices.page=2');
+    const before = window.history.length;
+    const view = render(page());
+    expect(window.location.hash).toBe('#overview&devices.page=2');
+    perms.current = [{ resource: 'devices', action: 'read' }];
+    view.rerender(page());
+    expect(panel()).toBe('devices');
+    expect(window.location.hash).toBe('#devices/row-1&devices.page=2');
+    expect(window.history.length).toBe(before);
+  });
+
+  it('newer permissions do not move a viewer who chose a tab since', () => {
+    perms.current = [];
+    at('#devices');
+    const view = render(page());
+    act(() => ctx.openTab('overview'));
+    perms.current = [{ resource: 'devices', action: 'read' }];
+    view.rerender(page());
+    expect(panel()).toBe('overview');
+    expect(window.location.hash).toBe('#overview');
+  });
 });
 
 describe('the hash of a record tab', () => {

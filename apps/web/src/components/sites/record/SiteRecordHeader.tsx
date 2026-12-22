@@ -20,8 +20,8 @@ export const SITES_HREF = '/settings/sites';
 
 export function siteBreadcrumbs(t: TFunction<'settings'>, site: SiteRecordSite): BreadcrumbItem[] {
   return [
-    { label: t('siteDetailPage.breadcrumbs.settings'), href: '/settings' },
-    { label: t('siteDetailPage.breadcrumbs.sites'), href: SITES_HREF, linkLabel: t('siteDetailPage.backToSites') },
+    { label: t('settings:siteDetailPage.breadcrumbs.settings'), href: '/settings' },
+    { label: t('settings:siteDetailPage.breadcrumbs.sites'), href: SITES_HREF, linkLabel: t('settings:siteDetailPage.backToSites') },
     { label: site.name },
   ];
 }
@@ -45,7 +45,7 @@ export function siteHeader(
       ...(onEdit
         ? [{
             id: 'edit',
-            label: t('siteRecord.header.edit'),
+            label: t('settings:siteRecord.header.edit'),
             permission: 'sites:write',
             appliesTo: () => true as const,
             run: async () => onEdit(),
@@ -58,7 +58,7 @@ export function siteHeader(
       ...(onSendMessage && ENABLE_ENDPOINT_MESSAGING
         ? [{
             id: 'sendMessage',
-            label: t('siteDetailPage.actions.sendMessage'),
+            label: t('settings:siteDetailPage.actions.sendMessage'),
             permission: 'endpoint_messages:send',
             appliesTo: () => true as const,
             run: async () => onSendMessage(),

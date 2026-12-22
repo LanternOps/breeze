@@ -192,13 +192,13 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
           aria-label={label}
           onKeyDown={handleKeyDown}
           style={menuStyle}
-          className="z-50 min-w-44 overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
+          className="z-50 min-w-44 max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
         >
           {items.map((item) => {
             const text = (
               <>
                 {item.label}
-                {item.description && <span className="block text-xs text-muted-foreground">{item.description}</span>}
+                {item.description && <span className="block max-w-80 whitespace-normal text-xs text-muted-foreground">{item.description}</span>}
               </>
             );
             // An on/off option keeps its label in line with the others and draws the check mark in a gutter.

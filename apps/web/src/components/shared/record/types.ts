@@ -38,10 +38,6 @@ export interface RecordHeaderContext<T> extends RecordContext<T> {
 
 /** An action of the object's registry (`record` surface), or one the page writes. */
 export type RecordAction<T> = Omit<ObjectAction<T, never>, 'run'> & {
-  /** Required unless `href` is set. */
-  run?: ObjectAction<T, never>['run'];
-  /** The action is a link. */
-  href?: string;
   /** Overrides what `confirm` says: `destructive` is for what cannot be undone, not for archiving. */
   tone?: 'default' | 'destructive';
   /**
@@ -51,7 +47,11 @@ export type RecordAction<T> = Omit<ObjectAction<T, never>, 'run'> & {
   confirmation?: { title: string; message: ReactNode; confirmLabel?: string } | 'own';
   /** Defaults to `<testId>-action-<id>`. */
   testId?: string;
-};
+} & (
+    | { run: ObjectAction<T, never>['run']; href?: string }
+    /** The action is a link; `run`, when given, runs as it is followed. */
+    | { href: string; run?: ObjectAction<T, never>['run'] }
+  );
 
 export interface RecordHeaderSpec<T> {
   title: string;
@@ -119,7 +119,10 @@ export interface RecordPageBase<T> {
 export type RecordPageProps<T> = RecordPageBase<T> &
   (
     | {
-        /** Rejects with a `RecordLoadError`, or with any error `loadErrorFromThrown` reads. */
+        /**
+         * Rejects with a `RecordLoadError`, or with any error `loadErrorFromThrown` reads.
+         * `signal` aborts when the read is no longer wanted, and after 30 seconds.
+         */
         load(id: string, signal: AbortSignal): Promise<T>;
       }
     | (RecordSource<T> & {

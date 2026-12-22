@@ -3239,8 +3239,7 @@
     "scopeLineAll": "O cabeçalho mostra todas as organizações; esta página mostra {{orgName}}",
     "refreshFailed": "Não foi possível atualizar esta página. Ela mostra o que foi carregado antes.",
     "confirm": {
-      "title": "{{action}}: {{name}}",
-      "message": "Esta ação não pode ser desfeita."
+      "message": "{{name}}: esta ação não pode ser desfeita."
     },
     "siteObject": "site"
   }
