@@ -59,9 +59,10 @@ func parseArgs(args []string, getenv func(string) string, dryRun *bool) (sim.Con
 	fs.Float64Var(&cfg.Gates.LostPct, "gate-lost-pct", 0, "fail when more than this percent of requests are lost after retries (off when 0)")
 	fs.Float64Var(&cfg.LegacyRetryFraction, "legacy-retry-fraction", 0, "fraction of agents that ignore Retry-After (agents older than v0.64.3)")
 	fs.Float64Var(&cfg.PreW09Fraction, "pre-w09-fraction", 0, "fraction of agents that pace reconnects like the #9145 agent (no start jitter, 1-5 s after a server close, drain hints ignored)")
-	fs.Float64Var(&cfg.Faults.DropCommand, "fault-drop-command", 0, "fraction of commands lost after the server wrote them")
-	fs.Float64Var(&cfg.Faults.DropResult, "fault-drop-result", 0, "fraction of results lost after the agent wrote them")
-	fs.Float64Var(&cfg.Faults.Kill, "fault-kill", 0, "fraction of commands during which the agent is restarted, before its result")
+	fs.Float64Var(&cfg.Faults.DropCommand, "fault-drop-command", 0, "fraction of commands lost after the server wrote them (never a re-send)")
+	fs.Float64Var(&cfg.Faults.DropResult, "fault-drop-result", 0, "fraction of result sends lost after the agent wrote them (the stored result is sent again on the next connect, or when the server asks)")
+	fs.Float64Var(&cfg.Faults.Kill, "fault-kill", 0, "fraction of commands during which the agent is restarted, before its result; its command store survives")
+	fs.Float64Var(&cfg.Faults.Reinstall, "fault-reinstall", 0, "as --fault-kill, but the command store is lost too")
 	fs.DurationVar(&cfg.LedgerDrain, "ledger-drain", cfg.LedgerDrain, "stop queueing commands this long before the run ends (capped at a tenth of the run)")
 	fs.DurationVar(&cfg.LedgerWait, "ledger-wait", 0, "after the run, wait up to this long for rows still sent to time out")
 	if err := fs.Parse(args); err != nil {
@@ -192,15 +193,24 @@ func printLedger(w io.Writer, l *sim.LedgerReport) {
 		if l.Conclusive {
 			total = "lost " + fmt.Sprint(*l.LostCommands) + ":"
 		}
-		_, _ = fmt.Fprintf(w, "  %s never accepted %d, result lost %d, uncertain %d; still open: never accepted %d, result lost %d, uncertain %d\n",
-			total, l.Losses.NeverAccepted, l.Losses.ResultLost, l.Losses.Uncertain,
+		_, _ = fmt.Fprintf(w, "  %s never accepted %d, result lost %d, uncertain %d (%d of the three after a reinstall); still open: never accepted %d, result lost %d, uncertain %d\n",
+			total, l.Losses.NeverAccepted, l.Losses.ResultLost, l.Losses.Uncertain, l.Losses.AfterReinstall,
 			l.Open.NeverAccepted, l.Open.ResultLost, l.Open.Uncertain)
 	}
 	r := l.Rows
-	_, _ = fmt.Fprintf(w, "  rows: other terminal %d, completed but never executed %d, no row %d, cut off by run end %d, unreadable %d, unknown dispatches %d\n",
-		r.OtherTerminal, r.CompletedNeverExecuted, r.NotFound, r.CutOffByRunEnd, r.Unreadable, l.UnknownDispatches)
+	_, _ = fmt.Fprintf(w, "  rows: failed as reported %d, not received %d, other terminal %d, no row %d, cut off by run end %d, unreadable %d, unknown dispatches %d\n",
+		r.FailedAsReported, r.NotReceived, r.OtherTerminal, r.NotFound, r.CutOffByRunEnd, r.Unreadable, l.UnknownDispatches)
 	if l.CommanderError != "" {
 		_, _ = fmt.Fprintf(w, "  WARNING: the commander stopped early: %s\n", l.CommanderError)
+	}
+	if r.HeldAtRunEnd > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: the agents still held %d result(s) the server had not acknowledged when the run ended\n", r.HeldAtRunEnd)
+	}
+	if r.CompletedUnfinished > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d completed row(s) for commands the agent did not finish (%d never executed)\n", r.CompletedUnfinished, r.CompletedNeverExecuted)
+	}
+	if r.NotReceivedButAccepted > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d row(s) ended as not received although the agent accepted the command\n", r.NotReceivedButAccepted)
 	}
 	if r.FailedAfterFinish > 0 {
 		_, _ = fmt.Fprintf(w, "  WARNING: %d finished command(s) have a failed row\n", r.FailedAfterFinish)

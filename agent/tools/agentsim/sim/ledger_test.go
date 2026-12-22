@@ -74,6 +74,7 @@ func TestLostCommandIsRowTimedOutWhileLedgerShowsFinishedOrNeverAccepted(t *test
 	l.Dispatched("never-delivered", dev)
 	l.Delivered("accepted-only", dev)
 	l.Accepted("accepted-only")
+	l.storesLost(dev, []string{"accepted-only"})
 	ran(l, "finished-completed")
 	l.Delivered("refused-failed", dev)
 	l.Dispatched("never-completed", dev) // the server says it got a result
@@ -102,11 +103,12 @@ func TestReportSplitsLossesByCause(t *testing.T) {
 		l.Accepted(id)
 		l.ExecutionStarted(id)
 	}
+	l.storesLost(dev, []string{"unsure-1", "unsure-2", "unsure-3"})
 	for _, id := range []string{"never", "lost-1", "lost-2", "unsure-1", "unsure-2", "unsure-3"} {
 		l.SetRow(id, timedOutRow())
 	}
 	r := l.Report()
-	want := CauseSplit{NeverAccepted: 1, ResultLost: 2, Uncertain: 3}
+	want := CauseSplit{NeverAccepted: 1, ResultLost: 2, Uncertain: 3, AfterReinstall: 4}
 	if r.Losses == nil || *r.Losses != want || *r.LostCommands != 3 {
 		t.Fatalf("losses %+v lost %v, want %+v and 3", r.Losses, r.LostCommands, want)
 	}
@@ -183,10 +185,135 @@ func TestWorkCutOffByTheRunEndingIsNotALoss(t *testing.T) {
 
 func TestCompletedRowThatNeverExecutedIsSurfaced(t *testing.T) {
 	l := NewLedger()
+	completedRow(l)
 	l.Dispatched("c1", dev)
 	l.SetRow("c1", RowState{Status: "completed"})
-	if r := l.Report(); r.Rows.CompletedNeverExecuted != 1 {
-		t.Fatalf("rows %+v", r.Rows)
+	if r := l.Report(); r.Rows.CompletedNeverExecuted != 1 || r.Conclusive {
+		t.Fatalf("rows %+v conclusive %v", r.Rows, r.Conclusive)
+	}
+}
+
+// Every way a row can contradict what the agent did leaves the run without a
+// verdict: "nothing lost" would rest on a server answer known to be wrong.
+func TestRowsThatContradictTheAgentAreNotAPass(t *testing.T) {
+	notReceived := RowState{Status: "failed", NotReceived: true}
+	for name, c := range map[string]struct {
+		agent func(*Ledger)
+		row   RowState
+		count func(LedgerRows) uint64
+	}{
+		"completed while still running": {func(l *Ledger) { l.Accepted("c1"); l.ExecutionStarted("c1") }, RowState{Status: "completed"},
+			func(r LedgerRows) uint64 { return r.CompletedUnfinished }},
+		"completed though the agent reported a failure": {func(l *Ledger) { l.Accepted("c1"); l.ResultStored("c1", "failed") }, RowState{Status: "completed"},
+			func(r LedgerRows) uint64 { return r.CompletedUnfinished }},
+		"finished, then cancelled": {func(l *Ledger) { ran(l, "c1") }, RowState{Status: "cancelled"},
+			func(r LedgerRows) uint64 { return r.FailedAfterFinish }},
+		"not received, though the agent ran it": {func(l *Ledger) { ran(l, "c1") }, notReceived,
+			func(r LedgerRows) uint64 { return r.NotReceivedButAccepted }},
+		"not received, though the agent accepted it": {func(l *Ledger) { l.Accepted("c1") }, notReceived,
+			func(r LedgerRows) uint64 { return r.NotReceivedButAccepted }},
+	} {
+		l := NewLedger()
+		completedRow(l)
+		l.Delivered("c1", dev)
+		c.agent(l)
+		l.SetRow("c1", c.row)
+		if r := l.Report(); r.Conclusive || r.LostCommands != nil || c.count(r.Rows) != 1 {
+			t.Errorf("%s: conclusive %v rows %+v", name, r.Conclusive, r.Rows)
+		}
+	}
+}
+
+// not_received is the server's early, honest answer for a command the agent
+// proved it never accepted. It is counted, and is not a loss.
+func TestNotReceivedIsCountedAndNotALoss(t *testing.T) {
+	l := NewLedger()
+	completedRow(l)
+	l.Dispatched("c1", dev)
+	l.SetRow("c1", RowState{Status: "failed", NotReceived: true})
+	r := l.Report()
+	if !r.Conclusive || *r.LostCommands != 0 || r.Rows.NotReceived != 1 || r.Rows.OtherTerminal != 0 {
+		t.Fatalf("report %+v rows %+v", r, r.Rows)
+	}
+}
+
+// A failure the agent itself reported (interrupted by a restart, refused by a
+// full queue) is a delivered result, not a loss and not "another reason".
+func TestAFailureTheAgentReportedIsADeliveredResult(t *testing.T) {
+	l := NewLedger()
+	completedRow(l)
+	l.Delivered("c1", dev)
+	l.Accepted("c1")
+	l.ExecutionStarted("c1")
+	l.ResultStored("c1", "failed")
+	l.SetRow("c1", RowState{Status: "failed"})
+	r := l.Report()
+	if !r.Conclusive || *r.LostCommands != 0 || r.Rows.FailedAsReported != 1 || r.Rows.OtherTerminal != 0 {
+		t.Fatalf("report %+v rows %+v", r, r.Rows)
+	}
+	l.SetRow("c1", timedOutRow()) // the same report, never delivered
+	if r := l.Report(); *r.LostCommands != 1 || r.Losses.ResultLost != 1 {
+		t.Fatalf("losses %+v", r.Losses)
+	}
+}
+
+// Every accepted command ends with a stored result unless its store is lost, so
+// one that does not is a gap in the simulator, not an outcome.
+func TestUncertainWithoutALostStoreIsNotConclusive(t *testing.T) {
+	l := NewLedger()
+	completedRow(l)
+	l.Delivered("c1", dev)
+	l.Accepted("c1")
+	l.SetRow("c1", timedOutRow())
+	if r := l.Report(); r.Conclusive || r.Losses.Uncertain != 1 || r.Losses.AfterReinstall != 0 {
+		t.Fatalf("report %+v losses %+v", r, r.Losses)
+	}
+	l.storesLost(dev, []string{"c1"})
+	if r := l.Report(); !r.Conclusive || *r.LostCommands != 0 || r.Losses.AfterReinstall != 1 {
+		t.Fatalf("report %+v losses %+v", r, r.Losses)
+	}
+}
+
+// A reinstall explains a loss; it does not remove it from the total.
+func TestAResultLostWithItsStoreIsStillLost(t *testing.T) {
+	l := NewLedger()
+	completedRow(l)
+	l.Dispatched("undelivered", dev)
+	ran(l, "c1")
+	l.storesLost(dev, []string{"c1"})
+	l.Dispatched("later", dev)
+	for _, id := range []string{"c1", "undelivered", "later"} {
+		l.SetRow(id, timedOutRow())
+	}
+	r := l.Report()
+	want := CauseSplit{NeverAccepted: 2, ResultLost: 1, AfterReinstall: 2} // not the one queued after it
+	if *r.Losses != want || *r.LostCommands != 3 {
+		t.Fatalf("losses %+v lost %v, want %+v and 3", r.Losses, *r.LostCommands, want)
+	}
+}
+
+// The agent still had the result when the run ended: said, and still a loss.
+func TestAResultHeldWhenTheRunEndedIsNamed(t *testing.T) {
+	l := NewLedger()
+	completedRow(l)
+	ran(l, "c1")
+	l.heldAtRunEnd("c1", false)
+	l.SetRow("c1", timedOutRow())
+	if r := l.Report(); *r.LostCommands != 1 || r.Rows.HeldAtRunEnd != 1 {
+		t.Fatalf("report %+v rows %+v", r, r.Rows)
+	}
+	ran(l, "dropped")
+	l.resultDropped("dropped")
+	l.heldAtRunEnd("dropped", true) // new, but a fault lost it, not the end of the run
+	l.SetRow("dropped", timedOutRow())
+	if r := l.Report(); *r.LostCommands != 2 || r.Rows.CutOffByRunEnd != 0 {
+		t.Fatalf("report %+v rows %+v", r, r.Rows)
+	}
+	ran(l, "c2")
+	l.heldAtRunEnd("c2", false) // its acknowledgement was cut off, the row was not
+	l.SetRow("c2", RowState{Status: "completed"})
+	if r := l.Report(); r.Rows.HeldAtRunEnd != 2 {
+		t.Fatalf("a completed row is not held: %+v", r.Rows)
 	}
 }
 

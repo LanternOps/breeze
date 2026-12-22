@@ -200,8 +200,8 @@ func TestKillForgetsTheQueueAndQueuedCommandsAreUncertain(t *testing.T) {
 	cfg := DefaultConfig()
 	rec := newTestRecorder()
 	a := NewAgent(&cfg, rec, Identity{DeviceID: dev}, nil)
-	a.enqueue(agentws.Command{ID: "q1"}, "ws")
-	a.restart()
+	a.enqueue(agentws.Command{ID: "q1"}, "ws", a.store.session())
+	a.restart(false)
 	if len(a.commands) != 0 {
 		t.Fatal("a killed process kept its queue")
 	}
@@ -216,11 +216,11 @@ func TestACommandRefusedByAFullQueueCanBeDeliveredAgain(t *testing.T) {
 	rec := newTestRecorder()
 	a := NewAgent(&cfg, rec, Identity{DeviceID: dev}, nil)
 	for i := range cap(a.commands) {
-		a.enqueue(agentws.Command{ID: fmt.Sprint("fill-", i)}, "ws")
+		a.enqueue(agentws.Command{ID: fmt.Sprint("fill-", i)}, "ws", a.store.session())
 	}
-	a.enqueue(agentws.Command{ID: "late"}, "ws")
+	a.enqueue(agentws.Command{ID: "late"}, "ws", a.store.session())
 	<-a.commands
-	a.enqueue(agentws.Command{ID: "late"}, "ws")
+	a.enqueue(agentws.Command{ID: "late"}, "ws", a.store.session())
 	if len(a.commands) != cap(a.commands) {
 		t.Fatal("the refused command was remembered as seen")
 	}

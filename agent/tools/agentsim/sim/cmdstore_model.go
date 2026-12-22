@@ -153,6 +153,7 @@ func (s *commandStore) session() string {
 	return s.currentLocked()
 }
 
+// hello announces the store. Check SessionID: a restart may have replaced it.
 func (s *commandStore) hello() agentws.ReconcileHello {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -229,6 +230,13 @@ func (s *commandStore) result(id string) *agentws.CommandResult {
 		return c.result
 	}
 	return nil
+}
+
+// lists reports whether the store has a record of id.
+func (s *commandStore) lists(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commands[strings.ToLower(id)] != nil
 }
 
 // ack deletes the stored result of id: the server has it, or does not want it.

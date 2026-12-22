@@ -342,6 +342,7 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 	rec.mu.Unlock()
 	if l := rec.Ledger().Report(); l.Commands > 0 || l.CommanderError != "" {
 		rep.Ledger = l
+		rec.setFailFast(l.Rows.NotReceived)
 	}
 	rep.Reconcile = rec.reconcileReport()
 	if cfg.Faults != (Faults{}) {

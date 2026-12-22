@@ -57,10 +57,22 @@ type wsSession struct {
 	ignoreRA bool // legacy-retry cohort: ignores Retry-After
 	simClose atomic.Int32
 
+	// The live connection's; used only by serve and the frames it reads.
+	link link
+
 	drainMu   sync.Mutex
 	drainSet  bool
 	drainWith time.Duration
 	drainEnds time.Time
+}
+
+// link is what one connection agreed on.
+type link struct {
+	session   string // announced on the upgrade
+	since     time.Time
+	reconnect bool // not the first connection of the run
+	helloSent bool
+	replay    *resultReplay
 }
 
 // newPacerRand is the deterministic per-agent source behind the pacer, so a
@@ -174,7 +186,8 @@ func (s *wsSession) Run(ctx context.Context) {
 	established := 0
 	for ctx.Err() == nil {
 		started := time.Now()
-		conn, status, retryAfter, err := s.dial(ctx)
+		session := s.agent.store.session()
+		conn, status, retryAfter, err := s.dial(ctx, session)
 		if err != nil {
 			rec.WSConnectFailed()
 			if s.ignoreRA {
@@ -188,7 +201,7 @@ func (s *wsSession) Run(ctx context.Context) {
 		rec.WSConnected(established > 0, time.Since(started))
 		established++
 		connStart := nowFn()
-		code := s.serve(ctx, conn)
+		code := s.serve(ctx, conn, link{session: session, since: connStart, reconnect: established > 1})
 		rec.WSDisconnected()
 		// A socket the simulator drops itself (drop-sockets) models a
 		// client-side network drop: no close frame, so abnormal, not local.
@@ -198,9 +211,10 @@ func (s *wsSession) Run(ctx context.Context) {
 	}
 }
 
-func (s *wsSession) dial(ctx context.Context) (*gws.Conn, int, time.Duration, error) {
+func (s *wsSession) dial(ctx context.Context, session string) (*gws.Conn, int, time.Duration, error) {
 	d := gws.Dialer{HandshakeTimeout: wsHandshake, Proxy: http.ProxyFromEnvironment}
 	header := http.Header{"Authorization": {"Bearer " + s.agent.identity().AuthToken}}
+	header.Set(agentws.AgentSessionHeader, session)
 	start := time.Now()
 	conn, resp, err := d.DialContext(ctx, s.url(), header)
 	status := 0
@@ -219,7 +233,7 @@ func (s *wsSession) dial(ctx context.Context) (*gws.Conn, int, time.Duration, er
 // serve runs one socket until it ends and returns the close code the pacer
 // should see: the server's close frame, the code the simulator stood in for
 // (drain-sockets), or 0 when the socket dropped without a close frame.
-func (s *wsSession) serve(ctx context.Context, conn *gws.Conn) int {
+func (s *wsSession) serve(ctx context.Context, conn *gws.Conn, l link) int {
 	s.simClose.Store(0)
 	s.drainMu.Lock()
 	s.drainSet = false // a hint belongs to one socket
@@ -232,6 +246,11 @@ func (s *wsSession) serve(ctx context.Context, conn *gws.Conn) int {
 	rec.SocketUp()
 	s.agent.hub.add(conn, s)
 	stop := make(chan struct{})
+	l.replay = &resultReplay{s: s, stop: stop}
+	s.link = l
+	if s.agent.store.session() != l.session {
+		_ = conn.Close() // the process that dialled was killed meanwhile
+	}
 	defer func() {
 		s.agent.hub.remove(conn)
 		rec.SocketDown()
@@ -308,6 +327,10 @@ func (s *wsSession) handle(data []byte) {
 		s.agent.rec.WSFrame("unparseable")
 		return
 	}
+	if s.handleReconcileFrame(probe.Type, data) {
+		s.agent.rec.WSFrame(probe.Type)
+		return
+	}
 	if (probe.Type == "ack" || probe.Type == "error") && s.handleResultFrame(data) {
 		s.agent.rec.WSFrame(probe.Type)
 		return
@@ -324,10 +347,10 @@ func (s *wsSession) handle(data []byte) {
 		if within, ok := parseDrainFrame(data); ok {
 			s.setDrain(within)
 		}
-	case probe.ID != "" && s.connected.Load(): // false once killed
+	case probe.ID != "":
 		var cmd agentws.Command
 		if json.Unmarshal(data, &cmd) == nil {
-			s.agent.enqueue(cmd, "ws")
+			s.agent.enqueue(cmd, "ws", s.link.session)
 		}
 	default:
 		kind := probe.Type

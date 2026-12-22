@@ -124,6 +124,7 @@ func (c *Commander) readRow(ctx context.Context, deviceID, commandID string) (Ro
 		Data struct {
 			Status string `json:"status"`
 			Result *struct {
+				Status     string `json:"status"`
 				TimedOutBy string `json:"timedOutBy"`
 			} `json:"result"`
 		} `json:"data"`
@@ -132,7 +133,11 @@ func (c *Commander) readRow(ctx context.Context, deviceID, commandID string) (Ro
 	if err == nil && status == http.StatusOK && out.Data.Status == "" {
 		err = fmt.Errorf("command row without a status")
 	}
-	return RowState{Status: out.Data.Status, TimedOut: out.Data.Result != nil && out.Data.Result.TimedOutBy != ""}, status, err
+	row := RowState{Status: out.Data.Status}
+	if res := out.Data.Result; res != nil {
+		row.TimedOut, row.NotReceived = res.TimedOutBy != "", res.Status == "not_received"
+	}
+	return row, status, err
 }
 
 // get is an admin GET that waits out 429s and logs in again on a 401.

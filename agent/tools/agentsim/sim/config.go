@@ -374,7 +374,7 @@ func (c Config) Validate() error {
 			}
 		}
 	}
-	for name, f := range map[string]float64{"--fault-drop-command": c.Faults.DropCommand, "--fault-drop-result": c.Faults.DropResult, "--fault-kill": c.Faults.Kill} {
+	for name, f := range map[string]float64{"--fault-drop-command": c.Faults.DropCommand, "--fault-drop-result": c.Faults.DropResult, "--fault-kill": c.Faults.Kill, "--fault-reinstall": c.Faults.Reinstall} {
 		if f < 0 || f > 1 {
 			errs = append(errs, fmt.Errorf("%s must be in [0,1], got %v", name, f))
 		}

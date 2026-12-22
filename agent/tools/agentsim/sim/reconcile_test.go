@@ -1,0 +1,367 @@
+package sim
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	agentws "github.com/breeze-rmm/agent/internal/websocket"
+)
+
+// reconcileOf is the report section, empty instead of absent.
+func reconcileOf(rec *Recorder) ReconcileReport {
+	if r := rec.reconcileReport(); r != nil {
+		return *r
+	}
+	return ReconcileReport{}
+}
+
+func TestSessionHeaderOnUpgradeAndHeartbeat(t *testing.T) {
+	f := newFakeAPI(t)
+	a, id, _, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return len(f.sessions(id.AgentID, "ws")) == 1 && len(f.sessions(id.AgentID, "http")) >= 1 },
+		"no session on the upgrade or the heartbeat")
+	first := a.store.session()
+	for _, via := range []string{"ws", "http"} {
+		if got := f.sessions(id.AgentID, via); !slices.Equal(slices.Compact(got), []string{first}) {
+			t.Fatalf("%s announced %v, want %s", via, got, first)
+		}
+	}
+	a.restart(false)
+	second := a.store.session()
+	eventually(t, 2*time.Second, func() bool {
+		ws, http := f.sessions(id.AgentID, "ws"), f.sessions(id.AgentID, "http")
+		return second != first && ws[len(ws)-1] == second && http[len(http)-1] == second
+	}, "the restarted agent did not announce its new session")
+}
+
+func TestHelloOnlyWhenCapabilityAdvertised(t *testing.T) {
+	t.Run("old server", func(t *testing.T) {
+		f := newFakeAPI(t)
+		f.setCapabilities("terminal_output_base64")
+		_, id, rec, _ := runAgent(t, f, nil)
+		eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+		if err := f.pushWS(id.AgentID, idA); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, 2*time.Second, func() bool { return f.result(idA) != "" }, "no result")
+		if n := f.frameCount(agentws.ReconcileHelloType); n != 0 {
+			t.Fatalf("%d hellos to a server that did not ask: it answers INVALID_MESSAGE", n)
+		}
+		// A request it had no reason to expect gets no answer either.
+		_ = f.push(id.AgentID, ask(reqA, idA))
+		time.Sleep(100 * ms)
+		if n := f.frameCount(agentws.ReconcileAnswerType); n != 0 || reconcileOf(rec).Hellos != 0 {
+			t.Fatalf("%d answers without a hello", n)
+		}
+	})
+	t.Run("advertised", func(t *testing.T) {
+		f := newFakeAPI(t)
+		f.setCapabilities(agentws.CommandReconcileCapability)
+		a, id, _, _ := runAgent(t, f, nil)
+		eventually(t, 2*time.Second, func() bool { return f.lastHello(id.AgentID) != nil }, "no hello")
+		h := f.lastHello(id.AgentID)
+		if h.SessionID != a.store.session() || !slices.Contains(h.Lineage, h.SessionID) || h.Protocol != agentws.ReconcileProtocol || h.Degraded {
+			t.Fatalf("hello %+v", h)
+		}
+		if ws := f.sessions(id.AgentID, "ws"); ws[len(ws)-1] != h.SessionID {
+			t.Fatalf("the hello names session %s, the upgrade %v", h.SessionID, ws)
+		}
+	})
+}
+
+// A result the server never recorded comes back on every connect until the
+// server acknowledges it, and never after.
+func TestReplayUntilAck(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setRefuseREST(503)
+	f.setSwallowResults(3) // the first send and the replays of two connects vanish
+	_, id, rec, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	if err := f.pushWS(id.AgentID, idA); err != nil {
+		t.Fatal(err)
+	}
+	for sends := 1; sends <= 4; sends++ {
+		eventually(t, 2*time.Second, func() bool { return f.resultFrameCount(idA) == sends }, "the result was not sent again after a reconnect")
+		if sends < 4 {
+			f.dropSockets()
+			eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no reconnect")
+		}
+	}
+	eventually(t, time.Second, func() bool { return f.result(idA) == "ws" }, "not recorded")
+	time.Sleep(50 * ms) // the ack has landed
+	f.dropSockets()
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no reconnect")
+	time.Sleep(150 * ms)
+	if n := f.resultFrameCount(idA); n != 4 {
+		t.Fatalf("%d sends, want 4: an acknowledged result was sent again", n)
+	}
+	r := reconcileOf(rec)
+	if r.ResultReplays != 3 || r.ReconnectToResolutionMs.Count != 1 {
+		t.Fatalf("replays %d, resolved %d, want 3 and 1", r.ResultReplays, r.ReconnectToResolutionMs.Count)
+	}
+	if _, e := rec.Ledger().Counts(idA); e != 1 {
+		t.Fatalf("executions %d", e)
+	}
+}
+
+// The agent also posts a socket-delivered result over REST, and either
+// acknowledgement settles it.
+func TestSocketResultIsAlsoPostedOverREST(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setSwallowResults(-1) // nothing sent on the socket is ever recorded
+	a, id, _, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	if err := f.pushWS(id.AgentID, idA); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 2*time.Second, func() bool { return f.result(idA) == "http" && a.store.result(idA) == nil }, "no REST copy, or it did not settle the result")
+}
+
+func TestReplayIsPaced(t *testing.T) {
+	f := newFakeAPI(t)
+	a, _, rec, _ := runAgent(t, f, func(c *Config) { c.wsPaceScale = 0 }) // real time
+	a.intakeMu.Lock()
+	for range 6 {
+		id := newID()
+		a.store.intake(a.store.session(), command(id))
+		a.store.finish(completed(id))
+	}
+	a.intakeMu.Unlock()
+	replayed := func() uint64 { return reconcileOf(rec).ResultReplays }
+	eventually(t, 15*time.Second, func() bool { return replayed() >= 1 }, "nothing replayed")
+	start := time.Now()
+	eventually(t, 5*time.Second, func() bool { return replayed() == 6 }, "not every result was replayed")
+	if took := time.Since(start); took < 350*ms {
+		t.Fatalf("5 more replays in %s, want one per %s", took, replayInterval)
+	}
+}
+
+func TestModelSurvivesSocketDrop(t *testing.T) {
+	f := newFakeAPI(t)
+	a, id, rec, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	if err := f.pushWS(id.AgentID, idA); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 2*time.Second, func() bool { return f.result(idA) != "" }, "no result")
+	before := a.store.hello()
+	f.dropSockets()
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no reconnect")
+	if after := a.store.hello(); after.SessionID != before.SessionID || after.StoreID != before.StoreID {
+		t.Fatalf("a dropped socket changed the store: %+v after %+v", after, before)
+	}
+	for range 2 {
+		_ = f.pushWS(id.AgentID, idA)
+	}
+	eventually(t, 2*time.Second, func() bool { d, _ := rec.Ledger().Counts(idA); return d == 3 }, "not delivered again")
+	time.Sleep(50 * ms)
+	if _, e := rec.Ledger().Counts(idA); e != 1 {
+		t.Fatalf("executions %d, want 1", e)
+	}
+}
+
+// The heartbeat was sent by a process that has since been killed, so its
+// response, with the commands in it, reaches nobody.
+func TestHeartbeatResponseOfAKilledProcessIsNotDelivered(t *testing.T) {
+	f := newFakeAPI(t)
+	hold := make(chan struct{})
+	a, id, rec, _ := runAgent(t, f, func(c *Config) { c.WSEnabled = false })
+	eventually(t, 2*time.Second, func() bool { return f.count(RouteHeartbeat) >= 1 }, "no heartbeat")
+	f.setHoldHeartbeat(hold)
+	seen := f.count(RouteHeartbeat)
+	eventually(t, 2*time.Second, func() bool { return f.count(RouteHeartbeat) > seen }, "no heartbeat to hold")
+	f.queueHeartbeatCommand(id.AgentID, idA)
+	time.Sleep(20 * ms) // it is past the fake's hold check
+	a.restart(false)
+	f.setHoldHeartbeat(nil)
+	close(hold)
+	eventually(t, 2*time.Second, func() bool { return rec.Ledger().has(idA) }, "the lost command is not in the ledger")
+	time.Sleep(150 * ms)
+	if d, e := rec.Ledger().Counts(idA); d != 0 || e != 0 || a.store.commands[idA] != nil {
+		t.Fatalf("a dead process took a command: deliveries %d executions %d", d, e)
+	}
+	rec.Ledger().SetRow(idA, timedOutRow())
+	if got := rec.Ledger().Report().Losses.NeverAccepted; got != 1 {
+		t.Fatalf("never accepted %d, want 1", got)
+	}
+}
+
+// Held results at the end of a run: only one the run cannot have given time to
+// arrive is the run's fault.
+func TestOnlyAResultFinishedAsTheRunEndedIsCutOff(t *testing.T) {
+	cfg := DefaultConfig()
+	rec := newTestRecorder()
+	a := NewAgent(&cfg, rec, Identity{DeviceID: dev}, nil)
+	for _, id := range []string{idA, idB} {
+		a.enqueue(command(id), "ws", a.store.session())
+		a.store.finish(completed(id))
+		rec.Ledger().ResultStored(id, "completed")
+		rec.Ledger().SetRow(id, timedOutRow())
+	}
+	a.store.commands[idA].readyAt = time.Now().Add(-runEndGrace - time.Second)
+	a.settle(time.Now())
+	r := rec.Ledger().Report()
+	if r.Rows.CutOffByRunEnd != 1 || r.Rows.HeldAtRunEnd != 1 || r.Losses.ResultLost != 1 {
+		t.Fatalf("rows %+v losses %+v", r.Rows, r.Losses)
+	}
+}
+
+func TestFullQueueAnswersWithAFailure(t *testing.T) {
+	f := newFakeAPI(t)
+	a, id, rec, _ := runAgent(t, f, func(c *Config) { c.CommandDelay = time.Minute })
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	for range cap(a.commands) + 1 { // one runs, the rest fill the queue
+		if err := f.pushWS(id.AgentID, newID()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, 2*time.Second, func() bool { return len(a.commands) == cap(a.commands) }, "queue not full")
+	if err := f.pushWS(id.AgentID, idA); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 2*time.Second, func() bool { return f.resultStatusOf(idA) == "failed" }, "a refused command got no answer")
+	_ = f.pushWS(id.AgentID, idA)
+	eventually(t, 2*time.Second, func() bool { d, _ := rec.Ledger().Counts(idA); return d == 2 }, "not delivered again")
+	if _, e := rec.Ledger().Counts(idA); e != 0 {
+		t.Fatal("a refused command ran")
+	}
+}
+
+// The commander stops LedgerDrain before the end, and at most a tenth of the
+// run, so the last commands can finish.
+func TestCommanderStopsBeforeTheRunEnds(t *testing.T) {
+	for name, c := range map[string]struct{ drain, want time.Duration }{
+		"as configured":     {200 * ms, 200 * ms},
+		"at most one tenth": {30 * time.Second, 400 * ms},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFakeAPI(t)
+			cfg := runnerConfig(f, t.TempDir())
+			cfg.Agents, cfg.Commander.PerMinute = 1, 6000 // one every 10 ms
+			cfg.Duration, cfg.LedgerDrain = 4*time.Second, c.drain
+			rep, err := Run(context.Background(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			quiet := rep.StartedAt.Add(cfg.Duration).Sub(f.lastDispatchAt())
+			if quiet < c.want-20*ms || quiet > c.want+500*ms {
+				t.Fatalf("the last command was queued %s before the end, want about %s", quiet, c.want)
+			}
+		})
+	}
+}
+
+// The ledger against a whole exchange, with a server that follows the spec and
+// with servers that do not. The second kind is what a gate must catch.
+func TestLedgerVerdictOfAWholeExchange(t *testing.T) {
+	type verdict struct {
+		conclusive      bool
+		lost            uint64
+		duplicates      uint64
+		neverAccepted   uint64
+		resultLost      uint64
+		uncertain       uint64
+		notReceived     uint64
+		resendsRun      uint64
+		answeredAtLeast agentws.ReconcileState
+	}
+	for name, c := range map[string]struct {
+		faults Faults
+		server func(*reconciler)
+		want   verdict
+	}{
+		"nothing goes wrong":        {want: verdict{conclusive: true}},
+		"the command frame is lost": {faults: Faults{DropCommand: 1}, want: verdict{conclusive: true, resendsRun: 1, answeredAtLeast: agentws.ReconcileNeverAccepted}},
+		"the result is lost in transit": {server: func(r *reconciler) { r.f.setSwallowResults(1); r.f.setRefuseREST(503) },
+			want: verdict{conclusive: true, answeredAtLeast: agentws.ReconcileFinished}},
+		"the agent restarts while running it":    {faults: Faults{Kill: 1}, want: verdict{conclusive: true}},
+		"the agent is reinstalled while running": {faults: Faults{Reinstall: 1}, want: verdict{conclusive: true, uncertain: 1, answeredAtLeast: agentws.ReconcileNeverAccepted}},
+		"the frame is lost for a fail-fast type": {faults: Faults{DropCommand: 1}, server: func(r *reconciler) { r.failFast = true },
+			want: verdict{conclusive: true, notReceived: 1, answeredAtLeast: agentws.ReconcileNeverAccepted}},
+
+		"a server that never asks": {faults: Faults{DropCommand: 1}, server: func(r *reconciler) { r.silent = true },
+			want: verdict{conclusive: true, lost: 1, neverAccepted: 1}},
+		// The agent disowns the id for a request whose answer cannot be believed
+		// yet, and may not say never_accepted to a later one.
+		"a server that asks too early": {faults: Faults{DropCommand: 1}, server: func(r *reconciler) { r.hasty = true },
+			want: verdict{conclusive: true, lost: 1, neverAccepted: 1, answeredAtLeast: agentws.ReconcileIndeterminate}},
+		"a server that believes a new store": {faults: Faults{Reinstall: 1}, server: func(r *reconciler) { r.credulous = true },
+			want: verdict{conclusive: true, duplicates: 1, uncertain: 1, resendsRun: 1, answeredAtLeast: agentws.ReconcileNeverAccepted}},
+		"a server that fails a new store's command as not received": {faults: Faults{Reinstall: 1}, server: func(r *reconciler) { r.credulous, r.failFast = true, true },
+			want: verdict{notReceived: 1, answeredAtLeast: agentws.ReconcileNeverAccepted}},
+		"a server that acknowledges what it did not record": {server: func(r *reconciler) { r.f.setAckOnly(true) },
+			want: verdict{conclusive: true, lost: 1, resultLost: 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFakeAPI(t)
+			r := newReconciler(f)
+			if c.server != nil {
+				c.server(r)
+			}
+			_, id, rec, cancel := runAgent(t, f, func(cfg *Config) { cfg.Faults = c.faults })
+			eventually(t, 2*time.Second, func() bool { return f.lastHello(id.AgentID) != nil }, "no hello")
+			if err := f.pushWS(id.AgentID, newID()); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(1200 * ms) // several asks, and any second run
+			cancel()
+			eventually(t, 2*time.Second, func() bool { rec.mu.Lock(); defer rec.mu.Unlock(); return rec.store.Agents == 1 }, "the agent did not stop")
+			f.setUnansweredRow("failed", true) // the server's timeout
+			completedRow(rec.Ledger())         // a run that delivers nothing is never conclusive
+			joinRows(t, f, rec)
+
+			l, rr := rec.Ledger().Report(), reconcileOf(rec)
+			got := verdict{conclusive: l.Conclusive, duplicates: l.DuplicateExecutions, neverAccepted: l.Losses.NeverAccepted, resultLost: l.Losses.ResultLost,
+				uncertain: l.Losses.Uncertain, notReceived: l.Rows.NotReceived, resendsRun: rr.Resends.Run, answeredAtLeast: c.want.answeredAtLeast}
+			if l.LostCommands != nil {
+				got.lost = *l.LostCommands
+			}
+			if got != c.want {
+				t.Fatalf("verdict %+v\nwant    %+v\nledger %+v rows %+v losses %+v\nreconcile %+v", got, c.want, l, l.Rows, l.Losses, rr)
+			}
+			if s := c.want.answeredAtLeast; s != "" && rr.Answers[string(s)] == 0 {
+				t.Fatalf("no %q among the answers %v", s, rr.Answers)
+			}
+		})
+	}
+}
+
+// A command lost before a reconnect counts from that reconnect, although the
+// store first lists it when the server asks. One lost later does not.
+func TestResolutionCountsACommandTheStoreNeverListed(t *testing.T) {
+	for name, queuedBefore := range map[string]bool{"lost before the reconnect": true, "lost after it": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeAPI(t)
+			newReconciler(f)
+			_, id, rec, _ := runAgent(t, f, func(c *Config) { c.Faults.DropCommand = 1 })
+			eventually(t, 2*time.Second, func() bool { return f.lastHello(id.AgentID) != nil }, "no hello")
+			push := func() {
+				rec.Ledger().Dispatched(idA, id.DeviceID)
+				if err := f.pushWS(id.AgentID, idA); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if queuedBefore {
+				push()
+			}
+			f.dropSockets()
+			eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no reconnect")
+			if !queuedBefore {
+				push()
+			}
+			eventually(t, 3*time.Second, func() bool { return f.result(idA) != "" }, "never sent again")
+			time.Sleep(50 * ms)
+			want := uint64(0)
+			if queuedBefore {
+				want = 1
+			}
+			if got := reconcileOf(rec).ReconnectToResolutionMs.Count; got != want {
+				t.Fatalf("resolved %d, want %d", got, want)
+			}
+		})
+	}
+}
