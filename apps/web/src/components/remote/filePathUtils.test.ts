@@ -10,7 +10,8 @@ import {
   isInsideRemoteFolder,
   joinRemotePath,
   nameComparer,
-  validateFolderName
+  validateFolderName,
+  wouldReplaceParent
 } from './filePathUtils';
 
 describe('isWindowsPath', () => {
@@ -342,6 +343,22 @@ describe('nameComparer', () => {
   });
 });
 
+describe('wouldReplaceParent', () => {
+  it.each([
+    ['/x/foo/foo', '/x', 'linux', true],
+    ['/x/foo/sub/foo', '/x/', 'linux', true],
+    ['/x/foo/a.txt', '/x', 'linux', false],
+    ['/x/foo2/foo', '/x', 'linux', false],
+    ['/x/foo/foo', '/y', 'linux', false],
+    ['/x/Foo/foo', '/x', 'linux', false],
+    ['/x/Foo/foo', '/x', 'macos', true],
+    ['C:\\Data. \\sub\\data', 'c:/', 'windows', true],
+    ['/srv/a..b/a..b', '/srv', 'linux', true],
+  ])('%s into %s on %s: %s', (path, folder, osType, expected) => {
+    expect(wouldReplaceParent(path, folder, osType)).toBe(expected);
+  });
+});
+
 describe('isInsideRemoteFolder', () => {
   it.each([
     ['/srv/data/copy', '/srv/data', 'linux', true],
@@ -351,6 +368,9 @@ describe('isInsideRemoteFolder', () => {
     ['/srv', '/', 'linux', true],
     ['/Users/ann/strasse/x', '/Users/ann/Straße', 'macos', true],
     ['c:/DATA/x', 'C:\\Data', 'windows', true],
+    ['C:\\Data. \\x', 'C:\\Data', 'windows', true],
+    ['C:\\Data', 'C:\\Data .', 'windows', true],
+    ['/srv/data./x', '/srv/data', 'linux', false],
     ['C:\\Data', 'C:\\', 'windows', true],
     ['C:\\', 'C:\\Data', 'windows', false],
   ])('%s in %s on %s: %s', (path, folder, osType, inside) => {

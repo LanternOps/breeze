@@ -288,6 +288,7 @@
       "move": "Fehler beim Verschieben",
       "readFile": "Datei konnte nicht gelesen werden",
       "readTarget": "Der Zielordner konnte nicht gelesen werden. Es wurde nichts kopiert, verschoben oder hochgeladen.",
+      "replacesParent": "Das würde den Ordner ersetzen, in dem ein ausgewähltes Element liegt.",
       "sameFolder": "Die ausgewählten Elemente liegen bereits in diesem Ordner.",
       "targetTooLarge": "Der Zielordner enthält mehr Elemente, als das Gerät auflisten kann. Deshalb ist nicht bekannt, welche Namen es dort schon gibt. Es wurde nichts kopiert, verschoben oder hochgeladen.",
       "upload": "Hochladen fehlgeschlagen",

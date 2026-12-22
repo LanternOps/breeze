@@ -288,6 +288,7 @@
       "move": "Failed to move",
       "readFile": "Failed to read file",
       "readTarget": "The target folder could not be read. Nothing was copied, moved or uploaded.",
+      "replacesParent": "This would replace the folder that a chosen item is in.",
       "sameFolder": "The chosen items are already in this folder.",
       "targetTooLarge": "The target folder holds more items than the device can list, so it is not known which names exist there. Nothing was copied, moved or uploaded.",
       "upload": "Failed to upload",

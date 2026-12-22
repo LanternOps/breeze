@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foldDeviceFileName } from './deviceFileName';
+import { foldDeviceFileName, trimWindowsNames } from './deviceFileName';
 
 describe('foldDeviceFileName', () => {
   it.each([
@@ -14,5 +14,19 @@ describe('foldDeviceFileName', () => {
 
   it.each([['report.txt', 'report1.txt'], ['café.txt', 'cafe.txt'], ['a b', 'ab']])('%s and %s are two', (a, b) => {
     expect(foldDeviceFileName(a)).not.toBe(foldDeviceFileName(b));
+  });
+});
+
+describe('trimWindowsNames', () => {
+  it.each([
+    ['C:\\Data. \\sub .\\a.txt. .', 'C:\\Data\\sub\\a.txt'],
+    ['report.txt.', 'report.txt'],
+    ['C:\\', 'C:\\'],
+    ['C:\\a.b\\c d', 'C:\\a.b\\c d'],
+    ['\\\\server\\share', '\\\\server\\share'],
+    // Not names: they lead somewhere else.
+    ['C:\\a\\..\\b', 'C:\\a\\..\\b'],
+  ])('%j is %j', (path, expected) => {
+    expect(trimWindowsNames(path)).toBe(expected);
   });
 });

@@ -288,6 +288,7 @@
       "move": "Taşınamadı",
       "readFile": "Dosya okunamadı",
       "readTarget": "Hedef klasör okunamadı. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
+      "replacesParent": "Bu işlem, seçilen bir öğenin bulunduğu klasörün yerini alır.",
       "sameFolder": "Seçilen öğeler zaten bu klasörde.",
       "targetTooLarge": "Hedef klasör, cihazın listeleyebileceğinden fazla öğe içeriyor; bu nedenle orada hangi adların bulunduğu bilinmiyor. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
       "upload": "Yükleme başarısız oldu",

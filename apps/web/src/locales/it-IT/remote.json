@@ -288,6 +288,7 @@
       "move": "Impossibile spostare",
       "readFile": "Impossibile leggere il file",
       "readTarget": "Impossibile leggere la cartella di destinazione. Non è stato copiato, spostato né caricato nulla.",
+      "replacesParent": "Questo sostituirebbe la cartella in cui si trova un elemento scelto.",
       "sameFolder": "Gli elementi scelti sono già in questa cartella.",
       "targetTooLarge": "La cartella di destinazione contiene più elementi di quanti il dispositivo possa elencare, quindi non si sa quali nomi esistano già. Non è stato copiato, spostato né caricato nulla.",
       "upload": "Impossibile caricare",

@@ -1,4 +1,4 @@
-import { foldDeviceFileName } from '@breeze/shared';
+import { foldDeviceFileName, trimWindowsNames } from '@breeze/shared';
 
 export type PathBreadcrumb = {
   readonly label: string;
@@ -229,7 +229,7 @@ export function getInitialFilePath(os: DeviceOs): string {
 /** The form in which two names, or two paths, are equal when the device may find one item under both. */
 export function nameComparer(path: string, osType?: string): (value: string) => string {
   // Windows drops dots and spaces at the end of a name when it opens the file.
-  if (isWindowsPath(path)) return (value) => foldDeviceFileName(value.replace(/[. ]+$/, ''));
+  if (isWindowsPath(path)) return (value) => foldDeviceFileName(trimWindowsNames(value));
   return osType === 'macos' || osType === 'darwin' ? foldDeviceFileName : (value) => value;
 }
 
@@ -251,4 +251,13 @@ export function isInsideRemoteFolder(path: string, folder: string, osType?: stri
   const outer = comparablePath(folder, osType);
   const separator = isWindowsPath(folder) ? '\\' : '/';
   return inner === outer || inner.startsWith(outer.endsWith(separator) ? outer : `${outer}${separator}`);
+}
+
+/**
+ * Whether `path`, sent into `folder`, would replace a folder that it lies in:
+ * `/x/foo/foo` into `/x`. The copy would write over what it still has to read.
+ */
+export function wouldReplaceParent(path: string, folder: string, osType?: string): boolean {
+  const target = `${folder}${isWindowsPath(folder) ? '\\' : '/'}${getPathBaseName(path)}`;
+  return !isSameRemoteFolder(path, target, osType) && isInsideRemoteFolder(path, target, osType);
 }

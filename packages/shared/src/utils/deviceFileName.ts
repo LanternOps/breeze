@@ -11,3 +11,12 @@
 export function foldDeviceFileName(name: string): string {
   return name.normalize('NFC').toLowerCase().toUpperCase().normalize('NFC');
 }
+
+/**
+ * A Windows path, or one name, without the dots and spaces at the end of each
+ * part. Windows drops them when it opens a file, so `Data. ` and `Data` are one
+ * entry. The parts `.` and `..` are not names and stay.
+ */
+export function trimWindowsNames(path: string): string {
+  return path.replace(/([^. \\])[. ]+(?=\\|$)/g, '$1');
+}

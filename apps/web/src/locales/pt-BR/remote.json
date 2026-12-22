@@ -288,6 +288,7 @@
       "move": "Falha ao mover",
       "readFile": "Falha ao ler o arquivo",
       "readTarget": "Não foi possível ler a pasta de destino. Nada foi copiado, movido nem enviado.",
+      "replacesParent": "Isso substituiria a pasta em que está um item escolhido.",
       "sameFolder": "Os itens escolhidos já estão nesta pasta.",
       "targetTooLarge": "A pasta de destino contém mais itens do que o dispositivo consegue listar, por isso não se sabe quais nomes já existem nela. Nada foi copiado, movido nem enviado.",
       "upload": "Falha ao enviar",

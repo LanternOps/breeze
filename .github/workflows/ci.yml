@@ -3454,6 +3454,26 @@ jobs:
             if (-not ($out | Select-String -SimpleMatch "--- PASS: $must ")) { throw "$must did not PASS" }
           }
 
+      # File copy and move across junctions and 8.3 short names: a folder must
+      # not be copied into itself through a junction, and a short name must not
+      # replace another file. They run by name for the same reason as the step
+      # above, which also switches short names on for the temp volume. The tests
+      # skip where no junction can be made; here one can, so a skip fails.
+      - name: Run Windows folder copy tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/remote/tools -run '^TestFolder(Junction|ShortName)' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the folder copy tests SKIPPED" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 5) { throw "expected exactly 5 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
       # sd_windows.go/winpriv_windows.go are the HiveNightmare-class fix
       # (CVE-2021-36934) this wave depends on: a rebuilt C:\ with no
       # captured security descriptors gives Authenticated Users Modify on
