@@ -524,6 +524,9 @@ type Command struct {
 	// admitted: intake (admit) has established that this delivery runs the
 	// command.
 	admitted bool
+	// turn is its place among the commands that arrive (intakeOrder), if it has
+	// one.
+	turn *turn
 }
 
 // helperLifecycleController is the subset of *sessionbroker.HelperLifecycleManager
@@ -990,9 +993,12 @@ type Heartbeat struct {
 	handled        handledCommands
 	// ignoredCommands counts the deliveries that were neither run nor answered.
 	ignoredCommands atomic.Uint64
-	// polled takes the commands of heartbeat responses, off the heartbeat's own
-	// goroutine and in order.
-	polled offload.Queue
+	// order has commands go to work in the order they arrived. polled takes those
+	// of heartbeat responses, off the heartbeat's own goroutine. polledMu makes one
+	// step of a place in both, or two beats could wait for each other.
+	order    intakeOrder
+	polled   offload.Queue
+	polledMu sync.Mutex
 	// answers tracks what polled commands get answered beside their own results.
 	// Only tests wait for it.
 	answers sync.WaitGroup
@@ -8527,6 +8533,8 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 		return h.refuseWhileStopping(cmd, identityRestartRefusal)
 	}
 
+	cmd.turn = h.takeTurn(cmd)
+	defer cmd.turn.leave()
 	switch h.admit(&cmd) {
 	case ignored:
 		return duplicateResult(cmd)
@@ -8673,6 +8681,7 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (tools.C
 	cmd = h.stampVerificationReceipt(cmd)
 	pool := h.commandPoolFor(cmd.Type)
 	if pool == nil {
+		cmd.turn.leave()
 		return h.executeCommand(cmd), fateRan
 	}
 
@@ -8680,12 +8689,14 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (tools.C
 	// claimed goes to whichever comes first: a worker starting the command, or
 	// a stop reporting that it never ran.
 	var claimed atomic.Bool
-	if !pool.Submit(func() {
+	taken := pool.Submit(func() {
 		if claimed.Swap(true) {
 			return
 		}
 		resultCh <- h.runTrackedCommand(cmd)
-	}) {
+	})
+	cmd.turn.leave()
+	if !taken {
 		return notRun(poolFullError), fateNeverRan
 	}
 

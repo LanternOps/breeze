@@ -227,20 +227,17 @@ func TestNoSessionNoRefusal(t *testing.T) {
 }
 
 // While the disk is stuck, a command that must be recorded waits for it, as long
-// as it may, and then runs on its record. One that need not be recorded does not
-// wait at all, and its record follows.
+// as it may, and then runs on its record. One that need not be recorded waits for
+// nothing but its turn, and its record follows.
 func TestWhoWaitsForAStuckDisk(t *testing.T) {
 	onEachPath(t, 200, nil, func(t *testing.T, p *intakeAgentProcess, _ *restAPI, deliver func(Command) *websocket.CommandResult) {
 		session := p.commandJournal.Session()
-		p.commandJournal.store.wait = 3 * time.Second
+		p.commandJournal.store.wait = time.Second
 		release := p.stall(t)
-		must := uuid.NewString()
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: must, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}))
-		}()
-		awaitCond(t, "the session to be withdrawn", func() bool { return p.commandJournal.Session() == "" })
+		deliver(Command{ID: uuid.NewString()}) // finds out
+		if p.commandJournal.Session() != "" {
+			t.Fatal("setup: the disk does not count as stuck")
+		}
 		need := uuid.NewString()
 		start := time.Now()
 		if res := deliver(Command{ID: need}); res == nil || res.Status != "completed" {
@@ -249,6 +246,13 @@ func TestWhoWaitsForAStuckDisk(t *testing.T) {
 		if waited := time.Since(start); waited >= p.commandJournal.store.wait {
 			t.Fatalf("waited %v for a disk known to be stuck", waited)
 		}
+		must := uuid.NewString()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: must, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}))
+		}()
+		time.Sleep(p.commandJournal.store.wait + 200*time.Millisecond)
 		p.wantRuns(t, must, 0)
 		release()
 		<-done

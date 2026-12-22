@@ -378,6 +378,11 @@ func (h *Heartbeat) admit(cmd *Command) admission {
 		}
 		return h.handled.addCommand(delivery)
 	}
+	// One that runs does so after all that arrived before it. A refusal and the
+	// answer to a duplicate need not wait.
+	if !refused && !h.hasStoredResult(id) {
+		cmd.turn.await(cancelled)
+	}
 	if h.hasStoredResult(id) || !first() {
 		if recorded {
 			h.adopt(delivery)
@@ -489,6 +494,15 @@ func notRun(reason string) tools.CommandResult {
 // the disk takes longer the beat goes on without them.
 const polledIntakeWait = 5 * time.Second
 
+// takeTurn gives a command its place in the order of arrival. One that never
+// waits for a record has none, and a lifecycle command must not wait for others.
+func (h *Heartbeat) takeTurn(cmd Command) *turn {
+	if !journalable(cmd) || isLifecycleCommand(cmd.Type) {
+		return nil
+	}
+	return h.order.enter()
+}
+
 // takePolled hands the commands of a heartbeat response to their pools, in
 // order. Recording them waits for the disk, so it does not happen here: this
 // runs on the heartbeat. Each command waits for its own record from now on, all
@@ -498,8 +512,10 @@ func (h *Heartbeat) takePolled(cmds []Command) {
 	if len(cmds) == 0 {
 		return
 	}
+	h.polledMu.Lock()
 	for _, cmd := range cmds {
 		cmd.polled = true
+		cmd.turn = h.takeTurn(cmd)
 		decided := make(chan admission, 1)
 		go func() {
 			defer close(decided)
@@ -518,9 +534,11 @@ func (h *Heartbeat) takePolled(cmds []Command) {
 		}
 		h.polled.Add(func() {
 			verdict := <-decided
+			defer cmd.turn.leave()
 			h.routePolled(cmd, verdict)
 		})
 	}
+	h.polledMu.Unlock()
 	timer := time.NewTimer(polledIntakeWait)
 	defer timer.Stop()
 	select {
