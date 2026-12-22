@@ -170,6 +170,41 @@ describe('an entry of another page that the router ignored: the record stays und
   });
 });
 
+describe('a step while the router loads another record', () => {
+  it.each([
+    ['', '/things/a'],
+    [' after a tab change', '/things/a#runs'],
+  ])('Back to it, then Forward before it arrives, reaches the router, and the record keeps its own steps%s', (_name, forward) => {
+    const hook = renderHook(() => useRecordHash());
+    if (forward.endsWith('#runs')) act(() => hook.result.current.openTab('runs'));
+    step('/things/b');
+    const load = leave();
+    hook.rerender();
+    router.mockClear();
+    step(forward);
+    expect(router).toHaveBeenCalledTimes(1); // it stops the load
+    load.abort();
+    hook.rerender();
+    router.mockClear();
+    step('/things/a#devices');
+    expect(router).not.toHaveBeenCalled();
+    step('/things/b');
+    expect(router).toHaveBeenCalledTimes(1);
+  });
+
+  it('Back between two tabs after a click on the other record reaches the router, which stops the load', () => {
+    const hook = renderHook(() => useRecordHash());
+    act(() => hook.result.current.openTab('runs'));
+    const load = leave();
+    step('/things/a');
+    expect(router).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.hash).toBe('');
+    load.abort();
+    step('/things/a#runs');
+    expect(router).toHaveBeenCalledTimes(1);
+  });
+});
+
 it('ends with the page', () => {
   renderHook(() => useRecordHash()).unmount();
   step('/things/a#runs');
