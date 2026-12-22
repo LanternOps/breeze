@@ -404,3 +404,46 @@ describe('MaintenanceTab — copy and test ids (#9634)', () => {
     expect(screen.getByText(/patch policy reboot delay/i)).toBeTruthy();
   });
 });
+
+// Nothing sends these notifications, so the form does not offer them. Saving
+// replaces the whole settings object, and the API fills in a default for a
+// missing field, so the stored values must go back as they were read.
+describe('MaintenanceTab — notifications', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    saveMock.mockResolvedValue({ id: 'link-1', featureType: 'maintenance', featurePolicyId: null, inlineSettings: {} });
+  });
+  const link = (inlineSettings: Record<string, unknown>) =>
+    ({ id: 'link-1', featureType: 'maintenance', featurePolicyId: null, inlineSettings }) as never;
+  const saved = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    return (saveMock.mock.calls[0] as [unknown, { inlineSettings: Record<string, unknown> }])[1].inlineSettings;
+  };
+
+  it('offers no notification setting', () => {
+    render(<MaintenanceTab policyId="policy-1" existingLink={undefined} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    expect(screen.queryByText(/notify/i)).toBeNull();
+    expect(screen.queryByText(/notifications/i)).toBeNull();
+  });
+
+  it('keeps the stored values when something else is changed and saved', async () => {
+    render(
+      <MaintenanceTab
+        policyId="policy-1"
+        existingLink={link({ recurrence: 'daily', windowStart: '02:00', notifyBeforeMinutes: 45, notifyOnStart: false, notifyOnEnd: false })}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('switch', { name: /suppress patching/i }));
+    expect(await saved()).toMatchObject({
+      suppressPatching: true, notifyBeforeMinutes: 45, notifyOnStart: false, notifyOnEnd: false,
+    });
+  });
+
+  it('sends no notification setting for a new window', async () => {
+    render(<MaintenanceTab policyId="policy-1" existingLink={undefined} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    expect(Object.keys(await saved()).filter((key) => key.startsWith('notify'))).toEqual([]);
+  });
+});

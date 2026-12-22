@@ -247,7 +247,7 @@ export default function DnsSecurityEventsTab() {
                     </td>
                     <td className="px-3 py-1.5">
                       {e.deviceId && sourceName != null ? (
-                        <DeviceCell device={{ id: e.deviceId, name: sourceName }} showOrg={false} />
+                        <DeviceCell device={{ id: e.deviceId, name: sourceName, hostname: e.deviceHostname }} showOrg={false} />
                       ) : (
                         sourceName ?? (
                           <span className="text-muted-foreground italic">{t('dnsSecurityDnsSecurityEventsTab.unknown')}</span>

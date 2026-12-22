@@ -20,6 +20,7 @@ import { runAction, ActionError } from "@/lib/runAction";
 import type { YaraThreatRuleView } from "@breeze/shared";
 import { showToast } from "../shared/Toast";
 import AccessDenied from "../shared/AccessDenied";
+import { deviceDisplayLabel, deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
 import ThreatRulePanel from "./ThreatRulePanel";
 import { getThreatDetails } from "./detectionRules/ruleSetsApi";
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
@@ -28,6 +29,7 @@ type ThreatDetailData = {
   id: string;
   deviceId: string;
   deviceName: string;
+  deviceDisplayName?: string | null;
   name: string;
   category: string;
   severity: ThreatSeverity;
@@ -164,7 +166,7 @@ export default function ThreatDetail({
       {
         id: `${threat.id}-detected`,
         title: t("securityThreatDetail.threatDetected"),
-        description: `${threat.name} was detected on ${threat.deviceName}.`,
+        description: `${threat.name} was detected on ${deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName)}.`,
         timestamp: threat.detectedAt,
         icon: AlertTriangle,
       },
@@ -395,7 +397,7 @@ export default function ThreatDetail({
                 <span className="text-muted-foreground">
                   {t("securityThreatDetail.device")}
                 </span>
-                <span className="font-medium">{threat.deviceName}</span>
+                <span className="font-medium">{deviceLabelWithHostname(threat.deviceDisplayName, threat.deviceName)}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">

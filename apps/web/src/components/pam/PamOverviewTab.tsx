@@ -214,7 +214,7 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
                 {data.active.map((r) => (
                   <tr key={r.id} className={rowClass} data-testid={`pam-active-row-${r.id}`}>
                     <td className={`${tdClass} font-medium`}>
-                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId) }} showOrg={false} />
+                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
                   </td>
                     <td className={tdClass}>{r.subjectUsername}</td>
                     <td className={`${tdClass} max-w-[280px] truncate`} title={requestTarget(r)}>

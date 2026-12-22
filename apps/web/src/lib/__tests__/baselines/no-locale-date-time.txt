@@ -13,7 +13,6 @@ components/callerVerification/TicketVerificationBadge.tsx
 components/callerVerification/VerificationStatus.tsx
 components/clientAi/TemplatesTab.tsx
 components/configurationPolicies/ConfigPolicyList.tsx
-components/configurationPolicies/featureTabs/SoftwareCatalogPicker.tsx
 components/devices/CustomFieldImportPreviewTable.tsx
 components/devices/DeviceActivityFeed.tsx
 components/devices/DeviceBootPerformanceTab.tsx

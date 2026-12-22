@@ -129,3 +129,34 @@ describe('ActionsEditor (#5289)', () => {
     expect(screen.getByTestId('count').textContent).toBe('1');
   });
 });
+
+describe('ActionsEditor stored values that are not in the list (#14905)', () => {
+  function StoredHost({ listed }: { listed: boolean }) {
+    const form = useForm({
+      defaultValues: { actions: [{ type: 'run_script', scriptId: 's-far' }, { type: 'deploy_software', catalogId: 'c-far' }] },
+    });
+    return (
+      <FormProvider {...form}>
+        <ActionsEditor
+          name="actions"
+          scripts={listed ? [{ id: 's-far', name: 'Far script' }] : [{ id: 's-1', name: 'First' }]}
+          softwareCatalog={listed ? [{ id: 'c-far', name: 'Far title' }] : []}
+        />
+        <output data-testid="values">{JSON.stringify(form.watch('actions'))}</output>
+      </FormProvider>
+    );
+  }
+  const shown = (name: string) =>
+    (screen.getByRole('combobox', { name }) as HTMLSelectElement).selectedOptions[0]?.textContent;
+
+  it('shows the id, keeps the value, and shows the name once the list holds it', () => {
+    const { rerender } = render(<StoredHost listed={false} />);
+    expect(shown('Script')).toBe('s-far');
+    expect(shown('Software')).toBe('c-far');
+    rerender(<StoredHost listed />);
+    expect(shown('Script')).toBe('Far script');
+    expect(shown('Software')).toBe('Far title');
+    expect(screen.getByTestId('values')).toHaveTextContent('"scriptId":"s-far"');
+    expect(screen.getByTestId('values')).toHaveTextContent('"catalogId":"c-far"');
+  });
+});

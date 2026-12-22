@@ -845,9 +845,9 @@
     },
     "search": {
       "prompt": "Ara Breeze",
-      "placeholder": "Cihazları, komut dosyalarını, uyarıları, ayarları arayın…",
+      "placeholder": "Cihazları, biletleri, komut dosyalarını, uyarıları, ayarları arayın…",
       "searching": "Aranıyor…",
-      "startTyping": "Cihazlar, komut dosyaları, uyarılar ve ayarlar arasında arama yapmak için yazmaya başlayın.",
+      "startTyping": "Cihazlar, biletler, komut dosyaları, uyarılar ve ayarlar arasında arama yapmak için yazmaya başlayın.",
       "noResults": "Sonuç bulunamadı. Farklı bir sorgu deneyin.",
       "navigationHint": "Gezinmek için okları kullanın, açmak için Enter'ı kullanın",
       "closeHint": "Esc kapatılacak",
@@ -1107,6 +1107,11 @@
         "empty": {
           "action": "Monitör oluştur.",
           "prefix": "Henüz ağ denetimi yok."
+        },
+        "emptySite": {
+          "filteredTitle": "Bu sitedeki hiçbir ağ denetimi diğer filtrelerle eşleşmiyor",
+          "hint": "Tüm organizasyonlar için çalışan denetimler ile sitesi ve varlığı olmayan denetimler burada listelenmez.",
+          "title": "Bu site için gösterilecek ağ denetimi yok"
         },
         "errors": {
           "fetchMonitors": "Monitörler getirilemedi",
@@ -1951,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "Toplu onay başarısız oldu. Tekrar dene.",
           "saveEntryFailed": "Giriş kaydedilemedi. Tekrar dene.",
-          "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi. Tekrar dene.",
+          "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi.",
+          "refreshTimesheetFailed": "Zaman çizelgesi yenilenemedi. Aşağıdaki girişler güncel olmayabilir.",
           "deleteEntryFailed": "Giriş silinemedi. Tekrar dene."
         },
         "toasts": {
@@ -2136,6 +2142,11 @@
         "snmp": "SNMP",
         "networkChecks": "Ağ Kontrolleri",
         "emptyAssets": "Hiçbir öğe bulunamadı.",
+        "emptySite": {
+          "allTitle": "Bu sitede ağ varlığı yok",
+          "monitoredHint": "Bu sitede bulunan ancak izlenmeyen varlıklar dahil değildir. Görmek için keşfedilen tüm varlıkları gösterin.",
+          "monitoredTitle": "Bu sitede izlenen varlık yok"
+        },
         "lastSeen": "Son görülme {{time}}",
         "activeRatio": "{{active}}/{{total}} aktif",
         "loadingDetails": "İzleme ayrıntıları yükleniyor...",
@@ -2635,7 +2646,7 @@
           },
           "search": {
             "title": "İstediğiniz şeyi arayın",
-            "description": "Cihazları, komut dosyalarını, uyarıları veya ayarları anında bulmak için Cmd+K tuşlarına basın."
+            "description": "Cihazları, biletleri, komut dosyalarını, uyarıları veya ayarları anında bulmak için Cmd+K tuşlarına basın."
           },
           "switchOrgs": {
             "title": "Kuruluşları değiştir",
@@ -3155,17 +3166,11 @@
       "pageSize": "Sayfa başına satır"
     },
     "states": {
-      "loading": "Yükleniyor…",
       "emptyTitle": "Henüz burada bir şey yok",
-      "noMatchTitle": "Eşleşen sonuç yok",
-      "noMatchDescription": "Başka bir filtre veya arama deneyin.",
       "clearFilters": "Filtreleri temizle",
       "errorTitle": "Liste yüklenemedi",
-      "retry": "Yeniden dene",
       "timeoutTitle": "Listenin yüklenmesi çok uzun sürdü",
-      "timeoutDescription": "Filtreyi daraltın veya yeniden deneyin.",
-      "orgRequiredTitle": "Bir kuruluş seçin",
-      "orgRequiredDescription": "Bu liste aynı anda tek bir kuruluşu gösterir. Sayfanın üstündeki kuruluş seçiciyle birini seçin."
+      "timeoutDescription": "Filtreyi daraltın veya yeniden deneyin."
     },
     "sort": {
       "label": "Sıralama ölçütü",
@@ -3199,6 +3204,32 @@
       "unchanged": "{{formatted}} zaten bu şekilde ayarlı",
       "unchanged_one": "{{formatted}} zaten bu şekilde ayarlı",
       "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı"
+    }
+  },
+  "stateParts": {
+    "loading": "Yükleniyor…",
+    "error": {
+      "title": "Bu içerik yüklenemedi",
+      "timeoutTitle": "Yükleme çok uzun sürdü",
+      "timeoutHint": "Birazdan yeniden deneyin.",
+      "retry": "Yeniden dene"
+    },
+    "noMatch": {
+      "title": "Eşleşen sonuç yok",
+      "titleFor": "Eşleşme yok: {{object}}",
+      "description": "Bir filtreyi kaldırmayı veya aramayı değiştirmeyi deneyin.",
+      "clearFilters": "Filtreleri temizle"
+    },
+    "notFound": {
+      "title": "Bulunamadı: {{object}}",
+      "description": "Silinmiş olabilir veya bağlantı güncel olmayabilir.",
+      "home": "Listeye git"
+    },
+    "missing": {
+      "notReported": "Bildirilmedi",
+      "notApplicable": "Uygulanamaz",
+      "unknown": "Bilinmiyor",
+      "none": "Yok"
     }
   }
 }

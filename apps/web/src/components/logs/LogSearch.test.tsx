@@ -206,6 +206,7 @@ describe('LogSearch result device', () => {
 
     expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.queryByRole('link', { name: 'host-1' })).toBeNull();
+    expect(screen.getByText('host-1')).toHaveAttribute('title', 'host-1');
   });
 
   it('names the link with the device id when the result has no device details', async () => {

@@ -139,7 +139,7 @@ it('delivery pushes only the pre-created command; a retry after an infrastructur
   expect((await loaded(view.id)).command!.status).toBe('pending'); // claim released
 
   await deliverWorkstation(view.id);
-  expect(dispatch).toHaveBeenLastCalledWith(f.device.agentId, expect.objectContaining({ id: command!.id, type: 'caller_verify' }));
+  expect(dispatch).toHaveBeenLastCalledWith(f.device.agentId, expect.objectContaining({ id: command!.id, type: 'caller_verify' }), { recordUnder: undefined });
   expect((await loaded(view.id)).command!.status).toBe('sent');
   await sys(async () => {
     expect(await db.select().from(deviceCommands).where(eq(deviceCommands.deviceId, f.device.id))).toHaveLength(1);

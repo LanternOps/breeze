@@ -845,9 +845,9 @@
     },
     "search": {
       "prompt": "Pesquisar no Breeze",
-      "placeholder": "Pesquisar dispositivos, scripts, alertas e configurações…",
+      "placeholder": "Pesquisar dispositivos, chamados, scripts, alertas e configurações…",
       "searching": "Pesquisando…",
-      "startTyping": "Comece a digitar para pesquisar dispositivos, scripts, alertas e configurações.",
+      "startTyping": "Comece a digitar para pesquisar dispositivos, chamados, scripts, alertas e configurações.",
       "noResults": "Nenhum resultado encontrado. Tente outra busca.",
       "navigationHint": "Use as setas para navegar e Enter para abrir",
       "closeHint": "Esc para fechar",
@@ -1107,6 +1107,11 @@
         "empty": {
           "action": "Criar um monitor.",
           "prefix": "Nenhuma verificação de rede."
+        },
+        "emptySite": {
+          "filteredTitle": "Nenhuma verificação de rede deste local corresponde aos outros filtros",
+          "hint": "As verificações executadas para todas as organizações e as que não têm local nem ativo não aparecem aqui.",
+          "title": "Nenhuma verificação de rede para mostrar neste local"
         },
         "errors": {
           "fetchMonitors": "Falha ao buscar monitores",
@@ -1951,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "Falha na aprovação em massa. Tente novamente.",
           "saveEntryFailed": "Falha ao salvar entrada. Tente novamente.",
-          "loadTimesheetFailed": "Falha ao carregar folha de ponto. Tente novamente.",
+          "loadTimesheetFailed": "Não foi possível carregar a folha de ponto.",
+          "refreshTimesheetFailed": "Não foi possível atualizar a folha de ponto. As entradas abaixo podem estar desatualizadas.",
           "deleteEntryFailed": "Falha ao excluir entrada. Tente novamente."
         },
         "toasts": {
@@ -2136,6 +2142,11 @@
         "snmp": "SNMP",
         "networkChecks": "Verificações de Rede",
         "emptyAssets": "Nenhum ativo encontrado.",
+        "emptySite": {
+          "allTitle": "Nenhum ativo de rede neste local",
+          "monitoredHint": "Os ativos encontrados neste local mas não monitorados não estão incluídos. Mostre todos os ativos descobertos para vê-los.",
+          "monitoredTitle": "Nenhum ativo monitorado neste local"
+        },
         "lastSeen": "Visto pela última vez {{time}}",
         "activeRatio": "{{active}}/{{total}} ativos",
         "loadingDetails": "Carregando detalhes de monitoramento...",
@@ -2635,7 +2646,7 @@
           },
           "search": {
             "title": "Pesquise qualquer coisa",
-            "description": "Pressione Cmd+K para encontrar dispositivos, scripts, alertas ou configurações instantaneamente."
+            "description": "Pressione Cmd+K para encontrar dispositivos, chamados, scripts, alertas ou configurações instantaneamente."
           },
           "switchOrgs": {
             "title": "Troque de organização",
@@ -3155,17 +3166,11 @@
       "pageSize": "Linhas por página"
     },
     "states": {
-      "loading": "Carregando…",
       "emptyTitle": "Ainda não há nada aqui",
-      "noMatchTitle": "Nenhum resultado corresponde",
-      "noMatchDescription": "Tente outro filtro ou outra busca.",
       "clearFilters": "Limpar filtros",
       "errorTitle": "Não foi possível carregar a lista",
-      "retry": "Tentar novamente",
       "timeoutTitle": "A lista demorou demais para carregar",
-      "timeoutDescription": "Restrinja o filtro ou tente novamente.",
-      "orgRequiredTitle": "Escolha uma organização",
-      "orgRequiredDescription": "Esta lista mostra uma organização por vez. Escolha uma no seletor de organização, no topo da página."
+      "timeoutDescription": "Restrinja o filtro ou tente novamente."
     },
     "sort": {
       "label": "Ordenar por",
@@ -3199,6 +3204,32 @@
       "unchanged": "{{formatted}} já estavam assim",
       "unchanged_one": "{{formatted}} já estava assim",
       "unchanged_other": "{{formatted}} já estavam assim"
+    }
+  },
+  "stateParts": {
+    "loading": "Carregando…",
+    "error": {
+      "title": "Não foi possível carregar este conteúdo",
+      "timeoutTitle": "O carregamento demorou demais",
+      "timeoutHint": "Tente novamente em instantes.",
+      "retry": "Tentar novamente"
+    },
+    "noMatch": {
+      "title": "Nenhum resultado corresponde",
+      "titleFor": "Nenhuma correspondência: {{object}}",
+      "description": "Tente remover um filtro ou alterar a busca.",
+      "clearFilters": "Limpar filtros"
+    },
+    "notFound": {
+      "title": "Não encontrado: {{object}}",
+      "description": "O item pode ter sido excluído ou o link está desatualizado.",
+      "home": "Ir para a lista"
+    },
+    "missing": {
+      "notReported": "Não informado",
+      "notApplicable": "Não aplicável",
+      "unknown": "Desconhecido",
+      "none": "Nenhum"
     }
   }
 }

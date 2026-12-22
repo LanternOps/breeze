@@ -124,5 +124,7 @@ describe('VulnerabilitiesPage device display name (#14589)', () => {
     expect(screen.getAllByRole('link', { name: 'Front desk' })[0]).toHaveAttribute('href', '/devices/d1');
     expect(screen.getAllByRole('link', { name: 'HOST-2' })[0]).toHaveAttribute('href', '/devices/d2');
     expect(screen.queryByRole('link', { name: 'HOST-1' })).toBeNull();
+    // Once in the card, once in the table.
+    expect(screen.getAllByText('HOST-1')).toHaveLength(2);
   });
 });

@@ -294,6 +294,7 @@ describe('DnsSecurityEventsTab device display name (#14589)', () => {
     expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.getByRole('link', { name: 'host-b' })).toHaveAttribute('href', '/devices/dev-2');
     expect(screen.queryByRole('link', { name: 'host-a' })).toBeNull();
+    expect(screen.getByText('host-a')).toHaveAttribute('title', 'host-a');
     expect(screen.getByText('source-c')).toBeInTheDocument();
   });
 });

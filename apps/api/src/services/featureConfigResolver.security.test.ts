@@ -5,7 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // featureConfigResolver.test.ts's `vi.mock('../db', ...)` / schema / drizzle-orm
 // factories — vi.mock factories are hoisted, so only literal values live here.
 // ============================================
-const { selectMock } = vi.hoisted(() => ({ selectMock: vi.fn() }));
+const { selectMock, loadDevicePolicySets } = vi.hoisted(() => ({ selectMock: vi.fn(), loadDevicePolicySets: vi.fn() }));
+
+// The schedule's one read of the candidate devices' policies (#14572); its SQL
+// is covered by devicePolicySetBatch.integration.test.ts.
+vi.mock('./devicePolicySetBatch', () => ({ loadDevicePolicySets }));
 
 vi.mock('../db', () => ({
   db: { select: (...args: unknown[]) => selectMock(...(args as [])) },
@@ -100,6 +104,7 @@ import {
   resolveSecurityScanSettingsForDevice,
   resolveAllSecurityScanScheduledDevices,
 } from './featureConfigResolver';
+import { groupPolicySetRows } from './devicePolicySet';
 
 // Generic thenable chain: every method returns itself, and awaiting resolves
 // to `result`. Good enough here because these tests arrange the exact rows
@@ -124,6 +129,24 @@ function mockHierarchyReads(device: Record<string, unknown> | null) {
     .mockReturnValueOnce(makeChain(device ? [device] : []))
     .mockReturnValueOnce(makeChain(device ? [{ partnerId: null }] : []))
     .mockReturnValueOnce(makeChain([]));
+}
+
+type Reach = { policyId: string; level: 'device' | 'organization' | 'partner'; partnerId?: string };
+
+/** The set the batch returns for one device: `reach` in assignment order, each with a `security` link. */
+function policySet(deviceId: string, orgId: string, reach: Reach[]) {
+  const hierarchy = {
+    ...DEVICE, deviceId, orgId, groupIds: [], admittedGroupIds: [], org: { partnerId: 'partner-1', type: 'customer' },
+  };
+  const rows = reach.map(({ policyId, level, partnerId }, i) => ({
+    assignmentId: `assignment-${i}`, level, priority: 0, roleFilter: null, osFilter: null,
+    targetId: { device: deviceId, organization: orgId, partner: 'partner-1' }[level],
+    assignmentCreatedAt: new Date(Date.UTC(2026, 0, i + 1)),
+    policyId, policyName: policyId, policyOrgId: partnerId ? null : orgId, policyPartnerId: partnerId ?? null, parentPolicyId: null,
+    linkId: `link-${policyId}`, featureType: 'security', featurePolicyId: null, inlineSettings: { scheduledScans: true },
+    eventLog: null, hardwareMonitoring: null, patch: null, timeSync: null, onedrive: null,
+  }));
+  return [deviceId, groupPolicySetRows(hierarchy as never, rows as never, ['security'])] as const;
 }
 
 const DEVICE = {
@@ -199,6 +222,7 @@ describe('resolveAllSecurityScanScheduledDevices', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     selectMock.mockReset();
+    loadDevicePolicySets.mockReset().mockResolvedValue(new Map());
   });
 
   it('returns [] when no active config policy carries a security link', async () => {
@@ -245,27 +269,14 @@ describe('resolveAllSecurityScanScheduledDevices', () => {
     selectMock.mockReturnValueOnce(makeChain([{ id: deviceD }]));
     // policyB's 'device' assignment needs no DB read (returns [targetId] directly)
 
-    // Verification: resolveSecurityScanConfigPolicyIdForDevice(deviceD) for
-    // policyA's candidate set, then again for policyB's. Each call is a
-    // loadDeviceHierarchy (3 reads) + the winner-join read. Both policies
-    // compete for the same device, and B (device-level) always wins.
-    for (let i = 0; i < 2; i++) {
-      mockHierarchyReads(DEVICE);
-      selectMock.mockReturnValueOnce(
-        makeChain([
-          {
-            configPolicyId: policyB,
-            assignmentLevel: 'device',
-            assignmentPriority: 0,
-            assignmentCreatedAt: new Date('2026-01-02T00:00:00Z'),
-          },
-        ]),
-      );
-    }
+    loadDevicePolicySets.mockResolvedValue(new Map([
+      policySet(deviceD, 'org-a', [{ policyId: policyA, level: 'organization' }, { policyId: policyB, level: 'device' }]),
+    ]));
 
     const entries = await resolveAllSecurityScanScheduledDevices();
-    const a = entries.find((e) => e.configPolicyId === policyA);
-    expect(a?.deviceIds ?? []).not.toContain(deviceD);
+    expect(entries.map((e) => [e.configPolicyId, e.deviceIds])).toEqual([[policyB, [deviceD]]]);
+    // One lookup for the tick, not one per device and policy.
+    expect(loadDevicePolicySets).toHaveBeenCalledTimes(1);
   });
 
   it('carries the policy ownership axes through so the caller can resolve a timezone', async () => {
@@ -279,17 +290,7 @@ describe('resolveAllSecurityScanScheduledDevices', () => {
     );
     selectMock.mockReturnValueOnce(makeChain([{ configPolicyId: policyId, level: 'device', targetId: deviceId }]));
 
-    mockHierarchyReads(DEVICE);
-    selectMock.mockReturnValueOnce(
-      makeChain([
-        {
-          configPolicyId: policyId,
-          assignmentLevel: 'device',
-          assignmentPriority: 0,
-          assignmentCreatedAt: new Date('2026-01-01T00:00:00Z'),
-        },
-      ]),
-    );
+    loadDevicePolicySets.mockResolvedValue(new Map([policySet(deviceId, 'org-a', [{ policyId, level: 'device' }])]));
 
     const entries = await resolveAllSecurityScanScheduledDevices();
     expect(entries[0]).toHaveProperty('orgId');
@@ -320,30 +321,10 @@ describe('resolveAllSecurityScanScheduledDevices', () => {
     // 4. devices query scoped to those two orgs — one device per org.
     selectMock.mockReturnValueOnce(makeChain([{ id: deviceA }, { id: deviceB }]));
 
-    // Verification runs deviceA and deviceB CONCURRENTLY (Promise.all inside
-    // the resolver's batch loop): both devices run loadDeviceHierarchy +
-    // the winner-join read in lockstep, one `await` apart, so the two
-    // devices' selects interleave COLUMN BY COLUMN (deviceA's device-select,
-    // deviceB's device-select, deviceA's org-select, deviceB's org-select,
-    // ...) rather than device-by-device. Content is identical for both
-    // devices (same generic hierarchy, same winning policy), so pushing two
-    // copies of each shape in query-position order is correct regardless of
-    // which physical device consumes which copy.
-    const winnerRow = {
-      configPolicyId: policyId,
-      assignmentLevel: 'partner',
-      assignmentPriority: 0,
-      assignmentCreatedAt: new Date('2026-01-01T00:00:00Z'),
-    };
-    selectMock
-      .mockReturnValueOnce(makeChain([DEVICE])) // deviceA: device select
-      .mockReturnValueOnce(makeChain([DEVICE])) // deviceB: device select
-      .mockReturnValueOnce(makeChain([{ partnerId: null }])) // deviceA: org select
-      .mockReturnValueOnce(makeChain([{ partnerId: null }])) // deviceB: org select
-      .mockReturnValueOnce(makeChain([])) // deviceA: device-group memberships
-      .mockReturnValueOnce(makeChain([])) // deviceB: device-group memberships
-      .mockReturnValueOnce(makeChain([winnerRow])) // deviceA: winner-join
-      .mockReturnValueOnce(makeChain([winnerRow])); // deviceB: winner-join
+    loadDevicePolicySets.mockResolvedValue(new Map([
+      policySet(deviceA, orgA, [{ policyId, level: 'partner', partnerId }]),
+      policySet(deviceB, orgB, [{ policyId, level: 'partner', partnerId }]),
+    ]));
 
     const entries = await resolveAllSecurityScanScheduledDevices();
     expect(entries).toHaveLength(1);

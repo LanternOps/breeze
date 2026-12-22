@@ -752,11 +752,9 @@
     "filterByDeviceClass": "Cihaz sınıfına göre filtrele"
   },
   "deviceCompare": {
-    "failedToLoadDevices": "Cihazlar yüklenemedi",
     "failedToLoadDeviceDetails": "Cihaz ayrıntıları yüklenemedi",
     "loadingDevices": "Cihazlar yükleniyor...",
     "deviceComparison": "Cihaz Karşılaştırması",
-    "compareHardwareSoftwarePatchesAndConfiguration": "Filonuz genelinde donanım, yazılım, yamalar ve yapılandırmaları karşılaştırın.",
     "exportPdf": "PDF'yi dışa aktar",
     "exportCsv": "CSV'yi dışa aktar",
     "linkCopied": "Bağlantı kopyalandı",
@@ -776,7 +774,6 @@
     "fetchingComparisonData": "Karşılaştırma verileri getiriliyor...",
     "specsAtAGlance": "Bir bakışta teknik özellikler",
     "sideBySideHardwareAndAgent": "Yan yana donanım ve temsilci ayrıntıları.",
-    "devices": "cihazlar",
     "spec": "Özellik",
     "os": "İşletim Sistemi",
     "disk": "Disk",
@@ -789,23 +786,10 @@
     "uniqueTo": "Benzersiz",
     "noUniqueSoftware": "Benzersiz bir yazılım yok.",
     "patchStatusComparison": "Yama durumu karşılaştırması",
-    "trackMissingAndInstalledPatchesPer": "Cihaz başına eksik ve yüklü yamaları takip edin.",
     "patchesTracked": "yamaları takip edildi",
-    "installed": "yüklü",
-    "pending": "beklemede",
-    "missing": "eksik",
-    "missing2": "Eksik:",
     "patch": "Yama",
     "noPatchDataAvailable": "Yama verisi yok.",
-    "installed2": "Yüklendi",
-    "missing3": "Eksik",
     "pending2": "Beklemede",
-    "unknown": "Bilinmiyor",
-    "configurationDiff": "Yapılandırma farkı",
-    "compareConfigurationValuesAcrossDevices": "Cihazlar arasındaki yapılandırma değerlerini karşılaştırın.",
-    "showAllKeys": "Tüm tuşları göster",
-    "key": "Anahtar",
-    "noConfigurationDifferencesDetected": "Hiçbir yapılandırma farklılığı algılanmadı.",
     "performanceComparison": "Performans karşılaştırması",
     "compareCpuRamAndDiskUtilization": "CPU, RAM ve disk kullanım eğilimlerini karşılaştırın.",
     "noPerformanceDataAvailable": "Performans verisi yok.",
@@ -818,19 +802,8 @@
     "deviceCount": "{{count}} cihazlar",
     "deviceCount_one": "{{count}} cihaz",
     "deviceCount_other": "{{count}} cihazlar",
-    "errors": {
-      "fetchDevices": "Cihazlar getirilemedi",
-      "fetchDevice": "Cihaz getirilemedi",
-      "unexpectedResponse": "Beklenmeyen yanıt",
-      "detailsCount": "{{count}} cihazlara ilişkin ayrıntılar yüklenemedi",
-      "detailsCount_one": "{{count}} cihazının ayrıntıları yüklenemedi",
-      "detailsCount_other": "{{count}} cihazlara ilişkin ayrıntılar yüklenemedi"
-    },
     "values": {
-      "device": "Cihaz",
-      "patch": "Yama",
-      "unknown": "Bilinmiyor",
-      "none": "Hiçbiri"
+      "device": "Cihaz"
     },
     "status": {
       "online": "Çevrimiçi",
@@ -853,11 +826,10 @@
       "24h": "Son 24 saat"
     },
     "labels": {
-      "os": "İşletim Sistemi",
       "cpu": "CPU",
       "ram": "RAM",
       "disk": "Disk",
-      "agentVersion": "Temsilci Sürümü"
+      "organization": "Organizasyon"
     },
     "csv": {
       "category": "Kategori",
@@ -867,17 +839,27 @@
       "common": "Ortak",
       "uniqueToDevice": "{{hostname}}'ye özel",
       "patches": "Yamalar",
-      "missingForDevice": "{{hostname}} eksik",
-      "configuration": "Yapılandırma",
-      "filename": "cihaz karşılaştırması-{{timestamp}}.csv"
+      "filename": "cihaz karşılaştırması-{{timestamp}}.csv",
+      "performance": "Performans"
     },
     "report": {
       "title": "Cihaz Karşılaştırma Raporu",
-      "generated": "Oluşturuldu",
-      "noSoftwareData": "Yazılım verisi yok",
-      "configuration": "Yapılandırma"
+      "generated": "Oluşturuldu"
     },
-    "timeRangeSelectLabel": "Zaman aralığı"
+    "timeRangeSelectLabel": "Zaman aralığı",
+    "compareHardwareSoftwarePatchesAndPerformance": "Filonuz genelinde donanım, yazılım, yamalar ve performansı karşılaştırın.",
+    "notReported": "Bildirilmedi",
+    "loadingSoftware": "Yazılımlar yükleniyor...",
+    "loadingPatches": "Yamalar yükleniyor...",
+    "noSoftwareRecorded": "Bu cihazlar için kayıtlı yazılım yok.",
+    "noSoftwareRecordedOnDevice": "Kayıtlı yazılım yok.",
+    "deviceNotRead": "{{hostname}} okunamadı ve karşılaştırmanın dışında bırakıldı.",
+    "tooFewDevicesRead": "Seçilen cihazlardan ikiden azı okunabildi, bu nedenle karşılaştırılacak bir şey yok.",
+    "softwareNotLoaded": "Şu cihazların yazılımları yüklenemedi: {{hostnames}}.",
+    "patchesNotLoaded": "Şu cihazların yamaları yüklenemedi: {{hostnames}}.",
+    "noDataInLast24Hours": "{{hostname}}: son 24 saatte veri yok.",
+    "noDataRecordedInRange": "{{hostname}}: bu aralıkta kaydedilmiş veri yok.",
+    "dataStartsLater": "{{hostname}}: kullanılabilir veriler {{time}} tarihinde, yani bu aralığın başlangıcından sonra başlıyor."
   },
   "deviceComplianceTab": {
     "failedToLoadComplianceStatus": "Uyumluluk durumu yüklenemedi",
@@ -1848,7 +1830,6 @@
     "osDiskUsageUnavailable": "Aracı henüz sistem diskini belirlemedi.",
     "agentOnlyBulkAction": "Yalnızca ajanlı cihazlar için geçerlidir",
     "eligibleOfSelected": "{{count}} / {{total}}",
-    "notApplicable": "Geçerli değil",
     "tableColumns": {
       "class": "Sınıf",
       "type": "Tür",
@@ -5787,12 +5768,14 @@
       "hidden_other": "{{count}} konuk VM gizlendi — genişletmek için tıklayın",
       "guestOf": "{{host}} konağının konuk VM'si"
     },
+    "foldedOutOfView_one": "Bu sayfada daraltılmış {{formatted}} cihaz dahildir",
+    "foldedOutOfView_other": "Bu sayfada daraltılmış {{formatted}} cihaz dahildir",
     "multiboot": {
       "inactive": "· etkin değil",
       "expectedOffline": "Çevrimdışı bekleniyor",
       "lastSeen": "Son görülme {{time}}",
       "agentVersion": "Temsilci v{{version}}",
-      "allOffline": "Bağlantılı çoklu önyükleme profili — bu makinenin tüm önyükleme profilleri çevrimdışıdır.",
+      "allOffline": "Bağlantılı çoklu önyükleme profili — bu makinenin görebildiğiniz tüm önyükleme profilleri çevrimdışıdır.",
       "profileOf": "{{name}} cihazının bağlantılı önyükleme profili",
       "show_one": "{{name}} cihazının çevrimdışı olması beklenen profilini göster",
       "show_other": "{{name}} cihazının çevrimdışı olması beklenen {{count}} profilini göster",

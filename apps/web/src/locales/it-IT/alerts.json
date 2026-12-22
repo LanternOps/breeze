@@ -99,7 +99,8 @@
         "builtin": "predefinito integrato",
         "legacy": "regola di avviso"
       }
-    }
+    },
+    "refreshFailed": "Impossibile aggiornare questo avviso. I dati visualizzati potrebbero non essere aggiornati."
   },
   "alertDetails": {
     "closePanel": "Chiudi pannello",

@@ -1032,7 +1032,7 @@ describe('AGENT_HUMAN_ONLY_ACTIONS (W02-D2, #6756)', () => {
     vi.unstubAllEnvs();
   });
 
-  it('is exactly manage_tags add/remove, the two W11 audit-baseline writes, the W12 uninstall, the W13 device-function set and the W14 legal-document writes, each with a real reason', () => {
+  it('is exactly manage_tags add/remove, the two W11 audit-baseline writes, the W12 uninstall, the fleet-inventory remove and keep_removing_off, the W13 device-function set and the W14 legal-document writes, each with a real reason', () => {
     expect([...AGENT_HUMAN_ONLY_ACTIONS.keys()].sort()).toEqual([
       // W14 PR B (#6784): accounting writes leave the tenant (and overwrite the provider's records).
       'manage_accounting_sync:link_mapping', 'manage_accounting_sync:push', 'manage_accounting_sync:push_bulk',
@@ -1051,6 +1051,9 @@ describe('AGENT_HUMAN_ONLY_ACTIONS (W02-D2, #6756)', () => {
       'manage_device_software:uninstall',
       // W15: billable orders and terminal cancellations require a person.
       'manage_pax8_orders:submit',
+      // #14640: the release runs a removal only for the person who asked for it; turning keep removing off is
+      // organization-wide, which no device-bound run may write.
+      'manage_software_inventory:keep_removing_off', 'manage_software_inventory:remove',
       'manage_tags:add', 'manage_tags:remove',
       // W13 PR B (#6783): tenant-variable values are script inputs.
       'manage_tenant_variables:create', 'manage_tenant_variables:delete', 'manage_tenant_variables:update',
@@ -1160,6 +1163,44 @@ describe('AGENT_HUMAN_ONLY_ACTIONS (W02-D2, #6756)', () => {
     expect(uninstall.disposition).toBe('deny');
     expect(uninstall.reason).toMatch(/never available to agents/);
     expect(checkAgentGuardrails('manage_device_software', { action: 'update', deviceId: 'dev-1', name: 'App' }, policy).disposition).not.toBe('allow');
+  });
+
+  // #14640: removing an application from the fleet inventory is a person's action; previewing and stopping are not.
+  describe('manage_software_inventory removal (#14640)', () => {
+    const tool = 'manage_software_inventory';
+    const policy = policyWith({
+      mode: 'act', toolAllowlist: [tool, `${tool}:remove`, `${tool}:remove_preview`, `${tool}:stop_removal`, `${tool}:keep_removing_off`],
+    });
+    const title = { orgId: 'org-1', softwareName: 'App' };
+
+    it('denies an allowlisted remove, with or without keepRemoving', () => {
+      for (const extra of [{}, { keepRemoving: true }]) {
+        const check = checkAgentGuardrails(tool, { action: 'remove', ...title, deviceIds: ['dev-1'], ...extra }, policy);
+        expect(check.disposition).toBe('deny');
+        expect(check.reason).toMatch(/never available to agents/);
+      }
+    });
+
+    it('denies an allowlisted keep_removing_off', () => {
+      const check = checkAgentGuardrails(tool, { action: 'keep_removing_off', ...title }, policy);
+      expect(check.disposition).toBe('deny');
+      expect(check.reason).toMatch(/never available to agents/);
+    });
+
+    it('the reason says what to do instead', () => {
+      expect(AGENT_HUMAN_ONLY_ACTIONS.get(`${tool}:remove`)).toMatch(/organization-wide.*remove_preview.*bound to devices.*a person starts/);
+      expect(AGENT_HUMAN_ONLY_ACTIONS.get(`${tool}:keep_removing_off`)).toMatch(/an agent reports/);
+    });
+
+    it('control: remove_preview still runs and stop_removal is still a proposal', () => {
+      expect(checkAgentGuardrails(tool, { action: 'remove_preview', ...title }, policy).disposition).toBe('allow');
+      expect(checkAgentGuardrails(tool, { action: 'stop_removal', ...title }, policy).disposition).toBe('propose');
+    });
+
+    it('control: a person\'s removal is still one supervised approval', () => {
+      expect(checkGuardrails(tool, { action: 'remove', ...title, deviceIds: ['dev-1'] }))
+        .toMatchObject({ tier: 3, allowed: true, requiresApproval: true, approvalScope: 'supervised' });
+    });
   });
 
   it.each([

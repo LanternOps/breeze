@@ -1,9 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { AuthSessionExpiredError, useAuthStore } from '../../../stores/auth';
+import { HttpError } from '../../../lib/httpError';
+import { loadErrorFromStatus, loadErrorFromThrown } from '../states/loadError';
 import { showToast } from '../Toast';
 import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
@@ -111,8 +113,10 @@ describe('ObjectList: loading, states and paging', () => {
   it('loads the first page, then draws the table with its columns and the pager', async () => {
     const { source, last } = serverSource();
     renderList({ source });
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(last().query).toMatchObject({ page: 1, pageSize: 50, includeTotal: true, preset: 'ripe', columns: ['name', 'kind'] });
+    // A page that answers within 300 ms never shows the skeleton.
+    expect(screen.queryByTestId('fruit-list-state-loading')).toBeNull();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await settle(last(), { rows: fruits(50), total: 3214 });
     expect(table()).toHaveAttribute('aria-rowcount', '3215');
     expect(within(table()).getAllByRole('columnheader').map((th) => th.textContent?.trim())).toEqual(['', 'Name', 'Kind']);
@@ -317,6 +321,16 @@ describe('ObjectList: loading, states and paging', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('a 400 shows the server message without Retry: the same request fails again', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await act(async () => {
+      calls[0]!.reject({ kind: 'invalid', message: 'Unknown filter field' } satisfies ListLoadError);
+    });
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+  });
+
   it('a timeout asks to narrow the filter and makes bulk actions unavailable', async () => {
     const { source, calls } = serverSource();
     renderList({ source, actions: [action({ id: 'Peel' })] });
@@ -467,10 +481,10 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     switchTo('ring-b');
     expect(calls).toHaveLength(2);
     expect(calls[1]!.query.preset).toBe('ring-b');
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(screen.queryByText('Fruit 0')).toBeNull();
     expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
     expect(screen.queryByTestId('fruit-list-pager-range')).toBeNull();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
 
     await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
     expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
@@ -537,7 +551,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     expect(slow.signal.aborted).toBe(true);
     await settle(slow, { rows: fruits(2, 40), total: 2 });
     expect(screen.queryByText('Fruit 40')).toBeNull();
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await settle(calls[calls.length - 1]!, { rows: fruits(1, 7), total: 1 });
     expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
     expect(screen.queryByText('Fruit 40')).toBeNull();
@@ -575,7 +589,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     const view = render(<ObjectList key="ring-a" {...props('ring-a')} />);
     await settle(calls[0]!, { rows: fruits(2), total: 2 });
     view.rerender(<ObjectList key="ring-b" {...props('ring-b')} />);
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(calls).toHaveLength(2);
     await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
@@ -593,8 +607,8 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     });
     expect(onForbiddenChange).toHaveBeenLastCalledWith(true);
     switchTo('ring-b');
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(onForbiddenChange).toHaveBeenLastCalledWith(false);
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
     expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
   });
@@ -1124,9 +1138,9 @@ describe('ObjectList: a static source the page loads', () => {
   const row = (id: string) => screen.queryByTestId(`fruit-list-table-row-${id}`);
   const bulkAssign = () => action({ id: 'peel', surfaces: ['bulk'] });
 
-  it('shows the loading state until the first rows arrive, then the empty state when there are none', () => {
+  it('shows the loading state until the first rows arrive, then the empty state when there are none', async () => {
     const { rerender, props } = renderList({ source: { kind: 'static', rows: [], loading: true } });
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
     rerender(<ObjectList {...props} source={{ kind: 'static', rows: [], loading: false }} />);
     expect(screen.getByTestId('fruit-list-state-empty')).toBeInTheDocument();
@@ -1242,6 +1256,35 @@ describe('ObjectList: arranged rows (#14460)', () => {
     expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
   });
 
+  it('with hiddenMatchingNote, the "all matching" offer and the bar name the rows left out; "select page" still takes only the drawn (#14316)', async () => {
+    const { source, calls } = serverSource();
+    const note = (count: number) => `${count} out of view`;
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']), hiddenMatchingNote: note });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('49 selected');
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+    expect(screen.getByTestId('fruit-list-page-selected')).toHaveTextContent('All 49 on this page are selected.');
+    expect(screen.getByTestId('fruit-list-matching-note')).toHaveTextContent('1 out of view');
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('All 3,214 matching selected');
+    expect(screen.getByTestId('fruit-list-bulk-note')).toHaveTextContent('1 out of view');
+    // Drawn again, the row is in the set and in view: nothing to name.
+    rerender(<ObjectList {...props} arrangeRows={nest()} />);
+    expect(screen.getByTestId('fruit-list-table-select-f1')).toBeChecked();
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+  });
+
+  it('without hiddenMatchingNote, the offer and the bar say nothing of the rows left out', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']) });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.queryByTestId('fruit-list-matching-note')).toBeNull();
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+  });
+
   it('an "all matching" selection keeps the rows the page stops drawing', async () => {
     const { source, calls } = serverSource();
     const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest() });
@@ -1275,5 +1318,87 @@ describe('ObjectList: arranged rows (#14460)', () => {
     await settle(calls[0]!, { rows: fruits(2), total: 2 });
     expect(screen.getByTestId('fruit-list-table-row-f0')).toHaveTextContent('LEAD');
     expect(screen.getByTestId('fruit-list-table-after-f0')).toHaveTextContent('LINE');
+  });
+});
+
+describe('ObjectList and the shared load error', () => {
+  const reject = async (error: unknown) => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      calls[0]!.reject(error);
+      await Promise.resolve();
+    });
+  };
+
+  it("shows the server's message and no Retry for a refused request", async () => {
+    await reject(loadErrorFromStatus(400, { error: 'Unknown filter field' }));
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+  });
+
+  it("offers no Retry for a 404, and Retry with the message for a 500", async () => {
+    await reject(loadErrorFromStatus(404, { error: 'No such group' }));
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('No such group');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+    cleanup();
+    await reject(loadErrorFromStatus(500, { error: 'The queue is busy' }));
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('The queue is busy');
+    expect(screen.getByTestId('fruit-list-state-retry')).toBeInTheDocument();
+  });
+
+  it('draws a 403 and a timeout as their own states', async () => {
+    await reject(loadErrorFromStatus(403));
+    expect(screen.getByTestId('fruit-list-state-forbidden')).toBeInTheDocument();
+    cleanup();
+    await reject(loadErrorFromStatus(503, { error: 'Took too long', code: 'DB_STATEMENT_TIMEOUT' }));
+    expect(screen.getByTestId('fruit-list-state-timeout')).toHaveTextContent('Took too long');
+  });
+
+  it('classifies a thrown response error a source did not map', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await reject(new HttpError(403, 'Forbidden'));
+    const denied = screen.getByTestId('fruit-list-state-forbidden');
+    expect(denied).toBeInTheDocument();
+    expect(denied).not.toHaveTextContent('403');
+  });
+
+  it('shows no error when the session has ended', async () => {
+    await reject(new AuthSessionExpiredError());
+    expect(screen.queryByRole('alert')).toBeNull();
+    cleanup();
+    await reject(loadErrorFromThrown(new AuthSessionExpiredError()));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('takes the same error from a static source', () => {
+    const onRetry = vi.fn();
+    renderList({
+      source: { kind: 'static', rows: [], error: loadErrorFromStatus(400, { error: 'Unknown filter field' }), onRetry },
+    });
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+  });
+});
+
+describe('ObjectList after Retry', () => {
+  it('shows the loading state at once and keeps focus in the list', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      calls[0]!.reject({ kind: 'network', message: 'down' } satisfies ListLoadError);
+      await Promise.resolve();
+    });
+    const retry = screen.getByTestId('fruit-list-state-retry');
+    retry.focus();
+    await act(async () => void fireEvent.click(retry));
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    const region = screen.getByRole('group', { name: 'Fruit' });
+    expect(region).toHaveFocus();
+    await settle(calls[1]!, { rows: fruits(2), total: 2 });
+    expect(within(region).getByRole('table')).toBeInTheDocument();
+    expect(region).toHaveFocus();
   });
 });

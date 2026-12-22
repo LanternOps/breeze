@@ -2,6 +2,7 @@
  * Types of the shared list: the generic `ObjectList` core and the presets built
  * on it. See docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, C4.
  */
+import type { LoadError } from '../states/loadError';
 import type {
   DeviceListReviewTarget,
   DeviceRowClass,
@@ -87,7 +88,10 @@ export interface Page<Row> {
   classCounts?: Record<string, number>;
 }
 
-/** What a server source rejects with, so the list can pick its state. */
+/**
+ * What a server source rejects with, so the list can pick its state. The
+ * shared `LoadError` (`shared/states/loadError.ts`) is taken as well.
+ */
 export interface ListLoadError {
   kind: 'forbidden' | 'timeout' | 'invalid' | 'network';
   message: string;
@@ -112,7 +116,7 @@ export type ListSource<Row, Q> =
       /** The page is fetching the rows. With no rows yet the list shows its loading state; otherwise it dims them. */
       loading?: boolean;
       /** The page's fetch failed: the list shows the error with Retry, which calls `onRetry`. */
-      error?: ListLoadError | null;
+      error?: ListLoadError | LoadError | null;
       onRetry?(): void;
     };
 

@@ -19,6 +19,8 @@ import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import { FilterSelect } from "../shared/FilterSelect";
 import { fetchWithAuth } from "@/stores/auth";
 import AccessDenied from "../shared/AccessDenied";
+import { DeviceCell } from "../shared/list/DeviceCell";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 type AdminAccount = {
@@ -32,6 +34,7 @@ type AdminAccount = {
 type AdminDevice = {
   deviceId: string;
   deviceName: string;
+  deviceDisplayName?: string | null;
   os: string;
   adminAccounts: AdminAccount[];
   totalAdmins: number;
@@ -324,7 +327,10 @@ export default function AdminAuditPage() {
                           )}
                         </div>
                         <div className="flex-1 px-4 py-3 text-sm font-medium">
-                          {d.deviceName}
+                          <DeviceCell
+                            device={{ id: d.deviceId, name: deviceDisplayLabel(d.deviceDisplayName, d.deviceName, d.deviceId), hostname: d.deviceName }}
+                            showOrg={false}
+                          />
                         </div>
                         <div className="px-4 py-3 text-sm capitalize text-muted-foreground">
                           {d.os}

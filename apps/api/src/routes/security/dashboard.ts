@@ -180,10 +180,11 @@ dashboardRoutes.get(
               return {
                 id: row.deviceId,
                 name: row.deviceName,
+                displayName: row.deviceDisplayName,
                 issue: parsed.issueTypes[0]
               };
             })
-            .filter((row): row is { id: string; name: string; issue: 'default_account' | 'weak_password' | 'stale_account' } => row !== null)
+            .filter((row): row is { id: string; name: string; displayName: string | null; issue: 'default_account' | 'weak_password' | 'stale_account' } => row !== null)
             .slice(0, 10)
         },
         recommendations: (recommendationsResult.error ? [] : recommendationsResult.recommendations).map((rec) => ({
