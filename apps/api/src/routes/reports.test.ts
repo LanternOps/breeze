@@ -255,14 +255,13 @@ vi.mock('../db/schema', () => ({
     retiredAt: 'manualAssets.retiredAt',
     createdAt: 'manualAssets.createdAt'
   },
-  deviceSoftware: {
-    id: 'deviceSoftware.id',
-    name: 'deviceSoftware.name',
-    version: 'deviceSoftware.version',
-    publisher: 'deviceSoftware.publisher',
-    installDate: 'deviceSoftware.installDate',
-    isSystem: 'deviceSoftware.isSystem',
-    deviceId: 'deviceSoftware.deviceId'
+  softwareInventory: {
+    id: 'softwareInventory.id',
+    name: 'softwareInventory.name',
+    version: 'softwareInventory.version',
+    vendor: 'softwareInventory.vendor',
+    installDate: 'softwareInventory.installDate',
+    deviceId: 'softwareInventory.deviceId'
   },
   deviceMetrics: {
     deviceId: 'deviceMetrics.deviceId',
@@ -439,21 +438,31 @@ function mockSoftwareInventoryQueries(rows: Array<{ id: string; deviceId: string
       from: vi.fn().mockReturnValue({
         innerJoin: vi.fn().mockReturnValue({
           where: vi.fn((condition) => ({
-            orderBy: vi.fn().mockReturnValue({
-              limit: vi.fn().mockReturnValue({
-                offset: vi.fn().mockResolvedValue(filterByDeviceSite(rows, condition))
+            groupBy: vi.fn().mockReturnValue({
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockReturnValue({
+                  offset: vi.fn().mockResolvedValue(filterByDeviceSite(rows, condition))
+                })
               })
             })
           }))
         })
       })
     } as any)
+    // The grouped rows, then the count over them.
     .mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
         innerJoin: vi.fn().mockReturnValue({
-          where: vi.fn((condition) => Promise.resolve([{ count: filterByDeviceSite(rows, condition).length }]))
+          where: vi.fn((condition) => ({
+            groupBy: vi.fn().mockReturnValue({
+              as: vi.fn().mockReturnValue(filterByDeviceSite(rows, condition))
+            })
+          }))
         })
       })
+    } as any)
+    .mockReturnValueOnce({
+      from: vi.fn((grouped: unknown[]) => Promise.resolve([{ count: grouped.length }]))
     } as any)
     .mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
