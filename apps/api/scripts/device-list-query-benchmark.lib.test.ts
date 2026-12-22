@@ -15,6 +15,7 @@ function atThreshold(): DeviceListBenchmarkResults {
     latencyP95Ms: {
       allOrgsFirstPage: T.latencyP95MsMax.allOrgsFirstPage,
       allOrgsLastPage: T.latencyP95MsMax.allOrgsLastPage,
+      vmHostsFirstPage200: T.latencyP95MsMax.vmHostsFirstPage200,
       filterSoftware: T.latencyP95MsMax.filterSoftware,
       filterSiteRestricted: T.latencyP95MsMax.filterSiteRestricted,
       filterCustom: T.latencyP95MsMax.filterCustom,
@@ -36,6 +37,12 @@ function atThreshold(): DeviceListBenchmarkResults {
 }
 
 describe('DEVICE_LIST_BENCHMARK_TARGETS', () => {
+  it('holds a page of 200 VM hosts to the first-page target (#14585)', () => {
+    expect(T.latencyP95MsMax.vmHostsFirstPage200).toBe(T.latencyP95MsMax.allOrgsFirstPage);
+    const bad = atThreshold();
+    bad.latencyP95Ms.vmHostsFirstPage200 = 301;
+    expect(evaluateDeviceListBenchmark(bad).misses.join('\n')).toContain('vmHostsFirstPage200');
+  });
   it('pins the software projection case (three-condition filter, version sort) at 600 ms', () => {
     expect(T.latencyP95MsMax.softwareProjection).toBe(600);
   });
