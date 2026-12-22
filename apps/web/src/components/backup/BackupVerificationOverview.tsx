@@ -19,6 +19,7 @@ type RiskFactor = {
 type DeviceReadiness = {
   deviceId: string;
   deviceName?: string | null;
+  deviceHostname?: string | null;
   readinessScore: number;
   estimatedRtoMinutes?: number | null;
   estimatedRpoMinutes?: number | null;
@@ -29,6 +30,7 @@ type Verification = {
   id: string;
   deviceId: string;
   deviceName?: string | null;
+  deviceHostname?: string | null;
   verificationType: string;
   status: string;
   startedAt: string;
@@ -244,7 +246,7 @@ export default function BackupVerificationOverview() {
                 {failures.map((v) => (
                   <tr key={v.id} className="border-b last:border-0">
                     <td className="py-2 pr-4 font-medium text-foreground">
-                      <DeviceCell device={{ id: v.deviceId, name: v.deviceName ?? v.deviceId.slice(0, 8) }} showOrg={false} />
+                      <DeviceCell device={{ id: v.deviceId, name: v.deviceName ?? v.deviceId.slice(0, 8), hostname: v.deviceHostname }} showOrg={false} />
                     </td>
                     <td className="py-2 pr-4 capitalize text-muted-foreground">
                       {v.verificationType.replace(/_/g, ' ')}
@@ -289,7 +291,7 @@ export default function BackupVerificationOverview() {
                 {lowDevices.map((d) => (
                   <tr key={d.deviceId} className="border-b last:border-0">
                     <td className="py-2 pr-4 font-medium text-foreground">
-                      <DeviceCell device={{ id: d.deviceId, name: d.deviceName ?? d.deviceId.slice(0, 8) }} showOrg={false} />
+                      <DeviceCell device={{ id: d.deviceId, name: d.deviceName ?? d.deviceId.slice(0, 8), hostname: d.deviceHostname }} showOrg={false} />
                     </td>
                     <td className={cn('py-2 pr-4 font-semibold', readinessColor(d.readinessScore))}>
                       {d.readinessScore}

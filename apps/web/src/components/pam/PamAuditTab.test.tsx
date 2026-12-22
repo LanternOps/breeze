@@ -268,3 +268,5 @@ describe('PamAuditTab device cell', () => {
     expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
   });
 });
+    expect(screen.getByText('WS-CHARLIE')).toHaveAttribute('title', 'WS-CHARLIE');
+    expect(screen.getAllByText('SNAPSHOT-HOST')).toHaveLength(1);

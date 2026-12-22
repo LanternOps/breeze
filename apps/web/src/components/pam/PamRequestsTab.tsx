@@ -307,7 +307,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
                       {formatDateTime(r.requestedAt)}
                     </td>
                     <td className={`${tdClass} font-medium`}>
-                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId) }} showOrg={false} />
+                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
                   </td>
                     <td className={tdClass}>{r.subjectUsername}</td>
                     <td className={`${tdClass} max-w-[260px]`}>

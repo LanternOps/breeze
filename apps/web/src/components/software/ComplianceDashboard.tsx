@@ -863,7 +863,7 @@ export default function ComplianceDashboard({
                       <td className="px-4 py-2">
                         {row.deviceId && row.deviceName ? (
                           <DeviceCell
-                            device={{ id: row.deviceId, name: row.deviceName }}
+                            device={{ id: row.deviceId, name: row.deviceName, hostname: row.deviceHostname }}
                             showOrg={false}
                           />
                         ) : (
@@ -1069,7 +1069,7 @@ export default function ComplianceDashboard({
             >
               <div>
                 <DeviceCell
-                  device={{ id: row.device.id, name: deviceDisplayLabel(row.device.displayName, row.device.hostname) }}
+                  device={{ id: row.device.id, name: deviceDisplayLabel(row.device.displayName, row.device.hostname), hostname: row.device.hostname }}
                   showOrg={false}
                 />
                 <p className="text-xs text-muted-foreground">
