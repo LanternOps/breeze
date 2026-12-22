@@ -64,6 +64,13 @@ interface Asked {
 /** A row is asked about once per connection and claim, or not at all once it is known to lead nowhere. */
 const caseOf = ({ id, executedAt }: ReconcileRow): string => `${id}:${executedAt.getTime()}`;
 
+/**
+ * The most rows one read looks at for a connection: all it can ever be asked
+ * about, and one request more. A device with more open commands than that is
+ * asked about its newer ones once the older have ended.
+ */
+const MAX_ROWS_READ = RECONCILE_LIMITS.commandsPerRequest * (RECONCILE_LIMITS.requestsPerConnection + 1);
+
 /** This process's connections whose agent said hello: what the sweep looks at. */
 const helloed = new Set<AgentReconcile>();
 
@@ -74,7 +81,8 @@ export class AgentReconcile {
   private ended = false;
   private requestsLeft: number = RECONCILE_LIMITS.requestsPerConnection;
   private readonly outstanding = new Map<string, Asked>();
-  private readonly settled = new Set<string>();
+  /** The cases that are not asked about (again), with the time of their claim. */
+  private readonly settled = new Map<string, number>();
   private readonly timers = new Map<'over_budget' | 'in_flight', ReturnType<typeof setTimeout>>();
   private waitedForInFlight = false;
   private passing = false;
@@ -126,7 +134,26 @@ export class AgentReconcile {
 
   /** How many rows to look at so that one request's worth of new ones is among them. */
   get rowsToRead(): number {
-    return RECONCILE_LIMITS.commandsPerRequest + this.settled.size;
+    return Math.min(RECONCILE_LIMITS.commandsPerRequest + this.settled.size, MAX_ROWS_READ);
+  }
+
+  private settle(row: ReconcileRow): void {
+    this.settled.set(caseOf(row), row.executedAt.getTime());
+  }
+
+  /**
+   * Forget the cases that a read of the open rows, oldest claim first, shows to
+   * have ended: missing from it, though it went past their claim. An ended case
+   * does not open again. An empty read shows nothing: the device may for now be
+   * another than this connection's, with the rows still open.
+   */
+  private forgetEnded(open: readonly ReconcileRow[], limit: number): void {
+    if (open.length === 0) return;
+    const readUpTo = open.length < limit ? Infinity : open.at(-1)!.executedAt.getTime();
+    const stillOpen = new Set(open.map(caseOf));
+    for (const [settled, claimedAt] of this.settled) {
+      if (claimedAt < readUpTo && !stillOpen.has(settled)) this.settled.delete(settled);
+    }
   }
 
   /** Whether the sweep's rows hold one this connection has not been asked about. */
@@ -157,11 +184,13 @@ export class AgentReconcile {
   private async askAboutOpenRows(): Promise<void> {
     const { socket } = this;
     const hello = this.hello!;
-    const open = (await selectReconcileRows([socket], { limit: this.rowsToRead })).get(socket.deviceId) ?? [];
+    const limit = this.rowsToRead;
+    const open = (await selectReconcileRows([socket], { limit })).get(socket.deviceId) ?? [];
+    this.forgetEnded(open, limit);
     const rows = open.filter((row) => {
       if (this.settled.has(caseOf(row))) return false;
       if (worthAsking(row)) return true;
-      this.settled.add(caseOf(row));
+      this.settle(row);
       return false;
     }).slice(0, RECONCILE_LIMITS.commandsPerRequest);
     if (rows.length === 0) return;
@@ -177,7 +206,7 @@ export class AgentReconcile {
       const belief = beliefInNeverAccepted(row, hello, socket.epoch(), evidence);
       if (belief.kind === 'proof') ask.push(row);
       else if (belief.kind === 'in_flight') inFlightMs = Math.max(inFlightMs, belief.waitMs);
-      else this.settled.add(caseOf(row));
+      else this.settle(row);
     }
     if (ask.length > 0) this.request(ask);
     if (inFlightMs > 0 && !this.waitedForInFlight) {
@@ -199,7 +228,7 @@ export class AgentReconcile {
     this.outstanding.set(request.requestId, { at: performance.now(), rows: new Map(rows.map((row) => [row.id.toLowerCase(), row])) });
     this.socket.send(JSON.stringify(request));
     this.requestsLeft -= 1;
-    for (const row of rows) this.settled.add(caseOf(row));
+    for (const row of rows) this.settle(row);
     recordReconcileRequest(rows.length);
   }
 
@@ -253,14 +282,14 @@ export class AgentReconcile {
       let outcome: ReconcileOutcome = 'evidence_unavailable';
       if (evidence) {
         const believed = beliefInNeverAccepted(row, this.hello!, socket.epoch(), evidence).kind === 'proof';
-        outcome = believed ? await this.settle(row, answer) : 'not_believed';
+        outcome = believed ? await this.act(row, answer) : 'not_believed';
       }
       recordReconcileOutcome(outcome);
       if (outcome === 'resent' || outcome === 'not_received') observeReconcileResolution((performance.now() - this.helloAt) / 1_000);
     }
   }
 
-  private async settle(row: ReconcileRow, answer: ReconcileAnswer): Promise<ReconcileOutcome> {
+  private async act(row: ReconcileRow, answer: ReconcileAnswer): Promise<ReconcileOutcome> {
     try {
       switch (reconcilePolicyFor(row.type)) {
         case 'fail_fast':
