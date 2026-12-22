@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // The execution ledger is the oracle for "a command runs at most once and is
@@ -29,10 +31,11 @@ import (
 //   - Cut off: work the run itself ended (the agents stopped holding it, or
 //     before anyone could claim it). Excluded from losses and counted.
 //   - Conclusive: the run delivered something, queued commands to the end, and
-//     every command it knows of has a final row that agrees with what the agent
-//     did (no failed row behind a finished command, no completed row for one that
-//     did not finish, no "not received" for one it accepted). Without that no
-//     loss total is reported, because unknown is not zero.
+//     the final row of every command it knows of is explained by what the agent
+//     did: a timeout, the very result the agent had, or "not received" for one
+//     the agent answered never_accepted for. The ledger never takes the server's
+//     word for an outcome. Without that no loss total is reported, because
+//     unknown is not zero.
 
 // maxReportedIDs bounds the duplicate-execution ids kept in the report.
 const maxReportedIDs = 20
@@ -48,16 +51,20 @@ func rowless(id string) bool {
 type RowState struct {
 	Status   string // device_commands.status
 	TimedOut bool   // the server ended it by timeout (result.timedOutBy)
-	// NotReceived: the server ended it early because the agent proved it never
-	// accepted the command (result.status not_received).
-	NotReceived bool
+	// Result and Error are what the server recorded: result.status, result.error.
+	Result, Error string
 }
+
+// notReceived is the recorded result of a command the server ended early,
+// because the agent proved it never accepted it.
+const notReceived = "not_received"
 
 type ledgerEntry struct {
 	deviceID                   string
 	deliveries, executions     int
 	accepted                   bool
-	result                     string // status of the terminal result the agent has; "" = none
+	result, resultError        string // the terminal result the agent has; "" = none
+	disowned                   bool   // the agent answered never_accepted
 	storeLost, held, dropped   bool
 	row                        *RowState
 	rowNotFound, rowUnreadable bool
@@ -77,6 +84,7 @@ type Ledger struct {
 	runEnd            time.Time
 	claimGrace        time.Duration
 	unknownDispatches uint64
+	unfoundDispatches uint64
 	joinError         string
 	commanderError    string
 	beats             map[string]time.Time // deviceId -> last answered heartbeat
@@ -84,8 +92,18 @@ type Ledger struct {
 
 func NewLedger() *Ledger { return &Ledger{entries: map[string]*ledgerEntry{}} }
 
+// canonicalID is the one spelling the ledger keeps: two spellings of a UUID are
+// one command to the server.
+func canonicalID(id string) string {
+	if parsed, err := uuid.Parse(id); err == nil {
+		return parsed.String()
+	}
+	return id
+}
+
 // entry returns id's record, creating it; the caller holds l.mu.
 func (l *Ledger) entry(id string) *ledgerEntry {
+	id = canonicalID(id)
 	e, ok := l.entries[id]
 	if !ok {
 		e = &ledgerEntry{}
@@ -117,7 +135,7 @@ func (l *Ledger) SetRunEnd(end time.Time, claimGrace time.Duration) {
 }
 
 // Heartbeat notes that deviceID's agent sent a heartbeat at sent and the server
-// answered it.
+// answered it, with whatever status: it could have handed over what waited.
 func (l *Ledger) Heartbeat(deviceID string, sent time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -139,9 +157,9 @@ func (l *Ledger) setCommanderError(msg string) {
 // cutOff marks a command an agent still held when the run ended.
 func (l *Ledger) cutOff(id string) { l.update(id, func(e *ledgerEntry) { e.cut = true }) }
 
-func (l *Ledger) setUnknownDispatches(n uint64) {
+func (l *Ledger) setUnknownDispatches(unknown, unfound uint64) {
 	l.mu.Lock()
-	l.unknownDispatches = n
+	l.unknownDispatches, l.unfoundDispatches = unknown, unfound
 	l.mu.Unlock()
 }
 
@@ -154,8 +172,16 @@ func (l *Ledger) setJoinError(msg string) {
 func (l *Ledger) has(id string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, ok := l.entries[id]
+	_, ok := l.entries[canonicalID(id)]
 	return ok
+}
+
+// isDispatched reports whether id is known as a command the run queued.
+func (l *Ledger) isDispatched(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, ok := l.entries[canonicalID(id)]
+	return ok && e.dispatched
 }
 
 func (l *Ledger) Delivered(id, deviceID string) {
@@ -168,12 +194,15 @@ func (l *Ledger) ExecutionStarted(id string) {
 	l.update(id, func(e *ledgerEntry) { e.accepted = true; e.executions++ })
 }
 
-func (l *Ledger) ExecutionFinished(id string) { l.ResultStored(id, "completed") }
+func (l *Ledger) ExecutionFinished(id string) { l.ResultStored(id, "completed", "") }
 
 // ResultStored notes the terminal result the agent has for id.
-func (l *Ledger) ResultStored(id, status string) {
-	l.update(id, func(e *ledgerEntry) { e.result = status })
+func (l *Ledger) ResultStored(id, status, errText string) {
+	l.update(id, func(e *ledgerEntry) { e.result, e.resultError = status, errText })
 }
+
+// Disowned notes that the agent answered never_accepted for id.
+func (l *Ledger) Disowned(id string) { l.update(id, func(e *ledgerEntry) { e.disowned = true }) }
 
 // undelivered notes a command the server handed to a process that no longer
 // exists, so its row is joined although no delivery reached the agent.
@@ -206,14 +235,15 @@ func (l *Ledger) heldAtRunEnd(id string, tooNew bool) {
 func (l *Ledger) dispatchedBefore(id string, t time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e, ok := l.entries[id]
+	e, ok := l.entries[canonicalID(id)]
 	return ok && e.dispatched && e.dispatchedAt.Before(t)
 }
 
 // commandDropped counts an injected loss of a command frame. The id is kept, so
-// the row is joined although no delivery reached the agent.
+// the row is joined although no delivery reached the agent, and the run's end
+// does not excuse it.
 func (l *Ledger) commandDropped(id, deviceID string) {
-	l.update(id, func(e *ledgerEntry) { e.deviceID = deviceID; l.commandsDropped++ })
+	l.update(id, func(e *ledgerEntry) { e.deviceID = deviceID; e.dropped = true; l.commandsDropped++ })
 }
 
 // resultDropped counts an injected loss of a result. The run's end does not
@@ -232,7 +262,7 @@ func (l *Ledger) killed() {
 func (l *Ledger) Counts(id string) (deliveries, executions int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if e, ok := l.entries[id]; ok {
+	if e, ok := l.entries[canonicalID(id)]; ok {
 		return e.deliveries, e.executions
 	}
 	return 0, 0
@@ -247,7 +277,7 @@ func (l *Ledger) SetRow(id string, row RowState) {
 		if e.row == nil && e.dispatched && e.deliveries == 0 && !l.runEnd.IsZero() {
 			age := l.runEnd.Sub(e.dispatchedAt)
 			if (row.Status == "pending" && age < l.claimGrace && !l.beats[e.deviceID].After(e.dispatchedAt)) ||
-				(row.Status == "sent" && age < min(l.claimGrace, 5*time.Second)) {
+				(row.Status == "sent" && !e.dropped && age < min(l.claimGrace, 5*time.Second)) {
 				e.cut = true
 			}
 		}
@@ -317,20 +347,23 @@ type LedgerRows struct {
 	NotFound   uint64 `json:"notFound"` // delivered ids with no row (rowless command types)
 	Unreadable uint64 `json:"unreadable"`
 	Completed  uint64 `json:"completed"`
-	// CompletedUnfinished: the server holds a result the agent never produced.
-	// CompletedNeverExecuted counts those the ledger never saw run.
-	CompletedUnfinished    uint64 `json:"completedUnfinished"`
+	// CompletedUnproven: the agent did not finish the command, or the row holds
+	// no completed result. CompletedNeverExecuted: the ledger never saw it run.
+	CompletedUnproven      uint64 `json:"completedUnproven"`
 	CompletedNeverExecuted uint64 `json:"completedNeverExecuted"`
 	TimedOut               uint64 `json:"timedOut"`
-	// FailedAsReported: the agent said so (interrupted by a restart, queue full).
+	// FailedAsReported: the row holds the failure the agent reported (interrupted
+	// by a restart, queue full).
 	FailedAsReported uint64 `json:"failedAsReported"`
-	// NotReceived: ended early by the server as never accepted.
-	NotReceived            uint64 `json:"notReceived"`
-	NotReceivedButAccepted uint64 `json:"notReceivedButAccepted"`
-	OtherTerminal          uint64 `json:"otherTerminal"`
-	OpenSent               uint64 `json:"openSent"` // still sent or pending
-	CutOffByRunEnd         uint64 `json:"cutOffByRunEnd"`
-	FailedAfterFinish      uint64 `json:"failedAfterFinish"`
+	// NotReceived: ended early by the server as never accepted. Unproven: the
+	// agent accepted the command, or never answered never_accepted for it.
+	NotReceived         uint64 `json:"notReceived"`
+	NotReceivedUnproven uint64 `json:"notReceivedUnproven"`
+	// OtherTerminal: ended in a way nothing the agent did explains.
+	OtherTerminal     uint64 `json:"otherTerminal"`
+	OpenSent          uint64 `json:"openSent"` // still sent or pending
+	CutOffByRunEnd    uint64 `json:"cutOffByRunEnd"`
+	FailedAfterFinish uint64 `json:"failedAfterFinish"`
 	// HeldAtRunEnd: not completed, and the agent still had the result.
 	HeldAtRunEnd uint64 `json:"heldAtRunEnd"`
 }
@@ -345,21 +378,25 @@ type LedgerFaults struct {
 // LedgerReport is the report's ledger section. LostCommands is present only when
 // Conclusive; Losses and Open (lower bounds until then) only when a row was read.
 type LedgerReport struct {
-	Commands              uint64       `json:"commands"`
-	Deliveries            uint64       `json:"deliveries"`
-	Executions            uint64       `json:"executions"`
-	DuplicateExecutions   uint64       `json:"duplicateExecutions"`
-	DuplicateExecutionIDs []string     `json:"duplicateExecutionIds,omitempty"`
-	TransportDuplicates   uint64       `json:"transportDuplicates"`
-	Rows                  LedgerRows   `json:"rows"`
-	UnknownDispatches     uint64       `json:"unknownDispatches"` // queued or not, id unknown
-	Conclusive            bool         `json:"conclusive"`
-	LostCommands          *uint64      `json:"lostCommands,omitempty"`
-	Losses                *CauseSplit  `json:"losses,omitempty"`
-	Open                  *CauseSplit  `json:"open,omitempty"`
-	Faults                LedgerFaults `json:"faults"`
-	JoinError             string       `json:"joinError,omitempty"`
-	CommanderError        string       `json:"commanderError,omitempty"`
+	Commands              uint64     `json:"commands"`
+	Deliveries            uint64     `json:"deliveries"`
+	Executions            uint64     `json:"executions"`
+	DuplicateExecutions   uint64     `json:"duplicateExecutions"`
+	DuplicateExecutionIDs []string   `json:"duplicateExecutionIds,omitempty"`
+	TransportDuplicates   uint64     `json:"transportDuplicates"`
+	Rows                  LedgerRows `json:"rows"`
+	UnknownDispatches     uint64     `json:"unknownDispatches"` // queued or not, id unknown
+	// UnfoundDispatches: the server did not answer, and its list has no such
+	// command. It was never created, or the server hides it: compare them with
+	// the time the API was down.
+	UnfoundDispatches uint64       `json:"unfoundDispatches"`
+	Conclusive        bool         `json:"conclusive"`
+	LostCommands      *uint64      `json:"lostCommands,omitempty"`
+	Losses            *CauseSplit  `json:"losses,omitempty"`
+	Open              *CauseSplit  `json:"open,omitempty"`
+	Faults            LedgerFaults `json:"faults"`
+	JoinError         string       `json:"joinError,omitempty"`
+	CommanderError    string       `json:"commanderError,omitempty"`
 }
 
 // Report classifies every command seen so far.
@@ -367,6 +404,7 @@ func (l *Ledger) Report() *LedgerReport {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	r := &LedgerReport{Faults: LedgerFaults{CommandsDropped: l.commandsDropped, ResultsDropped: l.resultsDropped, Kills: l.kills, Reinstalls: l.reinstalls}}
+	r.UnfoundDispatches = l.unfoundDispatches
 	r.UnknownDispatches, r.JoinError, r.CommanderError = l.unknownDispatches, l.joinError, l.commanderError
 	var losses, open CauseSplit
 	unresolved := false
@@ -412,20 +450,20 @@ func (l *Ledger) Report() *LedgerReport {
 			if e.executions == 0 {
 				r.Rows.CompletedNeverExecuted++
 			}
-			if e.result != "completed" {
-				r.Rows.CompletedUnfinished++
+			if e.result != "completed" || e.row.Result != "completed" {
+				r.Rows.CompletedUnproven++
 			}
 		case e.open():
 			r.Rows.OpenSent++
 			open.add(e, l.reinstalled[e.deviceID])
-		case e.row.NotReceived:
+		case e.row.Status == "failed" && e.row.Result == notReceived:
 			r.Rows.NotReceived++
-			if e.accepted || e.executions > 0 {
-				r.Rows.NotReceivedButAccepted++
+			if e.accepted || !e.disowned {
+				r.Rows.NotReceivedUnproven++
 			}
 		case e.result == "completed":
 			r.Rows.FailedAfterFinish++
-		case e.row.Status == "failed" && e.result == "failed":
+		case e.row.Status == "failed" && e.result == "failed" && e.row.Result == "failed" && e.row.Error == e.resultError:
 			r.Rows.FailedAsReported++
 		default:
 			r.Rows.OtherTerminal++
@@ -438,7 +476,7 @@ func (l *Ledger) Report() *LedgerReport {
 	if r.Rows.Read > 0 {
 		r.Losses, r.Open = &losses, &open
 		r.Conclusive = !unresolved && r.Deliveries > 0 && r.Rows.OpenSent == 0 && unexplained == 0 &&
-			r.Rows.FailedAfterFinish == 0 && r.Rows.CompletedUnfinished == 0 && r.Rows.NotReceivedButAccepted == 0 &&
+			r.Rows.FailedAfterFinish == 0 && r.Rows.CompletedUnproven == 0 && r.Rows.NotReceivedUnproven == 0 && r.Rows.OtherTerminal == 0 &&
 			r.UnknownDispatches == 0 && r.JoinError == "" && r.CommanderError == ""
 	}
 	if r.Conclusive {

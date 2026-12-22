@@ -69,6 +69,7 @@ type fakeAPI struct {
 	announced    map[string][]string
 	frames       map[string]int // frames received, by type
 	resultStatus map[string]string
+	resultError  map[string]string
 	refuseREST   int    // status answered to a REST result; 0 = accept
 	refusal      string // and its error text
 	holdUpgrade  chan struct{}
@@ -108,7 +109,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	t.Helper()
 	f := &fakeAPI{counts: map[string]int{}, tokens: map[string]string{}, devices: map[string]string{},
 		sockets: map[string]*fakeSocket{}, pending: map[string][]heartbeat.Command{}, results: map[string]string{},
-		announced: map[string][]string{}, frames: map[string]int{}, resultStatus: map[string]string{},
+		announced: map[string][]string{}, frames: map[string]int{}, resultStatus: map[string]string{}, resultError: map[string]string{},
 		notReceived: map[string]bool{}, hellos: map[string]*agentws.ReconcileHello{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(func() { f.dropSockets(); f.srv.Close() })
@@ -210,12 +211,13 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case route == RouteCommandResult:
 		var body struct {
 			Status string `json:"status"`
+			Error  string `json:"error"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
 		refuse, text := f.refuseREST, f.refusal
 		if refuse == 0 && !f.ackOnly {
-			f.recordLocked(pathSegment(r.URL.Path, 5), "http", body.Status)
+			f.recordLocked(pathSegment(r.URL.Path, 5), "http", body.Status, body.Error)
 		}
 		f.mu.Unlock()
 		if refuse != 0 {
@@ -355,6 +357,7 @@ func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
 				Type      string `json:"type"`
 				CommandID string `json:"commandId"`
 				Status    string `json:"status"`
+				Error     string `json:"error"`
 			}
 			_ = json.Unmarshal(data, &frame)
 			f.mu.Lock()
@@ -375,7 +378,7 @@ func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				if !f.ackOnly {
-					f.recordLocked(frame.CommandID, "ws", frame.Status)
+					f.recordLocked(frame.CommandID, "ws", frame.Status, frame.Error)
 				}
 			case agentws.ReconcileHelloType:
 				var h agentws.ReconcileHello
@@ -472,9 +475,9 @@ func (f *fakeAPI) push(agentID string, frame any) error {
 }
 
 // recordLocked keeps the first result of a command, as the server does.
-func (f *fakeAPI) recordLocked(id, via, status string) {
+func (f *fakeAPI) recordLocked(id, via, status, errText string) {
 	if f.results[id] == "" {
-		f.results[id], f.resultStatus[id] = via, status
+		f.results[id], f.resultStatus[id], f.resultError[id] = via, status, errText
 	}
 }
 
@@ -610,12 +613,12 @@ func (f *fakeAPI) commandRow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := pathSegment(r.URL.Path, 5)
-	status, result := "completed", map[string]any{"status": f.resultStatus[id]}
+	status, result := "completed", map[string]any{"status": f.resultStatus[id], "error": f.resultError[id]}
 	switch {
 	case f.resultStatus[id] == "failed":
 		status = "failed"
 	case f.notReceived[id]:
-		status, result = "failed", map[string]any{"status": "not_received"}
+		status, result = "failed", map[string]any{"status": notReceived}
 	case f.results[id] == "":
 		status, result = f.unansweredStatus, nil
 		if status == "" {
@@ -625,7 +628,7 @@ func (f *fakeAPI) commandRow(w http.ResponseWriter, r *http.Request) {
 			result = map[string]any{"status": "timeout", "timedOutBy": "server"}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"status": status, "result": result}})
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"id": id, "status": status, "result": result}})
 }
 
 func (f *fakeAPI) setUnansweredRow(status string, timedOut bool) {

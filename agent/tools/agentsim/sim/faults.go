@@ -41,7 +41,7 @@ func (a *Agent) restart(reinstall bool) {
 		ledger.storesLost(a.identity().DeviceID, a.store.reinstall())
 	} else {
 		for _, id := range a.store.restart() {
-			ledger.ResultStored(id, "failed")
+			ledger.ResultStored(id, "failed", interruptedCommandError)
 		}
 	}
 	a.startProcess()

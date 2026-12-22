@@ -39,6 +39,8 @@ type Agent struct {
 	started  time.Time
 	ws       socket
 	hub      *socketHub // nil = not registered (no drop-sockets action)
+	// ready, when set, is told the device id once the server knows the agent.
+	ready func(deviceID string)
 
 	mu sync.Mutex
 	id Identity
@@ -274,6 +276,9 @@ func (a *Agent) Run(ctx context.Context) {
 	if !a.firstHeartbeat(ctx) {
 		return
 	}
+	if a.ready != nil {
+		a.ready(a.identity().DeviceID)
+	}
 	if a.cfg.StartMode == StartCold {
 		a.sendInventoryBatch(ctx)
 	}
@@ -323,12 +328,14 @@ func (a *Agent) heartbeat(ctx context.Context) int {
 	payload := a.payloads.Heartbeat(a.identity(), simulatedUptime+time.Since(a.started))
 	sent, session := time.Now(), a.store.session()
 	resp, body, err := a.sendFrom(ctx, session, http.MethodPost, a.agentPath("heartbeat"), payload)
+	if _, answered := finalRetryableStatus(err); answered || err == nil {
+		a.rec.Ledger().Heartbeat(a.identity().DeviceID, sent)
+	}
 	if err != nil {
 		return 0
 	}
 	if resp.StatusCode == http.StatusOK {
 		a.rec.HeartbeatOK(a.identity().Index, time.Now())
-		a.rec.Ledger().Heartbeat(a.identity().DeviceID, sent)
 		var hr heartbeat.HeartbeatResponse
 		if json.Unmarshal(body, &hr) == nil {
 			if unifiHint(hr.ConfigUpdate) {
@@ -650,7 +657,7 @@ func (a *Agent) conclude(cmd queuedCommand, status string, exitCode int, errText
 	c := &conclusion{cmd: cmd, proc: a.process(), session: a.store.session(), res: agentws.CommandResult{
 		Type: "command_result", CommandID: cmd.ID, Status: status, ExitCode: exitCode, Stdout: "agentsim", Error: errText}}
 	c.stored = a.store.finish(c.res)
-	a.rec.Ledger().ResultStored(cmd.ID, status)
+	a.rec.Ledger().ResultStored(cmd.ID, status, errText)
 	return c
 }
 

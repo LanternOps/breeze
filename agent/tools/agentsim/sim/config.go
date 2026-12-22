@@ -240,8 +240,8 @@ type Config struct {
 
 	// Faults are injected command, result and process faults (faults.go).
 	Faults Faults
-	// LedgerDrain: the commander stops this long before the run ends (capped at
-	// a tenth of the run), so the last commands can finish.
+	// LedgerDrain: the commander stops this long before the run ends, so the last
+	// commands can finish. The default is capped at a tenth of the run.
 	LedgerDrain time.Duration
 	// LedgerWait: after the run, keep re-reading rows still sent for up to this
 	// long, so the server's timeouts can end them.
@@ -260,6 +260,8 @@ type Gates struct {
 	PoolMinRatio float64       // minimum effective/permits over the event
 	LostPct      float64       // logical requests lost after retries, percent
 }
+
+const defaultLedgerDrain = 30 * time.Second
 
 // DefaultConfig is the smoke-test shape: 20 agents for 3 minutes.
 func DefaultConfig() Config {
@@ -285,7 +287,7 @@ func DefaultConfig() Config {
 		StormPreWindow:    preWindow,
 		TimelineStep:      time.Second,
 		ScrapeInterval:    5 * time.Second,
-		LedgerDrain:       30 * time.Second,
+		LedgerDrain:       defaultLedgerDrain,
 	}
 }
 
@@ -381,6 +383,9 @@ func (c Config) Validate() error {
 	}
 	if c.LedgerDrain < 0 || c.LedgerWait < 0 {
 		errs = append(errs, errors.New("--ledger-drain and --ledger-wait cannot be negative"))
+	}
+	if c.LedgerDrain != defaultLedgerDrain && c.LedgerDrain >= c.Duration {
+		errs = append(errs, errors.New("--ledger-drain must be shorter than --duration"))
 	}
 	g := c.Gates
 	if g.HeartbeatP95 < 0 || g.PoolRecovery < 0 || g.MaxGap < 0 || g.PoolMinRatio < 0 || g.PoolMinRatio > 1 || g.LostPct < 0 || g.LostPct > 100 {

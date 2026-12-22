@@ -64,6 +64,9 @@ func (s *wsSession) answer(req agentws.ReconcileRequest) {
 			a.store.openSince(item.ID, s.link.since)
 		}
 		a.rec.ReconcileAnswered(item.State)
+		if item.State == agentws.ReconcileNeverAccepted {
+			a.rec.Ledger().Disowned(item.ID)
+		}
 	}
 	if s.writeJSON(answer) == nil {
 		a.rec.ReconcileFrame("answer")

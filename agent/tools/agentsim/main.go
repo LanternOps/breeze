@@ -63,7 +63,7 @@ func parseArgs(args []string, getenv func(string) string, dryRun *bool) (sim.Con
 	fs.Float64Var(&cfg.Faults.DropResult, "fault-drop-result", 0, "fraction of result sends lost after the agent wrote them (the stored result is sent again on the next connect, or when the server asks)")
 	fs.Float64Var(&cfg.Faults.Kill, "fault-kill", 0, "fraction of commands during which the agent is restarted, before its result; its command store survives")
 	fs.Float64Var(&cfg.Faults.Reinstall, "fault-reinstall", 0, "as --fault-kill, but the command store is lost too")
-	fs.DurationVar(&cfg.LedgerDrain, "ledger-drain", cfg.LedgerDrain, "stop queueing commands this long before the run ends (capped at a tenth of the run)")
+	fs.DurationVar(&cfg.LedgerDrain, "ledger-drain", cfg.LedgerDrain, "stop queueing commands this long before the run ends (the default is capped at a tenth of the run); with a drop fault use 5m or more: the server asks about a lost command only after 45 s to 3 min")
 	fs.DurationVar(&cfg.LedgerWait, "ledger-wait", 0, "after the run, wait up to this long for rows still sent to time out")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
@@ -206,11 +206,17 @@ func printLedger(w io.Writer, l *sim.LedgerReport) {
 	if r.HeldAtRunEnd > 0 {
 		_, _ = fmt.Fprintf(w, "  WARNING: the agents still held %d result(s) the server had not acknowledged when the run ended\n", r.HeldAtRunEnd)
 	}
-	if r.CompletedUnfinished > 0 {
-		_, _ = fmt.Fprintf(w, "  WARNING: %d completed row(s) for commands the agent did not finish (%d never executed)\n", r.CompletedUnfinished, r.CompletedNeverExecuted)
+	if r.CompletedUnproven > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d completed row(s) without a result of the agent behind them (%d never executed)\n", r.CompletedUnproven, r.CompletedNeverExecuted)
 	}
-	if r.NotReceivedButAccepted > 0 {
-		_, _ = fmt.Fprintf(w, "  WARNING: %d row(s) ended as not received although the agent accepted the command\n", r.NotReceivedButAccepted)
+	if r.NotReceivedUnproven > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d row(s) ended as not received although the agent did not say so\n", r.NotReceivedUnproven)
+	}
+	if r.OtherTerminal > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d row(s) ended in a way nothing the agents did explains\n", r.OtherTerminal)
+	}
+	if l.UnfoundDispatches > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d dispatch(es) got no answer and left no row; check them against the time the API was down\n", l.UnfoundDispatches)
 	}
 	if r.FailedAfterFinish > 0 {
 		_, _ = fmt.Fprintf(w, "  WARNING: %d finished command(s) have a failed row\n", r.FailedAfterFinish)

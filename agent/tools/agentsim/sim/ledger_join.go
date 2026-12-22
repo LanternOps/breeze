@@ -33,11 +33,16 @@ func (c *Commander) joinRows(ctx context.Context, l *Ledger, wait time.Duration)
 	}
 	c.findUnknownDispatches(ctx, l)
 	deadline := time.Now().Add(wait)
-	retries := 0
+	retries, relisted := 0, false
 	for {
 		targets, _ := l.joinTargets()
 		if len(targets) == 0 {
-			return nil
+			if relisted {
+				return nil
+			}
+			relisted = true
+			c.findUnknownDispatches(ctx, l) // a row can be committed after the first list
+			continue
 		}
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, joinWorkers)
@@ -61,7 +66,7 @@ func (c *Commander) joinRows(ctx context.Context, l *Ledger, wait time.Duration)
 		left, unread := l.joinTargets()
 		switch {
 		case len(left) == 0:
-			return nil
+			continue
 		case time.Now().Before(deadline):
 		case unread && retries < unreadRetries:
 			retries++
@@ -78,18 +83,24 @@ func (c *Commander) joinRows(ctx context.Context, l *Ledger, wait time.Duration)
 // lost, and adds the rows this run created but never learned the id of.
 func (c *Commander) findUnknownDispatches(ctx context.Context, l *Ledger) {
 	devices, since, started := c.unknown()
-	var left uint64
+	var left, unfound uint64
 	for deviceID, n := range devices {
 		if err := c.addUnknownRows(ctx, l, deviceID, since, started); err != nil {
 			left += n
+		} else if found := c.found[deviceID]; found < n {
+			unfound += n - found
 		}
 	}
-	l.setUnknownDispatches(left)
+	l.setUnknownDispatches(left, unfound)
 }
 
+// addUnknownRows also counts what it adds, in c.found.
 func (c *Commander) addUnknownRows(ctx context.Context, l *Ledger, deviceID string, since, started time.Time) error {
 	if since.IsZero() {
 		return fmt.Errorf("no server clock to tell this run's rows from earlier ones")
+	}
+	if c.found == nil {
+		c.found = map[string]uint64{}
 	}
 	for page := 1; ; page++ {
 		var out struct {
@@ -108,8 +119,9 @@ func (c *Commander) addUnknownRows(ctx context.Context, l *Ledger, deviceID stri
 			// The Date header has whole seconds.
 			if row.CreatedAt.Before(since.Add(-2 * time.Second)) {
 				older = true
-			} else if row.Type == c.Cfg.CommandType && !l.has(row.ID) {
+			} else if row.Type == c.Cfg.CommandType && !l.isDispatched(row.ID) {
 				l.dispatchedAt(row.ID, deviceID, started.Add(row.CreatedAt.Sub(since)))
+				c.found[deviceID]++
 			}
 		}
 		if older || len(out.Data) < listPageSize {
@@ -122,20 +134,22 @@ func (c *Commander) addUnknownRows(ctx context.Context, l *Ledger, deviceID stri
 func (c *Commander) readRow(ctx context.Context, deviceID, commandID string) (RowState, int, error) {
 	var out struct {
 		Data struct {
+			ID     string `json:"id"`
 			Status string `json:"status"`
 			Result *struct {
 				Status     string `json:"status"`
+				Error      string `json:"error"`
 				TimedOutBy string `json:"timedOutBy"`
 			} `json:"result"`
 		} `json:"data"`
 	}
 	status, err := c.get(ctx, "/api/v1/devices/"+deviceID+"/commands/"+commandID, &out)
-	if err == nil && status == http.StatusOK && out.Data.Status == "" {
-		err = fmt.Errorf("command row without a status")
+	if err == nil && status == http.StatusOK && (out.Data.Status == "" || canonicalID(out.Data.ID) != canonicalID(commandID)) {
+		err = fmt.Errorf("asked for command %s, got the row of %q with status %q", commandID, out.Data.ID, out.Data.Status)
 	}
 	row := RowState{Status: out.Data.Status}
 	if res := out.Data.Result; res != nil {
-		row.TimedOut, row.NotReceived = res.TimedOutBy != "", res.Status == "not_received"
+		row.TimedOut, row.Result, row.Error = res.TimedOutBy != "", res.Status, res.Error
 	}
 	return row, status, err
 }

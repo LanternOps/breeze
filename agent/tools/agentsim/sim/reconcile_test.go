@@ -2,6 +2,7 @@ package sim
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -348,7 +349,7 @@ func TestOnlyAResultFinishedAsTheRunEndedIsCutOff(t *testing.T) {
 	for _, id := range []string{idA, idB} {
 		a.enqueue(command(id), "ws", a.store.session())
 		a.store.finish(completed(id))
-		rec.Ledger().ResultStored(id, "completed")
+		rec.Ledger().ResultStored(id, "completed", "")
 		rec.Ledger().SetRow(id, timedOutRow())
 	}
 	a.store.commands[idA].readyAt = time.Now().Add(-runEndGrace - time.Second)
@@ -515,5 +516,27 @@ func TestResolutionCountsACommandTheStoreNeverListed(t *testing.T) {
 				t.Fatalf("resolved %d, want %d", got, want)
 			}
 		})
+	}
+}
+
+// A server that fails every heartbeat of an agent with a command waiting has had
+// its chance to hand it over: the end of the run does not excuse the command.
+func TestClaimThatAlwaysFailsIsNotCutOff(t *testing.T) {
+	f := newFakeAPI(t)
+	bend(f, func(w http.ResponseWriter, r *http.Request) bool {
+		if RouteKey(r.Method, r.URL.Path) != RouteHeartbeat {
+			return false
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		return true
+	})
+	_, id, rec, cancel := runAgent(t, f, func(c *Config) { c.WSEnabled = false })
+	rec.Ledger().Dispatched(idA, id.DeviceID)
+	time.Sleep(400 * ms) // several heartbeats
+	cancel()
+	rec.Ledger().SetRunEnd(time.Now(), time.Minute)
+	rec.Ledger().SetRow(idA, RowState{Status: "pending"})
+	if r := rec.Ledger().Report(); r.Rows.CutOffByRunEnd != 0 || r.Open.NeverAccepted != 1 {
+		t.Fatalf("rows %+v open %+v", r.Rows, r.Open)
 	}
 }
