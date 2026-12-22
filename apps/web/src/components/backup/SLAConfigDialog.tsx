@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
-import BackupLoadError from './BackupLoadError';
+import { ErrorState } from '../shared/states/ErrorState';
 import '../../lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -291,9 +291,9 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
             {scopeMode === 'groups' && (
               <div className="mt-2 max-h-32 overflow-y-auto rounded-md border bg-muted/10 p-2">
                 {groupsState === 'failed' ? (
-                  <BackupLoadError
+                  <ErrorState
                     testId="sla-groups-error"
-                    message={t('sLAConfigDialog.deviceGroupsFailed')}
+                    title={t('sLAConfigDialog.deviceGroupsFailed')}
                     onRetry={() => void fetchGroups()}
                   />
                 ) : groupsState === 'loading' ? (

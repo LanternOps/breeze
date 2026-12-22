@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import SLAConfigDialog from './SLAConfigDialog';
-import BackupLoadError from './BackupLoadError';
+import { ErrorState } from '../shared/states/ErrorState';
 import { handleActionError, runAction } from '../../lib/runAction';
 import MaturityBadge from '../shared/MaturityBadge';
 import { formatPercent } from '@/lib/i18n/format';
@@ -191,7 +191,7 @@ export default function SLADashboard() {
     <div className="space-y-6">
       <MaturityBadge feature="backup_sla" variant="banner" disclaimer={"Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."} />
       {failed.figures && (
-        <BackupLoadError testId="sla-figures-error" message={t('sLADashboard.figuresFailed')} onRetry={fetchData} />
+        <ErrorState testId="sla-figures-error" title={t('sLADashboard.figuresFailed')} onRetry={fetchData} />
       )}
 
       {/* Summary Cards */}
@@ -273,7 +273,9 @@ export default function SLADashboard() {
         </div>
 
         {failed.configs ? (
-          <BackupLoadError className="mt-4" testId="sla-configs-error" message={t('sLADashboard.configsFailed')} onRetry={fetchData} />
+          <div className="mt-4">
+            <ErrorState testId="sla-configs-error" title={t('sLADashboard.configsFailed')} onRetry={fetchData} />
+          </div>
         ) : configs.length === 0 ? (
           <p className="mt-4 text-sm text-muted-foreground">{t('sLADashboard.noSlaConfigurationsDefined')}</p>
         ) : (
@@ -339,7 +341,9 @@ export default function SLADashboard() {
       <div className="rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="font-semibold">{t('sLADashboard.breachEvents')}</h3>
         {failed.events ? (
-          <BackupLoadError className="mt-4" testId="sla-events-error" message={t('sLADashboard.eventsFailed')} onRetry={fetchData} />
+          <div className="mt-4">
+            <ErrorState testId="sla-events-error" title={t('sLADashboard.eventsFailed')} onRetry={fetchData} />
+          </div>
         ) : events.length === 0 ? (
           <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
             <CheckCircle2 className="h-4 w-4 text-success" />

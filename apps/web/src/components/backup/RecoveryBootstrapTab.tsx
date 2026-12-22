@@ -28,7 +28,7 @@ import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../share
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useOrgScope } from '@/hooks/useOrgScope';
-import BackupLoadError from './BackupLoadError';
+import { ErrorState } from '../shared/states/ErrorState';
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
 import RestoreResultNotices, { isAdvisoryRestoreWarning } from './RestoreResultNotices';
 import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
@@ -1208,9 +1208,9 @@ function RecoveryBootstrap() {
                     ))}
                 </select>
                 {snapshotsFailed && (
-                  <BackupLoadError
+                  <ErrorState
                     testId="recovery-snapshots-error"
-                    message={t('recoveryBootstrapTab.failedToLoadSnapshots')}
+                    title={t('recoveryBootstrapTab.failedToLoadSnapshots')}
                     onRetry={() => void loadSnapshots()}
                   />
                 )}
@@ -1494,12 +1494,13 @@ function RecoveryBootstrap() {
                     <p className="mt-3 text-sm text-muted-foreground">{t('recoveryBootstrapTab.noRecoveryBundlesHaveBeenCreatedForThis')}</p>
                   )}
                   {bundlesFailed && (
-                    <BackupLoadError
-                      className="mt-3"
-                      testId="recovery-bundles-error"
-                      message={t('recoveryBootstrapTab.failedToLoadRecoveryBundles')}
-                      onRetry={() => void refreshArtifacts()}
-                    />
+                    <div className="mt-3">
+                      <ErrorState
+                        testId="recovery-bundles-error"
+                        title={t('recoveryBootstrapTab.failedToLoadRecoveryBundles')}
+                        onRetry={() => void refreshArtifacts()}
+                      />
+                    </div>
                   )}
                 </div>
 
@@ -1562,12 +1563,13 @@ function RecoveryBootstrap() {
                       {t('recoveryBootstrapTab.noBootableRecoveryMediaHasBeenCreatedFor')} </p>
                   )}
                   {bootMediaFailed && (
-                    <BackupLoadError
-                      className="mt-3"
-                      testId="recovery-boot-media-error"
-                      message={t('recoveryBootstrapTab.failedToLoadBootableRecoveryMedia')}
-                      onRetry={() => void refreshArtifacts()}
-                    />
+                    <div className="mt-3">
+                      <ErrorState
+                        testId="recovery-boot-media-error"
+                        title={t('recoveryBootstrapTab.failedToLoadBootableRecoveryMedia')}
+                        onRetry={() => void refreshArtifacts()}
+                      />
+                    </div>
                   )}
                 </div>
 
@@ -1891,14 +1893,15 @@ function RecoveryBootstrap() {
               </div>
             )}
             {tokensFailed ? (
-              <BackupLoadError
-                testId="recovery-tokens-error"
-                className="mt-4"
-                message={tokensFailed === 'first'
-                  ? t('recoveryBootstrapTab.failedToLoadRecoveryTokens')
-                  : t('recoveryBootstrapTab.failedToLoadMoreTokens')}
-                onRetry={() => void loadTokens(tokenPaging.next)}
-              />
+              <div className="mt-4">
+                <ErrorState
+                  testId="recovery-tokens-error"
+                  title={tokensFailed === 'first'
+                    ? t('recoveryBootstrapTab.failedToLoadRecoveryTokens')
+                    : t('recoveryBootstrapTab.failedToLoadMoreTokens')}
+                  onRetry={() => void loadTokens(tokenPaging.next)}
+                />
+              </div>
             ) : tokenPaging.more ? (
               <div data-testid="recovery-tokens-cut" className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
                 <p>{t('recoveryBootstrapTab.listIsCut')}</p>

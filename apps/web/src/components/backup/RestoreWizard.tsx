@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatBytes } from './backupDashboardHelpers';
-import BackupLoadError from './BackupLoadError';
+import { ErrorState } from '../shared/states/ErrorState';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import AlphaBadge from '../shared/AlphaBadge';
@@ -764,9 +764,9 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                     <span data-testid="restore-wizard-current-dir">{browseDir}</span>
                   </div>
                   {currentFailure && !filesLoading && (
-                    <BackupLoadError
+                    <ErrorState
                       testId="restore-files-error"
-                      message={t('restoreWizard.filesLoadFailed')}
+                      title={t('restoreWizard.filesLoadFailed')}
                       onRetry={() => void loadDir(browseDir, currentFailure.cursor)}
                     />
                   )}
@@ -1050,9 +1050,9 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
       </div>
 
       {restoreHistoryFailed && (
-        <BackupLoadError
+        <ErrorState
           testId="restore-history-error"
-          message={t('restoreWizard.historyLoadFailed')}
+          title={t('restoreWizard.historyLoadFailed')}
           onRetry={() => void fetchRestoreHistory()}
         />
       )}

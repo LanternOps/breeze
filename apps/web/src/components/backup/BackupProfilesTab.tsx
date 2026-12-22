@@ -14,7 +14,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
-import BackupLoadError from "./BackupLoadError";
+import { ErrorState } from "../shared/states/ErrorState";
 import { runAction, ActionError, handleActionError } from "@/lib/runAction";
 import { scrollErrorIntoView } from "@/lib/scrollToError";
 import { i18n } from "@/lib/i18n";
@@ -640,7 +640,7 @@ export default function BackupProfilesTab() {
         </div>
 
         {loadError && (
-          <BackupLoadError testId="backup-profiles-error" message={loadError} onRetry={() => void fetchProfiles()} />
+          <ErrorState testId="backup-profiles-error" title={loadError} onRetry={() => void fetchProfiles()} />
         )}
 
         {loading ? (

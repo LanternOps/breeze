@@ -19,7 +19,7 @@ import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
 import { buildRestoreHash } from './restoreHash';
-import BackupLoadError from './BackupLoadError';
+import { ErrorState } from '../shared/states/ErrorState';
 import SnapshotIntegrityBadge, { snapshotIntegrityTone } from './SnapshotIntegrityBadge';
 import {
   LARGE_FOLDER_SELECTION_THRESHOLD,
@@ -590,9 +590,9 @@ export default function SnapshotBrowser() {
   };
 
   const filesError = browseProblem && (
-    <BackupLoadError
+    <ErrorState
       testId="snapshot-files-error"
-      message={t('snapshotBrowser.filesLoadFailed')}
+      title={t('snapshotBrowser.filesLoadFailed')}
       onRetry={() => void loadDir(browseProblem.dir, browseProblem.cursor)}
     />
   );
