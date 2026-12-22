@@ -1398,7 +1398,8 @@
           "saveConnection": "Bağlantı kaydedilemedi",
           "startSync": "Senkronizasyon başlatılamadı",
           "testFailed": "Test başarısız oldu",
-          "updateStatus": "Bağlantı durumu güncellenemedi"
+          "updateStatus": "Bağlantı durumu güncellenemedi",
+          "loadDetails": "{{name}} ayrıntıları yüklenemedi, bu nedenle düzenlenemiyor"
         },
         "loading": "PSA bağlantıları yükleniyor...",
         "modal": {

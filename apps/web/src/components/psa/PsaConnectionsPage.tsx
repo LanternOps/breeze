@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import PsaConnectionList, { createsAlertTickets, type PsaConnection } from './PsaConnectionList';
 import PsaConnectionForm, {
   type PsaConnectionFormValues,
@@ -122,6 +122,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedConnection, setSelectedConnection] = useState<PsaConnection | null>(null);
   const [selectedConnectionDetails, setSelectedConnectionDetails] = useState<PsaConnectionDetails | null>(null);
+  // The connection whose stored values could not be read for editing.
+  const [editLoadError, setEditLoadError] = useState<{ connection: PsaConnection; message?: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
@@ -188,34 +190,50 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
     }
   }, []);
 
-  const fetchConnectionDetails = useCallback(async (connectionId: string) => {
-    try {
-      const response = await fetchWithAuth(`/psa/connections/${connectionId}`);
-      if (response.ok) {
-        const data = await response.json();
-        return data.data as PsaConnectionDetails;
+  const fetchConnectionDetails = useCallback(
+    async (connectionId: string): Promise<{ details: PsaConnectionDetails } | { message?: string }> => {
+      try {
+        const response = await fetchWithAuth(`/psa/connections/${connectionId}`);
+        const data = await response.json().catch(() => null);
+        if (response.ok && data?.data) return { details: data.data as PsaConnectionDetails };
+        return { message: typeof data?.error === 'string' ? data.error : undefined };
+      } catch {
+        return {};
       }
-    } catch {
-      // Details fetch failed
-    }
-    return null;
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     fetchConnections();
     fetchTickets();
   }, [fetchConnections, fetchTickets]);
 
+  // Counts what the user opened. The details of an Edit arrive later, and must
+  // not change the target of a form that was opened since.
+  const openSeq = useRef(0);
+
   const handleAdd = () => {
+    openSeq.current++;
+    setEditLoadError(null);
     setSelectedConnection(null);
     setSelectedConnectionDetails(null);
     setModalMode('add');
   };
 
   const handleEdit = async (connection: PsaConnection) => {
+    const seq = ++openSeq.current;
+    const result = await fetchConnectionDetails(connection.id);
+    if (seq !== openSeq.current) return;
+    if (!('details' in result)) {
+      // No form over values that were not read: its empty fields would be saved
+      // as another provider's connection over the stored one.
+      setEditLoadError({ connection, message: result.message });
+      return;
+    }
+    setEditLoadError(null);
     setSelectedConnection(connection);
-    const details = await fetchConnectionDetails(connection.id);
-    setSelectedConnectionDetails(details);
+    setSelectedConnectionDetails(result.details);
     setModalMode('edit');
   };
 
@@ -238,16 +256,19 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   };
 
   const handleDelete = (connection: PsaConnection) => {
+    openSeq.current++;
     setSelectedConnection(connection);
     setModalMode('delete');
   };
 
   const handleImportCompanies = (connection: PsaConnection) => {
+    openSeq.current++;
     setSelectedConnection(connection);
     setModalMode('import');
   };
 
   const handleCloseModal = () => {
+    openSeq.current++;
     setModalMode('closed');
     setSelectedConnection(null);
     setSelectedConnectionDetails(null);
@@ -434,6 +455,17 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
         isLockedPartnerWide={isLockedPartnerWide}
       />
 
+      <StateRegion label={t('longTail.psa.PsaConnectionsPage.modal.editTitle')}>
+        {editLoadError && (
+          <ErrorState
+            title={t('longTail.psa.PsaConnectionsPage.errors.loadDetails', { name: editLoadError.connection.name })}
+            message={editLoadError.message}
+            onRetry={() => void handleEdit(editLoadError.connection)}
+            testId="psa-edit-load-error"
+          />
+        )}
+      </StateRegion>
+
       {isPartnerScope && connections
         .filter(createsAlertTickets)
         .map(c => (
@@ -476,6 +508,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
             </p>
           </div>
           <PsaConnectionForm
+            key={selectedConnection?.id ?? 'new'}
             onSubmit={handleSubmit}
             onCancel={handleCloseModal}
             showOwnerScope={showOwnerScope}

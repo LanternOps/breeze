@@ -7,6 +7,7 @@ import AgentVersionPinSelectors, {
   type PinnableVersions,
   type AgentVersionPinsValue,
 } from './AgentVersionPinSelectors';
+import { useSettingsDraft, type SettingsPatch } from './useSettingsDraft';
 import type { InheritableDefaultSettings } from '@breeze/shared';
 import {
   MAINTENANCE_WINDOW_ALWAYS,
@@ -46,29 +47,15 @@ function deriveWindowState(raw: string | undefined): WindowState {
   return { mode: 'always', day: '', start: '02:00', end: '04:00' };
 }
 
+// Canonical value to persist; null when the window inputs are invalid (e.g.
+// start === end). 'always' always resolves to the durable sentinel.
+const buildWindow = ({ mode, day, start, end }: WindowState): string | null =>
+  mode === 'always' ? MAINTENANCE_WINDOW_ALWAYS : formatMaintenanceWindow(day || null, start, end);
+
 // The shape of `organizations.settings.defaults`. This deliberately ALIASES the
 // shared type rather than restating it. Add new editable fields to
-// InheritableDefaultSettings in packages/shared, to EditableField below, and to
-// the `current` map in handleSave — never re-fork this type.
+// InheritableDefaultSettings in packages/shared — never re-fork this type.
 type DefaultsData = InheritableDefaultSettings;
-
-// The fields this form edits. Save writes ONLY the fields the admin changed or
-// reset (issue #9945): everything else is passed through exactly as stored, so
-// a field the org never set keeps inheriting instead of being materialised as
-// an explicit override of whatever the control happened to display.
-type EditableField =
-  | 'policyDefaults'
-  | 'deviceGroup'
-  | 'autoEnrollment'
-  | 'agentUpdatePolicy'
-  | 'maintenanceWindow'
-  | 'agentVersionPins'
-  | 'defaultEnrollmentTtlMinutes'
-  | 'defaultEnrollmentDeviceCount';
-
-// 'set' = write the control's current value; 'clear' = drop the org's override
-// so the field inherits again ("Reset to default").
-type FieldEdit = 'set' | 'clear';
 
 type OrgDefaultsEditorProps = {
   organizationName: string;
@@ -77,7 +64,13 @@ type OrgDefaultsEditorProps = {
   organizationId?: string;
   defaults?: DefaultsData;
   onDirty?: () => void;
-  onSave?: (data: DefaultsData) => void;
+  /**
+   * Saves ONLY the fields the admin changed or reset (issue #9945), `null` for
+   * one that goes back to inheriting; `false` when they were not stored. A field
+   * the org never set keeps inheriting instead of being materialised as an
+   * explicit override of whatever the control happened to display.
+   */
+  onSave?: (changes: SettingsPatch<DefaultsData>) => Promise<boolean> | boolean | void;
   // Issue #2124: the registered versions to offer plus the partner's effective
   // pins to show as the inherited default. Pins are inherit-with-override, so
   // there is no lock — an org pin always overrides the partner default.
@@ -85,9 +78,7 @@ type OrgDefaultsEditorProps = {
   partnerPins?: AgentVersionPinsValue;
   // Issue #2752: dot-path fields the partner has locked (e.g. "defaults.deviceGroup"),
   // straight from GET /organizations/:id/effective-settings, plus the merged
-  // `defaults` category those locks resolve to. This editor was the only org
-  // settings editor with no lock awareness, which is why a partner-set field
-  // 403'd every save in this category.
+  // `defaults` category those locks resolve to.
   locked?: string[];
   effectiveDefaults?: DefaultsData;
   // Issue #2776: the partner's enrollment-link lifetime cap, shown read-only.
@@ -109,10 +100,11 @@ const LOCKABLE_FIELDS = [
 // is partner-only, surfaced as a read-only notice — issue #2776), but it does
 // arrive via `locked`, so the lock helper must accept it alongside the
 // seedable editor fields.
-type LockableField = (typeof LOCKABLE_FIELDS)[number] | 'maxEnrollmentLinkTtlMinutes';
+type ResettableField = (typeof LOCKABLE_FIELDS)[number];
+type LockableField = ResettableField | 'maxEnrollmentLinkTtlMinutes';
 
 // Section titles that name each field in its "Reset to default" button label.
-const INHERITANCE_TITLE_KEYS: Record<(typeof LOCKABLE_FIELDS)[number], string> = {
+const INHERITANCE_TITLE_KEYS: Record<ResettableField, string> = {
   policyDefaults: 'orgDefaultsEditor.policies.title',
   autoEnrollment: 'orgDefaultsEditor.autoEnrollment.title',
   agentUpdatePolicy: 'orgDefaultsEditor.agentUpdates.title',
@@ -187,18 +179,27 @@ export default function OrgDefaultsEditor({
     if (isLocked('agentUpdatePolicy') && effectiveDefaults.agentUpdatePolicy !== undefined) lockedSeed.agentUpdatePolicy = effectiveDefaults.agentUpdatePolicy;
     if (isLocked('maintenanceWindow') && effectiveDefaults.maintenanceWindow !== undefined) lockedSeed.maintenanceWindow = effectiveDefaults.maintenanceWindow;
   }
-  const initialData = { ...defaultValues, ...defaults, ...lockedSeed };
+
+  // Two stored values the runtime already ignores start as removed, so a save
+  // drops them instead of writing the displayed fallback as a new override: an
+  // invalid window (fails open to "anytime", which is what the control shows)
+  // and a legacy display-string device group (not an id, so enrollment treats
+  // it as unset — #9617).
+  const storedWindow = lockedSeed.maintenanceWindow ?? defaults?.maintenanceWindow;
+  const storedWindowInvalid =
+    typeof storedWindow === 'string' && storedWindow.trim() !== '' && !isValidMaintenanceWindow(storedWindow);
+  const form = useSettingsDraft<DefaultsData>(defaults, defaultValues, onDirty, {
+    ...(storedWindowInvalid && !isLocked('maintenanceWindow') ? { maintenanceWindow: null } : {}),
+    ...(defaults?.deviceGroup !== undefined && !UUID_RE.test(String(defaults.deviceGroup)) ? { deviceGroup: null } : {}),
+  });
+  const shown: DefaultsData = { ...form.shown, ...lockedSeed };
   // Version pins are inherit-with-override (issue #2124): the org can always set
   // its own, which overrides the partner default. No lock.
-  const [agentVersionPins, setAgentVersionPins] = useState<AgentVersionPinsValue>(
-    initialData.agentVersionPins ?? {},
-  );
-  const [policyDefaults, setPolicyDefaults] = useState(initialData.policyDefaults || defaultValues.policyDefaults!);
+  const agentVersionPins: AgentVersionPinsValue = shown.agentVersionPins ?? {};
+  const policyDefaults = shown.policyDefaults!;
   // #9617: a real device_groups.id, or '' for none. Legacy stored display strings
   // ("Contractors") are not ids and are treated as unset, matching enrollment.
-  const [deviceGroup, setDeviceGroup] = useState(
-    initialData.deviceGroup && UUID_RE.test(initialData.deviceGroup) ? initialData.deviceGroup : '',
-  );
+  const deviceGroup = shown.deviceGroup && UUID_RE.test(shown.deviceGroup) ? shown.deviceGroup : '';
   const [staticGroups, setStaticGroups] = useState<StaticGroup[]>([]);
   useEffect(() => {
     if (!organizationId) return;
@@ -217,47 +218,31 @@ export default function OrgDefaultsEditor({
     })();
     return () => { alive = false; };
   }, [organizationId]);
-  const [autoEnrollment, setAutoEnrollment] = useState(initialData.autoEnrollment || defaultValues.autoEnrollment!);
+  const autoEnrollment = shown.autoEnrollment!;
   // Fold the legacy 'staged' value into 'auto' (identical behaviour; see #1962)
   // so the select shows a valid selection rather than falling back to no match.
-  const [agentUpdatePolicy, setAgentUpdatePolicy] = useState(
-    (initialData.agentUpdatePolicy ?? defaultValues.agentUpdatePolicy!) === 'staged'
-      ? 'auto'
-      : initialData.agentUpdatePolicy || defaultValues.agentUpdatePolicy!
-  );
-  const initialWindow = deriveWindowState(initialData.maintenanceWindow);
-  // A stored value that is neither the always-state nor a parseable window was
-  // silently reset to seeded defaults by deriveWindowState. Surface that so the
-  // operator knows their previous config was invalid and being ignored.
-  const storedWindowInvalid =
-    typeof initialData.maintenanceWindow === 'string' &&
-    initialData.maintenanceWindow.trim() !== '' &&
-    !isValidMaintenanceWindow(initialData.maintenanceWindow);
+  const agentUpdatePolicy = !shown.agentUpdatePolicy || shown.agentUpdatePolicy === 'staged' ? 'auto' : shown.agentUpdatePolicy;
   // Issue #2776: both VALUES are inherit-with-override — `undefined` means "no
   // org override, follow the partner", so they are deliberately absent from
-  // `defaultValues` (seeding one would silently pin this org to the product
-  // default the first time defaults are saved).
-  const [enrollmentTtlMinutes, setEnrollmentTtlMinutes] = useState<number | undefined>(
-    initialData.defaultEnrollmentTtlMinutes,
-  );
-  const [enrollmentDeviceCount, setEnrollmentDeviceCount] = useState<number | undefined>(
-    initialData.defaultEnrollmentDeviceCount,
-  );
-  const [windowMode, setWindowMode] = useState<WindowMode>(initialWindow.mode);
-  const [windowDay, setWindowDay] = useState(initialWindow.day);
-  const [windowStart, setWindowStart] = useState(initialWindow.start);
-  const [windowEnd, setWindowEnd] = useState(initialWindow.end);
+  // `defaultValues` (seeding one would show the product default as if it applied).
+  const enrollmentTtlMinutes = shown.defaultEnrollmentTtlMinutes;
+  const enrollmentDeviceCount = shown.defaultEnrollmentDeviceCount;
 
-  // Canonical value to persist; null when the window inputs are invalid
-  // (e.g. start === end). 'always' always resolves to the durable sentinel.
-  const builtWindow =
-    windowMode === 'always'
-      ? MAINTENANCE_WINDOW_ALWAYS
-      : formatMaintenanceWindow(windowDay || null, windowStart, windowEnd);
+  // The inputs of a window being edited: they can hold an invalid window, which
+  // never becomes an edit to save. Null: the inputs show the stored window.
+  const [windowInputs, setWindowInputs] = useState<WindowState | null>(null);
+  const { mode: windowMode, day: windowDay, start: windowStart, end: windowEnd } =
+    windowInputs ?? deriveWindowState(shown.maintenanceWindow);
+  const editWindow = (change: Partial<WindowState>) => {
+    const next = { mode: windowMode, day: windowDay, start: windowStart, end: windowEnd, ...change };
+    setWindowInputs(next);
+    const built = buildWindow(next);
+    if (built) form.edit({ maintenanceWindow: built });
+    else onDirty?.();
+  };
+
   const windowError =
-    windowMode === 'window' && !builtWindow
-      ? t('orgDefaultsEditor.maintenance.errors.invalidWindow')
-      : null;
+    windowInputs && !buildWindow(windowInputs) ? t('orgDefaultsEditor.maintenance.errors.invalidWindow') : null;
 
   // The partner cap is surfaced read-only: an org that could raise it wouldn't
   // be capped at all. `locked` carries `defaults.maxEnrollmentLinkTtlMinutes`
@@ -274,57 +259,26 @@ export default function OrgDefaultsEditor({
   // under a 1-hour cap would promise a lifetime the resolver clamps away.
   //
   // But an ALREADY-STORED value above the cap is included as its own option, so
-  // the select shows what is actually stored. It is deliberately not rewritten:
-  // `defaultEnrollmentTtlMinutes` is lock-exempt, resolveEnrollmentDefaults
-  // clamps it on every read, and handleSave below rebuilds the WHOLE defaults
-  // blob — so clamping here would let someone editing their maintenance window
-  // silently and irreversibly destroy an enrollment preference they never
-  // touched, with no way back if the partner later raises the cap.
+  // the select shows what is actually stored. It is never clamped here:
+  // resolveEnrollmentDefaults applies the cap on every read, and the preference
+  // stays for when the partner later raises the cap.
   const ttlOptions = enrollmentTtlOptionsIncluding(
     partnerMaxEnrollmentTtlMinutes ?? MAX_ENROLLMENT_TTL_MINUTES,
     enrollmentTtlMinutes,
   );
 
-  const markDirty = () => {
-    onDirty?.();
-  };
-
-  // Per-field edit intent (issue #9945). A field absent from this map is
-  // untouched and is saved exactly as stored — or not at all if the org never
-  // set it. Two stored values the runtime already ignores start as 'clear', so
-  // saving drops them instead of writing the displayed fallback as a new
-  // override: an invalid window (fails open to "anytime", which is what the
-  // control shows) and a legacy display-string device group (not an id, so
-  // enrollment treats it as unset — #9617).
-  const [edits, setEdits] = useState<Partial<Record<EditableField, FieldEdit>>>(() => {
-    const initial: Partial<Record<EditableField, FieldEdit>> = {};
-    if (storedWindowInvalid && !isLocked('maintenanceWindow')) initial.maintenanceWindow = 'clear';
-    if (defaults?.deviceGroup !== undefined && !UUID_RE.test(String(defaults.deviceGroup))) initial.deviceGroup = 'clear';
-    return initial;
-  });
-  const editField = (field: EditableField) => {
-    setEdits(prev => ({ ...prev, [field]: 'set' }));
-    markDirty();
-  };
-  const hasOwnValue = (field: EditableField): boolean =>
-    edits[field] === 'set' || (edits[field] !== 'clear' && defaults?.[field] !== undefined);
+  const hasOwnValue = (field: ResettableField): boolean =>
+    form.draft[field] === undefined ? defaults?.[field] !== undefined : form.draft[field] !== null;
 
   // "Reset to default": drop the org override and show the inherited value. A
   // partner-set value for these fields is a lock (the control is disabled and
   // this is never offered), so the inherited value is the product default.
-  const resetField = (field: Extract<EditableField, LockableField>) => {
-    if (field === 'policyDefaults') setPolicyDefaults(defaultValues.policyDefaults!);
-    if (field === 'autoEnrollment') setAutoEnrollment(defaultValues.autoEnrollment!);
-    if (field === 'agentUpdatePolicy') setAgentUpdatePolicy(defaultValues.agentUpdatePolicy!);
-    if (field === 'maintenanceWindow') setWindowMode('always');
-    setEdits(prev => ({ ...prev, [field]: 'clear' }));
-    markDirty();
+  const resetField = (field: ResettableField) => {
+    if (field === 'maintenanceWindow') setWindowInputs(null);
+    form.edit({ [field]: null });
   };
 
-  // Granularity is the whole field, not each sub-control: editing one policy
-  // select or one auto-enrollment checkbox writes that field's full object,
-  // because the partner lock and the resolvers treat each field as one unit.
-  const renderInheritance = (field: Extract<EditableField, LockableField>) => {
+  const renderInheritance = (field: ResettableField) => {
     if (isLocked(field)) return null; // "Managed by partner" already says where it comes from
     const own = hasOwnValue(field);
     return (
@@ -358,51 +312,12 @@ export default function OrgDefaultsEditor({
     if (storedWindowInvalid) onDirty?.();
   }, []);
 
-  const handleSave = () => {
-    if (windowError || !builtWindow) return; // never persist an invalid window
-    // Start from what the org stored, so untouched fields (including ones this
-    // form does not know about) are written back exactly as they were.
-    //
-    // maxEnrollmentLinkTtlMinutes is the one exception. It is a partner-only
-    // ceiling: the resolver ignores an org-set value, and the org PATCH rejects
-    // it with 403 once the partner has set one. Dropping it both clears any
-    // stale org-stored cap and keeps Save from 403ing.
-    const { maxEnrollmentLinkTtlMinutes: _staleCap, ...stored } = defaults ?? {};
-    const data: Record<string, unknown> = { ...stored };
-    // Values the controls currently hold. `undefined` means "no override":
-    // the key is removed, which is what "inherit" means to the resolvers (they
-    // key on presence, not value).
-    //
-    // The enrollment TTL is persisted verbatim, never clamped to the partner
-    // cap: resolveEnrollmentDefaults applies the cap at read time and the
-    // select shows the stored value honestly (see ttlOptions above).
-    const current: Record<EditableField, unknown> = {
-      policyDefaults,
-      deviceGroup: deviceGroup || undefined,
-      autoEnrollment,
-      agentUpdatePolicy,
-      maintenanceWindow: builtWindow,
-      agentVersionPins: Object.keys(agentVersionPins).length > 0 ? agentVersionPins : undefined,
-      defaultEnrollmentTtlMinutes: enrollmentTtlMinutes,
-      defaultEnrollmentDeviceCount: enrollmentDeviceCount,
-    };
-    for (const [field, edit] of Object.entries(edits) as Array<[EditableField, FieldEdit]>) {
-      if (edit === 'clear' || current[field] === undefined) delete data[field];
-      else data[field] = current[field];
+  const handleSave = async () => {
+    if (windowError) return; // never persist an invalid window
+    if (await form.save((changes) => onSave?.(changes))) {
+      // Back to the stored window, unless the inputs were edited again since.
+      setWindowInputs(current => (current === windowInputs ? null : current));
     }
-    // A partner-locked field the org still stores its own (inert) value for is
-    // replaced by the partner's value: re-posting a value that diverges from the
-    // partner's 403s the whole category (issue #2752). A locked field the org
-    // never stored stays absent — writing the partner's value would materialise
-    // a copy that outlives the lock (#9945).
-    if (effectiveDefaults) {
-      for (const field of LOCKABLE_FIELDS) {
-        if (isLocked(field) && field in data && field in effectiveDefaults) {
-          data[field] = (effectiveDefaults as Record<string, unknown>)[field];
-        }
-      }
-    }
-    onSave?.(data as DefaultsData);
   };
 
   return (
@@ -416,8 +331,8 @@ export default function OrgDefaultsEditor({
         </div>
         <button
           type="button"
-          onClick={handleSave}
-          disabled={!!windowError}
+          onClick={() => void handleSave()}
+          disabled={!!windowError || !form.hasEdits}
           data-testid="save-defaults"
           className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -439,11 +354,7 @@ export default function OrgDefaultsEditor({
                 value={policyDefaults[policy.id as keyof typeof policyDefaults]}
                 disabled={isLocked('policyDefaults')}
                 onChange={event => {
-                  setPolicyDefaults(prev => ({
-                    ...prev,
-                    [policy.id]: event.target.value
-                  }));
-                  editField('policyDefaults');
+                  form.edit({ policyDefaults: { [policy.id]: event.target.value } });
                 }}
                 className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('policyDefaults') ? 'opacity-60' : ''}`}
               >
@@ -476,8 +387,7 @@ export default function OrgDefaultsEditor({
             value={deviceGroup}
             data-testid="default-device-group"
             onChange={event => {
-              setDeviceGroup(event.target.value);
-              editField('deviceGroup');
+              form.edit({ deviceGroup: event.target.value || null });
             }}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
           >
@@ -512,8 +422,7 @@ export default function OrgDefaultsEditor({
               checked={autoEnrollment.enabled}
               disabled={isLocked('autoEnrollment')}
               onChange={event => {
-                setAutoEnrollment(prev => ({ ...prev, enabled: event.target.checked }));
-                editField('autoEnrollment');
+                form.edit({ autoEnrollment: { enabled: event.target.checked } });
               }}
               data-testid="auto-enrollment-enabled"
               className="h-4 w-4"
@@ -526,8 +435,7 @@ export default function OrgDefaultsEditor({
               checked={autoEnrollment.requireApproval}
               disabled={isLocked('autoEnrollment')}
               onChange={event => {
-                setAutoEnrollment(prev => ({ ...prev, requireApproval: event.target.checked }));
-                editField('autoEnrollment');
+                form.edit({ autoEnrollment: { requireApproval: event.target.checked } });
               }}
               data-testid="auto-enrollment-require-approval"
               className="h-4 w-4"
@@ -554,8 +462,7 @@ export default function OrgDefaultsEditor({
             value={agentUpdatePolicy}
             disabled={isLocked('agentUpdatePolicy')}
             onChange={event => {
-              setAgentUpdatePolicy(event.target.value);
-              editField('agentUpdatePolicy');
+              form.edit({ agentUpdatePolicy: event.target.value });
             }}
             className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('agentUpdatePolicy') ? 'opacity-60' : ''}`}
           >
@@ -591,8 +498,7 @@ export default function OrgDefaultsEditor({
                   checked={windowMode === 'always'}
                   disabled={isLocked('maintenanceWindow')}
                   onChange={() => {
-                    setWindowMode('always');
-                    editField('maintenanceWindow');
+                    editWindow({ mode: 'always' });
                   }}
                   data-testid="maintenance-mode-always"
                   className="h-4 w-4"
@@ -607,8 +513,7 @@ export default function OrgDefaultsEditor({
                   checked={windowMode === 'window'}
                   disabled={isLocked('maintenanceWindow')}
                   onChange={() => {
-                    setWindowMode('window');
-                    editField('maintenanceWindow');
+                    editWindow({ mode: 'window' });
                   }}
                   data-testid="maintenance-mode-window"
                   className="h-4 w-4"
@@ -629,8 +534,7 @@ export default function OrgDefaultsEditor({
                     <select
                       value={windowDay}
                       onChange={event => {
-                        setWindowDay(event.target.value);
-                        editField('maintenanceWindow');
+                        editWindow({ day: event.target.value });
                       }}
                       disabled={isLocked('maintenanceWindow')}
                       data-testid="maintenance-day"
@@ -650,8 +554,7 @@ export default function OrgDefaultsEditor({
                       type="time"
                       value={windowStart}
                       onChange={event => {
-                        setWindowStart(event.target.value);
-                        editField('maintenanceWindow');
+                        editWindow({ start: event.target.value });
                       }}
                       disabled={isLocked('maintenanceWindow')}
                       data-testid="maintenance-start"
@@ -664,8 +567,7 @@ export default function OrgDefaultsEditor({
                       type="time"
                       value={windowEnd}
                       onChange={event => {
-                        setWindowEnd(event.target.value);
-                        editField('maintenanceWindow');
+                        editWindow({ end: event.target.value });
                       }}
                       disabled={isLocked('maintenanceWindow')}
                       data-testid="maintenance-end"
@@ -703,8 +605,7 @@ export default function OrgDefaultsEditor({
             <select
               value={enrollmentTtlMinutes ?? ''}
               onChange={event => {
-                setEnrollmentTtlMinutes(event.target.value ? Number(event.target.value) : undefined);
-                editField('defaultEnrollmentTtlMinutes');
+                form.edit({ defaultEnrollmentTtlMinutes: event.target.value ? Number(event.target.value) : null });
               }}
               data-testid="org-default-enrollment-ttl"
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
@@ -725,8 +626,7 @@ export default function OrgDefaultsEditor({
               max={MAX_ENROLLMENT_DEVICE_COUNT}
               value={enrollmentDeviceCount ?? ''}
               onChange={event => {
-                setEnrollmentDeviceCount(event.target.value ? Number(event.target.value) : undefined);
-                editField('defaultEnrollmentDeviceCount');
+                form.edit({ defaultEnrollmentDeviceCount: event.target.value ? Number(event.target.value) : null });
               }}
               placeholder={t('orgDefaultsEditor.enrollment.inherit')}
               data-testid="org-default-enrollment-device-count"
@@ -755,8 +655,9 @@ export default function OrgDefaultsEditor({
         context="organization"
         value={agentVersionPins}
         onChange={(next) => {
-          setAgentVersionPins(next);
-          editField('agentVersionPins');
+          // Only the pin that changed; one that is gone inherits again.
+          const changed = (['agent', 'watchdog'] as const).filter((key) => next[key] !== agentVersionPins[key]);
+          form.edit({ agentVersionPins: Object.fromEntries(changed.map((key) => [key, next[key] ?? null])) });
         }}
         pinnable={pinnableVersions ?? null}
         inheritedPins={partnerPins}

@@ -2725,7 +2725,17 @@
       "summaryIncluded": "Incluído",
       "summaryNotBilled": "Não faturado"
     },
-    "workTypesMissing": "Não foi possível carregar os tipos de trabalho, portanto as colunas deles não aparecem nesta tabela."
+    "workTypesMissing": "Não foi possível carregar os tipos de trabalho, portanto as colunas deles não aparecem nesta tabela.",
+    "archiveTitle": "Arquivar o perfil de faturamento?",
+    "archiveConfirm": "\"{{name}}\" sai da lista e não pode mais ser escolhido.",
+    "archiveUnused": "Nenhuma organização o usa.",
+    "archiveUsageFailed": "Não foi possível ler as organizações que usam este perfil, então ele ainda não pode ser arquivado.",
+    "archiveUsedBy": "{{count}} organizações o usam e passam para as tarifas padrão:",
+    "archiveUsedBy_one": "{{count}} organização o usa e passa para as tarifas padrão:",
+    "archiveUsedBy_other": "{{count}} organizações o usam e passam para as tarifas padrão:",
+    "archiveUnnamed": "{{count}} organizações não listadas aqui, por exemplo suspensas",
+    "archiveUnnamed_one": "{{count}} organização não listada aqui, por exemplo uma suspensa",
+    "archiveUnnamed_other": "{{count}} organizações não listadas aqui, por exemplo suspensas"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirmar pagamento automático",

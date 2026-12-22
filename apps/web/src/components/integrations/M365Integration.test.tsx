@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "i18next";
 import M365Integration from "./M365Integration";
@@ -79,10 +79,11 @@ describe("M365Integration", () => {
       ).toBeInTheDocument(),
     );
     expect(screen.queryByTestId("m365-not-enabled")).not.toBeInTheDocument();
-    // Connect form still renders for a real error.
-    expect(
-      screen.getByRole("button", { name: /Save & verify/i }),
-    ).toBeInTheDocument();
+    // A connection may be stored behind the failure: no form, only Retry.
+    expect(screen.queryByRole("button", { name: /Save & verify/i })).not.toBeInTheDocument();
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    fireEvent.click(screen.getByTestId("m365-load-error-retry"));
+    expect(await screen.findByRole("button", { name: /Save & verify/i })).toBeInTheDocument();
   });
 
   it("keeps the red error UI for a network error", async () => {
@@ -126,6 +127,36 @@ describe("M365Integration", () => {
       expect(screen.queryAllByRole("heading", { level: 1 })).toHaveLength(0);
       expect(screen.getByRole("heading", { level: 2, name: /^Microsoft 365/ })).toBeInTheDocument();
       expect(screen.getByTestId("maturity-badge-m365")).toBeInTheDocument();
+    });
+
+    it("a save without a secret leaves the secret out of the request", async () => {
+      fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+      render(<M365Integration />);
+      fireEvent.click(await screen.findByRole("button", { name: /Update connection/i }));
+      await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+      const [, init] = fetchWithAuthMock.mock.calls.find(([, i]) => i?.method === "POST")!;
+      expect(JSON.parse(init!.body as string)).toEqual({
+        tenantId: CONNECTED.tenantId, clientId: CONNECTED.clientId,
+      });
+    });
+
+    it("another organization in the store: the earlier connection leaves the screen at once and its own is read", async () => {
+      const OTHER = { ...CONNECTED, clientId: "66666666-6666-4666-8666-666666666666", displayName: "Fabrikam" };
+      useOrgStore.setState({ currentOrgId: "org-a" });
+      fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+      try {
+        render(<M365Integration />);
+        expect(await screen.findByDisplayValue(CONNECTED.clientId)).toBeInTheDocument();
+        let answer!: (r: Response) => void;
+        fetchWithAuthMock.mockReturnValue(new Promise<Response>((r) => { answer = r; }));
+        act(() => useOrgStore.setState({ currentOrgId: "org-b" }));
+        expect(screen.queryByDisplayValue(CONNECTED.clientId)).toBeNull();
+        expect(screen.queryByRole("button", { name: /Update connection|Disconnect/i })).toBeNull();
+        await act(async () => answer(makeResponse(OTHER)));
+        expect(await screen.findByDisplayValue(OTHER.clientId)).toBeInTheDocument();
+      } finally {
+        useOrgStore.setState({ currentOrgId: null });
+      }
     });
 
     it("asks for confirmation before disconnecting and does nothing when declined", async () => {
@@ -251,6 +282,35 @@ describe("M365Integration", () => {
       render(<M365Integration />);
       await screen.findByLabelText(/Tenant ID/i);
       expect(document.body.textContent).toMatch(/All applications/);
+    });
+  });
+
+  describe("the stored secret belongs to its tenant and app", () => {
+    const TENANT = "44444444-4444-4444-8444-444444444444";
+    const CLIENT = "55555555-5555-4555-8555-555555555555";
+
+    it.each([
+      ["tenant id", TENANT, "66666666-6666-4666-8666-666666666666"],
+      ["client id", CLIENT, "77777777-7777-4777-8777-777777777777"],
+    ])("asks for the secret again as soon as the %s is edited", async (_name, stored, next) => {
+      fetchWithAuthMock.mockResolvedValue(makeResponse({
+        connected: true, tenantId: TENANT, clientId: CLIENT, displayName: "Northwind Traders", status: "active", lastVerifiedAt: null,
+      }));
+      render(<M365Integration />);
+      const field = await screen.findByDisplayValue(stored);
+      const save = screen.getByRole("button", { name: /Update connection/i });
+      expect(screen.getByText(/leave blank to keep the stored secret/i)).toBeInTheDocument();
+      expect(save).toBeEnabled();
+
+      fireEvent.change(field, { target: { value: next } });
+      expect(screen.queryByText(/leave blank to keep the stored secret/i)).not.toBeInTheDocument();
+      expect(screen.getByTestId("m365-secret-required")).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText(/stored, encrypted/i)).not.toBeInTheDocument();
+      expect(save).toBeDisabled();
+
+      fireEvent.change(field, { target: { value: stored } });
+      expect(screen.getByText(/leave blank to keep the stored secret/i)).toBeInTheDocument();
+      expect(save).toBeEnabled();
     });
   });
 

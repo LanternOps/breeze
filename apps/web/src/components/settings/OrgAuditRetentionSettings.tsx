@@ -12,6 +12,8 @@ import type { OrgAuditRetentionPolicy } from '@breeze/shared';
 type OrgAuditRetentionSettingsProps = {
   orgId: string;
   onDirty: () => void;
+  /** Fired as a save starts: an edit made after it is not part of that save. */
+  onSaving?: () => void;
   onSave: () => void;
 };
 
@@ -22,7 +24,7 @@ type OrgAuditRetentionSettingsProps = {
  * org, so retention was a silent no-op on every fresh install — the operator
  * had to insert one by hand in psql.
  */
-export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: OrgAuditRetentionSettingsProps) {
+export default function OrgAuditRetentionSettings({ orgId, onDirty, onSaving, onSave }: OrgAuditRetentionSettingsProps) {
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
   const canManage = can('audit', 'manage');
@@ -66,6 +68,7 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
     }
     setIssue(null);
     setSaving(true);
+    onSaving?.();
     try {
       // Apply the saved policy straight from the PUT response rather than
       // re-fetching: a re-fetch that fails (transient network blip, token
@@ -86,14 +89,15 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
       // always shows the window enforced now; the pending one and its date sit
       // in the notice beside it. Pre-filling the pending value would let a
       // save of what is displayed apply the cut at once.
-      setRetentionDays(String(data.retentionDays));
+      // A number typed while the save ran stays.
+      setRetentionDays(current => (current === retentionDays ? String(data.retentionDays) : current));
       onSave();
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
       setSaving(false);
     }
-  }, [orgId, retentionDays, saving, onSave, t]);
+  }, [orgId, retentionDays, saving, onSaving, onSave, t]);
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{t('orgAuditRetentionSettings.loading')}</p>;

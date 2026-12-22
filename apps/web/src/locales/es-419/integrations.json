@@ -400,7 +400,12 @@
     "needsAttention": "Requiere atención",
     "checkFailedAt": "La última comprobación de esta conexión falló ({{time}}). Breeze no puede usar el Workspace hasta que se corrija.",
     "checkFailed": "La última comprobación de esta conexión falló. Breeze no puede usar el Workspace hasta que se corrija.",
-    "loadFailed": "No se pudo cargar la conexión"
+    "loadFailed": "No se pudo cargar la conexión de Google Workspace",
+    "disconnectConfirm": {
+      "title": "¿Desconectar Google Workspace?",
+      "message": "Breeze elimina la clave de cuenta de servicio almacenada de {{domain}} y las herramientas de Google Workspace dejan de funcionar para esta organización. Para volver a conectar necesita el archivo de la clave. Nada cambia en Google."
+    },
+    "pasteTheKeyAgain": "(péguela de nuevo: la clave almacenada pertenece al dominio o administrador anterior)"
   },
   "huntressIntegration": {
     "disconnect": "Desconectar",
@@ -628,7 +633,13 @@
     "unmappedWorkloadsSummary": "{{customers}} clientes sin asignar, {{devices}} cargas de trabajo",
     "workloadMappingHelp": "Asigna cada cliente del proveedor a una organización de Breeze. Las cargas de trabajo de clientes sin asignar se cuentan, pero nunca se almacenan.",
     "deleteWorkloadsConfirm": "¿Eliminar \"{{name}}\"? Sus cargas de trabajo sincronizadas y su historial se eliminarán de Breeze. El producto de respaldo no se modifica.",
-    "errorLoadCustomers": "No se pudieron cargar los clientes de esta conexión"
+    "errorLoadCustomers": "No se pudieron cargar los clientes de esta conexión",
+    "remapConfirm": {
+      "title": "¿Cambiar la organización de {{customer}}?",
+      "message": "{{customer}} pasa de {{from}} a {{to}}. Breeze elimina ahora sus dispositivos almacenados ({{devices}}) y su historial de copias de seguridad. La próxima sincronización recupera los dispositivos en la nueva organización, pero no el historial anterior. Las copias en el proveedor no se tocan.",
+      "confirm": "Cambiar y eliminar",
+      "unmapMessage": "{{customer}} dejará de pertenecer a {{from}}. Breeze elimina ahora sus dispositivos almacenados ({{devices}}) y su historial de copias de seguridad. Los dispositivos no vuelven hasta que elija de nuevo una organización para {{customer}}; el historial anterior no se recupera. Las copias en el proveedor no se tocan."
+    }
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "No se pudieron cargar contratos para esta organización. Cierre y vuelva a intentarlo.",
@@ -649,7 +660,8 @@
     "billingQuantityRequired": "Ingresa una cantidad de facturación de Breeze.",
     "billingQuantityInvalid": "Ingresa cero o un número positivo con hasta dos decimales.",
     "trackQuantityForDrift": "Supervisar la cantidad informada por Pax8 para detectar diferencias (nunca sobrescribe la facturación de Breeze)",
-    "linkSubscription": "Vincular suscripción"
+    "linkSubscription": "Vincular suscripción",
+    "lineCreatedNotLinked": "La línea del contrato se creó, pero la suscripción aún no está vinculada. Al intentarlo de nuevo solo se vincula y no se agrega una segunda línea."
   },
   "m365Integration": {
     "connectionVerifiedAndSaved": "Conexión verificada y guardada.",
@@ -726,7 +738,9 @@
     "tenantIdGuidHint": "Use el ID de directorio (tenant), un GUID, de la página Información general del registro de aplicación de Entra, no el dominio contoso.onmicrosoft.com.",
     "savingRequiresMfa": " Para guardar se requiere verificación MFA.",
     "clientSecretPlaceholder": "secreto de cliente de la app",
-    "clientSecretStoredPlaceholder": "•••••••••• (almacenado, cifrado)"
+    "clientSecretStoredPlaceholder": "•••••••••• (almacenado, cifrado)",
+    "loadFailed": "No se pudo cargar la conexión de Microsoft 365",
+    "enterTheSecretAgain": "(ingréselo de nuevo: el secreto almacenado pertenece al inquilino o a la aplicación anterior)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Tickets, empresas y configuraciones.",
@@ -983,7 +997,11 @@
     "reconciliationError": "La conciliación de reversiones de pago no está funcionando: {{reason}} Reemplaza la clave de Stripe por una que pueda leer Eventos.",
     "revocationCredentialUnavailable": "No se pudieron cancelar {{count}} enlace(s) de pago en línea porque la clave de Stripe que los creó ya no está disponible. Es posible que esos enlaces sigan siendo pagaderos en Stripe: cancélelos en su panel de Stripe y vuelva a emitir las facturas.",
     "revocationChargedRepair": "{{count}} enlace(s) de pago en línea se pagaron después de que Breeze pidiera a Stripe cancelarlos. El dinero es real: concilie esos pagos (y reembólselos si la factura ya se había saldado de otra forma).",
-    "revocationBlocked": "No se pudieron cancelar {{count}} enlace(s) de pago en línea: Stripe rechazó la solicitud con la clave registrada. Guarde una clave de Stripe válida para reintentarlo, o cancele los enlaces en su panel de Stripe."
+    "revocationBlocked": "No se pudieron cancelar {{count}} enlace(s) de pago en línea: Stripe rechazó la solicitud con la clave registrada. Guarde una clave de Stripe válida para reintentarlo, o cancele los enlaces en su panel de Stripe.",
+    "disconnectConfirm": {
+      "title": "¿Desconectar Stripe?",
+      "message": "Los clientes ya no podrán pagar facturas en línea, los enlaces de pago abiertos se cancelan y se quita la clave almacenada. Los pagos ya recibidos se conservan. Para volver a conectar, ingrese una clave de Stripe."
+    }
   },
   "unifiIntegration": {
     "failedToSaveSiteMappings": "No se pudieron guardar las asignaciones del sitio.",
@@ -1170,7 +1188,12 @@
     "runKeyResults": "Mostrar resultados por clave",
     "runKeySeen": "Hosts {{hosts}}, sitios {{sites}}",
     "saveNeedsReload": "Estas asignaciones cambiaron en otra pestaña o sesión. Recargue la página y vuelva a guardar.",
-    "viaKey": "mediante {{label}}"
+    "viaKey": "mediante {{label}}",
+    "mappingsLoadFailed": "No se pudieron cargar las asignaciones de sitios guardadas",
+    "disconnectConfirm": {
+      "title": "¿Desconectar UniFi?",
+      "message": "La sincronización se detiene y se elimina para todas las organizaciones: las claves de API almacenadas, todas las asignaciones de sitios, los recolectores con sus claves de controlador, los dispositivos UniFi sincronizados con su telemetría y el historial de sincronización. No se puede deshacer."
+    }
   },
   "webhookEditor": {
     "failedToSaveWebhook": "No se pudo guardar el webhook",
@@ -1318,7 +1341,9 @@
     "disconnectConfirm": {
       "title": "¿Desconectar de {{provider}}?",
       "message": "Breeze dejará de sincronizarse con {{provider}} y eliminará su conexión en {{provider}}. Puede volver a conectarse en cualquier momento.",
-      "confirm": "Desconectar"
+      "confirm": "Desconectar",
+      "messageLocal": "Breeze deja de sincronizar con {{provider}}. Puede volver a conectar en cualquier momento.",
+      "deletes": "Se elimina en Breeze: el inicio de sesión almacenado, la configuración de sincronización y todas las asignaciones de clientes, artículos, facturas y pagos. Los registros en {{provider}} se conservan."
     },
     "reconnectKeepsOrganisation": "Reconectar conserva su organización actual de {{provider}}. Cualquier otra organización que marque en la pantalla de {{provider}} se liberará.",
     "pendingTenant": "Elegir una organización",

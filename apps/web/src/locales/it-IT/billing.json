@@ -2725,7 +2725,17 @@
       "summaryIncluded": "Incluso",
       "summaryNotBilled": "Non fatturato"
     },
-    "workTypesMissing": "Impossibile caricare i tipi di lavoro, quindi le loro colonne mancano in questa tabella."
+    "workTypesMissing": "Impossibile caricare i tipi di lavoro, quindi le loro colonne mancano in questa tabella.",
+    "archiveTitle": "Archiviare il profilo di fatturazione?",
+    "archiveConfirm": "\"{{name}}\" viene tolto dall’elenco e non può più essere scelto.",
+    "archiveUnused": "Nessuna organizzazione lo usa.",
+    "archiveUsageFailed": "Non è stato possibile leggere le organizzazioni che usano questo profilo, quindi per ora non può essere archiviato.",
+    "archiveUsedBy": "{{count}} organizzazioni lo usano e passano alle tariffe predefinite:",
+    "archiveUsedBy_one": "{{count}} organizzazione lo usa e passa alle tariffe predefinite:",
+    "archiveUsedBy_other": "{{count}} organizzazioni lo usano e passano alle tariffe predefinite:",
+    "archiveUnnamed": "{{count}} organizzazioni non indicate qui, ad esempio sospese",
+    "archiveUnnamed_one": "{{count}} organizzazione non indicata qui, ad esempio una sospesa",
+    "archiveUnnamed_other": "{{count}} organizzazioni non indicate qui, ad esempio sospese"
   },
   "autopay": {
     "chargeConfirmTitle": "Conferma pagamento automatico",

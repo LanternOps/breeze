@@ -2725,7 +2725,17 @@
       "summaryIncluded": "Included",
       "summaryNotBilled": "Not billed"
     },
-    "workTypesMissing": "The work types could not be loaded, so their columns are missing from this table."
+    "workTypesMissing": "The work types could not be loaded, so their columns are missing from this table.",
+    "archiveTitle": "Archive billing profile?",
+    "archiveConfirm": "\"{{name}}\" is taken off the list and can no longer be chosen.",
+    "archiveUnused": "No organization uses it.",
+    "archiveUsageFailed": "The organizations that use this profile could not be read, so it cannot be archived yet.",
+    "archiveUsedBy": "{{count}} organizations use it and move to the default rates:",
+    "archiveUsedBy_one": "{{count}} organization uses it and moves to the default rates:",
+    "archiveUsedBy_other": "{{count}} organizations use it and move to the default rates:",
+    "archiveUnnamed": "{{count}} organizations not named here, for example suspended ones",
+    "archiveUnnamed_one": "{{count}} organization not named here, for example a suspended one",
+    "archiveUnnamed_other": "{{count}} organizations not named here, for example suspended ones"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirm automatic payment",

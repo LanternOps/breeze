@@ -2725,7 +2725,17 @@
       "summaryIncluded": "Inklusive",
       "summaryNotBilled": "Nicht abgerechnet"
     },
-    "workTypesMissing": "Die Arbeitstypen konnten nicht geladen werden, daher fehlen ihre Spalten in dieser Tabelle."
+    "workTypesMissing": "Die Arbeitstypen konnten nicht geladen werden, daher fehlen ihre Spalten in dieser Tabelle.",
+    "archiveTitle": "Abrechnungsprofil archivieren?",
+    "archiveConfirm": "„{{name}}“ wird aus der Liste entfernt und kann nicht mehr ausgewählt werden.",
+    "archiveUnused": "Keine Organisation verwendet es.",
+    "archiveUsageFailed": "Die Organisationen, die dieses Profil verwenden, konnten nicht gelesen werden. Es kann daher noch nicht archiviert werden.",
+    "archiveUsedBy": "{{count}} Organisationen verwenden es und wechseln zu den Standardsätzen:",
+    "archiveUsedBy_one": "{{count}} Organisation verwendet es und wechselt zu den Standardsätzen:",
+    "archiveUsedBy_other": "{{count}} Organisationen verwenden es und wechseln zu den Standardsätzen:",
+    "archiveUnnamed": "{{count}} hier nicht genannte Organisationen, zum Beispiel gesperrte",
+    "archiveUnnamed_one": "{{count}} hier nicht genannte Organisation, zum Beispiel eine gesperrte",
+    "archiveUnnamed_other": "{{count}} hier nicht genannte Organisationen, zum Beispiel gesperrte"
   },
   "autopay": {
     "chargeConfirmTitle": "Automatische Zahlung bestätigen",

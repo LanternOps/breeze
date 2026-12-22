@@ -247,7 +247,18 @@
       "ai_write": "Ferramentas MCP que alteram dados.",
       "ai_execute": "Ferramentas MCP que executam ações nos dispositivos.",
       "ai_execute_admin": "Ferramentas MCP que executam ações administrativas. Conceda somente a um cliente em quem você confie totalmente."
-    }
+    },
+    "enable": "Habilitar",
+    "enabled": "Entidade de serviço habilitada",
+    "enableFailed": "Falha ao habilitar a entidade de serviço",
+    "ownerOnlyEnableTooltip": "Somente {{owner}} pode habilitá-la novamente",
+    "disableTitle": "Desabilitar a entidade de serviço?",
+    "disableConfirm": "Tudo o que usa \"{{name}}\" perde o acesso até que o proprietário a habilite novamente. Chaves que deixam de funcionar: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" não tem chaves ativas. Nenhuma chave poderá ser emitida até que o proprietário a habilite novamente.",
+    "rotateTitle": "Rotacionar a chave?",
+    "rotateConfirm": "A chave \"{{name}}\" de {{principal}} deixa de funcionar imediatamente. Tudo o que a usa precisa da nova chave, mostrada uma única vez.",
+    "revokeTitle": "Revogar a chave?",
+    "revokeConfirm": "A chave \"{{name}}\" de {{principal}} deixa de funcionar imediatamente, e tudo o que a usa perde o acesso. Esta ação não pode ser desfeita."
   },
   "language": {
     "title": "Idioma",
@@ -1674,10 +1685,28 @@
     "deleting": "Excluindo...",
     "deleteKey": "Excluir chave",
     "rotateTitle": "Rotacionar chave de registro",
-    "rotateConfirm": "Rotacionar \"{{name}}\" agora? Os registros existentes continuarão funcionando, mas os novos deverão usar a nova chave.",
+    "rotateConfirm": "Rotacionar \"{{name}}\" agora? Os dispositivos já registrados não são afetados. Para todo o resto:",
     "rotateKey": "Rotacionar chave",
     "deleteExpiredTitle": "Excluir chaves de registro expiradas",
-    "deleteExpiredConfirm": "Excluir todas as chaves de registro expiradas? As chaves que ainda sustentam um link de download do instalador ativo são mantidas. Esta ação não pode ser desfeita."
+    "validUntil": "Válida até {{date}}",
+    "rotateStopsKey": "A chave atual deixa de funcionar para novos registros.",
+    "rotateStopsInstallers": "Os instaladores criados com ela e ainda não usados deixam de funcionar. Baixe-os novamente depois.",
+    "rotateStopsLink": "O link curto recebe um novo endereço. O que você compartilhou deixa de funcionar.",
+    "rotateResetsUses": "A contagem de usos volta a 0.",
+    "rotateExpired": "Esta chave expirou. A nova recebe uma nova data de término, mostrada junto com ela.",
+    "deleteExpiredKept": "As chaves das quais um link de instalador ainda depende são mantidas. Esta ação não pode ser desfeita.",
+    "deleteExpiredScope": "De quem excluir as chaves expiradas",
+    "deleteExpiredScopeOne": "Somente {{organization}}",
+    "deleteExpiredScopeAll": "Todas as organizações",
+    "deleteExpiredCounting": "Contando as chaves expiradas…",
+    "deleteExpiredCountFailed": "Não foi possível contar as chaves expiradas, então nada pode ser excluído ainda.",
+    "deleteExpiredNone": "Não há chaves de registro expiradas para excluir.",
+    "deleteExpiredCountOne": "Excluir {{count}} chaves de registro expiradas de {{organization}}?",
+    "deleteExpiredCountOne_one": "Excluir {{count}} chave de registro expirada de {{organization}}?",
+    "deleteExpiredCountOne_other": "Excluir {{count}} chaves de registro expiradas de {{organization}}?",
+    "deleteExpiredCountAll": "Excluir {{count}} chaves de registro expiradas?",
+    "deleteExpiredCountAll_one": "Excluir {{count}} chave de registro expirada?",
+    "deleteExpiredCountAll_other": "Excluir {{count}} chaves de registro expiradas?"
   },
   "emailTemplates": {
     "title": "Modelos de e-mail",
@@ -1778,13 +1807,15 @@
       "invoice_autopay": "Fatura com aviso de pagamento automático",
       "payment_reminder": "Lembrete de pagamento",
       "payment_overdue": "Lembrete de pagamento em atraso"
-    }
+    },
+    "resetConfirm": "Seu assunto, título, rótulo do botão e texto deste e-mail são excluídos, e os clientes recebem os padrões. Esta ação não pode ser desfeita.",
+    "resetConfirmNoButton": "Seu assunto, título e texto deste e-mail são excluídos, e os clientes recebem os padrões. Esta ação não pode ser desfeita."
   },
   "inboundEmail": {
     "saveError": "Não foi possível salvar as configurações de e-mail de entrada — talvez sua sessão precise de nova verificação MFA. Tente novamente.",
     "orgNotAccessible": "Essa organização não está disponível no seu parceiro.",
     "saved": "Configurações de e-mail de entrada salvas",
-    "changeAddressConfirm": "Os clientes que usam seu endereço atual ainda conseguirão entrar em contato. Novas respostas serão enviadas pelo novo endereço. Alterá-lo?",
+    "changeAddressConfirm": "Os clientes que usam {{current}} ainda conseguirão entrar em contato. As novas respostas serão enviadas de {{next}}.",
     "addressUpdated": "Endereço de entrada atualizado",
     "addressCopied": "Endereço de entrada copiado",
     "loadFailed": "Falha ao carregar as configurações de e-mail de entrada.",
@@ -1836,7 +1867,10 @@
       "ticketSubject": "E-mail não sincroniza",
       "requesterName": "Solicitante de exemplo",
       "partnerName": "Sua empresa"
-    }
+    },
+    "changeAddressTitle": "Alterar o endereço de entrada?",
+    "changeAddress": "Alterar endereço",
+    "changeAddressStops": "Os e-mails para {{current}} deixam de chegar a você assim que o endereço for alterado. Avise antes os clientes que o usam. {{permanent}} sempre continua funcionando. As novas respostas serão enviadas de {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consentimento não concluído",
@@ -2022,7 +2056,6 @@
       "help": "Exibido no portal do cliente desta organização e nos seus orçamentos, faturas e relatórios. Deixe vazio para usar o logotipo do parceiro.",
       "inheritedSource": "Logotipo do parceiro",
       "remove": "Remover",
-      "loadError": "Não foi possível carregar o logotipo salvo. O envio fica desativado até que ele seja carregado.",
       "legacyNotice": "Este logotipo foi salvo anteriormente, mas nunca foi mostrado aos clientes. Salve para começar a usá-lo ou remova-o."
     },
     "colors": {
@@ -2031,17 +2064,14 @@
       "primaryInheritedSource": "Cor da marca do parceiro",
       "primaryHelp": "Cor de destaque nos orçamentos, faturas e outros documentos para clientes desta organização. Deixe em branco para usar a cor da marca do parceiro.",
       "primaryInvalid": "Insira uma cor hexadecimal, como #2563eb.",
-      "primaryLoadError": "Não foi possível carregar a cor primária salva. A edição fica desativada até que ela seja carregada.",
       "secondaryInheritedSource": "Cor secundária do parceiro",
-      "secondaryHelp": "Cor dos títulos nos PDFs de orçamento desta organização, quando escura o bastante para leitura, e cor de destaque nos PDFs de relatório. Deixe em branco para usar a cor secundária do parceiro.",
-      "secondaryLoadError": "Não foi possível carregar a cor secundária salva. A edição fica desativada até que ela seja carregada."
+      "secondaryHelp": "Cor dos títulos nos PDFs de orçamento desta organização, quando escura o bastante para leitura, e cor de destaque nos PDFs de relatório. Deixe em branco para usar a cor secundária do parceiro."
     },
     "customCss": {
       "title": "CSS personalizado (avançado)",
-      "description": "Use estilos personalizados para ajustar espaçamento, tipografia ou layout.",
-      "loadError": "Não foi possível carregar o CSS personalizado salvo atualmente. A edição está desativada até que isso seja carregado.",
-      "saveBlockedByLoadError": "O CSS personalizado não foi salvo: não foi possível verificar o valor atual. Recarregue a página e tente novamente."
-    }
+      "description": "Use estilos personalizados para ajustar espaçamento, tipografia ou layout."
+    },
+    "loadError": "Não foi possível carregar as configurações de marca"
   },
   "orgDefaultsEditor": {
     "title": "Configurações padrão",
@@ -2179,7 +2209,6 @@
       "smtpHost": "Host SMTP",
       "port": "Porta",
       "username": "Usuário",
-      "password": "Senha",
       "encryption": "Criptografia",
       "tls": "TLS",
       "ssl": "SSL",
@@ -6377,7 +6406,8 @@
     "providerUpdated": "Provedor atualizado",
     "providerDeleted": "Provedor excluído",
     "providerEnabled": "Provedor ativado",
-    "providerDisabled": "Provedor desativado"
+    "providerDisabled": "Provedor desativado",
+    "loadDetailsFailed": "Não foi possível carregar as configurações de {{name}}"
   },
   "ssoCallbackAddress": {
     "title": "URI de redirecionamento",
@@ -6658,7 +6688,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Estes são os padrões de SLA do parceiro. Cada chamado usa o SLA aplicável mais específico (substituição do chamado, da categoria e depois da organização); caso contrário, usa estes padrões. Deixe um campo em branco para usar o padrão integrado (somente Urgente e Alta).",
     "couldnTSavePrioritiesAndSLAsRetry": "Não foi possível salvar prioridades e SLAs. Tente novamente.",
     "saving": "Salvando…",
-    "save": "Salvar"
+    "save": "Salvar",
+    "slaTimeFormat": "Informe as metas em minutos ou com horas, por exemplo 4h ou 1h 30m.",
+    "slaTimeInvalid": "Não é um tempo. Informe minutos, ou horas e minutos como 4h ou 1h 30m, até um ano."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status atualizado",

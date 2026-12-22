@@ -7,6 +7,8 @@ import { sellPriceDefault } from '../../lib/api/distributors';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
@@ -90,6 +92,8 @@ function TdSynnexEcExpressPanel() {
   const [status, setStatus] = useState<EcStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
   const [loading, setLoading] = useState(true);
+  // Set while the stored settings were not read: no form then, only Retry.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -106,8 +110,10 @@ function TdSynnexEcExpressPanel() {
   // Partner policy: do newly imported (hardware) items default to taxable?
   const [autoTaxHardware, setAutoTaxHardware] = useState(true);
 
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
+  // `quiet` refreshes only the status beside a form that is already filled: it
+  // keeps unsaved edits, and a failure leaves what was read before.
+  const loadStatus = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await fetchWithAuth('/catalog/distributors/td-synnex-ec/status');
       if (res.status === 401) {
@@ -116,17 +122,19 @@ function TdSynnexEcExpressPanel() {
       }
       if (!res.ok) {
         const errBody = await res.json().catch(() => null) as { error?: string } | null;
-        throw new Error(errBody?.error ?? t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad'));
+        throw new Error(errBody?.error ?? '');
       }
-      const body = (await res.json()) as { data: EcStatus };
+      const body = (await res.json()) as { data?: EcStatus } | null;
+      if (!body?.data) throw new Error('');
       setStatus(body.data);
-      setConfig(configFromStatus(body.data));
+      if (!quiet) setConfig(configFromStatus(body.data));
+      setLoadError(null);
     } catch (err) {
       console.error('[td-synnex-ec] status load failed', err);
-      showToast({
-        message: err instanceof Error ? err.message : t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad'),
-        type: 'error',
-      });
+      // The server's own reason, or nothing: the title already says what failed.
+      const message = err instanceof Error ? err.message : '';
+      if (quiet) showToast({ message: message || t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad'), type: 'error' });
+      else setLoadError(message);
     } finally {
       setLoading(false);
     }
@@ -166,17 +174,21 @@ function TdSynnexEcExpressPanel() {
   const saveConfig = useCallback(async () => {
     setSaving(true);
     try {
+      // Only the credentials that differ from what was read. An emptied field is
+      // sent as empty, which is how the user removes a stored value.
+      const read = configFromStatus(status);
+      const credentials = Object.fromEntries(
+        (['customerNo', 'email', 'password'] as const)
+          .filter((key) => config[key] !== read[key])
+          .map((key) => [key, config[key].trim()]),
+      );
       const result = await runAction<{ data: EcStatus }>({
         request: () => fetchWithAuth('/catalog/distributors/td-synnex-ec/config', {
           method: 'PUT',
           body: JSON.stringify({
             enabled: config.enabled,
             region: config.region.trim(),
-            credentials: {
-              customerNo: config.customerNo.trim(),
-              email: config.email.trim(),
-              password: config.password.trim(),
-            },
+            ...(Object.keys(credentials).length > 0 ? { credentials } : {}),
           }),
         }),
         errorFallback: t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToSave'),
@@ -190,7 +202,7 @@ function TdSynnexEcExpressPanel() {
     } finally {
       setSaving(false);
     }
-  }, [config]);
+  }, [config, status]);
 
   const testConnection = useCallback(async () => {
     setTesting(true);
@@ -202,10 +214,9 @@ function TdSynnexEcExpressPanel() {
         onUnauthorized: UNAUTHORIZED,
       });
       setStatus(result.data);
-      setConfig(configFromStatus(result.data));
     } catch (err) {
       handleActionError(err, 'TD SYNNEX Pricing connection test failed.');
-      void loadStatus();
+      void loadStatus(true);
     } finally {
       setTesting(false);
     }
@@ -281,11 +292,25 @@ function TdSynnexEcExpressPanel() {
     }
   }, [sellPrices, autoTaxHardware]);
 
-  if (loading) {
-    return <p className="text-sm text-muted-foreground" data-testid="td-synnex-ec-loading">{t('tdSynnexEcExpressPanel.loadingTDSYNNEXPricing')}</p>;
+  if (loading || loadError !== null) {
+    return (
+      <StateRegion key="region" label={t('tdSynnexEcExpressPanel.tDSYNNEXPricing')}>
+        {loading ? (
+          <p className="text-sm text-muted-foreground" data-testid="td-synnex-ec-loading" data-state-loading="">{t('tdSynnexEcExpressPanel.loadingTDSYNNEXPricing')}</p>
+        ) : (
+          <ErrorState
+            title={t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad')}
+            message={loadError || undefined}
+            onRetry={() => void loadStatus()}
+            testId="td-synnex-ec-load-error"
+          />
+        )}
+      </StateRegion>
+    );
   }
 
   return (
+    <StateRegion key="region" label={t('tdSynnexEcExpressPanel.tDSYNNEXPricing')}>
     <section className="space-y-4 border-t pt-6" data-testid="td-synnex-ec-panel">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -506,6 +531,7 @@ function TdSynnexEcExpressPanel() {
         )}
       </div>
     </section>
+    </StateRegion>
   );
 }
 

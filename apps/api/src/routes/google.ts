@@ -12,19 +12,20 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { googleWorkspaceConnections } from '../db/schema/google';
 import { authMiddleware, withAuthDbAccessContext, requireMfa, requirePermission } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { captureException } from '../services/sentry';
-import { encryptSecret } from '../services/secretCrypto';
+import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import { resolveScopedOrgId } from './c2c/helpers';
 import { PERMISSIONS } from '../services/permissions';
 import { GOOGLE_WORKSPACE_ENABLED } from '../config/env';
 import { getDirectoryClient, parseServiceAccountKey, normalizeGoogleError } from '../services/googleClient';
 
+import { credentialIdentityChanged } from '../services/credentialOriginBinding';
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 export const googleRoutes = new Hono();
 
@@ -46,9 +47,19 @@ const connectSchema = z.object({
   customerDomain: z.string().min(1).max(253),
   adminEmail: z.string().email().max(320),
   // Full service-account JSON (the file Google gives you). Validated + a live
-  // Directory call is made before it is stored.
-  serviceAccountKey: z.string().min(1).max(16384),
+  // Directory call is made before it is stored. Left out: keep the stored key.
+  serviceAccountKey: z.string().min(1).max(16384).optional(),
 });
+
+/** The stored key in the clear, or null when it cannot be read. */
+function readStoredKey(row: typeof googleWorkspaceConnections.$inferSelect): string | null {
+  try {
+    return decryptForColumn('google_workspace_connections', 'service_account_key', row.serviceAccountKey);
+  } catch (err) {
+    console.error('[google] stored service-account key could not be read', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
 
 function toConnectionResponse(row: typeof googleWorkspaceConnections.$inferSelect) {
   // Never include service_account_key.
@@ -110,20 +121,45 @@ googleRoutes.post(
 
     const payload = c.req.valid('json');
 
+    // No key in the request: the stored one stays, and is what the live check
+    // below runs with. It belongs to the stored domain, admin and client, so
+    // another one of these needs the key again.
+    const keyRequired = () => c.json({
+      error: 'Paste the service-account key: it is required for a new connection and for another domain, admin email or service account',
+      code: 'KEY_REQUIRED',
+      field: 'serviceAccountKey',
+    }, 400);
+    let stored: typeof googleWorkspaceConnections.$inferSelect | null = null;
+    let serviceAccountKey = payload.serviceAccountKey;
+    if (serviceAccountKey === undefined) {
+      [stored = null] = await withAuthDbAccessContext(auth, () => db
+        .select()
+        .from(googleWorkspaceConnections)
+        .where(eq(googleWorkspaceConnections.orgId, orgId))
+        .limit(1));
+      if (!stored || credentialIdentityChanged(stored, payload, ['customerDomain', 'adminEmail'])) return keyRequired();
+      const storedKey = readStoredKey(stored);
+      if (!storedKey) {
+        return c.json({ error: 'The stored service-account key could not be read. Paste the key again.', code: 'STORED_KEY_UNREADABLE', field: 'serviceAccountKey' }, 400);
+      }
+      serviceAccountKey = storedKey;
+    }
+
     // Validate the key JSON + extract the service-account email.
     let serviceAccountEmail: string;
     try {
-      serviceAccountEmail = parseServiceAccountKey(payload.serviceAccountKey).client_email;
+      serviceAccountEmail = parseServiceAccountKey(serviceAccountKey).client_email;
     } catch (err) {
       const norm = normalizeGoogleError(err);
       return c.json({ error: norm.message }, 400);
     }
+    if (stored && credentialIdentityChanged(stored, { serviceAccountEmail }, ['serviceAccountEmail'])) return keyRequired();
 
     // Fail-closed: prove the key + domain-wide delegation actually work before
     // storing, by reading the admin user via the Directory API. This also
     // surfaces a misconfigured DWD grant immediately with a clear message.
     try {
-      const dir = getDirectoryClient(payload.serviceAccountKey, payload.adminEmail);
+      const dir = getDirectoryClient(serviceAccountKey, payload.adminEmail);
       await dir.users.get({ userKey: payload.adminEmail });
     } catch (err) {
       const norm = normalizeGoogleError(err);
@@ -136,45 +172,55 @@ googleRoutes.post(
       );
     }
 
-    const encryptedKey = encryptSecret(payload.serviceAccountKey);
-    if (!encryptedKey) return c.json({ error: 'Failed to encrypt the service-account key' }, 500);
-
     const now = new Date();
-    const [row] = await withAuthDbAccessContext(auth, () => db
-      .insert(googleWorkspaceConnections)
-      .values({
-        orgId,
-        customerDomain: payload.customerDomain,
-        adminEmail: payload.adminEmail,
-        serviceAccountEmail,
-        serviceAccountKey: encryptedKey,
-        status: 'active',
-        createdBy: auth.user?.id ?? null,
-        lastVerifiedAt: now,
-        // The live Directory call above just verified it: clear any failed
-        // connection-health probe so the incident resolves (spec §3, W4).
-        lastProbeAt: now,
-        lastProbeStatus: 'ok',
-        lastProbeError: null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: googleWorkspaceConnections.orgId,
-        set: {
-          customerDomain: payload.customerDomain,
-          adminEmail: payload.adminEmail,
-          serviceAccountEmail,
+    const verified = {
+      customerDomain: payload.customerDomain,
+      adminEmail: payload.adminEmail,
+      serviceAccountEmail,
+      status: 'active',
+      lastVerifiedAt: now,
+      // The live Directory call above just verified it: clear any failed
+      // connection-health probe so the incident resolves (spec §3, W4).
+      lastProbeAt: now,
+      lastProbeStatus: 'ok',
+      lastProbeError: null,
+      updatedAt: now,
+    } as const;
+
+    let row: typeof googleWorkspaceConnections.$inferSelect | undefined;
+    if (stored) {
+      // Only the row the check ran with: the key column is not written.
+      const kept = stored;
+      [row] = await withAuthDbAccessContext(auth, () => db
+        .update(googleWorkspaceConnections)
+        .set(verified)
+        .where(and(
+          eq(googleWorkspaceConnections.id, kept.id),
+          eq(googleWorkspaceConnections.orgId, orgId),
+          eq(googleWorkspaceConnections.serviceAccountKey, kept.serviceAccountKey),
+        ))
+        .returning());
+      if (!row) {
+        return c.json({ error: 'The connection was changed while it was being verified. Reload and try again.', code: 'CONNECTION_CHANGED' }, 409);
+      }
+    } else {
+      const encryptedKey = encryptSecret(serviceAccountKey);
+      if (!encryptedKey) return c.json({ error: 'Failed to encrypt the service-account key' }, 500);
+      [row] = await withAuthDbAccessContext(auth, () => db
+        .insert(googleWorkspaceConnections)
+        .values({
+          ...verified,
+          orgId,
           serviceAccountKey: encryptedKey,
-          status: 'active',
-          lastVerifiedAt: now,
-          lastProbeAt: now,
-          lastProbeStatus: 'ok',
-          lastProbeError: null,
-          updatedAt: now,
-        },
-      })
-      .returning());
+          createdBy: auth.user?.id ?? null,
+          createdAt: now,
+        })
+        .onConflictDoUpdate({
+          target: googleWorkspaceConnections.orgId,
+          set: { ...verified, serviceAccountKey: encryptedKey },
+        })
+        .returning());
+    }
 
     if (!row) {
       captureException(new Error('google_workspace_connection upsert returned no row'), c);
