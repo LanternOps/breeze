@@ -2731,7 +2731,10 @@
     "archiveUsageFailed": "No se pudieron leer las organizaciones que usan este perfil, así que aún no se puede archivar.",
     "archiveUsedBy": "{{count}} organizaciones lo usan y pasan a las tarifas predeterminadas:",
     "archiveUsedBy_one": "{{count}} organización lo usa y pasa a las tarifas predeterminadas:",
-    "archiveUsedBy_other": "{{count}} organizaciones lo usan y pasan a las tarifas predeterminadas:"
+    "archiveUsedBy_other": "{{count}} organizaciones lo usan y pasan a las tarifas predeterminadas:",
+    "archiveUnnamed": "{{count}} organizaciones que no se nombran aquí, por ejemplo suspendidas",
+    "archiveUnnamed_one": "{{count}} organización que no se nombra aquí, por ejemplo una suspendida",
+    "archiveUnnamed_other": "{{count}} organizaciones que no se nombran aquí, por ejemplo suspendidas"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirmar pago automático",

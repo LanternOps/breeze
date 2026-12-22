@@ -109,7 +109,7 @@ it('clones by name without accidentally replacing copied rules', async () => {
   expect(vi.mocked(fetchWithAuth).mock.calls.filter(([, init]) => init?.method)).toHaveLength(1);
 });
 it('sets defaults and archives through the real endpoints', async () => {
-  vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => init?.method ? response({ profile }) : String(url).endsWith('/organizations') ? response({ organizations: [] }) : response(String(url).includes('work-types') ? { workTypes: [] } : { profiles: [{ ...profile, isDefault: false }] }));
+  vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => init?.method ? response({ profile }) : String(url).endsWith('/organizations') ? response({ organizations: [], total: 0 }) : response(String(url).includes('work-types') ? { workTypes: [] } : { profiles: [{ ...profile, isDefault: false }] }));
   render(<BillingRatesTab />);
   fireEvent.click(await screen.findByTestId('billing-profile-default-p1'));
   await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/billing-profiles/p1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ isDefault: true }) })));
@@ -133,7 +133,7 @@ it('names the organizations that move to the default rates before a profile is a
   // Unread is not "none": there is a Retry and no way to confirm.
   await screen.findByTestId('billing-profile-archive-load-error');
   fireEvent.click(screen.getByTestId('billing-profile-archive-confirm'));
-  usage = async () => response({ organizations: [{ id: 'o1', name: 'Alpha' }, { id: 'o2', name: 'Beta' }] });
+  usage = async () => response({ organizations: [{ id: 'o1', name: 'Alpha' }, { id: 'o2', name: 'Beta' }], total: 2 });
   fireEvent.click(screen.getByTestId('billing-profile-archive-load-error-retry'));
   expect(await screen.findByText(/2 organizations use it and move to the default rates/)).toBeInTheDocument();
   expect(within(dialog).getByText('Alpha')).toBeInTheDocument();
@@ -141,6 +141,23 @@ it('names the organizations that move to the default rates before a profile is a
   expect(vi.mocked(fetchWithAuth).mock.calls.filter(([, init]) => init?.method)).toHaveLength(0);
   fireEvent.click(screen.getByTestId('billing-profile-archive-confirm'));
   await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/billing-profiles/p1', expect.objectContaining({ method: 'DELETE' })));
+});
+it.each([
+  // Three use it, one of them can be named.
+  [{ organizations: [{ id: 'o1', name: 'Alpha' }], total: 3 }, /3 organizations use it/, /2 organizations not named here/],
+  // Only one that cannot be named.
+  [{ organizations: [], total: 1 }, /1 organization uses it/, /1 organization not named here/],
+])('counts every organization of the profile before an archive, also those it cannot name', async (usage, count, more) => {
+  vi.mocked(fetchWithAuth).mockImplementation(async (url) => {
+    if (String(url) === '/billing-profiles/p1/organizations') return response(usage);
+    return response(String(url).includes('work-types') ? { workTypes: [] } : { profiles: [{ ...profile, isDefault: false }] });
+  });
+  render(<BillingRatesTab />);
+  fireEvent.click(await screen.findByTestId('billing-profile-archive-p1'));
+  const dialog = await screen.findByTestId('billing-profile-archive-dialog');
+  await waitFor(() => expect(dialog).toHaveTextContent(count));
+  expect(dialog).toHaveTextContent(more);
+  expect(dialog).not.toHaveTextContent('No organization uses it');
 });
 it('shows non-billable outcomes and billable minimums', async () => {
   vi.mocked(fetchWithAuth).mockImplementation(async url => response(String(url).includes('work-types') ? { workTypes: [{ id: 'remote', name: 'Remote', isActive: true }] } : { profiles: [{ ...profile, baseMinimumMinutes: 60, rules: [{ workTypeId: 'remote', coverage: 'non_billable', hourlyRate: null, minimumMinutes: null }] }] }));

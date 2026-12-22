@@ -576,14 +576,15 @@ describe('GET /ai-model-choices (#7608)', () => {
 
 describe('GET /:id/organizations', () => {
   const ID = '33333333-3333-4333-8333-333333333333';
-  it('names the organizations that use the profile, for the acting partner', async () => {
-    profileMocks.listProfileOrganizations.mockResolvedValue([{ id: 'o1', name: 'Alpha' }]);
+  it('names the organizations that use the profile and counts them all, for the acting partner', async () => {
+    const usage = { organizations: [{ id: 'o1', name: 'Alpha' }], total: 2 };
+    profileMocks.listProfileOrganizations.mockResolvedValue(usage);
     const res = await billingProfilesRoutes.request(`/${ID}/organizations`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ organizations: [{ id: 'o1', name: 'Alpha' }] });
+    expect(await res.json()).toEqual(usage);
     expect(profileMocks.listProfileOrganizations).toHaveBeenCalledWith(ID, '11111111-1111-4111-8111-111111111111');
   });
-  it('is refused where archiving is, so the list is never a partial one', async () => {
+  it('is refused where archiving is, like the archive itself', async () => {
     authRef.current!.partnerOrgAccess = 'selected';
     expect((await billingProfilesRoutes.request(`/${ID}/organizations`)).status).toBe(403);
     authRef.current!.partnerOrgAccess = 'all';

@@ -2731,7 +2731,10 @@
     "archiveUsageFailed": "The organizations that use this profile could not be read, so it cannot be archived yet.",
     "archiveUsedBy": "{{count}} organizations use it and move to the default rates:",
     "archiveUsedBy_one": "{{count}} organization uses it and moves to the default rates:",
-    "archiveUsedBy_other": "{{count}} organizations use it and move to the default rates:"
+    "archiveUsedBy_other": "{{count}} organizations use it and move to the default rates:",
+    "archiveUnnamed": "{{count}} organizations not named here, for example suspended ones",
+    "archiveUnnamed_one": "{{count}} organization not named here, for example a suspended one",
+    "archiveUnnamed_other": "{{count}} organizations not named here, for example suspended ones"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirm automatic payment",

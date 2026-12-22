@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { isRepresentableInCurrency, type AiRateRowInput } from '@breeze/shared';
 import { db } from '../db';
+import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 import {
   billingProfiles, billingProfileRules, billingProfileAiRates, orgBillingProfileAssignments,
@@ -84,14 +85,24 @@ async function replaceAiRates(tx: DbExecutor, profile: Profile, rates: AiRateRow
 export async function getProfile(id: string, partnerId: string): Promise<Card> {
   return withRules(db, await profileById(db, id, partnerId));
 }
-/** The organizations assigned to a profile: archiving it moves them to the default rates. */
-export async function listProfileOrganizations(id: string, partnerId: string): Promise<Array<{ id: string; name: string }>> {
+/**
+ * The organizations assigned to a profile: archiving it moves them to the
+ * default rates. `total` counts all of them; `organizations` names those the
+ * caller's own access shows (a suspended one, for example, is only counted).
+ */
+export async function listProfileOrganizations(
+  id: string, partnerId: string,
+): Promise<{ organizations: Array<{ id: string; name: string }>; total: number }> {
   await profileById(db, id, partnerId);
-  return db.select({ id: organizations.id, name: organizations.name }).from(orgBillingProfileAssignments)
+  const assigned = and(eq(orgBillingProfileAssignments.billingProfileId, id), eq(orgBillingProfileAssignments.partnerId, partnerId),
+    isNull(organizations.deletedAt));
+  const named = await db.select({ id: organizations.id, name: organizations.name }).from(orgBillingProfileAssignments)
     .innerJoin(organizations, eq(organizations.id, orgBillingProfileAssignments.orgId))
-    .where(and(eq(orgBillingProfileAssignments.billingProfileId, id), eq(orgBillingProfileAssignments.partnerId, partnerId),
-      isNull(organizations.deletedAt)))
-    .orderBy(asc(organizations.name));
+    .where(assigned).orderBy(asc(organizations.name));
+  // Only the number leaves the system scope, of a profile the caller was shown to own above.
+  const [counted] = await readWithPartnerAxisVisibility(() => db.select({ total: count() }).from(orgBillingProfileAssignments)
+    .innerJoin(organizations, eq(organizations.id, orgBillingProfileAssignments.orgId)).where(assigned));
+  return { organizations: named, total: Math.max(counted?.total ?? 0, named.length) };
 }
 export async function listProfiles(partnerId: string): Promise<Card[]> {
   const profiles = await db.select().from(billingProfiles).where(eq(billingProfiles.partnerId, partnerId)).orderBy(asc(billingProfiles.name));
