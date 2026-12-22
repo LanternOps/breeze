@@ -42,6 +42,7 @@ import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransaction } fr
 import { devices } from '../db/schema';
 import { captureException } from './sentry';
 import { dispatchCommandToAgent, dispatchDisposition, isAgentConnectedAnywhere, type DispatchDisposition, type DispatchOptions } from './agentCommandRelay';
+import { NOT_RECORDED } from './commandDeliveryOrder';
 import { broadcastAgentDisconnect, type AgentEvictCloseCode, type EvictRequest } from './agentCommandRelayEvict';
 import { recordAgentRoutingFanout } from './agentRoutingMetrics';
 import { localAgentSockets, type LocalAgentSockets } from './localAgentSockets';
@@ -69,8 +70,6 @@ function onlySocketOwner(): LocalAgentSockets | null {
   return otherSocketOwnersKnown() ? null : localAgentSockets();
 }
 
-const DELIVERY_NOT_RECORDED = 'the delivery record could not be written; nothing was sent';
-
 /**
  * Send a command to the agent wherever its socket is: a local write when it is
  * connected here, else a relay to the owner. With one API process, the local
@@ -90,7 +89,7 @@ export async function dispatch(
   try {
     const written = await only.writeCommandToLocalSocket(agentId, command, { recordUnder: opts?.recordUnder });
     if (written === 'written') return { status: 'sent', via: 'local' };
-    if (written === 'not_recorded') return { status: 'infrastructure_error', message: DELIVERY_NOT_RECORDED };
+    if (written === 'not_recorded') return NOT_RECORDED;
     return { status: 'offline' };
   } catch (err) {
     captureException(err instanceof Error ? err : new Error(String(err)));

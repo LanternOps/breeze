@@ -182,9 +182,12 @@ export async function deliverWorkstation(verificationId: string): Promise<void> 
     return;
   }
   await system(() => releaseClaimedCommandDelivery(row.commandId, claim.executedAt), 'callerVerification.deliverWorkstation.release');
-  if (outcome.status === 'infrastructure_error') throw new Error(`caller_verify dispatch failed: ${outcome.message}`);
+  if (outcome.status === 'infrastructure_error' && outcome.reason !== 'not_recorded') {
+    throw new Error(`caller_verify dispatch failed: ${outcome.message}`);
+  }
   if (outcome.status === 'owner_mismatch') {
     console.warn('[callerVerification] workstation dispatch owner mismatch; released for heartbeat delivery', { verificationId });
   }
-  // offline / expired / owner_mismatch: a polling agent claims it on its next heartbeat.
+  // offline / expired / owner_mismatch, or no delivery record (#14978: only Redis was slow, the device is not at
+  // fault): the agent claims it on its next heartbeat, until the verification expires.
 }

@@ -440,14 +440,18 @@ export async function cancel(actor: CallerVerificationActor, orgId: string, id: 
   // W02: a cancelled workstation challenge must not still pop up on the
   // user's screen. Withdraw its command if no agent has claimed it yet (a
   // card already on screen expires on its own; its answer is a no-op).
-  if (row?.agentCommandId) {
-    await db.update(deviceCommands).set({
-      status: 'cancelled', completedAt: new Date(),
-      result: { status: 'cancelled', reason: 'caller_verification_cancelled' },
-      ...terminalPayloadErasureSet(),
-    }).where(and(eq(deviceCommands.id, row.agentCommandId), eq(deviceCommands.status, 'pending')));
-  }
+  if (row?.agentCommandId) await withdrawCommand(row.agentCommandId, 'caller_verification_cancelled');
   return get(actor, orgId, id);
+}
+
+/** Withdraw a challenge's command that no agent has claimed. False when there is none to withdraw. */
+async function withdrawCommand(commandId: string, reason: string): Promise<boolean> {
+  const withdrawn = await db.update(deviceCommands).set({
+    status: 'cancelled', completedAt: new Date(),
+    result: { status: 'cancelled', reason },
+    ...terminalPayloadErasureSet(),
+  }).where(and(eq(deviceCommands.id, commandId), eq(deviceCommands.status, 'pending'))).returning({ id: deviceCommands.id });
+  return withdrawn.length === 1;
 }
 
 /** Callback attestation: the technician called the established number back. */
@@ -526,4 +530,32 @@ export async function applyDecision(input: {
   };
   if (getCurrentDbAccessContext()) return decide();
   return withSystemDbAccessContext(decide, 'callerVerification.applyDecision');
+}
+
+/** Rolls the give-up back: the agent has the command after all. */
+class CommandAlreadyClaimed extends Error {}
+
+/**
+ * The server gives up delivering a pending challenge. One transaction: the
+ * verification ends as undeliverable, and its device command is withdrawn so
+ * that no prompt appears for it later (#14978). A command that is not pending
+ * any more has reached an agent, or has ended on its own: then nothing is
+ * decided here (false), and its result, reconciliation or the expiry settles
+ * the verification. Call it with no DB context held.
+ */
+export async function giveUpDelivery(verificationId: string, reason: string): Promise<boolean> {
+  try {
+    await withSystemDbAccessContext(async () => {
+      const decided = await applyDecision({ verificationId, decision: { kind: 'undeliverable', reason } });
+      if (decided.status !== 'undeliverable') return;
+      const [row] = await db.select({ commandId: v.agentCommandId }).from(v).where(eq(v.id, verificationId)).limit(1);
+      if (row?.commandId && !(await withdrawCommand(row.commandId, 'caller_verification_undeliverable'))) {
+        throw new CommandAlreadyClaimed();
+      }
+    }, 'callerVerification.giveUpDelivery');
+    return true;
+  } catch (err) {
+    if (err instanceof CommandAlreadyClaimed) return false;
+    throw err;
+  }
 }

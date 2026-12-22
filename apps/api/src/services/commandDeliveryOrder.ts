@@ -23,6 +23,17 @@
  */
 export const GIVEN_BACK_HOLD_MS = 2_000;
 
+/**
+ * A send's answer when a command was not written because of its delivery record,
+ * its own or that of one before it. Local or relayed, nothing was sent, and the
+ * command arrives with the heartbeat once its claim is given back.
+ */
+export const NOT_RECORDED = {
+  status: 'infrastructure_error',
+  reason: 'not_recorded',
+  message: 'the delivery record could not be written; nothing was sent',
+} as const;
+
 /** The agent's newest turn: whether its command was given back. */
 const turns = new Map<string, Promise<boolean>>();
 /** The agents nothing is written to for a moment, each with the timer that ends it. */
