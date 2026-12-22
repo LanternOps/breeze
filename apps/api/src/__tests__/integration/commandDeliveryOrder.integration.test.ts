@@ -310,6 +310,70 @@ describe('a log level that could not be sent, and a newer one after the agent ca
     expect(await Promise.all([older.answered, newer])).toMatchObject([{ status: 'completed' }, { status: 'completed' }]);
   }, 20_000);
 
+  describe('once the older one has ended', () => {
+    const end = async (n: string, status: 'cancelled' | 'failed' | 'sent' | 'completed') => {
+      const row = (await rows()).find(({ payload }) => (payload as { n: string }).n === n)!;
+      await getTestDb().update(deviceCommands)
+        .set(status === 'sent' ? { status, executedAt: new Date() } : { status, completedAt: new Date(), result: { status } })
+        .where(eq(deviceCommands.id, row.id));
+      return row.id;
+    };
+    const answer = async (n: string) => end(n, 'completed');
+
+    it.each(['off', 'on'].flatMap((stage) => (['cancelled', 'failed'] as const).map((ended) => [ended, stage] as const)))('(%s) the newer one goes out without a heartbeat, and is answered, switch %s', async (ended, stage) => {
+      vi.stubEnv('COMMAND_RECONCILE', stage);
+      const older = await olderWaits();
+      const newer = setLevel('newer', 9_000);
+      await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+      await sleep(300);
+      expect(received).toEqual([]);
+      await end('older', ended);
+      await vi.waitFor(() => expect(received).toEqual(['newer']), { timeout: 5_000 });
+      await answer('newer');
+      expect(await newer).toMatchObject({ status: 'completed' });
+      await older.answered;
+    }, 20_000);
+
+    it('it is sent once, by the heartbeat or on the socket', async () => {
+      await olderWaits();
+      void setLevel('newer', 9_000);
+      await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+      await end('older', 'cancelled');
+      await Promise.all(Array.from({ length: 40 }, async (_, i) => { await sleep(i * 100); await heartbeat(); }));
+      await sleep(2_500);
+      expect(received).toEqual(['newer']);
+    }, 20_000);
+
+    it('it is not pushed a second time when its one push failed', async () => {
+      await olderWaits();
+      void setLevel('newer', 12_000);
+      await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+      const gone = connect('token-gone-again');
+      gone.readyState = 3;
+      const given = vi.mocked(console.warn);
+      given.mockClear();
+      await end('older', 'cancelled');
+      const givenUp = () => given.mock.calls.filter(([message]) => String(message).includes('claim released')).length;
+      await vi.waitFor(() => expect(givenUp()).toBe(1), { timeout: 6_000 });
+      connect('token-back-again');
+      await sleep(3_000);
+      expect([received, givenUp()]).toEqual([[], 1]);
+      await heartbeat();
+      expect(received).toEqual(['newer']);
+    }, 25_000);
+
+    it('one that a heartbeat has just taken still counts as waiting until it is answered', async () => {
+      await olderWaits();
+      void setLevel('newer', 12_000);
+      await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+      await end('older', 'sent'); // claimed; its response is still on the way
+      await sleep(3_000);
+      expect(received).toEqual([]);
+      await answer('older');
+      await vi.waitFor(() => expect(received).toEqual(['newer']), { timeout: 5_000 });
+    }, 25_000);
+  });
+
   it('goes out at once when nothing older waits', async () => {
     await setLevel('only', 1);
     expect(received).toEqual(['only']);
