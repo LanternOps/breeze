@@ -21,8 +21,9 @@ import { navigateTo } from "@/lib/navigation";
 import { useRunContextLabel } from "../common/RunContext";
 import ScriptProposalApprovalCard from "./ScriptProposalApprovalCard";
 import ApprovalContentPreview from "./ApprovalContentPreview";
+import ApprovalAskReason from "./ApprovalAskReason";
 import ApprovalDeviceList from "../approvals/ApprovalDeviceList";
-import type { AiApprovalDeviceList, AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
+import type { AiApprovalAskReason, AiApprovalDeviceList, AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
 import { useStableT } from '@/lib/i18n/useStableT';
 import { approvalsPageHref, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 import { ApprovalReauthEntry } from "../approvals/ApprovalReauthField";
@@ -134,6 +135,8 @@ interface AiApprovalDialogProps {
   scriptRunContext?: AiScriptRunContext | null;
   /** W06: the call conflicts with a remembered standing instruction; shown as a red banner above the description. */
   standingInstructionConflict?: AiStandingInstructionConflict;
+  /** #11990: why a person is asked, decided by the server; shown as one line under the description. */
+  askReason?: AiApprovalAskReason;
   /** Called after a successful inline decide so the parent clears pendingApproval. */
   onIntentDecided?: () => void;
   /**
@@ -320,6 +323,7 @@ export default function AiApprovalDialog({
   approvalExpiresAt,
   scriptRunContext,
   standingInstructionConflict,
+  askReason,
   onIntentDecided,
   resolution,
   policyRefusal,
@@ -680,6 +684,7 @@ export default function AiApprovalDialog({
       <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
         {description}
       </p>
+      <ApprovalAskReason reason={askReason} testId={`${testIdPrefix}-ask-reason`} />
 
       {intentBacked && !canSelfDecide && !resolution && (
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">

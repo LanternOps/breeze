@@ -216,6 +216,21 @@ describe('approval_required — ticketContext passthrough (#11674)', () => {
   });
 });
 
+describe('approval_required: askReason passthrough (#11990)', () => {
+  it.each([[{ code: 'many_devices' as const, count: 12 }], [undefined]])('carries %j into pendingApproval', (askReason) => {
+    const state = makeState();
+    let patch: Partial<StreamableState> = {};
+    processStreamEvent(
+      { type: 'approval_required', executionId: 'e1', toolName: 'run_script', input: {}, description: 'Run', askReason },
+      (fn) => { patch = { ...patch, ...fn({ ...state, ...patch }) }; },
+      () => ({ ...state, ...patch }),
+      null,
+    );
+    expect(patch.pendingApproval).toMatchObject({ executionId: 'e1' });
+    expect(patch.pendingApproval?.askReason).toEqual(askReason);
+  });
+});
+
 describe('approval_required — deviceList passthrough (#14795)', () => {
   it('carries the named removal devices into pendingApproval so the card can list them', () => {
     const state = makeState();

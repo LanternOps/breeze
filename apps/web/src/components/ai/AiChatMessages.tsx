@@ -610,6 +610,7 @@ export default function AiChatMessages({
           approvalExpiresAt={pendingApproval.approvalExpiresAt}
           scriptRunContext={pendingApproval.scriptRunContext}
           standingInstructionConflict={pendingApproval.standingInstructionConflict}
+          askReason={pendingApproval.askReason}
           resolution={pendingApproval.resolution}
           policyRefusal={pendingApproval.policyRefusal}
           onIntentDecided={onIntentDecided}

@@ -323,6 +323,19 @@ describe('AiChatMessages auto-scroll anchoring (#1713)', () => {
     expect(approvalDialog.props.at(-1)!.deviceList).toEqual(deviceList);
   });
 
+  it('forwards why the card asks to the approval card (#11990)', () => {
+    approvalDialog.props.length = 0;
+    const askReason = { code: 'many_devices' as const, count: 12 };
+    render(
+      <AiChatMessages
+        {...baseProps}
+        messages={[{ id: '1', role: 'user', content: 'run it' }] as never}
+        pendingApproval={{ executionId: 'e1', toolName: 'run_script', input: {}, description: 'Run', askReason }}
+      />,
+    );
+    expect(approvalDialog.props.at(-1)!.askReason).toEqual(askReason);
+  });
+
   it('remounts the approval card for each new execution so decide state cannot leak', () => {
     // pendingApproval is REPLACED in place by every approval_required event.
     // Without key={executionId} React reconciles the same instance and the
