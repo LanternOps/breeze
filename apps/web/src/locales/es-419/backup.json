@@ -697,7 +697,10 @@
     "cancelRestore": "Cancelar restauración",
     "cancellingRestore": "Cancelando...",
     "restoreCancelled": "Restauración cancelada.",
-    "cancelRestoreFailed": "No se pudo cancelar la restauración."
+    "cancelRestoreFailed": "No se pudo cancelar la restauración.",
+    "cancelRestoreTitle": "¿Cancelar la restauración en {{device}}?",
+    "cancelRestoreMessage": "La restauración se detiene y no se puede reanudar. Los archivos ya escritos permanecen en el dispositivo, así que lo restaurado puede estar incompleto.",
+    "keepRestoreRunning": "Dejar que continúe"
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de gracia de la copia de seguridad inicial (días)",

@@ -697,7 +697,10 @@
     "cancelRestore": "Cancel restore",
     "cancellingRestore": "Cancelling...",
     "restoreCancelled": "Restore cancelled.",
-    "cancelRestoreFailed": "Failed to cancel the restore."
+    "cancelRestoreFailed": "Failed to cancel the restore.",
+    "cancelRestoreTitle": "Cancel the restore on {{device}}?",
+    "cancelRestoreMessage": "The restore stops and cannot be resumed. Files that were already written stay on the device, so what was restored can be incomplete.",
+    "keepRestoreRunning": "Keep it running"
   },
   "sLAConfigDialog": {
     "seedGrace": "Seeding grace period (days)",

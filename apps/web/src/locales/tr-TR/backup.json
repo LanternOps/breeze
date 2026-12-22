@@ -697,7 +697,10 @@
     "cancelRestore": "Geri yüklemeyi iptal et",
     "cancellingRestore": "İptal ediliyor...",
     "restoreCancelled": "Geri yükleme iptal edildi.",
-    "cancelRestoreFailed": "Geri yükleme iptal edilemedi."
+    "cancelRestoreFailed": "Geri yükleme iptal edilemedi.",
+    "cancelRestoreTitle": "{{device}} üzerindeki geri yükleme iptal edilsin mi?",
+    "cancelRestoreMessage": "Geri yükleme durur ve sürdürülemez. Yazılmış dosyalar cihazda kalır, bu nedenle geri yüklenenler eksik olabilir.",
+    "keepRestoreRunning": "Devam etsin"
   },
   "sLAConfigDialog": {
     "seedGrace": "İlk yedekleme için ek süre (gün)",

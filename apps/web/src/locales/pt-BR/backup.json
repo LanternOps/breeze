@@ -697,7 +697,10 @@
     "cancelRestore": "Cancelar restauração",
     "cancellingRestore": "Cancelando...",
     "restoreCancelled": "Restauração cancelada.",
-    "cancelRestoreFailed": "Não foi possível cancelar a restauração."
+    "cancelRestoreFailed": "Não foi possível cancelar a restauração.",
+    "cancelRestoreTitle": "Cancelar a restauração em {{device}}?",
+    "cancelRestoreMessage": "A restauração para e não pode ser retomada. Os arquivos já gravados ficam no dispositivo, então o que foi restaurado pode estar incompleto.",
+    "keepRestoreRunning": "Deixar continuar"
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de carência do backup inicial (dias)",

@@ -697,7 +697,10 @@
     "cancelRestore": "Annuler la restauration",
     "cancellingRestore": "Annulation...",
     "restoreCancelled": "Restauration annulée.",
-    "cancelRestoreFailed": "Impossible d’annuler la restauration."
+    "cancelRestoreFailed": "Impossible d’annuler la restauration.",
+    "cancelRestoreTitle": "Annuler la restauration sur {{device}} ?",
+    "cancelRestoreMessage": "La restauration s’arrête et ne peut pas être reprise. Les fichiers déjà écrits restent sur l’appareil ; les données restaurées peuvent donc être incomplètes.",
+    "keepRestoreRunning": "Laisser continuer"
   },
   "sLAConfigDialog": {
     "seedGrace": "Délai de grâce pour la sauvegarde initiale (jours)",

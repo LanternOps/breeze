@@ -697,7 +697,10 @@
     "cancelRestore": "Wiederherstellung abbrechen",
     "cancellingRestore": "Wird abgebrochen...",
     "restoreCancelled": "Wiederherstellung abgebrochen.",
-    "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden."
+    "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden.",
+    "cancelRestoreTitle": "Wiederherstellung auf {{device}} abbrechen?",
+    "cancelRestoreMessage": "Die Wiederherstellung wird beendet und kann nicht fortgesetzt werden. Bereits geschriebene Dateien bleiben auf dem Gerät, die wiederhergestellten Daten können also unvollständig sein.",
+    "keepRestoreRunning": "Weiterlaufen lassen"
   },
   "sLAConfigDialog": {
     "seedGrace": "Karenzzeit für die Erstsicherung (Tage)",

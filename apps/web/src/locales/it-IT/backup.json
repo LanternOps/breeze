@@ -697,7 +697,10 @@
     "cancelRestore": "Annulla ripristino",
     "cancellingRestore": "Annullamento...",
     "restoreCancelled": "Ripristino annullato.",
-    "cancelRestoreFailed": "Impossibile annullare il ripristino."
+    "cancelRestoreFailed": "Impossibile annullare il ripristino.",
+    "cancelRestoreTitle": "Annullare il ripristino su {{device}}?",
+    "cancelRestoreMessage": "Il ripristino si interrompe e non può essere ripreso. I file già scritti restano sul dispositivo, quindi i dati ripristinati possono essere incompleti.",
+    "keepRestoreRunning": "Lascia continuare"
   },
   "sLAConfigDialog": {
     "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",

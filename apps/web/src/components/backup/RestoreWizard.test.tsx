@@ -641,6 +641,12 @@ describe('RestoreWizard', () => {
 
     const cancel = await screen.findByRole('button', { name: /Cancel restore/i });
     fireEvent.click(cancel);
+    // F28: it asks first, names the device and says what stays behind.
+    const dialog = screen.getByTestId('restore-cancel-dialog');
+    expect(dialog).toHaveTextContent('Cancel the restore on FRONT-DESK-01?');
+    expect(dialog).toHaveTextContent('Files that were already written stay on the device');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/cancel'))).toBe(false);
+    fireEvent.click(screen.getByTestId('restore-cancel-confirm'));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/backup/restore/restore-2/cancel', expect.objectContaining({ method: 'POST' }))
@@ -676,6 +682,7 @@ describe('RestoreWizard', () => {
 
     render(<RestoreWizard />);
     fireEvent.click(await screen.findByRole('button', { name: /Cancel restore/i }));
+    fireEvent.click(screen.getByTestId('restore-cancel-confirm'));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
       type: 'warning',

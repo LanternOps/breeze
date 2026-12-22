@@ -532,6 +532,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     void runWithStepUp(submitRestore).catch(() => undefined);
   }, [runWithStepUp, submitRestore]);
 
+  const [cancelRequest, setCancelRequest] = useState<RestoreJob | null>(null);
   const handleCancelRestore = useCallback(async (restoreId: string) => {
     setCancellingRestoreId(restoreId);
     try {
@@ -1003,6 +1004,22 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
         </div>
       </div>
 
+      <ConfirmDialog
+        open={cancelRequest !== null}
+        onClose={() => setCancelRequest(null)}
+        onConfirm={() => {
+          const job = cancelRequest;
+          setCancelRequest(null);
+          if (job) void handleCancelRestore(job.id);
+        }}
+        title={t('restoreWizard.cancelRestoreTitle', { device: cancelRequest?.deviceName ?? t('restoreWizard.unknownDevice') })}
+        message={t('restoreWizard.cancelRestoreMessage')}
+        confirmLabel={t('restoreWizard.cancelRestore')}
+        cancelLabel={t('restoreWizard.keepRestoreRunning')}
+        confirmTestId="restore-cancel-confirm"
+        dialogTestId="restore-cancel-dialog"
+      />
+
       {(latestKnownRestore || restoreHistoryLoading || restoreHistory.length > 0) ? (
         <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
           <div ref={latestRestoreRef} data-testid="restore-latest-job" className="scroll-mt-4 rounded-lg border bg-card p-5 shadow-xs">
@@ -1017,7 +1034,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                   {isCancellableFileRestore(latestKnownRestore) ? (
                     <button
                       type="button"
-                      onClick={() => void handleCancelRestore(latestKnownRestore.id)}
+                      onClick={() => setCancelRequest(latestKnownRestore)}
                       disabled={cancellingRestoreId === latestKnownRestore.id}
                       className="inline-flex items-center gap-2 rounded-md border border-destructive/40 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
                     >
