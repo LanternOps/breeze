@@ -36,6 +36,7 @@ vi.mock('postgres', async (importOriginal) => {
 
 import { getProcessAutoPrepareAdmission, startAutoPrepareCounting, stopAutoPrepareLog } from '../../db/autoPrepare';
 import { deviceCommands } from '../../db/schema';
+import { sweepReconcileConnections } from '../../routes/agentWsReconcile';
 import { COMMAND_RECONCILE_POLICY_REGISTRY, typesSupersedingRedelivery } from '../../services/commandReconcilePolicy';
 import { connectAgent, lostCommand, rowOf, seedDevice, type AgentSocket, type Seeded } from './commandReconcileFixtures';
 import { getTestDb } from './setup';
@@ -130,4 +131,24 @@ describe('the look for a newer command before a re-send', () => {
       expect(isPrepared(take)).toBe(false);
     },
   );
+});
+
+describe('the read of the open commands', () => {
+  const READ = 'select "devices"."id"';
+
+  it('is never prepared on a connect', async () => {
+    await lostCommand(device, session);
+    socket = await connectAgent(device, session);
+    const read = await sentBy(READ, async () => { await socket!.hello(); await socket!.request(); });
+    expect(read.query).toContain('"open_commands"');
+    expect(isPrepared(read)).toBe(false);
+  });
+
+  it('is never prepared in the sweep', async () => {
+    socket = await connectAgent(device, session);
+    await socket.hello();
+    const read = await sentBy(READ, () => sweepReconcileConnections());
+    expect(read.query).toContain('"open_commands"');
+    expect(isPrepared(read)).toBe(false);
+  });
 });

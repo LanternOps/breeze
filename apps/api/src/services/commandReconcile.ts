@@ -105,7 +105,9 @@ export async function selectReconcileRows(
     .orderBy(asc(deviceCommands.executedAt))
     .limit(opts.limit)
     .as('open_commands');
-  const rows = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+  // #13913: never automatically prepared. `status` is bound, and only a custom
+  // plan can prove idx_device_commands_device_open usable for it.
+  const rows = await runOutsideDbContext(() => withSystemDbAccessContext(() => neverAutoPrepare(db
     .select({
       deviceId: devices.id,
       agentId: devices.agentId,
@@ -118,7 +120,7 @@ export async function selectReconcileRows(
     })
     .from(devices)
     .innerJoinLateral(open, sql`true`)
-    .where(inArray(devices.id, [...byDevice.keys()])), 'commandReconcile.select'));
+    .where(inArray(devices.id, [...byDevice.keys()]))), 'commandReconcile.select'));
 
   const found = new Map<string, ReconcileRow[]>();
   for (const { deviceId, agentId, orgId, installIncarnation, id, type, executedAt, deliverBy } of rows) {
