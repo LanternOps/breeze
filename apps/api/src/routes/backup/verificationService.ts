@@ -94,7 +94,8 @@ type VerificationFilters = {
    * Only failed and partial checks of devices still in use that no later
    * passed check has replaced: one of the same backup job, or of a job that
    * finished no earlier and backed up the same thing. Simulated checks neither
-   * count nor replace. When in doubt, a failure stays.
+   * count nor replace. A failure also ends with its restore point: once that is
+   * deleted, nobody can check it again. When in doubt, a failure stays.
    */
   currentFailures?: boolean;
   allowedSiteIds?: readonly string[];
@@ -285,6 +286,13 @@ function jobReplaces(laterJobId: string, failedJobId: string): boolean {
     && isDeepStrictEqual(later.modeTargets, failed.modeTargets);
 }
 
+/** The in-memory copy: the job had a restore point, and none of it is left. */
+function isRestorePointGone(orgId: string, jobId: string): boolean {
+  const job = backupJobs.find((row) => row.id === jobId && jobOrgById.get(row.id) === orgId);
+  return Boolean(job?.snapshotId)
+    && !backupSnapshots.some((row) => row.jobId === jobId && snapshotOrgById.get(row.id) === orgId);
+}
+
 function listBackupVerificationsFromMemory(orgId: string, filters: VerificationFilters = {}): BackupVerification[] {
   const from = filters.from ?? null;
   const to = filters.to ?? null;
@@ -309,6 +317,7 @@ function listBackupVerificationsFromMemory(orgId: string, filters: VerificationF
     const real = backupVerifications.filter((item) => verificationOrgById.get(item.id) === orgId && item.details?.simulated !== true);
     rows = rows.filter((item) => (item.status === 'failed' || item.status === 'partial')
       && item.details?.simulated !== true
+      && !isRestorePointGone(orgId, item.backupJobId)
       && !real.some((later) => later.status === 'passed'
         && later.deviceId === item.deviceId
         && later.verificationType === item.verificationType
@@ -393,6 +402,18 @@ function verificationConditions(orgId: string, filters: VerificationFilters): SQ
     conditions.push(
       inArray(failed.status, ['failed', 'partial']),
       sql`coalesce(${failed.details}->>'simulated', 'false') <> 'true'`,
+      // Retention deletes the restore point and keeps the job and its checks.
+      sql`not exists (
+        select 1 from ${backupJobsTable}
+        where ${backupJobsTable.id} = ${failed.backupJobId}
+          and ${backupJobsTable.orgId} = ${failed.orgId}
+          and ${backupJobsTable.snapshotId} is not null
+          and not exists (
+            select 1 from ${backupSnapshotsTable}
+            where ${backupSnapshotsTable.jobId} = ${backupJobsTable.id}
+              and ${backupSnapshotsTable.orgId} = ${backupJobsTable.orgId}
+          )
+      )`,
       // A pass of a first backup's finished part covers only the listed files,
       // so it does not replace the failed check of a whole backup.
       sql`not exists (
