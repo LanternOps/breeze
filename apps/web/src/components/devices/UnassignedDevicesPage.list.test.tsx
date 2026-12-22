@@ -173,7 +173,7 @@ describe('UnassignedDevicesPage on the shared list: states', () => {
     let answer!: (r: Response) => void;
     fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
     render(<UnassignedDevicesPage />);
-    expect(screen.getByTestId('parked-devices-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('parked-devices-state-loading')).toBeInTheDocument();
     await act(async () => answer(list([row('d1', 'LAPTOP-1')])));
     expect(tableRow('d1')).not.toBeNull();
   });
@@ -356,7 +356,7 @@ describe('UnassignedDevicesPage on the shared list: partner and tabs', () => {
     partnerState.current = { status: 'ready', partnerId: PARTNER_B };
     rerender(<UnassignedDevicesPage />);
     expect(tableRow('a1')).toBeNull();
-    expect(screen.getByTestId('parked-devices-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('parked-devices-state-loading')).toBeInTheDocument();
     await act(async () => answers.get(pathFor(PARTNER_B))!(list([row('b1', 'B-HOST')])));
     await act(async () => lateA(list([row('a1', 'A-HOST')])));
     expect(rowOrder()).toEqual(['b1']);
