@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { refusedOptions, uncheckablePattern, validateCustomFieldValue } from './validateValue';
 
 const text = { fieldKey: 'note', type: 'text' as const, options: null };
@@ -175,5 +175,29 @@ describe('constraints of the definition', () => {
     expect(uncheckablePattern(options)).toBe('(?=x)y');
     expect(uncheckablePattern({ pattern: '^a$' })).toBeNull();
     expect(validateCustomFieldValue({ ...tag, options }, 'anything')).toEqual({ ok: true, value: 'anything' });
+  });
+
+  it('stores a value whose pattern cannot be checked, and logs that once per field without the value', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const field = { ...tag, id: 'definition-1', options: { pattern: '(?=x)y' } };
+    for (const value of ['private-1', 'private-2']) {
+      expect(validateCustomFieldValue(field, value)).toEqual({ ok: true, value });
+    }
+    validateCustomFieldValue({ ...field, id: 'definition-2' }, 'private-3');
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(warn.mock.calls)).toContain('definition-1');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('private');
+    warn.mockRestore();
+  });
+
+  it('refuses a new pattern that is too long or repeats too often, and keeps a stored one', () => {
+    for (const pattern of ['a'.repeat(501), '^a{256}$', '^[a-z]{2,300}$']) {
+      expect(refusedOptions({ pattern })).toMatch(/500 characters.*255/);
+      expect(refusedOptions({ pattern }, { pattern: 'a' })).toMatch(/pattern/);
+      expect(refusedOptions({ pattern }, { pattern })).toBeNull();
+    }
+    expect(refusedOptions({ pattern: '^a{255}$' })).toBeNull();
+    // A stored one is still checked.
+    expect(validateCustomFieldValue({ ...tag, options: { pattern: '^a{256}$' } }, 'b')).toEqual({ ok: false, reason: 'pattern_mismatch' });
   });
 });

@@ -11,7 +11,7 @@
  * form).
  */
 
-import { compiledPattern } from './patternEngine';
+import { isPatternTooLarge, isUsablePattern, matchesPattern, MAX_PATTERN_LENGTH, MAX_PATTERN_REPEAT } from './patternEngine';
 
 export type CustomFieldValueRejection =
   | 'invalid_type'
@@ -24,6 +24,8 @@ export type CustomFieldValueRejection =
   | 'invalid_date';
 
 export interface CustomFieldValidationTarget {
+  /** The definition, named in the log when its pattern cannot be checked. */
+  id?: string;
   fieldKey: string;
   type: 'text' | 'number' | 'boolean' | 'dropdown' | 'date';
   options: unknown;
@@ -65,14 +67,30 @@ function readChoices(options: unknown): string[] | null {
   return values.length > 0 ? values : null;
 }
 
-/** A pattern that no value write could check is refused instead of saved. */
+/** A pattern that no value write could check, or that is too large, is refused instead of saved. */
 export const UNCHECKABLE_PATTERN_MESSAGE =
-  'The pattern cannot be checked: it must be a valid RE2 regular expression, without lookaround or backreferences and without very large repeat counts';
+  'The pattern cannot be checked: it must be a valid RE2 regular expression, without lookaround or backreferences, '
+  + `of at most ${MAX_PATTERN_LENGTH} characters and with repeat counts of at most ${MAX_PATTERN_REPEAT}`;
 
-/** The pattern a definition carries, when it is one that cannot be checked. */
+/** The pattern a definition carries, when a new rule may not have it. */
 export function uncheckablePattern(options: unknown): string | null {
   const { pattern } = readOptions(options);
-  return typeof pattern === 'string' && pattern !== '' && compiledPattern(pattern) === null ? pattern : null;
+  if (typeof pattern !== 'string' || pattern === '') return null;
+  return isPatternTooLarge(pattern) || !isUsablePattern(pattern) ? pattern : null;
+}
+
+/** Definitions whose pattern could not be checked, so each is logged once. */
+const loggedPatterns = new Set<string>();
+const MAX_LOGGED_PATTERNS = 1_000;
+
+function logUncheckedPattern(definition: CustomFieldValidationTarget) {
+  const key = definition.id ?? definition.fieldKey;
+  if (loggedPatterns.has(key) || loggedPatterns.size >= MAX_LOGGED_PATTERNS) return;
+  loggedPatterns.add(key);
+  console.warn('[custom-fields] the pattern of a field could not be checked, so its values are stored without it', {
+    definitionId: definition.id,
+    fieldKey: definition.fieldKey,
+  });
 }
 
 /** Limits that no value can keep are refused instead of saved. */
@@ -92,7 +110,7 @@ export function contradictoryLimits(options: unknown): string | null {
  */
 export function refusedOptions(options: unknown, stored?: unknown): string | null {
   const pattern = uncheckablePattern(options);
-  if (pattern !== null && pattern !== uncheckablePattern(stored)) return UNCHECKABLE_PATTERN_MESSAGE;
+  if (pattern !== null && pattern !== readOptions(stored).pattern) return UNCHECKABLE_PATTERN_MESSAGE;
   const limits = contradictoryLimits(options);
   if (limits !== null && limits !== contradictoryLimits(stored)) return CONTRADICTORY_LIMITS_MESSAGE;
   return null;
@@ -128,11 +146,9 @@ function brokenConstraint(
     if (typeof options.minLength === 'number' && value.length < options.minLength) return 'too_short';
     if (typeof options.maxLength === 'number' && value.length > options.maxLength) return 'too_long';
     if (typeof options.pattern === 'string' && options.pattern !== '') {
-      const re = compiledPattern(options.pattern);
-      if (re) {
-        re.lastIndex = 0;
-        if (re.exec(value) === null) return 'pattern_mismatch';
-      }
+      const matched = matchesPattern(options.pattern, value);
+      if (matched === false) return 'pattern_mismatch';
+      if (matched === null) logUncheckedPattern(definition);
     }
   }
   return null;
