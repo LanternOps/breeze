@@ -161,7 +161,9 @@
       "saveProfile": "No se pudo guardar el perfil",
       "selectSite": "Seleccione un sitio para este perfil de descubrimiento.",
       "snmpAuthPassphrase": "Se requiere una frase de contraseña de autenticación SNMPv3.",
-      "snmpUsername": "Se requiere el nombre de usuario SNMPv3."
+      "snmpUsername": "Se requiere el nombre de usuario SNMPv3.",
+      "profileChanged": "Otra persona cambió este perfil, por lo que sus cambios no se guardaron. El formulario muestra ahora lo guardado: haga sus cambios de nuevo.",
+      "profileChangedUnread": "Otra persona cambió este perfil, por lo que sus cambios no se guardaron. No se pudo volver a leer el perfil: cierre este formulario y ábralo de nuevo."
     },
     "modal": {
       "closeAria": "Cerrar modo de configuración de perfil",

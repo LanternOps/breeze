@@ -161,7 +161,9 @@
       "saveProfile": "Failed to save profile",
       "selectSite": "Please select a site for this discovery profile.",
       "snmpAuthPassphrase": "SNMPv3 auth passphrase is required.",
-      "snmpUsername": "SNMPv3 username is required."
+      "snmpUsername": "SNMPv3 username is required.",
+      "profileChanged": "Someone else changed this profile, so your changes were not saved. The form now shows what is stored: make your changes again.",
+      "profileChangedUnread": "Someone else changed this profile, so your changes were not saved. The profile could not be read again: close this form and open it again."
     },
     "modal": {
       "closeAria": "Close profile settings modal",

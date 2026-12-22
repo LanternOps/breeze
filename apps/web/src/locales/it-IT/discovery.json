@@ -161,7 +161,9 @@
       "saveProfile": "Impossibile salvare il profilo",
       "selectSite": "Seleziona un sito per questo profilo di rilevamento.",
       "snmpAuthPassphrase": "La passphrase di autenticazione SNMPv3 è obbligatoria.",
-      "snmpUsername": "Il nome utente SNMPv3 è obbligatorio."
+      "snmpUsername": "Il nome utente SNMPv3 è obbligatorio.",
+      "profileChanged": "Un'altra persona ha modificato questo profilo, quindi le tue modifiche non sono state salvate. Il modulo mostra ora ciò che è salvato: ripeti le modifiche.",
+      "profileChangedUnread": "Un'altra persona ha modificato questo profilo, quindi le tue modifiche non sono state salvate. Non è stato possibile rileggere il profilo: chiudi questo modulo e riaprilo."
     },
     "modal": {
       "closeAria": "Chiudi la finestra delle impostazioni del profilo",

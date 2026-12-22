@@ -297,6 +297,8 @@ export function profilePatch(profile: ApiDiscoveryProfile, next: DiscoveryProfil
   else if (community !== null && communityList(community).length > 0) patch.snmpCommunities = communityList(community);
   const login = changedLogin(singleLogin(profile.snmpCredentials), initial.snmp, next.snmp);
   if (login) patch.snmpCredentials = login;
+  // Two people: the API refuses an edit of the login when the profile was changed since it was read.
+  if (profile.updatedAt && (patch.snmpCommunities || login)) patch.updatedAt = profile.updatedAt;
   if (!same(next.alertSettings, initial.alertSettings)) patch.alertSettings = next.alertSettings;
   // #7969: '' (Automatic) clears the pin.
   if ((next.pinnedDeviceId ?? '') !== initial.pinnedDeviceId) patch.pinnedDeviceId = next.pinnedDeviceId || null;

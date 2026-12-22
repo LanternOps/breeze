@@ -348,3 +348,58 @@ describe('Discovery profile: a v3 login without a privacy passphrase', () => {
     expect(await save()).toEqual({ name: 'Renamed' });
   });
 });
+
+describe('Discovery profile: two people', () => {
+  const sentAt = () => sent[0]!.updatedAt;
+
+  it.each([
+    ['the communities', () => { press('discovery-profile-community-replace'); type(COMMUNITY, 'typed'); }],
+    ['the login', () => type('Port', '1161')],
+  ])('an edit of %s says which state of the profile was read', async (_name, edit) => {
+    await openEditor();
+    edit();
+    await save();
+    expect(sentAt()).toBe(READ_AT);
+  });
+
+  it('another edit does not', async () => {
+    await openEditor();
+    type('Profile name', 'Renamed');
+    await save();
+    expect(sent[0]).toEqual({ name: 'Renamed' });
+  });
+
+  const refused = () => json({ error: 'This profile changed.', code: 'PROFILE_CHANGED' }, 409);
+
+  it('a refused save reads the profile again, shows it and says so', async () => {
+    await openEditor();
+    press('discovery-profile-community-replace');
+    type(COMMUNITY, 'typed');
+    detail = { ...detail, name: 'Changed by a colleague', snmpCommunities: [MASK], updatedAt: '2026-12-02T08:00:00.000Z' };
+    answerSave = refused;
+    pressSave();
+    expect(await screen.findByText(/Someone else changed this profile/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Profile name')).toHaveValue('Changed by a colleague');
+    expect(screen.getByTestId('discovery-profile-community-stored')).toHaveTextContent('1');
+    expect(vi.mocked(showToast)).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+
+    // The next save goes by the state that is shown now.
+    answerSave = () => json(detail);
+    type('Port', '1161');
+    pressSave();
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ snmpCredentials: { version: 'v2c', port: 1161 }, updatedAt: '2026-12-02T08:00:00.000Z' });
+  });
+
+  it('says that the profile could not be read again, and leaves the form', async () => {
+    await openEditor();
+    type('Port', '1161');
+    answerSave = refused;
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      String(url) === '/discovery/profiles/profile-1' && !init?.method ? json({ error: 'no' }, 500) : answer(url, init));
+    pressSave();
+    expect(await screen.findByText(/could not be read again/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Port')).toHaveValue(1161);
+  });
+});

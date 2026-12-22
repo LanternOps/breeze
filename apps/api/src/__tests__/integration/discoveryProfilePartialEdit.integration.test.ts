@@ -96,4 +96,20 @@ describe('PATCH /discovery/profiles/:id with only what was edited', () => {
     expect((await send('PATCH', `/discovery/profiles/${id}`, { snmpCommunities: ['new'] })).status).toBe(200);
     expect(await stored(id)).toEqual({ ...before, snmpCommunities: ['new'] });
   });
+
+  it('two people: the second edit of the SNMP login is refused and changes nothing, until the profile is read again', async () => {
+    const id = await createProfile({ type: 'manual' });
+    const read = async () => ((await (await send('GET', `/discovery/profiles/${id}`)).json()) as { updatedAt: string }).updatedAt;
+    const both = await read();
+    expect((await send('PATCH', `/discovery/profiles/${id}`, { snmpCommunities: ['first'], updatedAt: both })).status).toBe(200);
+    const before = await stored(id);
+
+    const refused = await send('PATCH', `/discovery/profiles/${id}`, { name: 'Second', snmpCommunities: ['second'], updatedAt: both });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { code: string }).code).toBe('PROFILE_CHANGED');
+    expect(await stored(id)).toEqual(before);
+
+    expect((await send('PATCH', `/discovery/profiles/${id}`, { snmpCommunities: ['second'], updatedAt: await read() })).status).toBe(200);
+    expect((await stored(id)).snmpCommunities).toEqual(['second']);
+  });
 });

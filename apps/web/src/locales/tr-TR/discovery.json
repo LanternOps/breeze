@@ -161,7 +161,9 @@
       "saveProfile": "Profil kaydedilemedi",
       "selectSite": "Lütfen bu keşif profili için bir site seçin.",
       "snmpAuthPassphrase": "SNMPv3 kimlik doğrulama parolası gerekli.",
-      "snmpUsername": "SNMPv3 kullanıcı adı gerekli."
+      "snmpUsername": "SNMPv3 kullanıcı adı gerekli.",
+      "profileChanged": "Bu profili başka biri değiştirdi, bu yüzden değişiklikleriniz kaydedilmedi. Form artık kayıtlı durumu gösteriyor: değişikliklerinizi yeniden yapın.",
+      "profileChangedUnread": "Bu profili başka biri değiştirdi, bu yüzden değişiklikleriniz kaydedilmedi. Profil yeniden okunamadı: bu formu kapatıp yeniden açın."
     },
     "modal": {
       "closeAria": "Profil ayarları modunu kapat",

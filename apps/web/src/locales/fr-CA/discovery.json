@@ -161,7 +161,9 @@
       "saveProfile": "Impossible d’enregistrer le profil",
       "selectSite": "Veuillez sélectionner un site pour ce profil de découverte.",
       "snmpAuthPassphrase": "Une phrase d’accès d’authentification SNMPv3 est requise.",
-      "snmpUsername": "Le nom d’utilisateur SNMPv3 est obligatoire."
+      "snmpUsername": "Le nom d’utilisateur SNMPv3 est obligatoire.",
+      "profileChanged": "Une autre personne a modifié ce profil ; vos modifications n'ont donc pas été enregistrées. Le formulaire affiche maintenant ce qui est enregistré : refaites vos modifications.",
+      "profileChangedUnread": "Une autre personne a modifié ce profil ; vos modifications n'ont donc pas été enregistrées. Le profil n'a pas pu être relu : fermez ce formulaire et rouvrez-le."
     },
     "modal": {
       "closeAria": "Paramètres de profil fermés modal",

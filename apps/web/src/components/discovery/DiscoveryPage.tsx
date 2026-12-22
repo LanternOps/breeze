@@ -343,6 +343,18 @@ export default function DiscoveryPage() {
     [editingProfile, t]
   );
 
+  /** The whole profile; null when it is not there any more. */
+  const readProfile = async (id: string): Promise<ApiDiscoveryProfile | null> => {
+    const response = await fetchWithAuth(`/discovery/profiles/${id}`);
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      const errData = await response.json().catch(() => null);
+      throw new Error(errData?.error ?? t('discoveryPage.errors.loadProfileDetailsHttp', { status: response.status }));
+    }
+    const data = await response.json();
+    return data.data ?? data.profile ?? data;
+  };
+
   const handleSubmitProfile = async (values: DiscoveryProfileFormValues) => {
     setSavingProfile(true);
     setProfileFormError(undefined);
@@ -393,6 +405,7 @@ export default function DiscoveryPage() {
           body: JSON.stringify(payload)
         }),
         errorFallback: t('discoveryPage.errors.saveProfile'),
+        friendly: (code) => (code === 'PROFILE_CHANGED' ? t('discoveryPage.errors.saveProfile') : undefined),
         successMessage: (saved) => composeProfileSavedToast(t, {
           created,
           name: saved?.name ?? values.name,
@@ -410,6 +423,16 @@ export default function DiscoveryPage() {
       setProfileFormError(undefined);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      if (editingProfile && err instanceof ActionError && err.code === 'PROFILE_CHANGED') {
+        // The form starts again from what is stored now, so the next save cannot undo the other person's change.
+        const current = await readProfile(editingProfile.id).catch(() => null);
+        if (current) {
+          setEditingProfile(current);
+          void fetchProfiles();
+        }
+        setProfileFormError(t(current ? 'discoveryPage.errors.profileChanged' : 'discoveryPage.errors.profileChangedUnread'));
+        return;
+      }
       // runAction already toasted a non-401 ActionError; the modal stays open,
       // so mirror the message inline where the user is looking.
       setProfileFormError(err instanceof Error ? err.message : t('discoveryPage.errors.generic'));
@@ -513,18 +536,12 @@ export default function DiscoveryPage() {
     setProfilesError(undefined);
     setProfileFormError(undefined);
     try {
-      const response = await fetchWithAuth(`/discovery/profiles/${profile.id}`);
-      if (!response.ok) {
-        if (response.status === 404) {
-          // Never the list row instead: it carries no SNMP settings, so the form would call them unset.
-          setProfilesError(t('discoveryPage.errors.profileDeletedRefresh'));
-          return;
-        }
-        const errData = await response.json().catch(() => null);
-        throw new Error(errData?.error ?? t('discoveryPage.errors.loadProfileDetailsHttp', { status: response.status }));
+      const fullProfile = await readProfile(profile.id);
+      if (!fullProfile) {
+        // Never the list row instead: it carries no SNMP settings, so the form would call them unset.
+        setProfilesError(t('discoveryPage.errors.profileDeletedRefresh'));
+        return;
       }
-      const data = await response.json();
-      const fullProfile: ApiDiscoveryProfile = data.data ?? data.profile ?? data;
       setEditingProfile(fullProfile);
       setIsProfileModalOpen(true);
     } catch (err) {

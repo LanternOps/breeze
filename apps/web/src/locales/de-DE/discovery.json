@@ -161,7 +161,9 @@
       "saveProfile": "Profil konnte nicht gespeichert werden",
       "selectSite": "Bitte wählen Sie eine Standort für dieses Discovery-Profil aus.",
       "snmpAuthPassphrase": "SNMPv3-Authentifizierungspassphrase ist erforderlich.",
-      "snmpUsername": "SNMPv3-Benutzername ist erforderlich."
+      "snmpUsername": "SNMPv3-Benutzername ist erforderlich.",
+      "profileChanged": "Jemand anderes hat dieses Profil geändert, deshalb wurden Ihre Änderungen nicht gespeichert. Das Formular zeigt jetzt den gespeicherten Stand: Nehmen Sie Ihre Änderungen erneut vor.",
+      "profileChangedUnread": "Jemand anderes hat dieses Profil geändert, deshalb wurden Ihre Änderungen nicht gespeichert. Das Profil konnte nicht erneut gelesen werden: Schließen Sie dieses Formular und öffnen Sie es erneut."
     },
     "modal": {
       "closeAria": "Profileinstellungen modal schließen",

@@ -161,7 +161,9 @@
       "saveProfile": "Falha ao salvar o perfil",
       "selectSite": "Selecione um local para este perfil de descoberta.",
       "snmpAuthPassphrase": "A frase secreta de autenticação SNMPv3 é obrigatória.",
-      "snmpUsername": "O nome de usuário SNMPv3 é obrigatório."
+      "snmpUsername": "O nome de usuário SNMPv3 é obrigatório.",
+      "profileChanged": "Outra pessoa alterou este perfil, por isso suas alterações não foram salvas. O formulário mostra agora o que está salvo: faça suas alterações novamente.",
+      "profileChangedUnread": "Outra pessoa alterou este perfil, por isso suas alterações não foram salvas. Não foi possível ler o perfil novamente: feche este formulário e abra-o de novo."
     },
     "modal": {
       "closeAria": "Fechar o modal de configurações do perfil",
