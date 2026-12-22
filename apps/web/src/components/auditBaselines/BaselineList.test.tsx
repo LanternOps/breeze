@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BaselineList from './BaselineList';
 import type { Baseline } from './BaselineFormModal';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -87,6 +88,44 @@ describe('BaselineList active toggle org scoping', () => {
     await userEvent.click(toggle);
 
     await waitFor(() => expect(postBody()).toMatchObject({ id: 'baseline-1', orgId: 'org-other' }));
+  });
+});
+
+// The switch goes through the same create/update route as the form, which fills
+// in the template (named profile) or refuses (custom) when `settings` is
+// missing. The switch must change only the active state.
+describe('BaselineList active switch keeps the stored settings', () => {
+  const settings = { 'auditpol:Logon': { op: 'in', value: ['success', 'success_and_failure'] } };
+
+  beforeEach(() => {
+    vi.mocked(showToast).mockReset();
+    fetchWithAuthMock.mockReset();
+    orgStoreState.currentOrgId = 'org-1';
+  });
+
+  it.each([
+    ['a changed template baseline', 'cis_l1', true, 'Active'],
+    ['a custom baseline', 'custom', false, 'Inactive']
+  ] as const)('%s', async (_label, profile, isActive, button) => {
+    const row: Baseline = { ...existing, profile, isActive, settings };
+    fetchWithAuthMock.mockImplementation(async (_url, init) =>
+      (init as RequestInit | undefined)?.method === 'POST' ? jsonResponse({}) : jsonResponse({ data: [row] })
+    );
+    render(<BaselineList />);
+
+    await userEvent.click(await screen.findByRole('button', { name: button }));
+
+    await waitFor(() =>
+      expect(postBody()).toEqual({
+        id: 'baseline-1',
+        orgId: 'org-other',
+        name: 'Windows CIS L1',
+        osType: 'windows',
+        profile,
+        settings,
+        isActive: !isActive
+      })
+    );
   });
 });
 

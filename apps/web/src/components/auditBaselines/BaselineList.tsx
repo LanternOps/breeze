@@ -51,6 +51,9 @@ export default function BaselineList() {
       name: baseline.name,
       osType: baseline.osType,
       profile: baseline.profile,
+      // The route fills in the template (or refuses a custom profile) when
+      // `settings` is missing, so send back what the row stores.
+      settings: baseline.settings,
       isActive: !baseline.isActive,
     };
     // Toggling always takes the update path (`id` is set), and that path
