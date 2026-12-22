@@ -92,6 +92,9 @@ Existing Job rows: no writer was found that takes E first and an existing Job ro
 2. The Jobs page now also refreshes when the bulk request fails, except on a 401, because some Jobs may already be converted.
 3. `pauseFlow` and the reconciler still wait for a busy partner, one flow at a time, while holding nothing of any other partner. Later flows in that pass wait too.
 4. `POST /flows/bulk` still runs inside a request transaction while each flow uses its own. Unchanged.
-5. The decisions in `handoff/cloud-12444-flows-export` still stand, except 6 (the reconciler), which is done.
+5. From round 1: the path is `/partner-api/flows`, like its siblings. Changing it after release breaks clients.
+6. From round 1: the bulk conversion commits per Job, so a failure partway keeps the conversions already made. A second run skips them.
+7. From round 1: a paused flow keeps `live`, with `status` `paused`. The pause reason and the slug are not exported.
+8. From round 1: a delete has no tombstone; the organization's remaining flows are listed again, as for the sibling exports.
 
 No private note for the orchestrator.
