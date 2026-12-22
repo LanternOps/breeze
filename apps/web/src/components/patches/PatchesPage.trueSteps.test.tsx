@@ -115,4 +115,86 @@ describe('Deploy on approved patches', () => {
     fireEvent.click(within(await screen.findByTestId('patch-install-choice')).getByTestId('patch-install-choice-dismiss'));
     expect(screen.queryByTestId('patch-install-choice')).toBeNull();
   });
+
+  it('drops a patch from the choice once it is declined', async () => {
+    serve();
+    await open();
+    fireEvent.click(desktop().getByTestId('patch-row-p-a-deploy'));
+    await screen.findByTestId('patch-install-choice');
+    fireEvent.click(screen.getByTestId('patch-tab-patches'));
+    await screen.findAllByText('Alpha Update');
+    tick('Alpha Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+    await waitFor(() => expect(declines()).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId('confirm-bulk-decline')).toBeNull());
+    fireEvent.click(screen.getByTestId('patch-tab-compliance'));
+    expect(screen.queryByTestId('patch-install-choice')).toBeNull();
+  });
+});
+
+describe('Decline for ticked patches', () => {
+  it('asks first, names the number and says that approvals in all rings are cleared', async () => {
+    serve();
+    await open();
+    tick('Alpha Update');
+    tick('Gamma Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Decline 2 patches?');
+    expect(within(dialog).getByRole('checkbox', { name: /Clear all ring approvals/ })).toBeChecked();
+    expect(dialog).toHaveTextContent(/approvals .* in every update ring are cleared/i);
+    expect(declines()).toEqual([]);
+
+    fireEvent.click(within(dialog).getByTestId('confirm-bulk-decline'));
+    await waitFor(() => expect(declines()).toEqual([['p-a', { allRings: true }], ['p-c', { allRings: true }]]));
+  });
+
+  it('declines in the selected ring alone when the choice is taken off', async () => {
+    serve();
+    await open();
+    fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: 'ring-1' } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/patches?limit=200'));
+    await screen.findAllByText('Alpha Update');
+    tick('Alpha Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    expect(dialog).toHaveTextContent(/only in the ring Pilot/i);
+    fireEvent.click(within(dialog).getByTestId('confirm-bulk-decline'));
+    await waitFor(() => expect(declines()).toEqual([['p-a', { ringId: 'ring-1' }]]));
+  });
+
+  it('does not preselect all rings when no ticked patch is approved', async () => {
+    serve();
+    await open();
+    tick('Gamma Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Decline 1 patch?');
+    expect(within(dialog).getByRole('checkbox')).not.toBeChecked();
+    fireEvent.click(within(dialog).getByTestId('confirm-bulk-decline'));
+    await waitFor(() => expect(declines()).toEqual([['p-c', {}]]));
+  });
+
+  it('sends nothing when it is cancelled, and keeps the ticks', async () => {
+    serve();
+    await open();
+    tick('Alpha Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(declines()).toEqual([]);
+    expect(screen.getByTestId('patch-bulk-decline')).toBeInTheDocument();
+  });
+
+  it('counts a ring that was not cleared (200 with success false) as a failure', async () => {
+    serve((id) => json({ id, success: false, error: 'Declined 1 of 2 ring scope(s)' }));
+    await open();
+    tick('Alpha Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+    expect(await screen.findByText('Failed to decline 1 patches')).toBeInTheDocument();
+  });
 });

@@ -390,6 +390,13 @@
       "version": "Version du paquet {{version}}",
       "id": "ID de catalogue {{id}}",
       "title": "Une autre entrée du catalogue porte le même titre. Chacune est approuvée séparément."
+    },
+    "bulkDecline": {
+      "titleOne": "Refuser {{count}} correctif ?",
+      "titleMany": "Refuser {{count}} correctifs ?",
+      "allRingsMessage": "Leurs approbations pour tout le partenaire et dans chaque anneau de mise à jour sont effacées. Ils ne seront installés qu’après une nouvelle approbation.",
+      "ringMessage": "Refus uniquement dans l’anneau {{ring}}. Les approbations des autres anneaux ne sont pas effacées.",
+      "partnerMessage": "Refus pour le partenaire dans son ensemble. Les approbations données dans des anneaux individuels ne sont pas effacées."
     }
   },
   "patchesPage": {

@@ -617,29 +617,21 @@ export default function PatchesPage() {
     };
   }, []);
 
-  const handleBulkDecline = async (patchIds: string[]) => {
+  const handleBulkDecline = async (patchIds: string[], options: { allRings: boolean }) => {
     // Same partner-level scope requirement as approve (see handleBulkApprove).
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
     if (approvalDisabledReason) throw new Error(approvalDisabledReason); // #14047/#14309: defence in depth, the controls are disabled
-    // #5585: bulk decline now includes already-approved rows (PatchList's
-    // selectedDeclinableIds), which is exactly the case a scoped decline
-    // silently under-delivers on — an approved patch can carry BOTH a
-    // blanket approval and one or more ring-specific approvals, and a plain
-    // `ringId: selectedRingId` decline only clears the scope currently being
-    // viewed while this handler still reports the row as fully "declined".
-    // Route an already-approved row through allRings so bulk decline can't
-    // leave a stale ring approval live behind a false success.
-    const approvalStatusById = new Map(patches.map(p => [p.id, p.approvalStatus]));
+    // #5585: an approved patch can carry a blanket approval AND ring-specific
+    // ones, and a scoped decline clears only the scope in view. The confirmation
+    // says so and asks which of the two is meant.
+    const body = options.allRings ? { allRings: true } : { ringId: selectedRingId ?? undefined };
     const failed: string[] = [];
     // A 403 carries the API's reason (partner org access is not "all"); keep it
     // so the user sees a permission gap rather than a generic failure count.
     let deniedReason: string | undefined;
     for (const id of patchIds) {
-      const body = approvalStatusById.get(id) === 'approved'
-        ? { allRings: true }
-        : { ringId: selectedRingId ?? undefined };
       // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
       const response = await fetchWithAuth(`/patches/${id}/decline`, {
         method: 'POST',
@@ -652,7 +644,11 @@ export default function PatchesPage() {
           if (typeof denied?.error === 'string' && denied.error.length > 0) deniedReason = denied.error;
         }
         failed.push(id);
+        continue;
       }
+      // Clearing all rings answers 200 with success:false when some ring was not cleared.
+      const answer = await response.json().catch(() => null) as { success?: unknown } | null;
+      if (answer?.success === false) failed.push(id);
     }
     const declined = patchIds.filter(id => !failed.includes(id));
     setPatches(prev =>
@@ -1076,6 +1072,7 @@ export default function PatchesPage() {
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}
             onBulkDecline={handleBulkDecline}
+            ringName={selectedRingId ? (rings.find(r => r.id === selectedRingId)?.name ?? null) : null}
             approvalDisabledReason={approvalDisabledReason}
             // The ring list (/update-rings/:id/patches) carries no device count.
             loadPatchDevices={selectedRingId ? undefined : loadPatchDevices}

@@ -390,6 +390,13 @@
       "version": "Versão do pacote {{version}}",
       "id": "ID do catálogo {{id}}",
       "title": "Outra entrada do catálogo tem o mesmo título. Cada uma é aprovada separadamente."
+    },
+    "bulkDecline": {
+      "titleOne": "Recusar {{count}} patch?",
+      "titleMany": "Recusar {{count}} patches?",
+      "allRingsMessage": "As aprovações deles para todo o parceiro e em cada anel de atualização são removidas. Eles só serão instalados depois de uma nova aprovação.",
+      "ringMessage": "Recusa somente no anel {{ring}}. As aprovações em outros anéis não são removidas.",
+      "partnerMessage": "Recusa para o parceiro como um todo. As aprovações dadas em anéis individuais não são removidas."
     }
   },
   "patchesPage": {

@@ -390,6 +390,13 @@
       "version": "Paket sürümü {{version}}",
       "id": "Katalog kimliği {{id}}",
       "title": "Başka bir katalog girdisi aynı başlığa sahip. Her biri ayrı ayrı onaylanır."
+    },
+    "bulkDecline": {
+      "titleOne": "{{count}} yama reddedilsin mi?",
+      "titleMany": "{{count}} yama reddedilsin mi?",
+      "allRingsMessage": "Tüm iş ortağı için ve her güncelleme halkasında verilen onayları temizlenir. Yeniden onaylanana kadar yüklenmezler.",
+      "ringMessage": "Yalnızca {{ring}} halkasında reddedilir. Diğer halkalardaki onaylar temizlenmez.",
+      "partnerMessage": "İş ortağının geneli için reddedilir. Tek tek halkalarda verilen onaylar temizlenmez."
     }
   },
   "patchesPage": {

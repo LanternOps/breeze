@@ -390,6 +390,13 @@
       "version": "Paketversion {{version}}",
       "id": "Katalog-ID {{id}}",
       "title": "Ein anderer Katalogeintrag hat denselben Titel. Jeder wird separat freigegeben."
+    },
+    "bulkDecline": {
+      "titleOne": "{{count}} Patch ablehnen?",
+      "titleMany": "{{count}} Patches ablehnen?",
+      "allRingsMessage": "Ihre Freigaben für den gesamten Partner und in jedem Update-Ring werden aufgehoben. Sie werden erst nach einer erneuten Freigabe installiert.",
+      "ringMessage": "Die Ablehnung gilt nur im Ring {{ring}}. Freigaben in anderen Ringen werden nicht aufgehoben.",
+      "partnerMessage": "Die Ablehnung gilt für den Partner insgesamt. Freigaben in einzelnen Ringen werden nicht aufgehoben."
     }
   },
   "patchesPage": {
