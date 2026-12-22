@@ -18,8 +18,10 @@
  * partners, counted from the stored rows.
  *
  * The model call runs outside any database context (#1105). A call the
- * reviewer could not answer is stored as a failure and not retried, with one
- * exception: without a model nothing was tried, so nothing is stored.
+ * reviewer could not answer is stored as a failure and not retried. Model and
+ * budget are per customer, so after `no_model` or `budget` the customer's
+ * other calls wait for the next tick. Storing that one refusal keeps the batch
+ * moving: an unrecorded one would come back first in every tick.
  */
 import { randomUUID } from 'node:crypto';
 import { Queue, Worker } from 'bullmq';
@@ -75,6 +77,7 @@ async function reviewPartners(partnerIds: ReadonlySet<string>, now: Date, result
   const startedAt = Date.now();
   const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   let remaining = AI_ACTION_REVIEW_DAILY_CAP - await countReviewsSince(midnight);
+  const refusedOrgs = new Set<string>();
   let firstError: unknown;
 
   for (const partnerId of partnerIds) {
@@ -85,22 +88,21 @@ async function reviewPartners(partnerIds: ReadonlySet<string>, now: Date, result
     });
     for (const call of calls) {
       if (Date.now() - startedAt >= AI_ACTION_REVIEW_TICK_BUDGET_MS) return;
+      if (refusedOrgs.has(call.orgId)) continue;
       try {
         const input = await buildActionReviewInput(call, partnerId);
         if (!input) { result.skipped++; continue; }
         const outcome = await reviewAction(input, {
           partnerId, orgId: call.orgId, idempotencyKey: `ai-action-review:${call.executionId}`,
         });
-        if (outcome.kind === 'failed' && outcome.cause === 'no_model') {
-          console.warn('[AiActionReviewShadow] no reviewer model is available; nothing recorded for this partner');
-          break;
-        }
         remaining--;
         if (!(await saveReview(call, input, outcome))) result.skipped++;
         else if (outcome.kind === 'failed') result.failed++;
         else result.reviewed++;
-        // The next call would be refused too; one row says so.
-        if (outcome.kind === 'failed' && outcome.cause === 'budget') break;
+        if (outcome.kind === 'failed' && (outcome.cause === 'no_model' || outcome.cause === 'budget')) {
+          refusedOrgs.add(call.orgId);
+          console.warn(`[AiActionReviewShadow] review refused (${outcome.cause}) for org ${call.orgId}; its other calls wait`);
+        }
       } catch (err) {
         result.skipped++;
         console.error(`[AiActionReviewShadow] review of execution ${call.executionId} failed:`, err);

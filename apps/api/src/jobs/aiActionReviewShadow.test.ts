@@ -144,17 +144,14 @@ describe('one tick', () => {
     expect(h.saveReview).toHaveBeenCalledTimes(AI_ACTION_REVIEW_BATCH);
   });
 
-  it('no model: records nothing, so no call is used up, and leaves that partner for the next tick', async () => {
-    h.partners = ['p1', 'p2'];
-    h.reviewAction.mockResolvedValueOnce(failure('no_model'));
-    expect(await runAiActionReviewShadow(NOW)).toEqual({ reviewed: AI_ACTION_REVIEW_BATCH, failed: 0, skipped: 0 });
-    expect(h.reviewAction).toHaveBeenCalledTimes(1 + AI_ACTION_REVIEW_BATCH);
-  });
-
-  it('no budget: records the one refusal and leaves that partner for the next tick', async () => {
-    h.reviewAction.mockResolvedValueOnce(failure('budget'));
-    expect(await runAiActionReviewShadow(NOW)).toEqual({ reviewed: 0, failed: 1, skipped: 0 });
-    expect(h.reviewAction).toHaveBeenCalledTimes(1);
+  it.each(['no_model', 'budget'])('%s is per customer: records one refusal, then leaves that customer for the next tick', async (cause) => {
+    h.findDecidedCalls.mockResolvedValue([
+      { executionId: 'a1', orgId: 'org-a' }, { executionId: 'a2', orgId: 'org-a' },
+      { executionId: 'b1', orgId: 'org-b' }, { executionId: 'a3', orgId: 'org-a' }, { executionId: 'b2', orgId: 'org-b' },
+    ]);
+    h.reviewAction.mockResolvedValueOnce(failure(cause));
+    expect(await runAiActionReviewShadow(NOW)).toEqual({ reviewed: 2, failed: 1, skipped: 0 });
+    expect(h.saveReview.mock.calls.map(([call]) => (call as { executionId: string }).executionId)).toEqual(['a1', 'b1', 'b2']);
   });
 
   it('starts no review after the tick\'s time budget', async () => {
