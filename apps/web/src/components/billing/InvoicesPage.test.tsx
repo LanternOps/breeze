@@ -44,9 +44,15 @@ const INVOICES = [
   },
 ];
 
+const TOTALS = {
+  totalCount: 2, openCount: 1, overdueCount: 1, draftCount: 1,
+  outstanding: [{ currencyCode: 'USD', amount: '100.00' }], fallbackCurrencyCode: 'USD',
+};
+
 function wireDefault() {
   fetchMock.mockImplementation(async (input: string) => {
     if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+    if (input.startsWith('/invoices/totals')) return json({ data: TOTALS });
     if (input.startsWith('/invoices')) return json({ data: INVOICES });
     if (input.startsWith('/orgs/sites')) return json({ data: [] });
     return json({}, false, 404);
@@ -168,47 +174,6 @@ describe('InvoicesPage', () => {
     expect(window.location.hash).toContain('status=draft');
   });
 
-  it('labels a single-currency Outstanding total from the OPEN subset, not rows[0]', async () => {
-    // rows[0] is a void EUR invoice (excluded from the open subset); every open
-    // invoice is USD. The strip must read $…, never €… — labeling the USD sum
-    // with rows[0]'s currency was the original mislabeling bug.
-    const mixed = [
-      {
-        ...INVOICES[0], id: 'inv-void', invoiceNumber: 'INV-VOID', status: 'void',
-        currencyCode: 'EUR', balance: '999.00', createdAt: '2026-06-02T00:00:00Z',
-      },
-      { ...INVOICES[0], id: 'inv-open', invoiceNumber: 'INV-OPEN', status: 'sent', currencyCode: 'USD', balance: '100.00' },
-    ];
-    fetchMock.mockImplementation(async (input: string) => {
-      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
-      if (input.startsWith('/invoices')) return json({ data: mixed });
-      return json({}, false, 404);
-    });
-    render(<InvoicesPage />);
-    await waitFor(() => expect(screen.getByTestId('invoices-outstanding-strip')).toBeInTheDocument());
-
-    const strip = screen.getByTestId('invoices-outstanding-strip');
-    expect(strip).toHaveTextContent('$100.00');
-    expect(strip.textContent).not.toContain('€');
-  });
-
-  it('excludes drafts (unissued, priced) from the Outstanding total and open count', async () => {
-    const data = [
-      { ...INVOICES[0], id: 'inv-a', invoiceNumber: 'INV-A', status: 'sent', balance: '100.00' },
-      { ...INVOICES[0], id: 'inv-b', invoiceNumber: 'INV-B', status: 'overdue', balance: '189.09' },
-      { ...INVOICES[0], id: 'inv-d', invoiceNumber: null, status: 'draft', balance: '560.00' },
-    ];
-    fetchMock.mockImplementation(async (input: string) => {
-      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
-      if (input.startsWith('/invoices')) return json({ data });
-      return json({}, false, 404);
-    });
-    render(<InvoicesPage />);
-    const card = await screen.findByTestId('invoices-outstanding-card');
-    expect(card).toHaveTextContent('$289.09');
-    expect(card).toHaveTextContent('2 open');
-  });
-
   it('hides the filter toolbar on a genuinely empty list', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
@@ -286,7 +251,7 @@ describe('InvoicesPage', () => {
     render(<InvoicesPage />);
     await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
 
-    const listCalls = fetchMock.mock.calls.filter(([input]) => String(input).startsWith('/invoices'));
+    const listCalls = fetchMock.mock.calls.filter(([input]) => String(input).startsWith('/invoices?'));
     expect(listCalls).toHaveLength(1);
   });
 

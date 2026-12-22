@@ -1920,6 +1920,9 @@
       "loadingMore": "Wird geladen…",
       "moreFailed": "Weitere Einträge konnten nicht geladen werden. Die Einträge oben stimmen weiterhin.",
       "retry": "Erneut versuchen"
+    },
+    "totals": {
+      "failed": "Die Summe konnte nicht geladen werden."
     }
   },
   "bulk": {

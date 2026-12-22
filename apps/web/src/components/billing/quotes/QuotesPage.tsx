@@ -25,10 +25,13 @@ import {
   STATUS_ROLES,
   formatDate,
   formatMoney,
-  sumByCurrency,
+  amountsByCode,
+  formatByCurrency,
 } from './quoteTypes';
 import { StatusPill } from '../shared/StatusPill';
 import { StatCard } from '../shared/StatCard';
+import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../shared/useBillingTotals';
+import { TotalsUnavailableCard } from '../shared/TotalsUnavailableCard';
 import { ListShownFooter } from '../shared/ListShownFooter';
 import { useDebouncedSearch, usePagedBillingList } from '../shared/usePagedBillingList';
 import { ROW_LINK_CLASS, writeHashFilters } from '../shared/listChrome';
@@ -79,6 +82,11 @@ function writeFilters(f: Filters): void {
 }
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
+interface QuoteTotals extends BillingTotalsBase {
+  awaitingCount: number;
+  draftCount: number;
+  outForSignature: CurrencyAmount[];
+}
 const num = (s: string | null | undefined) => { const n = Number(s); return Number.isFinite(n) ? n : 0; };
 const cents = (s: string | null | undefined) => Math.round(num(s) * 100);
 
@@ -139,11 +147,14 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     search: searchQuery, sort: sort?.key, dir: sort?.dir, ...page,
   }), [filters.status, lockedOrgId, searchQuery, sort]);
   const list = usePagedBillingList<Quote>({
-    request, loadError: t('quotes.page.errors.loadQuotes'), onUnauthorized: UNAUTHORIZED,
+    request, loadError: t('quotes.page.errors.loadQuotes'), onUnauthorized: UNAUTHORIZED, onReplaced: bulk.clear,
   });
   // A 403 is a permission denial, not a load failure: it renders the
   // access-denied state rather than the retryable error.
-  const { rows, loading, error, forbidden, generation, reload } = list;
+  const { rows, loading, error, forbidden, reload } = list;
+  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<QuoteTotals>('quotes', lockedOrgId);
+  // After a change: the rows and the totals above them.
+  const refresh = useCallback(() => { reload(); reloadTotals(); }, [reload, reloadTotals]);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
@@ -192,11 +203,11 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
 
   useEffect(() => { void loadOrgs(); }, [loadOrgs]);
 
-  // Clear bulk selection when the filters or the search change, and when other
-  // rows land, so rows no longer on screen are never acted on.
+  // Clear bulk selection when the filters or the search change (and when other rows
+  // land: onReplaced above), so rows no longer on screen are never acted on.
   useEffect(() => {
     bulk.clear();
-  }, [filters.status, search, generation, bulk.clear]);
+  }, [filters.status, search, bulk.clear]);
 
   const applyFilter = useCallback((patch: Partial<Filters>) => {
     setFilters((prev) => {
@@ -267,13 +278,13 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       setNewTitle('');
       const newId = result?.data?.quote?.id ?? result?.data?.id;
       if (newId) void navigateTo(`/billing/quotes/${newId}`);
-      else reload();
+      else refresh();
     } catch (err) {
       handleActionError(err, t('quotes.page.create.genericError'));
     } finally {
       setCreating(false);
     }
-  }, [creating, newOrgId, newSiteId, newTitle, newSourceId, reload, t]);
+  }, [creating, newOrgId, newSiteId, newTitle, newSourceId, refresh, t]);
 
   // One-click same-org duplicate from the list row — the cheap template flow.
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -289,38 +300,19 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       const newId = result?.data?.quote?.id ?? result?.data?.id;
       // Land in the new draft — the point of duplicating is to edit it now.
       if (newId) void navigateTo(`/billing/quotes/${newId}`);
-      else reload();
+      else refresh();
     } catch (err) {
       handleActionError(err, t('quotes.page.duplicateError'));
     } finally {
       setDuplicatingId(null);
     }
-  }, [duplicatingId, reload, t]);
+  }, [duplicatingId, refresh, t]);
 
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
 
-  // Aggregate value awaiting the customer's signature (sent + viewed), mirroring
-  // the invoice list's Outstanding strip. Single-currency partners are the norm;
-  // label with the first quote's currency.
-  const summary = useMemo(() => {
-    const awaiting = rows.filter((qt) => qt.status === 'sent' || qt.status === 'viewed');
-    const outForSignature = awaiting.reduce((sum, qt) => sum + num(qt.total), 0);
-    const draftCount = rows.filter((qt) => qt.status === 'draft').length;
-    // Per-currency so a mixed-currency pipeline isn't summed under one wrong code.
-    const byCurrency = sumByCurrency(awaiting.map((qt) => ({ amount: num(qt.total), currencyCode: qt.currencyCode })));
-    const ccy = rows[0]?.currencyCode || 'USD';
-    return { outForSignature, awaitingCount: awaiting.length, draftCount, byCurrency, ccy };
-  }, [rows]);
-
-  // '$12,300 + €4,100' across currencies. With one currency, label with the
-  // SUMMED SUBSET's code (byCurrency[0]) — not quotes[0]'s (`summary.ccy`),
-  // which may come from a draft/expired quote in a different currency. The
-  // quotes[0] fallback only applies when nothing is awaiting ($0.00; the card
-  // is hidden then anyway).
-  const outForSignatureDisplay = summary.byCurrency.length === 0
-    ? formatMoney(summary.outForSignature, summary.ccy)
-    : summary.byCurrency.map((e) => formatMoney(e.amount, e.code)).join(' + ');
+  // ---- summary strip: the server's totals of the whole book ---------------
+  const outForSignature = useMemo(() => amountsByCode(totals?.outForSignature), [totals]);
 
   // The quotes staged for a bulk send, resolved from the loaded list so the
   // confirm can show WHAT is about to go out (number, customer, amount) rather
@@ -353,14 +345,14 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
             : { type: 'success', message: t('quotes.page.bulk.success', { succeeded, verb }) }
         );
         bulk.clear();
-        reload();
+        refresh();
       } catch (err) {
         handleActionError(err, t('quotes.page.bulk.failed', { verb }));
       } finally {
         setBulkBusy(false);
       }
     },
-    [bulk, reload, t],
+    [bulk, refresh, t],
   );
 
   if (forbidden) {
@@ -397,27 +389,32 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       </div>
 
       {/* Out-for-signature + drafts summary */}
-      {!error && (summary.awaitingCount > 0 || summary.draftCount > 0) && (
+      {totals !== null && (totals.awaitingCount > 0 || totals.draftCount > 0) && (
         <div className="flex flex-wrap gap-3" data-testid="quotes-outstanding-strip">
-          {summary.awaitingCount > 0 && (
+          {totals.awaitingCount > 0 && (
             <StatCard
               label={t('quotes.page.stats.outForSignature')}
-              value={outForSignatureDisplay}
-              hint={t('quotes.page.stats.awaiting', { count: summary.awaitingCount })}
-              detail={<ApproximateMoneyLine byCurrency={summary.byCurrency} testId="quotes-signature-approx" />}
+              value={formatByCurrency(outForSignature, totals.fallbackCurrencyCode)}
+              hint={t('quotes.page.stats.awaiting', { count: totals.awaitingCount })}
+              detail={<ApproximateMoneyLine byCurrency={outForSignature} testId="quotes-signature-approx" />}
               testId="quotes-signature-card"
             />
           )}
-          {summary.draftCount > 0 && (
+          {totals.draftCount > 0 && (
             <StatCard
               label={t('quotes.page.stats.drafts')}
-              value={summary.draftCount}
+              value={totals.draftCount}
               hint={t('quotes.page.stats.notYetSent')}
               onClick={() => applyFilter({ status: 'draft' })}
               active={filters.status === 'draft'}
               testId="quotes-drafts-card"
             />
           )}
+        </div>
+      )}
+      {totalsFailed && (
+        <div className="flex flex-wrap gap-3">
+          <TotalsUnavailableCard label={t('quotes.page.stats.outForSignature')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="quotes" />
         </div>
       )}
 

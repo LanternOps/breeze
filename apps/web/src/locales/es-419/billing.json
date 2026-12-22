@@ -1920,6 +1920,9 @@
       "loadingMore": "Cargando…",
       "moreFailed": "No se pudieron cargar más. Los registros de arriba siguen siendo correctos.",
       "retry": "Reintentar"
+    },
+    "totals": {
+      "failed": "No se pudo cargar el total."
     }
   },
   "bulk": {

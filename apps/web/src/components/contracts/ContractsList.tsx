@@ -11,15 +11,16 @@ import { useHashState } from '@/lib/useHashState';
 import {
   listContracts,
   listContractCurrencyMismatches,
-  monthlyValue,
   CONTRACT_STATUS_ROLES,
   type ContractStatus,
   type ContractSummary,
   type ContractCurrencyMismatchReport,
 } from '../../lib/api/contracts';
-import { formatMoney, formatDate, sumByCurrency } from '../billing/invoiceTypes';
+import { formatMoney, formatDate, amountsByCode, formatByCurrency } from '../billing/invoiceTypes';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { StatCard } from '../billing/shared/StatCard';
+import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../billing/shared/useBillingTotals';
+import { TotalsUnavailableCard } from '../billing/shared/TotalsUnavailableCard';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
 import { useDebouncedSearch, usePagedBillingList } from '../billing/shared/usePagedBillingList';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
@@ -35,6 +36,12 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import AccessDenied from '../shared/AccessDenied';
 import { useStableT } from '@/lib/i18n/useStableT';
 import HashLink from '@/components/shared/HashLink';
+
+interface ContractTotals extends BillingTotalsBase {
+  activeCount: number;
+  excludedCount: number;
+  monthlyRecurring: CurrencyAmount[];
+}
 
 interface Organization {
   id: string;
@@ -121,11 +128,14 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
     search: searchQuery, sort: sort?.key, dir: sort?.dir, ...page,
   }), [filters.orgId, filters.status, searchQuery, sort]);
   const list = usePagedBillingList<ContractSummary>({
-    request, loadError: t('contracts.contractsList.errors.loadContracts'), onUnauthorized: UNAUTHORIZED,
+    request, loadError: t('contracts.contractsList.errors.loadContracts'), onUnauthorized: UNAUTHORIZED, onReplaced: bulk.clear,
   });
   // A 403 is a permission denial, not a load failure: it renders the
   // access-denied state rather than the retryable error.
-  const { rows, loading, error, forbidden, generation, reload } = list;
+  const { rows, loading, error, forbidden, reload } = list;
+  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<ContractTotals>('contracts', filters.orgId || undefined);
+  // After a change: the rows and the totals above them.
+  const refresh = useCallback(() => { reload(); reloadTotals(); }, [reload, reloadTotals]);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -146,11 +156,11 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
 
   useEffect(() => { void loadOrgs(); }, [loadOrgs]);
 
-  // Clear bulk selection when the filters or the search change, and when other
-  // rows land, so rows no longer on screen are never acted on.
+  // Clear bulk selection when the filters or the search change (and when other rows
+  // land: onReplaced above), so rows no longer on screen are never acted on.
   useEffect(() => {
     bulk.clear();
-  }, [filters.orgId, filters.status, search, generation, bulk.clear]);
+  }, [filters.orgId, filters.status, search, bulk.clear]);
 
   const applyFilter = useCallback((patch: Partial<Filters>) => {
     setFilters((prev) => {
@@ -181,31 +191,8 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
   // first-run empty state (offer "create your first contract").
   const hasActiveFilters = Boolean(search.trim()) || Boolean(filters.status);
 
-  // Estimated monthly recurring across active contracts (normalized by cadence).
-  const mrr = useMemo(() => {
-    const active = rows.filter((c) => c.status === 'active');
-    const estimated = active.filter((c) => c.estimatedPeriodValue != null && !c.estimateError);
-    const total = estimated.reduce((sum, c) => sum + monthlyValue(c.estimatedPeriodValue, c.intervalMonths), 0);
-    // Per-currency so a mixed-currency book isn't summed under one wrong code.
-    const byCurrency = sumByCurrency(
-      estimated.map((c) => ({ amount: monthlyValue(c.estimatedPeriodValue, c.intervalMonths), currencyCode: c.currencyCode })),
-    );
-    return {
-      total,
-      count: active.length,
-      excludedCount: active.length - estimated.length,
-      byCurrency,
-      ccy: estimated[0]?.currencyCode || active[0]?.currencyCode || rows[0]?.currencyCode || 'USD',
-    };
-  }, [rows]);
-
-  // '$12,300 + €4,100' across currencies. With one currency, label with the
-  // SUMMED SUBSET's code (byCurrency[0]) — not contracts[0]'s (`mrr.ccy`), which
-  // may come from a draft/cancelled contract in a different currency. The
-  // contracts[0] fallback only applies when nothing is active ($0.00).
-  const mrrDisplay = mrr.byCurrency.length === 0
-    ? formatMoney(mrr.total, mrr.ccy)
-    : mrr.byCurrency.map((e) => formatMoney(e.amount, e.code)).join(' + ');
+  // ---- monthly recurring: the server's totals of the whole book -----------
+  const monthlyRecurring = useMemo(() => amountsByCode(totals?.monthlyRecurring), [totals]);
 
   const runBulkContracts = useCallback(
     async (path: string, verb: string) => {
@@ -237,14 +224,14 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
             : { type: 'success', message: t('contracts.contractsList.toast.bulkSuccess', { succeeded, verb }) }
         );
         bulk.clear();
-        reload();
+        refresh();
       } catch (err) {
         handleActionError(err, t('contracts.contractsList.toast.bulkFailed', { verb }));
       } finally {
         setBulkBusy(false);
       }
     },
-    [bulk, reload, t],
+    [bulk, refresh, t],
   );
 
   // Spec §6: the currency-mismatch report stops being a tab and becomes a banner
@@ -350,24 +337,27 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
       </div>
 
       {/* Estimated monthly recurring */}
-      {!error && rows.length > 0 && (
+      {totals !== null && totals.totalCount > 0 && (
         <StatCard
           label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')}
           value={(
             <span className="flex flex-wrap items-baseline gap-x-2">
-              <span>{mrrDisplay}</span>
-              {mrr.excludedCount > 0 && (
+              <span>{formatByCurrency(monthlyRecurring, totals.fallbackCurrencyCode)}</span>
+              {totals.excludedCount > 0 && (
                 <span className="text-xs font-normal text-muted-foreground" data-testid="contracts-summary-excluded">
-                  {t('contracts.list.estimateExcluded', { count: mrr.excludedCount })}
+                  {t('contracts.list.estimateExcluded', { count: totals.excludedCount })}
                 </span>
               )}
             </span>
           )}
-          hint={t('contracts.contractsList.stats.activeContractCount', { count: mrr.count })}
-          detail={<ApproximateMoneyLine byCurrency={mrr.byCurrency} testId="contracts-mrr-approx" />}
+          hint={t('contracts.contractsList.stats.activeContractCount', { count: totals.activeCount })}
+          detail={<ApproximateMoneyLine byCurrency={monthlyRecurring} testId="contracts-mrr-approx" />}
           className="inline-flex flex-col"
           testId="contracts-mrr-strip"
         />
+      )}
+      {totalsFailed && (
+        <TotalsUnavailableCard label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="contracts" className="inline-flex flex-col" />
       )}
 
       {/* Table */}

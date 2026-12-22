@@ -8,7 +8,7 @@ import { listContracts } from '../../services/contractService';
 import { captureException } from '../../services/sentry';
 import {
   createQuoteSchema, cloneQuoteSchema, updateQuoteSchema, quoteLineInputSchema, catalogQuoteLineSchema,
-  updateQuoteLineSchema, quoteBlockInputSchema, listQuotesQuerySchema,
+  updateQuoteLineSchema, quoteBlockInputSchema, listQuotesQuerySchema, billingListTotalsQuerySchema,
   reorderBlocksSchema, reorderLinesSchema, moveQuoteLineSchema, type CloneQuoteInput,
   createQuoteOrderSchema, updateQuoteOrderSchema, updateQuoteOrderLineSchema,
   changeCurrencySchema, buildStripeCurrencyWarning,
@@ -19,7 +19,7 @@ import {
   reorderBlocks, reorderLines, moveLineToBlock, changeQuoteCurrency,
   refreshQuoteDeviceCounts, quoteDeviceSetEstimate,
 } from '../../services/quoteService';
-import { countQuotes } from '../../services/quoteListQuery';
+import { countQuotes, getQuoteTotals } from '../../services/quoteListQuery';
 import { createQuoteOrder, updateQuoteOrder, updateQuoteOrderLine } from '../../services/quoteOrderService';
 import { QuoteServiceError, type QuoteActor } from '../../services/quoteTypes';
 import { db, withDbTransaction } from '../../db';
@@ -83,6 +83,12 @@ quoteCrudRoutes.get('/', scopes, readPerm, zValidator('query', listQuotesQuerySc
     const data = await listQuotes(query, actor);
     return c.json(includeTotal ? { data, total: await countQuotes(query, actor) } : { data });
   }
+  catch (err) { return handleServiceError(c, err); }
+});
+// Before /:id. Totals of the whole book in the organization in view: same scope,
+// permission and row access as the list, but none of the list's filters.
+quoteCrudRoutes.get('/totals', scopes, readPerm, zValidator('query', billingListTotalsQuerySchema), async (c) => {
+  try { return c.json({ data: await getQuoteTotals(c.req.valid('query'), quoteActorFrom(c)) }); }
   catch (err) { return handleServiceError(c, err); }
 });
 quoteCrudRoutes.post('/', scopes, writePerm, zValidator('json', createQuoteSchema), async (c) => {

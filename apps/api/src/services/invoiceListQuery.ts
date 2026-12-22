@@ -3,10 +3,11 @@
  * Invoices page, so a filter or an access rule can never apply to one of them
  * and not to another.
  */
-import { and, count, eq, gte, ilike, inArray, lte, or, type SQL } from 'drizzle-orm';
+import { and, count, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { invoices } from '../db/schema';
 import { containsPattern, orgNameMatches, type ListSortDirection, type ListSortSpec } from './billingListSql';
+import { newestFirst, type CurrencyAmount } from './billingListTotals';
 import { requireOrgAccess, type InvoiceActor } from './invoiceTypes';
 
 export interface InvoiceListFilter {
@@ -60,4 +61,37 @@ export function invoiceListSort(query: { sort?: InvoiceListSort; dir?: ListSortD
 export async function countInvoices(filter: InvoiceListFilter, actor: InvoiceActor): Promise<number> {
   const [row] = await db.select({ n: count() }).from(invoices).where(and(...invoiceListConditions(filter, actor)));
   return Number(row?.n ?? 0);
+}
+
+export interface InvoiceTotals {
+  totalCount: number;
+  /** Issued, not void or refunded, with a balance left. */
+  openCount: number;
+  overdueCount: number;
+  draftCount: number;
+  /** Open balances, one entry per currency, the currency of the newest open invoice first. */
+  outstanding: CurrencyAmount[];
+  /** Currency of the newest invoice: labels a zero when nothing is open. */
+  fallbackCurrencyCode: string | null;
+}
+
+/** Totals over every invoice the caller may see in the organization in view; the list's filters do not apply. */
+export async function getInvoiceTotals(query: { orgId?: string }, actor: InvoiceActor): Promise<InvoiceTotals> {
+  const open = sql`${invoices.status} NOT IN ('void', 'refunded', 'draft') AND ${invoices.balance} > 0`;
+  const groups = await db.select({
+    currencyCode: invoices.currencyCode,
+    totalCount: sql<number>`count(*)::int`,
+    openCount: sql<number>`(count(*) FILTER (WHERE ${open}))::int`,
+    overdueCount: sql<number>`(count(*) FILTER (WHERE ${invoices.status} = 'overdue'))::int`,
+    draftCount: sql<number>`(count(*) FILTER (WHERE ${invoices.status} = 'draft'))::int`,
+    outstanding: sql<string>`COALESCE(sum(${invoices.balance}) FILTER (WHERE ${open}), 0)::numeric(20, 2)::text`,
+    newest: sql<string>`max(${invoices.createdAt})::text`,
+    newestOpen: sql<string | null>`(max(${invoices.createdAt}) FILTER (WHERE ${open}))::text`,
+  }).from(invoices).where(and(...invoiceAccessConditions(query, actor))).groupBy(invoices.currencyCode);
+  const sum = (key: 'totalCount' | 'openCount' | 'overdueCount' | 'draftCount') => groups.reduce((n, g) => n + g[key], 0);
+  return {
+    totalCount: sum('totalCount'), openCount: sum('openCount'), overdueCount: sum('overdueCount'), draftCount: sum('draftCount'),
+    outstanding: newestFirst(groups, (g) => g.newestOpen).map((g) => ({ currencyCode: g.currencyCode, amount: g.outstanding })),
+    fallbackCurrencyCode: newestFirst(groups, (g) => g.newest)[0]?.currencyCode ?? null,
+  };
 }

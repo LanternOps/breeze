@@ -7,6 +7,8 @@ import { and, count, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { contracts } from '../db/schema';
 import { containsPattern, orgNameMatches, orgNameSql, type ListSortDirection, type ListSortSpec } from './billingListSql';
+import { decimalToCents, monthlyAmount, newestFirst, type CurrencyAmount } from './billingListTotals';
+import { contractEstimateJoin } from './contractEstimateSql';
 import { requireOrgAccess, type ContractActor } from './contractTypes';
 
 export interface ContractListFilter {
@@ -68,4 +70,52 @@ export function contractListSort(query: { sort?: ContractListSort; dir?: ListSor
 export async function countContracts(filter: ContractListFilter, actor: ContractActor): Promise<number> {
   const [row] = await db.select({ n: count() }).from(contracts).where(and(...contractListConditions(filter, actor)));
   return Number(row?.n ?? 0);
+}
+
+export interface ContractTotals {
+  totalCount: number;
+  activeCount: number;
+  /** Active contracts without an estimate; the monthly amount leaves them out. */
+  excludedCount: number;
+  /** Estimate of the active contracts spread over their billing interval, one entry per currency,
+   *  the currency of the newest estimated contract first. */
+  monthlyRecurring: CurrencyAmount[];
+  /** Currency of the newest estimated, else active, else any contract: labels a zero. */
+  fallbackCurrencyCode: string | null;
+}
+
+/** Totals over every contract the caller may see in the organization in view; the list's filters do not apply. */
+export async function getContractTotals(query: { orgId?: string }, actor: ContractActor): Promise<ContractTotals> {
+  const access = and(...contractAccessConditions(query, actor)) ?? sql`true`;
+  const active = sql`${contracts.status} = 'active'`;
+  // Only active contracts are estimated, so NULL there means "no estimate".
+  const estimated = sql`${active} AND contract_estimate.value IS NOT NULL`;
+  const groups = await db.select({
+    currencyCode: contracts.currencyCode,
+    intervalMonths: contracts.intervalMonths,
+    totalCount: sql<number>`count(*)::int`,
+    activeCount: sql<number>`(count(*) FILTER (WHERE ${active}))::int`,
+    estimatedCount: sql<number>`(count(*) FILTER (WHERE ${estimated}))::int`,
+    value: sql<string>`COALESCE(sum(contract_estimate.value) FILTER (WHERE ${estimated}), 0)::numeric(20, 2)::text`,
+    newest: sql<string>`max(${contracts.createdAt})::text`,
+    newestActive: sql<string | null>`(max(${contracts.createdAt}) FILTER (WHERE ${active}))::text`,
+    newestEstimated: sql<string | null>`(max(${contracts.createdAt}) FILTER (WHERE ${estimated}))::text`,
+  }).from(contracts)
+    .leftJoin(...await contractEstimateJoin(sql`(${access}) AND ${active}`, actor))
+    .where(access).groupBy(contracts.currencyCode, contracts.intervalMonths);
+  const sum = (key: 'totalCount' | 'activeCount' | 'estimatedCount') => groups.reduce((n, g) => n + g[key], 0);
+  const byEstimated = newestFirst(groups, (g) => g.newestEstimated);
+  const fallback = byEstimated[0] ?? newestFirst(groups, (g) => g.newestActive)[0] ?? newestFirst(groups, (g) => g.newest)[0];
+  return {
+    totalCount: sum('totalCount'), activeCount: sum('activeCount'), excludedCount: sum('activeCount') - sum('estimatedCount'),
+    monthlyRecurring: [...new Set(byEstimated.map((g) => g.currencyCode))].map((currencyCode) => ({
+      currencyCode,
+      amount: monthlyAmount(
+        byEstimated.filter((g) => g.currencyCode === currencyCode)
+          .map((g) => ({ cents: decimalToCents(g.value), months: g.intervalMonths })),
+        currencyCode,
+      ),
+    })),
+    fallbackCurrencyCode: fallback?.currencyCode ?? null,
+  };
 }

@@ -27,8 +27,6 @@ export interface PagedBillingList<T> {
   loadingMore: boolean;
   /** Reading a further page failed; the rows already shown stay. */
   moreError: boolean;
-  /** Goes up each time the rows are replaced (not when a page is added). */
-  generation: number;
   reload: () => void;
   loadMore: () => void;
 }
@@ -38,13 +36,16 @@ interface Options {
   request: (page: Pick<BillingListParams, 'cursor' | 'includeTotal'>) => Promise<Response>;
   loadError: string;
   onUnauthorized: () => void;
+  /** Other rows take the place of the shown ones (not: a page is added). Runs in
+   *  the same update, so a selection is never left on rows that are gone. */
+  onReplaced: () => void;
 }
 
 /**
  * The rows behind the invoice, quote and contract lists: the first page, further
  * pages by cursor, and the number of records there are in all.
  */
-export function usePagedBillingList<T extends { id: string }>({ request, loadError, onUnauthorized }: Options): PagedBillingList<T> {
+export function usePagedBillingList<T extends { id: string }>({ request, loadError, onUnauthorized, onReplaced }: Options): PagedBillingList<T> {
   const [rows, setRows] = useState<T[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,7 +53,6 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
   const [forbidden, setForbidden] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
-  const [generation, setGeneration] = useState(0);
   // Latest-request-wins. A deep-linked load (`#status=paid`) reads twice — once
   // with the SSR-safe default filters, then again once useHashState adopts the
   // hash (#2421) — and the first answer can arrive last. A new read from the top
@@ -60,8 +60,8 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
   const seq = useRef(0);
   const rowsRef = useRef<T[]>([]);
   // Messages and handlers may change identity (language); only `request` reloads.
-  const latest = useRef({ loadError, onUnauthorized });
-  latest.current = { loadError, onUnauthorized };
+  const latest = useRef({ loadError, onUnauthorized, onReplaced });
+  latest.current = { loadError, onUnauthorized, onReplaced };
 
   const reload = useCallback(async () => {
     const mine = ++seq.current;
@@ -81,7 +81,7 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
       rowsRef.current = body.data ?? [];
       setRows(rowsRef.current);
       setTotal(body.total ?? null);
-      setGeneration((g) => g + 1);
+      latest.current.onReplaced();
     } catch (err) {
       if (mine === seq.current) setError(err instanceof Error ? err.message : latest.current.loadError);
     } finally {
@@ -124,7 +124,7 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
   }, [request, reload]);
 
   return {
-    rows, total, loading, error, forbidden, loadingMore, moreError, generation,
+    rows, total, loading, error, forbidden, loadingMore, moreError,
     hasMore: total !== null && rows.length < total,
     reload, loadMore,
   };

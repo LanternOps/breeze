@@ -81,42 +81,21 @@ describe('ContractsList — search, sort & skeleton', () => {
     expect(screen.queryByTestId('contracts-loading')).not.toBeInTheDocument();
   });
 
-  it('labels a single-currency MRR total from the ACTIVE subset, not contracts[0]', async () => {
-    // contracts[0] is a draft EUR contract (excluded from the active subset); the
-    // only active contract is USD. The strip must read $…, never €… — labeling
-    // the USD sum with contracts[0]'s currency was the original mislabeling bug.
-    const eurDraft = {
-      ...ALPHA,
-      id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
-      name: 'Euro Draft',
-      status: 'draft' as const,
-      currencyCode: 'EUR',
-      estimatedPeriodValue: '999.00',
-    };
-    listContracts.mockResolvedValue(json({ data: [eurDraft, ALPHA] }));
+  it('discloses how many active contracts the monthly amount leaves out', async () => {
+    listContracts.mockResolvedValue(json({ data: [ALPHA] }));
+    const answer = (excludedCount: number) => fetchWithAuth.mockImplementation(async (url: string) => (url.startsWith('/contracts/totals')
+      ? json({ data: { totalCount: 2, activeCount: 2, excludedCount, monthlyRecurring: [{ currencyCode: 'USD', amount: '100.00' }], fallbackCurrencyCode: 'USD' } })
+      : json({ data: ORGS })));
+    answer(1);
+    const { unmount } = render(<ContractsList />);
+    expect(await screen.findByTestId('contracts-mrr-strip')).toHaveTextContent('$100.00');
+    expect(screen.getByTestId('contracts-summary-excluded')).toHaveTextContent('Excludes 1 contract(s) whose estimate is unavailable');
+
+    unmount();
+    answer(0);
     render(<ContractsList />);
-
-    await screen.findByTestId('contracts-list');
-    const strip = screen.getByTestId('contracts-mrr-strip');
-    expect(strip).toHaveTextContent('$100.00'); // ALPHA: 100.00 / 1 month
-    expect(strip.textContent).not.toContain('€');
-  });
-
-  it('excludes degraded active estimates from MRR and discloses the excluded count', async () => {
-    const degraded = {
-      ...ZETA,
-      estimatedPeriodValue: '900.00',
-      estimateError: 'GROUP_EVALUATION_FAILED' as const,
-    };
-    listContracts.mockResolvedValue(json({ data: [ALPHA, degraded] }));
-    render(<ContractsList />);
-
-    await screen.findByTestId('contracts-list');
-    expect(screen.getByTestId('contracts-mrr-strip')).toHaveTextContent('$100.00');
-    expect(screen.getByTestId('contracts-mrr-strip')).not.toHaveTextContent('$1,000.00');
-    expect(screen.getByTestId('contracts-summary-excluded')).toHaveTextContent(
-      'Excludes 1 contract(s) whose estimate is unavailable',
-    );
+    await screen.findByTestId('contracts-mrr-strip');
+    expect(screen.queryByTestId('contracts-summary-excluded')).not.toBeInTheDocument();
   });
 
   it('exposes estimate failures to screen readers and omits failure cues for healthy contracts', async () => {
@@ -125,7 +104,7 @@ describe('ContractsList — search, sort & skeleton', () => {
       estimateError: 'GROUP_EVALUATION_FAILED' as const,
     };
     listContracts.mockResolvedValue(json({ data: [ALPHA, degraded] }));
-    const { unmount } = render(<ContractsList />);
+    render(<ContractsList />);
 
     await screen.findByTestId('contracts-list');
     const explanation = 'Estimate unavailable: a device group on this contract could not be evaluated';
@@ -133,13 +112,6 @@ describe('ContractsList — search, sort & skeleton', () => {
     const healthyCell = screen.getByTestId(`contract-estimate-${ALPHA.id}`);
     expect(within(degradedCell).getByText(explanation)).toHaveClass('sr-only');
     expect(within(healthyCell).queryByText(explanation)).not.toBeInTheDocument();
-    expect(screen.getByTestId('contracts-summary-excluded')).toBeInTheDocument();
-
-    unmount();
-    listContracts.mockResolvedValue(json({ data: [ALPHA] }));
-    render(<ContractsList />);
-    await screen.findByTestId('contracts-list');
-    expect(screen.queryByTestId('contracts-summary-excluded')).not.toBeInTheDocument();
   });
 
   it('exposes a focusable link to the contract detail so keyboard users can open it', async () => {

@@ -1920,6 +1920,9 @@
       "loadingMore": "Yükleniyor…",
       "moreFailed": "Daha fazlası yüklenemedi. Yukarıdaki kayıtlar hâlâ doğru.",
       "retry": "Yeniden dene"
+    },
+    "totals": {
+      "failed": "Toplam yüklenemedi."
     }
   },
   "bulk": {

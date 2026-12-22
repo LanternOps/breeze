@@ -1920,6 +1920,9 @@
       "loadingMore": "Chargement…",
       "moreFailed": "Impossible d’en charger plus. Les éléments ci-dessus restent exacts.",
       "retry": "Réessayer"
+    },
+    "totals": {
+      "failed": "Impossible de charger le total."
     }
   },
   "bulk": {

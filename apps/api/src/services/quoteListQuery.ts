@@ -3,10 +3,11 @@
  * page, so a filter or an access rule can never apply to one of them and not to
  * another.
  */
-import { and, count, eq, ilike, inArray, or, type SQL } from 'drizzle-orm';
+import { and, count, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { quotes } from '../db/schema';
 import { containsPattern, orgNameMatches, type ListSortDirection, type ListSortSpec } from './billingListSql';
+import { newestFirst, type CurrencyAmount } from './billingListTotals';
 import { assertOrg, type QuoteActor } from './quoteTypes';
 
 export interface QuoteListFilter {
@@ -53,4 +54,35 @@ export function quoteListSort(query: { sort?: QuoteListSort; dir?: ListSortDirec
 export async function countQuotes(filter: QuoteListFilter, actor: QuoteActor): Promise<number> {
   const [row] = await db.select({ n: count() }).from(quotes).where(and(...quoteListConditions(filter, actor)));
   return Number(row?.n ?? 0);
+}
+
+export interface QuoteTotals {
+  totalCount: number;
+  /** Sent or viewed: with the customer, not yet answered. */
+  awaitingCount: number;
+  draftCount: number;
+  /** Value of the awaiting quotes, one entry per currency, the currency of the newest awaiting quote first. */
+  outForSignature: CurrencyAmount[];
+  /** Currency of the newest quote: labels a zero when nothing is awaiting. */
+  fallbackCurrencyCode: string | null;
+}
+
+/** Totals over every quote the caller may see in the organization in view; the list's filters do not apply. */
+export async function getQuoteTotals(query: { orgId?: string }, actor: QuoteActor): Promise<QuoteTotals> {
+  const awaiting = sql`${quotes.status} IN ('sent', 'viewed')`;
+  const groups = await db.select({
+    currencyCode: quotes.currencyCode,
+    totalCount: sql<number>`count(*)::int`,
+    awaitingCount: sql<number>`(count(*) FILTER (WHERE ${awaiting}))::int`,
+    draftCount: sql<number>`(count(*) FILTER (WHERE ${quotes.status} = 'draft'))::int`,
+    outForSignature: sql<string>`COALESCE(sum(${quotes.total}) FILTER (WHERE ${awaiting}), 0)::numeric(20, 2)::text`,
+    newest: sql<string>`max(${quotes.createdAt})::text`,
+    newestAwaiting: sql<string | null>`(max(${quotes.createdAt}) FILTER (WHERE ${awaiting}))::text`,
+  }).from(quotes).where(and(...quoteAccessConditions(query, actor))).groupBy(quotes.currencyCode);
+  const sum = (key: 'totalCount' | 'awaitingCount' | 'draftCount') => groups.reduce((n, g) => n + g[key], 0);
+  return {
+    totalCount: sum('totalCount'), awaitingCount: sum('awaitingCount'), draftCount: sum('draftCount'),
+    outForSignature: newestFirst(groups, (g) => g.newestAwaiting).map((g) => ({ currencyCode: g.currencyCode, amount: g.outForSignature })),
+    fallbackCurrencyCode: newestFirst(groups, (g) => g.newest)[0]?.currencyCode ?? null,
+  };
 }

@@ -1920,6 +1920,9 @@
       "loadingMore": "Loading…",
       "moreFailed": "Couldn't load more. The records above are still correct.",
       "retry": "Retry"
+    },
+    "totals": {
+      "failed": "Total couldn't be loaded."
     }
   },
   "bulk": {

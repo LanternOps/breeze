@@ -27,10 +27,13 @@ import {
   STATUS_ROLES,
   formatDate,
   formatMoney,
-  sumByCurrency,
+  amountsByCode,
+  formatByCurrency,
 } from './invoiceTypes';
 import { StatusPill } from './shared/StatusPill';
 import { StatCard } from './shared/StatCard';
+import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from './shared/useBillingTotals';
+import { TotalsUnavailableCard } from './shared/TotalsUnavailableCard';
 import { ListShownFooter } from './shared/ListShownFooter';
 import { useDebouncedSearch, usePagedBillingList } from './shared/usePagedBillingList';
 import { appendBillingListParams } from '../../lib/api/billingList';
@@ -94,6 +97,13 @@ function writeFilters(f: Filters): void {
 }
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
+interface InvoiceTotals extends BillingTotalsBase {
+  openCount: number;
+  overdueCount: number;
+  draftCount: number;
+  outstanding: CurrencyAmount[];
+}
+
 const num = (s: string | null | undefined) => { const n = Number(s); return Number.isFinite(n) ? n : 0; };
 const cents = (s: string | null | undefined) => Math.round(num(s) * 100);
 
@@ -164,11 +174,14 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     return fetchWithAuth(`/invoices?${params.toString()}`);
   }, [filters.status, filters.from, filters.to, lockedOrgId, searchQuery, sort]);
   const list = usePagedBillingList<InvoiceSummary>({
-    request, loadError: t('invoicesPage.errors.loadInvoices'), onUnauthorized: UNAUTHORIZED,
+    request, loadError: t('invoicesPage.errors.loadInvoices'), onUnauthorized: UNAUTHORIZED, onReplaced: bulk.clear,
   });
   // A 403 is a permission denial, not a load failure: it renders the
   // access-denied state rather than the retryable error.
-  const { rows, loading, error, forbidden, generation, reload } = list;
+  const { rows, loading, error, forbidden, reload } = list;
+  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<InvoiceTotals>('invoices', lockedOrgId);
+  // After a change: the rows and the totals above them.
+  const refresh = useCallback(() => { reload(); reloadTotals(); }, [reload, reloadTotals]);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -227,11 +240,11 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
 
   useEffect(() => { void loadOrgs(); }, [loadOrgs]);
 
-  // Clear bulk selection when the filters or the search change, and when other
-  // rows land, so rows no longer on screen are never acted on.
+  // Clear bulk selection when the filters or the search change (and when other rows
+  // land: onReplaced above), so rows no longer on screen are never acted on.
   useEffect(() => {
     bulk.clear();
-  }, [filters.status, filters.from, filters.to, search, generation, bulk.clear]);
+  }, [filters.status, filters.from, filters.to, search, bulk.clear]);
 
   const applyFilter = useCallback((patch: Partial<Filters>) => {
     setFilters((prev) => {
@@ -325,7 +338,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       // assemble nests under data.invoice.id; blank create returns the row at data.id.
       const newId = result?.data?.invoice?.id ?? result?.data?.id;
       if (newId) void navigateTo(`/billing/invoices/${newId}`);
-      else reload();
+      else refresh();
     } catch (err) {
       if (err instanceof ActionError && err.code === 'ALL_BLOCKED_BY_CURRENCY') {
         // runAction already toasted the server's explanation; keep the dialog
@@ -347,7 +360,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     } finally {
       setAssembling(false);
     }
-  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleCurrency, reload, t]);
+  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleCurrency, refresh, t]);
 
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
@@ -374,7 +387,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             : { type: 'success', message: t('invoicesPage.bulk.success', { succeeded, verb }) },
         );
         bulk.clear();
-        reload();
+        refresh();
         return true;
       } catch (err) {
         handleActionError(err, t('invoicesPage.bulk.failed', { verb }));
@@ -383,7 +396,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         setBulkBusy(false);
       }
     },
-    [bulk, reload, t],
+    [bulk, refresh, t],
   );
 
   // Bulk accounting push (Phase C, Task 7). Deliberately NOT routed through
@@ -440,27 +453,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     }
   }, [bulk, t, pushProvider]);
 
-  // ---- outstanding summary (open balance + overdue count) -----------------
-  const summary = useMemo(() => {
-    const open = rows.filter((i) => i.status !== 'void' && i.status !== 'refunded' && i.status !== 'draft' && num(i.balance) > 0);
-    const outstanding = open.reduce((sum, i) => sum + num(i.balance), 0);
-    const overdue = rows.filter((i) => i.status === 'overdue').length;
-    const draftCount = rows.filter((i) => i.status === 'draft').length;
-    // Per-currency outstanding so a mixed-currency book isn't summed under one
-    // (wrong) currency label. Single-currency partners (the norm) get one entry
-    // that renders exactly as a plain total did.
-    const byCurrency = sumByCurrency(open.map((i) => ({ amount: num(i.balance), currencyCode: i.currencyCode })));
-    const ccy = (rows[0]?.currencyCode) || 'USD';
-    return { outstanding, overdue, draftCount, openCount: open.length, byCurrency, ccy };
-  }, [rows]);
-
-  // '$12,300 + €4,100' when the outstanding book spans currencies. With one
-  // currency, label with the SUMMED SUBSET's code (byCurrency[0]) — not rows[0]'s
-  // (`summary.ccy`), which may come from a void/settled invoice in a different
-  // currency. The rows[0] fallback only applies when nothing is open ($0.00).
-  const outstandingDisplay = summary.byCurrency.length === 0
-    ? formatMoney(summary.outstanding, summary.ccy)
-    : summary.byCurrency.map((e) => formatMoney(e.amount, e.code)).join(' + ');
+  // ---- outstanding summary: the server's totals of the whole book ---------
+  const outstanding = useMemo(() => amountsByCode(totals?.outstanding), [totals]);
 
   // Any server- or client-side filter narrowing the list. Drives both the Clear
   // affordance and whether the toolbar shows on an otherwise-empty list.
@@ -518,29 +512,29 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       </div>
 
       {/* Outstanding summary */}
-      {!error && rows.length > 0 && (
+      {totals !== null && totals.totalCount > 0 && (
         <div className="flex flex-wrap gap-3" data-testid="invoices-outstanding-strip">
           <StatCard
             label={t('invoicesPage.stats.outstanding')}
-            value={outstandingDisplay}
-            hint={t('invoicesPage.stats.open', { count: summary.openCount })}
-            detail={<ApproximateMoneyLine byCurrency={summary.byCurrency} testId="invoices-outstanding-approx" />}
+            value={formatByCurrency(outstanding, totals.fallbackCurrencyCode)}
+            hint={t('invoicesPage.stats.open', { count: totals.openCount })}
+            detail={<ApproximateMoneyLine byCurrency={outstanding} testId="invoices-outstanding-approx" />}
             testId="invoices-outstanding-card"
           />
-          {summary.draftCount > 0 && (
+          {totals.draftCount > 0 && (
             <StatCard
               label={t('invoicesPage.stats.drafts')}
-              value={summary.draftCount}
+              value={totals.draftCount}
               hint={t('invoicesPage.stats.notYetIssued')}
               onClick={() => applyFilter({ status: 'draft' })}
               active={filters.status === 'draft'}
               testId="invoices-drafts-card"
             />
           )}
-          {summary.overdue > 0 && (
+          {totals.overdueCount > 0 && (
             <StatCard
               label={t('invoicesPage.stats.overdue')}
-              value={summary.overdue}
+              value={totals.overdueCount}
               hint={t('invoicesPage.stats.needsFollowUp')}
               tone="destructive"
               onClick={() => applyFilter({ status: 'overdue' })}
@@ -548,6 +542,11 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               testId="invoices-overdue-card"
             />
           )}
+        </div>
+      )}
+      {totalsFailed && (
+        <div className="flex flex-wrap gap-3">
+          <TotalsUnavailableCard label={t('invoicesPage.stats.outstanding')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="invoices" />
         </div>
       )}
 
