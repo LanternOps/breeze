@@ -65,6 +65,8 @@ export interface ReencryptSecretsStats {
   /** Rows changed by a concurrent write between read and re-seal; not written. */
   contended: number;
   skippedMissingTables: string[];
+  /** Registered `table.column` locations whose table exists but whose column does not. */
+  skippedMissingColumns: string[];
   errors: Array<{ table: string; column: string; id: string; error: string }>;
   /** Locations the walker would not touch at all, with why; nothing in them was written. */
   refused: Array<{ table: string; column: string; reason: string; rowsLeft: number }>;
@@ -101,7 +103,7 @@ export async function collectKeyProof(
   const isSigningKey = (spec: EncryptedColumnSpec) => spec.table === 'manifest_signing_keys';
   const ordered = [...registry.filter(isSigningKey), ...registry.filter((spec) => !isSigningKey(spec))];
   for (const spec of ordered) {
-    if (!(await tableExists(executor, spec.table))) continue;
+    if ((await locationState(executor, spec)) !== 'present') continue; // the walker reports it
     let lastId = '00000000-0000-0000-0000-000000000000';
     while (true) {
       const rows = await fetchBatch(executor, spec, lastId, batchSize);
@@ -232,8 +234,9 @@ export const encryptedColumnRegistry: EncryptedColumnSpec[] = [
   { table: 'google_workspace_connections', column: 'service_account_key', kind: 'text', readersPassBinding: true, description: 'Google Workspace service-account key JSON' },
   { table: 'unifi_collectors', column: 'local_api_key_encrypted', kind: 'text', alwaysAad: true, readersPassBinding: true, description: 'UniFi on-site collector local API key' },
   // The UniFi cloud key's pre-move column. No code reads or writes it (#12279),
-  // but it stays for one release and can still hold sealed keys, and the drop
-  // migration copies a key that exists only there. So a rotation must keep
+  // but it stays for one release and can still hold sealed keys (step 1 cleared
+  // only values a key row also holds), and the drop migration copies a key that
+  // exists only there. So a rotation must keep
   // re-sealing it, and --verify must keep counting it, until the drop removes
   // this entry.
   { table: 'unifi_integrations', column: 'api_key_encrypted', kind: 'text', alwaysAad: true, readersPassBinding: true, description: 'UniFi Site Manager API key, legacy column: unused, dropped one release after #12279' },
@@ -320,6 +323,35 @@ export async function tableExists(executor: SecretReencryptionExecutor, table: s
     SELECT to_regclass(${`public.${table}`}) IS NOT NULL AS present
   `));
   return rows[0]?.present === true;
+}
+
+/**
+ * Whether a registered location can be read. A missing column is normal after a
+ * rollback: the older release still registers a column that the newer one
+ * dropped. It holds nothing to rotate, so it is skipped and reported, never an
+ * error. A mistyped registry row is caught by encryptedColumnCoverage.test.ts,
+ * not here. Reads pg_attribute because information_schema also hides columns the
+ * role may not read, and that must stay an error.
+ */
+export async function locationState(
+  executor: SecretReencryptionExecutor,
+  spec: Pick<EncryptedColumnSpec, 'table' | 'column'>,
+): Promise<'present' | 'missing-table' | 'missing-column'> {
+  const regclass = sql`to_regclass(${`public.${spec.table}`})`;
+  const [row] = rowsFromResult(await executor.execute(sql`
+    SELECT ${regclass} IS NOT NULL AS present,
+      NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_attribute
+        WHERE attrelid = ${regclass} AND attname = ${spec.column} AND attnum > 0 AND NOT attisdropped
+      ) AS column_missing
+  `));
+  if (row?.present !== true) return 'missing-table';
+  return row.column_missing === true ? 'missing-column' : 'present';
+}
+
+/** The one operator line for a registered column the database does not have. */
+export function missingColumnLine(spec: Pick<EncryptedColumnSpec, 'table' | 'column'>): string {
+  return `[secret-rotation] Skipping missing column ${spec.table}.${spec.column}`;
 }
 
 export async function fetchBatch(
@@ -514,6 +546,7 @@ export async function reencryptRegisteredSecrets(options: ReencryptSecretsOption
     updated: 0,
     contended: 0,
     skippedMissingTables: [],
+    skippedMissingColumns: [],
     errors: [],
     refused: [],
     keyProof: { activeKeyId, entries: [], samplePerKey: null },
@@ -538,9 +571,15 @@ export async function reencryptRegisteredSecrets(options: ReencryptSecretsOption
     if (unproven) logger.warn(unproven);
 
     for (const spec of registry) {
-      if (!(await tableExists(executor, spec.table))) {
+      const state = await locationState(executor, spec);
+      if (state === 'missing-table') {
         stats.skippedMissingTables.push(spec.table);
         logger.warn(`[secret-rotation] Skipping missing table ${spec.table}`);
+        continue;
+      }
+      if (state === 'missing-column') {
+        stats.skippedMissingColumns.push(`${spec.table}.${spec.column}`);
+        logger.warn(missingColumnLine(spec));
         continue;
       }
 

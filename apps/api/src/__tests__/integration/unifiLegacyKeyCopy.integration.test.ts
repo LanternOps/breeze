@@ -2,7 +2,8 @@
  * UniFi multi-key W4 step 1 (#12279): code no longer uses
  * `unifi_integrations.api_key_encrypted`, and
  * 2027-02-28-140000-unifi-integrations-copy-legacy-only-keys.sql copies a key
- * that exists ONLY there into `unifi_integration_keys`. The column itself stays
+ * that exists ONLY there into `unifi_integration_keys`, then clears every old
+ * value that a key row of the same connection also holds. The column itself stays
  * for one release, because v0.133.0 names it in its queries.
  *
  * A key only in the legacy column is reachable: a connection first made by a
@@ -52,7 +53,7 @@ describe('unifi_integrations legacy-only key copy (#12279)', () => {
 
       await runMigrationFile(tx, MIGRATION);
 
-      expect(await legacyKeyOf(tx, id)).toBe(sealed); // untouched: a rollback still finds it
+      expect(await legacyKeyOf(tx, id)).toBeNull(); // the key row holds it now
       const keys = await keyRowsOf(tx, id);
       expect(keys).toHaveLength(1);
       // 'pending': this key has not been synced yet, and the parent's error is not about it.
@@ -80,8 +81,9 @@ describe('unifi_integrations legacy-only key copy (#12279)', () => {
   runDb('a connection that has a key row keeps it, whatever the legacy column holds', async () => {
     const partner = await createPartner();
     const rowKey = sealUnifiKey('row-key-1111');
+    const differing = sealUnifiKey('legacy-2222');
     await withLegacyUnifiKeyColumn(async (tx, notices) => {
-      const id = await seedLegacyIntegration(tx, { partnerId: partner.id, legacyKey: sealUnifiKey('legacy-2222') });
+      const id = await seedLegacyIntegration(tx, { partnerId: partner.id, legacyKey: differing });
       await tx.execute(sql`INSERT INTO unifi_integration_keys (integration_id, partner_id, label, api_key_encrypted, status)
         VALUES (${id}::uuid, ${partner.id}::uuid, 'Fabric', ${rowKey}, 'connected')`);
 
@@ -90,7 +92,58 @@ describe('unifi_integrations legacy-only key copy (#12279)', () => {
       const keys = await keyRowsOf(tx, id);
       expect(keys).toHaveLength(1);
       expect(keys[0]).toMatchObject({ label: 'Fabric', apiKeyEncrypted: rowKey, status: 'connected' });
+      // It may be a newer reconnect by a pre-v0.131.0 instance, so it stays.
+      expect(await legacyKeyOf(tx, id)).toBe(differing);
       expect(notices.some((n) => /copied \d+ key/.test(n))).toBe(false);
+    });
+  });
+
+  // v0.131.x and v0.132.x copy a non-empty old value that differs from the
+  // connection's only key over that key. A value left behind in both places would
+  // turn into exactly that at the next key change.
+  runDb('clears an old value the key row also holds, so a replaced key is not left behind', async () => {
+    const [changes, reconnects, two] = [await createPartner(), await createPartner(), await createPartner()];
+    await withLegacyUnifiKeyColumn(async (tx) => {
+      const seed = async (partnerId: string, labels: string[]) => {
+        const k1 = sealUnifiKey('K1');
+        const id = await seedLegacyIntegration(tx, { partnerId, legacyKey: k1 });
+        for (const label of labels) {
+          // Only the last key matches: any key row of the connection counts, not just the first.
+          const value = label === labels.at(-1) ? k1 : sealUnifiKey(`other-${label}`);
+          await tx.insert(unifiIntegrationKeys).values({ integrationId: id, partnerId, label, apiKeyEncrypted: value, status: 'connected' });
+        }
+        return id;
+      };
+      const changed = await seed(changes.id, ['Global']);
+      const reconnected = await seed(reconnects.id, ['Global']);
+      const multi = await seed(two.id, ['A', 'B']);
+
+      await runMigrationFile(tx, MIGRATION);
+
+      const [key] = await keyRowsOf(tx, changed);
+      await updateKey(tx as any, { integrationId: changed, partnerId: changes.id, keyId: key!.id, apiKey: 'K2', seenHostIds: [] });
+      await upsertConnection(tx as any, reconnects.id, { baseUrl: 'https://api.ui.com', apiKey: 'K2' });
+      for (const id of [changed, reconnected]) {
+        expect(await legacyKeyOf(tx, id)).toBeNull();
+        expect((await keyRowsOf(tx, id)).map((k) => openUnifiKey(k.apiKeyEncrypted))).toEqual(['K2']);
+      }
+      expect(await legacyKeyOf(tx, multi)).toBeNull();
+      expect(await keyRowsOf(tx, multi)).toHaveLength(2);
+    });
+  });
+
+  runDb('another connection holding the same ciphertext does not clear a differing value', async () => {
+    const [a, b] = [await createPartner(), await createPartner()];
+    const shared = sealUnifiKey('same-bytes');
+    await withLegacyUnifiKeyColumn(async (tx) => {
+      const idA = await seedLegacyIntegration(tx, { partnerId: a.id, legacyKey: shared });
+      const idB = await seedLegacyIntegration(tx, { partnerId: b.id, legacyKey: null });
+      await tx.insert(unifiIntegrationKeys).values([
+        { integrationId: idA, partnerId: a.id, label: 'Global', apiKeyEncrypted: sealUnifiKey('current'), status: 'connected' },
+        { integrationId: idB, partnerId: b.id, label: 'Global', apiKeyEncrypted: shared, status: 'connected' },
+      ]);
+      await runMigrationFile(tx, MIGRATION);
+      expect(await legacyKeyOf(tx, idA)).toBe(shared);
     });
   });
 
@@ -100,6 +153,8 @@ describe('unifi_integrations legacy-only key copy (#12279)', () => {
       const id = await seedLegacyIntegration(tx, { partnerId: partner.id, connectionType: 'self_hosted', legacyKey: sealUnifiKey('left-over') });
       await runMigrationFile(tx, MIGRATION);
       expect(await keyRowsOf(tx, id)).toHaveLength(0);
+      // No key row holds it, so it stays. No release syncs a self-hosted connection from it.
+      expect(await legacyKeyOf(tx, id)).not.toBeNull();
     });
   });
 
@@ -112,6 +167,7 @@ describe('unifi_integrations legacy-only key copy (#12279)', () => {
       expect(first).toHaveLength(1);
       await runMigrationFile(tx, MIGRATION);
       expect(await keyRowsOf(tx, id)).toEqual(first);
+      expect(await legacyKeyOf(tx, id)).toBeNull();
     });
   });
 
@@ -149,6 +205,7 @@ describe('unifi_integrations legacy-only key copy (#12279)', () => {
       await tx.execute(sql.raw('RESET ROLE'));
       const keys = await keyRowsOf(tx, id);
       expect(keys.map((k) => openUnifiKey(k.apiKeyEncrypted))).toEqual(['plain-owner-key']);
+      expect(await legacyKeyOf(tx, id)).toBeNull();
     });
   });
 });
