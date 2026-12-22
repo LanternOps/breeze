@@ -154,6 +154,7 @@ function selectChain(rows: unknown[] = []) {
     'leftJoin',
     'orderBy',
     'groupBy',
+    'as',
     'limit',
   ]) {
     chain[method] = vi.fn(() => chain);
