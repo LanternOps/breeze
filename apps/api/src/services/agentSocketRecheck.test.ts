@@ -46,6 +46,7 @@ beforeEach(() => {
     hasLiveSocket: () => false,
     liveSocketToken: () => null,
     sendCommandToAgent: () => false,
+    writeCommandToLocalSocket: () => 'not_connected',
     disconnectAgent: () => 'not-connected',
     disconnectAgentCredentialGeneration: () => 'not-connected',
     getAgentPresenceEpoch: () => null,

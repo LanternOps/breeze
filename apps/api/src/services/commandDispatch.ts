@@ -12,6 +12,8 @@ import {
   type CommandRevalidationPreparation,
 } from './commandClaimEligibility';
 import { isTransientLockError, pgErrorCode } from '../utils/pgErrors';
+import { commandDeliveryRecordTtlMs, recordCommandDeliveries } from './commandDeliveryRecord';
+import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
@@ -399,6 +401,8 @@ export async function expireRefusedClaimedCommandDelivery(
 export interface CommandClaimCaller extends CommandCallerIncarnation {
   deviceId: string;
   agentId: string;
+  /** The session the request's header named (#14621, `parseAgentSessionHeader`). Without one the delivery is recorded as to an unknown session. */
+  agentSessionId?: string | null;
 }
 
 /**
@@ -455,7 +459,8 @@ export async function claimPendingCommandsForDevice(
   // first `device_commands` row lock (the peripheral cancel or the parked-org
   // refused-row cancel when they apply, otherwise the scan).
   const prepared = await prepareCommandRevalidations(db, { deviceId, targetRole, typeAllowlist });
-  return db.transaction(async (tx) => {
+  let deviceOrgId: string | undefined;
+  const claimed = await db.transaction(async (tx) => {
     const peripheralV2IsClaimable =
       typeAllowlist === undefined || typeAllowlist.includes('peripheral_policy_sync_v2');
     if (
@@ -607,6 +612,7 @@ export async function claimPendingCommandsForDevice(
         .where(eq(devices.id, deviceId))
         .limit(1);
       if (!dev) return [];
+      deviceOrgId = dev.orgId;
 
       const [inFlightRow] = await tx
         .select({ inFlight: sql<number>`count(*)::int` })
@@ -678,4 +684,35 @@ export async function claimPendingCommandsForDevice(
 
     return stripPamApplyDecidedByForClaim(claimed, capabilities);
   });
+  return recordClaimedDeliveries(caller, claimed, targetRole, deviceOrgId);
+}
+
+/**
+ * Record which agent session a claimed batch is about to be returned to
+ * (#14621). Without the record nothing may be returned: every claim goes back
+ * to `pending` for a later request, and the caller gets no commands. It runs
+ * here, before any caller marks a script execution running, in the caller's
+ * context; the wait is bounded and only a request that claimed something makes
+ * it. The watchdog has no command store to be asked about, so its recovery
+ * commands never depend on Redis.
+ */
+async function recordClaimedDeliveries(
+  caller: CommandClaimCaller,
+  claimed: DeviceCommandRow[],
+  targetRole: 'agent' | 'watchdog',
+  deviceOrgId: string | undefined,
+): Promise<DeviceCommandRow[]> {
+  if (claimed.length === 0 || targetRole !== 'agent' || !commandReconcileEnabledForOrg(deviceOrgId)) return claimed;
+  const deliveries = claimed.map(({ id, type, payload }) => ({ id, ttlMs: commandDeliveryRecordTtlMs(type, payload) }));
+  try {
+    await recordCommandDeliveries(
+      caller.agentId,
+      deliveries,
+      { sessionId: caller.agentSessionId ?? null, epoch: null, transport: 'heartbeat' },
+    );
+    return claimed;
+  } catch { // counted and logged there
+    for (const { id, executedAt } of claimed) await releaseClaimedCommandDelivery(id, executedAt!);
+    return [];
+  }
 }

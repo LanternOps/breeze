@@ -85,6 +85,11 @@ export type WispState = {
   chatCents?: number;
   /** #10973: the grant's unattended-reads switch is effective (the server's pinned AND live answer). */
   unattendedReads?: boolean;
+  /**
+   * The second consent on that switch, the named event logs. `undefined` = the
+   * server does not say (an older one), which is not the same as unconfirmed.
+   */
+  unattendedEventLogs?: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to the daily budget. */
   summaryRefine?: boolean;
   /**
@@ -1260,6 +1265,7 @@ export const useAiStore = create<AiState>()(
         sessionWispGrantId: grantIdOf(data.session),
         messages,
         isLoading: false,
+        isPaused: !!data.session.pausedAt,
         isFlagged: !!data.session.flaggedAt,
         flagReason: data.session.flagReason ?? null,
         transcriptPurgedAt: data.session.transcriptPurgedAt ?? null,
@@ -1861,6 +1867,7 @@ export const useAiStore = create<AiState>()(
         sessionWispGrantId: grantIdOf(data.session),
         messages,
         isLoading: false,
+        isPaused: !!data.session?.pausedAt,
         isFlagged: !!data.session?.flaggedAt,
         flagReason: data.session?.flagReason ?? null,
         transcriptPurgedAt: data.session?.transcriptPurgedAt ?? null,
@@ -1967,7 +1974,7 @@ export const useAiStore = create<AiState>()(
     const stale = () => !!signal?.aborted || !ownsSession();
     let data: {
       session?: Record<string, unknown> & {
-        orgId?: string | null; flaggedAt?: unknown; flagReason?: string | null;
+        orgId?: string | null; pausedAt?: unknown; flaggedAt?: unknown; flagReason?: string | null;
         delegantM365ConnectionId?: string | null; lastTurnModel?: unknown;
       };
       messages?: Record<string, unknown>[];
@@ -2002,6 +2009,7 @@ export const useAiStore = create<AiState>()(
       error: null,
       errorCode: null,
       showHistory: false,
+      isPaused: !!data.session.pausedAt,
       isFlagged: !!data.session.flaggedAt,
       flagReason: data.session.flagReason ?? null,
       transcriptPurgedAt: null, // adopt refuses a non-active session, and a purged one is never active

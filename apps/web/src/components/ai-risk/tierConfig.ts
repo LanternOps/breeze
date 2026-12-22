@@ -370,7 +370,8 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'acknowledge_network_device', description: 'Acknowledge network device', category: 'Network & DNS' },
       { name: 'manage_dns_policy', description: 'DNS policy management', category: 'Network & DNS' },
       // Remote Access & Control
-      { name: 'execute_command (list_processes/file_list/event_logs_list)', description: 'Read-only device commands (process list, directory listings, event log channel list)', category: 'Remote Access & Control' },
+      { name: 'execute_command (list_processes/list_services/file_list/event_logs_list)', description: 'Read-only device commands (process list, service list without command lines, directory listings, event log channel list)', category: 'Remote Access & Control' },
+      { name: 'manage_monitor_definitions (describe)', description: 'Look up which kinds of monitor exist and what each one takes', category: 'Monitoring & Analytics' },
       // Files, Disk & Registry
       { name: 'file_operations (list)', description: 'List directory contents on device', category: 'Files, Disk & Registry' },
       { name: 'analyze_disk_usage (refresh)', description: 'Run a fresh filesystem scan on the device', category: 'Files, Disk & Registry' },
@@ -486,7 +487,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_startup_items (enable/disable)', description: 'Manage startup items', category: 'Services & Processes' },
       { name: 'manage_scheduled_tasks (run/disable/enable)', description: 'Mutate scheduled tasks', category: 'Services & Processes' },
       // Remote Access & Control
-      { name: 'execute_command (kill_process/start_service/stop_service/restart_service/file_read/list_services/event_logs_query)', description: 'Mutating system commands, file reads, and commands that can return unredacted credential/PII-bearing content (service binary paths, raw event log messages)', category: 'Remote Access & Control' },
+      { name: 'execute_command (kill_process/start_service/stop_service/restart_service/file_read/event_logs_query)', description: 'Mutating system commands, file reads, and commands that can return unredacted credential/PII-bearing content (raw event log messages)', category: 'Remote Access & Control' },
       { name: 'run_script', description: 'Run scripts on up to 10 devices', category: 'Remote Access & Control' },
       // #4767 — the cancel tool requests a stop on an in-flight script
       // execution. Noted as missing from this registry in #4990's PR body

@@ -286,12 +286,12 @@ describe('sendCommandToAgentOnce', () => {
     const types = ['manage_services', 'self_uninstall'] as const;
     const cases = modes.flatMap((mode) => states.flatMap((trustState) =>
       types.flatMap((type) => [false, true].map((parked) => ({ mode, trustState, type, parked })))));
-    it.each(cases)('mode=$mode trust=$trustState type=$type parked=$parked', ({ mode, trustState, type, parked }) => {
+    it.each(cases)('mode=$mode trust=$trustState type=$type parked=$parked', async ({ mode, trustState, type, parked }) => {
       vi.mocked(partnerTrustMode).mockReturnValue(mode);
       const agentId = nextAgent('trust');
       const ws = connect(agentId, { trustState, parked });
 
-      const result = sendCommandToAgentOnce(binding(agentId), command(type), clockNow());
+      const result = await sendCommandToAgentOnce(binding(agentId), command(type), clockNow());
 
       if (trustState !== 'trusted') {
         expect(result).toEqual({ outcome: 'not_sent', reason: 'untrusted' });

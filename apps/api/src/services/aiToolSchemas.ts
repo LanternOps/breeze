@@ -1808,7 +1808,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     // #9853: delete only — bypass the agent trash. The handler refuses it on
     // any other action and on agents below the cleanupGuard version gate.
     permanent: z.boolean().optional(),
-  }),
+  }).refine(
+    (data) => data.action !== 'rename' || data.newPath !== undefined,
+    { message: 'newPath (the full new path) is required for rename', path: ['newPath'] }
+  ),
 
   analyze_disk_usage: z.object({
     deviceId: uuid,

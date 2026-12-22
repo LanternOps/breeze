@@ -81,6 +81,8 @@ export type WispGrant = {
   unattendedReads: boolean;
   /** #10973: the current revision pins the switch, whether or not it is on now. */
   unattendedReadsPinned: boolean;
+  /** The second consent on that switch, the named event logs: effective on the current revision (the switch AND both pins). */
+  unattendedEventLogs: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to this grant's budget. */
   summaryRefine: boolean;
   /** #12956: the LIVE assessment autonomy level (how far Wisp may act on what its assessments find). */
@@ -156,7 +158,9 @@ export const SYSTEM_PAUSE_REASONS = [
 // helpers
 // ---------------------------------------------------------------------------
 
-function toGrant(row: WispGrantRow, unattendedReadsPinned = false): WispGrant {
+function toGrant(row: WispGrantRow, pins: { unattendedReads?: boolean; unattendedEventLogs?: boolean } = {}): WispGrant {
+  const unattendedReadsPinned = pins.unattendedReads === true;
+  const unattendedReads = row.unattendedReads === true && unattendedReadsPinned;
   return {
     id: row.id,
     partnerId: row.partnerId,
@@ -169,8 +173,9 @@ function toGrant(row: WispGrantRow, unattendedReadsPinned = false): WispGrant {
     expiresAt: row.expiresAt,
     budgetCentsPerDay: row.budgetCentsPerDay,
     floorTickMinutes: row.floorTickMinutes,
-    unattendedReads: row.unattendedReads === true && unattendedReadsPinned,
+    unattendedReads,
     unattendedReadsPinned,
+    unattendedEventLogs: unattendedReads && pins.unattendedEventLogs === true,
     summaryRefine: row.summaryRefine === true,
     assessmentAutonomy: liveAssessmentAutonomy(row.assessmentAutonomy),
     createdAt: row.createdAt,
@@ -190,11 +195,17 @@ async function toGrantsWithPin(rows: WispGrantRow[]): Promise<WispGrant[]> {
   const revisionIds = rows.flatMap((row) => (row.currentRevisionId ? [row.currentRevisionId] : []));
   if (revisionIds.length === 0) return rows.map((row) => toGrant(row));
   const pinned = await db
-    .select({ id: wispGrantRevisions.id })
+    .select({
+      id: wispGrantRevisions.id,
+      eventLogs: sql<boolean>`coalesce(${wispGrantRevisions.ceilingSnapshot}->>'unattendedEventLogs' = 'true', false)`,
+    })
     .from(wispGrantRevisions)
     .where(and(inArray(wispGrantRevisions.id, revisionIds), sql`${wispGrantRevisions.ceilingSnapshot}->>'unattendedReads' = 'true'`));
-  const pinnedIds = new Set(pinned.map((r) => r.id));
-  return rows.map((row) => toGrant(row, row.currentRevisionId !== null && pinnedIds.has(row.currentRevisionId)));
+  const pinnedById = new Map(pinned.map((r) => [r.id, r]));
+  return rows.map((row) => {
+    const pins = row.currentRevisionId === null ? undefined : pinnedById.get(row.currentRevisionId);
+    return toGrant(row, { unattendedReads: pins !== undefined, unattendedEventLogs: pins?.eventLogs === true });
+  });
 }
 
 async function toGrantWithPin(row: WispGrantRow): Promise<WispGrant> {
@@ -445,7 +456,7 @@ function liveOrThrow(live: LiveHumanTerm): Extract<LiveHumanTerm, { ok: true }> 
 export function buildGrantSnapshot(
   live: Extract<LiveHumanTerm, { ok: true }>,
   scope: WispGrantScope,
-  opts: { unattendedReads?: boolean; assessmentAutonomy?: AssessmentAutonomyLevel } = {},
+  opts: { unattendedReads?: boolean; unattendedEventLogs?: boolean; assessmentAutonomy?: AssessmentAutonomyLevel } = {},
 ): WispCeilingSnapshot {
   const orgIds = scope.orgId === null ? [...live.orgIds] : live.orgIds.filter((id) => id === scope.orgId);
   if (orgIds.length === 0) throw new WispGrantError('org_out_of_reach', 'Organization not found.');
@@ -460,6 +471,8 @@ export function buildGrantSnapshot(
     partnerWide: scope.orgId === null && live.partnerOrgAccess === 'all',
     // #10973: bound into the ceiling hash, so the step-up proves this exact widening.
     ...(opts.unattendedReads === true ? { unattendedReads: true } : {}),
+    // The second consent is nothing without the first, so it is never pinned alone.
+    ...(opts.unattendedReads === true && opts.unattendedEventLogs === true ? { unattendedEventLogs: true } : {}),
     // #12956 W03b: the level pin, bound into the ceiling hash like the switch.
     // 'ask' is the default pin and is never written.
     ...(opts.assessmentAutonomy !== undefined && opts.assessmentAutonomy !== 'ask' ? { assessmentAutonomy: opts.assessmentAutonomy } : {}),
@@ -530,14 +543,28 @@ async function loadGrantInContext(grantId: string): Promise<WispGrantRow> {
   return row;
 }
 
+/** The grant covers the named event logs now, so a refresh for another reason keeps them. Off with the switch. */
+const keepsEventLogs = (row: { unattendedReads: boolean; pinnedUnattendedEventLogs?: string | null }): boolean =>
+  row.unattendedReads === true && row.pinnedUnattendedEventLogs === 'true';
+
+/** The second consent rides on the switch. Named while the switch is off, it is refused rather than dropped. */
+function assertEventLogsHaveSwitch(asked: boolean, unattendedReads: boolean): void {
+  if (asked && !unattendedReads) {
+    throw new WispGrantError('grant_changed', 'Unattended reads is off for this Wisp grant; turn it on first.');
+  }
+}
+
 /** The grant with its current revision's level pin (raw jsonb text; null when absent), in one read. */
-async function loadGrantWithPin(grantId: string): Promise<WispGrantRow & { pinnedAssessmentAutonomy?: string | null }> {
+async function loadGrantWithPin(
+  grantId: string,
+): Promise<WispGrantRow & { pinnedAssessmentAutonomy?: string | null; pinnedUnattendedEventLogs?: string | null }> {
   const [row] = await db
     .select({
       ...getTableColumns(wispGrants),
       // Outer columns spelled with their table: drizzle renders a one-table
       // select's columns unqualified, and a bare "id" here would bind to r.id.
       pinnedAssessmentAutonomy: sql<string | null>`(SELECT r.ceiling_snapshot->>'assessmentAutonomy' FROM wisp_grant_revisions r WHERE r.id = wisp_grants.current_revision_id AND r.grant_id = wisp_grants.id)`,
+      pinnedUnattendedEventLogs: sql<string | null>`(SELECT r.ceiling_snapshot->>'unattendedEventLogs' FROM wisp_grant_revisions r WHERE r.id = wisp_grants.current_revision_id AND r.grant_id = wisp_grants.id)`,
     })
     .from(wispGrants)
     .where(eq(wispGrants.id, grantId))
@@ -597,7 +624,8 @@ async function resolvePlanBudgetDefault(partnerId: string): Promise<number> {
  * step-up against (w00 A4). A refresh names its grant in `refreshGrantId`: a
  * grant whose switch is on keeps it, so the server reports that hash rather than
  * trusting the client's possibly stale idea of the switch. `unattendedReads`
- * asks for the ceiling that turns it on.
+ * asks for the ceiling that turns it on, `unattendedEventLogs` for the one that
+ * also covers the named event logs.
  *
  * #12956 W03b: `assessmentAutonomy` names the level a refresh will set; Act
  * within policy is pinned in the snapshot (and so its hash), and refused with
@@ -617,6 +645,7 @@ export async function previewGrantCeiling(input: {
   /** A create's scope. With `refreshGrantId`, `orgId` is optional and must match the grant's own when given. */
   scope: { partnerId: string; orgId?: string | null };
   unattendedReads?: true;
+  unattendedEventLogs?: true;
   refreshGrantId?: string;
   assessmentAutonomy?: BuiltAssessmentAutonomyLevel;
 }): Promise<{
@@ -627,6 +656,7 @@ export async function previewGrantCeiling(input: {
   let scope: WispGrantScope = { partnerId: input.scope.partnerId, orgId: input.scope.orgId ?? null };
   assertInteractivePartnerCaller(input.auth, scope);
   let unattendedReads = input.unattendedReads === true;
+  let unattendedEventLogs = input.unattendedEventLogs === true;
   let pin = input.assessmentAutonomy !== undefined ? pinForLevel(input.assessmentAutonomy) : undefined;
   if (input.refreshGrantId) {
     const row = await loadGrantWithPin(input.refreshGrantId);
@@ -638,10 +668,12 @@ export async function previewGrantCeiling(input: {
     scope = grantScope;
     assertInteractivePartnerCaller(input.auth, scope);
     unattendedReads ||= row.unattendedReads === true;
+    unattendedEventLogs ||= keepsEventLogs(row);
     if (input.assessmentAutonomy === undefined) pin = copiedPin(row.pinnedAssessmentAutonomy);
   }
+  assertEventLogsHaveSwitch(input.unattendedEventLogs === true, unattendedReads);
   const live = liveOrThrow(await computeLiveHumanTerm(input.auth.user.id, scope.partnerId));
-  const ceilingSnapshot = buildGrantSnapshot(live, scope, { unattendedReads, assessmentAutonomy: pin });
+  const ceilingSnapshot = buildGrantSnapshot(live, scope, { unattendedReads, unattendedEventLogs, assessmentAutonomy: pin });
   assertLevelAvailable(input.assessmentAutonomy, scope, ceilingSnapshot);
   return { scope, ceilingSnapshot, ceilingHash: ceilingSnapshotHash(ceilingSnapshot) };
 }
@@ -736,6 +768,10 @@ export async function createGrant(input: { auth: AuthContext; scope: WispGrantSc
  * under a step-up whose digest covers the flag. Without it, a grant whose switch
  * is on keeps it: a refresh that widens reach must not silently stop the reads.
  *
+ * `unattendedEventLogs: true` is the second consent on that switch and only ever
+ * comes from the caller naming it: turning the switch on without it, and any
+ * refresh of a grant that never confirmed it, leave the named event logs asking.
+ *
  * #12956 W03b (plan D10, B27): this is also the only way to RAISE the
  * assessment autonomy level. A named level is pinned on the new revision (Act
  * within policy only while available: `level_not_available` before the proof
@@ -753,6 +789,7 @@ export async function refreshGrant(input: {
   grantId: string;
   stepUpGrantId: string;
   unattendedReads?: true;
+  unattendedEventLogs?: true;
   assessmentAutonomy?: BuiltAssessmentAutonomyLevel;
 }): Promise<WispGrant> {
   const { auth } = input;
@@ -769,9 +806,12 @@ export async function refreshGrant(input: {
   const live = liveOrThrow(await computeLiveHumanTerm(auth.user.id, scope.partnerId));
   const enabling = input.unattendedReads === true && row.unattendedReads !== true;
   const pinsUnattendedReads = input.unattendedReads === true || row.unattendedReads === true;
+  assertEventLogsHaveSwitch(input.unattendedEventLogs === true, pinsUnattendedReads);
+  const pinsEventLogs = input.unattendedEventLogs === true || keepsEventLogs(row);
   const level = input.assessmentAutonomy;
   const snapshot = buildGrantSnapshot(live, scope, {
     unattendedReads: pinsUnattendedReads,
+    unattendedEventLogs: pinsEventLogs,
     assessmentAutonomy: level !== undefined ? pinForLevel(level) : copiedPin(row.pinnedAssessmentAutonomy),
   });
   assertLevelAvailable(level, scope, snapshot);
@@ -832,6 +872,7 @@ export async function refreshGrant(input: {
           revisionId: next.currentRevisionId,
           revision: nextRevision,
           ...(enabling ? { unattendedReads: 'enabled' } : {}),
+          ...(pinsEventLogs && !keepsEventLogs(row) ? { unattendedEventLogs: 'enabled' } : {}),
           ...(next.assessmentAutonomy !== row.assessmentAutonomy
             ? { assessmentAutonomy: { from: row.assessmentAutonomy, to: next.assessmentAutonomy } }
             : {}),
@@ -847,7 +888,7 @@ export async function refreshGrant(input: {
     }
     throw err;
   }
-  return toGrant(updated, pinsUnattendedReads);
+  return toGrant(updated, { unattendedReads: pinsUnattendedReads, unattendedEventLogs: pinsEventLogs });
 }
 
 /** Grantor or partner admin (canManagePartnerWidePolicies). Revoking a revoked/expired grant is a no-op. */

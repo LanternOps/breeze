@@ -2610,6 +2610,16 @@ jobs:
       - name: Run Go tests
         run: CGO_ENABLED=0 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent --budget-minutes 25 -- go test -v -coverprofile=coverage.out ./...
 
+      # The command store's crash and disk-full tests need its fault points,
+      # which exist only under this build tag, so the step above skips them.
+      # The grep fails the step if the tag ever stops selecting them.
+      - name: Run command store fault-point tests (must not skip)
+        working-directory: agent
+        run: |
+          set -o pipefail
+          go test -race -tags cmdstore_faults -count=1 -v ./internal/cmdstore 2>&1 | tee "$RUNNER_TEMP/cmdstore-faults.log"
+          grep -q '^--- PASS: TestKillDuringCompactionLeavesOldOrNewLogNeverMixed' "$RUNNER_TEMP/cmdstore-faults.log"
+
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
         if: always()
@@ -2890,6 +2900,11 @@ jobs:
       # and disk-full classification under the streaming file pass. Its Windows
       # half (locking, GetDiskFreeSpaceEx, ERROR_DISK_FULL / quota codes) ran on no
       # Windows runner before the pass became the default.
+      # ./internal/cmdstore (#14621) is the agent's durable command log. Its
+      # Windows half is the directory access list, truncating and replacing files
+      # that were just open, and moving a damaged store directory aside. Its
+      # dependencies are securefs, atomicrename and logging: no remote/desktop, no
+      # cgo.
       #
       # ./internal/netattach (#12369) builds the heartbeat's network attachment
       # report. Its Windows-specific paths are the bridged-uplink reader
@@ -2902,7 +2917,20 @@ jobs:
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./cmd/breeze-watchdog ./internal/netattach
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog ./internal/netattach
+
+      # See the same step in test-agent: these tests exist only under the tag.
+      - name: Run Windows command store fault-point tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test -tags cmdstore_faults -count=1 -v ./internal/cmdstore 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          if (-not ($out | Select-String -Pattern '^--- PASS: TestKillDuringCompactionLeavesOldOrNewLogNeverMixed')) { throw "the fault-point tests did not run" }
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -3153,6 +3181,29 @@ jobs:
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 1) { throw "expected exactly 1 top-level PASS line, got $passes - the test was renamed or removed" }
+
+      # #14621: command results stay on disk until the server acknowledges
+      # them. ./internal/heartbeat is not in the package list above, so this step
+      # names the tests whose Windows half runs nowhere else: the private DACL on
+      # the outbox directory (new, and left open by an older release), the
+      # publish-by-rename of an entry, the removal of an answered one while its id
+      # is written again, and what a process ended with TerminateProcess at each
+      # point leaves for the next one. The count keeps a renamed test from
+      # silently dropping out of the filter.
+      - name: Run Windows command result outbox tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/heartbeat -run '^Test(OutboxDirAclSystemAndAdministratorsOnly|ExistingOutboxDirPermissionsTightenedOnStart|PutFsyncsFileAndDirectoryBeforeReturning|FlushNoLongerDeletesOnSend|AckDeletesEntry|AckDuringAWriteOfTheSameID|BoundsStripBodiesPastTotalBytes|DamagedEntryMovedAsideOthersReplayed|EnvelopeReadableByPreviousReleaseDecoder|KillAfterResultFsyncBeforeQueue_ResultReplayedOnce|KillBetweenExecuteAndResultWrite_JournalReportsInterrupted|KillAfterSocketWriteBeforeAck_ReplayedAndAcked|DiskFullOnResultWrite_DeliveredDirectly_JournalKept)$' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the command result outbox tests SKIPPED" }
+          if ($passes -ne 13) { throw "expected exactly 13 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # #7765: the heartbeat DHCP check reads adapter flags in-process
       # (GetAdaptersAddresses) instead of spawning powershell Get-NetIPInterface
@@ -3416,6 +3467,29 @@ jobs:
           if ($skips -ne 0) { throw "$skips of the security-descriptor / hive-privilege tests SKIPPED - the HiveNightmare-class fix or the hive privilege scope has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 44) { throw "expected exactly 44 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # Restore folders and inherited permissions (#14549). On a real NTFS
+      # volume these prove that a restore given no work folder makes a private
+      # one, that a folder the restore did not create is not reported as having
+      # inherited permissions, that the inherited and protected flags of a
+      # captured descriptor come back unchanged, and that temporary folders left
+      # by older agents are removed only when the agent owns them. internal/backup
+      # is excluded from the bare package list above (#2523), so name the tests
+      # and assert they PASSED.
+      - name: Run Windows restore folder and inherited permission tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/backup -run '^Test(RestoreWithoutWorkRoot|ExistingPlaceholderDidNotInheritPermissions|RestoreInheritanceRoundTrip|RestoreInheritanceControl|VerifyScratchLegacy|VerifyScratchLegacyLinkedRoot|VerifyScratchLegacyOtherOwner)$' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the restore folder / inherited permission tests SKIPPED - they have no live Windows coverage here" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 7) { throw "expected exactly 7 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # Whole-machine Windows capture path. internal/backup and
       # internal/backup/systemstate are both excluded from the bare package

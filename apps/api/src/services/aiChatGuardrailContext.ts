@@ -13,14 +13,20 @@ import type { ActiveSession } from './streamingSessionManager';
  * the gate and postToolUse so the two always resolve the same tier.
  *
  * #10973: `unattendedReads` adds the grant-level switch, for the same kind of
- * principal only.
+ * principal only; `unattendedEventLogs` adds its second consent, and is nothing
+ * without the first.
  */
 export function chatGuardrailContext(
   session: Pick<ActiveSession, 'auth'>,
   base: GuardrailContext | undefined,
-  opts: { unattendedReads?: boolean } = {},
+  opts: { unattendedReads?: boolean; unattendedEventLogs?: boolean } = {},
 ): GuardrailContext | undefined {
   const interactiveChat = session.auth.principal?.kind === 'user_session' && !session.auth.helperDeviceId;
   if (!interactiveChat) return base;
-  return { ...base, chatSession: true, ...(opts.unattendedReads ? { wispUnattendedReads: true } : {}) };
+  return {
+    ...base,
+    chatSession: true,
+    ...(opts.unattendedReads ? { wispUnattendedReads: true } : {}),
+    ...(opts.unattendedReads && opts.unattendedEventLogs ? { wispUnattendedEventLogs: true } : {}),
+  };
 }
