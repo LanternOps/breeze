@@ -6,6 +6,8 @@ import {
   type SoftwareTitleApproval,
   type SoftwareTitleApprovalCounts,
   type SoftwareTitleBulkCode,
+  type SoftwareTitleCoveringRule,
+  type SoftwareTitleStillCovered,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
@@ -41,6 +43,8 @@ type BulkWriteResult = BulkItemsResult<SoftwareTitleKey, SoftwareTitleBulkCode> 
   ListWriteResult & {
     /** Approve: the titles now allowed, and the ones only taken off the Default Blocklist (#14797). */
     approval?: SoftwareTitleApprovalCounts;
+    /** Approve: the titles other rules of the Default Blocklist still cover. */
+    stillCovered?: SoftwareTitleStillCovered[];
   };
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
@@ -85,6 +89,11 @@ function noteListWrite(action: ListWrite, result: ListWriteResult | undefined, t
   }
 }
 
+/** The rules as the toast names them, each once: `Zoom*, Zoom (Zoom Inc)`. */
+function ruleNames(rules: SoftwareTitleCoveringRule[]): string {
+  return [...new Set(rules.map((rule) => (rule.vendor ? `${rule.name} (${rule.vendor})` : rule.name)))].join(', ');
+}
+
 /** #14794: the toast detail for the automatic uninstalls a Clear or an Approve cancelled, or null when it cancelled none. */
 function cancelledDetail(result: ListWriteResult | undefined, t: Translate): string | null {
   const cancelled = result?.uninstallsCancelled ?? 0;
@@ -100,7 +109,7 @@ function cancelledDetail(result: ListWriteResult | undefined, t: Translate): str
  * off the Default Blocklist, and the toast says that is all it did.
  */
 async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, t: Translate) {
-  const result = await runAction<ListWriteResult & { approval?: SoftwareTitleApproval }>({
+  const result = await runAction<ListWriteResult & { approval?: SoftwareTitleApproval; stillCoveredBy?: SoftwareTitleCoveringRule[] }>({
     request: () =>
       fetchWithAuth(`/software-inventory/${action}`, {
         method: 'POST',
@@ -121,6 +130,12 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, t: T
   const detail = cancelledDetail(result, t);
   showToast(detail ? { type: 'success', message, detail } : { type: 'success', message });
   noteListWrite(action, result, t);
+  if (result?.stillCoveredBy && result.stillCoveredBy.length > 0) {
+    showToast({
+      type: 'warning',
+      message: t('software.softwareInventory.stillCovered', { name: title.name, rules: ruleNames(result.stillCoveredBy) }),
+    });
+  }
 }
 
 /** The bulk answer as one toast: counts, each skip reason, and the titles another policy still governs. */
@@ -180,6 +195,15 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
   try {
     showBulkWriteResult(action, result, t);
     noteListWrite(action, result, t);
+    if (result.stillCovered && result.stillCovered.length > 0) {
+      showToast({
+        type: 'warning',
+        message: t('software.softwareInventory.bulk.stillCovered', {
+          formatted: formatNumber(result.stillCovered.length),
+          rules: ruleNames(result.stillCovered.flatMap((covered) => covered.rules)),
+        }),
+      });
+    }
   } catch (err) {
     console.error(`[software] the "${action}" bulk result could not be shown`, err);
     showToast({ type: 'success', message: t('software.softwareInventory.bulk.savedNoSummary') });

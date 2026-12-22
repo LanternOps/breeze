@@ -348,7 +348,9 @@ type InventoryListWriteParams = InventoryPolicyWriteParams & {
 /**
  * The approve / deny success answer. `approval` (Approve only) says whether
  * the title is now allowed or only left the Default Blocklist (#14797), and
- * `uninstallsCancelled` how many queued automatic uninstalls that ended. `overrides` (only when non-empty) names
+ * `uninstallsCancelled` how many queued automatic uninstalls that ended;
+ * `stillCoveredBy` names the other Default Blocklist rules that still cover the
+ * title, so it can still be removed. `overrides` (only when non-empty) names
  * the software policies a newly created org default now wins devices from —
  * e.g. a partner-wide policy (#9635), so the caller can say so.
  */
@@ -361,6 +363,8 @@ function listWriteSuccess(
   if (outcome.action === 'approve') {
     body.approval = (outcome.takenOff ? 'taken_off_blocklist' : 'allowed') satisfies SoftwareTitleApproval;
     if (uninstallsCancelled > 0) body.uninstallsCancelled = uninstallsCancelled;
+    const stillCoveredBy = outcome.results[0]?.stillCoveredBy;
+    if (stillCoveredBy) body.stillCoveredBy = stillCoveredBy;
   }
   if (overrides.length > 0) body.overrides = overrides;
   return { status: created ? 201 : 200, body };

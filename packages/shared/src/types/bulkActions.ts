@@ -46,6 +46,16 @@ export interface SoftwareTitleApprovalCounts {
   allowed: number;
   takenOffBlocklist: number;
 }
+/** Another rule of the Default Blocklist that still covers an approved title, which can then still be removed. */
+export interface SoftwareTitleCoveringRule {
+  name: string;
+  vendor: string | null;
+}
+/** Approve in bulk: a title other rules of the Default Blocklist still cover. */
+export interface SoftwareTitleStillCovered {
+  title: { name: string; vendor?: string | null };
+  rules: SoftwareTitleCoveringRule[];
+}
 export type ScriptBulkCode = 'NOT_FOUND' | 'SYSTEM_SCRIPT_READ_ONLY' | 'PARTNER_WIDE_FORBIDDEN' | 'ACTIVE_EXECUTIONS';
 export type FlowBulkCode =
   | 'NOT_FOUND'

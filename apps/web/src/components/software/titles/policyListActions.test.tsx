@@ -169,6 +169,19 @@ describe('software title row actions', () => {
     expect(c.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it('Approve says which other rules still cover the title, and that it can still be removed', async () => {
+    const c = ctx();
+    fetchMock.mockResolvedValueOnce(json({
+      success: true, policyId: 'block-1', approval: 'taken_off_blocklist',
+      stillCoveredBy: [{ name: 'Zoom*', vendor: null }, { name: 'Zoom', vendor: 'Zoom Inc' }],
+    }));
+    await runOn(c, 'approve', row({ policyStatus: 'blocked' }));
+    expect(showToastMock).toHaveBeenLastCalledWith({
+      type: 'warning',
+      message: '"Zoom" is still covered by another rule on the Default Blocklist: Zoom*, Zoom (Zoom Inc). It can still be removed.',
+    });
+  });
+
   it("a 409 placement refusal toasts the row's message", async () => {
     const c = ctx();
     fetchMock.mockResolvedValueOnce(

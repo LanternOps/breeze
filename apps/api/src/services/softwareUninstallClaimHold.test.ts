@@ -15,7 +15,16 @@ vi.mock('./featureConfigResolver', () => ({
   anyAutomationSuppressingWindowOpen: vi.fn(),
 }));
 
+// The batch answers with the one-device mock, device by device.
+vi.mock('./maintenanceWindowBatch', () => ({
+  checkDeviceMaintenanceWindows: vi.fn(async (ids: string[], now: Date) => {
+    const { checkDeviceMaintenanceWindow: one } = await import('./featureConfigResolver');
+    return new Map(await Promise.all(ids.map(async (id) => [id, await one(id, now)] as const)));
+  }),
+}));
+
 import { anyAutomationSuppressingWindowOpen, checkDeviceMaintenanceWindow, type MaintenanceWindowStatus } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
 import { heldAutomaticUninstalls, softwareUninstallClaimHold } from './softwareUninstallClaimHold';
 
 const DEVICE = '11111111-1111-4111-8111-111111111111';
@@ -53,6 +62,7 @@ const maintenance = (over: Partial<MaintenanceWindowStatus>): MaintenanceWindowS
 
 beforeEach(() => {
   vi.mocked(checkDeviceMaintenanceWindow).mockReset();
+  vi.mocked(checkDeviceMaintenanceWindows).mockClear();
   vi.mocked(anyAutomationSuppressingWindowOpen).mockReset().mockResolvedValue(true);
 });
 
@@ -139,13 +149,10 @@ describe('heldAutomaticUninstalls (#14841)', () => {
     for (const r of rows) expect(await softwareUninstallClaimHold(r)).toBe(held.has(r.id));
   });
 
-  it('reads each device once, all at one point in time', async () => {
+  it('reads all devices in one batch, each once, at one point in time', async () => {
     vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressAutomations: true }));
     await heldAutomaticUninstalls([row(), row({ id: 'cmd-2' }), row({ id: 'cmd-3', deviceId: OTHER })]);
-    const calls = vi.mocked(checkDeviceMaintenanceWindow).mock.calls;
-    expect(calls.map(([id]) => id)).toEqual([DEVICE, OTHER]);
-    expect(calls[0]![1]).toBeInstanceOf(Date);
-    expect(calls[1]![1]).toBe(calls[0]![1]);
+    expect(vi.mocked(checkDeviceMaintenanceWindows).mock.calls).toEqual([[[DEVICE, OTHER], expect.any(Date)]]);
   });
 
   it('with no such window open anywhere, asks of no device', async () => {
@@ -154,12 +161,10 @@ describe('heldAutomaticUninstalls (#14841)', () => {
     expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
   });
 
-  it('a budget stops the reads: the devices left unread are not called held', async () => {
+  it('a display leaves out the devices past its limit: they are not called held', async () => {
     vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressAutomations: true }));
     const rows = [row(), row({ id: 'cmd-2', deviceId: OTHER })];
     expect([...(await heldAutomaticUninstalls(rows, { maxDevices: 1 })).keys()]).toEqual(['cmd-1']);
-    let now = 0;
-    const clock = () => (now += 60);
-    expect([...(await heldAutomaticUninstalls(rows, { budgetMs: 100, clock })).keys()]).toEqual(['cmd-1']);
+    expect([...(await heldAutomaticUninstalls(rows)).keys()]).toEqual(['cmd-1', 'cmd-2']);
   });
 });

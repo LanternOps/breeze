@@ -3670,7 +3670,14 @@ export function isInMaintenanceWindow(
  * Returns the maintenance window status, or inactive if no maintenance policy applies.
  */
 export async function checkDeviceMaintenanceWindow(deviceId: string, now?: Date): Promise<MaintenanceWindowStatus> {
-  const settings = await resolveMaintenanceConfigForDevice(deviceId);
+  return maintenanceWindowStatusOf(await resolveMaintenanceConfigForDevice(deviceId), now);
+}
+
+/** The window status of a device's winning maintenance settings; inactive when it has none. */
+export function maintenanceWindowStatusOf(
+  settings: Awaited<ReturnType<typeof resolveMaintenanceConfigForDevice>>,
+  now?: Date,
+): MaintenanceWindowStatus {
   if (!settings) {
     return { active: false, suppressAlerts: false, suppressPatching: false, suppressAutomations: false, suppressScripts: false, rebootIfPending: false, windowEndsAt: null };
   }

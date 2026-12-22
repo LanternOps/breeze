@@ -23,8 +23,8 @@
  *   `automaticUntil` is when that window ends (#14841). The claim path's own
  *   rule decides it per device, so the held devices are read first
  *   (`resolveArgs`) inside the request's deadline: at most
- *   HELD_DISPLAY_MAX_DEVICES devices and HELD_BUDGET_MS. A device past those
- *   limits, and every device when the read fails, reads `queued`.
+ *   HELD_DISPLAY_MAX_DEVICES devices. A device past that
+ *   limit, and every device when the read fails, reads `queued`.
  * - No sort key.
  * - Filter field `softwareRemoval.status` (equals, notEquals, in, notIn,
  *   isNull, isNotNull). Telling `found_again` from `removed` reads what the
@@ -75,9 +75,6 @@ const argsSchema = z
 type RemovalArgs = DeviceListSoftwareRemovalProjectionArgs & { held?: HeldDevices };
 
 const parsed = (args: unknown): RemovalArgs => args as RemovalArgs;
-
-/** How long the list's request may spend asking which queued automatic uninstalls a window holds. */
-const HELD_BUDGET_MS = 300;
 
 /** Rows of the title's runs (`r`) joined to this device's targets (`t`), newest run first. */
 function latestTarget(args: DeviceListSoftwareRemovalProjectionArgs, columns: SQL): SQL {
@@ -157,7 +154,7 @@ async function readHeld(
        AND ${and(...deviceListScopeConditions(auth, permissions, { scope }))}
      ORDER BY c.device_id
      LIMIT ${HELD_DISPLAY_MAX_DEVICES * 4}`);
-  return readHeldDevices(result as unknown as TypeHoldRow[], HELD_BUDGET_MS);
+  return readHeldDevices(result as unknown as TypeHoldRow[]);
 }
 
 export const softwareRemovalProjection: DeviceListProjection = {

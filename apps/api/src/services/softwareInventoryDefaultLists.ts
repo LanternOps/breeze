@@ -31,12 +31,13 @@
  * one statement ordered by name (Allowlist before Blocklist).
  */
 import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
-import type { SoftwareTitleBulkAction, SoftwareTitleBulkCode, SoftwareTitleKey } from '@breeze/shared/types';
+import type { SoftwareTitleBulkAction, SoftwareTitleBulkCode, SoftwareTitleCoveringRule, SoftwareTitleKey } from '@breeze/shared/types';
 import { titleKeyIdentity } from '@breeze/shared/validators';
 import type { db } from '../db';
 import { organizations, softwarePolicies, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { bumpApprovalGeneration } from './approvalGeneration';
 import { checkDefaultListPlacement, type SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
+import { matchesSoftwareRule } from './softwarePolicyService';
 
 export type DefaultListTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -64,6 +65,8 @@ export interface DefaultListTitleResult {
   code?: SoftwareTitleBulkCode;
   /** Existing list rows this title changed (a list created by the write is not one). Only on `succeeded`. */
   changedRows?: string[];
+  /** Approve: the other rules of the active Default Blocklist that still cover the title. Absent when there is none. */
+  stillCoveredBy?: SoftwareTitleCoveringRule[];
 }
 
 export interface DefaultListRefusal {
@@ -95,6 +98,28 @@ function ruleForTitle(title: SoftwareTitleKey, action: 'approve' | 'deny'): Stor
   if (title.name.includes('*')) rule.literalName = true;
   if (action === 'approve') rule.permittedOnly = true;
   return rule;
+}
+
+/**
+ * The rules left on the active Default Blocklist, after `plan`, that cover the
+ * title in some version: a wildcard, or the name without a vendor. They are
+ * not the title's own rule, so an Approve leaves them and the answer names them.
+ */
+export function blocklistRulesStillCovering(rows: DefaultListRow[], plan: DefaultListPlan, title: SoftwareTitleKey): SoftwareTitleCoveringRule[] {
+  const installed = { name: title.name, vendor: title.vendor ?? null, version: null, catalogId: null };
+  const found = new Map<string, SoftwareTitleCoveringRule>();
+  for (const row of rows) {
+    if (!row.isActive || row.name !== DEFAULT_BLOCKLIST_NAME || row.mode !== 'blocklist') continue;
+    for (const rule of (plan.changed.get(row.id) ?? readRules(row.rules)).software) {
+      if (typeof rule.name !== 'string') continue;
+      const { name, literalName } = rule;
+      const vendor = typeof rule.vendor === 'string' && rule.vendor.trim() !== '' ? rule.vendor : null;
+      // The evaluation's own match, without the version and catalog bounds: this is about the title.
+      if (!matchesSoftwareRule(installed, { name, ...(vendor ? { vendor } : {}), ...(literalName === true ? { literalName } : {}) })) continue;
+      found.set(titleKeyIdentity({ name, vendor }), { name, vendor });
+    }
+  }
+  return [...found.values()];
 }
 
 function readRules(rules: unknown): ListRules {
@@ -439,6 +464,13 @@ export async function applyDefaultListChange(
   if (action === 'clear') {
     const named = await titlesNamedByOtherPolicies(tx, orgId, rows.map((row) => row.id), results.map((r) => r.title));
     results = results.map((r) => (named.has(titleKeyIdentity(r.title)) ? { ...r, code: 'GOVERNED_BY_OTHER_POLICY' as const } : r));
+  }
+
+  if (action === 'approve') {
+    results = results.map((r) => {
+      const rules = r.outcome === 'skipped' ? [] : blocklistRulesStillCovering(rows, plan, r.title);
+      return rules.length > 0 ? { ...r, stillCoveredBy: rules } : r;
+    });
   }
 
   const changedRows = rows

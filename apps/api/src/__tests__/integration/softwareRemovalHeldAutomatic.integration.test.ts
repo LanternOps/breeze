@@ -1,120 +1,21 @@
 import './setup';
 
-import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { and, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { softwareRemovalTitleKey, type SoftwareRemovalPreview, type SoftwareRemovalRunResult, type SoftwareRemovalSummary } from '@breeze/shared';
+import { softwareRemovalTitleKey, type SoftwareRemovalRunResult, type SoftwareRemovalSummary } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import {
-  configPolicyAssignments, configPolicyFeatureLinks, configPolicyMaintenanceSettings, configurationPolicies,
-  deviceCommands, devices, organizationUsers, softwareComplianceStatus, softwareInventory, softwarePolicies, softwareRemovalRunTargets,
-} from '../../db/schema';
+import { configPolicyMaintenanceSettings, deviceCommands, devices, softwareComplianceStatus, softwareRemovalRunTargets } from '../../db/schema';
 import { deviceRoutes } from '../../routes/devices';
-import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
-import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
-import { clearPermissionCache } from '../../services/permissions';
-import '../../services/softwareUninstallClaimHold';
-import { createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { listQuery } from './deviceListQuery.fixtures';
 import { getTestDb } from './setup';
+import { call, claim, commandsOf, compliance, ok, openWindow, preview, remove, seed, setSites, sources } from './softwareRemovalHeld.fixtures';
 
 /**
  * #14841: a person's removal replaces an automatic uninstall of the same title
  * that is queued and held by a maintenance window. Real routes, bearer auth,
  * breeze_app under RLS, and the heartbeat's own claim for the race.
  */
-
-const permissions = [
-  { resource: 'devices', action: 'execute' },
-  { resource: 'devices', action: 'read' },
-];
-
-function call(env: TestEnvironment, path: string, body: unknown) {
-  return new Hono().route('/software-inventory', softwareInventoryRemovalRoutes).request(`/software-inventory${path}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-}
-
-async function ok<T>(res: Response): Promise<T> {
-  expect(res.status, await res.clone().text()).toBe(200);
-  return (await res.json()) as T;
-}
-
-/** A window that opened an hour ago and suppresses automations, assigned to `target`. */
-async function openWindow(orgId: string, level: 'organization' | 'site' | 'device', targetId: string, suppressAutomations = true): Promise<string> {
-  const pg = getTestDb();
-  const [policy] = await pg.insert(configurationPolicies).values({
-    orgId, name: `Window ${randomUUID().slice(0, 8)}`, status: 'active',
-  }).returning({ id: configurationPolicies.id });
-  const [link] = await pg.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'maintenance' })
-    .returning({ id: configPolicyFeatureLinks.id });
-  const [settings] = await pg.insert(configPolicyMaintenanceSettings).values({
-    featureLinkId: link!.id, recurrence: 'once', durationHours: 4, timezone: 'UTC', suppressAutomations,
-    windowStart: new Date(Date.now() - 3600_000).toISOString().slice(0, 19),
-  }).returning({ id: configPolicyMaintenanceSettings.id });
-  await pg.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: 0 });
-  return settings!.id;
-}
-
-async function seed() {
-  const sfx = randomUUID().slice(0, 8);
-  const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: permissions, sessionWithSecondFactor: true });
-  const orgId = env.organization.id;
-  const siteB = (await createSite({ orgId, name: `Held site B ${sfx}` })).id;
-  const title = `Held App ${sfx}`;
-  const [policy] = await getTestDb().insert(softwarePolicies).values({
-    orgId, name: `Blocklist ${sfx}`, mode: 'blocklist', isActive: true, enforceMode: true,
-    rules: { software: [{ name: title, autoRemove: true }] },
-  }).returning({ id: softwarePolicies.id });
-  const device = async (siteId: string, label: string): Promise<{ id: string; agentId: string }> => {
-    const agentId = `held-${randomUUID()}`;
-    const [row] = await getTestDb().insert(devices).values({
-      orgId, siteId, agentId, hostname: `${label}-${sfx}`,
-      osType: 'windows', osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0', status: 'online',
-    }).returning({ id: devices.id });
-    await getTestDb().insert(softwareInventory).values({ orgId, deviceId: row!.id, name: title, vendor: 'Example', version: '1.0' });
-    return { id: row!.id, agentId };
-  };
-  /** What the remediation worker leaves: the command and its compliance row, with one attempt counted. */
-  const automatic = async (deviceId: string, status: 'pending' | 'sent' = 'pending') => {
-    const [row] = await getTestDb().insert(softwareComplianceStatus).values({
-      deviceId, policyId: policy!.id, status: 'violation', lastChecked: new Date(),
-      remediationStatus: 'pending', uninstallRemediationAttempts: 1,
-      violations: [{ type: 'unauthorized', software: { name: title, version: '1.0' } }] as never,
-    }).returning({ id: softwareComplianceStatus.id });
-    const [command] = await getTestDb().insert(deviceCommands).values({
-      deviceId, type: 'software_uninstall', status, submittedOrgId: orgId,
-      payload: { name: title, version: '1.0', policyId: policy!.id, complianceStatusId: row!.id, source: 'software_policy' },
-    }).returning({ id: deviceCommands.id });
-    return { commandId: command!.id, complianceId: row!.id };
-  };
-  return { env, orgId, siteA: env.site.id, siteB, title, device, automatic, policyId: policy!.id };
-}
-
-type Seed = Awaited<ReturnType<typeof seed>>;
-const names = (f: Seed) => ({ name: f.title, vendor: 'Example', orgId: f.orgId });
-const remove = (f: Seed, deviceIds: string[]) => call(f.env, '/remove', { ...names(f), deviceIds });
-const preview = async (f: Seed) => ok<SoftwareRemovalPreview>(await call(f.env, '/remove/preview', names(f)));
-const commandsOf = (deviceId: string) => getTestDb().select().from(deviceCommands)
-  .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.type, 'software_uninstall')));
-const compliance = async (id: string) =>
-  (await getTestDb().select().from(softwareComplianceStatus).where(eq(softwareComplianceStatus.id, id)))[0]!;
-const sources = (rows: Array<{ payload: unknown }>) => rows.map((r) => (r.payload as { source?: string } | null)?.source);
-
-async function setSites(env: TestEnvironment, siteIds: string[]): Promise<void> {
-  await getTestDb().update(organizationUsers).set({ siteIds })
-    .where(and(eq(organizationUsers.userId, env.user.id), eq(organizationUsers.orgId, env.organization.id)));
-  await clearPermissionCache(env.user.id);
-}
-
-/** The heartbeat's claim, as the device's current install. */
-const claim = (d: { id: string; agentId: string }) => withSystemDbAccessContext(async () => {
-  const [row] = await db.select({ installIncarnation: devices.installIncarnation }).from(devices).where(eq(devices.id, d.id));
-  return claimPendingCommandsForDevice({ deviceId: d.id, agentId: d.agentId, installIncarnation: row!.installIncarnation } as never);
-});
 
 describe("a person's removal and a held automatic uninstall (#14841)", () => {
   it('replaces the held one: cancelled with a reason, no failed attempt, the removal queued', async () => {

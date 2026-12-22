@@ -519,7 +519,7 @@ The **Actions** menu on each row is a shortcut into policy management without le
 
 | Action | What it does |
 |---|---|
-| **Approve** | Adds the software (by name and vendor) to the organization's **Default Allowlist** policy, creating that policy on first use and linking it to a configuration policy so it reaches devices. Takes the software off the Default Blocklist. If the Default Allowlist would apply to no device, because another software policy decides on every device, the software is only taken off the Default Blocklist, and the message says so. |
+| **Approve** | Adds the software (by name and vendor) to the organization's **Default Allowlist** policy, creating that policy on first use and linking it to a configuration policy so it reaches devices. Takes the software off the Default Blocklist. If the Default Allowlist would apply to no device, because another software policy decides on every device, the software is only taken off the Default Blocklist, and the message says so. Only the software's own entry is taken off: if another rule there still covers it (a wildcard, or the name without a vendor), the message names that rule, and the software can still be removed. |
 | **Deny** | Same, but adds it to the organization's **Default Blocklist** policy. |
 | **Clear status** | Only shown once a row is Allowed or Blocked. Removes the entry from both default policies, returning it to **No policy**. |
 | **Create policy** | Switches to the **Policies** tab with the software's name, vendor, and blocklist mode pre-filled, for building a full custom policy instead of using the quick defaults above. |
@@ -534,8 +534,8 @@ The first Approve or Deny assigns the **Default Allowlist Config** or **Default 
 
 **Remove from devices** on a row, or on devices selected in the drawer, uninstalls the application from those devices. A removal a person starts is not held by a maintenance window. An automatic uninstall, which a software policy queues by itself (**Keep removing**, or the policy's automatic uninstall), is: while a maintenance window that suppresses automations is open on the device, the uninstall stays queued until the window ends.
 
-- The row's status line and the drawer's **Removal** column show such an uninstall as **Waiting for a maintenance window**, with the time the window ends. The row gives a time only when it is the same for all the waiting devices. The drawer can be filtered to them with **Automatic uninstall**. Breeze checks a limited number of devices for this at a time (at most 500, fewer when the check takes long); any beyond that show as **Queued**.
-- If you remove the application from such a device, your removal replaces the waiting uninstall and does not wait for the window. The confirmation says on how many devices that happens. The replaced uninstall is cancelled and is not counted as a failed attempt.
+- The row's status line and the drawer's **Removal** column show such an uninstall as **Waiting for a maintenance window**, with the time the window ends. The row gives a time only when it is the same for all the waiting devices. The drawer can be filtered to them with **Automatic uninstall**. Breeze checks a limited number of devices for this at a time (at most 500); any beyond that show as **Queued**.
+- If you use **Remove from devices** on such a device, your removal replaces the waiting uninstall and does not wait for the window. The confirmation says on how many devices that happens. The replaced uninstall is cancelled and is not counted as a failed attempt.
 - An automatic uninstall that was already sent to the device, or that no window holds, is not replaced. The device is listed under **Already being removed**.
 - If your removal fails, the next compliance check can queue the automatic uninstall again.
 

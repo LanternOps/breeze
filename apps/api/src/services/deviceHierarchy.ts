@@ -30,7 +30,7 @@
  * for device A is handed device B's hierarchy, so a wiring mistake fails the
  * feature for that beat instead of configuring A with B's policies.
  */
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceGroupMemberships, devices, organizations, sites } from '../db/schema';
 import { admittedGroupIdsAggregate } from './executionGroupMembers';
@@ -97,6 +97,25 @@ export function parseGroupIds(raw: unknown): string[] {
   return value;
 }
 
+const hierarchyColumns = () => ({
+  deviceId: devices.id,
+  orgId: devices.orgId,
+  siteId: devices.siteId,
+  deviceRole: devices.deviceRole,
+  osType: devices.osType,
+  orgPartnerId: organizations.partnerId,
+  orgType: organizations.type,
+  siteRowId: sites.id,
+  siteName: sites.name,
+  siteTimezone: sites.timezone,
+  groupIds: sql<unknown>`coalesce((
+        select jsonb_agg(${deviceGroupMemberships.groupId})
+        from ${deviceGroupMemberships}
+        where ${deviceGroupMemberships.deviceId} = ${devices.id}
+      ), '[]'::jsonb)`,
+  admittedGroupIds: admittedGroupIdsAggregate(),
+});
+
 /**
  * One statement: the device, LEFT JOINed to its org and site, with its group
  * ids (and its admitted groups) aggregated in correlated subqueries. LEFT joins keep the device row when
@@ -106,32 +125,44 @@ export function parseGroupIds(raw: unknown): string[] {
  */
 export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor = db): Promise<DeviceHierarchy | null> {
   const [row] = await executor
-    .select({
-      deviceId: devices.id,
-      orgId: devices.orgId,
-      siteId: devices.siteId,
-      deviceRole: devices.deviceRole,
-      osType: devices.osType,
-      orgPartnerId: organizations.partnerId,
-      orgType: organizations.type,
-      siteRowId: sites.id,
-      siteName: sites.name,
-      siteTimezone: sites.timezone,
-      groupIds: sql<unknown>`coalesce((
-        select jsonb_agg(${deviceGroupMemberships.groupId})
-        from ${deviceGroupMemberships}
-        where ${deviceGroupMemberships.deviceId} = ${devices.id}
-      ), '[]'::jsonb)`,
-      admittedGroupIds: admittedGroupIdsAggregate(),
-    })
+    .select(hierarchyColumns())
     .from(devices)
     .leftJoin(organizations, eq(organizations.id, devices.orgId))
     .leftJoin(sites, eq(sites.id, devices.siteId))
     .where(eq(devices.id, deviceId))
     .limit(1);
 
-  if (!row) return null;
+  return row ? toHierarchy(row) : null;
+}
 
+/** {@link loadDeviceHierarchy} for many devices, in one statement. A device that is not visible is absent. */
+export async function loadDeviceHierarchies(deviceIds: readonly string[], executor: DbExecutor = db): Promise<DeviceHierarchy[]> {
+  if (deviceIds.length === 0) return [];
+  const rows = await executor
+    .select(hierarchyColumns())
+    .from(devices)
+    .leftJoin(organizations, eq(organizations.id, devices.orgId))
+    .leftJoin(sites, eq(sites.id, devices.siteId))
+    .where(inArray(devices.id, [...deviceIds]));
+  return rows.map(toHierarchy);
+}
+
+interface HierarchyRow {
+  deviceId: string;
+  orgId: string;
+  siteId: string;
+  deviceRole: string;
+  osType: string;
+  orgPartnerId: string | null;
+  orgType: string | null;
+  siteRowId: string | null;
+  siteName: string | null;
+  siteTimezone: string | null;
+  groupIds: unknown;
+  admittedGroupIds: unknown;
+}
+
+function toHierarchy(row: HierarchyRow): DeviceHierarchy {
   return Object.freeze({
     deviceId: row.deviceId,
     orgId: row.orgId,

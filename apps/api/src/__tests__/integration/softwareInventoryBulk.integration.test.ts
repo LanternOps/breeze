@@ -402,6 +402,37 @@ describe('approve on a denied title', () => {
     expect(lists.find((row) => row.id === approved.body.policyId)!.software).toEqual([{ name: 'Zoom', permittedOnly: true }]);
   });
 
+  it('says that another rule of the active blocklist still covers the title, and leaves that rule', async () => {
+    const f = await seedOrg({ sites: 2 });
+    const ctx = orgContext(f.orgId, f.partnerId);
+    const other = [{ name: 'Zoom*' }, { name: 'zoom', maxVersion: '3.0' }, { name: 'Zoom', vendor: 'Someone Else' }, { name: 'Slack' }];
+    const blocklistId = await seedSiteDefaultList({
+      orgId: f.orgId, siteId: f.siteA, mode: 'blocklist', rules: [{ name: 'Zoom', vendor: 'Zoom Inc' }, ...other],
+    });
+    const approve = () => withDbAccessContext(ctx, () => approveInventorySoftware({ ...writeParams(f.orgId, 'Zoom'), vendor: 'Zoom Inc' }));
+    const stillCoveredBy = [{ name: 'Zoom*', vendor: null }, { name: 'zoom', vendor: null }];
+    expect((await approve()).body).toMatchObject({ success: true, approval: 'allowed', stillCoveredBy });
+    expect((await defaultLists(f.orgId)).find((row) => row.id === blocklistId)!.software).toEqual(other);
+    // Also when there is nothing left to change; not from a list that is off.
+    expect((await approve()).body).toMatchObject({ approval: 'allowed', stillCoveredBy });
+    await getTestDb().update(softwarePolicies).set({ isActive: false }).where(eq(softwarePolicies.id, blocklistId));
+    expect((await approve()).body).not.toHaveProperty('stillCoveredBy');
+  });
+
+  it('bulk: names each approved title another rule still covers', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner', rolePermissions: READ_WRITE, sessionWithSecondFactor: true });
+    const orgId = env.organization.id as string;
+    const deviceId = (await createDevice({ orgId, siteId: env.site.id })).id;
+    await installTitles(orgId, deviceId, [{ name: 'Zoom' }, { name: 'Slack' }]);
+    const bulk = (action: string) => post(env.token, `/bulk?orgId=${orgId}`, { action, titles: [{ name: 'Zoom' }, { name: 'Slack' }] });
+    expect((await bulk('deny')).status).toBe(200);
+    const [list] = await defaultLists(orgId);
+    await getTestDb().update(softwarePolicies).set({ rules: { software: [{ name: 'Zoom' }, { name: 'Slack' }, { name: 'Zo*' }] } }).where(eq(softwarePolicies.id, list!.id));
+    const body = await (await bulk('approve')).json();
+    expect(body).toMatchObject({ succeeded: 2, approval: { allowed: 0, takenOffBlocklist: 2 } });
+    expect(body.stillCovered).toEqual([{ title: { name: 'Zoom', vendor: null }, rules: [{ name: 'Zo*', vendor: null }] }]);
+  });
+
   it('bulk: the denied titles leave the blocklist, the others are skipped, and the answer counts both', async () => {
     const env = await setupTestEnvironment({ scope: 'partner', rolePermissions: READ_WRITE, sessionWithSecondFactor: true });
     const orgId = env.organization.id as string;

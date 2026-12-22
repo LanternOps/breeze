@@ -11,20 +11,27 @@
  * An automatic uninstall of the title that a maintenance window holds does not
  * stop a person's removal (#14841): it is cancelled in this transaction once
  * the person's uninstall is queued on the device, under the row locks
- * `findOpenUninstalls` took. On such a device the person's uninstall is pushed
- * only after the commit, so the two can never both run, a rollback included.
- * The cancel settles its compliance row without counting a failed attempt.
+ * `findOpenUninstalls` took. The cancel settles its compliance row without
+ * counting a failed attempt.
+ *
+ * Nothing is pushed before the commit: every uninstall is written with its push
+ * deferred, and the pushes run once the request's transaction committed. A
+ * rollback therefore leaves no uninstall on its way to a device.
+ *
+ * Locks, in this order: policy (keep removing), device, command, removal run,
+ * run target, compliance row.
  *
  * Runs in the request's DB context. Commands are queued one at a time (the
  * dispatch seam may open a savepoint on the shared connection), in batches of
  * REMOVAL_QUEUE_BATCH_SIZE.
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { SoftwareRemovalSkipReason } from '@breeze/shared';
 import { db, runAfterDbContextCommit } from '../../db';
 import { deviceCommands, devices, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
 import { cancelDeviceCommands } from '../commandCancelPropagation';
 import { CommandTypes, queueCommandForExecution } from '../commandQueue';
+import { complianceRowIdsOfCommands, lockComplianceRows } from '../softwareComplianceRowLock';
 import { resolveSkips } from './preview';
 import { loadRemovalCandidates, type RemovalScope, type RemovalTitle } from './scope';
 
@@ -40,11 +47,6 @@ export interface RemovalCommandPlan {
   deviceId: string;
   hostname: string;
   versions: string[];
-  /**
-   * Write the commands but leave the push to the caller, after its transaction
-   * committed (`RemovalQueueOutcome.deliveries`).
-   */
-  deferDelivery?: boolean;
 }
 
 export interface QueuedRemovalCommand {
@@ -67,7 +69,7 @@ export interface RemovalQueueOutcome extends RemovalCommandPlan {
   commandIds: string[];
   commands: QueuedRemovalCommand[];
   refused: RefusedRemovalCommand[];
-  /** The pushes left to the caller (`deferDelivery`); none for a device that takes its commands with the heartbeat. */
+  /** The pushes, left to the caller to run after its transaction committed; none for a device that takes its commands with the heartbeat. */
   deliveries: Array<() => Promise<unknown>>;
   /** Every refused version's reason, joined; absent when all queued. */
   error?: string;
@@ -81,7 +83,11 @@ export async function queueRemovalCommands(
   opts: {
     name: string;
     userId: string;
-    /** Keep removing (#8959 W4a): the Default Blocklist, so the policy's result handling and in-flight check see these commands as its own. */
+    /**
+     * Keep removing (#8959 W4a): the Default Blocklist, whose compliance row
+     * the uninstall's result then settles. The command names no row, so the
+     * policy's pass does not take it for its own.
+     */
     policyId?: string;
     onBatch?: (size: number) => void;
   },
@@ -105,7 +111,7 @@ export async function queueRemovalCommands(
         const queued = await queue(plan.deviceId, CommandTypes.SOFTWARE_UNINSTALL, payload, {
           userId: opts.userId,
           preferHeartbeat: false,
-          ...(plan.deferDelivery ? { deferDelivery: true } : {}),
+          deferDelivery: true,
         });
         // A refusal can come with a row the seam already cancelled: it will
         // never run, so it is a refusal, not a queued command.
@@ -178,27 +184,44 @@ async function postedIdsOutsideSites(scope: RemovalScope, deviceIds: readonly st
   return deviceIds.some((id) => !inSites.has(id));
 }
 
+/** Compliance rows of the devices whose unauthorized violations name the title (any policy). */
+const rowsNamingTitle = (deviceIds: readonly string[], name: string): SQL => sql`(
+  device_id IN (${sql.join(deviceIds.map((id) => sql`${id}::uuid`), sql`, `)})
+  AND EXISTS (
+    SELECT 1 FROM jsonb_array_elements(
+      CASE WHEN jsonb_typeof(violations) = 'array' THEN violations ELSE '[]'::jsonb END
+    ) AS v
+     WHERE v ->> 'type' = 'unauthorized'
+       AND lower(v -> 'software' ->> 'name') = lower(${name})
+  ))`;
+
 /**
- * Resets the uninstall attempt counter, and a `gave_up`, on the devices'
- * compliance rows whose unauthorized violations name the title (any policy).
+ * What the queued removals mean for the policies' own attempts, after every
+ * command, run and target of the request is written:
+ *  - the held automatic uninstalls they replace are cancelled (#14841), which
+ *    settles each one's compliance row without counting a failed attempt;
+ *  - the devices' rows that name the title leave `gave_up` and count from zero:
+ *    a person's removal starts the automatic path's attempt budget again on
+ *    the devices it reached (spec §4.4).
+ * All rows of both are locked first, in one statement by id
+ * (`softwareComplianceRowLock.ts`).
  */
-async function resetUninstallAttempts(deviceIds: readonly string[], name: string): Promise<void> {
-  for (let i = 0; i < deviceIds.length; i += 500) {
-    const slice = deviceIds.slice(i, i + 500);
-    await db.execute(sql`
-      UPDATE software_compliance_status
-         SET uninstall_remediation_attempts = 0,
-             remediation_status = CASE WHEN remediation_status = 'gave_up' THEN 'none' ELSE remediation_status END
-       WHERE device_id IN (${sql.join(slice.map((id) => sql`${id}::uuid`), sql`, `)})
-         AND (uninstall_remediation_attempts > 0 OR remediation_status = 'gave_up')
-         AND EXISTS (
-           SELECT 1 FROM jsonb_array_elements(
-             CASE WHEN jsonb_typeof(violations) = 'array' THEN violations ELSE '[]'::jsonb END
-           ) AS v
-            WHERE v ->> 'type' = 'unauthorized'
-              AND lower(v -> 'software' ->> 'name') = lower(${name})
-         )`);
+async function settleAutomaticAttempts(deviceIds: readonly string[], name: string, replacedCommandIds: readonly string[]): Promise<void> {
+  if (deviceIds.length === 0) return;
+  const naming = rowsNamingTitle(deviceIds, name);
+  const replaced = inArray(deviceCommands.id, [...replacedCommandIds]);
+  await lockComplianceRows(replacedCommandIds.length > 0 ? await complianceRowIdsOfCommands(replaced) : [], naming);
+  if (replacedCommandIds.length > 0) {
+    await cancelDeviceCommands({
+      where: and(replaced, eq(deviceCommands.status, 'pending'))!,
+      result: { status: 'cancelled', error: REPLACED_BY_REMOVAL_REASON },
+    });
   }
+  await db.execute(sql`
+    UPDATE software_compliance_status
+       SET uninstall_remediation_attempts = 0,
+           remediation_status = CASE WHEN remediation_status = 'gave_up' THEN 'none' ELSE remediation_status END
+     WHERE ${naming} AND (uninstall_remediation_attempts > 0 OR remediation_status = 'gave_up')`);
 }
 
 export async function createRemovalRuns(params: {
@@ -246,6 +269,9 @@ export async function createRemovalRuns(params: {
   }
 
   const runs: CreatedRemovalRun[] = [];
+  const reachedDevices: string[] = [];
+  const replacedCommandIds: string[] = [];
+  const deliveries: Array<() => Promise<unknown>> = [];
   for (const [orgId, list] of [...byOrg.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const toQueue = list.filter((c) => !skips.has(c.deviceId));
     const skippedByReason: Partial<Record<SoftwareRemovalSkipReason, number>> = {};
@@ -291,33 +317,16 @@ export async function createRemovalRuns(params: {
     }));
 
     const outcomes = await queueRemovalCommands(
-      toQueue.map((c) => ({
-        runId, orgId, deviceId: c.deviceId, hostname: c.hostname, versions: c.versions,
-        ...(held.has(c.deviceId) ? { deferDelivery: true } : {}),
-      })),
+      toQueue.map((c) => ({ runId, orgId, deviceId: c.deviceId, hostname: c.hostname, versions: c.versions })),
       { name: title.name, userId, ...(policyId ? { policyId } : {}) },
       params.queue,
     );
 
-    // Queue first, then cancel: a device where nothing could be queued keeps its
-    // automatic uninstall. Both rows stay locked by this transaction until it commits.
-    const replacedOn = outcomes.filter((o) => o.commandIds.length > 0 && held.has(o.deviceId)).map((o) => o.deviceId);
-    if (replacedOn.length > 0) {
-      await cancelDeviceCommands({
-        where: and(
-          inArray(deviceCommands.id, replacedOn.flatMap((id) => held.get(id)!)),
-          eq(deviceCommands.status, 'pending'),
-        )!,
-        result: { status: 'cancelled', error: REPLACED_BY_REMOVAL_REASON },
-      });
-    }
-    // One at a time; a push that fails leaves the committed row for the heartbeat.
-    const deliveries = outcomes.flatMap((o) => o.deliveries);
-    if (deliveries.length > 0) {
-      runAfterDbContextCommit('software removal push', async () => {
-        for (const deliver of deliveries) await deliver();
-      });
-    }
+    const reached = outcomes.filter((o) => o.commandIds.length > 0).map((o) => o.deviceId);
+    const replacedOn = reached.filter((id) => held.has(id));
+    reachedDevices.push(...reached);
+    replacedCommandIds.push(...replacedOn.flatMap((id) => held.get(id)!));
+    deliveries.push(...outcomes.flatMap((o) => o.deliveries));
 
     let failed = 0;
     for (const outcome of outcomes) {
@@ -350,11 +359,6 @@ export async function createRemovalRuns(params: {
         .where(eq(softwareRemovalRuns.id, runId));
     }
 
-    // A person's removal starts the automatic path's attempt budget again on
-    // the devices it reached (spec §4.4): their compliance rows that name the
-    // title leave `gave_up` and count from zero.
-    await resetUninstallAttempts(outcomes.filter((o) => o.commandIds.length > 0).map((o) => o.deviceId), title.name);
-
     runs.push({
       runId,
       orgId,
@@ -365,6 +369,16 @@ export async function createRemovalRuns(params: {
       failed,
       replaced: replacedOn.length,
       commands: outcomes.flatMap((o) => o.commands.map((cmd) => ({ ...cmd, deviceId: o.deviceId, hostname: o.hostname }))),
+    });
+  }
+
+  // After every organization's runs. A device where nothing could be queued
+  // keeps its held uninstall; the others' stay locked by this transaction until it commits.
+  await settleAutomaticAttempts(reachedDevices, title.name, replacedCommandIds);
+  // One at a time; a push that fails leaves the committed command for the heartbeat.
+  if (deliveries.length > 0) {
+    runAfterDbContextCommit('software removal push', async () => {
+      for (const deliver of deliveries) await deliver();
     });
   }
 

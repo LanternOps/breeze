@@ -71,7 +71,7 @@ describe('summarizeRemovals', () => {
     expect(summary[softwareRemovalTitleKey('App 0')]).toMatchObject({
       automatic: { queued: 1, waiting: 1 }, automaticWaitingUntil: '2026-12-22T14:00:00.000Z',
     });
-    expect(heldAutomaticUninstalls).toHaveBeenLastCalledWith(queued, expect.objectContaining({ maxDevices: expect.any(Number), budgetMs: expect.any(Number) }));
+    expect(heldAutomaticUninstalls).toHaveBeenLastCalledWith(queued, { maxDevices: expect.any(Number) });
     const { params } = new PgDialect().sqlToQuery(execute.mock.calls[3]![0]);
     expect(params).toContain(JSON.stringify({ [RUN_A]: endsAt.toISOString() }));
   });

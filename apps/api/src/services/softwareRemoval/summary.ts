@@ -65,9 +65,6 @@ import { removalTitleRefusal } from './titleRefusal';
 /** A target not settled yet: `uninstalled` waits for the next complete inventory report. */
 const UNSETTLED = sql`('queued', 'running', 'uninstalled')`;
 
-/** How long one summary may spend asking which queued automatic uninstalls a window holds. */
-const HELD_BUDGET_MS = 750;
-
 const FAILURE_STATUSES: readonly SoftwareRemovalDeviceState[] = ['failed', 'expired', 'still_present'];
 
 const rows = <T>(result: unknown): T[] =>
@@ -231,7 +228,7 @@ export async function summarizeRemovals(params: {
         WHERE c.status = 'pending' AND ${isOpenAutomaticUninstall(sql`${devices.orgId}`)} AND ${inScope}
           AND ${openAutomaticName} IN (${sql.join(titles.map((t) => sql`${t.name.trim().toLowerCase()}`), sql`, `)})
         ORDER BY c.device_id
-        LIMIT ${HELD_DISPLAY_MAX_DEVICES * 4}`)), HELD_BUDGET_MS);
+        LIMIT ${HELD_DISPLAY_MAX_DEVICES * 4}`)));
       let held: HeldDevices = {};
       try {
         held = await withDbTransaction(readHeld);

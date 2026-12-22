@@ -16,6 +16,7 @@
  */
 import { registerTypeHold, type TypeHoldRow } from './commandClaimEligibility';
 import { anyAutomationSuppressingWindowOpen, checkDeviceMaintenanceWindow } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindows } from './maintenanceWindowBatch';
 
 /** The automatic-policy-uninstall predicate, without the window lookup. */
 function isAutomaticPolicyUninstall(row: TypeHoldRow): boolean {
@@ -43,14 +44,14 @@ export async function softwareUninstallClaimHold(row: TypeHoldRow): Promise<bool
 
 /**
  * The rows among `rows` (pending commands) that the claim would hold now, by
- * command id. Each device is read once, in order, all at one point in time.
- *
- * A display passes `maxDevices` and `budgetMs`: devices past either are left
- * out, so they read as not held. A removal passes neither.
+ * command id, all judged at one point in time. The windows of all the devices
+ * are read in batches (`checkDeviceMaintenanceWindows`), never per device. A
+ * display passes `maxDevices`: devices past it are left out, so they read as
+ * not held. A removal and its preview do not.
  */
 export async function heldAutomaticUninstalls(
   rows: readonly TypeHoldRow[],
-  opts: { maxDevices?: number; budgetMs?: number; clock?: () => number } = {},
+  opts: { maxDevices?: number } = {},
 ): Promise<Map<string, AutomaticUninstallHold>> {
   const held = new Map<string, AutomaticUninstallHold>();
   const byDevice = new Map<string, TypeHoldRow[]>();
@@ -60,14 +61,13 @@ export async function heldAutomaticUninstalls(
   }
   if (byDevice.size === 0) return held;
 
-  const clock = opts.clock ?? Date.now;
-  const started = clock();
   const now = new Date();
   if (!(await anyAutomationSuppressingWindowOpen(now))) return held;
-  // Sequential on purpose: these share the caller's connection.
-  for (const [deviceId, commands] of [...byDevice].slice(0, opts.maxDevices)) {
-    if (opts.budgetMs !== undefined && clock() - started >= opts.budgetMs) break;
-    const hold = holdOf(await checkDeviceMaintenanceWindow(deviceId, now));
+  const asked = [...byDevice].slice(0, opts.maxDevices);
+  const windows = await checkDeviceMaintenanceWindows(asked.map(([deviceId]) => deviceId), now);
+  for (const [deviceId, commands] of asked) {
+    const window = windows.get(deviceId);
+    const hold = window ? holdOf(window) : null;
     if (hold) for (const command of commands) held.set(command.id, hold);
   }
   return held;

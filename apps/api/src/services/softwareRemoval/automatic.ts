@@ -12,7 +12,7 @@
  * - `waiting` (#14841): a pending one that a maintenance window holds. The claim
  *   path decides that per device (`heldAutomaticUninstalls`), so it is read
  *   beforehand and passed in as `HeldDevices`; a device left out of that read
- *   (its limits are the reader's) shows as `queued`.
+ *   (past the reader's limit) shows as `queued`.
  * - `failed`: the device's compliance row is `failed` or `gave_up` and holds an
  *   error for the title from such a command in the last
  *   SOFTWARE_REMOVAL_RECENT_FAILURE_HOURS. A cancelled one is not a failure.
@@ -47,9 +47,9 @@ export const isHeldDevice = (deviceId: SQL, held: HeldDevices): SQL =>
 export const heldUntil = (deviceId: SQL, held: HeldDevices): SQL =>
   Object.keys(held).length === 0 ? sql`NULL::text` : sql`(${heldEntry(deviceId, held)} #>> '{}')`;
 
-/** The held devices among these pending commands, within a display's limits. */
-export async function readHeldDevices(rows: readonly TypeHoldRow[], budgetMs: number): Promise<HeldDevices> {
-  const held = await heldAutomaticUninstalls(rows, { maxDevices: HELD_DISPLAY_MAX_DEVICES, budgetMs });
+/** The held devices among these pending commands, within a display's limit. */
+export async function readHeldDevices(rows: readonly TypeHoldRow[]): Promise<HeldDevices> {
+  const held = await heldAutomaticUninstalls(rows, { maxDevices: HELD_DISPLAY_MAX_DEVICES });
   const devices: Record<string, string | null> = {};
   for (const row of rows) {
     const hold = held.get(row.id);

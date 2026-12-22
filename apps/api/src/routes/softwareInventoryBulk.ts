@@ -24,7 +24,7 @@ import {
 } from '@breeze/shared/validators';
 import type {
   BulkItemsResult,
-  SoftwareTitleApprovalCounts,
+  SoftwareTitleApprovalCounts, SoftwareTitleStillCovered,
   SoftwareTitleBulkCode,
   SoftwareTitleKey,
 } from '@breeze/shared/types';
@@ -112,6 +112,9 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
         const changed = outcome.results.filter((r) => r.outcome === 'succeeded');
         const takenOffBlocklist = changed.filter((r) => r.code === 'TAKEN_OFF_BLOCKLIST').length;
         extra.approval = { allowed: changed.length - takenOffBlocklist, takenOffBlocklist } satisfies SoftwareTitleApprovalCounts;
+        const stillCovered = outcome.results.flatMap((r): SoftwareTitleStillCovered[] => (
+          r.stillCoveredBy ? [{ title: r.title, rules: r.stillCoveredBy }] : []));
+        if (stillCovered.length > 0) extra.stillCovered = stillCovered;
       }
       if (outcome.overrides.length > 0) extra.overrides = outcome.overrides;
       if (outcome.link && !outcome.link.linked) extra.defaultConfigPolicyLink = outcome.link;
