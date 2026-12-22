@@ -5432,6 +5432,15 @@
       "split": "Gastado hoy en {{org}}: {{total}} (veredictos de alertas {{verdict}}, triaje de alertas {{alertTriage}}, evaluaciones de Wisp {{assessment}}, otras ejecuciones {{other}}).",
       "total": "Gastado hoy en {{org}}: {{total}}.",
       "shareRule": "Los veredictos de alertas, el triaje de alertas y las evaluaciones de Wisp pueden usar cada uno hasta el {{percent}} % del presupuesto diario. Cuando uno alcanza su parte, solo se rechaza ese tipo; las demás ejecuciones continúan hasta que se agota el presupuesto diario."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Guarde los cambios de este agente o elija Cancelar para descartarlos.",
+      "discardTitle": "¿Descartar los cambios de este agente?",
+      "discardMessage": "Los cambios no se han guardado. Al cerrar el editor se descartan, junto con cualquier programación que estuviera editando.",
+      "discardConfirm": "Descartar cambios",
+      "discardNewTitle": "¿Descartar este agente nuevo?",
+      "discardNewMessage": "El agente aún no se ha creado. Si sale, se descarta todo lo que ingresó.",
+      "leaveConfirm": "Este agente tiene cambios sin guardar. ¿Salir de esta página y descartarlos?"
     }
   },
   "apiKeyForm": {

@@ -5432,6 +5432,15 @@
       "split": "Bugün {{org}} içinde harcanan: {{total}} (uyarı kararları {{verdict}}, uyarı triyajı {{alertTriage}}, Wisp değerlendirmeleri {{assessment}}, diğer çalıştırmalar {{other}}).",
       "total": "Bugün {{org}} içinde harcanan: {{total}}.",
       "shareRule": "Uyarı kararları, uyarı triyajı ve Wisp değerlendirmeleri her biri günlük bütçenin en fazla %{{percent}} kadarını kullanabilir. Biri payına ulaştığında yalnızca o tür reddedilir; diğer çalıştırmalar günlük bütçe tükenene kadar devam eder."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Bu aracıdaki değişiklikleri kaydedin veya atmak için İptal'i seçin.",
+      "discardTitle": "Bu aracıdaki değişiklikler atılsın mı?",
+      "discardMessage": "Değişiklikleriniz kaydedilmedi. Düzenleyiciyi kapatmak bunları ve düzenlemekte olduğunuz zamanlamayı atar.",
+      "discardConfirm": "Değişiklikleri at",
+      "discardNewTitle": "Bu yeni aracı atılsın mı?",
+      "discardNewMessage": "Aracı henüz oluşturulmadı. Çıkmak, girdiğiniz her şeyi atar.",
+      "leaveConfirm": "Bu aracıda kaydedilmemiş değişiklikler var. Bu sayfadan çıkılsın ve değişiklikler atılsın mı?"
     }
   },
   "apiKeyForm": {

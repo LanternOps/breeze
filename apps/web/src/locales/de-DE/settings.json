@@ -5432,6 +5432,15 @@
       "split": "Heute in {{org}} ausgegeben: {{total}} (Alarm-Einstufungen {{verdict}}, Alarm-Triage {{alertTriage}}, Wisp-Bewertungen {{assessment}}, andere Läufe {{other}}).",
       "total": "Heute in {{org}} ausgegeben: {{total}}.",
       "shareRule": "Alarm-Einstufungen, Alarm-Triage und Wisp-Bewertungen können jeweils bis zu {{percent}} % des Tagesbudgets nutzen. Erreicht eine davon ihren Anteil, wird nur dieser Typ abgelehnt; andere Läufe laufen weiter, bis das Tagesbudget aufgebraucht ist."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Speichern Sie die Änderungen an diesem Agenten oder wählen Sie Abbrechen, um sie zu verwerfen.",
+      "discardTitle": "Änderungen an diesem Agenten verwerfen?",
+      "discardMessage": "Ihre Änderungen wurden nicht gespeichert. Beim Schließen des Editors gehen sie und ein gerade bearbeiteter Zeitplan verloren.",
+      "discardConfirm": "Änderungen verwerfen",
+      "discardNewTitle": "Diesen neuen Agenten verwerfen?",
+      "discardNewMessage": "Der Agent wurde noch nicht erstellt. Beim Verlassen gehen alle Eingaben verloren.",
+      "leaveConfirm": "Dieser Agent enthält nicht gespeicherte Änderungen. Seite verlassen und Änderungen verwerfen?"
     }
   },
   "apiKeyForm": {

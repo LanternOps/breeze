@@ -5432,6 +5432,15 @@
       "split": "Speso oggi in {{org}}: {{total}} (verdetti sugli avvisi {{verdict}}, triage degli avvisi {{alertTriage}}, valutazioni di Wisp {{assessment}}, altre esecuzioni {{other}}).",
       "total": "Speso oggi in {{org}}: {{total}}.",
       "shareRule": "I verdetti sugli avvisi, il triage degli avvisi e le valutazioni di Wisp possono usare ciascuno fino al {{percent}}% del budget giornaliero. Quando uno raggiunge la propria quota, viene rifiutato solo quel tipo; le altre esecuzioni continuano finché il budget giornaliero non è esaurito."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Salva le modifiche a questo agente oppure scegli Annulla per eliminarle.",
+      "discardTitle": "Eliminare le modifiche a questo agente?",
+      "discardMessage": "Le modifiche non sono state salvate. Chiudendo l'editor andranno perse, insieme a qualsiasi pianificazione in corso di modifica.",
+      "discardConfirm": "Elimina modifiche",
+      "discardNewTitle": "Eliminare questo nuovo agente?",
+      "discardNewMessage": "L'agente non è ancora stato creato. Uscendo perderai tutto ciò che hai inserito.",
+      "leaveConfirm": "Questo agente contiene modifiche non salvate. Uscire dalla pagina e annullarle?"
     }
   },
   "apiKeyForm": {

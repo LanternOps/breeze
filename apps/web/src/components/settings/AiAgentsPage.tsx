@@ -16,7 +16,7 @@ import { badgeClass, modeTone, runStatusTone } from '../aiAgents/statusBadge';
 import { Drawer } from '../shared/Drawer';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
-import AiAgentForm, { type AiAgentDto } from './AiAgentForm';
+import AiAgentForm, { type AiAgentDto, type UnsavedWork } from './AiAgentForm';
 import AgentCreateFlow from './aiAgents/AgentCreateFlow';
 import AgentCircuitNotice from './aiAgents/AgentCircuitNotice';
 import AgentSpendToday from './aiAgents/AgentSpendToday';
@@ -74,7 +74,7 @@ export default function AiAgentsPage() {
   /** The open editor holds unsaved work of its own (AiAgentForm reports it).
    *  Held here because the Drawer — which owns Escape, the X and the backdrop —
    *  is rendered here, not in the form. */
-  const [editorDirty, setEditorDirty] = useState(false);
+  const [editorDirty, setEditorDirty] = useState<UnsavedWork>(false);
   const [enablingId, setEnablingId] = useState<string | null>(null);
   /** AI patch agent W01 (#5747) — the patch agent whose "Run now" is in
    *  flight; every Run now is disabled while one is, the same single-fire
@@ -202,13 +202,12 @@ export default function AiAgentsPage() {
   const appliedHashRef = useRef<string | null>(null);
   useEffect(() => {
     // The guided create flow (Task 13, #5051) is mutually exclusive with the
-    // edit drawer — nothing opens both. Bail rather than force-close it: its
-    // own Cancel already discards the in-progress draft with no confirmation
-    // (`onCancel={() => setCreating(false)}` below), so a stray hash must not
-    // silently do the same to a draft the operator never asked to abandon.
+    // edit drawer — nothing opens both. Bail rather than force-close it: a
+    // stray hash must not silently discard a draft the operator never asked
+    // to abandon. The same goes for an edited agent in the drawer.
     // `creating` is a dependency so the link is honoured once the flow
     // closes (Cancel or Create) and the hash is still unlatched.
-    if (creating || !hashAgentId || appliedHashRef.current === hashAgentId) return;
+    if (creating || editorDirty || !hashAgentId || appliedHashRef.current === hashAgentId) return;
     // Live rows only. The list deliberately carries soft-deleted agents
     // (`includeDisabled=1`), so a stale link would otherwise open the full
     // editor on one — every field live, and a Save aimed at a PATCH the server
@@ -221,7 +220,7 @@ export default function AiAgentsPage() {
     if (!target) return;
     appliedHashRef.current = hashAgentId;
     setEditing({ agent: target });
-  }, [agents, creating, hashAgentId]);
+  }, [agents, creating, editorDirty, hashAgentId]);
 
   /**
    * Closing the editor, from any affordance.
@@ -603,8 +602,12 @@ export default function AiAgentsPage() {
         // ever defend its own Cancel button. Cancel itself stays live and
         // prompts (see AiAgentForm's discard dialog) — it is the deliberate
         // exit, and disabling it is what taught operators to reach for the X.
-        closeDisabled={editorDirty}
-        closeDisabledReason={t('aiAgentsPage.unsavedSchedule.closeBlocked')}
+        closeDisabled={editorDirty !== false}
+        closeDisabledReason={
+          editorDirty === 'agent'
+            ? t('aiAgentsPage.unsavedAgent.closeBlocked')
+            : t('aiAgentsPage.unsavedSchedule.closeBlocked')
+        }
       >
         {editing && (
           <AiAgentForm
