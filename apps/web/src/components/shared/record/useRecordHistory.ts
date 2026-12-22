@@ -2,6 +2,22 @@ import { useEffect, useRef } from 'react';
 import { seedRouterHistoryState, URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { claimSamePageHistory } from '@/lib/samePageHistory';
 
+/**
+ * The router's load of the next page, whichever part is mounted: a header may mount after it began.
+ * Back meanwhile has to reach the router, to stop it, and the address may be that page's already.
+ */
+let navigation: Event | undefined;
+const isLeaving = (): boolean =>
+  navigation !== undefined && !navigation.defaultPrevented && !(navigation as Event & { signal?: AbortSignal }).signal?.aborted;
+if (typeof document !== 'undefined') {
+  document.addEventListener('astro:before-preparation', (event) => {
+    navigation = event;
+  });
+  document.addEventListener('astro:after-swap', () => {
+    navigation = undefined;
+  });
+}
+
 const address = (): string => window.location.pathname + window.location.search;
 
 /**
@@ -21,21 +37,15 @@ export function useRecordHistory(): void {
   const page = useRef<string | null>(null);
   // Each render, too: a page may rewrite its own address without an event.
   useEffect(() => {
-    page.current = address();
+    if (!isLeaving()) page.current = address();
   });
 
   useEffect(() => {
     const addressChanged = () => {
-      page.current = address();
-    };
-    // The router's load of the next page. Back meanwhile has to reach it, to stop that.
-    let leaving: AbortSignal | undefined;
-    const beforeLeaving = (event: Event) => {
-      seedRouterHistoryState();
-      leaving = (event as Event & { signal?: AbortSignal }).signal;
+      if (!isLeaving()) page.current = address();
     };
     const release = claimSamePageHistory(({ state }) => {
-      if (!state || address() !== page.current || (leaving && !leaving.aborted)) return false;
+      if (!state || address() !== page.current || isLeaving()) return false;
       // What the router does for a step within a page.
       const { scrollX, scrollY } = state as { scrollX?: number; scrollY?: number };
       if (scrollX !== undefined && scrollY !== undefined) window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
@@ -46,12 +56,12 @@ export function useRecordHistory(): void {
     seedRouterHistoryState();
     window.addEventListener('hashchange', seedRouterHistoryState);
     window.addEventListener(URL_CHANGE_EVENT, addressChanged);
-    document.addEventListener('astro:before-preparation', beforeLeaving);
+    document.addEventListener('astro:before-preparation', seedRouterHistoryState);
     return () => {
       release();
       window.removeEventListener('hashchange', seedRouterHistoryState);
       window.removeEventListener(URL_CHANGE_EVENT, addressChanged);
-      document.removeEventListener('astro:before-preparation', beforeLeaving);
+      document.removeEventListener('astro:before-preparation', seedRouterHistoryState);
     };
   }, []);
 }

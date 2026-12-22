@@ -28,7 +28,10 @@ beforeEach(() => {
   router.mockClear();
   window.history.replaceState({ index: 1 }, '', '/things/a');
 });
-afterEach(() => window.removeEventListener('popstate', router, true));
+afterEach(() => {
+  window.removeEventListener('popstate', router, true);
+  document.dispatchEvent(new Event('astro:after-swap')); // no navigation is left under way
+});
 
 it('the router does not see the step, and the tab is read from the hash', () => {
   const urlChanged = vi.fn();
@@ -87,6 +90,55 @@ it('leaves the step to the router while it is on its way to another page, so tha
   navigation.abort(); // what the router does then
   step('/things/a');
   expect(router).toHaveBeenCalledTimes(1);
+});
+
+const HEADER = <RecordHeader kind="policy" id="a" record={{}} spec={{ title: 'Baseline', scope: { orgId: null }, actions: [] }} can={() => true} testId="rec" />;
+/** The router on its way to another page. */
+const leave = (init?: EventInit) => {
+  const navigation = new AbortController();
+  document.dispatchEvent(Object.assign(new Event('astro:before-preparation', init), { signal: navigation.signal }));
+  return navigation;
+};
+
+it('a render while the address is already that of the page to come does not make it the record', () => {
+  const hook = renderHook(() => useRecordHash());
+  const navigation = leave();
+  step('/things');
+  hook.rerender();
+  act(() => void window.dispatchEvent(new Event(URL_CHANGE_EVENT)));
+  navigation.abort(); // Forward again: the record stays
+  step('/things/a');
+  router.mockClear();
+  step('/things');
+  expect(router).toHaveBeenCalledTimes(1);
+});
+
+it('a navigation that was prevented is not under way', () => {
+  renderHook(() => useRecordHash());
+  const refuse = (event: Event) => event.preventDefault();
+  document.addEventListener('astro:before-preparation', refuse);
+  leave({ cancelable: true });
+  document.removeEventListener('astro:before-preparation', refuse);
+  step('/things/a#runs');
+  expect(router).not.toHaveBeenCalled();
+});
+
+it('a header that mounts during a navigation leaves the step to the router too', () => {
+  renderHook(() => useRecordHash());
+  leave();
+  render(HEADER);
+  step('/things/a#runs');
+  expect(router).toHaveBeenCalledTimes(1);
+});
+
+it('a record that opens after a navigation keeps its own steps', () => {
+  const first = renderHook(() => useRecordHash());
+  leave();
+  first.unmount();
+  document.dispatchEvent(new Event('astro:after-swap'));
+  renderHook(() => useRecordHash());
+  step('/things/a#runs');
+  expect(router).not.toHaveBeenCalled();
 });
 
 it('ends with the page', () => {
