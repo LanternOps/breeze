@@ -35,7 +35,11 @@ export interface RemoteDesktopHost {
   unregisterSession(during?: 'unmount' | 'disconnect'): void;
   /** One window per device. `mode` only tells the failure log what was registered. */
   registerDevice(deviceId: string, mode?: 'desktop' | 'vnc'): void;
-  /** Ends the session when the window closes without the component's own hang-up. */
+  /**
+   * Ends the session when the window closes without the component's own hang-up.
+   * With `lifecycle` or `media` the component always sends End itself, so the
+   * host sends none.
+   */
   sessionEnd: {
     /** Called with every auth the component adopts; hands the same value back. */
     track<T extends AuthenticatedConnectionParams | null>(auth: T): T;
@@ -46,8 +50,10 @@ export interface RemoteDesktopHost {
    * Tells the component that the window is closing. It cannot hold the close.
    * Returns the unsubscribe, which is safe to call before the subscription is up.
    *
-   * With `lifecycle` present the handler ends the session, so report only a
-   * close that can no longer be cancelled (`pagehide`, not `beforeunload`).
+   * With `lifecycle` or `media` the handler ends the session, with a request
+   * that outlives the page. A page therefore reports `pagehide`, never
+   * `beforeunload`: there the operator can still choose "Stay", and the session
+   * would already be over.
    */
   onWindowClosing(handler: () => Promise<void>): () => void;
   /**
@@ -66,9 +72,10 @@ export interface RemoteDesktopHost {
   lifecycle?: { subscribe(cb: (event: LifecycleEvent) => void): () => void };
   /**
    * Watches the remote video. `attach` is called for each new WebRTC video
-   * track and returns its detach; neither may throw. With it, nothing the
-   * operator does reaches the remote until `markFirstFrame()` was called for
-   * the current track, so it is only for a host without the other transports.
+   * track and returns its detach; neither may throw. With it, no keyboard,
+   * pointer or paste input reaches the remote until `markFirstFrame()` was called for the current track, so it is only for a
+   * host without the other transports. Session controls are not input and work
+   * before any picture, "Block remote input" among them.
    * It also gives the component the whole teardown, as `lifecycle` does.
    * Absent on the native viewer: input opens as soon as the peer connects.
    */

@@ -56,6 +56,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Lets End through to `fetch`, to look at the request itself. */
+async function sendRealEnd() {
+  const { endDesktopSession } = await vi.importActual<typeof import('../api')>('../api');
+  mocks.endDesktopSession.mockImplementation(endDesktopSession);
+}
+const endRequests = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/viewer/end'));
+
 const NATIVE = { kind: 'tauri', transports: { websocketFallback: true, vncSwitch: true } } as const;
 
 describe('connection input (#12358)', () => {
@@ -116,6 +123,56 @@ describe('connection input (#12358)', () => {
   });
 });
 
+describe('osType of an authorized connection (#12358)', () => {
+  // The viewer runs on Windows in these tests.
+  async function typing(osType: string | undefined) {
+    vi.stubGlobal('navigator', Object.create(navigator, {
+      platform: { value: 'Win32' }, userAgent: { value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+    }));
+    vi.resetModules();
+    const { default: Viewer } = await import('./DesktopViewer');
+    const peers = stubWebRTC(mocks.connectWebRTC);
+    const base = authorized();
+    const connection = osType === undefined ? base : { ...base, osType };
+    const view = await renderViewer(Viewer, { connection, host: fakeHost().host });
+    await connected(peers[0]);
+    const video = view.video();
+    // A key held down, a chord, and a letter on a layout that puts it elsewhere.
+    fireEvent.keyDown(video, { key: 'x', code: 'KeyX' });
+    fireEvent.keyDown(video, { key: 'x', code: 'KeyX', repeat: true });
+    fireEvent.keyDown(video, { key: 'c', code: 'KeyC', ctrlKey: true });
+    fireEvent.keyDown(video, { key: 'a', code: 'KeyQ' });
+    const keys = peers[0].input.sent.map(({ type, key, modifiers }) => [type, key, ...((modifiers as string[]) ?? [])].join(' '));
+    await act(async () => { fireEvent.click(screen.getByText('Send Keys')); });
+    const mac = screen.queryByText('Cmd+Q') !== null;
+    return { keys, mac };
+  }
+
+  it('windows: key repeat is forwarded', async () => {
+    expect(await typing('windows')).toEqual({ keys: ['key_down x', 'key_down x', 'key_press c ctrl', 'key_down a'], mac: false });
+  });
+
+  it('macos: Ctrl is sent as Cmd, keys go by position, and the Send Keys menu is the Mac one', async () => {
+    expect(await typing('macos')).toEqual({ keys: ['key_down x', 'key_down x', 'key_press c meta', 'key_down q'], mac: true });
+  });
+
+  it('absent: as before, the remote OS stays unknown', async () => {
+    expect(await typing(undefined)).toEqual({ keys: ['key_down x', 'key_press c ctrl', 'key_down a'], mac: false });
+  });
+
+  it('a late or changed osType does not reconnect', async () => {
+    const peers = stubWebRTC(mocks.connectWebRTC);
+    const connection = authorized();
+    const view = await renderViewer(DesktopViewer, { connection, host: fakeHost().host });
+    await connected(peers[0]);
+    await view.rerender({ connection: { ...connection, osType: 'windows' } });
+    expect(peers).toHaveLength(1);
+    press(view.video(), 'x');
+    fireEvent.keyDown(view.video(), { key: 'x', code: 'KeyX', repeat: true });
+    expect(inputTypes(peers[0])).toEqual(['key_down', 'key_down']);
+  });
+});
+
 describe('host transport policy (#12358)', () => {
   it('websocketFallback false: WebRTC failure shows the error, never opens a WebSocket', async () => {
     mocks.connectWebRTC.mockResolvedValue(null);
@@ -173,6 +230,36 @@ describe('host transport policy (#12358)', () => {
     if (!vncSwitch) expect(peer.close).not.toHaveBeenCalled();
   });
 
+  it('native: a WebRTC peer that never connected hands off to VNC', async () => {
+    mocks.exchangeDesktop.mockResolvedValue({ accessToken: 'tok', hostname: 'MAC-1', osType: 'macos' });
+    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+    const peers = stubWebRTC(mocks.connectWebRTC);
+    await renderViewer(DesktopViewer, { connection: deepLink(), host: fakeHost(NATIVE).host });
+    const fail = (i: number) => act(async () => {
+      peers[i].callbacks.onFailed();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await fail(0);
+    // One retry first.
+    expect(peers).toHaveLength(2);
+    expect(downgrades()).toBe(0);
+    await fail(1);
+    expect(downgrades()).toBe(1);
+    expect(peers).toHaveLength(2);
+  });
+
+  it('native: a reconnect that times out hands off to VNC', async () => {
+    vi.useFakeTimers();
+    const { peer } = await macSession(NATIVE.transports);
+    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+    mocks.connectWebRTC.mockResolvedValue(null);
+    await act(async () => { peer.callbacks.onDisconnected(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(downgrades()).toBe(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(downgrades()).toBe(1);
+  });
+
   it('vncSwitch false: a reconnect that times out says so instead of handing off to VNC', async () => {
     vi.useFakeTimers();
     const { peer } = await macSession({ websocketFallback: false, vncSwitch: false });
@@ -207,7 +294,7 @@ describe('lifecycle teardown (#12358)', () => {
     await s.emit({ kind: 'replaced' });
 
     expect(log).toEqual(['input:key_down', 'input:mouse_down', 'input:key_up', 'input:mouse_up', 'end', 'disarm', 'close']);
-    expect(mocks.endDesktopSession).toHaveBeenCalledWith(s.connection.auth.apiUrl, 'viewer-token', s.sessionId);
+    expect(mocks.endDesktopSession.mock.calls[0].slice(0, 3)).toEqual([s.connection.auth.apiUrl, 'viewer-token', s.sessionId]);
     expect(s.onEnded.mock.calls).toEqual([[{ kind: 'replaced' }]]);
     expect(screen.getByText('This session was opened in another tab.')).toBeTruthy();
     expect(screen.queryByText('Retry')).toBeNull();
@@ -284,6 +371,22 @@ describe('lifecycle teardown (#12358)', () => {
     await s.unmount();
     expect(log).toEqual(['input:key_down', 'input:key_up', 'end', 'disarm', 'close']);
     expect(s.onEnded).not.toHaveBeenCalled();
+  });
+
+  it('End is on its way, as a keepalive request, before a closing page can unload', async () => {
+    const s = await live();
+    await sendRealEnd();
+    vi.mocked(fetch).mockClear();
+    const [onPageHide] = vi.mocked(s.host.onWindowClosing).mock.calls[0];
+    await act(async () => {
+      void onPageHide();
+      // Microtasks only: they still run before the unload; a timer would not.
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      expect(endRequests()).toHaveLength(1);
+    });
+    const [url, init] = endRequests()[0];
+    expect(url).toBe(`${s.connection.auth.apiUrl}/api/v1/desktop-ws/${s.sessionId}/viewer/end`);
+    expect(init).toMatchObject({ method: 'POST', keepalive: true, headers: { Authorization: 'Bearer viewer-token' } });
   });
 
   it('an unmount first: ends the session once, before closing the peer', async () => {
@@ -518,5 +621,17 @@ describe('no lifecycle on the host (native parity, #12358)', () => {
     await act(async () => { fireEvent.click(screen.getByText('Cancel')); });
     expect(log).toEqual(['close', 'end', 'disarm', 'onDisconnect']);
     expect(s.host.unregisterSession).toHaveBeenCalledWith('disconnect');
+  });
+
+  it('the End request of a Disconnect is exactly what it was', async () => {
+    const s = await native();
+    await sendRealEnd();
+    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+    mocks.connectWebRTC.mockReturnValue(new Promise(() => {}));
+    await act(async () => { s.peer.callbacks.onDisconnected(); });
+    await act(async () => { fireEvent.click(screen.getByText('Cancel')); });
+    expect(endRequests()).toHaveLength(1);
+    expect(mocks.endDesktopSession.mock.calls[0]).toHaveLength(3);
+    expect(Object.keys(endRequests()[0][1]!).sort()).toEqual(['headers', 'method', 'signal']);
   });
 });

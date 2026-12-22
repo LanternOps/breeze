@@ -11,6 +11,8 @@ export type ConnectionInput =
       auth: AuthenticatedConnectionParams;
       deviceId: string;
       hostname?: string;
+      /** The device's OS as the exchange reports it. Without it the remote OS is unknown. */
+      osType?: string;
       targetSessionId?: number;
     };
 
@@ -32,7 +34,7 @@ export type SessionTarget = ConnectionParams | AuthorizedTarget;
  * on it, and a page may well pass a new `connection` object on every render.
  * Returns `previous` when it names the same session. A deep link keeps the
  * identity of its `params`, as when that object was the prop itself. A changed
- * hostname is only a label, so it does not count as another session.
+ * hostname or OS type does not count as another session.
  */
 export function sessionTargetOf(connection: ConnectionInput, previous: SessionTarget | null): SessionTarget {
   if (connection.kind === 'deepLink') return connection.params;

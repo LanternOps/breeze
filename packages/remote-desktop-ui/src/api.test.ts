@@ -92,6 +92,14 @@ describe('endDesktopSession', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('asks for keepalive only when told to', async () => {
+    const fetchMock = stubFetch(async () => new Response('{}', { status: 200 }));
+    await endDesktopSession('https://example.com', 't', SESSION);
+    await endDesktopSession('https://example.com', 't', SESSION, undefined, { keepalive: true });
+    expect('keepalive' in fetchMock.mock.calls[0][1]!).toBe(false);
+    expect(fetchMock.mock.calls[1][1]!.keepalive).toBe(true);
+  });
+
   it('treats 400 (already ended) as done', async () => {
     stubFetch(async () => new Response('{"error":"Session is already ended"}', { status: 400 }));
     await expect(endDesktopSession('https://example.com', 't', SESSION)).resolves.toBe('already_ended');

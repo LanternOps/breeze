@@ -143,6 +143,60 @@ describe('first-frame input gate (#12358)', () => {
     expect(sentInput()).toEqual([]);
   });
 
+  const altF4 = (el: Element, init: object = {}) =>
+    fireEvent.keyDown(el, { key: 'F4', code: 'F4', altKey: true, ...init });
+
+  it('a chord held across the first frame stays unsent until it is released and pressed again', async () => {
+    const s = await live();
+    const video = s.video();
+    fireEvent.keyDown(video, { key: 'Alt', code: 'AltLeft', altKey: true });
+    altF4(video);
+    await s.firstFrame();
+    altF4(video, { repeat: true });
+    altF4(video, { repeat: true });
+    // F4 is pressed again, but Alt is still the press from before the frame.
+    fireEvent.keyUp(video, { key: 'F4', code: 'F4', altKey: true });
+    altF4(video);
+    altF4(video, { repeat: true });
+    fireEvent.keyUp(video, { key: 'Alt', code: 'AltLeft' });
+    fireEvent.keyUp(video, { key: 'F4', code: 'F4' });
+    expect(sentInput()).toEqual([]);
+
+    fireEvent.keyDown(video, { key: 'Alt', code: 'AltLeft', altKey: true });
+    altF4(video);
+    expect(s.peer.input.sent.map((m) => m.key)).toEqual(['alt', 'f4']);
+  });
+
+  it('other keys work while such a key is still down, and a missed key-up does not block it for good', async () => {
+    const s = await live();
+    const video = s.video();
+    altF4(video);
+    await s.firstFrame();
+    press(video, 'a');
+    // The key-ups went to another window: these are new presses.
+    altF4(video);
+    expect(s.peer.input.sent.map((m) => m.key)).toEqual(['a', 'f4']);
+  });
+
+  it('Caps Lock pressed before the first frame sends no release after it', async () => {
+    const s = await live();
+    fireEvent.keyDown(s.video(), { key: 'CapsLock', code: 'CapsLock' });
+    await s.firstFrame();
+    fireEvent.keyUp(s.video(), { key: 'CapsLock', code: 'CapsLock' });
+    expect(sentInput()).toEqual([]);
+  });
+
+  it('a modifier whose key-up was missed does not block later chords with the other one', async () => {
+    const s = await live();
+    const video = s.video();
+    fireEvent.keyDown(video, { key: 'Alt', code: 'AltLeft', altKey: true });
+    await s.firstFrame();
+    press(video, 'a');
+    fireEvent.keyDown(video, { key: 'Alt', code: 'AltRight', altKey: true });
+    altF4(video);
+    expect(s.peer.input.sent.map((m) => m.key)).toEqual(['a', 'alt', 'f4']);
+  });
+
   it('Paste Text stays closed, by button and by shortcut, and says why', async () => {
     const readPasteText = vi.fn(async () => 'secret');
     const s = await live({ readPasteText });
@@ -472,6 +526,9 @@ describe('no media hook on the host (native parity, #12358)', () => {
     fireEvent.wheel(view.video(), { deltaY: 200 });
     await sendKeys('Alt+Tab');
     expect(inputTypes(peers[0])).toEqual(['key_down', 'mouse_down', 'mouse_scroll', 'key_press']);
+    // A chord that was already down is sent on its repeat, as today.
+    fireEvent.keyDown(view.video(), { key: 'F4', code: 'F4', altKey: true, repeat: true });
+    expect(peers[0].input.sent.slice(-1)).toMatchObject([{ key: 'f4', modifiers: ['alt'] }]);
     expect(screen.queryByText(WAITING)).toBeNull();
     // The unmount leaves End to the native close hook.
     await view.unmount();

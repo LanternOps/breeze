@@ -4,7 +4,8 @@ import { type EndedReason, type RemoteDesktopHost } from '../host';
 import { clipboardWhile, componentOwnsTeardown, endedText, stopMedia } from '../hostTeardown';
 import { MediaGate } from '../mediaGate';
 import { dropUntrustedEvents } from '../trustedInput';
-import { exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '../api';
+import { UnsentKeys } from '../unsentKeys';
+import { endDesktopSession, exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '../api';
 import { createSessionHangUp, hangUpThenClose } from '../sessionHangUp';
 import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '../webrtc';
 import { IceFailureBudget, neverConnectedStopStep } from '../iceFailure';
@@ -326,6 +327,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   const dropPendingInputRef = useRef<() => void>(() => {});
   // Counts how often input closed; a paste begun before that is not finished after it.
   const inputClosuresRef = useRef(0);
+  const unsentKeysRef = useRef(new UnsentKeys());
   const getInputSenderRef = useRef<() => unknown>(() => null);
   const endForRef = useRef<(reason: EndedReason) => void>(() => {});
   /** Whether input must stay local: always false on the native viewer. */
@@ -334,7 +336,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     [host, mediaGate],
   );
   // #11931: sends End once per session from the viewer's own Disconnect.
-  const hangUpRef = useRef(createSessionHangUp());
+  // Where the component owns the teardown, End must outlive the page that sends it.
+  const hangUpRef = useRef(createSessionHangUp(ownsTeardown
+    ? (apiUrl, token, sessionId) => endDesktopSession(apiUrl, token, sessionId, undefined, { keepalive: true })
+    : undefined));
   // Set while handleDisconnect waits for End, so a second click does nothing.
   const hangingUpRef = useRef(false);
   // #12129: bumped by every connect effect run (a new session, or this window
@@ -394,6 +399,12 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   // Letter keys go by produced char or physical position depending on how the
   // remote agent injects them (#7809 — see KeyNameMode).
   const keyNameMode = keyNameModeFor(remoteOs);
+  // An authorized connection brings the OS the exchange would have reported.
+  const isAuthorized = connection.kind === 'authorized';
+  const authorizedOs = isAuthorized ? connection.osType : undefined;
+  useEffect(() => {
+    if (isAuthorized) setRemoteOs(authorizedOs ?? null);
+  }, [params, isAuthorized, authorizedOs]);
   const [connectedAt, setConnectedAt] = useState<Date | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Setup/troubleshooting link for a never-connected WebRTC stop. Kept with
@@ -2587,15 +2598,19 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     }
   }, []);
 
-  // A key pressed while input is closed: only the fullscreen shortcut works.
+  // A key that must not reach the remote: only the fullscreen shortcut works.
   const keepKeyLocal = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
     if (viewerShortcut(e.nativeEvent, VIEWER_OS) === 'fullscreen') toggleDocumentFullscreen();
   }, []);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (inputBlocked()) return keepKeyLocal(e);
     const ne = e.nativeEvent;
+    if (inputBlocked()) {
+      unsentKeysRef.current.add(ne);
+      return keepKeyLocal(e);
+    }
+    if (unsentKeysRef.current.blocks(ne)) return keepKeyLocal(e);
     // IME / dead-key keystrokes are left to the browser (not prevented, not
     // forwarded): their text is sent once, as type_text, by the capture.
     if (!viewOnlyRef.current && composition.keyDown(ne) === 'capture') return;
@@ -2772,6 +2787,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
+    if (unsentKeysRef.current.release(e.nativeEvent)) return;
     if (viewOnlyRef.current) return;
     if (inputBlocked()) return;
 
