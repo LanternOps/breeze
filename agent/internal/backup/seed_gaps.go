@@ -305,6 +305,8 @@ func foldPath(path string) string {
 // keeps its old content. What the walk of the inner one finds is certain, as
 // if it were selected alone. Old content that is above or below a file from
 // there cannot be restored beside it and does not stay.
+//
+// Only a folder inside another one can be covered by a gap above it.
 func (c *seedCheckpoint) findInnerRoots() {
 	c.reconcile.inner = map[string]bool{}
 	for i, root := range c.roots {
@@ -429,7 +431,7 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 				return keep(found, kind, keptPath)
 			}
 		case innerFile:
-			if name != exact && prefix != "" && strings.HasPrefix(name, prefix) {
+			if prefix != "" && strings.HasPrefix(name, prefix) {
 				// Not through mark, which would clean the separator away.
 				return r.evidence.Add(append(spoolKey(string(row[5+len(key):])+string(os.PathSeparator)), innerFile))
 			}
