@@ -190,6 +190,12 @@ describe('sending to every client that was never asked', () => {
     expect(stale).toHaveTextContent('may be old');
     expect(screen.queryByTestId('autopay-list-error')).toBeNull();
     expect(screen.getByTestId(`autopay-row-${id}`)).toBeInTheDocument();
+    // The old list must not offer the client that was just asked a second time.
+    fireEvent.click(screen.getByTestId('autopay-send-now'));
+    const again = await screen.findByTestId('autopay-send-now-dialog');
+    expect(again).toHaveTextContent('First client');
+    expect(again).not.toHaveTextContent('Second client');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     // The new list no longer holds the skipped client: its name stays.
     listAnswer = async () => Response.json({ data: [rows[2]] });

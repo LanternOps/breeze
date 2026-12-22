@@ -282,7 +282,8 @@
         "priceLookupFailed": "Could not look up the {{currency}} price.",
         "priceNotRepresentable": "The saved {{currency}} price for this item is not valid in {{currency}} — correct it in the catalog, or clear the catalog link and enter a manual line.",
         "priceSourceOrgOverride": "Organization-specific price for {{org}}",
-        "catalogUnread": "The catalog could not be read."
+        "catalogUnread": "The catalog could not be read.",
+        "sitesUnread": "The sites could not be read. You can choose once they are."
       },
       "editLine": {
         "save": "Save line",
@@ -605,7 +606,9 @@
       "warnings": {
         "markupRemoved": "Saved, but some unsupported formatting was removed: {{tags}}. Agreement bodies support headings, bold, italic, underline, lists and links."
       },
-      "unsavedConfirm": "This template has unsaved text. Leave this page and discard it?"
+      "unsavedConfirm": "This template has unsaved text. Leave this page and discard it?",
+      "stale": "This template could not be read again, so its versions may be out of date. Your text is still here.",
+      "archiveUnsaved": "The unsaved text in the editor will be lost."
     },
     "hourBlock": {
       "form": {
@@ -1861,7 +1864,8 @@
       "sellPrice": "Sell price",
       "term": "Term",
       "noResults": "No matching products.",
-      "pricingUnread": "The prices of this product could not be read."
+      "pricingUnread": "The prices of this product could not be read.",
+      "noPrices": "Pax8 lists no prices for this product."
     },
     "recurrence": {
       "one_time": "One-time",

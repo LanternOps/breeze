@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, gt, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gt, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { tightenLockTimeout, tightenStatementTimeout, lockTimeoutWasChanged } from '../db/lockTimeout';
 import {
@@ -611,6 +611,17 @@ export async function listCatalogItems(query: ListCatalogQuery, actor: CatalogAc
     conditions.push(sql`EXISTS (SELECT 1 FROM catalog_item_prices p
       WHERE p.item_id = ${catalogItems.id} AND p.currency_code = ${query.currencyCode})`);
   }
+  const orderBy: SQL[] = [asc(catalogItems.id)];
+  if (query.order === 'relevance' && query.search) {
+    const prefix = `${escapeLikePattern(query.search)}%`;
+    orderBy.unshift(
+      sql`CASE
+        WHEN lower(${catalogItems.name}) = lower(${query.search}::text) OR lower(${catalogItems.sku}) = lower(${query.search}::text) THEN 0
+        WHEN ${catalogItems.name} ILIKE ${prefix} OR ${catalogItems.sku} ILIKE ${prefix} THEN 1
+        ELSE 2 END`,
+      asc(catalogItems.name),
+    );
+  }
   // The aggregated price book rides along so list consumers (items tab, pickers)
   // never N+1 the detail route.
   // `::text` keeps numeric amounts as strings inside the JSON. The outer column
@@ -622,7 +633,7 @@ export async function listCatalogItems(query: ListCatalogQuery, actor: CatalogAc
       'currencyCode', p.currency_code, 'unitPrice', p.unit_price::text) ORDER BY p.currency_code)
       FROM catalog_item_prices p WHERE p.item_id = catalog_items.id), '[]'::json)`
   }).from(catalogItems)
-    .where(and(...conditions)).orderBy(asc(catalogItems.id)).limit(query.limit);
+    .where(and(...conditions)).orderBy(...orderBy).limit(query.limit);
   return rows;
 }
 

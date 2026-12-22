@@ -8,6 +8,7 @@ import { strippedTagsFrom } from '../../lib/richTextWarnings';
 import { showToast } from '../shared/Toast';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
 import RichTextEditor from '../common/RichTextEditor';
 import {
   getContractTemplate,
@@ -66,6 +67,7 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
   const [busy, setBusy] = useState(false);
   const [newVersionConfirmOpen, setNewVersionConfirmOpen] = useState(false);
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [archivedNow, setArchivedNow] = useState(false);
   // Spec §6 reciprocal link. Decoration: a failed fetch renders NO line at all —
   // a wrong or em-dashed count in a header that also feeds an archive
   // confirmation is worse than no count.
@@ -146,7 +148,7 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
         successMessage: t('contracts.templatesTab.archiveSuccess'),
         onUnauthorized: UNAUTHORIZED,
       });
-      void navigateTo('/agreements/templates');
+      setArchivedNow(true);
     } catch (err) {
       handleActionError(err, t('contracts.templatesTab.archiveError'));
     }
@@ -156,7 +158,12 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
   // Un-saved edits in the body buffer. Publishing while dirty would publish the
   // previously-stored draft, not what's on screen — block it and prompt a save.
   const dirty = body !== lastLoaded.current;
-  useUnsavedGuard(dirty, t('contracts.templateEditor.unsavedConfirm'));
+  // An empty editor holds no text to lose, and the archive dialog has already asked.
+  const hasText = body.replace(/<[^>]*>|&nbsp;|\s/g, '') !== '';
+  const losesText = dirty && hasText;
+  useUnsavedGuard(losesText && !archivedNow, t('contracts.templateEditor.unsavedConfirm'));
+  // In an effect, so that the guard has let go before the page is left.
+  useEffect(() => { if (archivedNow) void navigateTo('/agreements/templates'); }, [archivedNow]);
   const variables = useMemo(() => detectVariables(body), [body]);
   const manualVariables = useMemo(() => variables.filter((v) => v.kind === 'manual'), [variables]);
 
@@ -261,19 +268,17 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
     );
   }
 
-  if (error || !detail) {
+  if (!detail) {
     return (
-      <div
-        className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-sm text-destructive"
-        data-testid="contract-template-editor-error"
-      >
-        {error ?? t('contracts.templateEditor.loadError')}
-      </div>
+      <ReadFailed variant="box" testId="contract-template-editor-error" message={error ?? t('contracts.templateEditor.loadError')} onRetry={() => load()} />
     );
   }
 
   return (
     <div className="space-y-4" data-testid="agreement-template-editor">
+      {error && (
+        <ReadFailed variant="warning" testId="agreement-template-stale" message={t('contracts.templateEditor.stale')} onRetry={() => load()} />
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <a
@@ -511,7 +516,9 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
         confirmLabel={t('agreements.templateEditor.archiveConfirm.confirm')}
         confirmTestId="agreement-template-archive-confirm"
         dialogTestId="agreement-template-archive-confirm-dialog"
-      />
+      >
+        {losesText && <p className="text-sm text-destructive" data-testid="agreement-template-archive-unsaved">{t('contracts.templateEditor.archiveUnsaved')}</p>}
+      </ConfirmDialog>
     </div>
   );
 }

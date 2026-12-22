@@ -105,7 +105,7 @@ export default function CurrencyMismatchesTab() {
           variant="box"
           testId="currency-mismatches-error"
           message={t('contracts.currencyMismatches.loadError')}
-          onRetry={() => void load()}
+          onRetry={() => load()}
         />
       ) : items.length === 0 ? (
         <div className="rounded-md border border-dashed px-4 py-10 text-center" data-testid="currency-mismatches-empty">
@@ -176,7 +176,7 @@ export default function CurrencyMismatchesTab() {
           variant="box"
           testId="currency-mismatches-error"
           message={t('contracts.currencyMismatches.loadMoreError')}
-          onRetry={() => void loadMore()}
+          onRetry={() => loadMore()}
         />
       )}
       {nextCursor && failed === null && (

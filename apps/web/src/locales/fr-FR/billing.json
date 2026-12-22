@@ -282,7 +282,8 @@
         "priceLookupFailed": "Impossible de récupérer le prix en {{currency}}.",
         "priceNotRepresentable": "Le prix en {{currency}} enregistré pour cet article n’est pas valide en {{currency}} — corrigez-le dans le catalogue, ou supprimez le lien au catalogue et saisissez une ligne manuelle.",
         "priceSourceOrgOverride": "Prix spécifique à l’organisation {{org}}",
-        "catalogUnread": "Le catalogue n'a pas pu être lu."
+        "catalogUnread": "Le catalogue n'a pas pu être lu.",
+        "sitesUnread": "Les sites n'ont pas pu être lus. Vous pourrez choisir une fois qu'ils auront été lus."
       },
       "editLine": {
         "save": "Enregistrer la ligne",
@@ -605,7 +606,9 @@
       "warnings": {
         "markupRemoved": "Enregistré, mais une mise en forme non prise en charge a été supprimée : {{tags}}. Le corps des conventions prend en charge les titres, le gras, l'italique, le soulignement, les listes et les liens."
       },
-      "unsavedConfirm": "Ce modèle contient du texte non enregistré. Quitter cette page et l'abandonner ?"
+      "unsavedConfirm": "Ce modèle contient du texte non enregistré. Quitter cette page et l'abandonner ?",
+      "stale": "Ce modèle n'a pas pu être relu ; ses versions ne sont peut-être plus à jour. Votre texte est toujours là.",
+      "archiveUnsaved": "Le texte non enregistré dans l'éditeur sera perdu."
     },
     "hourBlock": {
       "form": {
@@ -1861,7 +1864,8 @@
       "sellPrice": "Prix de vente",
       "term": "Terme",
       "noResults": "Aucun produit correspondant.",
-      "pricingUnread": "Les prix de ce produit n'ont pas pu être lus."
+      "pricingUnread": "Les prix de ce produit n'ont pas pu être lus.",
+      "noPrices": "Pax8 n'indique aucun prix pour ce produit."
     },
     "recurrence": {
       "one_time": "Ponctuel",

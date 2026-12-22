@@ -282,7 +282,8 @@
         "priceLookupFailed": "Der {{currency}}-Preis konnte nicht ermittelt werden.",
         "priceNotRepresentable": "Der gespeicherte {{currency}}-Preis dieses Artikels ist in {{currency}} ungültig — korrigieren Sie ihn im Katalog oder heben Sie die Katalogverknüpfung auf und erfassen Sie eine manuelle Position.",
         "priceSourceOrgOverride": "Organisationsspezifischer Preis für {{org}}",
-        "catalogUnread": "Der Katalog konnte nicht gelesen werden."
+        "catalogUnread": "Der Katalog konnte nicht gelesen werden.",
+        "sitesUnread": "Die Standorte konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden."
       },
       "editLine": {
         "save": "Position speichern",
@@ -605,7 +606,9 @@
       "warnings": {
         "markupRemoved": "Gespeichert, aber nicht unterstützte Formatierung wurde entfernt: {{tags}}. Vereinbarungstexte unterstützen Überschriften, Fett, Kursiv, Unterstrichen, Listen und Links."
       },
-      "unsavedConfirm": "Diese Vorlage enthält nicht gespeicherten Text. Diese Seite verlassen und den Text verwerfen?"
+      "unsavedConfirm": "Diese Vorlage enthält nicht gespeicherten Text. Diese Seite verlassen und den Text verwerfen?",
+      "stale": "Diese Vorlage konnte nicht erneut gelesen werden; die Versionen sind möglicherweise veraltet. Ihr Text ist noch da.",
+      "archiveUnsaved": "Der nicht gespeicherte Text im Editor geht verloren."
     },
     "hourBlock": {
       "form": {
@@ -1861,7 +1864,8 @@
       "sellPrice": "Verkaufspreis",
       "term": "Begriff",
       "noResults": "Keine passenden Produkte.",
-      "pricingUnread": "Die Preise dieses Produkts konnten nicht gelesen werden."
+      "pricingUnread": "Die Preise dieses Produkts konnten nicht gelesen werden.",
+      "noPrices": "Pax8 führt für dieses Produkt keine Preise."
     },
     "recurrence": {
       "one_time": "Einmalig",

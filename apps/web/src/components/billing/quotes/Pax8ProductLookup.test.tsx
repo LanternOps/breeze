@@ -105,6 +105,38 @@ describe('Pax8ProductLookup', () => {
     expect(screen.queryByTestId('pax8-product-no-results-b1')).toBeNull();
   });
 
+  it('does not put the answer to one query under another', async () => {
+    let answer: (r: Response) => void = () => {};
+    pax8Search.mockImplementation(() => new Promise<Response>((r) => { answer = r; }));
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    lookUp();
+    fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'other' } });
+    answer(ok([]));
+    await waitFor(() => expect(screen.getByTestId('pax8-product-search-btn-b1')).toBeEnabled());
+    expect(screen.queryByTestId('pax8-product-no-results-b1')).toBeNull();
+  });
+
+  it('says that a product has no prices', async () => {
+    pax8Pricing.mockResolvedValue(ok([]));
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    lookUp();
+    expect(await screen.findByTestId('pax8-product-no-prices-p1')).toHaveTextContent('no prices');
+    expect(screen.queryByTestId('pax8-product-pricing-error-p1')).toBeNull();
+  });
+
+  it('sends one read for two clicks on Retry', async () => {
+    pax8Pricing.mockRejectedValueOnce(new Error('boom'));
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    lookUp();
+    const retry = within(await screen.findByTestId('pax8-product-pricing-error-p1')).getByRole('button', { name: 'Retry' });
+    const before = pax8Pricing.mock.calls.length;
+    pax8Pricing.mockImplementation(() => new Promise<Response>(() => {}));
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(retry).toBeDisabled();
+    expect(pax8Pricing.mock.calls.length).toBe(before + 1);
+  });
+
   it('does not call a failed search a search without a match', async () => {
     pax8Search.mockResolvedValue(new Response('{}', { status: 200 }));
     render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);

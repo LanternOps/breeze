@@ -6,7 +6,7 @@ export interface OptionList<T> {
   items: T[];
   /** Only `ready` means that `items` is an answer. */
   status: 'loading' | 'ready' | 'error';
-  retry: () => void;
+  retry: () => Promise<void>;
 }
 
 export interface DeviceGroupOption { id: string; name: string; type: string }
@@ -40,11 +40,10 @@ function useOptionList<T>(orgId: string, enabled: boolean, read: (orgId: string)
     if (enabled) void load();
     return () => { seq.current += 1; };
   }, [enabled, load]);
-  const retry = useCallback(() => { void load(); }, [load]);
   // After a customer change, the list of the previous one is no answer.
   return state.orgId === orgId
-    ? { items: state.items, status: state.status, retry }
-    : { items: [], status: 'loading', retry };
+    ? { items: state.items, status: state.status, retry: load }
+    : { items: [], status: 'loading', retry: load };
 }
 
 /**

@@ -252,6 +252,18 @@ describe('InvoiceActions — issue flows', () => {
     await waitFor(() => expect(screen.getByTestId('invoice-issue')).toHaveTextContent('Issue'));
   });
 
+  it('keeps Issue off until the page was read again', async () => {
+    let answer: () => void = () => {};
+    const onChanged = vi.fn(() => new Promise<void>((resolve) => { answer = resolve; }));
+    fetchMock.mockResolvedValue(json({ data: {} }));
+    render(<InvoiceActions detail={detail([visibleLine])} onChanged={onChanged} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-issue'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith('done'));
+    expect(screen.getByTestId('invoice-issue')).toBeDisabled();
+    answer();
+    await waitFor(() => expect(screen.getByTestId('invoice-issue')).toBeEnabled());
+  });
+
   it('hides Issue / Issue & Send on a non-draft invoice', () => {
     render(<InvoiceActions detail={detail([visibleLine], { status: 'sent', invoiceNumber: 'INV-1', sentAt: '2026-06-02T00:00:00Z' })} variant="header" />);
     expect(screen.queryByTestId('invoice-issue')).not.toBeInTheDocument();

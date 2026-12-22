@@ -39,8 +39,8 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, onImpor
   // Products whose prices could not be read. Never stored as "no prices": that
   // would leave Import & add disabled with nothing to say why.
   const [pricingFailed, setPricingFailed] = useState<Record<string, boolean>>({});
-  /** The last search was answered, and with nothing. */
-  const [noResults, setNoResults] = useState(false);
+  /** The query that was answered with nothing; another query was not searched yet. */
+  const [noResultsFor, setNoResultsFor] = useState<string | null>(null);
 
   // The gate has to survive a currency change made AFTER the lookup (#3775
   // review #4). `prices` was seeded only when pricing loaded or a term was
@@ -81,7 +81,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, onImpor
     if (!q || searching) return;
     setSearching(true);
     setError(null);
-    setNoResults(false);
+    setNoResultsFor(null);
     try {
       const res = await pax8Search(q);
       if (!res.ok) {
@@ -94,7 +94,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, onImpor
       const results = body?.data;
       if (!Array.isArray(results)) throw new Error('malformed pax8 search response');
       setProducts(results);
-      setNoResults(results.length === 0);
+      setNoResultsFor(results.length === 0 ? q : null);
       await Promise.all(results.map((p) => loadPricing(p.pax8ProductId)));
     } catch {
       setError(t('quotes.pax8ProductLookup.searchFailed'));
@@ -111,7 +111,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, onImpor
           type="text"
           value={query}
           placeholder={t('quotes.pax8ProductLookup.placeholder')}
-          onChange={(e) => { setQuery(e.target.value); setNoResults(false); }}
+          onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void search(); } }}
           data-testid={`pax8-product-search-${blockId}`}
           className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -128,7 +128,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, onImpor
       </div>
 
       {error && <p className="text-xs text-destructive" data-testid={`pax8-product-error-${blockId}`}>{error}</p>}
-      {noResults && <p role="status" className="text-xs text-muted-foreground" data-testid={`pax8-product-no-results-${blockId}`}>{t('quotes.pax8ProductLookup.noResults')}</p>}
+      {noResultsFor !== null && noResultsFor === query.trim() && <p role="status" className="text-xs text-muted-foreground" data-testid={`pax8-product-no-results-${blockId}`}>{t('quotes.pax8ProductLookup.noResults')}</p>}
 
       {products.map((p) => {
         const options = pricing[p.pax8ProductId] ?? [];
@@ -151,9 +151,12 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, onImpor
                 <ReadFailed
                   testId={`pax8-product-pricing-error-${p.pax8ProductId}`}
                   message={t('quotes.pax8ProductLookup.pricingUnread')}
-                  onRetry={() => void loadPricing(p.pax8ProductId)}
+                  onRetry={() => loadPricing(p.pax8ProductId)}
                 />
               </div>
+            )}
+            {pricing[p.pax8ProductId]?.length === 0 && (
+              <p className="mt-2 text-xs text-muted-foreground" data-testid={`pax8-product-no-prices-${p.pax8ProductId}`}>{t('quotes.pax8ProductLookup.noPrices')}</p>
             )}
             {options.length > 0 && (
               <div className="mt-2 flex items-center gap-2">

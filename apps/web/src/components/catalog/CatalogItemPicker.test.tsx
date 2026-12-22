@@ -13,8 +13,8 @@ vi.mock('../../lib/api/catalog', async (original) => ({
 
 /** What the server holds; `listCatalog` answers from it as the route does. */
 let serverItems: CatalogItem[] = [];
-const answer = (data: unknown, nextCursor: string | null = null, status = 200) =>
-  ({ ok: status < 400, status, json: async () => ({ data, nextCursor }) }) as unknown as Response;
+const answer = (data: unknown, hasMore = false, status = 200) =>
+  ({ ok: status < 400, status, json: async () => ({ data, hasMore }) }) as unknown as Response;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -149,7 +149,7 @@ describe('CatalogItemPicker (searches the whole catalog)', () => {
   });
 
   it.each([
-    ['a refusal', async () => answer(null, null, 500)],
+    ['a refusal', async () => answer(null, false, 500)],
     ['a lost connection', async () => { throw new Error('offline'); }],
     ['an answer without a list', async () => answer(undefined)],
   ])('does not call it "no match" after %s, and searches again on Retry', async (_name, failed) => {
@@ -188,22 +188,23 @@ describe('CatalogItemPicker (searches the whole catalog)', () => {
   });
 
   it('says that there are more matches than it shows', async () => {
-    vi.mocked(listCatalog).mockResolvedValue(answer([item()], 'cat-1'));
+    vi.mocked(listCatalog).mockResolvedValue(answer([item()], true));
     render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
     type('NV');
     expect(await screen.findByTestId('catalog-picker-more')).toHaveTextContent('keep typing');
   });
 
-  it('puts an exact SKU or name first', async () => {
-    serverItems = [item({ id: 'a', name: 'Dock cable', sku: 'C-1' }), item({ id: 'b', name: 'Docking station', sku: 'D-1' }), item({ id: 'c', name: 'Dock', sku: 'D-2' })];
+  it('asks for the best matches first and keeps the order of the answer', async () => {
+    vi.mocked(listCatalog).mockResolvedValue(answer([item({ id: 'z', name: 'Dock' }), item({ id: 'a', name: 'Cable for dock' })]));
     render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
     type('dock');
     const list = await screen.findByTestId('catalog-picker-list');
-    expect(within(list).getAllByRole('option')[0]).toHaveTextContent('D-2');
+    expect(listCatalog).toHaveBeenCalledWith(expect.objectContaining({ order: 'relevance' }));
+    expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('Dock'), expect.stringContaining('Cable for dock')]);
   });
 
   it('sends an expired session to the login page', async () => {
-    vi.mocked(listCatalog).mockResolvedValue(answer(null, null, 401));
+    vi.mocked(listCatalog).mockResolvedValue(answer(null, false, 401));
     render(<CatalogItemPicker items={[]} onSelect={vi.fn()} currencyCode="EUR" />);
     type('NV');
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }));

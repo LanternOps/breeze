@@ -157,6 +157,41 @@ describe('InvoiceWorkspace — the re-read after an action fails', () => {
     expect(notice).not.toHaveTextContent('went through');
     expect(notice).toHaveTextContent('may be old');
   });
+
+  /** A Retry and then a void: two re-reads on their way, answered by the test in its own order. */
+  const twoOpenReads = async () => {
+    const answers: ((r: Response) => void)[] = [];
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-payment-form');
+    server.detailRead = async () => json(null, 500);
+    await pay('40');
+    const notice = await screen.findByTestId('invoice-stale');
+    server.detailRead = () => new Promise<Response>((r) => { answers.push(r); });
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('invoice-void-open'));
+    fireEvent.change(await screen.findByTestId('invoice-void-reason'), { target: { value: 'Wrong customer' } });
+    fireEvent.click(screen.getByTestId('invoice-void-submit'));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    return answers;
+  };
+
+  it('does not take an earlier read that ends late for a fresh page', async () => {
+    const answers = await twoOpenReads();
+    await act(async () => answers[1]!(json(null, 500)));
+    expect(await screen.findByTestId('invoice-stale')).toBeInTheDocument();
+    await act(async () => answers[0]!(json({ data: invoice({ status: 'partially_paid', amountPaid: '40.00', balance: '60.00' }) })));
+    expect(screen.getByTestId('invoice-stale')).toBeInTheDocument();
+  });
+
+  it('does not let an earlier read that ends late replace a newer one', async () => {
+    const answers = await twoOpenReads();
+    await act(async () => answers[1]!(json({ data: invoice({ status: 'void', balance: '0.00' }) })));
+    await waitFor(() => expect(screen.getByTestId('invoice-workspace-status')).toHaveTextContent('Void'));
+    await act(async () => answers[0]!(json({ data: invoice({ status: 'partially_paid', amountPaid: '40.00', balance: '60.00' }) })));
+    expect(screen.getByTestId('invoice-workspace-status')).toHaveTextContent('Void');
+    expect(screen.queryByTestId('invoice-stale')).toBeNull();
+  });
 });
 
 describe('InvoiceDetail — the payments card', () => {
@@ -181,6 +216,19 @@ describe('InvoiceDetail — the payments card', () => {
     server.paymentsRead = async () => json({ data: [] });
     fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId('invoice-payments-empty')).toBeInTheDocument();
+  });
+
+  it('does not let an earlier payments read that ends late replace a newer one', async () => {
+    const row = (id: string) => ({ id, amount: '10.00', method: 'cash', receivedAt: '2026-06-02', source: 'manual' });
+    let first!: (r: Response) => void;
+    server.paymentsRead = () => new Promise<Response>((r) => { first = r; });
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-payments-loading');
+    server.paymentsRead = async () => json({ data: [row('new')] });
+    await pay('10');
+    await screen.findByTestId('invoice-payment-new');
+    await act(async () => first(json({ data: [] })));
+    expect(screen.getByTestId('invoice-payment-new')).toBeInTheDocument();
   });
 
   it('keeps the payments it has when a later read fails', async () => {

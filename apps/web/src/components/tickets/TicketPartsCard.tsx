@@ -6,7 +6,8 @@ import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
-import { listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
+import ReadFailed from '../shared/ReadFailed';
+import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
 import { formatMoney } from '../billing/shared/format';
 
 interface PartRow {
@@ -108,15 +109,18 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     void refresh();
   }, [refresh]);
 
-  // Load active catalog items for the picker once. A failure (e.g. nothing in
-  // the catalog) just leaves the picker empty — parts stay free-text.
-  useEffect(() => {
-    if (orgScope) return;
-    void listCatalog({ isActive: true, limit: 200 })
+  // The items the picker offers before a search. The link is optional, so a
+  // failed read is said in the form and leaves parts free-text.
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const loadCatalog = useCallback(async () => {
+    const body = await listCatalog({ isActive: true, isBundle: false, limit: 200 })
       .then((r) => (r.ok ? r.json() : null))
-      .then((body) => { if (body?.data) setCatalog(body.data as CatalogItem[]); })
-      .catch(() => { /* picker simply has no options */ });
-  }, [orgScope]);
+      .catch(() => null);
+    if (!Array.isArray(body?.data)) { setCatalogFailed(true); return; }
+    setCatalog(body.data as CatalogItem[]);
+    setCatalogFailed(false);
+  }, []);
+  useEffect(() => { if (!orgScope) void loadCatalog(); }, [orgScope, loadCatalog]);
 
   // A form left open when the ticket turns read-only (merged while editing)
   // stops rendering; nothing on it could save.
@@ -125,6 +129,18 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
   const linkedItem = catalogItemId
     ? (pickedItem?.id === catalogItemId ? pickedItem : catalog.find((c) => c.id === catalogItemId) ?? null)
     : null;
+  // A stored link beyond the loaded items: read its name. The link is shown, and
+  // can be removed, also while the name is unknown.
+  const unnamedLink = showForm && catalogItemId && !linkedItem ? catalogItemId : null;
+  useEffect(() => {
+    if (!unnamedLink) return;
+    let current = true;
+    void getCatalogItem(unnamedLink)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => { if (current && body?.data?.item?.id === unnamedLink) setPickedItem(body.data.item as CatalogItem); })
+      .catch(() => { /* the link keeps its neutral label */ });
+    return () => { current = false; };
+  }, [unnamedLink]);
 
   const pickCatalogItem = (it: CatalogItem) => {
     setCatalogItemId(it.id);
@@ -392,12 +408,12 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
       {showForm && (
         <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2" data-testid="ticket-parts-form">
           {/* Optional: pull a part from the catalog to prefill + link it (#1368). */}
-          {catalog.length > 0 && !(editingId != null && editingBilled) && (
-            linkedItem ? (
+          {!(editingId != null && editingBilled) && (
+            catalogItemId ? (
               <div className="flex items-center justify-between gap-2 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-parts-form-linked">
                 <span className="min-w-0 truncate">
                   <span className="text-muted-foreground">{t('ticketPartsCard.fromCatalogPrefix')} </span>
-                  <span className="font-medium">{linkedItem.name}</span>
+                  <span className="font-medium">{linkedItem?.name ?? t('ticketPartsCard.linkedUnnamed')}</span>
                 </span>
                 <button
                   type="button"
@@ -408,7 +424,9 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
                   {t('ticketPartsCard.unlink')}
                 </button>
               </div>
-            ) : (
+            ) : catalogFailed ? (
+              <ReadFailed testId="ticket-parts-catalog-error" message={t('ticketPartsCard.catalogUnread')} onRetry={() => loadCatalog()} />
+            ) : catalog.length > 0 && (
               <CatalogItemPicker
                 items={catalog}
                 currencyCode={currencyCode ?? ''}

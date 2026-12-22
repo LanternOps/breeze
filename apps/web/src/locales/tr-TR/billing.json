@@ -282,7 +282,8 @@
         "priceLookupFailed": "{{currency}} fiyatı alınamadı.",
         "priceNotRepresentable": "Bu ürün için kayıtlı {{currency}} fiyatı {{currency}} para biriminde geçerli değil — katalogda düzeltin ya da katalog bağlantısını kaldırıp elle satır girin.",
         "priceSourceOrgOverride": "{{org}} için kuruluşa özel fiyat",
-        "catalogUnread": "Katalog okunamadı."
+        "catalogUnread": "Katalog okunamadı.",
+        "sitesUnread": "Konumlar okunamadı. Okunduktan sonra seçim yapabilirsiniz."
       },
       "editLine": {
         "save": "Satırı kaydet",
@@ -527,7 +528,7 @@
         "cancel": "İptal",
         "create": "Anlaşma şablonu oluştur",
         "creating": "Oluşturuluyor…",
-        "orgsUnread": "Organizasyonlar okunamadı."
+        "orgsUnread": "Kuruluşlar okunamadı."
       }
     },
     "documentsTab": {
@@ -605,7 +606,9 @@
       "warnings": {
         "markupRemoved": "Kaydedildi, ancak desteklenmeyen biçimlendirme kaldırıldı: {{tags}}. Anlaşma gövdeleri başlıkları, kalın, italik, altı çizili, listeleri ve bağlantıları destekler."
       },
-      "unsavedConfirm": "Bu şablonda kaydedilmemiş metin var. Bu sayfadan çıkıp metni silmek istiyor musunuz?"
+      "unsavedConfirm": "Bu şablonda kaydedilmemiş metin var. Bu sayfadan çıkıp metni silmek istiyor musunuz?",
+      "stale": "Bu şablon yeniden okunamadı, bu nedenle sürümleri güncel olmayabilir. Metniniz hâlâ burada.",
+      "archiveUnsaved": "Düzenleyicideki kaydedilmemiş metin kaybolacak."
     },
     "hourBlock": {
       "form": {
@@ -1861,7 +1864,8 @@
       "sellPrice": "Satış fiyatı",
       "term": "Dönem",
       "noResults": "Eşleşen ürün yok.",
-      "pricingUnread": "Bu ürünün fiyatları okunamadı."
+      "pricingUnread": "Bu ürünün fiyatları okunamadı.",
+      "noPrices": "Pax8 bu ürün için fiyat listelemiyor."
     },
     "recurrence": {
       "one_time": "Tek seferlik",

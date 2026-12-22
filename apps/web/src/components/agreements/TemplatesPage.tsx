@@ -380,7 +380,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
                   <ReadFailed
                     testId="contract-template-org-error"
                     message={t('contracts.templatesTab.createDialog.orgsUnread')}
-                    onRetry={() => void loadOrgs()}
+                    onRetry={() => loadOrgs()}
                   />
                 )}
               </div>

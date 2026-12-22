@@ -262,7 +262,7 @@ export default function QuoteWorkspace({ id }: Props) {
       // customer switcher on its own meta line below — inline next to the title
       // it squeezed the h1 and floated mis-aligned against the status pill.
       titleSlot={isDraft ? <QuoteHeaderMeta detail={detail} onChanged={reloadAfterChange} onPendingChange={setTitleSavePending} onUnsavedChange={setTitleUnsavedField} onSaveFailure={reportSaveFailure} /> : undefined}
-      metaSlot={isDraft ? <QuoteCustomerSwitcher detail={detail} onChanged={reloadAfterChange} onPendingChange={setCustomerSavePending} /> : undefined}
+      metaSlot={isDraft ? <QuoteCustomerSwitcher detail={detail} onChanged={(outcome) => void reload(outcome)} onPendingChange={setCustomerSavePending} /> : undefined}
       statusPill={statusPill}
       // Primary actions live in the header so Send (the money-moment) and Download
       // are reachable from any tab, not buried inside the Detail tab. The
@@ -287,7 +287,7 @@ export default function QuoteWorkspace({ id }: Props) {
             variant="warning"
             testId="quote-stale"
             message={t(stale === 'done' ? 'quotes.workspace.stale.done' : 'quotes.workspace.stale.unknown')}
-            onRetry={() => void retryReload()}
+            onRetry={() => retryReload()}
             retrying={retrying}
           />
         </div>

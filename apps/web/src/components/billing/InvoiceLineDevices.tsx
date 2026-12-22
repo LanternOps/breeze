@@ -198,7 +198,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
               <ReadFailed
                 testId={`invoice-line-devices-error-${line.id}`}
                 message={t(state.devices.length > 0 ? 'invoiceDetail.devices.loadMoreError' : 'invoiceDetail.devices.loadError')}
-                onRetry={() => void load(state.nextCursor ?? undefined)}
+                onRetry={() => load(state.nextCursor ?? undefined)}
               />
             </div>
           )}

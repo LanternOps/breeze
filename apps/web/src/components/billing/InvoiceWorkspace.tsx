@@ -264,7 +264,7 @@ export default function InvoiceWorkspace({ id }: Props) {
           variant="warning"
           testId="invoice-stale"
           message={t(stale === 'done' ? 'invoiceWorkspace.stale.done' : 'invoiceWorkspace.stale.unknown')}
-          onRetry={() => void retryReload()}
+          onRetry={() => retryReload()}
           retrying={retrying}
         />
       )}

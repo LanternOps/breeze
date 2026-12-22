@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 const authToken = vi.hoisted(() => ({ value: null as string | null }));
@@ -246,6 +246,33 @@ describe('TicketPartsCard', () => {
     fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-900'));
     expect(await screen.findByTestId('ticket-parts-form-linked')).toHaveTextContent('Zebra scanner');
     expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(80);
+  });
+
+  it('says that the catalog could not be read, and reads it again on Retry', async () => {
+    let failing = true;
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/catalog')) return failing ? jsonRes(null, 500) : jsonRes([{ id: 'cat-1', name: 'NVMe', isActive: true, isBundle: false, prices: [] }]);
+      return url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    const error = await screen.findByTestId('ticket-parts-catalog-error');
+    failing = false;
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('ticket-parts-catalog-picker-input')).toBeInTheDocument();
+  });
+
+  it('shows a stored link beyond the loaded items by name, and can remove it', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/catalog/cat-900') return jsonRes({ item: { id: 'cat-900', name: 'Zebra scanner' } });
+      if (url.startsWith('/catalog')) return jsonRes([]);
+      return url === '/tickets/tk-1/parts' ? jsonRes([{ ...parts[0], catalogItemId: 'cat-900' }]) : jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+    await waitFor(() => expect(screen.getByTestId('ticket-parts-form-linked')).toHaveTextContent('Zebra scanner'));
+    fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
+    expect(screen.queryByTestId('ticket-parts-form-linked')).toBeNull();
   });
 
   it('unlinks a catalog selection, keeping the prefilled fields free-text', async () => {

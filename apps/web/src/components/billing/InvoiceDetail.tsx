@@ -830,7 +830,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               <ReadFailed
                 testId="invoice-payments-error"
                 message={t(payments ? 'invoiceDetail.payments.refreshFailed' : 'invoiceDetail.payments.loadFailed')}
-                onRetry={() => void loadPayments()}
+                onRetry={() => loadPayments()}
               />
             )}
             {payments === null ? (

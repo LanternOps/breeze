@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -26,6 +26,7 @@ vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
   return { ...orig, ...api };
 });
 
+import { navigateTo } from '@/lib/navigation';
 import AgreementTemplateEditor from './AgreementTemplateEditor';
 
 const resp = (payload: unknown, status = 200) =>
@@ -112,6 +113,47 @@ describe('AgreementTemplateEditor', () => {
     expect(api.publishTemplateVersion).not.toHaveBeenCalled();
     // …and the typed buffer is still intact (not clobbered by a reload re-seed).
     expect((screen.getByTestId('template-body-editor') as HTMLTextAreaElement).value).toBe('<p>My unsaved contract text</p>');
+  });
+
+  it('keeps the editor and the typed text when the template cannot be read again, with Retry', async () => {
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed text</p>' } });
+    api.uploadTemplateVersion.mockResolvedValue(resp({ data: { ...draftVersion, id: 'ver-3' } }));
+    api.getContractTemplate.mockResolvedValue(resp({}, 500));
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] } });
+    const stale = await screen.findByTestId('agreement-template-stale');
+    expect(screen.getByTestId('template-body-editor')).toHaveValue('<p>Typed text</p>');
+    api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate() }));
+    fireEvent.click(within(stale).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByTestId('agreement-template-stale')).toBeNull());
+    expect(await screen.findByTestId('template-body-editor')).toHaveValue('<p>Typed text</p>');
+  });
+
+  it('says in the archive dialog that unsaved text will be lost, and does not ask again', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    vi.mocked(navigateTo).mockImplementation((async () => {
+      document.dispatchEvent(new Event('astro:before-preparation', { cancelable: true }));
+    }) as unknown as typeof navigateTo);
+    api.archiveContractTemplate.mockResolvedValue(resp({ data: {} }));
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed text</p>' } });
+    fireEvent.click(screen.getByTestId('agreement-template-archive'));
+    expect(await screen.findByTestId('agreement-template-archive-unsaved')).toHaveTextContent('will be lost');
+    fireEvent.click(screen.getByTestId('agreement-template-archive-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/agreements/templates'));
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+    vi.mocked(navigateTo).mockReset();
+  });
+
+  it('does not ask about an empty new version', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    await screen.findByTestId('template-body-editor');
+    fireEvent.click(screen.getByTestId('template-add-version-btn'));
+    document.dispatchEvent(new Event('astro:before-preparation', { cancelable: true }));
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 
   describe('leaving with unsaved text', () => {

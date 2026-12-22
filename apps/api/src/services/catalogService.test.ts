@@ -558,6 +558,21 @@ describe('listCatalogItems search', () => {
     expect(params).toEqual(['p1', '%50\\%\\_\\\\%', '%50\\%\\_\\\\%']);
   });
 
+  it('ranks an exact name or SKU first only for order=relevance', async () => {
+    const orderSql = async (query: Partial<Parameters<typeof svc.listCatalogItems>[0]>) => {
+      vi.clearAllMocks();
+      queueResult([]);
+      await svc.listCatalogItems({ limit: 50, ...query }, actor);
+      return (db as unknown as { orderBy: Mock }).orderBy.mock.calls[0]!.map((o) => new PgDialect().sqlToQuery(o as SQL));
+    };
+    const ranked = await orderSql({ search: 'do_k', order: 'relevance' });
+    expect(ranked).toHaveLength(3);
+    expect(ranked[0]!.sql).toMatch(/^CASE\s+WHEN lower/);
+    expect(ranked[0]!.params).toEqual(['do_k', 'do_k', 'do\\_k%', 'do\\_k%']);
+    expect(await orderSql({ search: 'do_k' })).toHaveLength(1);
+    expect(await orderSql({ order: 'relevance' })).toHaveLength(1);
+  });
+
   it('adds no name or SKU condition without a search', async () => {
     const { sql } = await whereSql({});
     expect(sql).not.toContain('ilike');

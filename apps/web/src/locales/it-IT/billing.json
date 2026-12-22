@@ -282,7 +282,8 @@
         "priceLookupFailed": "Impossibile recuperare il prezzo in {{currency}}.",
         "priceNotRepresentable": "Il prezzo in {{currency}} salvato per questo articolo non è valido in {{currency}}: correggilo nel catalogo oppure rimuovi il collegamento al catalogo e inserisci una riga manuale.",
         "priceSourceOrgOverride": "Prezzo specifico per l’organizzazione {{org}}",
-        "catalogUnread": "Non è stato possibile leggere il catalogo."
+        "catalogUnread": "Non è stato possibile leggere il catalogo.",
+        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura."
       },
       "editLine": {
         "save": "Salva riga",
@@ -605,7 +606,9 @@
       "warnings": {
         "markupRemoved": "Salvato, ma è stata rimossa una formattazione non supportata: {{tags}}. Il corpo degli accordi supporta titoli, grassetto, corsivo, sottolineato, elenchi e collegamenti."
       },
-      "unsavedConfirm": "Questo modello contiene testo non salvato. Lasciare questa pagina e scartarlo?"
+      "unsavedConfirm": "Questo modello contiene testo non salvato. Lasciare questa pagina e scartarlo?",
+      "stale": "Non è stato possibile rileggere questo modello, quindi le versioni potrebbero non essere aggiornate. Il testo è ancora qui.",
+      "archiveUnsaved": "Il testo non salvato nell'editor andrà perso."
     },
     "hourBlock": {
       "form": {
@@ -1861,7 +1864,8 @@
       "sellPrice": "Prezzo di vendita",
       "term": "Termine",
       "noResults": "Nessun prodotto corrispondente.",
-      "pricingUnread": "Non è stato possibile leggere i prezzi di questo prodotto."
+      "pricingUnread": "Non è stato possibile leggere i prezzi di questo prodotto.",
+      "noPrices": "Pax8 non riporta prezzi per questo prodotto."
     },
     "recurrence": {
       "one_time": "Una tantum",

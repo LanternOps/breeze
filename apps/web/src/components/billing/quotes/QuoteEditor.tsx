@@ -1646,7 +1646,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const resolveCatalogBySku = useCallback(async (sku: string): Promise<CatalogItem | null> => {
     const fromState = catalog.find((i) => i.sku === sku);
     if (fromState) return fromState;
-    const res = await listCatalog({ search: sku, isActive: true, limit: 200 });
+    const res = await listCatalog({ search: sku, order: 'relevance', isActive: true, limit: 200 });
     // A failed lookup must NOT be treated as "not in catalog" — that would
     // re-import and could strand the line. Throw a plain Error so the caller's
     // handleActionError surfaces it (a manual ActionError would be assumed

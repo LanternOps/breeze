@@ -175,9 +175,10 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
-      void refresh(done ? 'done' : undefined);
-      setIssuing(false);
       setIssueSendOpen(false);
+      // Issue stays off until the page has its answer.
+      await refresh(done ? 'done' : undefined);
+      setIssuing(false);
     }
   }, [issuing, invoice.id, refresh, stableT]);
 

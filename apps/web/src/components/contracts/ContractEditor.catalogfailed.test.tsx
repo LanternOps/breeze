@@ -54,6 +54,42 @@ beforeEach(() => {
   });
 });
 
+describe('ContractEditor when the sites could not be read', () => {
+  const siteLine = { ...line, lineType: 'per_device', siteId: 'site-1' };
+  const withSites = (sites: () => Promise<Response>) => vi.mocked(fetchWithAuth).mockImplementation(async (url) => {
+    if (String(url).startsWith('/orgs/organizations')) return resp({ data: [{ id: 'org-1', name: 'Acme' }] });
+    if (String(url).includes('/estimate')) return resp({ data: { currencyCode: 'USD', periodTotal: '0.00', lines: [] } });
+    if (String(url).startsWith('/orgs/sites')) return sites();
+    return resp({ data: [] });
+  });
+  beforeEach(() => { vi.mocked(listCatalog).mockResolvedValue(resp({ data: [] })); });
+
+  it('blocks a per-device line instead of offering only "All sites", and opens it on Retry', async () => {
+    withSites(async () => resp({}, 500));
+    render(<ContractEditor detail={draft} onChanged={vi.fn()} />);
+    fireEvent.change(await screen.findByTestId('contract-line-type'), { target: { value: 'per_device' } });
+    fireEvent.change(screen.getByTestId('contract-line-desc'), { target: { value: 'Managed device' } });
+    const error = await screen.findByTestId('contract-line-site-error');
+    expect(screen.getByTestId('contract-line-site')).toBeDisabled();
+    expect(screen.getByTestId('add-line-btn')).toBeDisabled();
+
+    withSites(async () => resp({ data: [{ id: 'site-1', name: 'Main office' }] }));
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByTestId('contract-line-site')).toBeEnabled());
+    expect(screen.getByRole('option', { name: 'Main office' })).toBeInTheDocument();
+    expect(screen.getByTestId('add-line-btn')).toBeEnabled();
+  });
+
+  it('does not show the stored site of a line as "All sites"', async () => {
+    withSites(async () => resp({}, 500));
+    render(<ContractEditor detail={{ ...draft, lines: [siteLine] } as unknown as ContractDetail} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('line-edit-0'));
+    expect(await screen.findByTestId('line-edit-site-error-0')).toBeInTheDocument();
+    expect(screen.getByTestId('line-edit-site-0')).toBeDisabled();
+    expect(screen.getByTestId('line-edit-site-0')).toHaveValue('site-1');
+  });
+});
+
 describe('ContractEditor when the catalog could not be read', () => {
   it.each([
     ['a refusal', () => vi.mocked(listCatalog).mockResolvedValue(resp({}, 500))],

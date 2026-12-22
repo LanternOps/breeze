@@ -124,7 +124,10 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
   );
 }
 
-export function QuoteCustomerSwitcher({ detail, onChanged, onPendingChange }: Props) {
+export function QuoteCustomerSwitcher({ detail, onChanged, onPendingChange }: Omit<Props, 'onChanged'> & {
+  /** Also called after a refusal, to read the truth: only `'done'` means that the change went through. */
+  onChanged: (outcome?: 'done') => void;
+}) {
   const { t } = useTranslation('billing');
   const { quote } = detail;
 
@@ -161,6 +164,7 @@ export function QuoteCustomerSwitcher({ detail, onChanged, onPendingChange }: Pr
     setCustomerOrgId(orgId);
     setCustomerBusy(true);
     void (async () => {
+      let done = false;
       try {
         await runAction({
           request: () => fetchWithAuth(`/quotes/${quote.id}`, {
@@ -170,13 +174,14 @@ export function QuoteCustomerSwitcher({ detail, onChanged, onPendingChange }: Pr
           successMessage: t('quotes.editor.customer.success', { name }),
           onUnauthorized: UNAUTHORIZED,
         });
+        done = true;
       } catch {
         // Re-converge on server truth: the client can't know whether the move
         // landed, so snap back and re-pull rather than asserting a rollback.
         setCustomerOrgId(quote.orgId);
       } finally {
         setCustomerBusy(false);
-        onChanged();
+        onChanged(done ? 'done' : undefined);
       }
     })();
   }, [quote.id, quote.orgId, orgOptions, onChanged, t]);

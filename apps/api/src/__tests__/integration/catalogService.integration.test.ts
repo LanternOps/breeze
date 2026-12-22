@@ -1051,6 +1051,13 @@ describe('catalogService (breeze_app, real DB)', () => {
     expect(await find('50%')).toEqual([byName]);
     expect(await find('dock_50')).toEqual([bySku]);
     expect(await find('\\')).toEqual([slash]);
+
+    // Exact name or SKU, then prefix, then the rest: also when the page is too short for all.
+    const exact = await seed(fx.partnerA.id, 'DOCK', null);
+    const ranked = (limit: number) => withDbAccessContext(fx.ctxA, () =>
+      listCatalogItems({ search: 'dock', order: 'relevance', limit }, fx.actorA));
+    expect((await ranked(1)).map((r) => r.id)).toEqual([exact]);
+    expect(await ranked(50)).toHaveLength(5);
   });
 
   // ---------------------------------------------------------------------------

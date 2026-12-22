@@ -50,13 +50,6 @@ interface Search {
 
 const NOTE_TEST_ID = { idle: 'noresults', ready: 'noresults', searching: 'searching', error: 'error' } as const;
 
-/** Exact name or SKU first, then names that start with the query. */
-function rank(item: CatalogItem, q: string): number {
-  const name = item.name.toLowerCase();
-  if (name === q || item.sku?.toLowerCase() === q) return 0;
-  return name.startsWith(q) || item.sku?.toLowerCase().startsWith(q) ? 1 : 2;
-}
-
 /**
  * Shared catalog typeahead: search the active catalog by name or SKU, see the
  * type chip + the price-book price in the document currency (+ Bundle badge),
@@ -95,13 +88,13 @@ export default function CatalogItemPicker({
     const timer = setTimeout(async () => {
       try {
         const res = await listCatalog({
-          search: term, isActive: true, limit: SEARCH_LIMIT, ...(includeBundles ? {} : { isBundle: false }),
+          search: term, order: 'relevance', isActive: true, limit: SEARCH_LIMIT, ...(includeBundles ? {} : { isBundle: false }),
         });
         if (!current) return;
         if (res.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        const body = res.ok ? ((await res.json()) as { data?: CatalogItem[]; nextCursor?: string | null } | null) : null;
+        const body = res.ok ? ((await res.json()) as { data?: CatalogItem[]; hasMore?: boolean } | null) : null;
         if (!Array.isArray(body?.data)) throw new Error('catalog search failed');
-        if (current) setSearch({ key: searchKey, status: 'ready', items: body.data, more: Boolean(body.nextCursor) });
+        if (current) setSearch({ key: searchKey, status: 'ready', items: body.data, more: body.hasMore === true });
       } catch {
         if (current) setSearch({ key: searchKey, status: 'error', items: [], more: false });
       }
@@ -116,9 +109,8 @@ export default function CatalogItemPicker({
 
   const results = useMemo(() => {
     const usable = (list: CatalogItem[]) => list.filter((i) => i.isActive && (includeBundles || !i.isBundle));
-    if (!term) return usable(items).slice(0, MAX_SUGGESTIONS);
-    const q = term.toLowerCase();
-    return usable(answered?.items ?? []).sort((a, b) => rank(a, q) - rank(b, q));
+    // The server ranks: an exact match must not be lost among the first page of a common word.
+    return term ? usable(answered?.items ?? []) : usable(items).slice(0, MAX_SUGGESTIONS);
   }, [items, term, answered, includeBundles]);
 
   useEffect(() => { setActive(0); }, [query, open]);

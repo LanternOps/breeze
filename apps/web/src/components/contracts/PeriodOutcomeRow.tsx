@@ -127,7 +127,7 @@ export default function PeriodOutcomeRow({
             <ReadFailed
               testId={`period-outcome-error-${period.id}`}
               message={t('contracts.contractDetail.billingHistory.outcomeLoadError')}
-              onRetry={() => void load()}
+              onRetry={() => load()}
             />
           )}
           {state.status === 'ready' && state.outcome && (

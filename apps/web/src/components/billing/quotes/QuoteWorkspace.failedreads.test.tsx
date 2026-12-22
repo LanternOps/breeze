@@ -15,9 +15,10 @@ vi.mock('../../../stores/auth', () => ({
     { getState: () => ({ tokens: null }) },
   ),
 }));
+const orgs = vi.hoisted(() => ({ list: [] as { id: string; name: string }[] }));
 vi.mock('../../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { organizations: { id: string; name: string }[] }) => unknown) =>
-    selector({ organizations: [] }),
+    selector({ organizations: orgs.list }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -90,6 +91,24 @@ describe('QuoteWorkspace when the quote cannot be read again', () => {
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByTestId('quote-stale')).toBeNull());
     expect(screen.getByTestId('quote-workspace-status')).toHaveTextContent('Viewed');
+  });
+
+  it('does not claim that a refused customer change went through', async () => {
+    orgs.list = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
+    let tried = false;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') { tried = true; return json({ error: 'nope' }, false); }
+      if (input === '/quotes/q-1') return tried ? json({}, false) : json({ data: { ...sent, quote: { ...sent.quote, status: 'draft' } } });
+      return json({ data: [] });
+    });
+    render(<QuoteWorkspace id="q-1" />);
+    fireEvent.click(await screen.findByTestId('quote-customer-trigger'));
+    fireEvent.click(await screen.findByTestId('quote-customer-option-org-2'));
+    fireEvent.click(await screen.findByTestId('quote-customer-confirm'));
+    const notice = await screen.findByTestId('quote-stale');
+    expect(notice).not.toHaveTextContent('went through');
+    expect(notice).toHaveTextContent('may be old');
+    orgs.list = [];
   });
 
   it('shows no notice while the reads work', async () => {

@@ -35,6 +35,10 @@ export default function AutopayListPage() {
     try {
       const sent: { requested: string[]; skipped: { orgId: string; reason: string }[] } = await mutateAutopay('/billing/autopay/requests', { orgIds: ids });
       setResult({ requested: sent.requested.length, skipped: sent.skipped.map(item => ({ ...item, name: rows.find(row => row.orgId === item.orgId)?.orgName ?? item.orgId })) });
+      // Known without the reload: these are asked. Should the list stay old, "Send
+      // now" must not offer them again, as a second request ends the first link.
+      const asked = new Set(sent.requested);
+      setRows(current => current.map(row => asked.has(row.orgId) ? { ...row, status: 'requested', requestNoticeStatus: null } : row));
       setSelected([]); await load();
     }
     catch (e) { handleActionError(e, t('autopay.error')); } finally { setBusy(false); }
@@ -44,7 +48,7 @@ export default function AutopayListPage() {
     <PageHeader title={t('autopay.title')} headingTestId="autopay-heading" />
     <p className="text-sm font-medium">{t('autopay.notEnabled.title')}</p>
     <p className="text-sm text-muted-foreground">{t('autopay.notEnabled.hint')}</p></div>;
-  if (error) return <ReadFailed variant="box" testId="autopay-list-error" message={t('autopay.listUnread')} onRetry={() => void retry()} retrying={retrying} />;
+  if (error) return <ReadFailed variant="box" testId="autopay-list-error" message={t('autopay.listUnread')} onRetry={() => retry()} retrying={retrying} />;
   const unasked = rows.filter(row => row.status === 'not_requested');
   // Desktop row and phone card render the same facts and actions; card test ids carry "autopay-card-".
   const id = (variant: Variant, base: string) => variant === 'card' ? base.replace(/^autopay-/, 'autopay-card-') : base;
@@ -84,7 +88,7 @@ export default function AutopayListPage() {
       </div></aside>}
     {result && <section data-testid="autopay-bulk-result" role={result.skipped.length?'alert':'status'} className={`space-y-1 text-sm ${result.skipped.length?'text-amber-800 dark:text-amber-200':''}`}><p>{t('autopay.requestedCount', { count: result.requested })}</p>
       {result.skipped.map(item => <p key={item.orgId}>{item.name}: {skippedAutopayReason(item.reason)}</p>)}</section>}
-    {stale && <ReadFailed variant="warning" testId="autopay-list-stale" message={t('autopay.listStale')} onRetry={() => void retry()} retrying={retrying} />}
+    {stale && <ReadFailed variant="warning" testId="autopay-list-stale" message={t('autopay.listStale')} onRetry={() => retry()} retrying={retrying} />}
     <ConfirmDialog open={confirming !== null} onClose={() => setConfirming(null)}
       onConfirm={() => { const ids = (confirming ?? []).map(row => row.orgId); setConfirming(null); void send(ids); }}
       variant="warning" title={t('autopay.sendNowConfirm.title')} message={t('autopay.sendNowConfirm.message', { count: confirming?.length ?? 0 })}

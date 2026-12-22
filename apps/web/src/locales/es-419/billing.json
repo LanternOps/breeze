@@ -282,7 +282,8 @@
         "priceLookupFailed": "No se pudo obtener el precio en {{currency}}.",
         "priceNotRepresentable": "El precio en {{currency}} guardado para este artículo no es válido en {{currency}}: corríjalo en el catálogo o quite el vínculo con el catálogo e ingrese una línea manual.",
         "priceSourceOrgOverride": "Precio específico de la organización {{org}}",
-        "catalogUnread": "No se pudo leer el catálogo."
+        "catalogUnread": "No se pudo leer el catálogo.",
+        "sitesUnread": "No se pudieron leer los sitios. Podrá elegir cuando se hayan leído."
       },
       "editLine": {
         "save": "Guardar línea",
@@ -605,7 +606,9 @@
       "warnings": {
         "markupRemoved": "Se guardó, pero se eliminó formato no admitido: {{tags}}. Los cuerpos de los acuerdos admiten títulos, negrita, cursiva, subrayado, listas y enlaces."
       },
-      "unsavedConfirm": "Esta plantilla tiene texto sin guardar. ¿Salir de esta página y descartarlo?"
+      "unsavedConfirm": "Esta plantilla tiene texto sin guardar. ¿Salir de esta página y descartarlo?",
+      "stale": "No se pudo volver a leer esta plantilla, por lo que sus versiones pueden estar desactualizadas. Su texto sigue aquí.",
+      "archiveUnsaved": "Se perderá el texto sin guardar del editor."
     },
     "hourBlock": {
       "form": {
@@ -1861,7 +1864,8 @@
       "sellPrice": "precio de venta",
       "term": "Término",
       "noResults": "No hay productos coincidentes.",
-      "pricingUnread": "No se pudieron leer los precios de este producto."
+      "pricingUnread": "No se pudieron leer los precios de este producto.",
+      "noPrices": "Pax8 no tiene precios para este producto."
     },
     "recurrence": {
       "one_time": "una sola vez",
