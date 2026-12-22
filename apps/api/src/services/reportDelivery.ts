@@ -18,7 +18,7 @@
 import { getEmailService } from './email';
 import { captureException } from './sentry';
 import { renderLayout, renderButton, renderParagraph, escapeHtml } from './emailLayout';
-import { rowsToCsv } from '@breeze/shared';
+import { reportTooLargeForPdf, rowsToCsv } from '@breeze/shared';
 import type { PostureSummary, ExecutiveSummary } from '@breeze/shared';
 import { buildReportPdf, reportDeviceGroupLine, resolveReportLocale, type ReportBranding } from '@breeze/shared/reportPdf';
 import type { ReportResult } from './reportGenerationService';
@@ -71,11 +71,13 @@ export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
  *
  * Deliberately omits the underlying error: it reaches customer inboxes, and the
  * raw message can carry Zod issue arrays or PG schema details. Operators get the
- * real message on the run row and in Sentry.
+ * real message on the run row and in Sentry. `reason` is only for a text written
+ * for the reader (`ReportTooManyRowsError`), never for an arbitrary message.
  */
 export async function emailReportFailure(opts: {
   reportName: string;
   recipients: string[];
+  reason?: string;
 }): Promise<void> {
   const email = getEmailService();
   if (!email) {
@@ -91,7 +93,9 @@ export async function emailReportFailure(opts: {
       renderParagraph(
         `We couldn't generate <strong>${escapeHtml(opts.reportName)}</strong> for its scheduled run. No report was produced.`,
       ),
-      renderParagraph('Your team can run it manually, or wait for the next scheduled occurrence.'),
+      renderParagraph(opts.reason
+        ? escapeHtml(opts.reason)
+        : 'Your team can run it manually, or wait for the next scheduled occurrence.'),
       renderButton('View reports', `${base}/reports`),
     ].join(''),
   });
@@ -146,7 +150,10 @@ export async function emailReportRun(opts: {
   const dateStr = new Date().toISOString().split('T')[0];
 
   const attachments = [] as Array<{ filename: string; content: Buffer; contentType?: string }>;
-  if (opts.format === 'pdf') {
+  // Before anything is rendered: a PDF of this size is slow to build and too
+  // large to attach.
+  const tooLargeForPdf = opts.format === 'pdf' && reportTooLargeForPdf(opts.reportType, opts.rows.length);
+  if (opts.format === 'pdf' && !tooLargeForPdf) {
     // The branded PDF is the deliverable an MSP wants landing in the client's
     // inbox — render it here exactly as the web does (same shared renderer).
     try {
@@ -184,7 +191,7 @@ export async function emailReportRun(opts: {
       // A render failure must not block delivery — fall back to the link-only email.
       console.error('[ReportScheduleWorker] PDF render failed; sending link-only email:', err);
     }
-  } else if (opts.rows.length > 0) {
+  } else if (opts.format !== 'pdf' && opts.rows.length > 0) {
     const csv = rowsToCsv(opts.rows);
     const content = Buffer.from(csv, 'utf8');
     if (content.byteLength <= MAX_ATTACHMENT_BYTES) {
@@ -201,8 +208,9 @@ export async function emailReportRun(opts: {
     opts.rows.length > 0
       ? `Your scheduled report "${opts.reportName}" has been generated with ${opts.rows.length} record${opts.rows.length === 1 ? '' : 's'}.`
       : `Your scheduled report "${opts.reportName}" has been generated.`;
-  const attachmentNote =
-    attachments.length === 0
+  const attachmentNote = tooLargeForPdf
+    ? 'This report is too large for a PDF: open it in Breeze or download it as CSV.'
+    : attachments.length === 0
       ? 'Open Breeze to view and download the formatted report.'
       : attachments[0]!.contentType === 'application/pdf'
         ? 'The formatted report is attached as a PDF.'

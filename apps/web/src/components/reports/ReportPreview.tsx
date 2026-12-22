@@ -163,8 +163,8 @@ export default function ReportPreview({
     );
   }
 
-  // The first rows of a longer report (`previewRows`): say so, and offer no
-  // export, which would write a file that lacks the rest.
+  // The first rows of a longer report (`previewRows`): say so. `onExport` saves
+  // the whole report.
   const isPartial = data.data.rowCount !== undefined && rows.length > 0 && rows.length < data.data.rowCount;
 
   const hasChartData =
@@ -249,7 +249,7 @@ export default function ReportPreview({
           )}
 
           {/* Export Buttons */}
-          {onExport && !isPartial && (
+          {onExport && (
             <div className="flex rounded-md border">
               <button
                 type="button"

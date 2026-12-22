@@ -15,7 +15,7 @@ import {
   type ReportScope,
 } from '../../services/reportScope';
 import { reportTypeDef } from '../../services/reportRegistry';
-import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError } from '../../services/reportErrors';
+import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError, ReportTooManyRowsError } from '../../services/reportErrors';
 import {
   missingReportTypePermission,
   reportTypeHiddenFromCaller,
@@ -45,7 +45,8 @@ export const generateRoutes = new Hono();
 
 generateRoutes.use('*', authMiddleware);
 
-/** The first `limit` rows of a finished report, with the size of the whole. */
+/** The first `limit` rows of a finished report, with the size of the whole.
+ *  Most types ignore `rowLimit` and return every row. */
 function previewOf(report: ReportResult, limit: number): ReportResult {
   if (!report.rows) return report;
   return {
@@ -209,8 +210,9 @@ generateRoutes.post(
         scope,
         config,
         authority,
-        // A person pressed Generate: see ReportRunOrigin (#12048).
-        { origin: 'on_demand' },
+        // A person pressed Generate: see ReportRunOrigin (#12048). A type that
+        // applies the row limit reads only the rows a preview shows.
+        { origin: 'on_demand', ...(data.previewRows === undefined ? {} : { rowLimit: data.previewRows }) },
       );
     } catch (error) {
       // Also maps ReportScopeMismatchError (a subclass, ruling P11).
@@ -228,6 +230,10 @@ generateRoutes.post(
       // caller's sites (the dispatcher checks before any generator runs).
       if (error instanceof ReportDeviceGroupUnavailableError) {
         return c.json({ error: error.code, message: REPORT_GROUP_UNAVAILABLE_MESSAGE }, 409);
+      }
+      // #14914: refused by its row count; the message is written for the user.
+      if (error instanceof ReportTooManyRowsError) {
+        return c.json({ error: error.message, code: error.code }, 409);
       }
       // #3198 — the dispatcher's own supportedScopes refusal (a type whose
       // registry entry does not run under the requested owner axis).

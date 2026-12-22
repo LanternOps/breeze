@@ -39,6 +39,10 @@ describe('corsPolicy', () => {
     }
   });
 
+  it('exposes the note of a report download, which the web app reads', () => {
+    expect(CORS_EXPOSE_HEADERS).toContain('X-Breeze-Report-Note');
+  });
+
   it('CORS_EXPOSE_HEADERS includes Mcp-Session-Id and WWW-Authenticate', () => {
     for (const h of ['Content-Length', 'X-Request-Id', 'Mcp-Session-Id', 'WWW-Authenticate']) {
       expect(CORS_EXPOSE_HEADERS).toContain(h);

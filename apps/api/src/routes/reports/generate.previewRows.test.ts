@@ -109,15 +109,22 @@ describe('POST /reports/generate with previewRows', () => {
     expect((await res.json()).data).toEqual({ rows: rows(5), rowCount: 8 });
   });
 
-  it('generates by the same call as a full report: previewRows never reaches the generator', async () => {
+  it('generates by the same call as a full report, plus previewRows as the row limit', async () => {
     vi.mocked(generateReport).mockResolvedValue({ rows: rows(3), rowCount: 3 } as never);
     const config = { filters: { severity: ['critical'] }, dateRange: { preset: 'last_7_days' } };
     await post({ type: 'alert_summary', config });
     await post({ type: 'alert_summary', config, previewRows: 5 });
     const [full, preview] = vi.mocked(generateReport).mock.calls;
     expect(preview!.slice(0, 3)).toEqual(full!.slice(0, 3));
-    expect(preview![4]).toEqual({ origin: 'on_demand' });
+    expect(full![4]).toEqual({ origin: 'on_demand' });
+    expect(preview![4]).toEqual({ origin: 'on_demand', rowLimit: 5 });
     expect(preview).toHaveLength(full!.length);
+  });
+
+  it('keeps the total of a generator that read only the first rows', async () => {
+    vi.mocked(generateReport).mockResolvedValue({ rows: rows(5), rowCount: 300_001 } as never);
+    const res = await post({ type: 'software_inventory', config: {}, previewRows: 5 });
+    expect((await res.json()).data).toEqual({ rows: rows(5), rowCount: 300_001 });
   });
 
   it('leaves a report without rows alone', async () => {

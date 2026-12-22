@@ -76,7 +76,7 @@ const CONFIGS: Record<ReportType, Record<string, unknown>[]> = {
     { filters: { includeManualAssets: false } }, { filters: { includeManualAssets: true, siteIds: [SITE] } },
     { dateRange: null }, { dateRange: { preset: 'all_time' }, filters: null },
   ],
-  software_inventory: [{}, { ...OLD_BUILDER_KEYS, filters: { deviceIds: [DEVICE], groupIds: [GROUP] } }],
+  software_inventory: [{}, { ...OLD_BUILDER_KEYS, filters: { deviceIds: [DEVICE], groupIds: [GROUP] } }, { filters: { siteIds: [SITE] } }],
   alert_summary: [
     {}, { ...OLD_BUILDER_KEYS }, { ...OLD_BUILDER_KEYS, ...PERIOD }, { filters: { severity: ['low'] } },
     { dateRange: {} }, { dateRange: { start: '2026-01-01T06:00:00.000Z' } }, { dateRange: { preset: 'custom' } },

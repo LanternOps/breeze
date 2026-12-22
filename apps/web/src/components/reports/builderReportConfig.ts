@@ -56,7 +56,7 @@ export function readDateRange(raw: unknown): ReportDateRange | null {
 const FIXED_FILTER_KEYS: Record<BuilderReportType, readonly FixedFilterKey[]> = {
   device_inventory: ['osTypes', 'siteIds', 'deviceIds', 'includeManualAssets'],
   alert_summary: ['severity'],
-  software_inventory: ['deviceIds'],
+  software_inventory: ['siteIds', 'deviceIds'],
   compliance: ['siteIds'],
   performance: [],
 };

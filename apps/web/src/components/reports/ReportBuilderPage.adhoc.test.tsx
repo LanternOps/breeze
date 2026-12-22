@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import ReportBuilderPage from './ReportBuilderPage';
 import ReportBuilder from './ReportBuilder';
 import { fetchWithAuth } from '../../stores/auth';
+import { exportReport } from './reportExport';
 import { navigateTo } from '@/lib/navigation';
 import { useOrgStore } from '../../stores/orgStore';
 
@@ -18,6 +19,10 @@ vi.mock('../../stores/auth', () => ({
   ),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('./reportExport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./reportExport')>()),
+  exportReport: vi.fn(),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -111,7 +116,6 @@ describe('ad-hoc Preview, Refresh and Generate ask for one and the same report',
 
     fireEvent.click(screen.getByTestId('report-builder-preview'));
     expect(await screen.findByTestId('report-preview-partial')).toHaveTextContent('First 50 of 120 rows');
-    expect(screen.queryByRole('button', { name: /export/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     await waitFor(() => expect(bodies()).toHaveLength(2));
     await screen.findByTestId('report-preview-partial');
@@ -247,6 +251,96 @@ describe('an ad-hoc result belongs to the choices on the page', () => {
     expect(screen.getByText('pc-of-org-a')).toBeInTheDocument();
     fireEvent.change(screen.getByTestId('report-date-range-preset'), { target: { value: 'last_7_days' } });
     expect(screen.queryByText('pc-of-org-a')).toBeNull();
+  });
+});
+
+describe('Export and the reason of a refusal', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ hostname: `h-${i}` }));
+  const REASON = 'This report has too many rows: narrow it with a device group. The limit is 300,000 rows.';
+  const tooMany = () => json({ error: REASON, code: 'report_too_many_rows' }, false, 409);
+  const bodies = () => generateCalls().map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
+  /** `whole` answers a request for the whole report, of `total` rows. */
+  const answer = (total: number, whole: () => Response | Promise<Response> = () => json({ ...generated, data: { rows: rows(total), rowCount: total } })) =>
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url !== '/reports/generate') return json({ data: [] });
+      const { previewRows } = JSON.parse(String((init as RequestInit).body)) as { previewRows?: number };
+      return previewRows ? json({ ...generated, data: { rows: rows(Math.min(previewRows, total)), rowCount: total } }) : whole();
+    });
+  const preview = async () => {
+    render(<ReportBuilderPage />);
+    fireEvent.click(await screen.findByTestId('report-builder-preview'));
+    await screen.findByText('h-0');
+  };
+  const exportAs = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+  beforeEach(() => vi.mocked(exportReport).mockResolvedValue('csv'));
+
+  it('after a preview, Export saves the whole report and not the rows of the preview', async () => {
+    answer(120);
+    await preview();
+    exportAs(/^csv$/i);
+    await waitFor(() => expect(exportReport).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(exportReport).mock.calls[0]![0]).toHaveLength(120);
+    const { previewRows, ...previewed } = bodies()[0]!;
+    expect(previewRows).toBe(50);
+    expect(bodies()).toHaveLength(2);
+    expect(bodies()[1]).toEqual({ ...previewed, format: 'csv' });
+
+    // The page has the whole report now: another format asks for nothing.
+    exportAs(/^excel$/i);
+    await waitFor(() => expect(exportReport).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(exportReport).mock.calls[1]![0]).toHaveLength(120);
+    expect(bodies()).toHaveLength(2);
+  });
+
+  it('a preview that holds every row is exported as it is', async () => {
+    answer(3);
+    await preview();
+    exportAs(/^csv$/i);
+    await waitFor(() => expect(exportReport).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(exportReport).mock.calls[0]![0]).toHaveLength(3);
+    expect(bodies()).toHaveLength(1);
+  });
+
+  it('Export shows why the whole report is refused, saves nothing, and the preview can be opened again', async () => {
+    answer(300_001, tooMany);
+    await preview();
+    exportAs(/^csv$/i);
+    expect(await screen.findByText(REASON)).toBeInTheDocument();
+    expect(exportReport).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(await screen.findByTestId('report-preview-partial')).toHaveTextContent('First 50 of 300001 rows');
+  });
+
+  it('Refresh of a whole report shows why it is refused', async () => {
+    let refuse = false;
+    answer(3, () => (refuse ? tooMany() : json({ ...generated, data: { rows: rows(3), rowCount: 3 } })));
+    render(<ReportBuilderPage />);
+    fireEvent.click(await screen.findByTestId('report-builder-submit'));
+    await screen.findByText('h-0');
+    refuse = true;
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    expect(await screen.findByText(REASON)).toBeInTheDocument();
+  });
+
+  it('shows no server text for another failure', async () => {
+    answer(120, () => json({ error: 'boom' }, false, 500));
+    await preview();
+    exportAs(/^csv$/i);
+    await screen.findByRole('button', { name: /try again/i });
+    expect(screen.queryByText('boom')).toBeNull();
+  });
+
+  it('saves nothing when the choices change while the whole report is made', async () => {
+    let finish: (response: Response) => void = () => {};
+    answer(120, () => new Promise<Response>((resolve) => { finish = resolve; }));
+    await preview();
+    exportAs(/^csv$/i);
+    await waitFor(() => expect(bodies()).toHaveLength(2));
+    fireEvent.click(screen.getByTestId('report-type-performance'));
+    finish(json({ ...generated, data: { rows: rows(120), rowCount: 120 } }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(exportReport).not.toHaveBeenCalled();
   });
 });
 

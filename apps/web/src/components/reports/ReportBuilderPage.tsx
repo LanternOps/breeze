@@ -6,6 +6,7 @@ import ReportPreview from './ReportPreview';
 import type { ReportType } from './ReportsList';
 import { exportReport, getBrowserTimezone } from './reportExport';
 import { useTranslation } from 'react-i18next';
+import { showToast } from '../shared/Toast';
 
 type ReportData = {
   type: ReportType;
@@ -16,6 +17,20 @@ type ReportData = {
 
 /** Preview shows the first rows of the full report; Generate brings all of them. */
 const PREVIEW_ROWS = 50;
+
+function holdsFirstRowsOnly({ data }: ReportData): boolean {
+  const { rows, rowCount } = data as { rows?: unknown[]; rowCount?: number };
+  return rowCount !== undefined && (rows?.length ?? 0) < rowCount;
+}
+
+/** Why the API refused (409) to make this report, in the words it wrote for the
+ *  reader: `error` for a report with too many rows, `message` for the others. */
+async function refusalReason(response: Response): Promise<string | null> {
+  if (response.status !== 409) return null;
+  const body = (await response.json().catch(() => null)) as { error?: unknown; code?: unknown; message?: unknown } | null;
+  const reason = body?.code === 'report_too_many_rows' ? body.error : body?.message;
+  return typeof reason === 'string' && reason ? reason : null;
+}
 
 type ReportBuilderPageProps = {
   timezone?: string;
@@ -42,7 +57,8 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
     setLoading(false);
   }, []);
 
-  const requestReport = useCallback(async (request: GenerateReportRequest) => {
+  /** Null when it failed, which the page then says, or when nobody waits for it any more. */
+  const requestReport = useCallback(async (request: GenerateReportRequest): Promise<ReportData | null> => {
     cancelRequest();
     const sent = requestPreview(request);
     let live = true;
@@ -50,20 +66,25 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
       live = false;
       sent.cancel();
     };
-    previewRowsRef.current = request.previewRows;
     setLoading(true);
     setError(undefined);
     try {
       const response = await sent.response;
 
       if (!response.ok) {
-        throw new Error(t('reports.reportBuilderPage.errors.generateReportPreview'));
+        throw new Error(
+          (await refusalReason(response)) ?? t('reports.reportBuilderPage.errors.generateReportPreview')
+        );
       }
 
-      const data = await response.json();
-      if (live) setPreviewData(data);
+      const data = (await response.json()) as ReportData;
+      if (!live) return null;
+      previewRowsRef.current = request.previewRows;
+      setPreviewData(data);
+      return data;
     } catch (err) {
       if (live) setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.generatePreview'));
+      return null;
     } finally {
       if (live) setLoading(false);
     }
@@ -79,7 +100,10 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
   }, [cancelRequest]);
 
   const handlePreview = useCallback(
-    (request: GenerateReportRequest) => requestReport({ ...request, previewRows: PREVIEW_ROWS }),
+    async (request: GenerateReportRequest) => {
+      previewRowsRef.current = PREVIEW_ROWS;
+      await requestReport({ ...request, previewRows: PREVIEW_ROWS });
+    },
     [requestReport]
   );
 
@@ -99,12 +123,23 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
     if (!previewData) return;
 
     try {
-      const rows = (previewData.data as { rows?: unknown[] })?.rows ?? [];
-      await exportReport(rows, { format, reportType: previewData.type, timezone: effectiveTimezone });
+      // A file holds the whole report, never the first rows of a preview.
+      let report = previewData;
+      if (previewRowsRef.current !== undefined && holdsFirstRowsOnly(previewData)) {
+        if (!currentRef.current) return;
+        const whole = await requestReport({ ...currentRef.current, format });
+        if (!whole) return;
+        report = whole;
+      }
+      const rows = (report.data as { rows?: unknown[] })?.rows ?? [];
+      const saved = await exportReport(rows, { format, reportType: report.type, timezone: effectiveTimezone });
+      if (format === 'pdf' && saved === 'csv') {
+        showToast({ type: 'info', message: t('reports.reportsList.notes.pdfTooLarge') });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.exportFailed'));
     }
-  }, [previewData, effectiveTimezone, t]);
+  }, [previewData, requestReport, effectiveTimezone, t]);
 
   return (
     <div className="space-y-6">

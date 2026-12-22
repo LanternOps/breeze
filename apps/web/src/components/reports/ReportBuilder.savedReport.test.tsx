@@ -154,6 +154,17 @@ describe('hand-entered assets left out of a device report', () => {
   });
 });
 
+describe('a site filter of a software report', () => {
+  it('is named, and a copy keeps it', async () => {
+    const filters = { siteIds: ['11111111-1111-4111-8111-111111111111'] };
+    render(<ReportBuilder mode="create" defaultValues={{ name: 'Copy', type: 'software_inventory', filters }} />);
+    expect(await screen.findByTestId('report-fixed-filters')).toHaveTextContent('Also limited to: 1 chosen site');
+    save();
+    await waitFor(() => expect(bodies('/reports')).toHaveLength(1));
+    expect(bodies('/reports')[0]!.config.filters).toEqual(filters);
+  });
+});
+
 describe('what the form says about custom dates', () => {
   const note = () => screen.getByTestId('report-date-range-zone');
 

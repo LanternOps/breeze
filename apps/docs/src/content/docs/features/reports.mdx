@@ -22,7 +22,7 @@ Every report has a `type` that determines which data is queried and how the outp
 | Type | Description | Key columns / metrics |
 |------|-------------|----------------------|
 | `device_inventory` | Full hardware and software asset listing per device | hostname, OS, agent version, CPU model, RAM, disk, serial number |
-| `software_inventory` | All installed software across targeted devices | software name, version, publisher, install date, device hostname |
+| `software_inventory` | The applications in each targeted device's last accepted inventory report, one row per title, version and device | software name, version, publisher, install date, device hostname |
 | `alert_summary` | Alert history with severity breakdown | title, severity, status, triggered/acknowledged/resolved timestamps, rule name |
 | `compliance` | Which devices were in contact in the last 7 days. No policy is checked | hostname, OS, status, last seen, compliance flag, identified issues |
 | `performance` | Aggregated CPU, RAM, and disk metrics per device | avg/max CPU %, avg/max RAM %, avg/max disk % |
@@ -85,7 +85,7 @@ The `config.filters` object narrows the data:
 
 | Filter | Applies to | Accepts |
 |--------|-----------|---------|
-| `siteIds` | device_inventory, compliance | Array of site UUIDs |
+| `siteIds` | device_inventory, software_inventory, compliance | Array of site UUIDs |
 | `deviceIds` | device_inventory, software_inventory | Array of device UUIDs |
 | `osTypes` | device_inventory | `windows`, `macos`, `linux` |
 | `severity` | alert_summary | Array of severity strings |
@@ -111,6 +111,13 @@ If a group is deleted, or the account that runs the report can no longer read it
 | `csv` | Comma-separated values (default) |
 | `pdf` | Formatted PDF document |
 | `excel` | Excel spreadsheet (.xlsx) |
+
+#### Size limits of the software report
+
+A `software_inventory` report has one row per title, version and device, so it can be large:
+
+- **PDF: up to 4,000 rows.** Above that the run is stored as usual, and a PDF download gives you the CSV file instead, with a note on the page. The scheduled email holds a link and says that the report is too large for a PDF. Excel and CSV are not affected.
+- **300,000 rows in total.** Above that the run fails with "too many rows: narrow it with a device group" before any row is read. The reason is on the run and in the email, and the schedule goes on. Limit the report to [device groups](#scope-a-report-to-a-device-group) or sites.
 
 #### PDF page size, dates and letterhead
 
@@ -184,11 +191,11 @@ The response includes:
   Ad-hoc generation returns the data directly in the response body. For large datasets, consider creating a saved report and using the run-based flow, which processes the report asynchronously and provides a download URL.
 </Aside>
 
-To look at a report before generating all of it, add `previewRows` (1 to 50). The report is made in the same way with the same permission checks, but `data.rows` holds only the first rows; `data.rowCount` is still the number of rows in the whole report.
+To look at a report before generating all of it, add `previewRows` (1 to 50). The report is made in the same way with the same permission checks, but `data.rows` holds only the first rows; `data.rowCount` is still the number of rows in the whole report. The size limit of the software report does not apply to a preview.
 
 To preview a saved report with other settings before you save them, add its `reportId` as well. The preview then uses the report's organization and the sites stored with it, and `storedScopeDiffers` in the answer says whether those sites differ from the ones you can see. `reportId` works only together with `previewRows`, for a report of one organization, and `type` must be the type of the report.
 
-The **Ad-hoc Report** page works the same way: **Preview** shows up to 50 rows, **Generate** brings the whole report, and both use the same choices. If you manage several organizations, choose one first.
+The **Ad-hoc Report** page works the same way: **Preview** shows up to 50 rows, **Generate** brings the whole report, and both use the same choices. An export always holds the whole report, also after a preview. If you manage several organizations, choose one first.
 
 ### Saved Report Generation
 
@@ -259,7 +266,7 @@ A newly saved recurring report first runs at its first scheduled occurrence **af
 
 Add addresses to the **Email distribution list** (or `config.emailRecipients`) to have each scheduled run emailed automatically, in addition to appearing in the reports list:
 
-- **PDF-format** reports attach the same branded PDF you'd download from the run. If it's larger than 5 MB or fails to render, the email falls back to a link into Breeze instead of an attachment.
+- **PDF-format** reports attach the same branded PDF you'd download from the run. If it's larger than 5 MB or fails to render, the email falls back to a link into Breeze instead of an attachment. A software report of more than 4,000 rows is never attached as a PDF (see [size limits](#size-limits-of-the-software-report)).
 - **CSV and Excel-format** reports attach the data as a CSV file.
 - The email leads with a one-line trend summary when a prior run exists to compare against, for example "Posture score 79 -- up from 74 last run."
 
@@ -747,7 +754,7 @@ The `/reports/data/*` endpoints provide raw, paginated data used to power report
 | Endpoint | Returns |
 |----------|---------|
 | `GET /reports/data/device-inventory` | Device list with hardware details (CPU, RAM, disk, serial number, manufacturer, model) |
-| `GET /reports/data/software-inventory` | Installed software list with per-title device counts in a `summary` array |
+| `GET /reports/data/software-inventory` | Installed software list, one row per title, version and device, with per-title device counts in a `summary` array. `isSystem` is always `null`: agents do not report it |
 | `GET /reports/data/alerts-summary` | Alert statistics: counts by severity, by status, daily trend (last 30 days), and top 10 alerting rules |
 | `GET /reports/data/compliance` | Compliance overview with device status breakdown, OS distribution, agent version spread, and identified issues (stale devices, outdated agents) |
 | `GET /reports/data/metrics` | Performance metrics: fleet-wide averages for CPU/RAM/disk plus the top 10 consumers for each metric. From v0.133.0 the top consumers rank each device by its latest sample in the report's range (`startDate`/`endDate`; without `startDate`, the 30 days up to `endDate` or now), instead of by the newest 100 samples across the fleet |
@@ -794,7 +801,7 @@ All data endpoints accept these common query parameters:
 |--------|----------|-------------|
 | `GET` | `/reports/runs` | List runs. Filter by `orgId` (one organization), `reportId`, `status`. Paginated. |
 | `GET` | `/reports/runs/:id` | Get a single run with parent report metadata and download URL. |
-| `GET` | `/reports/runs/:id/download` | Download the run's stored snapshot. Requires `?format=csv\|pdf\|excel`. Returns `409` if the run is not `completed`. |
+| `GET` | `/reports/runs/:id/download` | Download the run's stored snapshot. Accepts `?format=csv\|pdf\|excel`; the report's own format is the default. A software report of more than 4,000 rows answers a PDF request with CSV and the header `X-Breeze-Report-Note: pdf_too_large`. Returns `409` if the run is not `completed`. |
 
 ### Report Data
 
@@ -846,7 +853,7 @@ This error occurs when an `organization`-scoped token is used but the token lack
 
 ### Data endpoint returns empty results despite existing devices
 
-The `/reports/data/*` endpoints join against related tables (`deviceHardware`, `deviceSoftware`, `deviceMetrics`). If devices exist but related data has not been collected yet (e.g., hardware inventory has not been reported by the agent), joins may exclude those devices or return null fields. Check that agents are running and have submitted at least one heartbeat with hardware and software data.
+The `/reports/data/*` endpoints join against related tables (`deviceHardware`, `softwareInventory`, `deviceMetrics`). If devices exist but related data has not been collected yet (e.g., hardware inventory has not been reported by the agent), joins may exclude those devices or return null fields. Check that agents are running and have submitted at least one heartbeat with hardware and software data.
 
 ### Compliance score unexpectedly low
 
