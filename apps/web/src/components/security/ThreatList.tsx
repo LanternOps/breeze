@@ -226,7 +226,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
         }
       : {};
   const renderDevice = (threat: Threat) => (
-    <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName) }} showOrg={false} />
+    <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }} showOrg={false} />
   );
   const renderThreatName = (threat: Threat) =>
     onSelectThreat ? (

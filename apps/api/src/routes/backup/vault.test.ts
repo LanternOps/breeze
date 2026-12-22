@@ -1008,6 +1008,7 @@ describe('vault routes', () => {
     expect(res.status).toBe(200);
     const { data } = await res.json();
     expect(data.map((row: any) => row.deviceName)).toEqual(['File Server', 'ws02']);
+    expect(data.map((row: any) => row.deviceHostname)).toEqual(['fs01', 'ws02']);
     expect(data[0]).not.toHaveProperty('deviceDisplayName');
   });
 });

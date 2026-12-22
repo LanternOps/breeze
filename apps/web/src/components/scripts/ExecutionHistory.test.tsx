@@ -174,6 +174,7 @@ describe('ExecutionHistory device display name (#14316)', () => {
     render(<ExecutionHistory executions={named} />);
     expect(screen.getByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/d1');
     expect(screen.queryByRole('link', { name: 'alpha-01' })).toBeNull();
+    expect(screen.getByText('alpha-01')).toHaveAttribute('title', 'alpha-01');
     expect(screen.getByRole('link', { name: 'beta-02' })).toHaveAttribute('href', '/devices/d2');
   });
 

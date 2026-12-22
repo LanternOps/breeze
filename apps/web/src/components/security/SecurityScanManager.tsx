@@ -23,10 +23,11 @@ import ProgressBar, {
   type ProgressItem,
 } from "../shared/ProgressBar";
 import { DeviceCell } from "../shared/list";
-import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
+import { deviceDisplayLabel, deviceLabelWithHostname, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
 type DeviceStatus = {
   deviceId: string;
   deviceName: string;
+  hostname?: string | null;
   os: "windows" | "macos" | "linux";
   status: "protected" | "at_risk" | "unprotected" | "offline";
 };
@@ -137,6 +138,7 @@ export default function SecurityScanManager() {
         ? statusPayload.data.map((item: any) => ({
             deviceId: item.deviceId,
             deviceName: deviceDisplayLabel(item.deviceDisplayName, item.deviceName),
+            hostname: deviceSecondaryHostname(deviceDisplayLabel(item.deviceDisplayName, item.deviceName), item.deviceName),
             os: item.os,
             status: item.status,
           }))
@@ -457,6 +459,9 @@ export default function SecurityScanManager() {
                   >
                     <div>
                       <p className="font-medium">{device.deviceName}</p>
+                      {device.hostname && (
+                        <p className="text-xs text-muted-foreground">{device.hostname}</p>
+                      )}
                       <p className="text-xs capitalize text-muted-foreground">
                         {device.os} - {device.status.replace("_", " ")}
                       </p>
@@ -594,7 +599,7 @@ export default function SecurityScanManager() {
                   className="rounded-md border bg-muted/30 p-4"
                 >
                   <div className="flex items-center justify-between text-sm font-medium">
-                    <span>{deviceDisplayLabel(scan.deviceDisplayName, scan.deviceName)}</span>
+                    <span>{deviceLabelWithHostname(scan.deviceDisplayName, scan.deviceName)}</span>
                     <span className="capitalize">
                       {t("securitySecurityScanManager.scanTypeLabel", {
                         type: scan.scanType,
@@ -663,7 +668,7 @@ export default function SecurityScanManager() {
                     <tr key={scan.id} className="text-sm">
                       <td className="px-4 py-3 font-medium">
                         <DeviceCell
-                          device={{ id: scan.deviceId, name: deviceDisplayLabel(scan.deviceDisplayName, scan.deviceName) }}
+                          device={{ id: scan.deviceId, name: deviceDisplayLabel(scan.deviceDisplayName, scan.deviceName), hostname: scan.deviceName }}
                           showOrg={false}
                         />
                       </td>

@@ -175,14 +175,14 @@ describe('BackupVerificationOverview device cells', () => {
     vi.clearAllMocks();
   });
 
-  const serve = (deviceName: string | null) =>
+  const serve = (deviceName: string | null, deviceHostname: string | null = null) =>
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/backup/recovery-readiness')) {
         return makeJsonResponse({
           data: {
             summary: { devices: 1, averageScore: 40, lowReadiness: 1, highReadiness: 0 },
-            devices: [{ deviceId: 'abcdef1234567890', deviceName, readinessScore: 40, riskFactors: [] }],
+            devices: [{ deviceId: 'abcdef1234567890', deviceName, deviceHostname, readinessScore: 40, riskFactors: [] }],
           },
         });
       }
@@ -191,7 +191,7 @@ describe('BackupVerificationOverview device cells', () => {
       }
       if (url.includes('/backup/verifications')) {
         return makeJsonResponse({
-          data: [{ id: 'v-1', deviceId: 'abcdef1234567890', deviceName, verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed: 1, details: {} }],
+          data: [{ id: 'v-1', deviceId: 'abcdef1234567890', deviceName, deviceHostname, verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed: 1, details: {} }],
         });
       }
       return makeJsonResponse({});
@@ -208,5 +208,12 @@ describe('BackupVerificationOverview device cells', () => {
     const links = screen.getAllByRole('link', { name: text });
     expect(links).toHaveLength(2);
     for (const link of links) expect(link).toHaveAttribute('href', '/devices/abcdef1234567890');
+  });
+
+  it('shows the hostname under the device name in both tables (#14760)', async () => {
+    serve('Lab Device', 'lab-01');
+    render(<BackupVerificationOverview />);
+    await screen.findByTestId('low-readiness-devices');
+    expect(screen.getAllByText('lab-01')).toHaveLength(2);
   });
 });
