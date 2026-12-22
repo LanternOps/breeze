@@ -1335,7 +1335,8 @@
         "today": "Hoje",
         "last7Days": "Últimos 7 dias",
         "last30Days": "Últimos 30 dias",
-        "custom": "Personalizado"
+        "custom": "Personalizado",
+        "any": "Qualquer data"
       },
       "actions": {
         "login": "login",
@@ -1395,7 +1396,8 @@
         "action": "Ação",
         "resource": "Recurso",
         "details": "Detalhes",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Resultado"
       },
       "expanded": {
         "fullDetails": "Detalhes completos",
@@ -1412,7 +1414,15 @@
         "previous": "Anterior",
         "page": "Página {{page}}",
         "next": "Próximo"
-      }
+      },
+      "results": {
+        "success": "Bem-sucedida",
+        "failure": "Falhou",
+        "denied": "Negada"
+      },
+      "object": "logs de auditoria",
+      "exportCut": "{{total}} linhas correspondem. A exportação grava apenas as {{limit}} mais recentes e informa isso no arquivo. Filtre por um período menor para obter o restante.",
+      "exportLimit": "Uma exportação grava no máximo as {{limit}} linhas mais recentes. Se houver mais, o arquivo informa isso."
     },
     "userActivityReport": {
       "title": "Relatório de atividade do usuário",

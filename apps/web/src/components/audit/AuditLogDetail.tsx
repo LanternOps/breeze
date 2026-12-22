@@ -3,6 +3,8 @@ import { Clock, Globe, Shield, User, X } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 
+export type AuditActionResult = 'success' | 'failure' | 'denied';
+
 export type AuditLogEntry = {
   id: string;
   timestamp: string;
@@ -12,6 +14,8 @@ export type AuditLogEntry = {
   details: string;
   ipAddress: string;
   userAgent: string;
+  /** Absent when the answer does not carry it; never guessed. */
+  result?: AuditActionResult;
   sessionId: string;
   user: {
     name: string;

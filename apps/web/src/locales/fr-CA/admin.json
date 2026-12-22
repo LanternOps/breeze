@@ -1335,7 +1335,8 @@
         "today": "Aujourd’hui",
         "last7Days": "Les 7 derniers jours",
         "last30Days": "30 derniers jours",
-        "custom": "Personnalisé"
+        "custom": "Personnalisé",
+        "any": "Toutes les dates"
       },
       "actions": {
         "login": "Ouverture de session",
@@ -1395,7 +1396,8 @@
         "action": "Action",
         "resource": "Ressource",
         "details": "Détails",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Résultat"
       },
       "expanded": {
         "fullDetails": "Détails complets",
@@ -1412,7 +1414,15 @@
         "previous": "Précédent",
         "page": "Page {{page}}",
         "next": "Suivant"
-      }
+      },
+      "results": {
+        "success": "Réussie",
+        "failure": "Échouée",
+        "denied": "Refusée"
+      },
+      "object": "journaux d’audit",
+      "exportCut": "{{total}} lignes correspondent. L’exportation n’écrit que les {{limit}} plus récentes et l’indique dans le fichier. Filtrez sur une période plus courte pour obtenir le reste.",
+      "exportLimit": "Une exportation écrit au plus les {{limit}} lignes les plus récentes. S’il y en a davantage, le fichier l’indique."
     },
     "userActivityReport": {
       "title": "Rapport d’activité utilisateur",

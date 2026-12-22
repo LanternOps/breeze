@@ -11,7 +11,7 @@ import { auditLogReadCondition, auditPartnerScopeId } from '../services/auditRea
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { csvRow } from '../services/spreadsheetExport';
 import { redactPersistedToolInput } from '../services/aiToolOutput';
-import type { ActorType, AuditResult } from '@breeze/shared';
+import { AUDIT_EXPORT_MAX_ROWS, type ActorType, type AuditResult } from '@breeze/shared';
 
 export const auditLogRoutes = new Hono();
 const requireAuditLogRead = requirePermission(
@@ -280,6 +280,7 @@ function flattenEntry(row: DbRow) {
       email: log.actorEmail ?? '',
       role: log.actorType
     },
+    result: log.result,
     initiatedBy: log.initiatedBy ?? null,
     // #9672: only an update has a meaningful "after" snapshot; for every other
     // action echoing the whole details object made the UI report "N fields
@@ -591,6 +592,25 @@ async function countRows(where: SQL | undefined): Promise<number> {
   return row?.count ?? 0;
 }
 
+/**
+ * The rows of one export, newest first, and how many lines the filters match.
+ * One row past the limit is read, so a complete file costs no count.
+ */
+async function queryExportRows(where: SQL | undefined): Promise<{ rows: DbRow[]; matched: number; cut: boolean }> {
+  const read = await queryRows(where, AUDIT_EXPORT_MAX_ROWS + 1, 0);
+  if (read.length <= AUDIT_EXPORT_MAX_ROWS) return { rows: read, matched: read.length, cut: false };
+  // The trail grows while it is read, so the count is never taken below what was read.
+  const matched = Math.max(await countRows(where), read.length);
+  return { rows: read.slice(0, AUDIT_EXPORT_MAX_ROWS), matched, cut: true };
+}
+
+/** Last line of a cut CSV. It stands after the rows, so the header stays the first line. */
+function csvCutNote(rowCount: number, matched: number): string {
+  return csvRow([
+    `INCOMPLETE: this file holds the newest ${rowCount} of ${matched} matching lines. Export a shorter date range to get the rest.`
+  ]);
+}
+
 async function fetchAllForReports(orgCond: SQL | undefined, filters: { from?: string; to?: string }): Promise<DbRow[]> {
   const where = buildFilterConditions(orgCond, filters);
   return queryRows(where, 5000, 0);
@@ -631,7 +651,7 @@ function pickExportColumns(
   return Object.fromEntries(columns.map((column) => [column, record[column]]));
 }
 
-function toCsv(rows: DbRow[], options: { columns?: AuditExportColumn[]; includeDetails?: boolean } = {}): string {
+function toCsv(rows: DbRow[], options: { columns?: AuditExportColumn[]; includeDetails?: boolean; cutOf?: number } = {}): string {
   const includeDetails = options.includeDetails ?? true;
   const headers = normalizeExportColumns(options.columns, includeDetails);
 
@@ -640,7 +660,9 @@ function toCsv(rows: DbRow[], options: { columns?: AuditExportColumn[]; includeD
     return csvRow(headers.map((header) => record[header]));
   });
 
-  return [csvRow(headers), ...csvRows].join('\n');
+  const lines = [csvRow(headers), ...csvRows];
+  if (options.cutOf !== undefined) lines.push(csvCutNote(rows.length, options.cutOf));
+  return lines.join('\n');
 }
 
 function summarizeUsers(rows: DbRow[]) {
@@ -884,7 +906,7 @@ auditLogRoutes.post(
       to: body.dateRange?.to
     });
 
-    const rows = await queryRows(where, 10000, 0);
+    const { rows, matched, cut } = await queryExportRows(where);
     const exportColumns = normalizeExportColumns(body.columns, body.includeDetails);
 
     writeRouteAudit(c, {
@@ -894,6 +916,7 @@ auditLogRoutes.post(
       details: {
         format: body.format,
         rowCount: rows.length,
+        ...(cut ? { matchedCount: matched } : {}),
         filters: body.filters ?? {},
         dateRange: body.dateRange ?? {},
         columns: exportColumns,
@@ -904,14 +927,18 @@ auditLogRoutes.post(
     if (body.format === 'csv') {
       c.header('Content-Type', 'text/csv');
       c.header('Content-Disposition', 'attachment; filename="audit-logs.csv"');
-      return c.body(toCsv(rows, { columns: exportColumns, includeDetails: body.includeDetails }));
+      return c.body(toCsv(rows, {
+        columns: exportColumns,
+        includeDetails: body.includeDetails,
+        cutOf: cut ? matched : undefined
+      }));
     }
 
     const data = body.columns === undefined
       ? rows.map((row) => toFullEntry(row, body.includeDetails))
       : rows.map((row) => pickExportColumns(row, exportColumns, body.includeDetails));
 
-    return c.json({ data, total: rows.length });
+    return c.json({ data, total: rows.length, matched, truncated: cut });
   }
 );
 
@@ -953,7 +980,7 @@ auditLogRoutes.get(
       .filter((column): column is AuditExportColumn => (auditExportColumns as readonly string[]).includes(column));
     const exportColumns = normalizeExportColumns(parsedColumns, includeDetails);
     const where = buildListWhere(scope.orgCond, query);
-    const rows = await queryRows(where, 10000, 0);
+    const { rows, matched, cut } = await queryExportRows(where);
 
     // #9672: record the export in the trail that was exported. A partner
     // technician has no orgId of their own, so a pinned (accessible - checked
@@ -965,6 +992,7 @@ auditLogRoutes.get(
       details: {
         format: 'csv',
         rowCount: rows.length,
+        ...(cut ? { matchedCount: matched } : {}),
         filters: {
           userId: userId ?? null,
           user: query.user ?? null,
@@ -983,7 +1011,7 @@ auditLogRoutes.get(
 
     c.header('Content-Type', 'text/csv');
     c.header('Content-Disposition', 'attachment; filename="audit-logs.csv"');
-    return c.body(toCsv(rows, { columns: exportColumns, includeDetails }));
+    return c.body(toCsv(rows, { columns: exportColumns, includeDetails, cutOf: cut ? matched : undefined }));
   }
 );
 

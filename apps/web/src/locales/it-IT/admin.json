@@ -1335,7 +1335,8 @@
         "today": "Oggi",
         "last7Days": "Ultimi 7 giorni",
         "last30Days": "Ultimi 30 giorni",
-        "custom": "Personalizzato"
+        "custom": "Personalizzato",
+        "any": "Qualsiasi data"
       },
       "actions": {
         "login": "accesso",
@@ -1395,7 +1396,8 @@
         "action": "Azione",
         "resource": "Risorsa",
         "details": "Dettagli",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Esito"
       },
       "expanded": {
         "fullDetails": "Dettagli completi",
@@ -1412,7 +1414,15 @@
         "previous": "Precedente",
         "page": "Pagina {{page}}",
         "next": "Avanti"
-      }
+      },
+      "results": {
+        "success": "Riuscita",
+        "failure": "Non riuscita",
+        "denied": "Negata"
+      },
+      "object": "log di audit",
+      "exportCut": "Corrispondono {{total}} righe. L'esportazione scrive solo le {{limit}} più recenti e lo indica nel file. Filtra per un periodo più breve per ottenere le altre.",
+      "exportLimit": "Un'esportazione scrive al massimo le {{limit}} righe più recenti. Se ne corrispondono di più, il file lo indica."
     },
     "userActivityReport": {
       "title": "Report attività utente",

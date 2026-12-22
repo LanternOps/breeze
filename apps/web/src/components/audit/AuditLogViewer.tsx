@@ -1,9 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowUpDown,
   ChevronDown,
-  ChevronUp,
   Eye,
   Filter,
   Globe,
@@ -13,18 +11,23 @@ import {
   User,
   X
 } from 'lucide-react';
+import { AUDIT_EXPORT_MAX_ROWS } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
-import { appendFilterParams, hasActiveFilters, type ActiveFilters } from './auditFilterParams';
+import { AuditResultChip } from './AuditResultChip';
+import { appendFilterParams, countActiveFilters, hasActiveFilters, type ActiveFilters } from './auditFilterParams';
 import { navigateTo } from '@/lib/navigation';
 import { formatAuditDetails, useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { extractApiError } from '@/lib/apiError';
 import { showToast } from '../shared/Toast';
+import { EmptyState } from '../shared/EmptyState';
+import { NoMatchState } from '../shared/states/NoMatchState';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -55,31 +58,7 @@ function normalizeAuditEntry(raw: unknown): AuditLogEntry {
   } as AuditLogEntry;
 }
 
-type SortKey = 'timestamp' | 'user' | 'action' | 'resource' | 'details' | 'ipAddress';
-
-type SortConfig = {
-  key: SortKey;
-  direction: 'asc' | 'desc';
-};
-
-const getSortValue = (entry: AuditLogEntry, key: SortKey) => {
-  switch (key) {
-    case 'timestamp':
-      return new Date(entry.timestamp).getTime();
-    case 'user':
-      return entry.user.name.toLowerCase();
-    case 'action':
-      return entry.action.toLowerCase();
-    case 'resource':
-      return entry.resource.toLowerCase();
-    case 'details':
-      return entry.details.toLowerCase();
-    case 'ipAddress':
-      return entry.ipAddress;
-    default:
-      return '';
-  }
-};
+const COLUMN_COUNT = 7;
 
 interface AuditLogViewerProps {
   timezone?: string;
@@ -98,18 +77,17 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
-  const columnLabels: Record<SortKey, string> = {
-    timestamp: t('audit.auditLogViewer.columns.timestamp'),
-    user: t('audit.auditLogViewer.columns.user'),
-    action: t('audit.auditLogViewer.columns.action'),
-    resource: t('audit.auditLogViewer.columns.resource'),
-    details: t('audit.auditLogViewer.columns.details'),
-    ipAddress: t('audit.auditLogViewer.columns.ipAddress')
-  };
-  const [sortConfig, setSortConfig] = useState<SortConfig>({
-    key: 'timestamp',
-    direction: 'desc'
-  });
+  // Newest first is the order of the whole trail. The page holds one part of it,
+  // so an order by another column would sort that part only and is not offered.
+  const columnLabels = [
+    t('audit.auditLogViewer.columns.timestamp'),
+    t('audit.auditLogViewer.columns.user'),
+    t('audit.auditLogViewer.columns.action'),
+    t('audit.auditLogViewer.columns.result'),
+    t('audit.auditLogViewer.columns.resource'),
+    t('audit.auditLogViewer.columns.details'),
+    t('audit.auditLogViewer.columns.ipAddress')
+  ];
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -173,27 +151,6 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     fetchAuditLogs(currentPage, activeFilters);
   }, [fetchAuditLogs, currentPage, activeFilters]);
 
-  const sortedEntries = useMemo(() => {
-    const sorted = [...entries];
-    sorted.sort((a, b) => {
-      const first = getSortValue(a, sortConfig.key);
-      const second = getSortValue(b, sortConfig.key);
-      if (first < second) return sortConfig.direction === 'asc' ? -1 : 1;
-      if (first > second) return sortConfig.direction === 'asc' ? 1 : -1;
-      return 0;
-    });
-    return sorted;
-  }, [entries, sortConfig]);
-
-  const handleSort = (key: SortKey) => {
-    setSortConfig(prev => {
-      if (prev.key === key) {
-        return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
-      }
-      return { key, direction: 'asc' };
-    });
-  };
-
   const handleApplyFilters = (filters: ActiveFilters) => {
     setActiveFilters(filters);
     setCurrentPage(1);
@@ -215,17 +172,6 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       }
       return next;
     });
-  };
-
-  const renderSortIcon = (key: SortKey) => {
-    if (sortConfig.key !== key) {
-      return <ArrowUpDown className="h-4 w-4 text-muted-foreground" />;
-    }
-    return sortConfig.direction === 'asc' ? (
-      <ChevronUp className="h-4 w-4 text-foreground" />
-    ) : (
-      <ChevronDown className="h-4 w-4 text-foreground" />
-    );
   };
 
   const handleExportLogs = async () => {
@@ -261,6 +207,16 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       showToast({ type: 'error', message: stableT('audit.auditLogViewer.errors.export') });
     }
   };
+
+  // -1 = the list skipped the count, so whether the export is cut is not known yet.
+  const exportNote = totalCount > AUDIT_EXPORT_MAX_ROWS
+    ? t('audit.auditLogViewer.exportCut', {
+        limit: formatNumber(AUDIT_EXPORT_MAX_ROWS),
+        total: formatNumber(totalCount),
+      })
+    : totalCount === -1 && entries.length >= pageSize
+      ? t('audit.auditLogViewer.exportLimit', { limit: formatNumber(AUDIT_EXPORT_MAX_ROWS) })
+      : null;
 
   if (isLoading) {
     return (
@@ -332,11 +288,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
             <Filter className="h-4 w-4" />
             {t('audit.auditLogViewer.filters')}
             {hasActiveFilters(activeFilters) && (
-              <span className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
-                {(activeFilters!.actions.length > 0 ? 1 : 0) +
-                  (activeFilters!.resources.length > 0 ? 1 : 0) +
-                  (activeFilters!.userId || activeFilters!.userEmail ? 1 : 0) +
-                  (activeFilters!.search ? 1 : 0)}
+              <span data-testid="audit-filter-count" className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
+                {countActiveFilters(activeFilters)}
               </span>
             )}
           </button>
@@ -344,6 +297,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
             <button
               type="button"
               onClick={handleClearFilters}
+              data-testid="audit-clear-filters"
               className="inline-flex h-10 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 text-sm font-medium text-rose-600 hover:bg-rose-100"
             >
               <X className="h-3.5 w-3.5" />
@@ -361,6 +315,10 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         </div>
       </div>
 
+      {exportNote && (
+        <p className="text-sm text-muted-foreground" data-testid="audit-export-note">{exportNote}</p>
+      )}
+
       {showFilters && (
         <AuditFilters
           initialFilters={activeFilters}
@@ -373,29 +331,35 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr>
-              {Object.entries(columnLabels).map(([key, label]) => (
-                <th key={key} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <button
-                    type="button"
-                    onClick={() => handleSort(key as SortKey)}
-                    className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground"
-                  >
-                    {label}
-                    {renderSortIcon(key as SortKey)}
-                  </button>
+              {columnLabels.map((label, index) => (
+                <th
+                  key={label}
+                  aria-sort={index === 0 ? 'descending' : undefined}
+                  className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                >
+                  {label}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y">
-            {sortedEntries.length === 0 ? (
+            {entries.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  {t('audit.auditLogViewer.empty')}
+                <td colSpan={COLUMN_COUNT}>
+                  {hasActiveFilters(activeFilters) ? (
+                    <NoMatchState
+                      object={t('audit.auditLogViewer.object')}
+                      onClearFilters={handleClearFilters}
+                      variant="plain"
+                      testId="audit-no-match"
+                    />
+                  ) : (
+                    <EmptyState title={t('audit.auditLogViewer.empty')} variant="plain" testId="audit-empty" />
+                  )}
                 </td>
               </tr>
             ) : (
-              sortedEntries.map(entry => {
+              entries.map(entry => {
                 const isExpanded = expandedRows.has(entry.id);
                 const badgeClass = actionBadgeClass(entry.action);
                 return (
@@ -448,6 +412,9 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                         </span>
                       </td>
                       <td className="px-4 py-4 text-sm">
+                        <AuditResultChip result={entry.result} />
+                      </td>
+                      <td className="px-4 py-4 text-sm">
                         <div className="flex items-center gap-2">
                           <Server className="h-4 w-4 text-muted-foreground" />
                           <span className="font-medium text-foreground">{entry.resource}</span>
@@ -483,7 +450,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                     </tr>
                     {isExpanded && (
                       <tr className="bg-muted/20">
-                        <td colSpan={6} className="px-4 pb-4 pt-2 text-sm text-muted-foreground">
+                        <td colSpan={COLUMN_COUNT} className="px-4 pb-4 pt-2 text-sm text-muted-foreground">
                           <div className="grid gap-4 lg:grid-cols-3">
                             <div className="rounded-md border bg-background p-3">
                               <p className="text-xs font-semibold uppercase text-muted-foreground">

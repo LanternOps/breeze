@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appendFilterParams, computeDateRange, hasActiveFilters, type ActiveFilters } from './auditFilterParams';
+import { appendFilterParams, computeDateRange, countActiveFilters, hasActiveFilters, type ActiveFilters } from './auditFilterParams';
 
 const base: ActiveFilters = { datePreset: 'custom', actions: [], resources: [], search: '' };
 
@@ -94,5 +94,24 @@ describe('appendFilterParams user filter is by identity (#9671)', () => {
 
   it('a picked user counts as an active filter', () => {
     expect(hasActiveFilters({ ...base, datePreset: '7d', userId: '11111111-1111-4111-8111-111111111111' })).toBe(true);
+  });
+});
+
+describe('dates count as a filter', () => {
+  it.each([
+    ['any time', { ...base, datePreset: 'any' as const }, 0],
+    ['a custom range with no date yet', base, 0],
+    ['a custom range with one date', { ...base, endDate: '2026-10-20' }, 1],
+    ['the last 7 days', { ...base, datePreset: '7d' as const }, 1],
+    ['dates and actions', { ...base, datePreset: 'today' as const, actions: ['script', 'device'] }, 2],
+  ])('%s', (_name, filters, count) => {
+    expect(countActiveFilters(filters)).toBe(count);
+    expect(hasActiveFilters(filters)).toBe(count > 0);
+  });
+
+  it('any time sends no dates', () => {
+    const params = new URLSearchParams();
+    appendFilterParams(params, { ...base, datePreset: 'any', actions: ['script'] });
+    expect(params.toString()).toBe('action=script');
   });
 });

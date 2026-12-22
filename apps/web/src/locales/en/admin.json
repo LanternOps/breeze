@@ -1335,7 +1335,8 @@
         "today": "Today",
         "last7Days": "Last 7 days",
         "last30Days": "Last 30 days",
-        "custom": "Custom"
+        "custom": "Custom",
+        "any": "Any time"
       },
       "actions": {
         "login": "login",
@@ -1395,7 +1396,8 @@
         "action": "Action",
         "resource": "Resource",
         "details": "Details",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Result"
       },
       "expanded": {
         "fullDetails": "Full Details",
@@ -1412,7 +1414,15 @@
         "previous": "Previous",
         "page": "Page {{page}}",
         "next": "Next"
-      }
+      },
+      "results": {
+        "success": "Succeeded",
+        "failure": "Failed",
+        "denied": "Denied"
+      },
+      "object": "audit logs",
+      "exportCut": "{{total}} lines match. The export writes only the newest {{limit}} and says so in the file. Filter by a shorter date range to get the rest.",
+      "exportLimit": "An export writes at most the newest {{limit}} lines. If more match, the file says so."
     },
     "userActivityReport": {
       "title": "User Activity Report",
