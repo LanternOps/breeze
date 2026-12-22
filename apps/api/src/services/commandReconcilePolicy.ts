@@ -205,6 +205,15 @@ export function typesSupersedingRedelivery(type: string): readonly string[] {
   return PERIPHERAL_POLICY_SYNCS.includes(type) ? PERIPHERAL_POLICY_SYNCS : [type];
 }
 
+/**
+ * The types whose commands an agent must get in the order they were created,
+ * this one among them: it keeps the last it receives (#14401, #14978). None for
+ * every other type.
+ */
+export function typesDeliveredInOrder(type: string): readonly string[] {
+  return type === 'schedule_reboot' ? [type] : typesSupersedingRedelivery(type);
+}
+
 const loggedUnknownTypes = new Set<string>();
 
 /** The policy of one command type. A type nobody classified reads `leave`. */

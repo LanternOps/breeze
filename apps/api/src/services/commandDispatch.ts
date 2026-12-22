@@ -291,18 +291,22 @@ export async function countInFlightCommandsForDevice(
 }
 
 /**
- * Whether the device still has an older command of the same type to be claimed: the rows, and the order,
+ * Whether the device still has an older command of these types to be claimed: the rows, and the order,
  * of the heartbeat claim (`created_at`, inside the delivery deadline).
  */
-export async function hasOlderPendingCommandOfType(commandId: string): Promise<boolean> {
+export async function hasOlderPendingCommand(commandId: string, types: readonly string[]): Promise<boolean> {
   const own = alias(deviceCommands, 'own');
-  const rows = await withSystemDbAccessContext(() =>
-    db
-      .select({ id: deviceCommands.id })
+  // #13913: never automatically prepared. `status` is bound, and only a custom
+  // plan can prove the pending-only partial index usable for it. A count, not a
+  // LIMIT 1: to find one row fast the planner may walk the whole fleet's open
+  // rows by age (idx_device_commands_pending_created) and find none.
+  const [row] = await withSystemDbAccessContext(() =>
+    neverAutoPrepare(db
+      .select({ older: sql<number>`count(*)::int` })
       .from(own)
       .innerJoin(deviceCommands, and(
         eq(deviceCommands.deviceId, own.deviceId),
-        eq(deviceCommands.type, own.type),
+        inArray(deviceCommands.type, [...types]),
         eq(deviceCommands.targetRole, own.targetRole),
         lt(deviceCommands.createdAt, own.createdAt),
       ))
@@ -310,10 +314,9 @@ export async function hasOlderPendingCommandOfType(commandId: string): Promise<b
         eq(own.id, commandId),
         eq(deviceCommands.status, 'pending'),
         or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, new Date())),
-      ))
-      .limit(1),
+      ))),
   );
-  return rows.length > 0;
+  return (row?.older ?? 0) > 0;
 }
 
 /**

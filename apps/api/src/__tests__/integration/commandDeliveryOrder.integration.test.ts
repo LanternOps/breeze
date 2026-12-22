@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withSystemDbAccessContext } from '../../db';
-import { devices } from '../../db/schema';
+import { deviceCommands, devices } from '../../db/schema';
 import * as agentWs from '../../routes/agentWs';
 import { COMMAND_DELIVERY_RECORD_WAIT_MS } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
@@ -64,18 +64,18 @@ afterEach(() => {
 });
 
 /** As a route does it: the row commits, then the push goes out. */
-async function scheduleRestart(n: string): Promise<string> {
-  const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({
-    deviceId, type: 'schedule_reboot', payload: { n, delayMinutes: 5 }, deferDelivery: true,
-  }));
+async function send(type: string, n: string): Promise<{ id: string; delivery: string }> {
+  const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({ deviceId, type, payload: { n }, deferDelivery: true }));
   if (!queued.ok) throw new Error(queued.error);
   const delivered = queued.deliver ? await queued.deliver() : queued;
-  return delivered.ok ? delivered.delivery : delivered.code;
+  if (!delivered.ok) throw new Error(delivered.error);
+  return { id: delivered.command.id, delivery: delivered.delivery };
 }
+const scheduleRestart = async (n: string) => (await send('schedule_reboot', n)).delivery;
 
 async function heartbeat(): Promise<void> {
   const claimed = await withSystemDbAccessContext(() =>
-    claimPendingCommandsForDevice({ deviceId, agentId, installIncarnation }, 10, 'agent'));
+    claimPendingCommandsForDevice({ deviceId, agentId, installIncarnation }, 10, 'agent', undefined, { peripheralPolicyProtocolVersion: 2 }));
   received.push(...claimed.map(({ payload }) => (payload as { n: string }).n));
 }
 
@@ -210,5 +210,63 @@ describe('two restart schedules when the socket is replaced while the older one 
     expect([await older, newer]).toEqual(['not_connected', 'not_recorded']);
     await heartbeat();
     expect(received).toEqual(['older', 'newer']);
+  });
+});
+
+describe('a setting queued while the agent was away, and a newer one sent after it came back', () => {
+  const setStatus = (status: 'online' | 'offline') => getTestDb().update(devices).set({ status }).where(eq(devices.id, deviceId));
+  const queueWhileAway = async (type: string) => {
+    await setStatus('offline');
+    const older = await send(type, 'older');
+    expect(older.delivery).toBe('queued_offline');
+    await setStatus('online');
+    return older.id;
+  };
+  const change = (id: string, values: Partial<typeof deviceCommands.$inferInsert>) =>
+    getTestDb().update(deviceCommands).set(values).where(eq(deviceCommands.id, id));
+
+  it.each([
+    ['schedule_reboot', 'schedule_reboot'],
+    ['set_auto_update', 'set_auto_update'],
+    ['apply_browser_policy', 'apply_browser_policy'],
+    ['set_log_level', 'set_log_level'],
+    ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+    ['peripheral_policy_sync_v2', 'peripheral_policy_sync'],
+  ].flatMap(([older, newer]) => ['off', 'on'].map((stage) => [older!, newer!, stage] as const)))('%s, then %s, switch %s: the agent gets the older one first', async (olderType, newerType, stage) => {
+    vi.stubEnv('COMMAND_RECONCILE', stage);
+    await queueWhileAway(olderType);
+    expect((await send(newerType, 'newer')).delivery).toBe('queued_live');
+    await heartbeat();
+    expect(received).toEqual(['older', 'newer']);
+  });
+
+  it('one of another type, or of another device, holds nothing back', async () => {
+    await queueWhileAway('apply_browser_policy');
+    expect((await send('set_auto_update', 'newer')).delivery).toBe('delivered');
+    expect((await send('refresh_inventory', 'also')).delivery).toBe('delivered');
+    expect(received).toEqual(['newer', 'also']);
+  });
+
+  const past = () => new Date(Date.now() - 1_000);
+  it.each([
+    ['expired', () => ({ deliverBy: past() })],
+    ['was cancelled', () => ({ status: 'cancelled' as const, completedAt: new Date() })],
+    ['was reaped', () => ({ status: 'failed' as const, completedAt: new Date() })],
+  ])('the newer one goes out at once when the older one %s', async (_name, ended) => {
+    await change(await queueWhileAway('set_auto_update'), ended());
+    expect((await send('set_auto_update', 'newer')).delivery).toBe('delivered');
+    expect(received).toEqual(['newer']);
+  });
+
+  it.each([
+    ['expired', () => ({ deliverBy: past() })],
+    ['was cancelled', () => ({ status: 'cancelled' as const, completedAt: new Date() })],
+    ['was reaped', () => ({ status: 'failed' as const, completedAt: new Date() })],
+  ])('the newer one, already waiting, goes with the next heartbeat when the older one %s', async (_name, ended) => {
+    const older = await queueWhileAway('set_auto_update');
+    expect((await send('set_auto_update', 'newer')).delivery).toBe('queued_live');
+    await change(older, ended());
+    await heartbeat();
+    expect(received).toEqual(['newer']);
   });
 });

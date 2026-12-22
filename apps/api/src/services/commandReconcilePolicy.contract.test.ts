@@ -4,6 +4,7 @@ import { COMMAND_OFFLINE_POLICY_REGISTRY } from './commandOfflinePolicy';
 import {
   COMMAND_RECONCILE_POLICY_REGISTRY,
   reconcilePolicyFor,
+  typesDeliveredInOrder,
   typesSupersedingRedelivery,
   type ReconcilePolicy,
 } from './commandReconcilePolicy';
@@ -77,6 +78,17 @@ describe('command reconcile policy registry', () => {
       peripheral_policy_sync_v2: ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
     });
     expect(typesSupersedingRedelivery('no_such_type')).toEqual([]);
+  });
+
+  it('an agent must get exactly these in the order they were created: the ones where the newest wins, and restart schedules', () => {
+    const ordered = Object.fromEntries(Object.keys(COMMAND_RECONCILE_POLICY_REGISTRY)
+      .map((type) => [type, typesDeliveredInOrder(type)] as const)
+      .filter(([, types]) => types.length > 0));
+    expect(ordered).toEqual({
+      schedule_reboot: ['schedule_reboot'],
+      ...Object.fromEntries(APPROVED.resend_unless_superseded.map((type) => [type, typesSupersedingRedelivery(type)])),
+    });
+    expect(typesDeliveredInOrder('no_such_type')).toEqual([]);
   });
 
   it('a type missing from the registry reads leave, and is logged once', () => {
