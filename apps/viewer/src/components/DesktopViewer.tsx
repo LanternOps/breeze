@@ -1,11 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { open as openExternal } from '@tauri-apps/plugin-shell';
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { type ConnectionParams } from '@breeze/remote-desktop-ui';
+import { type ConnectionParams, type RemoteDesktopHost } from '@breeze/remote-desktop-ui';
 import { exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '@breeze/remote-desktop-ui';
 import { createSessionHangUp, hangUpThenClose } from '@breeze/remote-desktop-ui';
-import { createNativeSessionEnd } from '../lib/nativeSessionEnd';
 import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '@breeze/remote-desktop-ui';
 import { IceFailureBudget, neverConnectedStopStep } from '@breeze/remote-desktop-ui';
 import { AGENT_MOVED_TEXT, errorCardFor, handleVncAgentMoved, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '@breeze/remote-desktop-ui';
@@ -40,7 +36,6 @@ import { ReliableInputRouter } from '@breeze/remote-desktop-ui';
 import { GeometryHold } from '@breeze/remote-desktop-ui';
 import { DEFAULT_WHEEL_ACCUMULATOR, wheelDeltaToSteps } from '@breeze/remote-desktop-ui';
 import { ClipboardSync, type ClipboardSyncState } from '@breeze/remote-desktop-ui';
-import { createTauriClipboardIO } from '../lib/clipboardIO';
 import { clipboardFailureMessage, type ClipboardChipInput } from '@breeze/remote-desktop-ui';
 import { parseClipboardPolicy, type VncClipboardState } from '@breeze/remote-desktop-ui';
 import {
@@ -74,7 +69,7 @@ import {
 import { mediaClassName, scrollerClassName, scaleCanvasCoords, type ViewScaling } from '@breeze/remote-desktop-ui';
 import type { StatsSample } from '@breeze/remote-desktop-ui';
 import { statsOverlayRows } from '@breeze/remote-desktop-ui';
-import { getTauriPrefsStore, loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '../lib/devicePrefs';
+import { loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '../lib/devicePrefs';
 import { DEFAULT_KEYBOARD_MODE, effectiveKeyboardMode, keyboardModeSupport, type KeyboardMode } from '@breeze/remote-desktop-ui';
 import { CompositionCapture, deliverComposedText } from '@breeze/remote-desktop-ui';
 import { captureFramePng, screenshotFailureMessage } from '@breeze/remote-desktop-ui';
@@ -99,10 +94,11 @@ function toggleDocumentFullscreen(): void {
   // toggleFullscreen) so a "hotkey does nothing" report is diagnosable.
   fs.catch((err) => console.warn('Fullscreen hotkey failed:', err));
 }
-const clipboardIO = createTauriClipboardIO();
 
 interface Props {
   params: ConnectionParams;
+  /** One per window, never a new object per render: effects depend on it. */
+  host: RemoteDesktopHost;
   onDisconnect: () => void;
   onError: (msg: string) => void;
 }
@@ -205,7 +201,7 @@ function exchangeDesktopConnectCodeOnce(
   return promise;
 }
 
-export default function DesktopViewer({ params, onDisconnect, onError }: Props) {
+export default function DesktopViewer({ params, host, onDisconnect, onError }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const wsRef = useRef<WebSocketSessionWrapper | null>(null);
@@ -216,6 +212,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   const webrtcAttemptsRef = useRef(createAttemptGeneration());
   const transportRef = useRef<Transport | null>(null);
   const wsCleanupRef = useRef<(() => void) | null>(null);
+  // #12129: every assignment goes through host.sessionEnd.track, which tells the
+  // host which session to end when the window closes.
   const authRef = useRef<AuthenticatedConnectionParams | null>(null);
   const cancelledRef = useRef(false);
   const webrtcFallbackAttemptedRef = useRef(false);
@@ -283,9 +281,6 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   const userDisconnectRef = useRef(false);
   // #11931: sends End once per session from the viewer's own Disconnect.
   const hangUpRef = useRef(createSessionHangUp());
-  // #12129: tells the native close hook which session to end when the window
-  // closes. Every assignment to authRef goes through its `track`.
-  const nativeSessionEndRef = useRef(createNativeSessionEnd());
   // Set while handleDisconnect waits for End, so a second click does nothing.
   const hangingUpRef = useRef(false);
   // #12129: bumped by every connect effect run (a new session, or this window
@@ -589,8 +584,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         },
         // The policy rides on the tunnel info; without one the clipboard stays off.
         clipboard: {
-          readLocalText: () => clipboardIO.readText(),
-          writeLocalText: (text) => clipboardIO.writeText(text),
+          readLocalText: () => host.clipboard.readText(),
+          writeLocalText: (text) => host.clipboard.writeText(text),
           hasFocus: () => document.hasFocus(),
           onChange: (s) => {
             if (!isStale()) setVncClipboardState(s);
@@ -621,7 +616,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       setErrorMessage(err instanceof Error ? err.message : 'VNC connect failed');
       return false;
     }
-  }, [setTransportState]);
+  }, [host, setTransportState]);
 
   useEffect(() => {
     showRemoteCursorRef.current = showRemoteCursor;
@@ -759,7 +754,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           // endpoint instead of reusing a stale (or worse, tunnel-shaped)
           // id. The tunnel id is tracked in activeVncTunnelIdRef below.
           tunnelAuth = { ...auth, sessionId: '', accessToken: body.accessToken };
-          authRef.current = nativeSessionEndRef.current.track(tunnelAuth);
+          authRef.current = host.sessionEnd.track(tunnelAuth);
         } else {
           tunnel = await createVncTunnel(auth.deviceId, { apiUrl: auth.apiUrl, accessToken: auth.accessToken });
         }
@@ -784,7 +779,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           }
           const { sessionId, accessToken } = await res.json() as { sessionId: string; accessToken: string };
           webrtcAuth = { ...auth, sessionId, accessToken };
-          authRef.current = nativeSessionEndRef.current.track(webrtcAuth);
+          authRef.current = host.sessionEnd.track(webrtcAuth);
         }
         const ok = await connectWebRTCRef.current(webrtcAuth);
         if (!ok) throw new Error('WebRTC connect failed');
@@ -806,7 +801,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       switchingToRef.current = null;
       setSwitchingTo(null);
     }
-  }, [connectVncTransport, setTransportState]);
+  }, [host, connectVncTransport, setTransportState]);
 
   // ── WebRTC connection ──────────────────────────────────────────────
 
@@ -876,7 +871,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           clipboardSyncRef.current?.close();
           const sync = new ClipboardSync({
             channel,
-            io: clipboardIO,
+            io: host.clipboard,
             hasFocus: () => document.hasFocus(),
             lastInputAt: () => lastRemoteInputAtRef.current,
             lastCopyIntentAt: () => lastCopyIntentAtRef.current,
@@ -924,7 +919,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     // Hostname is already set from the exchange response before connectWebRTC is called.
     // Connection state will flip to 'connected' via onConnected callback.
     return true;
-  }, [defaultTargetSessionId, markWebRTCUnusable]);
+  }, [host, defaultTargetSessionId, markWebRTCUnusable]);
 
   // Keep the forward ref in sync so switchTransport can call the latest version.
   connectWebRTCRef.current = connectWebRTC;
@@ -950,9 +945,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         setStatus('connected');
         setHostname(deviceHostname);
         if (osType) setRemoteOs(osType);
-        invoke('update_session_hostname', { hostname: deviceHostname }).catch((err) => {
-          console.warn('Failed to update session hostname:', err);
-        });
+        host.setTitle(deviceHostname);
         setConnectedAt(new Date());
         setErrorMessage(null);
         canvasRef.current?.focus();
@@ -1016,7 +1009,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     setTransportState('websocket');
 
     return wsCleanupRef.current;
-  }, [onError]);
+  }, [host, onError]);
 
   // ── Reconnect logic (refs to break circular deps with hooks defined later) ──
 
@@ -1276,7 +1269,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     sessionGenerationRef.current += 1;
     hangingUpRef.current = false;
     reconnectInFlightRef.current = false;
-    authRef.current = nativeSessionEndRef.current.track(null);
+    authRef.current = host.sessionEnd.track(null);
     wheelAccRef.current = DEFAULT_WHEEL_ACCUMULATOR;
     setCursorStreamActive(false);
 
@@ -1312,7 +1305,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           onError('Invalid or expired VNC connect code');
           return;
         }
-        authRef.current = nativeSessionEndRef.current.track({
+        authRef.current = host.sessionEnd.track({
           sessionId: '',
           apiUrl: params.apiUrl,
           accessToken: exchange.accessToken,
@@ -1367,15 +1360,12 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           accessToken: exchange.accessToken,
           ...(params.deviceId ? { deviceId: params.deviceId } : {}),
         };
-        authRef.current = nativeSessionEndRef.current.track(authParams);
+        authRef.current = host.sessionEnd.track(authParams);
 
         // Set hostname + OS from exchange response (available for all transports)
         if (exchange.hostname) {
           setHostname(exchange.hostname);
-          // Window title set from Rust in update_session_hostname
-          invoke('update_session_hostname', { hostname: exchange.hostname }).catch((err) => {
-            console.warn('Failed to update session hostname:', err);
-          });
+          host.setTitle(exchange.hostname);
         }
         if (exchange.osType) {
           setRemoteOs(exchange.osType);
@@ -1475,12 +1465,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
 
 	      if (sessionRegisteredRef.current) {
 	        sessionRegisteredRef.current = false;
-	        invoke('unregister_session').catch((err) => {
-	          console.error('Failed to unregister desktop session on unmount:', err);
-	        });
+	        host.unregisterSession('unmount');
 	      }
 	    };
-	  }, [connectWebRTC, connectWebSocket, connectVncTransport, onError, params, stopReconnect, enterSessionEnded]);
+	  }, [host, connectWebRTC, connectWebSocket, connectVncTransport, onError, params, stopReconnect, enterSessionEnded]);
 
   // Mark a window as "session active" only when fully connected.
   // Pass session_id so Rust can detect duplicate deep links for the same session.
@@ -1488,29 +1476,22 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
 	    if (status === 'connected' && !sessionRegisteredRef.current) {
 	      sessionRegisteredRef.current = true;
 	      if (params.mode === 'desktop') {
-	        invoke('register_session', { sessionId: params.sessionId }).catch((err) => {
-	          console.error('Failed to register desktop session:', err);
-	        });
+	        host.registerSession(params.sessionId);
 	        if (params.deviceId) {
-	          invoke('register_device', { deviceId: params.deviceId }).catch((err) => {
-	            console.error('Failed to register desktop device:', err);
-	          });
+	          host.registerDevice(params.deviceId);
 	        }
 	      } else {
 	        // VNC mode: register by deviceId so duplicate-link detection works.
-	        invoke('register_device', { deviceId: params.deviceId }).catch((err) => {
-	          console.error('Failed to register vnc device:', err);
-	        });
+	        host.registerDevice(params.deviceId, 'vnc');
 	      }
 	      return;
 	    }
 	    if (status !== 'connected' && status !== 'reconnecting' && sessionRegisteredRef.current) {
 	      sessionRegisteredRef.current = false;
-	      invoke('unregister_session').catch((err) => {
-	        console.error('Failed to unregister desktop session:', err);
-	      });
+	      host.unregisterSession();
 	    }
 	  }, [
+	    host,
 	    status,
 	    params.mode,
 	    params.mode === 'desktop' ? params.sessionId : params.tunnelId,
@@ -2337,20 +2318,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     // Reset before the awaits below: view-only switched on during them sets
     // it, and that must not be undone here.
     pasteCancelRef.current = false;
-    let text: string;
-    try {
-      // Use Tauri native clipboard to bypass macOS "Allow Paste" prompt
-      const { readText } = await import('@tauri-apps/plugin-clipboard-manager');
-      text = await readText();
-    } catch (tauriErr) {
-      console.warn('Tauri clipboard read failed, trying browser API:', tauriErr);
-      try {
-        text = await navigator.clipboard.readText();
-      } catch (browserErr) {
-        console.warn('Browser clipboard read also failed:', browserErr);
-        return;
-      }
-    }
+    const text = await host.readPasteText();
     if (!text) return;
 
     // The handshake is sent the moment the control channel opens, but a paste
@@ -2387,7 +2355,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       console.warn('Paste Text failed:', err);
       setPasteNotice('Paste failed — the text could not be sent to the remote machine.');
     }
-  }, [sendInputFn]);
+  }, [host, sendInputFn]);
 
   // Clear the paste notice on a timer so it reads as a transient alert rather
   // than sticky chrome the operator has to dismiss.
@@ -2785,8 +2753,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
 
   // Per-device prefs (#8241): local only, keyed by the deep link's device id.
   const rememberDevicePrefs = useCallback((patch: DevicePrefs) => {
-    void getTauriPrefsStore().then((store) => saveDevicePrefs(store, params.deviceId, patch));
-  }, [params.deviceId]);
+    void saveDevicePrefs(host.prefs, params.deviceId, patch);
+  }, [host, params.deviceId]);
 
   const handleToggleAudio = useCallback(() => {
     const newEnabled = !audioEnabled;
@@ -2889,16 +2857,16 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       return;
     }
     try {
-      await clipboardIO.writeImage(new Uint8Array(await blob.arrayBuffer()), 'png');
+      await host.clipboard.writeImage(new Uint8Array(await blob.arrayBuffer()), 'png');
       setStatusNotice('Screenshot copied to the clipboard.');
     } catch (err) {
       console.warn('Screenshot copy failed:', err);
       setPasteNotice(screenshotFailureMessage('copy', err));
     }
-  }, [captureScreenshot]);
+  }, [host, captureScreenshot]);
 
-  // Written by the viewer process to a local folder it chooses; the file
-  // name is generated there too. Nothing leaves this machine.
+  // The host picks where it goes (the native viewer also picks the file
+  // name) and says where that was. Nothing leaves this machine.
   const handleSaveScreenshot = useCallback(async () => {
     const blob = await captureScreenshot();
     if (!blob) {
@@ -2907,13 +2875,13 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     }
     try {
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      const path = await invoke<string>('save_screenshot', bytes);
+      const path = await host.saveScreenshot(bytes, 'breeze-screenshot.png');
       setStatusNotice(`Screenshot saved to ${path}`);
     } catch (err) {
       console.warn('Screenshot save failed:', err);
       setPasteNotice(screenshotFailureMessage('save', err));
     }
-  }, [captureScreenshot]);
+  }, [host, captureScreenshot]);
 
   const applyViewScaling = useCallback((mode: ViewScaling) => {
     viewScalingRef.current = mode;
@@ -2925,8 +2893,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     keyboardModeChosenRef.current = true;
     // The release and capture reset run in the mode-change effect.
     setKeyboardMode(mode);
-    void getTauriPrefsStore().then((store) => saveKeyboardMode(store, params.deviceId, mode));
-  }, [params.deviceId]);
+    void saveKeyboardMode(host.prefs, params.deviceId, mode);
+  }, [host, params.deviceId]);
 
   const handleViewScalingChange = useCallback((mode: ViewScaling) => {
     applyViewScaling(mode);
@@ -2937,8 +2905,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   // was, or when the store cannot be read.
   useEffect(() => {
     let cancelled = false;
-    void getTauriPrefsStore().then(async (store) => {
-      const prefs = await loadDevicePrefs(store, params.deviceId);
+    void (async () => {
+      const prefs = await loadDevicePrefs(host.prefs, params.deviceId);
       if (cancelled) return;
       if (prefs.remapCmdCtrl !== undefined) {
         // Anything held went down under the old mapping.
@@ -2947,11 +2915,11 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       }
       if (prefs.viewScaling) applyViewScaling(prefs.viewScaling);
       if (prefs.audio) setPendingAudioRestore(true);
-      const mode = await loadKeyboardMode(store, params.deviceId);
+      const mode = await loadKeyboardMode(host.prefs, params.deviceId);
       if (!cancelled && !keyboardModeChosenRef.current) setKeyboardMode(mode);
-    });
+    })();
     return () => { cancelled = true; };
-  }, [params.deviceId, applyViewScaling]);
+  }, [host, params.deviceId, applyViewScaling]);
 
   // Audio goes back on through the toggle itself, so the agent is told and
   // a refused play() resets the button, exactly as for a click.
@@ -2990,31 +2958,20 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   // #11931 / #12129: closing the window (title-bar close, Close Window, and
   // the close that handleDisconnect ends with) is how a technician usually
   // hangs up. Rust owns that close (src-tauri/src/session_end.rs): it holds
-  // it, sends End for the session armed through nativeSessionEndRef, then
-  // destroys the window, so this works even when the page is hung. Do NOT add
-  // an onCloseRequested listener here: with one registered, Tauri holds every
-  // close until the page destroys the window itself. Quitting the app does not
-  // come through the close and still ends as `peer_disconnected`.
+  // it, sends End for the session armed through host.sessionEnd, then
+  // destroys the window, so this works even when the page is hung.
+  // host.onCloseRequested only reports that close; it never holds it. Quitting
+  // the app does not come through the close and still ends as
+  // `peer_disconnected`.
   //
   // While Rust waits for End (at most END_DESKTOP_SESSION_TIMEOUT_MS), the
   // session may already have ended on the API; stop reconnecting meanwhile.
   useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    getCurrentWebviewWindow().listen('session-window-closing', () => {
+    return host.onCloseRequested(async () => {
       userDisconnectRef.current = true;
       stopReconnect();
-    }).then((fn) => {
-      if (disposed) fn();
-      else unlisten = fn;
-    }).catch((err) => {
-      console.warn('Could not listen for the window closing:', err);
     });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, [stopReconnect]);
+  }, [host, stopReconnect]);
 
   const handleDisconnect = useCallback(() => {
     if (hangingUpRef.current) return;
@@ -3024,9 +2981,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     reconnectInFlightRef.current = false;
     if (sessionRegisteredRef.current) {
       sessionRegisteredRef.current = false;
-      invoke('unregister_session').catch((err) => {
-        console.error('Failed to unregister desktop session on disconnect:', err);
-      });
+      host.unregisterSession('disconnect');
     }
     releaseAllKeys();
 
@@ -3078,13 +3033,13 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       // change the record and would only delay the close by up to 2 s.
       hangUp: async () => {
         await hangUpRef.current(auth);
-        await nativeSessionEndRef.current.disarm(auth?.sessionId);
+        await host.sessionEnd.disarm(auth?.sessionId);
       },
       closers,
       isCurrent: () => sessionGenerationRef.current === generation,
       onDone: onDisconnect,
     });
-  }, [onDisconnect, releaseAllKeys, stopReconnect]);
+  }, [host, onDisconnect, releaseAllKeys, stopReconnect]);
 
   // ── Render ─────────────────────────────────────────────────────────
 
@@ -3375,7 +3330,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
                 </button>}
                 {errorDocsUrl && <button
                   onClick={() => {
-                    openExternal(errorDocsUrl).catch((err) => console.warn('Could not open the docs link:', err));
+                    host.openExternal(errorDocsUrl).catch((err) => console.warn('Could not open the docs link:', err));
                   }}
                   className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-white"
                 >
