@@ -116,7 +116,6 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
       sku, price === before[sku] ? after[sku] ?? price : price,
     ])));
     // Only a new prefill rule re-prices; new results are priced by applyResults.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillFor]);
 
   const runSearch = useCallback(async (term: string, mode: LookupSource, stockOnly: boolean) => {

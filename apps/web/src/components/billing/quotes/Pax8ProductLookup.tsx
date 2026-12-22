@@ -71,7 +71,6 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
       return [id, price === before(term) ? defaultSellPrice(term) : price];
     })));
     // Only a new pricing rule re-prices; a term change sets its own price.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultSellPrice]);
 
   // Read when the pricing arrives: a markup that is read meanwhile counts.
