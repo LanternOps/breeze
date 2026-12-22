@@ -2162,7 +2162,6 @@
     },
     "errors": {
       "loadForwarding": "Günlük yönlendirme ayarları yüklenemedi",
-      "load": "Ayarlar yüklenemedi",
       "saveForwarding": "Günlük yönlendirme ayarları kaydedilemedi",
       "save": "Ayarlar kaydedilemedi"
     }

@@ -61,7 +61,7 @@ describe('OrgBrandingEditor', () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: { customCss: null } }));
     const onSave = vi.fn();
     render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onSave={onSave} saveBlockedMessage="Archived." />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('branding-save')).toBeEnabled());
     fireEvent.click(screen.getByTestId('branding-save'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Archived.', type: 'error' }));
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
@@ -181,6 +181,19 @@ describe('OrgBrandingEditor', () => {
   // Review finding (#5982): a failed initial load must never let Save silently
   // overwrite the admin's real persisted CSS with the seeded placeholder.
   describe('load failure guard', () => {
+    it('offers no Save before the portal settings were read', async () => {
+      let answer!: (response: Response) => void;
+      fetchMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+      const onSave = vi.fn();
+      render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onSave={onSave} />);
+      expect(screen.getByTestId('branding-save')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('branding-save'));
+      expect(onSave).not.toHaveBeenCalled();
+      answer(makeJsonResponse({ data: { customCss: '.a{}' } }));
+      await waitFor(() => expect(screen.getByTestId('branding-save')).toBeEnabled());
+      expect(getCustomCssTextarea().value).toBe('.a{}');
+    });
+
     it('a non-2xx load response disables the textarea, toasts, and blocks Save from PATCHing', async () => {
       fetchMock.mockResolvedValue(makeJsonResponse({ error: 'boom' }, false, 500));
       render(<OrgBrandingEditor organizationName="Acme Systems" orgId={ORG_ID} />);
@@ -191,11 +204,8 @@ describe('OrgBrandingEditor', () => {
 
       showToast.mockClear();
       fetchMock.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: 'Save branding' }));
-
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error', message: expect.stringContaining('not saved') })
-      ));
+      expect(screen.getByTestId('branding-save')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('branding-save'));
       expect(fetchMock).not.toHaveBeenCalledWith(
         `/orgs/organizations/${ORG_ID}/portal-settings`,
         expect.objectContaining({ method: 'PATCH' })
@@ -209,9 +219,8 @@ describe('OrgBrandingEditor', () => {
       await waitFor(() => expect(getCustomCssTextarea().disabled).toBe(true));
 
       fetchMock.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: 'Save branding' }));
-
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(screen.getByTestId('branding-save')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('branding-save'));
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -227,8 +236,8 @@ describe('OrgBrandingEditor', () => {
       await waitFor(() => expect(getCustomCssTextarea().disabled).toBe(true));
 
       fetchMock.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: 'Save branding' }));
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(screen.getByTestId('branding-save')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('branding-save'));
       expect(fetchMock).not.toHaveBeenCalled();
     });
 

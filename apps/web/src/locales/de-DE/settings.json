@@ -2162,7 +2162,6 @@
     },
     "errors": {
       "loadForwarding": "Die Protokollweiterleitungseinstellungen konnten nicht geladen werden",
-      "load": "Die Einstellungen konnten nicht geladen werden",
       "saveForwarding": "Die Protokollweiterleitungseinstellungen konnten nicht gespeichert werden",
       "save": "Einstellungen konnten nicht gespeichert werden"
     }

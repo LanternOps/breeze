@@ -2162,7 +2162,6 @@
     },
     "errors": {
       "loadForwarding": "Failed to load log forwarding settings",
-      "load": "Failed to load settings",
       "saveForwarding": "Failed to save log forwarding settings",
       "save": "Failed to save settings"
     }

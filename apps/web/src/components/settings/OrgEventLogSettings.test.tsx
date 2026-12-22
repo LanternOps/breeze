@@ -157,3 +157,36 @@ describe('OrgEventLogSettings: org scoping', () => {
     expect(onFailedSave).not.toHaveBeenCalled();
   });
 });
+
+describe('OrgEventLogSettings: a failed read', () => {
+  const failed = (status: number) => ({ ok: false, status, json: vi.fn().mockResolvedValue({}) }) as unknown as Response;
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('shows the error with Retry in place of the form, and the form once it was read', async () => {
+    fetchMock.mockResolvedValue(failed(500));
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    const retry = await screen.findByTestId('org-event-log-error-retry');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+
+    loadWith({ enabled: true, elasticsearchUrl: 'https://es.test:9200', indexPrefix: 'breeze-logs' });
+    fireEvent.click(retry);
+    expect(await screen.findByDisplayValue('https://es.test:9200')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox')).toBeChecked();
+    expect(screen.queryByTestId('org-event-log-error')).toBeNull();
+  });
+
+  it('a failed save keeps the form and what was typed', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://es.test:9200', indexPrefix: 'breeze-logs' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    fireEvent.change(await screen.findByDisplayValue('https://es.test:9200'), { target: { value: 'https://new.test:9200' } });
+    fetchMock.mockResolvedValue(failed(500));
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(await screen.findByText('Failed to save log forwarding settings')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('https://new.test:9200')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-event-log-error')).toBeNull();
+  });
+});

@@ -2162,7 +2162,6 @@
     },
     "errors": {
       "loadForwarding": "Falha ao carregar as configurações de encaminhamento de logs",
-      "load": "Falha ao carregar as configurações",
       "saveForwarding": "Falha ao salvar as configurações de encaminhamento de logs",
       "save": "Falha ao salvar as configurações"
     }

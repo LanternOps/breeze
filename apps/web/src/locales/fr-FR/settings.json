@@ -2162,7 +2162,6 @@
     },
     "errors": {
       "loadForwarding": "Impossible de charger les paramètres de redirection de journaux",
-      "load": "Impossible de charger les paramètres",
       "saveForwarding": "Impossible d’enregistrer les paramètres de redirection des journaux",
       "save": "Impossible d’enregistrer les paramètres"
     }

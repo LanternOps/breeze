@@ -2162,7 +2162,6 @@
     },
     "errors": {
       "loadForwarding": "Caricamento impostazioni di inoltro log non riuscito",
-      "load": "Caricamento impostazioni non riuscito",
       "saveForwarding": "Salvataggio impostazioni di inoltro log non riuscito",
       "save": "Salvataggio impostazioni non riuscito"
     }

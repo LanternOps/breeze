@@ -2162,7 +2162,6 @@
     },
     "errors": {
       "loadForwarding": "No se pudo cargar la configuración de reenvío de registros",
-      "load": "No se pudo cargar la configuración",
       "saveForwarding": "No se pudo guardar la configuración de reenvío de registros",
       "save": "No se pudo guardar la configuración"
     }
