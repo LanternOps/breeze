@@ -293,8 +293,9 @@ export function profilePatch(profile: ApiDiscoveryProfile, next: DiscoveryProfil
   const schedule = formScheduleToApi(next.schedule);
   if (schedule && !same(schedule, formScheduleToApi(initial.schedule))) patch.schedule = schedule;
   const { community } = next.snmp;
-  if (community === false) patch.snmpCommunities = [];
-  else if (community !== null && communityList(community).length > 0) patch.snmpCommunities = communityList(community);
+  // Beside v3 the form has the field only when communities are stored.
+  const typed = community && (next.snmp.version !== 'v3' || initial.snmp.community === null) ? communityList(community) : [];
+  if (community === false || typed.length > 0) patch.snmpCommunities = typed;
   const login = changedLogin(singleLogin(profile.snmpCredentials), initial.snmp, next.snmp);
   if (login) patch.snmpCredentials = login;
   // Two people: the API refuses an edit of the login when the profile was changed since it was read.

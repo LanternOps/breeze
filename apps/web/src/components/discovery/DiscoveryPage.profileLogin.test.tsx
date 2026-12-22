@@ -306,6 +306,16 @@ describe('Discovery profile: from v2c to v3', () => {
     expect(await save()).toEqual({ name: 'Renamed' });
   });
 
+  it('a community typed before the change is not sent once its field is gone', async () => {
+    await openEditor({ snmpCommunities: [], snmpCredentials: V2C });
+    type(COMMUNITY, 'typed');
+    type('SNMP version', 'v3');
+    expect(screen.queryByLabelText(COMMUNITY)).toBeNull();
+    type('Username', 'monitor');
+    type('Auth passphrase', 'typed-auth');
+    expect(await save()).not.toHaveProperty('snmpCommunities');
+  });
+
   it('a profile that is v3 already keeps its communities without a question', async () => {
     await openEditor({ snmpCredentials: V3 });
     expect(screen.getByTestId('discovery-profile-community-stored')).toBeInTheDocument();
