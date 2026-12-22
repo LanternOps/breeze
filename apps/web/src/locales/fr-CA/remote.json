@@ -287,9 +287,9 @@
       "loadDirectory": "Impossible de charger le répertoire",
       "move": "Impossible de déplacer l’élément",
       "readFile": "Impossible de lire le fichier",
-      "readTarget": "Impossible de lire le dossier de destination. Rien n'a été copié ni déplacé.",
+      "readTarget": "Impossible de lire le dossier de destination. Rien n'a été copié, déplacé ni téléversé.",
       "sameFolder": "Les éléments choisis sont déjà dans ce dossier.",
-      "targetTooLarge": "Le dossier de destination contient plus d'éléments que l'appareil ne peut en lister; on ne sait donc pas quels noms y existent déjà. Rien n'a été copié ni déplacé.",
+      "targetTooLarge": "Le dossier de destination contient plus d'éléments que l'appareil ne peut en lister; on ne sait donc pas quels noms y existent déjà. Rien n'a été copié, déplacé ni téléversé.",
       "upload": "Impossible de téléverser",
       "uploadTimeout": "Le téléversement a expiré après 2 minutes. Le fichier pourrait tout de même avoir été enregistré sur l’appareil — actualisez pour le vérifier.",
       "uploadUnknown": "Il n'y a pas eu de réponse claire; le fichier a peut-être été écrit. Vérifiez le dossier avant de réessayer."

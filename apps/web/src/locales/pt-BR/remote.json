@@ -287,9 +287,9 @@
       "loadDirectory": "Falha ao carregar a pasta",
       "move": "Falha ao mover",
       "readFile": "Falha ao ler o arquivo",
-      "readTarget": "Não foi possível ler a pasta de destino. Nada foi copiado nem movido.",
+      "readTarget": "Não foi possível ler a pasta de destino. Nada foi copiado, movido nem enviado.",
       "sameFolder": "Os itens escolhidos já estão nesta pasta.",
-      "targetTooLarge": "A pasta de destino contém mais itens do que o dispositivo consegue listar, por isso não se sabe quais nomes já existem nela. Nada foi copiado nem movido.",
+      "targetTooLarge": "A pasta de destino contém mais itens do que o dispositivo consegue listar, por isso não se sabe quais nomes já existem nela. Nada foi copiado, movido nem enviado.",
       "upload": "Falha ao enviar",
       "uploadTimeout": "O envio expirou após 2 minutos. O arquivo ainda pode ser gravado no dispositivo — atualize para verificar.",
       "uploadUnknown": "Não houve uma resposta clara, por isso o arquivo pode ter sido gravado. Verifique a pasta antes de tentar novamente."

@@ -12,7 +12,7 @@ type ReplaceNamesDialogProps = {
   onClose: () => void;
 };
 
-/** Asked before a copy or a move that would write over what is in the target folder. */
+/** Asked before a copy, a move or an upload that would write over what is in the target folder. */
 export default function ReplaceNamesDialog({ names, folder, onReplace, onSkip, onClose }: ReplaceNamesDialogProps) {
   const { t } = useTranslation('remote');
   const heading = t('replaceNamesDialog.heading', { count: names.length });
@@ -25,8 +25,8 @@ export default function ReplaceNamesDialog({ names, folder, onReplace, onSkip, o
       </div>
       <p className="mt-2 break-all text-sm text-muted-foreground">{folder}</p>
       <ul data-testid="replace-names-list" className="mt-3 max-h-48 divide-y overflow-auto rounded-md border bg-muted/30">
-        {names.map((name) => (
-          <li key={name} className="truncate px-3 py-2 text-sm" title={name}>{name}</li>
+        {names.map((name, index) => (
+          <li key={index} className="truncate px-3 py-2 text-sm" title={name}>{name}</li>
         ))}
       </ul>
       <p className="mt-3 text-sm">{t('replaceNamesDialog.explanation')}</p>

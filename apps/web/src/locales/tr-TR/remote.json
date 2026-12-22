@@ -287,9 +287,9 @@
       "loadDirectory": "Dizin yüklenemedi",
       "move": "Taşınamadı",
       "readFile": "Dosya okunamadı",
-      "readTarget": "Hedef klasör okunamadı. Hiçbir şey kopyalanmadı veya taşınmadı.",
+      "readTarget": "Hedef klasör okunamadı. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
       "sameFolder": "Seçilen öğeler zaten bu klasörde.",
-      "targetTooLarge": "Hedef klasör, cihazın listeleyebileceğinden fazla öğe içeriyor; bu nedenle orada hangi adların bulunduğu bilinmiyor. Hiçbir şey kopyalanmadı veya taşınmadı.",
+      "targetTooLarge": "Hedef klasör, cihazın listeleyebileceğinden fazla öğe içeriyor; bu nedenle orada hangi adların bulunduğu bilinmiyor. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
       "upload": "Yükleme başarısız oldu",
       "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin.",
       "uploadUnknown": "Net bir yanıt alınamadı; dosya yazılmış olabilir. Yeniden denemeden önce klasörü kontrol edin."

@@ -314,3 +314,85 @@ describe('FileManager says when a list was cut', () => {
     expect(screen.queryByText('Empty')).toBeNull();
   });
 });
+
+describe('FileManager checks the open folder before an upload', () => {
+  /** The folder as it is on the device when it is read for the upload; the page still shows `shown`. */
+  const upload = async (path: string, osType: string, shown: string[], names: string[], now?: () => Response) => {
+    const listing = (present: string[]) => ({ path, data: present.map((name) => file(under(path, name), name)) });
+    const reads: string[] = [];
+    mockFetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return answer({ success: true, data: { path: 'x' } });
+      if (url.includes('/files/drives')) return answer({ data: [] });
+      reads.push(new URL(url, 'http://x').searchParams.get('limit') ?? 'shown');
+      return reads.at(-1) === 'shown' || !now ? answer(listing(shown)) : now();
+    });
+    const { container } = render(<FileManager deviceId="device-1" deviceHostname="host-1" initialPath={path} osType={osType} />);
+    await screen.findByText(shown[0]!);
+    const input = container.querySelector('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: names.map((name) => new File(['x'], name)) } });
+    await waitFor(() => expect(reads).toContain('5000'));
+  };
+  const written = () => posts().map(([, init]) => JSON.parse(String((init as RequestInit).body)).path);
+
+  it('writes a file with a new name without a question', async () => {
+    await upload('/srv', 'linux', ['a.txt'], ['b.txt']);
+    await waitFor(() => expect(written()).toEqual(['/srv/b.txt']));
+    expect(screen.queryByTestId('replace-names-list')).toBeNull();
+  });
+
+  it.each([
+    ['replace', ['/srv/a.txt', '/srv/b.txt']],
+    ['skip', ['/srv/b.txt']],
+  ])('names what exists there and asks; "%s" writes %j', async (choice, paths) => {
+    await upload('/srv', 'linux', ['a.txt'], ['a.txt', 'b.txt']);
+    const list = await screen.findByTestId('replace-names-list');
+    expect(list).toHaveTextContent(/^a\.txt$/);
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId(`replace-names-${choice}`));
+    await waitFor(() => expect(written()).toEqual(paths));
+  });
+
+  it('writes nothing after Cancel', async () => {
+    await upload('/srv', 'linux', ['a.txt'], ['a.txt', 'b.txt']);
+    const dialog = within((await screen.findByTestId('replace-names-list')).closest('[role="dialog"]') as HTMLElement);
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId('replace-names-list')).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('asks for a file that came to the folder after the page had read it', async () => {
+    await upload('C:\\Work', 'windows', ['a.txt'], ['Report.TXT'],
+      () => answer({ path: 'C:\\Work', data: [file('C:\\Work\\report.txt', 'report.txt')] }));
+    expect(await screen.findByTestId('replace-names-list')).toHaveTextContent('Report.TXT');
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('asks when two of the files get one name on the device', async () => {
+    await upload('C:\\Work', 'windows', ['a.txt'], ['Plan.txt', 'plan.TXT']);
+    expect(await screen.findByTestId('replace-names-list')).toHaveTextContent(/^plan\.TXT$/);
+    fireEvent.click(screen.getByTestId('replace-names-skip'));
+    await waitFor(() => expect(written()).toEqual(['C:\\Work\\Plan.txt']));
+  });
+
+  it.each([
+    ['cannot be read', () => answer({ error: 'access is denied', code: 'AGENT_EXECUTION_FAILED' }, 500), 'could not be read'],
+    ['holds more than can be listed', () => answer({ path: '/srv', data: [], truncated: true }), 'more items than'],
+  ])('writes nothing to a folder that %s', async (_case, now, said) => {
+    await upload('/srv', 'linux', ['a.txt'], ['b.txt'], now);
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(errorToasts()[0].message).toContain(said);
+    expect(posts()).toHaveLength(0);
+  });
+});
+
+describe('FileManager and a backslash in a name', () => {
+  it.each(['Copy to', 'Move to'] as const)('%s: on Linux it is a character like the rest and is sent as it is', async (label) => {
+    const source = '/srv/logs\\old.txt';
+    open('/srv', { path: '/srv', data: [file(source, 'logs\\old.txt')] }, () => answer({ results: [{ status: 'success' }] }));
+    await pick('logs\\old.txt');
+    await run(label);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posted().body).toEqual({ items: [{ sourcePath: source, destPath: '/srv/Target/logs\\old.txt' }] });
+  });
+});

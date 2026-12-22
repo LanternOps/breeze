@@ -218,7 +218,7 @@ export default function FileManager({
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   /** A copy or a move that waits for an answer: `taken` are the items whose name exists in the folder. */
   const [replaceQuestion, setReplaceQuestion] = useState<{
-    action: 'copy' | 'move'; folder: string; paths: string[]; taken: string[];
+    folder: string; names: string[]; answer: (choice: 'replace' | 'skip') => void;
   } | null>(null);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [folderPickerMode, setFolderPickerMode] = useState<'copy' | 'move'>('copy');
@@ -228,6 +228,8 @@ export default function FileManager({
   const [showTrash, setShowTrash] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
   const [operationLoading, setOperationLoading] = useState(false);
+  // One target is read, and one question asked, at a time.
+  const canUpload = canWriteToCurrentFolder && !operationLoading;
   const [activities, setActivities] = useState<FileActivity[]>([]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entry: FileEntry } | null>(null);
   const [drives, setDrives] = useState<DriveInfo[]>([]);
@@ -503,11 +505,9 @@ export default function FileManager({
     }
   }, [initiateDownload]);
 
-  // Handle file upload
-  const handleUpload = useCallback(async (files: FileList) => {
-    if (!canWriteToCurrentFolder) return;
-
-    for (const file of Array.from(files)) {
+  // Writes files to the device. What exists under their names is replaced, so `sendTo` asks first.
+  const uploadFiles = useCallback(async (files: File[], folder: string) => {
+    for (const file of files) {
       const transferId = randomUuid();
       const controller = new AbortController();
       transferControllersRef.current.set(transferId, controller);
@@ -550,7 +550,7 @@ export default function FileManager({
         ));
 
         // Upload file content to agent via system tools API
-        const remotePath = joinRemotePath(currentPath, file.name);
+        const remotePath = joinRemotePath(folder, file.name);
 
         // Large files transit API → DB → WS → agent → disk; allow up to 2 minutes.
         // The watchdog shares the transfer's controller so user cancel and
@@ -607,27 +607,18 @@ export default function FileManager({
         cancelledTransfersRef.current.delete(transferId);
       }
     }
-  }, [deviceId, currentPath, refreshDirectory, canWriteToCurrentFolder]);
+  }, [deviceId, currentPath, refreshDirectory]);
 
   // Handle drag and drop
   const handleDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
-    if (canWriteToCurrentFolder) setIsDragging(true);
-  }, [canWriteToCurrentFolder]);
+    if (canUpload) setIsDragging(true);
+  }, [canUpload]);
 
   const handleDragLeave = useCallback((event: React.DragEvent) => {
     event.preventDefault();
     setIsDragging(false);
   }, []);
-
-  const handleDrop = useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    setIsDragging(false);
-
-    if (event.dataTransfer.files.length > 0) {
-      handleUpload(event.dataTransfer.files);
-    }
-  }, [handleUpload]);
 
   // Cancel an in-flight transfer. This aborts the browser-side request only:
   // there is no device-side cancellation on the single-shot file_read /
@@ -770,14 +761,27 @@ export default function FileManager({
     return null;
   };
 
-  // The device replaces what it finds under the same name without a word, so its
-  // target folder is read first. What cannot be known is not sent.
-  const sendInto = async (action: 'copy' | 'move', chosenFolder: string) => {
-    setShowFolderPicker(false);
-    const paths = dialogItems.map((item) => item.path);
+  /**
+   * Sends items to a folder of the device. The device replaces what it finds
+   * under the same name without a word, so the folder is read first and the
+   * names that exist there are asked about. What cannot be known is not sent.
+   */
+  const sendTo = async <T,>(
+    action: 'copy' | 'move' | 'upload',
+    chosenFolder: string,
+    items: T[],
+    { nameOf, labelOf = nameOf, problem, send }: {
+      /** The name the item gets in the folder. */
+      nameOf: (item: T) => string;
+      /** What the Activity list calls it. */
+      labelOf?: (item: T) => string;
+      problem?: (folder: string) => string | null;
+      send: (items: T[], folder: string) => void;
+    },
+  ) => {
     const refuse = (message: string, detail?: string) => {
       showToast({ type: 'error', message, detail });
-      addActivity(action, paths, 'failure', detail ? `${message}\n${detail}` : message);
+      addActivity(action, items.map(labelOf), 'failure', detail ? `${message}\n${detail}` : message);
       setShowActivity(true);
     };
     setOperationLoading(true);
@@ -803,28 +807,63 @@ export default function FileManager({
     } finally {
       setOperationLoading(false);
     }
-    const problem = targetProblem(folder, paths);
-    if (problem) {
-      refuse(problem);
+    const found = problem?.(folder);
+    if (found) {
+      refuse(found);
       return;
     }
     const comparable = nameComparer(folder, osType);
     const names = new Set(present.map(comparable));
-    const taken = paths.filter((path) => names.has(comparable(getPathBaseName(path))));
-    if (taken.length > 0) setReplaceQuestion({ action, folder, paths, taken });
-    else await runBulk(action, paths, intoFolder(paths, folder));
+    const free: T[] = [];
+    const taken: T[] = [];
+    for (const item of items) {
+      const name = comparable(nameOf(item));
+      (names.has(name) ? taken : free).push(item);
+      // Of two items that get one name, the second would replace the first.
+      names.add(name);
+    }
+    if (taken.length === 0) {
+      send(items, folder);
+      return;
+    }
+    setReplaceQuestion({
+      folder,
+      names: taken.map(nameOf),
+      answer: (choice) => {
+        setReplaceQuestion(null);
+        const wanted = choice === 'replace' ? items : free;
+        if (wanted.length > 0) send(wanted, folder);
+      },
+    });
   };
 
-  const answerReplace = (answer: 'replace' | 'skip') => {
-    if (!replaceQuestion) return;
-    const { action, folder, paths, taken } = replaceQuestion;
-    setReplaceQuestion(null);
-    const wanted = answer === 'replace' ? paths : paths.filter((path) => !taken.includes(path));
-    if (wanted.length > 0) void runBulk(action, wanted, intoFolder(wanted, folder));
+  const sendInto = (action: 'copy' | 'move', chosenFolder: string) => {
+    setShowFolderPicker(false);
+    const paths = dialogItems.map((item) => item.path);
+    void sendTo(action, chosenFolder, paths, {
+      nameOf: getPathBaseName,
+      labelOf: (path) => path,
+      problem: (folder) => targetProblem(folder, paths),
+      send: (wanted, folder) => void runBulk(action, wanted, intoFolder(wanted, folder)),
+    });
   };
 
-  const handleCopyTo = (folder: string) => void sendInto('copy', folder);
-  const handleMoveTo = (folder: string) => void sendInto('move', folder);
+  const handleUpload = (files: File[]) => {
+    if (!canUpload || files.length === 0) return;
+    void sendTo('upload', currentPath, files, {
+      nameOf: (file) => file.name,
+      send: (wanted, folder) => void uploadFiles(wanted, folder),
+    });
+  };
+
+  const handleDrop = (event: React.DragEvent) => {
+    event.preventDefault();
+    setIsDragging(false);
+    handleUpload(Array.from(event.dataTransfer.files));
+  };
+
+  const handleCopyTo = (folder: string) => sendInto('copy', folder);
+  const handleMoveTo = (folder: string) => sendInto('move', folder);
 
   const handleDelete = (permanent: boolean) => {
     setShowDeleteConfirm(false);
@@ -966,9 +1005,13 @@ export default function FileManager({
             ref={fileInputRef}
             type="file"
             multiple
-            disabled={!canWriteToCurrentFolder}
+            disabled={!canUpload}
             className="hidden"
-            onChange={(e) => e.target.files && handleUpload(e.target.files)}
+            onChange={(e) => {
+              handleUpload(Array.from(e.target.files ?? []));
+              // Choosing the same file again, after Cancel say, is a new choice.
+              e.target.value = '';
+            }}
           />
 
           {selectedEntries.length > 0 && (
@@ -1051,7 +1094,7 @@ export default function FileManager({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={!canWriteToCurrentFolder}
+            disabled={!canUpload}
             className="flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             <Upload className="h-4 w-4" />
@@ -1209,13 +1252,13 @@ export default function FileManager({
         <div
           className={cn(
             'flex-1 overflow-auto',
-            isDragging && canWriteToCurrentFolder && 'ring-2 ring-primary ring-inset'
+            isDragging && canUpload && 'ring-2 ring-primary ring-inset'
           )}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
-          {isDragging && canWriteToCurrentFolder && (
+          {isDragging && canUpload && (
             <div className="absolute inset-0 flex items-center justify-center bg-primary/10 z-10">
               <div className="flex flex-col items-center gap-2 text-primary">
                 <Upload className="h-12 w-12" />
@@ -1536,10 +1579,10 @@ export default function FileManager({
       />
       {replaceQuestion && (
         <ReplaceNamesDialog
-          names={replaceQuestion.taken.map(getPathBaseName)}
+          names={replaceQuestion.names}
           folder={replaceQuestion.folder}
-          onReplace={() => answerReplace('replace')}
-          onSkip={() => answerReplace('skip')}
+          onReplace={() => replaceQuestion.answer('replace')}
+          onSkip={() => replaceQuestion.answer('skip')}
           onClose={() => setReplaceQuestion(null)}
         />
       )}

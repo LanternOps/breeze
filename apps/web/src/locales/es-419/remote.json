@@ -287,9 +287,9 @@
       "loadDirectory": "No se pudo cargar el directorio",
       "move": "No se pudo mover",
       "readFile": "No se pudo leer el archivo",
-      "readTarget": "No se pudo leer la carpeta de destino. No se copió ni se movió nada.",
+      "readTarget": "No se pudo leer la carpeta de destino. No se copió, movió ni cargó nada.",
       "sameFolder": "Los elementos elegidos ya están en esta carpeta.",
-      "targetTooLarge": "La carpeta de destino contiene más elementos de los que el dispositivo puede enumerar, así que no se sabe qué nombres ya existen allí. No se copió ni se movió nada.",
+      "targetTooLarge": "La carpeta de destino contiene más elementos de los que el dispositivo puede enumerar, así que no se sabe qué nombres ya existen allí. No se copió, movió ni cargó nada.",
       "upload": "No se pudo cargar",
       "uploadTimeout": "La carga expiró después de 2 minutos. Es posible que el archivo aún esté escrito en el dispositivo; actualice para verificarlo.",
       "uploadUnknown": "No hubo una respuesta clara, así que es posible que el archivo se haya escrito. Revise la carpeta antes de volver a intentarlo."

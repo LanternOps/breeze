@@ -287,9 +287,9 @@
       "loadDirectory": "Impossibile caricare la directory",
       "move": "Impossibile spostare",
       "readFile": "Impossibile leggere il file",
-      "readTarget": "Impossibile leggere la cartella di destinazione. Non è stato copiato né spostato nulla.",
+      "readTarget": "Impossibile leggere la cartella di destinazione. Non è stato copiato, spostato né caricato nulla.",
       "sameFolder": "Gli elementi scelti sono già in questa cartella.",
-      "targetTooLarge": "La cartella di destinazione contiene più elementi di quanti il dispositivo possa elencare, quindi non si sa quali nomi esistano già. Non è stato copiato né spostato nulla.",
+      "targetTooLarge": "La cartella di destinazione contiene più elementi di quanti il dispositivo possa elencare, quindi non si sa quali nomi esistano già. Non è stato copiato, spostato né caricato nulla.",
       "upload": "Impossibile caricare",
       "uploadTimeout": "Il caricamento è scaduto dopo 2 minuti. Il file potrebbe essere stato comunque scritto sul dispositivo: aggiorna la pagina per verificare.",
       "uploadUnknown": "Non c'è stata una risposta chiara, quindi il file potrebbe essere stato scritto. Controlla la cartella prima di riprovare."

@@ -287,9 +287,9 @@
       "loadDirectory": "Failed to load directory",
       "move": "Failed to move",
       "readFile": "Failed to read file",
-      "readTarget": "The target folder could not be read. Nothing was copied or moved.",
+      "readTarget": "The target folder could not be read. Nothing was copied, moved or uploaded.",
       "sameFolder": "The chosen items are already in this folder.",
-      "targetTooLarge": "The target folder holds more items than the device can list, so it is not known which names exist there. Nothing was copied or moved.",
+      "targetTooLarge": "The target folder holds more items than the device can list, so it is not known which names exist there. Nothing was copied, moved or uploaded.",
       "upload": "Failed to upload",
       "uploadTimeout": "Upload timed out after 2 minutes. The file may still be written on the device — refresh to verify.",
       "uploadUnknown": "There was no clear answer, so the file may have been written. Check the folder before you try again."
