@@ -22,7 +22,6 @@ const APPROVED: Record<Exclude<ReconcilePolicy, 'leave'>, readonly string[]> = {
     'list_services',
     'refresh_inventory',
     'security_collect_status',
-    'system_state_collect',
   ],
   resend_unless_superseded: [
     'apply_browser_policy',

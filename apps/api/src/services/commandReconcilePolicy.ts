@@ -22,7 +22,6 @@ const RESEND: readonly string[] = [
   'collect_audit_policy',
   'security_collect_status',
   'collect_reliability_metrics',
-  'system_state_collect',
   'hardware_profile',
   'list_processes',
   'list_services',
@@ -60,6 +59,8 @@ const FAIL_FAST: readonly string[] = [
  * that reads or changes secrets.
  */
 const LEAVE: readonly string[] = [
+  // Needs its own review before any re-send.
+  'system_state_collect',
   'get_process',
   'kill_process',
   'get_service',
