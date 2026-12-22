@@ -181,6 +181,8 @@ export function failedInstallAttemptPatchesSql(deviceSql: SQL, orgSql: SQL, coun
                AND ${counts(sql`named.patch_id`)}
              ORDER BY named.patch_id, dc.created_at DESC, dc.id DESC
           ) n
+        -- A fence: each entry is parsed once per patch, not once per use in the outcome (#14489).
+        OFFSET 0
       ) c
   )`;
 
