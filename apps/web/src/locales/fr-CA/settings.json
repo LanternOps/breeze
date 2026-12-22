@@ -7456,6 +7456,7 @@
       "generic": "Une erreur s’est produite",
       "notFound": "Site non trouvé ou impossible de charger.",
       "loadAssignments": "Impossible de charger les assignations de politiques",
+      "loadAppliedPolicies": "Impossible de charger les politiques qui s’appliquent aussi ici",
       "saveSite": "Impossible d’enregistrer le site",
       "assignPolicy": "Impossible d’attribuer une politique",
       "removeAssignment": "Impossible de supprimer l’attribution de politique"
@@ -7491,7 +7492,19 @@
       "assign": "Politique d’attribution",
       "remove": "Retirer l'attribution de politique",
       "allOrgPolicies": "Toutes les politiques de {{organization}}",
-      "removeConfirmMessage": "« {{policy}} » cesse de s'appliquer aux appareils de ce site, sauf si elle est aussi assignée à un autre niveau."
+      "removeConfirmMessage": "« {{policy}} » cesse de s'appliquer aux appareils de ce site, sauf si elle est aussi assignée à un autre niveau.",
+      "appliedTitle": "S’appliquent aussi ici",
+      "appliedHelp": "Pour la plupart des caractéristiques, le niveau le plus proche l’emporte. Ouvrez un appareil pour voir ce qui y est en vigueur, y compris les politiques assignées à cet appareil seulement.",
+      "appliedEmpty": "Aucune autre politique de configuration ne s’applique ici.",
+      "configurationPolicy": "Politique de configuration",
+      "level": "Niveau",
+      "devicesHere": "Appareils ici",
+      "features": "Caractéristiques",
+      "allDevices_one": "{{total}} sur {{total}}",
+      "allDevices_other": "Les {{total}}",
+      "someDevices": "{{matching}} sur {{total}}",
+      "noDevices": "Aucun appareil",
+      "filterOnly": "{{names}} uniquement"
     },
     "devices": {
       "title": "Appareils",

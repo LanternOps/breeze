@@ -706,6 +706,15 @@
     "status": {
       "maintenance": "Mantenimiento"
     },
+    "advancedFilter": {
+      "incomplete": "Completa todas las condiciones para aplicar el filtro, o cierra Filtros avanzados para elegir sin él. Hasta entonces, no se puede elegir ningún dispositivo ni ejecutar el script.",
+      "outside": "Fuera de los filtros",
+      "notLoaded": "No está entre los dispositivos cargados hasta ahora",
+      "selectedOutside_one": "{{count}} dispositivo seleccionado está fuera de los filtros. Sigue seleccionado y el script se ejecutará en él.",
+      "selectedOutside_other": "{{count}} dispositivos seleccionados están fuera de los filtros. Siguen seleccionados y el script se ejecutará en ellos.",
+      "listChanged": "Los dispositivos que coinciden cambiaron mientras se cargaban. Inténtalo de nuevo.",
+      "tooLarge": "Este filtro tiene demasiadas condiciones o grupos anidados para aplicarse aquí. Quita algunos."
+    },
     "matchCount": "coincidencia {{count}}",
     "empty": {
       "noCompatibleDevices": "No se encontraron dispositivos compatibles. Este script requiere {{os}}.",

@@ -1108,6 +1108,11 @@
           "action": "Créer un moniteur.",
           "prefix": "Aucune vérification réseau."
         },
+        "emptySite": {
+          "filteredTitle": "Aucune vérification réseau de cet emplacement ne correspond aux autres filtres",
+          "hint": "Les vérifications exécutées pour toutes les organisations et celles qui n’ont ni emplacement ni actif ne figurent pas ici.",
+          "title": "Aucune vérification réseau à afficher pour cet emplacement"
+        },
         "errors": {
           "fetchMonitors": "Impossible de récupérer les moniteurs",
           "generic": "Une erreur s’est produite",
@@ -1951,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",
           "saveEntryFailed": "Impossible d’enregistrer l’entrée. Réessayez.",
-          "loadTimesheetFailed": "Impossible de charger la feuille de temps. Réessayez.",
+          "loadTimesheetFailed": "Impossible de charger la feuille de temps.",
+          "refreshTimesheetFailed": "Impossible d’actualiser la feuille de temps. Les entrées ci-dessous ne sont peut-être plus à jour.",
           "deleteEntryFailed": "Impossible de supprimer l’entrée. Réessayez."
         },
         "toasts": {
@@ -2136,6 +2142,11 @@
         "snmp": "SNMP",
         "networkChecks": "Contrôles réseau",
         "emptyAssets": "Aucun actif trouvé.",
+        "emptySite": {
+          "allTitle": "Aucun actif réseau sur cet emplacement",
+          "monitoredHint": "Les actifs découverts sur cet emplacement mais non surveillés ne sont pas inclus. Affichez tous les actifs découverts pour les voir.",
+          "monitoredTitle": "Aucun actif surveillé sur cet emplacement"
+        },
         "lastSeen": "Dernière vue {{time}}",
         "activeRatio": "{{active}}/{{total}} actif",
         "loadingDetails": "Chargement des détails de surveillance...",
