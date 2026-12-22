@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type MockInstance } from 'vitest';
 import { UnrecoverableError } from 'bullmq';
 import { pgErrorCode } from '@breeze/shared/pgErrors';
 
@@ -672,7 +672,7 @@ describe('reread_open_on_inventory (A5)', () => {
     const closed = (id: string) => ({
       kind: 'closed', vendorDetectionId: id, vendorKind: 'incident', status: 'resolved', vendorStatus: 'gone', resolvedAt: new Date('2026-10-01T00:00:00Z'),
     });
-    let warn: ReturnType<typeof vi.spyOn>;
+    let warn: MockInstance<typeof console.warn>;
     beforeEach(() => {
       warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       tenantRows = [MAPPED, MAPPED2];
