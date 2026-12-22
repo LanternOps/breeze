@@ -463,11 +463,12 @@ func TestSeedRootFolderReplacedNothingKept(t *testing.T) {
 func TestSeedRootFolderAboveReplaced(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, item := range []string{"folder", "folder, outer selected", "empty folder", "file"} {
-			for _, uploaded := range []bool{false, true} {
+			for _, first := range []string{"holds the folder", "holds the file", "holds the file, fresh helper"} {
+				uploaded := first != "holds the folder"
 				if uploaded && !auto {
 					continue
 				}
-				t.Run(fmt.Sprintf("%s/already uploaded=%t", item, uploaded), func(t *testing.T) {
+				t.Run(item+"/first part "+first, func(t *testing.T) {
 					s := kindSeries(t, "", auto, true)
 					outer := filepath.Join(s.root, "outer")
 					inner := filepath.Join(outer, "inner")
@@ -491,7 +492,7 @@ func TestSeedRootFolderAboveReplaced(t *testing.T) {
 					}
 					if uploaded {
 						// The first part compares like an ordinary backup and
-						// already holds the file.
+						// already holds the file, beside the content that is kept.
 						series := s.next.SeriesID
 						autoTrial(t, s)
 						replace()
@@ -499,10 +500,14 @@ func TestSeedRootFolderAboveReplaced(t *testing.T) {
 						settledFile(t, s.root, "zz", "waits for the next part")
 						j, err := s.run(t, int32(len(s.extraRoots)), "")
 						mustKind(t, err)
-						if part := s.promote(t, j); part == nil || part.CoverageKind != checkpointKind || entryFor(t, part, outer).Size != 8 {
+						part := s.promote(t, j)
+						if part == nil || part.CoverageKind != checkpointKind || entryFor(t, part, outer).Size != 8 || kept != "" && entryFor(t, part, kept).Size != 4 {
 							t.Fatalf("first part %+v", j.SeedResult)
 						}
 						s.next.AutoSlice, s.next.SeriesID = false, series
+						if strings.HasSuffix(first, "fresh helper") {
+							s.stage = privateStreamStage(t, t.TempDir())
+						}
 					} else {
 						s.startKind(t, auto)
 						replace()
