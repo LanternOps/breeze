@@ -39,6 +39,7 @@ type baseSpoolOptions struct {
 }
 
 type baseSpool struct {
+	names      *autoSelection
 	excluded   func(string, string) bool
 	checkpoint bool
 	metadata   *Snapshot
@@ -64,7 +65,7 @@ func (s *baseSpool) Drain(visit func(SnapshotFile) error) error {
 			return nil
 		}
 		if s.checkpoint {
-			entry, _, err := decodeCheckpoint(last)
+			entry, _, err := decodeCheckpoint(last, s.names.entryKey)
 			if err != nil {
 				return err
 			}
@@ -91,7 +92,7 @@ func (s *baseSpool) Drain(visit func(SnapshotFile) error) error {
 		// Apply the current policy before collapsing duplicates. An
 		// excluded copy under one root cannot cover another root.
 		if s.excluded != nil {
-			f, _, err := decodeCheckpoint(record)
+			f, _, err := decodeCheckpoint(record, s.names.entryKey)
 			if err != nil {
 				return err
 			}
@@ -198,7 +199,6 @@ func (t *pathTaint) finish() (taintedOrdinals, error) {
 
 type baseBuilder struct {
 	baseSpool
-	auto *autoSelection
 	// Adoption needs the same repeated-member semantics, but writes in
 	// manifest order instead of building a join index.
 	adoption *manifestSink
@@ -217,7 +217,7 @@ func (o baseSpoolOptions) builder() *baseBuilder {
 	if o.checkpoint && !o.ordinaryOrder {
 		less = checkpointLess
 	}
-	return &baseBuilder{auto: o.auto, baseSpool: baseSpool{checkpoint: o.checkpoint, entries: o.dir.New(budget, less)}, paths: newPathTaint(o.dir, budget, o.hash)}
+	return &baseBuilder{baseSpool: baseSpool{names: o.auto, checkpoint: o.checkpoint, entries: o.dir.New(budget, less)}, paths: newPathTaint(o.dir, budget, o.hash)}
 }
 
 func (b *baseBuilder) keep(f *SnapshotFile) bool {
@@ -232,19 +232,12 @@ func (b *baseBuilder) keep(f *SnapshotFile) bool {
 		b.count++
 		return false
 	}
-	if b.auto != nil {
-		if f.OriginalPath != "" {
-			f.OriginalPath = b.auto.liveKey(f.OriginalPath)
-		} else {
-			f.SourcePath = b.auto.liveKey(f.SourcePath)
-		}
-	}
 	raw, err := json.Marshal(f)
 	if err != nil {
 		b.err = err
 		return false
 	}
-	key := journalEntryKey(*f)
+	key := b.names.entryKey(*f)
 	size := 12 + len(key) + len(raw)
 	if b.checkpoint {
 		size += 4 + len(f.BackupPath)
@@ -488,6 +481,13 @@ func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, exp
 	return baseCandidate{key, s.ID, s.BackupIdentity, s.Timestamp, digest}, nil
 }
 
+func (o baseSpoolOptions) reader(src *manifestsource.ManifestSource) io.Reader {
+	if o.auto != nil && o.auto.ctx != nil {
+		return &ctxReader{ctx: o.auto.ctx, r: src}
+	}
+	return src
+}
+
 // A single-object manifest can contain repeated files members. The standard
 // decoder reuses slots in the old slice, including fields omitted from the
 // replacement, until null or [] clears it. Replay only such manifests by
@@ -498,7 +498,7 @@ func (o baseSpoolOptions) decodeBase(src *manifestsource.ManifestSource, b *base
 		keep = b.keep
 	}
 	if src.Format != "single" {
-		return decodeSnapshotManifest(src, keep)
+		return decodeSnapshotManifest(o.reader(src), keep)
 	}
 	return o.decodeSingleBase(src, b, strict, false)
 }
@@ -510,7 +510,7 @@ func (o baseSpoolOptions) decodeSingleBase(src *manifestsource.ManifestSource, b
 		sorted = o.dir.New(o.budget, byOrdinal)
 		defer func() { err = errors.Join(err, sorted.Close()) }()
 	}
-	d := json.NewDecoder(src)
+	d := json.NewDecoder(o.reader(src))
 	tok, err := d.Token()
 	if err != nil {
 		return nil, err

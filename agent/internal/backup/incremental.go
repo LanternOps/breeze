@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
@@ -142,7 +143,11 @@ func isBaseAttestationFallback(reason string) bool {
 // case so callers can log it directly; attestation failures start with one
 // of the BaseFallback codes.
 func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation) (*Snapshot, string) {
-	candidate, reason, _ := readServerOwnedBase(ctx, provider, baseSnapshotID, identity, att, false, nil, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+	return (*autoSelection)(nil).fetchServerOwnedBase(ctx, provider, baseSnapshotID, identity, att)
+}
+
+func (a *autoSelection) fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation) (*Snapshot, string) {
+	candidate, reason, _ := readServerOwnedBase(ctx, provider, baseSnapshotID, identity, att, false, a, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
 		var candidate Snapshot
 		err := manifestsource.Decode(src, &candidate, &candidate.Files)
 		return &candidate, err
@@ -223,6 +228,12 @@ func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider,
 		}
 		return nil, fmt.Sprintf("failed to decode base manifest %s: %v", manifestKey, err), err
 	}
+	if auto != nil && ctx.Err() != nil {
+		return nil, ctx.Err().Error(), ctx.Err()
+	}
+	if auto != nil && auto.retry && candidate.CoverageKind != "" && candidate.CoverageKind != selectionComplete {
+		return nil, "The previous backup is incomplete. Breeze will make a full backup.", nil
+	}
 	if candidate.ID != baseSnapshotID {
 		return nil, fmt.Sprintf("base manifest %s names snapshot %q", manifestKey, candidate.ID), nil
 	}
@@ -242,11 +253,16 @@ func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider,
 type autoSelection struct {
 	providerPrefix, runSuffix string
 	windowsRoots              []string
-	aliases                   map[string]string
+	ctx                       context.Context
+	retry                     bool
+	stat                      func(string) (os.FileInfo, error)
+	volumeName                func(string) string
+	rel                       func(string, string) (string, error)
+	aliases                   map[string]map[string]rootMatch
 }
 
 func (a *autoSelection) matches(base *Snapshot) bool {
-	if a == nil || base.CoverageKind != "" && base.CoverageKind != selectionComplete {
+	if a == nil || a.providerPrefix == "" || base.CoverageKind != "" && base.CoverageKind != selectionComplete {
 		return false
 	}
 	old, ok := strings.CutPrefix(base.BackupIdentity, a.providerPrefix)
@@ -257,25 +273,95 @@ func (a *autoSelection) matches(base *Snapshot) bool {
 	return ok && old != "" && !strings.Contains(old, "|")
 }
 
-func (m *BackupManager) autoSelection() *autoSelection {
-	a := &autoSelection{providerPrefix: backupIdentity(m.config.Provider, nil), runSuffix: m.runIdentitySuffix()}
+// The ordinary retry can use the same complete base only when both
+// dispatch records identify the same attested manifest.
+func (m *BackupManager) retrySelection(ctx context.Context) *autoSelection {
+	cfg := m.config.Seed
+	if cfg == nil || cfg.Block == nil || !cfg.Block.AutoSlice {
+		return nil
+	}
+	b, att := cfg.Block, m.config.BaseAttestation
+	if b.BaseSnapshotID == nil || m.config.BaseSnapshotID == nil || *b.BaseSnapshotID != *m.config.BaseSnapshotID ||
+		att == nil || b.BaseManifestSHA256 == nil || *b.BaseManifestSHA256 != att.ManifestSHA256 {
+		return nil
+	}
+	a := m.autoSelection(ctx)
+	a.retry = true
+	return a
+}
+
+func (m *BackupManager) autoSelection(ctx context.Context) *autoSelection {
+	a := m.selectionNames(ctx)
+	a.providerPrefix, a.runSuffix = backupIdentity(m.config.Provider, nil), m.runIdentitySuffix()
+	return a
+}
+
+// A continuation uses the same comparison keys but must match the
+// complete backup identity. Only autoSelection supplies the two fields
+// that permit a change of folders.
+func (m *BackupManager) selectionNames(ctx context.Context) *autoSelection {
+	a := &autoSelection{ctx: ctx}
 	if runtime.GOOS == "windows" {
-		for _, root := range m.config.Paths {
-			a.windowsRoots = append(a.windowsRoots, filepath.Clean(root))
-		}
+		a.setWindowsRoots(m.config.Paths, filepath.VolumeName)
 	}
 	return a
+}
+
+func (a *autoSelection) setWindowsRoots(paths []string, volumeName func(string) string) {
+	a.volumeName = volumeName
+	for _, root := range paths {
+		a.windowsRoots = append(a.windowsRoots, a.driveKey(filepath.Clean(root)))
+	}
+	slices.SortStableFunc(a.windowsRoots, func(x, y string) int { return len(y) - len(x) })
+}
+
+// Only comparison keys use a canonical drive letter. UNC shares and
+// device names are not drive letters, even in the extended namespace.
+func (a *autoSelection) driveKey(name string) string {
+	if a == nil || a.volumeName == nil {
+		return name
+	}
+	vol := a.volumeName(name)
+	i := 0
+	if len(vol) == 6 && strings.HasPrefix(vol, `\\?\`) {
+		i = 4
+	}
+	if len(vol) != i+2 || vol[i+1] != ':' || vol[i] < 'a' || vol[i] > 'z' {
+		return name
+	}
+	return name[:i] + foldVolumeKey(vol[i:]) + name[i+2:]
+}
+
+func (a *autoSelection) relative(root, key string) (string, error) {
+	if a == nil || len(a.windowsRoots) == 0 {
+		return filepath.Rel(root, key)
+	}
+	root = a.driveKey(filepath.Clean(root))
+	// Windows Rel ignores case even inside a case-sensitive directory.
+	// A failed lookup still permits a gap to protect the last known copy.
+	if len(key) >= len(root) && a.aliases[root][key[:len(root)]] == distinctRoot {
+		return "", os.ErrNotExist
+	}
+	if a.rel != nil {
+		return a.rel(root, key)
+	}
+	return filepath.Rel(root, key)
+}
+
+func (a *autoSelection) entryKey(f SnapshotFile) string {
+	return a.liveKey(journalEntryKey(f))
 }
 
 // Match only the root, before the external sort. The relative name remains
 // byte-exact so case twins below the root still have separate join keys.
 // A Windows directory can be case-sensitive. Confirm each alternate spelling
-// against the selected root and cache at most one alias per root.
+// against the selected root. Bound both positive and negative answers per
+// root. Beyond the bound leave unfamiliar spellings distinct.
 func (a *autoSelection) liveKey(key string) string {
-	if a == nil || len(a.windowsRoots) == 0 {
+	if a == nil || len(a.windowsRoots) == 0 || key == "" {
 		return key
 	}
-	key = filepath.Clean(key)
+	key = a.driveKey(filepath.Clean(key))
 	for _, root := range a.windowsRoots {
 		if len(key) < len(root) || len(key) > len(root) && !os.IsPathSeparator(root[len(root)-1]) && !os.IsPathSeparator(key[len(root)]) {
 			continue
@@ -284,26 +370,54 @@ func (a *autoSelection) liveKey(key string) string {
 		if old == root {
 			return key
 		}
-		if !strings.EqualFold(root, old) {
-			continue
+		if strings.EqualFold(root, old) && a.sameRoot(root, old) {
+			return root + key[len(old):]
 		}
-		if a.aliases[root] != old {
-			current, err := os.Stat(root)
-			if err != nil {
-				continue
-			}
-			prior, err := os.Stat(old)
-			if err != nil || !os.SameFile(current, prior) {
-				continue
-			}
-			if a.aliases == nil {
-				a.aliases = make(map[string]string)
-			}
-			a.aliases[root] = old
-		}
-		return root + key[len(old):]
 	}
 	return key
+}
+
+type rootMatch byte
+
+const (
+	unverifiedRoot rootMatch = iota
+	distinctRoot
+	identicalRoot
+)
+
+func (a *autoSelection) sameRoot(root, old string) bool {
+	const maxSpellings = 16
+	seen := a.aliases[root]
+	if same, ok := seen[old]; ok {
+		return same == identicalRoot
+	}
+	if len(seen) >= maxSpellings || a.ctx != nil && a.ctx.Err() != nil {
+		return false
+	}
+	if seen == nil {
+		if a.aliases == nil {
+			a.aliases = make(map[string]map[string]rootMatch)
+		}
+		seen = make(map[string]rootMatch)
+		a.aliases[root] = seen
+	}
+	stat := a.stat
+	if stat == nil {
+		stat = os.Stat
+	}
+	current, err := stat(root)
+	result := unverifiedRoot
+	if err == nil && (a.ctx == nil || a.ctx.Err() == nil) {
+		prior, err := stat(old)
+		if err == nil {
+			result = distinctRoot
+			if os.SameFile(current, prior) {
+				result = identicalRoot
+			}
+		}
+	}
+	seen[strings.Clone(old)] = result
+	return result == identicalRoot
 }
 
 // buildPreviousIndex converts a previous snapshot's file list into the
@@ -315,6 +429,10 @@ func (a *autoSelection) liveKey(key string) string {
 // previous manifest), which decideFile treats identically to a miss on
 // every lookup (always decideUpload).
 func buildPreviousIndex(prev *Snapshot) map[string]SnapshotFile {
+	return (*autoSelection)(nil).buildPreviousIndex(prev)
+}
+
+func (a *autoSelection) buildPreviousIndex(prev *Snapshot) map[string]SnapshotFile {
 	if prev == nil {
 		return nil
 	}
@@ -328,10 +446,13 @@ func buildPreviousIndex(prev *Snapshot) map[string]SnapshotFile {
 	tainted := foldCollidingBackupPaths(prev.Files)
 	idx := make(map[string]SnapshotFile, len(prev.Files))
 	for _, f := range prev.Files {
+		if a != nil && a.ctx != nil && a.ctx.Err() != nil {
+			return nil
+		}
 		if tainted[f.BackupPath] {
 			continue
 		}
-		idx[journalEntryKey(f)] = f
+		idx[a.entryKey(f)] = f
 	}
 	return idx
 }
@@ -370,6 +491,10 @@ func decideFile(f backupFile, prev map[string]SnapshotFile) (referenceDecision, 
 // read failed. The snapshot loop counts those reads as verified progress
 // (#11014).
 func decideFileHashed(f backupFile, prev map[string]SnapshotFile) (referenceDecision, SnapshotFile, bool) {
+	return (*autoSelection)(nil).decideFileHashed(f, prev)
+}
+
+func (a *autoSelection) decideFileHashed(f backupFile, prev map[string]SnapshotFile) (referenceDecision, SnapshotFile, bool) {
 	if f.kind != "" {
 		// Content-less entries (symlinks/directories) are rebuilt from the
 		// live filesystem on every run — see contentlessEntry (snapshot.go).
@@ -378,7 +503,7 @@ func decideFileHashed(f backupFile, prev map[string]SnapshotFile) (referenceDeci
 		// says about this key.
 		return decideUpload, SnapshotFile{}, false
 	}
-	entry, ok := prev[journalLookupKey(f)]
+	entry, ok := prev[a.liveKey(journalLookupKey(f))]
 	if !ok {
 		return decideUpload, SnapshotFile{}, false
 	}

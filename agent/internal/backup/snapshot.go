@@ -65,11 +65,11 @@ type plannedDecision struct {
 // plannedOrDecide returns the planned decision for files[i], or decides now.
 // hashed reports whether deciding now had to hash the file; a planned
 // decision was already counted when it was planned.
-func plannedOrDecide(planned []plannedDecision, i int, file backupFile, prevIndex map[string]SnapshotFile) (decision referenceDecision, ref SnapshotFile, hashed bool) {
+func (a *autoSelection) plannedOrDecide(planned []plannedDecision, i int, file backupFile, prevIndex map[string]SnapshotFile) (decision referenceDecision, ref SnapshotFile, hashed bool) {
 	if i < len(planned) && planned[i].decided {
 		return planned[i].decision, planned[i].ref, false
 	}
-	return decideFileHashed(file, prevIndex)
+	return a.decideFileHashed(file, prevIndex)
 }
 
 const (
@@ -731,6 +731,7 @@ func (o *createSnapshotOptions) countUpload(out fileUploadOutcome) {
 }
 
 type createSnapshotOptions struct {
+	names                 *autoSelection
 	uploadedBytes         *int64
 	phases                *runPhases
 	runIdentity           string
@@ -917,7 +918,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		snapshot.FormatVersion = 2
 		snapshot.BaseSnapshotID = prevSnapshot.ID
 	}
-	prevIndex := buildPreviousIndex(prevSnapshot)
+	prevIndex := options.names.buildPreviousIndex(prevSnapshot)
 	// sdTbl assigns this run's SDIndex slots; every entry-append site below
 	// stamps from it, and finalizeManifest attaches it to the manifest.
 	sdTbl := newSDTable()
@@ -1307,7 +1308,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			if _, resumed := resumedFiles[journalLookupKey(file)]; resumed {
 				continue
 			}
-			decision, refEntry, hashed := decideFileHashed(file, prevIndex)
+			decision, refEntry, hashed := options.names.decideFileHashed(file, prevIndex)
 			markDedupeHashed(file, hashed)
 			if checked != nil {
 				checked()
@@ -1556,7 +1557,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 				s.kind = slotContentless
 			} else if entry, ok := resumedFiles[journalLookupKey(file)]; ok {
 				s.kind, s.entry = slotResumed, entry
-			} else if decision, refEntry, hashed := plannedOrDecide(plannedDecisions, i, file, prevIndex); decision == decideReference {
+			} else if decision, refEntry, hashed := options.names.plannedOrDecide(plannedDecisions, i, file, prevIndex); decision == decideReference {
 				markDedupeHashed(file, hashed)
 				s.kind, s.entry = slotReference, refEntry
 			} else {

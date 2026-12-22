@@ -2,10 +2,12 @@ package backup
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,7 +262,10 @@ func TestAutoSliceSelectionRootSpelling(t *testing.T) {
 	defer closeDecisionTest(t, spool)
 	got := map[string]string{}
 	if err := spool.Drain(func(f SnapshotFile) error {
-		got[journalEntryKey(f)] = f.BackupPath
+		got[a.entryKey(f)] = f.BackupPath
+		if f.BackupPath == "first" && f.OriginalPath != filepath.Join(old, "Doc") {
+			t.Error("changed stored path")
+		}
 		if f.BackupPath == "first" && f.SourcePath != "shadow" {
 			t.Error("changed shadow path")
 		}
@@ -270,5 +275,114 @@ func TestAutoSliceSelectionRootSpelling(t *testing.T) {
 	}
 	if !maps.Equal(got, map[string]string{filepath.Join(current, "Doc"): "first", filepath.Join(current, "doc"): "second", filepath.Join(old+"set", "doc"): "third"}) {
 		t.Fatal(got)
+	}
+}
+
+func TestAutoSliceFallbackChangedFolders(t *testing.T) {
+	for _, memory := range []bool{false, true} {
+		t.Run(fmt.Sprintf("memory=%t", memory), func(t *testing.T) {
+			w, o := fallbackFixture(t)
+			added := t.TempDir()
+			settledFile(t, added, "added", "new")
+			w.roots = append(w.roots, added)
+			o.fault = &trialFault{journal: 1, memory: memory}
+			j, s, p, err := w.run(o)
+			if err != nil || s == nil || p.shadows.createCalls != 2 || p.memoryPass != memory || j.SeedDecline == nil || j.SeedDeclinedReason != SeedDeclineOrdinaryRun || j.SeedResult.Fit || s.CoverageKind != "" || len(s.Files) != 6 {
+				t.Fatalf("expected ordinary retry: %+v %v", j, err)
+			}
+			if s.BaseSnapshotID != w.base || j.ReferencedFiles != 1 || !isReferenceEntry(entryFor(t, s, filepath.Join(w.roots[0], "same")), s.ID) {
+				t.Fatalf("base %q, reused %d", s.BaseSnapshotID, j.ReferencedFiles)
+			}
+		})
+	}
+}
+
+func TestNormalSliceRejectsChangedFolders(t *testing.T) {
+	for _, kind := range []string{"seed", "reconcile"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newSeriesServer(t, 1)
+			series := s.next.SeriesID
+			autoTrial(t, s)
+			s.next.AutoSlice, s.next.SeriesID, s.next.SliceKind, s.next.Ordinal = false, series, kind, 2
+			s.extraRoots = []string{t.TempDir()}
+			j, err := s.run(t, 100, "")
+			if err == nil || !strings.Contains(err.Error(), "base_unavailable: seed manifest missing or invalid") || j.Snapshot != nil || len(s.writes) != 0 {
+				t.Fatalf("unexpected base decision: %v %+v", err, j)
+			}
+		})
+	}
+}
+
+func TestAutoSliceUnchangedRootLabel(t *testing.T) {
+	s := newSeriesServer(t, 1)
+	series := s.next.SeriesID
+	autoTrial(t, s)
+	var base Snapshot
+	if err := json.Unmarshal(s.store.files[s.att.ManifestKey], &base); err != nil {
+		t.Fatal(err)
+	}
+	base.CoverageKind, base.Coverage = selectionComplete, &SeedCoverage{SeriesID: series}
+	base.Files[0].SeedRoot = "path_0"
+	storeManifest(t, s.store, &base)
+	s.att = attestationOfStored(t, s.store, s.base)
+	s.next.BaseManifestSHA256 = &s.att.ManifestSHA256
+	for _, name := range []string{"a", "b", "f000"} {
+		settledFile(t, s.root, name, "new bytes")
+	}
+	j, err := s.run(t, 1, "")
+	cp := autoManifest(t, s, j, err)
+	f := entryFor(t, cp, base.Files[0].SourcePath)
+	if cp.CoverageKind != checkpointKind || f.BackupPath != base.Files[0].BackupPath || f.SeedRoot != "path_0" {
+		t.Fatalf("lost unchanged root label: %+v", f)
+	}
+}
+
+func TestAutoSliceSkippedFolderCarry(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		t.Run(fmt.Sprintf("keep=%t", keep), func(t *testing.T) {
+			s := newSeriesServer(t, 1)
+			child := createTempFileIn(t, filepath.Join(s.root, "offline"), "old", "previous")
+			autoTrial(t, s)
+			s.extraRoots = []string{t.TempDir()}
+			if !keep {
+				s.excludes = []string{"old"}
+			}
+			settledFile(t, s.root, "new1", "one")
+			settledFile(t, s.root, "new2", "two")
+			old := rawWinAttrsFor
+			rawWinAttrsFor = func(info os.FileInfo) uint32 {
+				if info.Name() == "offline" {
+					return winAttrRecallOnOpen
+				}
+				return old(info)
+			}
+			t.Cleanup(func() { rawWinAttrsFor = old })
+			j, err := s.run(t, 1, "")
+			cp := autoManifest(t, s, j, err)
+			if cp.CoverageKind != checkpointKind || slices.Contains(autoNames(cp), ":"+child) != keep || !strings.Contains(j.Warning, "offline") || strings.Contains(j.Warning, "last complete backup") != keep {
+				t.Fatalf("files %v warning %q", autoNames(cp), j.Warning)
+			}
+		})
+	}
+}
+
+func TestAutoSliceRetryRequiresCompleteBase(t *testing.T) {
+	for _, memory := range []bool{false, true} {
+		t.Run(fmt.Sprintf("memory=%t", memory), func(t *testing.T) {
+			w, o := fallbackFixture(t)
+			var base Snapshot
+			if err := json.Unmarshal(w.store.files[w.att.ManifestKey], &base); err != nil {
+				t.Fatal(err)
+			}
+			base.CoverageKind = checkpointKind
+			base.Coverage = &SeedCoverage{}
+			storeManifest(t, w.store, &base)
+			w.att = attestationOfStored(t, w.store, w.base)
+			o.fault = &trialFault{probe: 1, memory: memory}
+			j, s, _, err := w.run(o)
+			if err != nil || s == nil || j.SeedDecline == nil || s.BaseSnapshotID != "" || j.ReferencedFiles != 0 {
+				t.Fatalf("expected ordinary full backup without a complete base: %+v %v", j, err)
+			}
+		})
 	}
 }

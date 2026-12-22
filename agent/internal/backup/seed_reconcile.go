@@ -20,7 +20,9 @@ const selectionComplete = "selection_complete"
 // Keep the evidence for absence separate from the committed entries. A
 // positive walk match protects even an upload that never got admitted.
 type seedReconcile struct {
+	names                      *autoSelection
 	emptyRoot                  string
+	keptSkipped                bool
 	volumes                    seedinventory.VolumeLog
 	evidence, emission, folded *extsort.Sorter
 	remaining                  int64
@@ -36,7 +38,7 @@ func (c *seedCheckpoint) startReconcile(dir *extsort.Dir, budget int, layout str
 		// including across spill runs and overlapping roots.
 		order = func(_, _ []byte) bool { return false }
 	}
-	c.reconcile = &seedReconcile{evidence: dir.New(joinSortBudget(budget), walkLess), emission: dir.New(joinSortBudget(budget), order)}
+	c.reconcile = &seedReconcile{names: c.names, evidence: dir.New(joinSortBudget(budget), walkLess), emission: dir.New(joinSortBudget(budget), order)}
 	root, release, err := lockInventoryLayout(c.state, layout)
 	if err != nil {
 		return err
@@ -67,10 +69,12 @@ const (
 	implicitDir
 	unknownExact
 	unknownPrefix
+	skippedExact
+	skippedPrefix
 )
 
 func (r *seedReconcile) mark(name string, kind byte) error {
-	return r.evidence.Add(append(spoolKey(name), kind))
+	return r.evidence.Add(append(spoolKey(r.names.liveKey(name)), kind))
 }
 
 func (c *seedCheckpoint) unknownPath(name string) error {
@@ -78,21 +82,25 @@ func (c *seedCheckpoint) unknownPath(name string) error {
 	if len(c.coverage.UnknownSubtrees) < coverageSampleLimit {
 		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, name)
 	}
-	return c.protectPath(name)
+	return c.protectPath(name, false)
 }
 
-func (c *seedCheckpoint) protectPath(name string) error {
+func (c *seedCheckpoint) protectPath(name string, skipped bool) error {
 	r := c.reconcile
 	if r.folded == nil {
 		r.folded = c.spool.New(c.sortBudget, walkLess)
 	}
+	exact, descendants := unknownExact, unknownPrefix
+	if skipped && c.autoSlice() {
+		exact, descendants = skippedExact, skippedPrefix
+	}
 	name = foldPath(name)
-	if err := r.folded.Add(append(spoolKey(name), unknownExact)); err != nil {
+	if err := r.folded.Add(append(spoolKey(name), exact)); err != nil {
 		return err
 	}
 	// Descendants form one contiguous interval only AFTER the separator.
 	prefix := strings.TrimSuffix(name, string(os.PathSeparator)) + string(os.PathSeparator)
-	return r.folded.Add(append(spoolKey(prefix), unknownPrefix))
+	return r.folded.Add(append(spoolKey(prefix), descendants))
 }
 
 // Base entries and evidence use the same raw live-key order. Retain the
@@ -146,16 +154,18 @@ func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunc
 		return nil, nil
 	}
 	sorted := slices.Clone(old)
-	slices.SortFunc(sorted, func(a, b SnapshotJunction) int { return strings.Compare(junctionKey(a), junctionKey(b)) })
+	slices.SortFunc(sorted, func(a, b SnapshotJunction) int {
+		return strings.Compare(r.names.liveKey(junctionKey(a)), r.names.liveKey(junctionKey(b)))
+	})
 	lookup, stop := r.presence(ctx)
 	defer stop()
 	out := sorted[:0]
 	for _, j := range sorted {
-		kind, err := lookup(junctionKey(j))
+		kind, err := lookup(r.names.liveKey(junctionKey(j)))
 		if err != nil {
 			return nil, err
 		}
-		if kind == unknownExact || kind == unknownPrefix {
+		if kind == unknownExact || kind == unknownPrefix || kind == skippedExact {
 			out = append(out, j)
 		}
 	}
@@ -165,13 +175,13 @@ func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunc
 // A closing slice has a fresh walk label for every current entry. A
 // pre-seeding carry under an unknown subtree may predate those labels.
 func (c *seedCheckpoint) stageClosing(f SnapshotFile) error {
-	key := journalEntryKey(f)
+	key := c.names.entryKey(f)
 	for i, root := range c.roots {
 		label := fmt.Sprintf("path_%d", i)
 		if f.SeedRoot != "" && f.SeedRoot != label {
 			continue
 		}
-		rel, err := filepath.Rel(root, key)
+		rel, err := c.names.relative(root, key)
 		if err != nil || !filepath.IsLocal(rel) {
 			continue
 		}

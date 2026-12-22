@@ -1391,6 +1391,9 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			phases.start("inventorying")
 		}
 		stream.seed = newSeedCheckpoint(stream.workspace.Dir, stream.budget, m.config.Paths, excludes)
+		if stream.base != nil {
+			stream.seed.names = stream.base.names
+		}
 		if seed.AutoSlice && stream.base != nil {
 			stream.seed.changedRoots = stream.base.metadata.BackupIdentity != m.runBackupIdentity()
 		}
@@ -1805,6 +1808,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	// (skips dedupe) instead of silently building a reference index off an
 	// unintended run shape.
 	var prevSnapshot *Snapshot
+	var retryNames *autoSelection
 	incrementalDedupeActive := !m.config.SystemStateEnabled || len(m.config.Paths) > 0
 	if incrementalDedupeActive {
 		if m.config.BaseSnapshotID != nil {
@@ -1817,7 +1821,10 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			if stream != nil {
 				prev, reason = stream.previous()
 			} else {
-				prev, reason = fetchServerOwnedBase(runCtx, m.config.Provider, *m.config.BaseSnapshotID, runIdentity, m.config.BaseAttestation)
+				if declined {
+					retryNames = m.retrySelection(runCtx)
+				}
+				prev, reason = retryNames.fetchServerOwnedBase(runCtx, m.config.Provider, *m.config.BaseSnapshotID, runIdentity, m.config.BaseAttestation)
 			}
 			if prev == nil && isBaseAttestationFallback(reason) {
 				// The run still completes, as a full one; say why.
@@ -1907,6 +1914,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 		func(o *createSnapshotOptions) {
 			o.phases = &phases
 			o.uploadedBytes = job.UploadedBytes
+			o.names = retryNames
 		},
 		withRunIdentity(runIdentity), withUploadStagingDir(scratch), withJunctions(reparseSkipped.junctions),
 		// Mid-pass warnings (the window forecast, #11014) land on the job as
@@ -2823,7 +2831,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 					return skips, err
 				}
 			}
-			skipped = func(name string) error { return r.seed.protectPath(livePathForVSS(name, r.shadows)) }
+			skipped = func(name string) error { return r.seed.protectPath(livePathForVSS(name, r.shadows), true) }
 			unknown = func(name string) error { return r.seed.unknownPath(livePathForVSS(name, r.shadows)) }
 		}
 		if r.shadows != nil {

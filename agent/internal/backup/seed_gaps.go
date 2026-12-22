@@ -49,16 +49,16 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}
-		f, _, err := decodeCheckpoint(row)
+		f, _, err := decodeCheckpoint(row, r.base.names.entryKey)
 		if err != nil {
 			return err
 		}
-		key := journalEntryKey(f)
+		key := r.base.names.entryKey(f)
 		for i, root := range r.seed.roots {
 			if !r.seed.changedRoots && f.SeedRoot != "" && f.SeedRoot != fmt.Sprintf("path_%d", i) {
 				continue
 			}
-			rel, err := filepath.Rel(root, key)
+			rel, err := r.base.names.relative(root, key)
 			if err == nil && filepath.IsLocal(rel) {
 				if err := visit(i, rel, f); err != nil {
 					return err
@@ -85,7 +85,7 @@ func (r *streamRun) checkEmptyRoots(ctx context.Context, empty map[int]bool) err
 			return nil
 		}
 		alreadyReported, candidate := empty[i]
-		if !candidate || r.seed.excluded(journalEntryKey(f), f.SeedRoot) {
+		if !candidate || r.seed.excluded(r.base.names.entryKey(f), f.SeedRoot) {
 			return nil
 		}
 		delete(empty, i)
@@ -133,7 +133,7 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 		return r.folded.Add(append(append(spoolKey(foldPath(key)), walkedPath), key...))
 	}
 	for _, j := range junctions {
-		if err := query(junctionKey(j)); err != nil {
+		if err := query(c.names.liveKey(junctionKey(j))); err != nil {
 			return err
 		}
 	}
@@ -151,7 +151,7 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 			return err
 		}
 	}
-	var prefix, exact string
+	var prefix, exact, skipped, skippedTree string
 	return r.folded.Drain(func(row []byte) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
@@ -168,7 +168,16 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 			if prefix == "" || !strings.HasPrefix(name, prefix) {
 				prefix = name
 			}
+		case skippedExact:
+			skipped = name
+		case skippedPrefix:
+			if skippedTree == "" || !strings.HasPrefix(name, skippedTree) {
+				skippedTree = name
+			}
 		case walkedPath:
+			if name == skipped || skippedTree != "" && strings.HasPrefix(name, skippedTree) {
+				return r.mark(string(row[5+len(key):]), skippedExact)
+			}
 			if name == exact || prefix != "" && strings.HasPrefix(name, prefix) {
 				return r.mark(string(row[5+len(key):]), unknownExact)
 			}
@@ -184,7 +193,7 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 // prefixes with base keys so memory stays bounded even for wide trees.
 func (r *streamRun) checkEmptyDirs(ctx context.Context, rows *extsort.Sorter) error {
 	if err := r.visitBaseRoots(ctx, func(_ int, _ string, f SnapshotFile) error {
-		key := journalEntryKey(f)
+		key := r.base.names.entryKey(f)
 		if r.seed.excluded(key, f.SeedRoot) {
 			return nil
 		}
