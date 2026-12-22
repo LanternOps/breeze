@@ -23,10 +23,12 @@ type Ref struct {
 	// CreatedMs is the creation time in milliseconds, as the OS stores it: since
 	// the machine booted on Linux, since the epoch elsewhere. It is an identity,
 	// not a date: compare it only with another read on the same machine in the
-	// same boot. A caller that keeps a Ref over a restart records BootID (or
-	// Uptime) beside it, which tells the restart. Zero means it could not be
-	// read; Alive then trusts the id alone, which can only answer "alive" for a
-	// reused id, the safe direction.
+	// same boot. flashguard records BootID and Uptime beside its owners, so a
+	// restart is told before they are looked at. The oemupdates marker records
+	// neither: its lanes run on Windows, where the value is since the epoch, and
+	// one that runs on Linux needs the boot id there too. Zero means it could
+	// not be read; Alive then trusts the id alone, which can only answer "alive"
+	// for a reused id, the safe direction.
 	CreatedMs int64 `json:"createdMs,omitempty"`
 }
 
