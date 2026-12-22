@@ -96,7 +96,10 @@ export async function exchangeDesktopConnectCode(
   expiresInSeconds: number;
   hostname?: string | null;
   osType?: string | null;
-  /** Hidden features the server previews. Absent on an older API, which the viewer treats as none. */
+  /**
+   * Hidden features the server previews. Absent on an older API, which the viewer treats as none.
+   * The display picker does not depend on it (#15033).
+   */
   previewFeatures?: string[];
 } | null> {
   const resp = await fetch(buildApiUrl(apiUrl, '/api/v1/desktop-ws/connect/exchange'), {

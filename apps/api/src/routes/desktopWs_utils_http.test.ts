@@ -102,7 +102,7 @@ vi.mock('@breeze/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@breeze/shared')>();
   return {
     ...actual,
-    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['asset_circuits', 'remote_multi_monitor'] as const),
+    PARTNER_PREVIEWABLE_FEATURE_KEYS: Object.freeze(['asset_circuits'] as const),
   };
 });
 
@@ -612,7 +612,7 @@ describe('desktopWs', () => {
                 const partnerId = await partnerIdForDeviceMock.mock.results.at(-1)?.value;
                 return (grantsByPartner[partnerId as string] ?? []).map((featureKey) => ({
                   featureKey,
-                  reason: 'Trying the display picker',
+                  reason: 'Trying a preview',
                   enabledBy: null,
                   enabledAt: new Date('2026-12-08T00:00:00Z'),
                 }));
@@ -626,52 +626,58 @@ describe('desktopWs', () => {
         vi.unstubAllEnvs();
       });
 
-      it("lists remote_multi_monitor when the device's partner has the grant and the server does not", async () => {
+      // Viewers 0.132.x and 0.133.0 show the display picker only when the answer lists this key,
+      // so it is there whatever is previewed (#15033).
+      const ALWAYS = 'remote_multi_monitor';
+
+      it('lists remote_multi_monitor when nothing is previewed', async () => {
         vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
-        grantsByPartner = { 'partner-a': ['remote_multi_monitor'] };
+        const res = await exchange('valid-code');
+        expect(res.status).toBe(200);
+        expect((await res.json()).previewFeatures).toEqual([ALWAYS]);
+      });
+
+      it("adds the previews granted to the device's partner", async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+        grantsByPartner = { 'partner-a': ['asset_circuits'] };
         partnerIdForDeviceMock.mockResolvedValue('partner-a');
         const res = await exchange('valid-code');
         expect(res.status).toBe(200);
-        expect((await res.json()).previewFeatures).toEqual(['remote_multi_monitor']);
+        expect((await res.json()).previewFeatures).toEqual([ALWAYS, 'asset_circuits']);
         expect(partnerIdForDeviceMock).toHaveBeenCalledWith(DEVICE_ID);
       });
 
-      it('omits it for a device of a partner without the grant', async () => {
+      it("leaves out another partner's previews", async () => {
         vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
-        grantsByPartner = { 'partner-a': ['remote_multi_monitor'] };
+        grantsByPartner = { 'partner-a': ['asset_circuits'] };
         partnerIdForDeviceMock.mockResolvedValue('partner-b');
         const res = await exchange('valid-code');
         expect(res.status).toBe(200);
-        expect((await res.json()).previewFeatures).toEqual([]);
+        expect((await res.json()).previewFeatures).toEqual([ALWAYS]);
         expect(partnerIdForDeviceMock).toHaveBeenCalledWith(DEVICE_ID);
       });
 
       it("falls back to the server list when the device's partner cannot be read", async () => {
         vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'device_compare');
-        grantsByPartner = { 'partner-a': ['remote_multi_monitor'] };
+        grantsByPartner = { 'partner-a': ['asset_circuits'] };
         partnerIdForDeviceMock.mockRejectedValue(new Error('database unavailable'));
         const res = await exchange('valid-code');
         expect(res.status).toBe(200);
-        expect((await res.json()).previewFeatures).toEqual(['device_compare']);
+        expect((await res.json()).previewFeatures).toEqual([ALWAYS, 'device_compare']);
         expect(partnerIdForDeviceMock).toHaveBeenCalledWith(DEVICE_ID);
       });
 
-      it('returns an empty list when nothing is previewed', async () => {
-        vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      it('lists it once when a stored grant and BREEZE_PREVIEW_FEATURES still name it', async () => {
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'remote_multi_monitor,device_compare');
+        grantsByPartner = { 'partner-a': ['remote_multi_monitor'] };
+        partnerIdForDeviceMock.mockResolvedValue('partner-a');
         const res = await exchange('valid-code');
         expect(res.status).toBe(200);
-        expect((await res.json()).previewFeatures).toEqual([]);
-      });
-
-      it('lists the previewed hidden features when the server previews them', async () => {
-        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'remote_multi_monitor');
-        const res = await exchange('valid-code');
-        expect(res.status).toBe(200);
-        expect((await res.json()).previewFeatures).toEqual(['remote_multi_monitor']);
+        expect((await res.json()).previewFeatures).toEqual([ALWAYS, 'device_compare']);
       });
 
       it('leaves error responses without the field', async () => {
-        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'remote_multi_monitor');
+        vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'device_compare');
         vi.mocked(consumeDesktopConnectCode).mockResolvedValue(null);
         const res = await buildApp().request('/connect/exchange', {
           method: 'POST',

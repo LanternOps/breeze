@@ -1543,10 +1543,6 @@
       "hp_warranty_collection": {
         "name": "Coleta de garantia da HP",
         "description": "Coleta os detalhes de garantia da HP do dispositivo."
-      },
-      "remote_multi_monitor": {
-        "name": "Seletor de tela (visualizador)",
-        "description": "Escolha qual tela exibir no visualizador de área de trabalho remota."
       }
     }
   },

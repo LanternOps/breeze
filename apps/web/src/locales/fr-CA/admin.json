@@ -1543,10 +1543,6 @@
       "hp_warranty_collection": {
         "name": "Collecte de la garantie HP",
         "description": "Collecter les détails de garantie HP depuis l’appareil."
-      },
-      "remote_multi_monitor": {
-        "name": "Sélecteur d’écran (visionneuse)",
-        "description": "Choisir l’écran à afficher dans la visionneuse du bureau à distance."
       }
     }
   },

@@ -1543,10 +1543,6 @@
       "hp_warranty_collection": {
         "name": "HP-Garantieerfassung",
         "description": "HP-Garantiedetails vom Gerät erfassen."
-      },
-      "remote_multi_monitor": {
-        "name": "Bildschirmauswahl (Viewer)",
-        "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
       }
     }
   },
