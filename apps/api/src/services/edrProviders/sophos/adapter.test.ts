@@ -245,6 +245,24 @@ describe('listDetections', () => {
   });
 });
 
+describe('listDetections: the alert status, when Sophos sends one', () => {
+  const run = (alerts: unknown[], cursorRaw: string | null) => sophosAdapter.listDetections(setup({ [ALERTS]: page(alerts) }).ctx, REF, cursorRaw, NOW);
+
+  it.each([['first sync', null], ['later sync', JSON.stringify({ v: 1, from: at(100) })]])('%s: closed arrives resolved, open and unstated arrive open', async (_l, c) => {
+    const r = await run([alert(1, { status: 'closed', updatedAt: at(5) }), alert(2, { status: 'open' }), alert(3)], c);
+    expect(r.detections.map((d) => [d.vendorDetectionId, d.status, d.resolvedAt])).toEqual([
+      [uid(1), 'resolved', new Date(at(5))], [uid(2), 'open', null], [uid(3), 'open', null],
+    ]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('an unrecognised status stays open, with one warning that does not quote it', async () => {
+    const r = await run([alert(1, { status: 'snoozed' }), alert(2, { status: 'parked' })], null);
+    expect(r.detections.map((d) => d.status)).toEqual(['open', 'open']);
+    expect(r.warnings).toEqual(['alerts: unrecognised status kept as open']);
+  });
+});
+
 const ref = (n: number): EdrDetectionRef => ({ vendorDetectionId: uid(n), vendorKind: 'alert', vendorRef: null, groupKey: null });
 
 describe('rereadDetectionStatus: two signals close, nothing else', () => {
@@ -291,6 +309,33 @@ describe('rereadDetectionStatus: two signals close, nothing else', () => {
     const s = setup({ [ALERTS]: { status: 404 }, [byId(1)]: { status: 404 } });
     expect(await errorOf(sophosAdapter.rereadDetectionStatus!(s.ctx, REF, [ref(1)]))).toMatchObject({ code: 'tenant_not_found' });
     expect(s.to(byId(1))).toHaveLength(0);
+  });
+
+  it('a listed closed alert is proof of its own: resolved, with no by-id read', async () => {
+    const s = setup({ [ALERTS]: page([alert(1, { status: 'closed', updatedAt: at(5) }), alert(2, { status: 'open' })]) });
+    expect(await sophosAdapter.rereadDetectionStatus!(s.ctx, REF, [ref(1), ref(2)])).toEqual([
+      expect.objectContaining({ kind: 'full', vendorDetectionId: uid(1), status: 'resolved', vendorStatus: 'closed', resolvedAt: new Date(at(5)) }),
+      expect.objectContaining({ kind: 'full', vendorDetectionId: uid(2), status: 'open' }),
+    ]);
+    expect(s.api()).toHaveLength(1);
+  });
+
+  it('absent from the list but closed by id -> resolved', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const s = setup({ [ALERTS]: page([]), [byId(1)]: { body: alert(1, { status: 'closed' }) } });
+    expect(await sophosAdapter.rereadDetectionStatus!(s.ctx, REF, [ref(1)])).toEqual([
+      expect.objectContaining({ kind: 'full', status: 'resolved', vendorStatus: 'closed', resolvedAt: NOW }),
+    ]);
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it('an unrecognised status stays open and is logged once per run, unquoted', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const s = setup({ [ALERTS]: page([alert(1, { status: 'snoozed' })]) });
+    for (let i = 0; i < 2; i += 1) {
+      expect(await sophosAdapter.rereadDetectionStatus!(s.ctx, REF, [ref(1)])).toEqual([expect.objectContaining({ status: 'open' })]);
+    }
+    expect(warn.mock.calls).toEqual([['[edr:sophos] alerts: unrecognised status kept as open']]);
   });
 
   it('alerts that were not asked for are ignored (a vendor that ignores the ids filter)', async () => {

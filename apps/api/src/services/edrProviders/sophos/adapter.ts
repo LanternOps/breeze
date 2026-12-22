@@ -18,7 +18,7 @@ import {
 } from '../types';
 import { SOPHOS_HOST_ALLOWLIST, SOPHOS_MAX_PAGES, SophosClient, type SophosAlert, type SophosTenantRef } from './client';
 import {
-  alertDisposition, isKnownAlertCategory, toOpenStatusUpdate, toVendorDetection, toVendorEndpoint, toVendorTenant, validTenantOrigin,
+  alertDisposition, alertState, isKnownAlertCategory, toStatusUpdate, toVendorDetection, toVendorEndpoint, toVendorTenant, validTenantOrigin,
 } from './normalize';
 
 // [U] The real lengths are not documented; tighten after the owner lab.
@@ -56,6 +56,9 @@ function rootChanged(): EdrProviderRequestError {
 function tenantError(code: string, message: string): EdrProviderRequestError {
   return new EdrProviderRequestError(message, { code, scope: 'tenant', reauth: false });
 }
+
+/** Fixed text: the framework shows equal warnings of many tenants once. */
+const ODD_STATUS = 'alerts: unrecognised status kept as open';
 
 const TOO_MANY = 'Acknowledge alerts that are no longer needed in Sophos Central, then sync again';
 
@@ -101,7 +104,7 @@ export const sophosAdapter: EdrProviderAdapter = {
     tenantModel: 'partner', // static; what THIS credential reaches is the connection's vendor_root_type
     perTenantHost: true,
     detectionDelivery: 'poll', // the vendor has no push API
-    detectionStatusModel: 'reread_open_on_inventory', // alerts carry no status and no update time
+    detectionStatusModel: 'reread_open_on_inventory', // an alert is not listed again when it changes
     closesAbsentDetections: true, // two signals, see rereadDetectionStatus; false if the owner lab disproves them
     actions: ACTIONS,
     endpointIdentifiers: ['hostname', 'fqdn', 'mac', 'ip'], // serial: Macs only, so not an identifier
@@ -213,14 +216,18 @@ export const sophosAdapter: EdrProviderAdapter = {
     return {
       detections: kept.map((a) => toVendorDetection(a, tenant.vendorTenantId)),
       cursor: JSON.stringify({ v: 1, from: next.toISOString() }),
-      warnings: unknown > 0 ? [`alerts: ${unknown} alert(s) with an unrecognised category kept`] : [],
+      warnings: [
+        ...(unknown > 0 ? [`alerts: ${unknown} alert(s) with an unrecognised category kept`] : []),
+        ...(kept.some((a) => alertState(a) === 'unrecognised') ? [ODD_STATUS] : []),
+      ],
     };
   },
 
   /**
-   * An alert has no status: the only sign that it is over is that Sophos no longer has it. One
-   * signal is not enough (an empty list can be a vendor glitch), so an alert closes only when it is
-   * absent from the list by ids AND its own read says 404. [U] that acknowledging an alert has that
+   * A record that says `closed` is proof of its own. Sophos may send no status: then the only sign
+   * that an alert is over is that Sophos no longer has it. One such signal is not enough (an empty
+   * list can be a vendor glitch), so the alert closes only when it is absent from the list by ids
+   * AND its own read says 404. [U] that acknowledging an alert has that
    * effect. `no_longer_listed` states what was seen, not why.
    */
   async rereadDetectionStatus(ctx, tenant, refs): Promise<EdrDetectionStatusUpdate[]> {
@@ -232,13 +239,18 @@ export const sophosAdapter: EdrProviderAdapter = {
     const absent: string[] = [];
     for (const { vendorDetectionId } of refs) {
       const alert = listed.get(vendorDetectionId);
-      if (alert) out.push(toOpenStatusUpdate(alert));
+      if (alert) out.push(toStatusUpdate(alert, new Date()));
       else absent.push(vendorDetectionId);
     }
     let contradicted = 0;
     // Refs past the cap are omitted: the framework rotates them into a later run.
     for (const id of absent.slice(0, SOPHOS_MAX_CLOSURE_CONFIRMATIONS)) {
-      if (await client.getAlert(t, id) !== 'not_found') {
+      const alert = await client.getAlert(t, id);
+      if (alert !== 'not_found' && alertState(alert) === 'closed') {
+        out.push(toStatusUpdate(alert, new Date()));
+        continue;
+      }
+      if (alert !== 'not_found') {
         contradicted += 1;
         continue;
       }
@@ -249,6 +261,10 @@ export const sophosAdapter: EdrProviderAdapter = {
     if (contradicted > 0 && !ctx.runCache.has('sophos:contradiction-logged')) {
       ctx.runCache.set('sophos:contradiction-logged', Promise.resolve(true));
       console.info('[edr:sophos] alert absent from list but readable by id', { count: contradicted });
+    }
+    if ([...listed.values()].some((a) => alertState(a) === 'unrecognised') && !ctx.runCache.has('sophos:odd-status-logged')) {
+      ctx.runCache.set('sophos:odd-status-logged', Promise.resolve(true));
+      console.warn(`[edr:sophos] ${ODD_STATUS}`);
     }
     return out;
   },

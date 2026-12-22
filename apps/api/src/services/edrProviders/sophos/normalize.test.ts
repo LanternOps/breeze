@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SophosAlert, SophosEndpoint, SophosTenant } from './client';
 import {
-  SOPHOS_ALERT_CATEGORY_CLASS, alertDisposition, isKnownAlertCategory, toOpenStatusUpdate, toVendorDetection, toVendorEndpoint, toVendorTenant,
+  SOPHOS_ALERT_CATEGORY_CLASS, alertDisposition, alertState, isKnownAlertCategory, toStatusUpdate, toVendorDetection, toVendorEndpoint, toVendorTenant,
 } from './normalize';
 import { HOST_A, TENANT_A, fixture, uid } from './__fixtures__/fakeSophos';
 
@@ -141,10 +141,43 @@ describe('toVendorDetection', () => {
     expect(d.title).toHaveLength(500);
   });
 
-  it('toOpenStatusUpdate is a full update with the current severity', () => {
-    expect(toOpenStatusUpdate(alert({ severity: 'low' }))).toEqual({
+  it('toStatusUpdate is a full update with the current severity', () => {
+    expect(toStatusUpdate(alert({ severity: 'low' }), new Date(0))).toEqual({
       kind: 'full', vendorDetectionId: uid(51), vendorKind: 'alert', status: 'open', vendorStatus: 'open', severity: 'low', vendorSeverity: 'low',
       resolvedAt: null, lastVendorUpdateAt: new Date('2026-12-20T09:00:00Z'),
     });
+  });
+});
+
+describe('alert status, which Sophos shows only in its examples', () => {
+  const UPDATED = '2026-12-21T08:00:00.000Z';
+  const now = new Date('2026-12-22T12:00:00Z');
+
+  it.each([
+    [undefined, 'unstated'], [null, 'unstated'], ['', 'unstated'], ['open', 'open'], ['Open', 'open'], ['closed', 'closed'], [' CLOSED ', 'closed'],
+    ['snoozed', 'unrecognised'], ['constructor', 'unrecognised'],
+  ] as const)('%j -> %s', (status, want) => {
+    expect(alertState(alert({ status }))).toBe(want);
+  });
+
+  it('closed is resolved, at the time Sophos last changed the alert', () => {
+    expect(toVendorDetection(alert({ status: 'closed', updatedAt: UPDATED }), TENANT_A)).toMatchObject({
+      status: 'resolved', vendorStatus: 'closed', resolvedAt: new Date(UPDATED), lastVendorUpdateAt: new Date(UPDATED), severity: 'high',
+    });
+    expect(toStatusUpdate(alert({ status: 'closed', updatedAt: UPDATED }), now)).toMatchObject({
+      kind: 'full', status: 'resolved', vendorStatus: 'closed', resolvedAt: new Date(UPDATED), lastVendorUpdateAt: new Date(UPDATED),
+    });
+  });
+
+  it('closed without a time: a list read keeps the stored time, a status change takes now', () => {
+    const d = toVendorDetection(alert({ status: 'closed' }), TENANT_A);
+    expect(d.status).toBe('resolved');
+    expect(d.resolvedAt).toBeUndefined();
+    expect(toStatusUpdate(alert({ status: 'closed' }), now).resolvedAt).toEqual(now);
+  });
+
+  it('an unrecognised value stays open and is shown as Sophos sent it', () => {
+    expect(toVendorDetection(alert({ status: 'snoozed' }), TENANT_A)).toMatchObject({ status: 'open', vendorStatus: 'snoozed', resolvedAt: null });
+    expect(toStatusUpdate(alert({ status: 'snoozed' }), now)).toMatchObject({ status: 'open', vendorStatus: 'snoozed', resolvedAt: null });
   });
 });

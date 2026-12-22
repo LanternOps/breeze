@@ -1,4 +1,4 @@
-import type { EdrEndpointHealth, EdrEndpointType, EdrIsolationState, EdrOsPlatform, EdrSeverity } from '@breeze/shared';
+import type { EdrDetectionStatus, EdrEndpointHealth, EdrEndpointType, EdrIsolationState, EdrOsPlatform, EdrSeverity } from '@breeze/shared';
 import { normalizeMacs, parseVendorDate } from '../normalize';
 import type { EdrDetectionFullUpdate, VendorEdrDetection, VendorEdrEndpoint, VendorEdrTenant } from '../types';
 import { SOPHOS_TENANT_ORIGIN, type SophosAlert, type SophosEndpoint, type SophosTenant } from './client';
@@ -143,8 +143,27 @@ export function alertDisposition(a: SophosAlert): 'detection' | 'skip_operationa
   return lookup<string>(SOPHOS_ALERT_CATEGORY_CLASS, a.category) === 'operational' ? 'skip_operational' : 'detection';
 }
 
+/** What the alert's own `status` says. `unstated` = Sophos sent none, so only its absence can close it. */
+export function alertState(a: SophosAlert): 'open' | 'closed' | 'unstated' | 'unrecognised' {
+  const status = a.status?.trim().toLowerCase();
+  if (!status) return 'unstated';
+  return status === 'open' || status === 'closed' ? status : 'unrecognised';
+}
+
+/** The status columns both writers share. `closedAt`: null = open, undefined = closed at a time Sophos did not send. */
+function statusOf(a: SophosAlert): { status: EdrDetectionStatus; vendorStatus: string; closedAt: Date | null | undefined; lastVendorUpdateAt: Date | null } {
+  const state = alertState(a);
+  const updatedAt = parseVendorDate(a.updatedAt);
+  return {
+    status: state === 'closed' ? 'resolved' : 'open', // a listed alert is open unless it says otherwise
+    vendorStatus: state === 'unrecognised' ? a.status!.trim() : state === 'closed' ? 'closed' : 'open',
+    closedAt: state === 'closed' ? updatedAt ?? undefined : null,
+    lastVendorUpdateAt: updatedAt ?? parseVendorDate(a.raisedAt),
+  };
+}
+
 export function toVendorDetection(a: SophosAlert, vendorTenantId: string): VendorEdrDetection {
-  const raisedAt = parseVendorDate(a.raisedAt);
+  const { status, vendorStatus, closedAt, lastVendorUpdateAt } = statusOf(a);
   const agent = a.managedAgent;
   return {
     vendorDetectionId: a.id,
@@ -153,17 +172,17 @@ export function toVendorDetection(a: SophosAlert, vendorTenantId: string): Vendo
     vendorEndpointId: agent?.id && (agent.type === 'computer' || agent.type === 'server') ? agent.id : null,
     severity: lookup(SEVERITY, a.severity) ?? 'unknown',
     vendorSeverity: a.severity ?? null,
-    status: 'open', // a listed alert is an open alert: Sophos alerts carry no status
-    vendorStatus: 'open',
+    status,
+    vendorStatus,
     title: a.description?.slice(0, MAX_TITLE) ?? null,
     category: a.category ?? null,
     threatName: null,
     filePath: null,
     processName: null,
     mitreTechniques: [],
-    detectedAt: raisedAt,
-    resolvedAt: null,
-    lastVendorUpdateAt: raisedAt,
+    detectedAt: parseVendorDate(a.raisedAt),
+    resolvedAt: closedAt,
+    lastVendorUpdateAt,
     details: {
       product: a.product ?? null,
       type: a.type ?? null,
@@ -177,16 +196,18 @@ export function toVendorDetection(a: SophosAlert, vendorTenantId: string): Vendo
   };
 }
 
-export function toOpenStatusUpdate(a: SophosAlert): EdrDetectionFullUpdate {
+/** `now` stands in for a closing time Sophos did not send. */
+export function toStatusUpdate(a: SophosAlert, now: Date): EdrDetectionFullUpdate {
+  const { status, vendorStatus, closedAt, lastVendorUpdateAt } = statusOf(a);
   return {
     kind: 'full',
     vendorDetectionId: a.id,
     vendorKind: 'alert',
-    status: 'open',
-    vendorStatus: 'open',
+    status,
+    vendorStatus,
     severity: lookup(SEVERITY, a.severity) ?? 'unknown',
     vendorSeverity: a.severity ?? null,
-    resolvedAt: null,
-    lastVendorUpdateAt: parseVendorDate(a.raisedAt),
+    resolvedAt: closedAt === undefined ? now : closedAt,
+    lastVendorUpdateAt,
   };
 }

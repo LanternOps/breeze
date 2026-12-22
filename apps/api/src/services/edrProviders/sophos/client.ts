@@ -68,6 +68,8 @@ const alertSchema = z.object({
   id: vendorId, tenant: tenantTag, category: str, description: str, groupKey: str,
   managedAgent: z.object({ id: str, type: str }).passthrough().nullish(),
   product: str, raisedAt: str, severity: str, type: str, allowedActions: strList,
+  // In Sophos's published examples, not in its field tables: never relied on to be there.
+  status: str, updatedAt: str,
 }).passthrough();
 
 export type SophosWhoami = z.infer<typeof whoamiSchema>;
