@@ -2982,7 +2982,7 @@ describe('RunDetailPage stop control', () => {
     ['failed', 'stalled', 'Why this run failed', 'It stopped responding and was ended.'],
     ['failed', 'some_new_code', 'Why this run failed', 'Error code: some_new_code'],
     ['failed', null, 'Why this run failed', 'No reason was recorded.'],
-    ['blocked', 'model_refused', 'Why this run was blocked', 'The AI model refused the request.'],
+    ['blocked', 'model_refused', 'Why this run was blocked', 'The AI model turned this request down.'],
   ])('a %s run with code %s says why', async (status, errorCode, title, reason) => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status, errorCode } });
     render(<RunDetailPage runId="run-1" />);
