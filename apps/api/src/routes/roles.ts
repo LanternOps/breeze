@@ -1051,9 +1051,10 @@ roleRoutes.post(
     } else if (chosenParentRoleId === undefined && sourceRole.parentRoleId) {
       if (await refuseParentOfNewRole(sourceRole.parentRoleId, scopeContext, callerPermissions)) {
         parentRoleOmitted = true;
-        const own = new Set(sourcePerms.map((perm) => `${perm.resource}:${perm.action}`));
-        missingPermissions = (await getEffectivePermissions(sourceRole.parentRoleId))
-          .filter((perm) => !own.has(`${perm.resource}:${perm.action}`))
+        // What the source inherits at run time: a parent it cannot inherit from
+        // gives it nothing, so a clone without that parent lacks nothing.
+        missingPermissions = (await getEffectivePermissions(sourceRole.id))
+          .filter((perm) => perm.inherited)
           .map(({ resource, action }) => ({ resource, action }));
       } else {
         parentRoleId = sourceRole.parentRoleId;

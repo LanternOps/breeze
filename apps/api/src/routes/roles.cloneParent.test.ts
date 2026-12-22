@@ -94,8 +94,8 @@ describe('POST /roles/:id/clone and the parent role', () => {
 
   it('names what the clone lacks when the parent grants more than the caller may assign', async () => {
     directory.getEffectivePermissions.mockResolvedValue([
-      { resource: 'devices', action: 'read' },
-      { resource: 'users', action: 'write' },
+      { resource: 'devices', action: 'read', inherited: false },
+      { resource: 'users', action: 'write', inherited: true },
     ]);
     const body = await clone();
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ name: 'Copy', parentRoleId: null }));
@@ -113,9 +113,21 @@ describe('POST /roles/:id/clone and the parent role', () => {
   });
 
   it('does not link a parent that would exceed the inheritance depth', async () => {
-    directory.getEffectivePermissions.mockResolvedValue([{ resource: 'alerts', action: 'read' }]);
+    directory.getEffectivePermissions.mockResolvedValue([{ resource: 'alerts', action: 'read', inherited: true }]);
     inheritance.resolveRoleLineage.mockResolvedValue(Array.from({ length: 6 }, () => PARENT));
     expect(await clone()).toMatchObject({ parentRoleId: null, missingPermissions: [{ resource: 'alerts', action: 'read' }] });
+  });
+
+  it('counts as missing only what the source itself inherits, not all its parent grants', async () => {
+    inheritance.isPermittedParentRole.mockReturnValue(false);
+    // The walk of the source ends before this parent: the source never had users:write.
+    directory.getEffectivePermissions.mockImplementation(async (id: string) => id === 'role-1'
+      ? [
+          { resource: 'devices', action: 'read', inherited: false },
+          { resource: 'alerts', action: 'read', inherited: true },
+        ]
+      : [{ resource: 'users', action: 'write', inherited: false }]);
+    expect(await clone()).toMatchObject({ parentRoleOmitted: true, missingPermissions: [{ resource: 'alerts', action: 'read' }] });
   });
 
   describe('with a parent named in the request', () => {
