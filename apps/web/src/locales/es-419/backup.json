@@ -933,7 +933,14 @@
     "syncStarted": "Sincronización de la bóveda iniciada",
     "failedToSync": "No se pudo iniciar la sincronización de la bóveda. Inténtalo de nuevo.",
     "failedToDeactivate": "No se pudo desactivar la bóveda. Inténtalo de nuevo.",
-    "deviceConfigNotSent": "Bóveda guardada, pero no se pudo enviar su configuración al dispositivo: {{error}}"
+    "deviceConfigNotSent": "Bóveda guardada, pero no se pudo enviar su configuración al dispositivo: {{error}}",
+    "deactivateTitle": "¿Desactivar la bóveda en {{device}}?",
+    "deactivateMessage": "Las copias de seguridad ya no se copian en {{path}}. Las copias que ya están ahí no se eliminan. Puede volver a activar la bóveda en esta página.",
+    "deactivateConfirm": "Desactivar bóveda",
+    "deactivated": "Bóveda desactivada",
+    "activate": "Activar",
+    "activated": "Bóveda activada",
+    "failedToActivate": "No se pudo activar la bóveda. Inténtelo de nuevo."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Cargando recuperación ante desastres...",

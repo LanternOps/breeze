@@ -933,7 +933,14 @@
     "syncStarted": "Tresor-Synchronisierung gestartet",
     "failedToSync": "Die Tresor-Synchronisierung konnte nicht gestartet werden. Bitte erneut versuchen.",
     "failedToDeactivate": "Der Tresor konnte nicht deaktiviert werden. Bitte erneut versuchen.",
-    "deviceConfigNotSent": "Tresor gespeichert, aber die Konfiguration konnte nicht an das Gerät gesendet werden: {{error}}"
+    "deviceConfigNotSent": "Tresor gespeichert, aber die Konfiguration konnte nicht an das Gerät gesendet werden: {{error}}",
+    "deactivateTitle": "Tresor auf {{device}} deaktivieren?",
+    "deactivateMessage": "Backups werden nicht mehr nach {{path}} kopiert. Bereits vorhandene Kopien werden nicht gelöscht. Sie können den Tresor auf dieser Seite wieder aktivieren.",
+    "deactivateConfirm": "Tresor deaktivieren",
+    "deactivated": "Tresor deaktiviert",
+    "activate": "Aktivieren",
+    "activated": "Tresor aktiviert",
+    "failedToActivate": "Der Tresor konnte nicht aktiviert werden. Bitte versuchen Sie es erneut."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Disaster Recovery wird geladen...",

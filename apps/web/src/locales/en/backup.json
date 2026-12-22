@@ -933,7 +933,14 @@
     "syncStarted": "Vault sync started",
     "failedToSync": "Couldn't start the vault sync. Please try again.",
     "failedToDeactivate": "Couldn't deactivate the vault. Please try again.",
-    "deviceConfigNotSent": "Vault saved, but its configuration could not be sent to the device: {{error}}"
+    "deviceConfigNotSent": "Vault saved, but its configuration could not be sent to the device: {{error}}",
+    "deactivateTitle": "Deactivate the vault on {{device}}?",
+    "deactivateMessage": "Backups are no longer copied to {{path}}. Copies that are already there are not deleted. You can activate the vault again on this page.",
+    "deactivateConfirm": "Deactivate vault",
+    "deactivated": "Vault deactivated",
+    "activate": "Activate",
+    "activated": "Vault activated",
+    "failedToActivate": "Couldn't activate the vault. Please try again."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Loading disaster recovery...",

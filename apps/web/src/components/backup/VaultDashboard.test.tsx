@@ -109,6 +109,7 @@ describe('VaultDashboard', () => {
       setup([row()]);
       render(<VaultDashboard />);
       fireEvent.click(await screen.findByRole('button', { name: 'Deactivate' }));
+      fireEvent.click(screen.getByTestId('vault-deactivate-confirm'));
       await waitFor(() => expect(mutation()).toBeTruthy());
       const [url, init] = mutation();
       expect(url).toBe('/backup/vault/vault-1');
@@ -118,19 +119,41 @@ describe('VaultDashboard', () => {
       expect(body).not.toHaveProperty('active');
     });
 
-    it('shows an Inactive badge instead of sync status and disables Sync/Deactivate', async () => {
+    it('asks before it deactivates, says what stays, and reports the result (F10)', async () => {
+      setup([row()]);
+      render(<VaultDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Deactivate' }));
+      expect(mutation()).toBeUndefined();
+      const dialog = screen.getByTestId('vault-deactivate-dialog');
+      expect(dialog).toHaveTextContent('Copies that are already there are not deleted');
+      expect(dialog).toHaveTextContent('You can activate the vault again');
+      fireEvent.click(screen.getByTestId('vault-deactivate-confirm'));
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Vault deactivated' })));
+    });
+
+    it('activates an inactive vault again (F10)', async () => {
+      setup([row({ isActive: false })]);
+      render(<VaultDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+      await waitFor(() => expect(mutation()).toBeTruthy());
+      expect(JSON.parse(mutation()[1].body as string)).toEqual({ isActive: true });
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Vault activated' })));
+    });
+
+    it('shows an Inactive badge instead of sync status, disables Sync and offers no Deactivate', async () => {
       setup([row({ isActive: false })]);
       render(<VaultDashboard />);
       expect(await screen.findByText('Inactive')).toBeTruthy();
       expect(screen.queryByText('Completed')).toBeNull();
       expect((screen.getByRole('button', { name: /Sync/ }) as HTMLButtonElement).disabled).toBe(true);
-      expect((screen.getByRole('button', { name: 'Deactivate' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull();
     });
 
     it('warns when deactivation could not be pushed to the device', async () => {
       setup([row()], makeJsonResponse({ deviceConfig: { status: 'failed', error: 'device offline' } }));
       render(<VaultDashboard />);
       fireEvent.click(await screen.findByRole('button', { name: 'Deactivate' }));
+      fireEvent.click(screen.getByTestId('vault-deactivate-confirm'));
       await waitFor(() =>
         expect(showToastMock).toHaveBeenCalledWith(
           expect.objectContaining({ type: 'warning', message: expect.stringContaining('device offline') }),

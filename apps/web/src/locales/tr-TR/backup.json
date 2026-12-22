@@ -933,7 +933,14 @@
     "syncStarted": "Kasa eşitlemesi başlatıldı",
     "failedToSync": "Kasa eşitlemesi başlatılamadı. Lütfen tekrar deneyin.",
     "failedToDeactivate": "Kasa devre dışı bırakılamadı. Lütfen tekrar deneyin.",
-    "deviceConfigNotSent": "Kasa kaydedildi, ancak yapılandırması cihaza gönderilemedi: {{error}}"
+    "deviceConfigNotSent": "Kasa kaydedildi, ancak yapılandırması cihaza gönderilemedi: {{error}}",
+    "deactivateTitle": "{{device}} üzerindeki kasa devre dışı bırakılsın mı?",
+    "deactivateMessage": "Yedekler artık {{path}} konumuna kopyalanmaz. Orada bulunan kopyalar silinmez. Kasayı bu sayfada yeniden etkinleştirebilirsiniz.",
+    "deactivateConfirm": "Kasayı devre dışı bırak",
+    "deactivated": "Kasa devre dışı bırakıldı",
+    "activate": "Etkinleştir",
+    "activated": "Kasa etkinleştirildi",
+    "failedToActivate": "Kasa etkinleştirilemedi. Lütfen yeniden deneyin."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Olağanüstü durum kurtarma yükleniyor...",

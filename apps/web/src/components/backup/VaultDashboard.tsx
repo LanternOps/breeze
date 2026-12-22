@@ -18,8 +18,9 @@ import VaultConfigDialog from './VaultConfigDialog';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
-import { ActionError, runAction } from '@/lib/runAction';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import '../../lib/i18n';
 import { DeviceCell } from '../shared/list';
 
@@ -67,6 +68,8 @@ export default function VaultDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [deactivating, setDeactivating] = useState<Vault | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingVault, setEditingVault] = useState<Vault | null>(null);
 
@@ -142,14 +145,20 @@ export default function VaultDashboard() {
     }
   }, [fetchVaults, t]);
 
-  const handleDeactivate = useCallback(async (vaultId: string) => {
+  const setVaultActive = useCallback(async (vaultId: string, isActive: boolean) => {
+    const failed = isActive ? t('vaultDashboard.failedToActivate') : t('vaultDashboard.failedToDeactivate');
     try {
+      setSwitchingId(vaultId);
       const result = await runAction<{ deviceConfig?: { status?: string; error?: string } } | null>({
         request: () => fetchWithAuth(`/backup/vault/${vaultId}`, {
           method: 'PATCH',
-          body: JSON.stringify({ isActive: false }),
+          body: JSON.stringify({ isActive }),
         }),
-        errorFallback: t('vaultDashboard.failedToDeactivate'),
+        errorFallback: failed,
+        // Not a plain success when the device did not get it: the warning below says so.
+        successMessage: (body) => (body?.deviceConfig?.status === 'failed'
+          ? ''
+          : isActive ? t('vaultDashboard.activated') : t('vaultDashboard.deactivated')),
       });
       if (result?.deviceConfig?.status === 'failed') {
         showToast({
@@ -159,8 +168,9 @@ export default function VaultDashboard() {
       }
       await fetchVaults();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('vaultDashboard.failedToDeactivate') });
+      handleActionError(err, failed);
+    } finally {
+      setSwitchingId(null);
     }
   }, [fetchVaults, t]);
 
@@ -345,13 +355,23 @@ export default function VaultDashboard() {
                             className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
                           >
                             {t('vaultDashboard.edit')} </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeactivate(vault.id)}
-                            disabled={vault.active === false}
-                            className="rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                          >
-                            {t('vaultDashboard.deactivate')} </button>
+                          {vault.active === false ? (
+                            <button
+                              type="button"
+                              onClick={() => void setVaultActive(vault.id, true)}
+                              disabled={switchingId !== null}
+                              className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                            >
+                              {t('vaultDashboard.activate')} </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setDeactivating(vault)}
+                              disabled={switchingId !== null}
+                              className="rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                            >
+                              {t('vaultDashboard.deactivate')} </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -362,6 +382,22 @@ export default function VaultDashboard() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={deactivating !== null}
+        onClose={() => setDeactivating(null)}
+        onConfirm={() => {
+          const vault = deactivating;
+          setDeactivating(null);
+          if (vault) void setVaultActive(vault.id, false);
+        }}
+        variant="warning"
+        title={t('vaultDashboard.deactivateTitle', { device: deactivating?.deviceName ?? deactivating?.deviceId.slice(0, 8) ?? '' })}
+        message={t('vaultDashboard.deactivateMessage', { path: deactivating?.vaultPath ?? '' })}
+        confirmLabel={t('vaultDashboard.deactivateConfirm')}
+        confirmTestId="vault-deactivate-confirm"
+        dialogTestId="vault-deactivate-dialog"
+      />
 
       {/* Vault Config Dialog */}
       {dialogOpen && (

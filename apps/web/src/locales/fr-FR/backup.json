@@ -933,7 +933,14 @@
     "syncStarted": "Synchronisation du coffre démarrée",
     "failedToSync": "Impossible de démarrer la synchronisation du coffre. Veuillez réessayer.",
     "failedToDeactivate": "Impossible de désactiver le coffre. Veuillez réessayer.",
-    "deviceConfigNotSent": "Coffre enregistré, mais sa configuration n'a pas pu être envoyée à l'appareil : {{error}}"
+    "deviceConfigNotSent": "Coffre enregistré, mais sa configuration n'a pas pu être envoyée à l'appareil : {{error}}",
+    "deactivateTitle": "Désactiver le coffre sur {{device}} ?",
+    "deactivateMessage": "Les sauvegardes ne sont plus copiées vers {{path}}. Les copies déjà présentes ne sont pas supprimées. Vous pouvez réactiver le coffre sur cette page.",
+    "deactivateConfirm": "Désactiver le coffre",
+    "deactivated": "Coffre désactivé",
+    "activate": "Activer",
+    "activated": "Coffre activé",
+    "failedToActivate": "Impossible d’activer le coffre. Veuillez réessayer."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Chargement de la récupération après sinistre...",

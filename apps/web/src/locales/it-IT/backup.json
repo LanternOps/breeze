@@ -933,7 +933,14 @@
     "syncStarted": "Sincronizzazione del vault avviata",
     "failedToSync": "Impossibile avviare la sincronizzazione del vault. Riprova.",
     "failedToDeactivate": "Impossibile disattivare il vault. Riprova.",
-    "deviceConfigNotSent": "Vault salvato, ma la sua configurazione non è stata inviata al dispositivo: {{error}}"
+    "deviceConfigNotSent": "Vault salvato, ma la sua configurazione non è stata inviata al dispositivo: {{error}}",
+    "deactivateTitle": "Disattivare il vault su {{device}}?",
+    "deactivateMessage": "I backup non vengono più copiati in {{path}}. Le copie già presenti non vengono eliminate. Puoi riattivare il vault in questa pagina.",
+    "deactivateConfirm": "Disattiva vault",
+    "deactivated": "Vault disattivato",
+    "activate": "Attiva",
+    "activated": "Vault attivato",
+    "failedToActivate": "Impossibile attivare il vault. Riprova."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Caricamento disaster recovery...",

@@ -933,7 +933,14 @@
     "syncStarted": "Sincronização do cofre iniciada",
     "failedToSync": "Não foi possível iniciar a sincronização do cofre. Tente novamente.",
     "failedToDeactivate": "Não foi possível desativar o cofre. Tente novamente.",
-    "deviceConfigNotSent": "Cofre salvo, mas a configuração não pôde ser enviada ao dispositivo: {{error}}"
+    "deviceConfigNotSent": "Cofre salvo, mas a configuração não pôde ser enviada ao dispositivo: {{error}}",
+    "deactivateTitle": "Desativar o vault em {{device}}?",
+    "deactivateMessage": "Os backups não são mais copiados para {{path}}. As cópias que já estão lá não são excluídas. Você pode ativar o vault de novo nesta página.",
+    "deactivateConfirm": "Desativar vault",
+    "deactivated": "Vault desativado",
+    "activate": "Ativar",
+    "activated": "Vault ativado",
+    "failedToActivate": "Não foi possível ativar o vault. Tente novamente."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Carregando recuperação de desastre...",
