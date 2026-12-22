@@ -10,6 +10,11 @@ import (
 // session to do so. The helpers of the user who logged out host that session,
 // so they are told first and closed after a grace. The grace is bounded, and
 // it ends early once no desktop session is left on them or a user logs in.
+//
+// This works while those helpers live, as they do when fast user switching
+// shows the login window. At a full logout macOS usually ends a user's helper
+// itself, often before the agent's next look at the console user; the viewer
+// then goes through its normal reconnect.
 
 const (
 	desktopLogoutGrace     = 5 * time.Second
