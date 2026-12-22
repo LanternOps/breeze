@@ -122,6 +122,12 @@ describe('MFASettings — text messages as the second factor', () => {
     expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
   });
 
+  it('says what to remove first when there are passkeys too, in place of the button', () => {
+    render(<MFASettings enabled mfaMethod="sms" phoneLast4="4567" passkeyCount={2} />);
+    expect(screen.getByTestId('mfa-sms-passkeys-first')).toHaveTextContent(/Remove your passkeys/);
+    expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
+  });
+
   it('shows no phone row to somebody who does not use it and is not offered it', () => {
     render(<MFASettings enabled mfaMethod="totp" />);
     expect(screen.queryByText('SMS codes')).toBeNull();

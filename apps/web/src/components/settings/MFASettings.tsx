@@ -963,6 +963,10 @@ export default function MFASettings({
               // No code can be sent any more, so this factor cannot be turned off here.
               <p className="max-w-56 text-xs text-muted-foreground" data-testid="mfa-sms-not-allowed">
                 {t('mFASettings.smsNoLongerAllowed')}</p>
+            ) : currentMethod === 'sms' && passkeyCount > 0 ? (
+              // The API refuses /mfa/disable while passkeys remain.
+              <p className="max-w-56 text-xs text-muted-foreground" data-testid="mfa-sms-passkeys-first">
+                {t('mFASettings.smsPasskeysFirst')}</p>
             ) : currentMethod === 'sms' ? (
               <button
                 type="button"

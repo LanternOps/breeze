@@ -5949,7 +5949,8 @@
     "removeTotpPrimaryDescription": "La tua passkey diventa il metodo di accesso principale. I tuoi codici di recupero restano invariati.",
     "removeTotpConfirmWithPasskey": "Confermerai con la tua passkey.",
     "removing": "Rimozione...",
-    "smsNoLongerAllowed": "La tua organizzazione non consente più i codici SMS, quindi non è possibile inviarne uno per disattivare questa opzione. Chiedi a un amministratore di reimpostare l'accesso a due fattori."
+    "smsNoLongerAllowed": "La tua organizzazione non consente più i codici SMS, quindi non è possibile inviarne uno per disattivare questa opzione. Chiedi a un amministratore di reimpostare l'accesso a due fattori.",
+    "smsPasskeysFirst": "Rimuovi prima le tue passkey. Dopo potrai disattivare i codici SMS."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Importa da Pax8",

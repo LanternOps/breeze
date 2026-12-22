@@ -5959,7 +5959,8 @@
     "removeTotpPrimaryDescription": "Sua chave de acesso passa a ser seu método principal de login. Seus códigos de recuperação permanecem os mesmos.",
     "removeTotpConfirmWithPasskey": "Você confirmará com sua chave de acesso.",
     "removing": "Removendo...",
-    "smsNoLongerAllowed": "Sua organização não permite mais códigos por SMS, então nenhum pode ser enviado para desativar esta opção. Peça a um administrador para redefinir seu login de dois fatores."
+    "smsNoLongerAllowed": "Sua organização não permite mais códigos por SMS, então nenhum pode ser enviado para desativar esta opção. Peça a um administrador para redefinir seu login de dois fatores.",
+    "smsPasskeysFirst": "Remova primeiro suas chaves de acesso. Depois disso, você poderá desativar os códigos SMS."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Importar do Pax8",

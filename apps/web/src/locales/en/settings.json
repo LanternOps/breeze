@@ -5959,7 +5959,8 @@
     "removeTotpPrimaryDescription": "Your passkey becomes your primary sign-in method. Your recovery codes stay the same.",
     "removeTotpConfirmWithPasskey": "You'll confirm with your passkey.",
     "removing": "Removing...",
-    "smsNoLongerAllowed": "Your organization no longer allows SMS codes, so none can be sent to turn this off. Ask an administrator to reset your two-factor sign-in."
+    "smsNoLongerAllowed": "Your organization no longer allows SMS codes, so none can be sent to turn this off. Ask an administrator to reset your two-factor sign-in.",
+    "smsPasskeysFirst": "Remove your passkeys first. SMS codes can be turned off after that."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Import from Pax8",
