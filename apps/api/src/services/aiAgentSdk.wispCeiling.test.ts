@@ -188,6 +188,14 @@ vi.mock('./wisp/concerns', () => ({
   isLiveConcernRaisedByGrant: (...args: unknown[]) => mockIsLiveConcernRaisedByGrant(...args),
 }));
 
+// The lookup behind a card-free stated fact (its SQL is proven in
+// memoryBroker.integration.test.ts); mocked here as a collaborator of the gate.
+const mockReplacesAnothersMemory = vi.fn();
+vi.mock('./wisp/memoryBroker', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./wisp/memoryBroker')>()),
+  replacesAnothersMemory: (...args: unknown[]) => mockReplacesAnothersMemory(...args),
+}));
+
 // Real guardrailCheckForTenantTool/tenantToolPermissionRequirement (pure,
 // no side effects) — only checkTenantToolRateLimit (redis) is mocked.
 vi.mock('./toolSources/guardrails', async (importOriginal) => ({
@@ -1727,9 +1735,9 @@ describe('createSessionPreToolUse — Wisp bookkeeping tools skip the per_step c
   const CONCERN_ID = '00000000-0000-4000-8000-0000000000c1';
   const ORG_ID = '00000000-0000-4000-8000-0000000000a1';
 
-  async function expectNoCard(toolName: string, input: Record<string, unknown>) {
+  async function expectNoCard(toolName: string, input: Record<string, unknown>, over: Record<string, unknown> = {}) {
     const values = mockInsertValues();
-    const session = wispSession({ approvalMode: 'per_step' });
+    const session = wispSession({ approvalMode: 'per_step', ...over });
 
     const result = await createSessionPreToolUse(session)(toolName, input);
 
@@ -1740,9 +1748,9 @@ describe('createSessionPreToolUse — Wisp bookkeeping tools skip the per_step c
     expect(mockCreateActionIntent).not.toHaveBeenCalled();
   }
 
-  async function expectCard(toolName: string, input: Record<string, unknown>) {
+  async function expectCard(toolName: string, input: Record<string, unknown>, over: Record<string, unknown> = {}) {
     mockInsertReturning({ id: `exec-${toolName}` });
-    const session = wispSession({ approvalMode: 'per_step' });
+    const session = wispSession({ approvalMode: 'per_step', ...over });
 
     const result = await createSessionPreToolUse(session)(toolName, input);
 
@@ -1761,6 +1769,55 @@ describe('createSessionPreToolUse — Wisp bookkeeping tools skip the per_step c
       await expectCard('remember', { ...REMEMBER, ownerKind, orgId: ORG_ID });
     },
   );
+
+  // Owner decision 2026-12-21: a fact about one customer, in the technician's own
+  // typed words, no longer asks. The words are the check a card used to be.
+  describe('a customer fact the technician typed', () => {
+    const FACT = { ownerKind: 'org', orgId: ORG_ID, blockType: 'fact', subjectKey: 'hours:fridays', content: { said: 'They close at 3pm on Fridays' } };
+    const turn = (userMessage: string) => ({ currentTurn: { userMessage, startedAt: new Date(), toolOutcomes: [], assistantText: '', correctionPublished: false } });
+    beforeEach(() => { mockReplacesAnothersMemory.mockResolvedValue(false); });
+
+    it('runs with no card, after checking it replaces nobody else\'s note', async () => {
+      await expectNoCard('remember', FACT, turn('They close at 3pm on Fridays.'));
+      expect(mockReplacesAnothersMemory).toHaveBeenCalledWith(CEILING, { orgId: ORG_ID, blockType: 'fact', subjectKey: 'hours:fridays' });
+    });
+
+    it('asks when the words came from anywhere else, such as a ticket the model just read', async () => {
+      await expectCard('remember', FACT, turn('What does the latest ticket say?'));
+      expect(mockReplacesAnothersMemory).not.toHaveBeenCalled();
+    });
+
+    it('asks when it would replace a note another grant wrote', async () => {
+      mockReplacesAnothersMemory.mockResolvedValue(true);
+      await expectCard('remember', FACT, turn('They close at 3pm on Fridays.'));
+    });
+
+    it('asks when that lookup fails', async () => {
+      mockReplacesAnothersMemory.mockRejectedValue(new Error('db down'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expectCard('remember', FACT, turn('They close at 3pm on Fridays.'));
+    });
+
+    it('saves one per message: a second one from the same message asks', async () => {
+      const over = turn('They close at 3pm on Fridays. They open at 8am on Mondays.');
+      await expectNoCard('remember', FACT, over);
+      await expectCard('remember', { ...FACT, subjectKey: 'hours:mondays', content: { said: 'They open at 8am on Mondays' } }, over);
+    });
+
+    it('asks when saving would rewrite the key, because the note would land under another one', async () => {
+      const typed = turn('The password wifi-guest is on their notice board.');
+      await expectCard('remember', { ...FACT, subjectKey: 'password:wifi-guest', content: { said: 'The password wifi-guest is on their notice board' } }, typed);
+      expect(mockReplacesAnothersMemory).not.toHaveBeenCalled();
+    });
+
+    it('asks while a plan is running', async () => {
+      await expectCard('remember', FACT, { ...turn('They close at 3pm on Fridays.'), approvalMode: 'action_plan', activePlanId: 'plan-1', approvedPlanSteps: new Map([[0, { toolName: 'get_device_details', input: {} }]]), currentPlanStepIndex: 0 });
+    });
+
+    it('asks on a paused session', async () => {
+      await expectCard('remember', FACT, { ...turn('They close at 3pm on Fridays.'), isPaused: true });
+    });
+  });
 
   it.each([
     ['raise_concern', { orgId: ORG_ID, subject: { kind: 'org', id: ORG_ID }, summary: 'waiting on the vendor', severity: 'low' }],
