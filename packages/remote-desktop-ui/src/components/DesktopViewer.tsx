@@ -58,7 +58,7 @@ import {
 } from '../inputSafety';
 import { isServiceModeRefusal, serviceModeRefusalMessage } from '../serviceModeRefusal';
 import { grantWithin } from '../switchGrant';
-import { retryOverMessage, watchRetry } from '../retryWatch';
+import { retryOverMessage, startAgainMessage, watchRetry } from '../retryWatch';
 import { shouldAutoHandoffToVnc, shouldAutoHandoffToWebRTC } from '../autoHandoff';
 import { startFrameCounter } from '../frameCounter';
 import { mediaFocusRing, videoHasFrame } from '../mediaFocusRing';
@@ -154,13 +154,16 @@ function sessionEndedReasonText(err: SessionEndedError): string {
   return SESSION_ENDED_DEFAULT_MESSAGE;
 }
 
+// A VNC card adds what to do: Retry, or to start again.
+const VNC_REFUSED_MESSAGE = 'The connection was refused before it opened.';
+
 // Shown when the WebSocket upgrade was refused before it completed. The
 // browser never exposes the HTTP status behind a failed handshake, so this
 // covers every server-side refusal (expired/consumed ticket, revoked
 // permission, another connection already owning the session, rate limit).
 // Retrying is safe and always mints a brand new one-time ticket.
 const HANDSHAKE_REJECTED_MESSAGE =
-  'The connection was refused before it opened. Retry to reconnect.';
+  `${VNC_REFUSED_MESSAGE} Retry to reconnect.`;
 
 // #15022: the connection closed after the macOS login was sent and before it
 // was accepted, and the device did not say why.
@@ -683,11 +686,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
             setStatus('error');
             setConnectedAt(null);
             if (!vncOpened) {
-              // Rejected handshake: dispose only this attempt. Retrying goes
-              // back through retryVncTunnel, which mints a fresh ticket.
+              // Rejected handshake: dispose only this attempt.
               vncAttemptRef.current += 1;
               disposeOwnSession();
-              setErrorMessage(refusal ?? (vncLoginRef.current === 'submitted' ? VNC_LOGIN_DROPPED_MESSAGE : HANDSHAKE_REJECTED_MESSAGE));
+              setErrorMessage(refusal ?? (vncLoginRef.current === 'submitted' ? VNC_LOGIN_DROPPED_MESSAGE : VNC_REFUSED_MESSAGE));
             }
           }
         },
@@ -3562,7 +3564,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   // click on the toolbar silently goes nowhere.
   const focusRing = inputFocused ? 'ring-1 ring-inset ring-accent-soft/60' : '';
 
-  const errorCard = errorCardFor(errorKind);
+  // A viewer opened by a link holds only a viewer token. With it Retry can
+  // reconnect a desktop session, but not open a new VNC tunnel (#14393).
+  const errorCard = errorCardFor(errorKind, isAuthorized || !!authRef.current?.sessionId);
+  const errorCardText = errorKind === 'error' && !errorCard.showRetry ? startAgainMessage(errorMessage) : errorMessage;
 
   return (
     <div ref={rootRef} className="flex flex-col h-screen bg-gray-900">
@@ -3835,8 +3840,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         {status === 'error' && (
           <div className="absolute inset-0 flex items-center justify-center bg-gray-900/80">
             <div className="text-center">
-              <p className={errorCard.showRetry ? 'text-red-400 mb-2' : 'text-gray-200 font-medium mb-2'}>{errorCard.title}</p>
-              {errorMessage && <p className="text-gray-400 text-sm mb-4 max-w-md">{errorMessage}</p>}
+              <p className={errorKind === 'error' ? 'text-red-400 mb-2' : 'text-gray-200 font-medium mb-2'}>{errorCard.title}</p>
+              {errorCardText && <p className="text-gray-400 text-sm mb-4 max-w-md">{errorCardText}</p>}
               <div className="flex items-center justify-center gap-2">
                 {/* A refused handshake is recoverable: retrying re-enters the
                     connect path, which always mints a brand new one-time

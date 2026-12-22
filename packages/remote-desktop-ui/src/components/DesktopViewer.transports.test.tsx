@@ -237,7 +237,8 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
     await settle();
     expect(s.peers[0].close).toHaveBeenCalledTimes(1);
     expectTunnelEnded();
-    await act(async () => { fireEvent.click(screen.getByText('Retry')); });
+    expect(screen.queryByText('Retry')).toBeNull();
+    expect(screen.getByText(/VNC connect failed\. Start the session again from the Breeze dashboard/)).toBeTruthy();
     await settle();
     expect(mocks.connectWebRTC).toHaveBeenCalledTimes(1);
     expect(requests('desktop-ws//')).toHaveLength(0);
@@ -732,7 +733,8 @@ describe('a refused macOS name or password (#15022)', () => {
     return submit;
   }
 
-  it('asks again on a new tunnel and says why', async () => {
+  // Not what a viewer token gets today (the 401 below): for a new tunnel that is given.
+  it('a new tunnel is given: asks again on it and says why', async () => {
     const s = await vnc();
     serveTunnels({ body: { id: 'tun-9' } });
     const submit = await signIn(s.sessions[0]);
@@ -751,9 +753,9 @@ describe('a refused macOS name or password (#15022)', () => {
     expect(screen.queryByText(/not accepted/)).toBeNull();
   });
 
-  it('no new tunnel for this viewer: one request, and the card says why', async () => {
+  it('no new tunnel for this viewer token (401): one request, and the card says why', async () => {
     const s = await vnc();
-    serveTunnels({ status: 401, body: { error: 'Unauthorized' } });
+    serveTunnels({ status: 401, body: { error: 'Invalid or expired token' } });
     await signIn(s.sessions[0]);
     vi.useFakeTimers();
     await act(async () => { s.sessions[0].deps.onCredentialsRejected(); });
@@ -764,12 +766,11 @@ describe('a refused macOS name or password (#15022)', () => {
     expect(screen.queryByText('Retry')).toBeNull();
   });
 
-  it('Retry after a refused connection stops at the 401 and says what to do', async () => {
+  it('a dropped connection stops at the 401 and says what to do', async () => {
     const s = await vnc();
-    serveTunnels({ status: 401, body: { error: 'Unauthorized' } });
+    serveTunnels({ status: 401, body: { error: 'Invalid or expired token' } });
     vi.useFakeTimers();
-    await act(async () => { s.sessions[0].deps.onStatus('error'); });
-    await act(async () => { fireEvent.click(screen.getByText('Retry')); });
+    await act(async () => { s.sessions[0].deps.onStatus('disconnected'); });
     await wait(35_000);
     expect(log.filter((l) => l === 'POST /tunnels')).toHaveLength(1);
     expect(screen.getByText('Session ended')).toBeTruthy();
@@ -798,20 +799,32 @@ describe('a refused macOS name or password (#15022)', () => {
       return sessions[0];
     }
 
+    it('a refused connection: no Retry, and the card says to start again', async () => {
+      const session = await open();
+      await act(async () => { session.deps.onStatus('error'); });
+      expect(screen.getByText('Connection Error')).toBeTruthy();
+      expect(screen.queryByText('Retry')).toBeNull();
+      expect(screen.queryByText(/Retry to reconnect/)).toBeNull();
+      expect(screen.getByText(/refused before it opened.*Breeze dashboard/)).toBeTruthy();
+      expect(screen.getByText('Close')).toBeTruthy();
+    });
+
     it('a security error keeps its own text', async () => {
       const session = await open();
       await act(async () => {
         session.deps.onError('Security type not supported: unsupported security type');
         session.deps.onStatus('error');
       });
-      expect(screen.getByText('Security type not supported: unsupported security type')).toBeTruthy();
+      expect(screen.getByText(/^Security type not supported: unsupported security type\. .*Breeze dashboard/)).toBeTruthy();
+      expect(screen.queryByText('Retry')).toBeNull();
     });
 
     it('a drop right after the login was sent points at the login', async () => {
       const session = await open();
       await signIn(session);
       await act(async () => { session.deps.onStatus('error'); session.deps.onError('Connection lost unexpectedly'); });
-      expect(screen.getByText(/closed while signing in/)).toBeTruthy();
+      expect(screen.getByText(/closed while signing in.*Breeze dashboard/)).toBeTruthy();
+      expect(screen.queryByText('Retry')).toBeNull();
     });
   });
 });
