@@ -6174,7 +6174,8 @@
     "inheritedFromParentRole": "Heredado del rol de padre",
     "waitingForPermissionCatalog": "Esperando a que se cargue el catálogo de permisos",
     "summary": "{{filtered}} de {{total}} roles",
-    "typeFilterLabel": "Tipo de rol"
+    "typeFilterLabel": "Tipo de rol",
+    "inheritedPermissionsNotLoaded": "No se pudieron cargar los permisos heredados"
   },
   "roleSelector": {
     "currentRole": "Rol actual",

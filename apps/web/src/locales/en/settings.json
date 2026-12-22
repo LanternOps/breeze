@@ -6174,7 +6174,8 @@
     "inheritedFromParentRole": "Inherited from parent role",
     "waitingForPermissionCatalog": "Waiting for permission catalog to load",
     "summary": "{{filtered}} of {{total}} roles",
-    "typeFilterLabel": "Role type"
+    "typeFilterLabel": "Role type",
+    "inheritedPermissionsNotLoaded": "The inherited permissions could not be loaded"
   },
   "roleSelector": {
     "currentRole": "Current role",

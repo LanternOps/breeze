@@ -414,6 +414,88 @@ describe('RolesPage — a clone and its parent', () => {
   });
 });
 
+describe('RolesPage — the inherited permissions could not be read', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const base = { description: null, scope: 'organization', isSystem: false, userCount: 0, createdAt: '2026-01-01', updatedAt: '2026-01-01' };
+  const PARENT = { ...base, id: 'parent', name: 'Base', parentRoleId: null };
+  const CHILD = { ...base, id: 'child', name: 'Child', parentRoleId: 'parent' };
+  const GRANT = { resource: 'devices', action: 'read', inherited: true, sourceRoleId: 'parent', sourceRoleName: 'Base' };
+  let readable: boolean;
+
+  function seed(failure: () => Response | Promise<Response> = () => json({}, false, 500)) {
+    readable = false;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (init?.method) return json({ ...CHILD, id: 'copy', name: 'Dup', permissions: [], parentRoleId: 'parent', parentRoleOmitted: false, missingPermissions: [] }, true, 201);
+      if (input === '/roles') return json({ data: [CHILD, PARENT] });
+      if (input === '/permissions/catalog') {
+        return json({ permissions: [{ resource: 'devices', action: 'read' }], resourceLabels: { devices: 'Devices' }, actionLabels: { read: 'Read' } });
+      }
+      if (input.endsWith('/effective-permissions')) return readable ? json({ permissions: [GRANT] }) : failure();
+      if (input === '/roles/child') return json({ ...CHILD, permissions: [] });
+      return json({}, false, 404);
+    });
+  }
+
+  const written = () => fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method);
+
+  async function open(action: RegExp) {
+    render(<RolesPage />);
+    await screen.findByText('Child');
+    fireEvent.click(screen.getAllByRole('button', { name: action })[0]!);
+    const name = await screen.findByPlaceholderText('e.g., Technician');
+    fireEvent.change(name, { target: { value: 'Dup' } });
+    return name;
+  }
+
+  it.each([
+    [/clone/i, 'Clone Role'],
+    [/edit/i, 'Save Changes'],
+  ])('%s: shows the error with Retry in place of the permissions and submits nothing until they were read', async (action, submitLabel) => {
+    seed();
+    const name = await open(action);
+    await screen.findByTestId('role-inherited-error');
+    expect(document.querySelector('table input[type="checkbox"]')).toBeNull();
+    expect(screen.getByRole('button', { name: submitLabel })).toBeDisabled();
+    fireEvent.submit(name.closest('form')!);
+    expect(written()).toBe(false);
+
+    readable = true;
+    fireEvent.click(screen.getByTestId('role-inherited-error-retry'));
+    await waitFor(() => expect(document.querySelector('[title="Inherited"]')).not.toBeNull());
+    expect(screen.queryByTestId('role-inherited-error')).toBeNull();
+    // What was typed is still there.
+    expect(name).toHaveValue('Dup');
+    fireEvent.click(screen.getByRole('button', { name: submitLabel }));
+    await waitFor(() => expect(written()).toBe(true));
+  });
+
+  it('an answer without the list is a failed read, not "nothing inherited"', async () => {
+    seed(() => json({ data: [] }));
+    await open(/clone/i);
+    expect(await screen.findByTestId('role-inherited-error')).toBeInTheDocument();
+  });
+
+  it('says so for a parent picked in the window, and is done with it when no parent is picked', async () => {
+    seed();
+    await open(/^create role$/i);
+    const select = screen.getByLabelText('Inherit From (Parent Role)');
+    fireEvent.change(select, { target: { value: 'parent' } });
+    await screen.findByTestId('role-inherited-error');
+    fireEvent.change(select, { target: { value: '' } });
+    expect(screen.queryByTestId('role-inherited-error')).toBeNull();
+    await waitFor(() => expect(document.querySelector('table input[type="checkbox"]')).not.toBeNull());
+  });
+
+  it('submits nothing while the read is on its way', async () => {
+    seed(() => new Promise(() => {}));
+    const name = await open(/clone/i);
+    expect(screen.getByRole('button', { name: 'Clone Role' })).toBeDisabled();
+    fireEvent.submit(name.closest('form')!);
+    expect(written()).toBe(false);
+  });
+});
+
 describe('RolesPage — the users of a role', () => {
   beforeEach(() => vi.clearAllMocks());
 
