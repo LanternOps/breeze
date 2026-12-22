@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
 const discoveryPanel = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock }));
+vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: () => null }));
 vi.mock('./TierOverviewMatrix', () => ({ TierOverviewMatrix: () => <div data-testid="tier-matrix" /> }));
 vi.mock('./RateLimitStatus', () => ({ RateLimitStatus: () => <div data-testid="rate-limits" /> }));
 vi.mock('./ToolExecutionAnalytics', () => ({ ToolExecutionAnalytics: () => <div data-testid="analytics-panel" /> }));
-vi.mock('./ApprovalHistoryFeed', () => ({ ApprovalHistoryFeed: () => <div data-testid="approvals-panel" /> }));
+vi.mock('./ApprovalHistoryFeed', () => ({ ApprovalHistoryHeader: () => null, ApprovalHistoryFeed: () => <div data-testid="approvals-panel" /> }));
 vi.mock('./RejectionDenialLog', () => ({ RejectionDenialLog: () => <div data-testid="denials-panel" /> }));
 vi.mock('./ScriptProposalsPanel', () => ({ ScriptProposalsPanel: () => <div data-testid="proposals-panel" /> }));
 vi.mock('./ToolDiscoveryPanel', () => ({
@@ -89,22 +90,22 @@ describe('AiRiskDashboard - Tool discovery tab and hash tab state', () => {
     await waitFor(() => expect(screen.getByTestId('discovery-panel').getAttribute('data-since')).not.toBe(first));
   });
 
-  it('on the discovery tab, Refresh reloads only the panel and hides the dashboard reads\' time', async () => {
+  it('reads only what the open tab shows, and Refresh reads that again', async () => {
     window.location.hash = '#discovery';
     render(<AiRiskDashboard />);
     await screen.findByTestId('discovery-panel');
-    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(3)); // mount-time preload of the other tabs
-    await new Promise((r) => setTimeout(r, 0));
-
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     await new Promise((r) => setTimeout(r, 0));
-    expect(fetchWithAuthMock).toHaveBeenCalledTimes(3);
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
     expect(screen.queryByText(/updated/i)).not.toBeInTheDocument();
 
-    // Control: on a dashboard tab, Refresh runs the dashboard reads again.
     fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    await screen.findByTestId('analytics-panel');
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/updated/i)).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 5));
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
-    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(2));
   });
 
   it('does not put the other tabs\' load error over the discovery tab', async () => {
@@ -113,8 +114,6 @@ describe('AiRiskDashboard - Tool discovery tab and hash tab state', () => {
     render(<AiRiskDashboard />);
 
     expect(await screen.findByTestId('discovery-panel')).toBeInTheDocument();
-    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
-    // Let the dashboard's own reads settle before asserting the banner stays away.
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByText(/failed to load tool executions/i)).not.toBeInTheDocument();
   });

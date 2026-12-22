@@ -22,7 +22,6 @@
     "denials": "Denegaciones",
     "discovery": "Descubrimiento de herramientas",
     "proposals": "Propuestas de scripts",
-    "failedToLoadData": "No se pudieron cargar los datos",
     "failedToLoadToolExecutions": "No se pudieron cargar las ejecuciones de herramientas",
     "guardrails": "Protecciones",
     "rateLimits": "Límites de tarifas",
@@ -33,7 +32,9 @@
     "updated": "Actualizado {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "Estas cifras y listas son de una sola organización. Elige una para ver qué hizo su IA.",
+    "newestOnly": "Se muestran los {{shown}} más recientes. Los más antiguos de este período no están en la lista; elige un período más corto o un estado para acotarla."
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Propuestas de scripts",
@@ -46,7 +47,9 @@
     "laneOpen": "Abierto (pausado tras fallos repetidos de verificación)",
     "laneClosed": "Cerrado",
     "laneNotConfigured": "No configurado para esta organización",
-    "noData": "No hay propuestas de scripts en este período"
+    "noData": "No hay propuestas de scripts en este período",
+    "loadFailed": "No se pudieron cargar las propuestas de scripts",
+    "featureOff": "La creación de scripts con IA está desactivada en este servidor."
   },
   "aiRiskToolDiscovery": {
     "title": "Descubrimiento de herramientas",
@@ -86,7 +89,7 @@
     "approved": "Aprobado",
     "error": "Error",
     "exec": "Ejecución: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "No se encontraron ejecuciones de herramientas de nivel 3.",
+    "noTier3ToolExecutionsFound": "No hay acciones que necesiten aprobación en este período.",
     "pending": "Pendiente",
     "rejected": "Denegado",
     "status": {
@@ -107,7 +110,7 @@
     "tempPasswordRevealFailed": "No se pudo revelar la contraseña temporal",
     "tempPasswordShownOnce": "Guárdala ahora — no se volverá a mostrar. El usuario deberá cambiarla en su próximo inicio de sesión.",
     "tempPasswordTitle": "Contraseña temporal",
-    "tier3ApprovalHistory": "Historial de aprobación de nivel 3",
+    "tier3ApprovalHistory": "Acciones que necesitan aprobación",
     "toolInput": "Entrada de herramienta",
     "wait": "Esperar: {{duration}}"
   },

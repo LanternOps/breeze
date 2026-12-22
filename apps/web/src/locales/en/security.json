@@ -22,7 +22,6 @@
     "denials": "Denials",
     "discovery": "Tool discovery",
     "proposals": "Script Proposals",
-    "failedToLoadData": "Failed to load data",
     "failedToLoadToolExecutions": "Failed to load tool executions",
     "guardrails": "Guardrails",
     "rateLimits": "Rate Limits",
@@ -33,7 +32,9 @@
     "updated": "Updated {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "These figures and lists are for one organization. Choose one to see what its AI did.",
+    "newestOnly": "Showing the newest {{shown}}. Older ones in this period are not in the list; choose a shorter period or a status to narrow it."
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Script Proposals",
@@ -46,7 +47,9 @@
     "laneOpen": "Open (paused after repeated failed verifications)",
     "laneClosed": "Closed",
     "laneNotConfigured": "Not configured for this organization",
-    "noData": "No script proposals in this time period"
+    "noData": "No script proposals in this time period",
+    "loadFailed": "The script proposals could not be loaded",
+    "featureOff": "AI script authoring is switched off on this server."
   },
   "aiRiskToolDiscovery": {
     "title": "Tool discovery",
@@ -86,7 +89,7 @@
     "approved": "Approved",
     "error": "Error",
     "exec": "Exec: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "No Tier 3 tool executions found.",
+    "noTier3ToolExecutionsFound": "No actions that need approval in this period.",
     "pending": "Pending",
     "rejected": "Denied",
     "status": {
@@ -107,7 +110,7 @@
     "tempPasswordRevealFailed": "Failed to reveal the temporary password",
     "tempPasswordShownOnce": "Save it now — it will not be shown again. The user must change it at next sign-in.",
     "tempPasswordTitle": "Temporary password",
-    "tier3ApprovalHistory": "Tier 3 Approval History",
+    "tier3ApprovalHistory": "Actions that need approval",
     "toolInput": "Tool Input",
     "wait": "Wait: {{duration}}"
   },

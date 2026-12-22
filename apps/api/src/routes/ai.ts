@@ -1879,7 +1879,9 @@ aiRoutes.get(
     const orgId = c.req.query('orgId') || auth.orgId;
 
     if (!orgId) {
-      return c.json({ data: [] });
+      // `organizationRequired`: nothing was read, so the page must not say
+      // that there was nothing.
+      return c.json({ data: [], organizationRequired: true });
     }
 
     if (orgId !== auth.orgId && !auth.canAccessOrg(orgId)) {
@@ -1905,7 +1907,9 @@ aiRoutes.get(
     const orgId = c.req.query('orgId') || auth.orgId;
 
     if (!orgId) {
-      return c.json({ data: [] });
+      // `organizationRequired`: nothing was read, so the page must not say
+      // that there was nothing.
+      return c.json({ data: [], organizationRequired: true });
     }
 
     if (orgId !== auth.orgId && !auth.canAccessOrg(orgId)) {
@@ -1931,6 +1935,12 @@ aiRoutes.get(
     if (actionFilter) {
       conditions.push(eq(auditLogs.action, actionFilter));
     }
+    // `denied=true`: only what a guardrail or a permission stopped.
+    if (c.req.query('denied') === 'true') {
+      conditions.push(
+        drizzleSql`(${auditLogs.action} LIKE '%denied%' OR ${auditLogs.action} LIKE '%blocked%' OR ${auditLogs.result} = 'denied')`,
+      );
+    }
 
     const events = await db
       .select({
@@ -1947,20 +1957,25 @@ aiRoutes.get(
       })
       .from(auditLogs)
       .where(and(...conditions))
-      .orderBy(desc(auditLogs.timestamp))
-      .limit(limit);
+      .orderBy(desc(auditLogs.timestamp), desc(auditLogs.id))
+      .limit(limit + 1);
 
     // #6577: rows written before the write-side sanitiser, and rows from
     // direct createAuditLog writers, can hold raw tool input / credentials in
     // details. Redact on read, as the #5570 history reads do.
     return c.json({
-      data: events.map((event) => ({
+      truncated: events.length > limit,
+      data: events.slice(0, limit).map((event) => ({
         ...event,
         details: redactPersistedToolInput(event.details),
       })),
     });
   }
 );
+
+const AI_TOOL_STATUSES = ['pending', 'approved', 'executing', 'completed', 'failed', 'rejected', 'refused'] as const;
+type AiToolStatus = (typeof AI_TOOL_STATUSES)[number];
+const isAiToolStatus = (value: string): value is AiToolStatus => (AI_TOOL_STATUSES as readonly string[]).includes(value);
 
 // GET /admin/tool-executions - Get tool execution analytics for AI risk dashboard
 aiRoutes.get(
@@ -1977,6 +1992,8 @@ aiRoutes.get(
         summary: { total: 0, byStatus: {}, byTool: [] },
         timeSeries: [],
         executions: [],
+        truncated: false,
+        organizationRequired: true,
       });
     }
 
@@ -1987,8 +2004,13 @@ aiRoutes.get(
     const limit = Math.min(parseInt(c.req.query('limit') ?? '100', 10) || 100, 200);
     const sinceParam = c.req.query('since');
     const untilParam = c.req.query('until');
-    const statusFilter = c.req.query('status');
+    // One status, or several separated by commas.
+    const statusFilter = (c.req.query('status') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
     const toolNameFilter = c.req.query('toolName');
+    const unknownStatus = statusFilter.find((s) => !isAiToolStatus(s));
+    if (unknownStatus !== undefined) {
+      return c.json({ error: `Invalid 'status': ${unknownStatus}` }, 400);
+    }
 
     const since = sinceParam
       ? new Date(sinceParam)
@@ -2012,11 +2034,17 @@ aiRoutes.get(
     ];
     const siteCondition = topologySessionCondition(await resolveTopologySessionVisibility(auth));
     if (siteCondition) baseConditions.push(siteCondition);
-    if (statusFilter) {
-      baseConditions.push(drizzleSql`${aiToolExecutions.status} = ${statusFilter}`);
+    if (statusFilter.length > 0) {
+      baseConditions.push(inArray(aiToolExecutions.status, statusFilter.filter(isAiToolStatus)));
     }
     if (toolNameFilter) {
       baseConditions.push(eq(aiToolExecutions.toolName, toolNameFilter));
+    }
+    // `needsApproval=true`: only actions that need approval, by the guardrail
+    // table. Loaded here because it pulls in the whole tool registry.
+    if (c.req.query('needsApproval') === 'true') {
+      const { needsApprovalCondition } = await import('../services/aiApprovalExecutionFilter');
+      baseConditions.push(needsApprovalCondition());
     }
 
     // 1. Status counts
@@ -2107,10 +2135,12 @@ aiRoutes.get(
       .innerJoin(aiSessions, eq(aiToolExecutions.sessionId, aiSessions.id))
       .leftJoin(actionIntents, eq(aiToolExecutions.intentId, actionIntents.id))
       .where(and(...baseConditions))
-      .orderBy(desc(aiToolExecutions.createdAt))
+      .orderBy(desc(aiToolExecutions.createdAt), desc(aiToolExecutions.id))
       .limit(limit);
 
     return c.json({
+      // The list holds the newest `limit`; the summary counts all of them.
+      truncated: total > executions.length,
       summary: { total, byStatus, byTool },
       timeSeries: timeSeries.map((row) => ({
         date: row.date,
@@ -2155,6 +2185,7 @@ aiRoutes.get(
           perDay: [], unattendedRuns: 0, laneState: null,
           reviewerDisagreements: { humanRejectedAfterApprove: 0, humanApprovedAfterReject: 0 },
         },
+        organizationRequired: true,
       });
     }
     if (orgId !== auth.orgId && !auth.canAccessOrg(orgId)) {

@@ -22,7 +22,6 @@
     "denials": "Ablehnungen",
     "discovery": "Tool-Erkennung",
     "proposals": "Skriptvorschläge",
-    "failedToLoadData": "Daten konnten nicht geladen werden",
     "failedToLoadToolExecutions": "Tool-Ausführungen konnten nicht geladen werden",
     "guardrails": "Leitplanken",
     "rateLimits": "Ratenbeschränkungen",
@@ -33,7 +32,9 @@
     "updated": "Aktualisiert {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "Diese Zahlen und Listen gelten für eine einzelne Organisation. Wählen Sie eine aus, um zu sehen, was ihre KI getan hat.",
+    "newestOnly": "Es werden die neuesten {{shown}} angezeigt. Ältere Einträge dieses Zeitraums fehlen in der Liste. Grenzen Sie sie mit einem kürzeren Zeitraum oder einem Status ein."
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Skriptvorschläge",
@@ -46,7 +47,9 @@
     "laneOpen": "Offen (nach wiederholt fehlgeschlagenen Prüfungen pausiert)",
     "laneClosed": "Geschlossen",
     "laneNotConfigured": "Für diese Organisation nicht konfiguriert",
-    "noData": "Keine Skriptvorschläge in diesem Zeitraum"
+    "noData": "Keine Skriptvorschläge in diesem Zeitraum",
+    "loadFailed": "Die Skriptvorschläge konnten nicht geladen werden",
+    "featureOff": "Die KI-Skripterstellung ist auf diesem Server ausgeschaltet."
   },
   "aiRiskToolDiscovery": {
     "title": "Tool-Erkennung",
@@ -86,7 +89,7 @@
     "approved": "Genehmigt",
     "error": "Fehler",
     "exec": "Geschäftsführer: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Es wurden keine Werkzeugausführungen der Stufe 3 gefunden.",
+    "noTier3ToolExecutionsFound": "Keine genehmigungspflichtigen Aktionen in diesem Zeitraum.",
     "pending": "Ausstehend",
     "rejected": "Abgelehnt",
     "status": {
@@ -107,7 +110,7 @@
     "tempPasswordRevealFailed": "Temporäres Passwort konnte nicht angezeigt werden",
     "tempPasswordShownOnce": "Jetzt speichern — es wird nicht erneut angezeigt. Der Benutzer muss es bei der nächsten Anmeldung ändern.",
     "tempPasswordTitle": "Temporäres Passwort",
-    "tier3ApprovalHistory": "Tier-3-Zulassungshistorie",
+    "tier3ApprovalHistory": "Aktionen, die eine Genehmigung brauchen",
     "toolInput": "Werkzeugeingabe",
     "wait": "Warten Sie: {{duration}}"
   },

@@ -22,7 +22,6 @@
     "denials": "Dénégations",
     "discovery": "Découverte des outils",
     "proposals": "Propositions de scripts",
-    "failedToLoadData": "Impossible de charger les données",
     "failedToLoadToolExecutions": "Impossible de charger les exécutions d’outils",
     "guardrails": "Rampes de sécurité",
     "rateLimits": "Limites de taux",
@@ -33,7 +32,9 @@
     "updated": "Mise à jour {{time}}",
     "value24h": "24h 24h",
     "value30d": "30 j",
-    "value7d": "7 j"
+    "value7d": "7 j",
+    "chooseOrganization": "Ces chiffres et ces listes concernent une seule organisation. Choisissez-en une pour voir ce que son IA a fait.",
+    "newestOnly": "Affichage des {{shown}} plus récentes. Les plus anciennes de cette période ne figurent pas dans la liste ; choisissez une période plus courte ou un statut pour la restreindre."
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Propositions de scripts",
@@ -46,7 +47,9 @@
     "laneOpen": "Ouverte (suspendue après des échecs de vérification répétés)",
     "laneClosed": "Fermée",
     "laneNotConfigured": "Non configurée pour cette organisation",
-    "noData": "Aucune proposition de script sur cette période"
+    "noData": "Aucune proposition de script sur cette période",
+    "loadFailed": "Impossible de charger les propositions de scripts",
+    "featureOff": "La création de scripts par IA est désactivée sur ce serveur."
   },
   "aiRiskToolDiscovery": {
     "title": "Découverte des outils",
@@ -86,7 +89,7 @@
     "approved": "Approuvé",
     "error": "Erreur",
     "exec": "Cadre : {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Aucune exécution d’outils de niveau 3 trouvée.",
+    "noTier3ToolExecutionsFound": "Aucune action nécessitant une approbation sur cette période.",
     "pending": "En attente",
     "rejected": "Refusé",
     "status": {
@@ -107,7 +110,7 @@
     "tempPasswordRevealFailed": "Échec de la révélation du mot de passe temporaire",
     "tempPasswordShownOnce": "Enregistrez-le maintenant — il ne sera plus affiché. L'utilisateur devra le changer à sa prochaine connexion.",
     "tempPasswordTitle": "Mot de passe temporaire",
-    "tier3ApprovalHistory": "Historique des approbations de niveau 3",
+    "tier3ApprovalHistory": "Actions nécessitant une approbation",
     "toolInput": "Entrée d’outil",
     "wait": "Attends : {{duration}}"
   },

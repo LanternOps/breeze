@@ -19,7 +19,7 @@ vi.mock('@/lib/runAction', () => ({
   },
 }));
 
-import ApprovalHistoryFeed from './ApprovalHistoryFeed';
+import ApprovalHistoryFeed, { ApprovalHistoryHeader } from './ApprovalHistoryFeed';
 import type { ToolExecution } from './AiRiskDashboard';
 
 const INTENT_ID = '22222222-2222-4222-8222-222222222222';
@@ -54,7 +54,7 @@ beforeEach(() => {
 describe('ApprovalHistoryFeed temp-password reveal', () => {
   it('shows a reveal button for an available secret and displays the password once revealed', async () => {
     runActionMock.mockResolvedValue('Tmp-Pass-1234!');
-    render(<ApprovalHistoryFeed executions={[resetExecution()]} loading={false} />);
+    render(<ApprovalHistoryFeed executions={[resetExecution()]} />);
     await expandRow();
     fireEvent.click(screen.getByRole('button', { name: /reveal/i }));
     await waitFor(() => expect(screen.getByText('Tmp-Pass-1234!')).toBeTruthy());
@@ -67,7 +67,7 @@ describe('ApprovalHistoryFeed temp-password reveal', () => {
     render(
       <ApprovalHistoryFeed
         executions={[resetExecution({ tempPasswordState: 'revealed' })]}
-        loading={false}
+       
       />,
     );
     await expandRow();
@@ -79,7 +79,7 @@ describe('ApprovalHistoryFeed temp-password reveal', () => {
     render(
       <ApprovalHistoryFeed
         executions={[resetExecution({ tempPasswordState: 'expired' })]}
-        loading={false}
+       
       />,
     );
     await expandRow();
@@ -93,7 +93,7 @@ describe('ApprovalHistoryFeed temp-password reveal', () => {
         executions={[
           resetExecution({ toolName: 'run_script', tempPasswordState: null, intentId: null }),
         ]}
-        loading={false}
+       
       />,
     );
     fireEvent.click(screen.getByText(/run script/i));
@@ -105,13 +105,14 @@ describe('ApprovalHistoryFeed temp-password reveal', () => {
 // filter chip and the row badge used to say "Rejected" / raw "rejected".
 describe('ApprovalHistoryFeed decision vocabulary (#10198)', () => {
   it('labels a rejected execution "Denied" in the filter chip and the row badge', () => {
+    render(<ApprovalHistoryHeader filter="all" onFilterChange={() => {}} />);
     render(
       <ApprovalHistoryFeed
         executions={[
           resetExecution({ id: 'exec-denied', toolName: 'run_script', status: 'rejected', tempPasswordState: null }),
           resetExecution({ id: 'exec-done', toolName: 'execute_command', status: 'completed', tempPasswordState: null }),
         ]}
-        loading={false}
+       
       />,
     );
     expect(screen.getByRole('button', { name: 'Denied' })).toBeTruthy();
@@ -126,7 +127,7 @@ describe('ApprovalHistoryFeed decision vocabulary (#10198)', () => {
     render(
       <ApprovalHistoryFeed
         executions={[resetExecution({ toolName: 'run_script', status: 'mystery', tempPasswordState: null })]}
-        loading={false}
+       
       />,
     );
     expect(screen.getByText('mystery')).toBeTruthy();
@@ -134,21 +135,32 @@ describe('ApprovalHistoryFeed decision vocabulary (#10198)', () => {
 });
 
 describe('ApprovalHistoryFeed platform refusals (#10411)', () => {
-  it('never badges a refused call as pending, and keeps it out of the Denied filter', () => {
+  it('never badges a refused call as pending', () => {
     render(
       <ApprovalHistoryFeed
         executions={[
           resetExecution({ id: 'exec-refused', toolName: 'run_script', status: 'refused', approvedBy: null, approvedAt: null, tempPasswordState: null, intentId: null }),
           resetExecution({ id: 'exec-rejected', toolName: 'execute_command', status: 'rejected', approvedBy: null, approvedAt: null, tempPasswordState: null, intentId: null }),
         ]}
-        loading={false}
+       
       />,
     );
     const refusedBadge = screen.getByText('refused');
     expect(refusedBadge.className).not.toContain('amber');
+  });
+});
 
-    fireEvent.click(screen.getByRole('button', { name: 'Denied' }));
-    expect(screen.queryByText(/run script/i)).toBeNull();
-    expect(screen.getByText(/execute command/i)).toBeTruthy();
+// The tab used to know 18 tools by name and dropped every other one.
+describe('ApprovalHistoryFeed lists what the server sent', () => {
+  it('shows an action of a tool the page does not know by name', () => {
+    render(<ApprovalHistoryFeed executions={[resetExecution({ toolName: 'manage_software_deployments', tempPasswordState: null })]} />);
+    expect(screen.getByText(/manage software deployments/i)).toBeInTheDocument();
+  });
+
+  it('says when the list is cut', () => {
+    const { rerender } = render(<ApprovalHistoryFeed executions={[resetExecution()]} truncated />);
+    expect(screen.getByTestId('ai-risk-approvals-truncated')).toHaveTextContent('newest 1');
+    rerender(<ApprovalHistoryFeed executions={[resetExecution()]} />);
+    expect(screen.queryByTestId('ai-risk-approvals-truncated')).toBeNull();
   });
 });

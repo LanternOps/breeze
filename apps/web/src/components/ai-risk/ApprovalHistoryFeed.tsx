@@ -15,31 +15,7 @@ import { formatRelativeTime, formatToolName } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, handleActionError, runAction } from "../../lib/runAction";
 import type { ToolExecution } from "./AiRiskDashboard";
-interface Props {
-  executions: ToolExecution[];
-  loading: boolean;
-}
-type FilterStatus = "all" | "pending" | "approved" | "rejected";
-const TIER3_TOOLS = new Set([
-  "execute_command",
-  "run_script",
-  "manage_services",
-  "security_scan",
-  "file_operations",
-  "disk_cleanup",
-  "system_cleanup",
-  "create_automation",
-  "network_discovery",
-  "m365_reset_password",
-  "m365_revoke_sessions",
-  "m365_remove_license",
-  "m365_assign_license",
-  "m365_remove_from_group",
-  "m365_add_to_group",
-  "m365_retire_intune_device",
-  "m365_create_user",
-  "m365_set_auto_reply",
-]);
+export type ApprovalStatusFilter = "all" | "pending" | "approved" | "rejected";
 const STATUS_BADGE: Record<
   string,
   {
@@ -69,23 +45,18 @@ const STATUS_BADGE: Record<
     className: "bg-amber-500/15 text-amber-700 border-amber-500/30",
   },
 };
-export function ApprovalHistoryFeed({ executions, loading }: Props) {
+/** The tab's title and its status filter, which the server applies. */
+export function ApprovalHistoryHeader({
+  filter,
+  onFilterChange,
+}: {
+  filter: ApprovalStatusFilter;
+  onFilterChange: (filter: ApprovalStatusFilter) => void;
+}) {
   const { t } = useTranslation("security");
-  const [filter, setFilter] = useState<FilterStatus>("all");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  // Filter to Tier 3 tools only
-  const tier3Execs = executions.filter((e) => TIER3_TOOLS.has(e.toolName));
-  const filtered =
-    filter === "all"
-      ? tier3Execs
-      : tier3Execs.filter((e) => {
-          if (filter === "approved")
-            return e.status === "approved" || e.status === "completed";
-          return e.status === filter;
-        });
   const filters: {
     label: string;
-    value: FilterStatus;
+    value: ApprovalStatusFilter;
   }[] = [
     { label: t("aiRiskApprovalHistoryFeed.all2"), value: "all" },
     { label: t("aiRiskApprovalHistoryFeed.pending"), value: "pending" },
@@ -93,7 +64,6 @@ export function ApprovalHistoryFeed({ executions, loading }: Props) {
     { label: t("aiRiskApprovalHistoryFeed.rejected"), value: "rejected" },
   ];
   return (
-    <div>
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold">
           {t("aiRiskApprovalHistoryFeed.tier3ApprovalHistory")}
@@ -102,7 +72,8 @@ export function ApprovalHistoryFeed({ executions, loading }: Props) {
           {filters.map((f) => (
             <button
               key={f.value}
-              onClick={() => setFilter(f.value)}
+              onClick={() => onFilterChange(f.value)}
+              aria-pressed={filter === f.value}
               className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                 filter === f.value
                   ? "border-primary bg-primary text-primary-foreground"
@@ -114,122 +85,126 @@ export function ApprovalHistoryFeed({ executions, loading }: Props) {
           ))}
         </div>
       </div>
-
-      {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-16 animate-pulse rounded-lg border bg-muted/30"
-            />
-          ))}
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs">
-          {t("aiRiskApprovalHistoryFeed.noTier3ToolExecutionsFound")}
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {filtered.map((exec) => {
-            const badge = STATUS_BADGE[exec.status] ?? STATUS_BADGE.pending;
-            const BadgeIcon = badge.icon;
-            const isExpanded = expandedId === exec.id;
-            const waitMs =
-              exec.approvedAt && exec.createdAt
-                ? new Date(exec.approvedAt).getTime() -
-                  new Date(exec.createdAt).getTime()
-                : null;
-            return (
-              <div
-                key={exec.id}
-                className="rounded-lg border bg-card shadow-xs"
-              >
-                <button
-                  onClick={() => setExpandedId(isExpanded ? null : exec.id)}
-                  className="flex w-full items-center gap-3 p-4 text-left"
-                >
-                  <div className="shrink-0">
-                    {isExpanded ? (
-                      <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                    ) : (
-                      <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                    )}
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium">
-                        {formatToolName(exec.toolName)}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}
-                      >
-                        <BadgeIcon className="h-3 w-3" />
-                        {t(
-                          /* i18n-dynamic */ `aiRiskApprovalHistoryFeed.status.${exec.status}`,
-                          { defaultValue: exec.status },
-                        )}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
-                      <span>
-                        {formatRelativeTime(new Date(exec.createdAt))}
-                      </span>
-                      {waitMs !== null && (
-                        <span>
-                          {t("aiRiskApprovalHistoryFeed.wait", {
-                            duration: formatDuration(waitMs),
-                          })}
-                        </span>
-                      )}
-                      {exec.durationMs !== null && (
-                        <span>
-                          {t("aiRiskApprovalHistoryFeed.exec", {
-                            duration: exec.durationMs,
-                          })}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-
-                {isExpanded && (
-                  <div className="border-t px-4 pb-4 pt-3">
-                    <p className="mb-1 text-xs font-medium text-muted-foreground">
-                      {t("aiRiskApprovalHistoryFeed.toolInput")}
-                    </p>
-                    <pre className="max-h-40 overflow-auto rounded bg-muted/30 p-2 text-xs">
-                      {JSON.stringify(exec.toolInput, null, 2)}
-                    </pre>
-                    {exec.intentId && exec.tempPasswordState && (
-                      <TempPasswordSection
-                        intentId={exec.intentId}
-                        state={exec.tempPasswordState}
-                      />
-                    )}
-                    {exec.errorMessage && (
-                      <div className="mt-2">
-                        <p className="mb-1 text-xs font-medium text-red-600">
-                          {t("aiRiskApprovalHistoryFeed.error")}
-                        </p>
-                        <p className="text-xs text-red-600">
-                          {exec.errorMessage}
-                        </p>
-                      </div>
-                    )}
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {t("aiRiskApprovalHistoryFeed.session", {
-                        sessionId: exec.sessionId,
-                      })}
-                    </p>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+  );
+}
+/** Actions that need approval, as the server chose them (`needsApproval=true`). */
+export function ApprovalHistoryFeed({ executions, truncated = false }: { executions: ToolExecution[]; truncated?: boolean }) {
+  const { t } = useTranslation("security");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  if (executions.length === 0) {
+    return (
+      <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs">
+        {t("aiRiskApprovalHistoryFeed.noTier3ToolExecutionsFound")}
+      </div>
+    );
+  }
+  return (
+    <>
+      {truncated && (
+        <p className="mb-2 text-xs text-muted-foreground" data-testid="ai-risk-approvals-truncated">
+          {t("aiRiskAiRiskDashboard.newestOnly", { shown: executions.length })}
+        </p>
       )}
-    </div>
+      <div className="space-y-2">
+        {executions.map((exec) => {
+          const badge = STATUS_BADGE[exec.status] ?? STATUS_BADGE.pending;
+          const BadgeIcon = badge.icon;
+          const isExpanded = expandedId === exec.id;
+          const waitMs =
+            exec.approvedAt && exec.createdAt
+              ? new Date(exec.approvedAt).getTime() -
+                new Date(exec.createdAt).getTime()
+              : null;
+          return (
+            <div
+              key={exec.id}
+              className="rounded-lg border bg-card shadow-xs"
+            >
+              <button
+                onClick={() => setExpandedId(isExpanded ? null : exec.id)}
+                className="flex w-full items-center gap-3 p-4 text-left"
+              >
+                <div className="shrink-0">
+                  {isExpanded ? (
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  )}
+                </div>
+    
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium">
+                      {formatToolName(exec.toolName)}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}
+                    >
+                      <BadgeIcon className="h-3 w-3" />
+                      {t(
+                        /* i18n-dynamic */ `aiRiskApprovalHistoryFeed.status.${exec.status}`,
+                        { defaultValue: exec.status },
+                      )}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
+                    <span>
+                      {formatRelativeTime(new Date(exec.createdAt))}
+                    </span>
+                    {waitMs !== null && (
+                      <span>
+                        {t("aiRiskApprovalHistoryFeed.wait", {
+                          duration: formatDuration(waitMs),
+                        })}
+                      </span>
+                    )}
+                    {exec.durationMs !== null && (
+                      <span>
+                        {t("aiRiskApprovalHistoryFeed.exec", {
+                          duration: exec.durationMs,
+                        })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+    
+              {isExpanded && (
+                <div className="border-t px-4 pb-4 pt-3">
+                  <p className="mb-1 text-xs font-medium text-muted-foreground">
+                    {t("aiRiskApprovalHistoryFeed.toolInput")}
+                  </p>
+                  <pre className="max-h-40 overflow-auto rounded bg-muted/30 p-2 text-xs">
+                    {JSON.stringify(exec.toolInput, null, 2)}
+                  </pre>
+                  {exec.intentId && exec.tempPasswordState && (
+                    <TempPasswordSection
+                      intentId={exec.intentId}
+                      state={exec.tempPasswordState}
+                    />
+                  )}
+                  {exec.errorMessage && (
+                    <div className="mt-2">
+                      <p className="mb-1 text-xs font-medium text-red-600">
+                        {t("aiRiskApprovalHistoryFeed.error")}
+                      </p>
+                      <p className="text-xs text-red-600">
+                        {exec.errorMessage}
+                      </p>
+                    </div>
+                  )}
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {t("aiRiskApprovalHistoryFeed.session", {
+                      sessionId: exec.sessionId,
+                    })}
+                  </p>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }
 function formatDuration(ms: number): string {

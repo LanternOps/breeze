@@ -8,6 +8,13 @@ interface Props {
   executions: ToolExecution[];
   securityEvents: SecurityEvent[];
   loading: boolean;
+  /** A part of the log could not be read, so an empty list proves nothing. */
+  incomplete?: boolean;
+  /** Older entries of the period are not in the lists. */
+  truncated?: boolean;
+  /** The server is asked for this status. */
+  filter: DenialStatusFilter;
+  onFilterChange: (filter: DenialStatusFilter) => void;
 }
 interface LogEntry {
   id: string;
@@ -18,15 +25,18 @@ interface LogEntry {
   sessionId: string | null;
   source: "execution" | "security";
 }
-type StatusFilter = "all" | "failed" | "rejected" | "refused" | "denied";
+export type DenialStatusFilter = "all" | "failed" | "rejected" | "refused" | "denied";
 export function RejectionDenialLog({
   executions,
   securityEvents,
   loading,
+  incomplete = false,
+  truncated = false,
+  filter: statusFilter,
+  onFilterChange,
 }: Props) {
   const { t } = useTranslation("security");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const entries = useMemo(() => {
     const result: LogEntry[] = [];
     // Failed/rejected/refused from tool executions. `refused` is the
@@ -101,7 +111,7 @@ export function RejectionDenialLog({
   };
   const filters: {
     label: string;
-    value: StatusFilter;
+    value: DenialStatusFilter;
   }[] = [
     { label: t("aiRiskRejectionDenialLog.all2"), value: "all" },
     { label: statusLabel.failed, value: "failed" },
@@ -130,7 +140,8 @@ export function RejectionDenialLog({
             {filters.map((f) => (
               <button
                 key={f.value}
-                onClick={() => setStatusFilter(f.value)}
+                onClick={() => onFilterChange(f.value)}
+                aria-pressed={statusFilter === f.value}
                 className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
                   statusFilter === f.value
                     ? "border-primary bg-primary text-primary-foreground"
@@ -144,6 +155,11 @@ export function RejectionDenialLog({
         </div>
       </div>
 
+      {truncated && !loading && (
+        <p className="mb-2 text-xs text-muted-foreground" data-testid="ai-risk-denials-truncated">
+          {t("aiRiskAiRiskDashboard.newestOnly", { shown: entries.length })}
+        </p>
+      )}
       {loading ? (
         <div className="space-y-2">
           {[1, 2, 3].map((i) => (
@@ -153,7 +169,7 @@ export function RejectionDenialLog({
             />
           ))}
         </div>
-      ) : filtered.length === 0 ? (
+      ) : filtered.length === 0 && incomplete && !search.trim() ? null : filtered.length === 0 ? (
         <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs">
           {t("aiRiskRejectionDenialLog.noRejectionsOrDenialsFound")}
         </div>

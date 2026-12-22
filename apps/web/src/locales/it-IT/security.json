@@ -22,7 +22,6 @@
     "denials": "Rifiuti",
     "discovery": "Individuazione strumenti",
     "proposals": "Proposte di script",
-    "failedToLoadData": "Impossibile caricare i dati",
     "failedToLoadToolExecutions": "Impossibile caricare le esecuzioni degli strumenti",
     "guardrails": "Guardrail",
     "rateLimits": "Limiti di frequenza",
@@ -33,7 +32,9 @@
     "updated": "Aggiornato {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "Questi dati ed elenchi riguardano una sola organizzazione. Scegline una per vedere che cosa ha fatto la sua IA.",
+    "newestOnly": "Sono mostrate le {{shown}} più recenti. Quelle meno recenti di questo periodo non sono nell'elenco: scegli un periodo più breve o uno stato per restringerlo."
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Proposte di script",
@@ -46,7 +47,9 @@
     "laneOpen": "Aperta (sospesa dopo verifiche fallite ripetute)",
     "laneClosed": "Chiusa",
     "laneNotConfigured": "Non configurata per questa organizzazione",
-    "noData": "Nessuna proposta di script in questo periodo"
+    "noData": "Nessuna proposta di script in questo periodo",
+    "loadFailed": "Impossibile caricare le proposte di script",
+    "featureOff": "La creazione di script con IA è disattivata su questo server."
   },
   "aiRiskToolDiscovery": {
     "title": "Individuazione degli strumenti",
@@ -86,7 +89,7 @@
     "approved": "Approvato",
     "error": "Errore",
     "exec": "Exec: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Nessuna esecuzione di strumenti Tier 3 trovata.",
+    "noTier3ToolExecutionsFound": "Nessuna azione che richieda approvazione in questo periodo.",
     "pending": "In sospeso",
     "rejected": "Negato",
     "status": {
@@ -98,7 +101,7 @@
       "rejected": "Negato"
     },
     "session": "Sessione: {{sessionId}}",
-    "tier3ApprovalHistory": "Cronologia approvazioni Tier 3",
+    "tier3ApprovalHistory": "Azioni che richiedono approvazione",
     "toolInput": "Input strumento",
     "wait": "Attesa: {{duration}}",
     "tempPasswordAlreadyRevealed": "La password temporanea è già stata rivelata.",
