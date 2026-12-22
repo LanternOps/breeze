@@ -5787,12 +5787,14 @@
       "hidden_other": "{{count}} Gast-VMs ausgeblendet – zum Einblenden klicken",
       "guestOf": "Gast-VM von {{host}}"
     },
+    "foldedOutOfView_one": "Enthält {{formatted}} auf dieser Seite eingeklapptes Gerät",
+    "foldedOutOfView_other": "Enthält {{formatted}} auf dieser Seite eingeklappte Geräte",
     "multiboot": {
       "inactive": "· inaktiv",
       "expectedOffline": "Offline erwartet",
       "lastSeen": "Zuletzt gesehen {{time}}",
       "agentVersion": "Agent-Version {{version}}",
-      "allOffline": "Verknüpftes Multi-Boot-Profil – alle Boot-Profile dieser Maschine sind offline.",
+      "allOffline": "Verknüpftes Multi-Boot-Profil – alle Boot-Profile dieser Maschine, die Sie sehen können, sind offline.",
       "profileOf": "Verknüpftes Boot-Profil von {{name}}",
       "show_one": "Das offline erwartete Profil von {{name}} anzeigen",
       "show_other": "Die {{count}} offline erwarteten Profile von {{name}} anzeigen",
