@@ -298,3 +298,11 @@ it('supersedes an automatic retry after a more recent ordinary completion', asyn
   expect(plan?.seriesId).toBeNull();
   expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded', closeReason: 'ordinary_backup_completed'}));
 });
+
+it('detaches an unstamped scheduled catch-up joined before a later series stalled', async () => {
+  const {tx, set} = fakeTx([{...openSeries, phase: 'reconciling', epoch: 0, nextOrdinal: 1,
+    baseSnapshotDbId: verified.id, hold: 'stalled'}], [], {seedSeriesId: 'series', type: 'scheduled'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, verified)).toBeUndefined();
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: null}));
+});

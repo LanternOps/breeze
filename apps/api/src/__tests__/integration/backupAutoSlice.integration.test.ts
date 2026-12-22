@@ -8,6 +8,8 @@ import {
   backupJobs, backupSeedSeries, backupSnapshotAttestations, backupSnapshotFiles, backupSnapshots,
   backupStorageSessions, devices, STALE_BACKUP_REAP_MARKER,
 } from '../../db/schema';
+import { autoPublicationRefusal } from '../../services/backupAutoSlice';
+import { settlePendingSeedSnapshot } from '../../services/backupSeedPromotion';
 import { applyBackupCommandResultToJob } from '../../services/backupResultPersistence';
 import { prepareSeedDispatch, seedFingerprints, stampSeedDispatch } from '../../services/backupSeedBlock';
 import { backupCommandResultSchema, type ParsedBackupCommandResult } from '../../routes/backup/resultSchemas';
@@ -168,7 +170,9 @@ it.each(['completed', 'moved', 'parent changed'] as const)('refuses a late resul
   expect((await publish(reason === 'parent changed' ? fit : checkpoint, {owner})).snapshotDbId).toBeNull();
   expect(await series(t)).toEqual([]);
   expect(await getTestDb().select().from(backupJobs).where(eq(backupJobs.id, t.jobId)))
-    .toMatchObject([{orgId: owner, status: 'failed', errorLog: expect.stringMatching(/retry/i)}]);
+    .toMatchObject([{orgId: owner, status: 'failed',
+      errorLog: reason === 'completed' ? expect.not.stringMatching(/retry/i) : expect.stringMatching(/retry/i),
+      seedResult: {autoRefusal: reason === 'completed' ? 'newer_backup' : reason === 'moved' ? 'device_changed' : 'parent_mismatch'}}]);
   expect(await getTestDb().select().from(backupSnapshots).where(eq(backupSnapshots.jobId, t.jobId))).toEqual([]);
 });
 
@@ -288,7 +292,7 @@ it.each([undefined, null, 0])('checks a first-backup delivery after capability r
     await getTestDb().update(backupJobs).set({seedSeriesId: seriesId, seedOrdinal: 1, seedBaseEpoch: 0,
       seedSliceKind: 'seed', seedResult: {dispatch: seedFingerprints(layout)}}).where(eq(backupJobs.id, t.jobId));
     const delivery = checkSeedDelivery(t.jobId, t.deviceId);
-    if (reported === 0) {
+    if (reported !== null) {
       expect(await delivery).toBe('helper_downgraded');
       expect(await job(t.jobId)).toMatchObject({status: 'cancelled'});
       expect(await series(t)).toMatchObject([{hold: 'helper_downgraded'}]);
@@ -323,7 +327,6 @@ it.each([
   {name: 'legacy fallback without dispatch expectation', fields: legacy, options: {verified: false, parent: null}},
   {name: 'echoes alone', fields: echoes},
   {name: 'missing echoes', fields: {}},
-  {name: 'unusable attestation', fields: {...fit, attestation: {statement: '{"v":2}'}}},
   {name: 'checkpoint without dispatch expectation', fields: checkpoint, options: {verified: false}},
   {name: 'checkpoint without cutoff', fields: {...checkpoint, seedCutoffAt: undefined}},
   {name: 'checkpoint claiming completion', fields: {...checkpoint, seedCoverageKind: 'selection_complete'}},
@@ -363,11 +366,11 @@ it('accepts a fit without an attestation as an ordinary backup', async () => {
   expect(await series(t)).toEqual([]);
 });
 
-it('keeps an ordinary snapshot when its attestation cannot be read', async () => {
+it.each(['ordinary', 'fit', 'declined'])('keeps a %s snapshot when its attestation cannot be read', async kind => {
   const t = await trial();
   const publish = await dispatch(t);
-  await unstamp(t.jobId);
-  expect((await publish({attestation: {statement: '{"v":2}'}})).snapshotDbId).toBeTruthy();
+  if (kind === 'ordinary') await unstamp(t.jobId);
+  expect((await publish({...(kind === 'fit' ? fit : kind === 'declined' ? ordinary : {}), attestation: {statement: '{"v":2}'}})).snapshotDbId).toBeTruthy();
   expect(await job(t.jobId)).toMatchObject({status: 'completed'});
   expect(await snapshots(t.jobId)).toHaveLength(1);
 });
@@ -426,8 +429,12 @@ it('rolls back the checkpoint and series together, leaving the job ready to retr
 it('allows a heartbeat update and holds the device for publication until commit', async () => {
   const t = await trial();
   const publish = await dispatch(t);
-  await withDbAccessContext(orgContext(t.orgId), async () => {
-    expect((await publish(fit)).snapshotDbId).toBeTruthy();
+  const current = await job(t.jobId);
+  // Observe the publication lock before the snapshot insert takes its own FK locks.
+  await withDbAccessContext(orgContext(t.orgId), () => db.transaction(async tx => {
+    expect(await autoPublicationRefusal(tx, current, {
+      ...fit, snapshot: {id: publish.id, baseSnapshotId: t.base.snapshotId, formatVersion: 2},
+    }, t.orgId, false)).toBeNull();
     await getTestDb().transaction(async tx => {
       await tx.execute(sql`SET LOCAL lock_timeout = '700ms'`);
       const changed = await tx.update(devices).set({lastSeenAt: new Date()}).where(eq(devices.id, t.deviceId))
@@ -438,7 +445,7 @@ it('allows a heartbeat update and holds the device for publication until commit'
       await tx.execute(sql`SET LOCAL lock_timeout = '700ms'`);
       await tx.execute(sql`SELECT id FROM devices WHERE id = ${t.deviceId} FOR UPDATE`);
     }))).toBe('55P03');
-  });
+  }));
 }, 15_000);
 
 it.each(['stop', 'ordinary stop', 'wrong ordinal', 'refused deferral'])('classifies an epoch-zero retry (%s)', async kind => {
@@ -497,3 +504,78 @@ it.each([undefined, 'seed_checkpoint', 'selection_complete'] as const)(
     expect(await series(t)).toEqual([]);
   },
 );
+
+it('checks the original parent again when settling a verified retry', async () => {
+  const t = await trial();
+  const seriesId = await openSeries(t);
+  const publish = await dispatch(t, t.jobId, seriesId);
+  const {snapshotDbId} = await publish(fit);
+  await getTestDb().update(backupJobs).set({baseSnapshotId: randomUUID()}).where(eq(backupJobs.id, t.jobId));
+  await finish(snapshotDbId!, 'verified');
+  expect(await series(t)).toMatchObject([{closedAt: null, pendingSnapshotDbId: null, baseSnapshotDbId: t.base.id}]);
+  expect(await job(t.jobId)).toMatchObject({status: 'failed'});
+});
+
+it.each([false, true])('adopts an ordinary manifest after command failure (retry %s)', async retry => {
+  const t = await trial();
+  const seriesId = retry ? await openSeries(t) : undefined;
+  const publish = await dispatch(t, t.jobId, seriesId);
+  await withDbAccessContext(orgContext(t.orgId), () => applyBackupCommandResultToJob({
+    orgId: t.orgId, deviceId: t.deviceId, jobId: t.jobId, dispatchExpectationVerified: true,
+    resultStatus: 'failed', agentStatus: 'failed', result: echoes,
+  }));
+  expect(await job(t.jobId)).toMatchObject({status: 'failed', seedResult: {dispatch: {autoSlice: true}}});
+  const adopted = await publish({}, {source: 'reconcile', verified: false});
+  expect(adopted.snapshotDbId).toBeTruthy();
+  expect(await job(t.jobId)).toMatchObject({status: 'completed'});
+  if (seriesId) expect(await series(t)).toMatchObject([{pendingSnapshotDbId: adopted.snapshotDbId}]);
+});
+
+it.each(['fit', 'decline', 'adopted'])('preserves a %s retry until late verification', async kind => {
+  const t = await trial();
+  const id = await openSeries(t);
+  const publish = await dispatch(t, t.jobId, id);
+  if (kind === 'adopted') await getTestDb().update(backupJobs).set({status: 'failed'}).where(eq(backupJobs.id, t.jobId));
+  const outcome = kind === 'adopted' ? await publish({}, {source: 'reconcile', verified: false})
+    : await publish(kind === 'fit' ? fit : ordinary);
+  expect(outcome.snapshotDbId).toBeTruthy();
+  await getTestDb().update(backupSeedSeries).set({pendingSince: new Date(0)}).where(eq(backupSeedSeries.id, id));
+  await settlePendingSeedSnapshot(id, outcome.snapshotDbId!, 'monitor');
+  expect(await series(t)).toMatchObject([{pendingSnapshotDbId: null, closedAt: null}]);
+  expect(await snapshots(t.jobId)).toMatchObject([{seedDroppedAt: null}]);
+  expect(await job(t.jobId)).toMatchObject({status: 'completed'});
+  if (kind === 'adopted') await publish(fit);
+  await finish(outcome.snapshotDbId!, 'verified');
+  expect(await series(t)).toMatchObject([{closeReason: 'selection_complete', baseSnapshotDbId: outcome.snapshotDbId}]);
+});
+
+it.each(['stalled', 'paused', 'unsupported_destination'])('closes a %s later series only on verified ordinary completion', async hold => {
+  const t = await trial();
+  const publish = await dispatch(t);
+  await unstamp(t.jobId);
+  const id = await openSeries(t);
+  await getTestDb().update(backupSeedSeries).set({hold}).where(eq(backupSeedSeries.id, id));
+  const {snapshotDbId} = await publish({});
+  expect(await series(t)).toMatchObject([{closedAt: null}]);
+  await finish(snapshotDbId!, 'verified');
+  expect(await series(t)).toMatchObject([{closeReason: 'selection_complete', closedAt: expect.any(Date)}]);
+});
+
+it.each([false, true])('finishes skipped ordinary runs without publishing (retry %s)', async retry => {
+  const t = await trial();
+  const id = retry ? await openSeries(t) : undefined;
+  await dispatch(t, t.jobId, id);
+  const now = Date.now();
+  await withDbAccessContext(orgContext(t.orgId), () => applyBackupCommandResultToJob({
+    orgId: t.orgId, deviceId: t.deviceId, jobId: t.jobId, dispatchExpectationVerified: true,
+    resultStatus: 'completed', agentStatus: 'skipped', result: {...ordinary, uploadedBytes: 0, filesBackedUp: 0},
+  }));
+  expect(await job(t.jobId)).toMatchObject({status: 'completed', seedSeriesId: null, seedOrdinal: null});
+  expect(await snapshots(t.jobId)).toEqual([]);
+  const rows = await series(t);
+  if (!retry) expect(rows).toEqual([]);
+  else {
+    expect(rows).toMatchObject([{closedAt: null, pendingSnapshotDbId: null, hold: null}]);
+    expect(rows[0]!.nextEligibleAt!.getTime()).toBeGreaterThan(now + 300_000);
+  }
+});

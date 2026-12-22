@@ -60,7 +60,7 @@ describe('progressive seed rollout', () => {
     expect(updateJob).not.toHaveBeenCalled();
   });
 
-  it.each([0, 3])('cancels on a downgrade beat %p even if the stored report is 1', async (reported) => {
+  it.each([undefined, 0, 3])('cancels on a downgrade beat %p even if the stored report is 1', async (reported) => {
     vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
     read.mockResolvedValue([{ orgId, capability: 1 }]);
     updateJob.mockResolvedValue([{ seriesId }]);
@@ -129,10 +129,10 @@ it('keeps a retry series on hold and runs the downgraded job as an incremental',
   expect(updateSeries).toHaveBeenCalledWith(expect.objectContaining({hold: 'helper_downgraded'}));
 });
 
-it.each([null, undefined])('waits for a report before delivering an automatic slice (%p)', async reported => {
+it('waits for a report on an explicit null before delivering an automatic slice', async () => {
   vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
   read.mockResolvedValue([{ orgId, capability: 2, autoSlice: true, seriesId }]);
-  await expect(checkSeedDelivery(jobId, deviceId, backupSeedProtocolColumnWrite(reported), undefined, true))
+  await expect(checkSeedDelivery(jobId, deviceId, backupSeedProtocolColumnWrite(null), undefined, true))
     .rejects.toBeInstanceOf(CommandDeliveryDeferredError);
   expect(updateJob).not.toHaveBeenCalled();
   expect(updateSeries).not.toHaveBeenCalled();

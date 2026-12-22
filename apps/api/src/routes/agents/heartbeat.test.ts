@@ -7700,10 +7700,19 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
       });
     });
 
+    it('audits a missing seed protocol after a version one report', async () => {
+      arrange({ backupSeedProtocolVersion: 1 });
+      expect((await beat(minimalHeartbeatBody)).status).toBe(200);
+      expect((await regressionAudits()).map(a => a.details)).toEqual([{ capability: 'seed', before: 1, after: 0 }]);
+      expect(await auditCalls()).toContainEqual([expect.anything(), expect.objectContaining({
+        details: { changes: expect.arrayContaining([{ field: 'backupSeedProtocolVersion', before: 1, after: 0 }]) },
+      })]);
+    });
+
     it.each([
       [1, true, 2], [1, false, 1], [1, undefined, 1], [1, 'true', 1], [1, null, 1],
-      [0, true, 0], [2, true, 0], [null, undefined, null], [undefined, true, null], ['1', true, null],
-      [0, undefined, 0], [2, undefined, 0], [undefined, undefined, null], ['1', undefined, null],
+      [0, true, 0], [2, true, 0], [null, undefined, null], [undefined, true, 0], ['1', true, 0],
+      [0, undefined, 0], [2, undefined, 0], [undefined, undefined, 0], ['1', undefined, 0],
     ] as const)('stores protocol %o and automatic slicing %o as %o', async (reported, autoSlice, expected) => {
       arrange({ backupSeedProtocolVersion: expected === 2 ? 1 : 2 });
       const set = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning([{ id: 'device-1' }])) }));
@@ -7721,7 +7730,7 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
     });
 
     it.each([
-      [1, true, 2], [1, undefined, 1], [null, undefined, null], [0, true, 0], [undefined, undefined, null],
+      [1, true, 2], [1, undefined, 1], [null, undefined, null], [0, true, 0], [undefined, undefined, 0],
     ] as const)('uses the carrying beat for seed delivery (%o, %o)', async (reported, autoSlice, expected) => {
       arrange({ backupSeedProtocolVersion: expected === 2 ? 1 : 2 });
       const { deliveryRefreshers } = await import('../../services/commandDelivery');

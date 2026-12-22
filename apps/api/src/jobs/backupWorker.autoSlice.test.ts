@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
-import { createSeedContinuation } from '../services/backupJobCreation';
+import { createSeedContinuation, createManualBackupJobIfIdle, createScheduledBackupJobIfAbsent, seedCatchUpDue } from '../services/backupJobCreation';
 import { seedFingerprints } from '../services/backupSeedBlock';
 import { normalizeStorageIdentity } from './backupRetention';
 import { __testOnly } from './backupWorker';
@@ -22,7 +22,7 @@ const retry = {
 
 afterEach(() => vi.unstubAllEnvs());
 
-async function pin(enabled: boolean, flag: string, capability: number | null, open: boolean, hasBase = true, dispatch?: Record<string, unknown>) {
+async function pin(enabled: boolean, flag: string, capability: number | null, open: boolean, hasBase = true, dispatch?: Record<string, unknown>, closed = false) {
   vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
   const updates = vi.fn();
   const job = {featureLinkId: null, backupMode: 'file', seedSeriesId: open ? retry.id : null, seedOrdinal: dispatch ? 1 : null, seedResult: dispatch ? {dispatch} : null};
@@ -41,8 +41,9 @@ async function pin(enabled: boolean, flag: string, capability: number | null, op
         if ('seedSeriesId' in columns) return [job];
         if ('base' in columns) return [{base: base.id, ordinal: 1}];
         if ('manifestSha256' in columns) return hasBase ? [base] : [];
+        if ('laterSeries' in columns) return open && !closed ? [retry] : [];
         if ('id' in columns || 'retirementId' in columns) return []; // No newer snapshot or retirement.
-        return open ? [retry] : [];
+        return [];
       };
       const query = {
         from: () => query, innerJoin: () => query, leftJoin: () => query, orderBy: () => query,
@@ -50,7 +51,7 @@ async function pin(enabled: boolean, flag: string, capability: number | null, op
           if ('manifestSha256' in columns) candidates.push(new PgDialect().sqlToQuery(where));
           return query;
         },
-        for: () => 'id' in columns ? [base] : rows(), limit: rows,
+        for: () => 'id' in columns && !('laterSeries' in columns) ? [base] : rows(), limit: rows,
       };
       return query;
     },
@@ -145,3 +146,37 @@ it('leaves ordinary backups on their normal schedule between monitor ticks after
 it('keeps a stamped retry on its original base if that base disappears during rollback', async () => {
   await expect(pin(false, 'on', 2, true, false, stamped)).rejects.toThrow('base_unavailable');
 });
+
+it.each([
+  ['off', 1, 'seeding_disabled'], ['on', 0, 'helper_downgraded'],
+] as const)('keeps the cancellation reason when a queued first backup closes (%s)', async (flag, capability, reason) => {
+  await expect(pin(false, flag, capability, true, true, undefined, true)).rejects.toThrow(reason);
+});
+
+for (const hold of ['paused', 'stalled', 'unsupported_destination', 'not_converging']) {
+  it.each(['scheduled', 'manual', 'catch-up', 'monitor'])(`handles a %s start while a later series is ${hold}`, async start => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+    const key = {orgId: 'org', configId: 'config', deviceId: 'device', featureLinkId: null, backupMode: 'file' as const};
+    const series = {...retry, ...key, hold: hold === 'not_converging' ? null : hold,
+      holdReason: 'operator', reconcileAttempts: hold === 'not_converging' ? 3 : 0};
+    const insert = vi.fn((row: object) => ({returning: () => [{seedSeriesId: null, ...row}]}));
+    const tx = {
+      execute: async () => [{acquired: true}], insert: () => ({values: insert}),
+      update: () => tx, set: () => tx, select: () => tx, from: () => tx, innerJoin: () => tx,
+      where: () => tx, orderBy: () => tx, limit: () => [],
+      for: () => [{series, capability: 2, status: 'online', laterSeries: true}],
+    };
+    mockDb.transaction.mockImplementation(callback => callback(tx));
+    mockDb.select.mockReturnValue({from: () => ({where: () => ({limit: () => [{...key, seedSeriesId: null}]})})});
+    if (start === 'monitor') {
+      expect(await createSeedContinuation({...key, id: retry.id, backupVersion: null}, new Date(), vi.fn())).toBeNull();
+      expect(insert).not.toHaveBeenCalled();
+    } else if (start === 'catch-up') {
+      expect(await seedCatchUpDue({...key, jobId: 'job'})).toBe(true);
+    } else {
+      const result = start === 'manual' ? await createManualBackupJobIfIdle({...key, helperQueues: true, reportSeedNotDue: true})
+        : await createScheduledBackupJobIfAbsent({...key, helperQueues: true, occurrenceKey: 'daily'});
+      expect(result).toMatchObject({created: true, job: {seedSeriesId: null}});
+    }
+  });
+}

@@ -200,6 +200,8 @@ vi.mock('./backupAttestation', async importOriginal => ({
 
 const resolveBackupProtectionForDeviceMock = vi.fn();
 vi.mock('./featureConfigResolver', () => ({
+  resolveBackupConfigForDevice: async () => ({featureLinkId: 'link', configId: 'config',
+    settings: {schedule: {frequency: 'weekly', dayOfWeek: 2, time: '05:35', timezone: 'UTC'}}}),
   resolveBackupProtectionForDevice: (...args: unknown[]) =>
     resolveBackupProtectionForDeviceMock(...(args as [])),
 }));
@@ -3547,7 +3549,65 @@ describe('automatic incremental results', () => {
     expect(insert.values).toHaveBeenCalledWith(expect.objectContaining({isIncremental: !!parent, parentSnapshotId: parent && 'parent'}));
   });
 
-  it('keeps the retry pending and does provider work after publication commits', async () => {
+  it.each([false, true])('completes a skipped ordinary run without a snapshot (retry %s)', async retry => {
+    const row = retry ? {...job, featureLinkId: 'link', seedSeriesId: 'series', seedResult: {dispatch: {...dispatch, retrySeriesId: 'series'}}} : job;
+    const write = setup(row);
+    txSelect.mockReturnValueOnce(chainMock([row])).mockReturnValueOnce(chainMock([{version: '0.130.0'}]));
+    txExecute.mockResolvedValueOnce([]).mockResolvedValueOnce([{id: 'parent'}]);
+    const out = await applyBackupCommandResultToJob({...args, agentStatus: 'skipped',
+      result: {...echoes, seedDeclinedReason: 'ordinary_run'}});
+    expect(out).toMatchObject({applied: true, snapshotDbId: null});
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({status: 'completed', seedSeriesId: null}));
+    expect(db.insert).not.toHaveBeenCalled();
+    if (retry) {
+      expect(write.set).toHaveBeenCalledWith(expect.objectContaining({nextEligibleAt: expect.any(Date)}));
+      const updates: [{nextEligibleAt?: Date}][] = write.set.mock.calls;
+      const due = updates.find(([data]) => data.nextEligibleAt)![0].nextEligibleAt!;
+      expect(+due).toBeGreaterThan(Date.now());
+      expect(due.getUTCDay()).toBe(2);
+      expect(due.toISOString()).toContain('T05:35:00.000Z');
+    }
+  });
+
+  it.each([
+    ['missing expectation', {}], ['unstamped', {}], ['wrong epoch', {seedBaseEpoch: 2}],
+    ['also fit', {seedFit: true}], ['coverage', {seedCoverageKind: 'seed_checkpoint'}],
+  ] as const)('declines a contradictory skipped result (%s)', async (reason, fields) => {
+    const write = setup(reason === 'unstamped' ? {...job, seedResult: null} : job);
+    await applyBackupCommandResultToJob({...args, agentStatus: 'skipped',
+      dispatchExpectationVerified: reason !== 'missing expectation',
+      result: {...echoes, seedDeclinedReason: 'ordinary_run', ...fields}});
+    expect(write.set).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({status: 'failed'}));
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('keeps a fit with unreadable verification details', async () => {
+    setup(job);
+    allowedSnapshotIdsForJobMock.mockResolvedValueOnce(['snap']);
+    txSelect.mockReturnValueOnce(chainMock([job])).mockReturnValueOnce(chainMock([{version: '0.130.0'}]));
+    txExecute.mockResolvedValueOnce([]).mockResolvedValueOnce([{id: 'parent'}]);
+    vi.mocked(db.select).mockReturnValueOnce(chainMock([{id: 'parent'}]) as never);
+    vi.mocked(db.insert).mockReturnValue(chainMock([{id: 'published', jobId: job.id, snapshotId: 'snap'}]) as never);
+    const result = {...fit, attestation: {statement: '{"v":2}'}};
+    expect((await applyBackupCommandResultToJob({...args, result})).snapshotDbId).toBe('published');
+    expect(attestAgentResultSnapshotMock).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the stored dispatch for storage reconciliation after a failed command', async () => {
+    const write = setup(job);
+    await applyBackupCommandResultToJob({...args, resultStatus: 'failed', agentStatus: 'failed', result: fit});
+    const query = new PgDialect().sqlToQuery(write.set.mock.calls[0][0].seedResult);
+    expect(query.sql).toContain("->'dispatch'");
+  });
+
+  it('identifies a device move from the dispatch organization', async () => {
+    const write = setup({...job, seedResult: {dispatch: {...dispatch, orgId: 'previous'}}});
+    allowedSnapshotIdsForJobMock.mockResolvedValueOnce(['snap']);
+    await applyBackupCommandResultToJob({...args, result: fit});
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({seedResult: expect.objectContaining({autoRefusal: 'device_changed'})}));
+  });
+
+  it('keeps the retry pending and requests object lock before publication commits', async () => {
     afterContextExitWork.length = 0;
     const retry = {...job, seedSeriesId: 'series', seedResult: {dispatch: {...dispatch, retrySeriesId: 'series'}}};
     const write = setup(retry);
@@ -3563,14 +3623,14 @@ describe('automatic incremental results', () => {
     const insert = chainMock([{id: 'published', jobId: job.id, snapshotId: 'snap'}]);
     vi.mocked(db.insert).mockReturnValue(insert as never);
     expect((await applyBackupCommandResultToJob({...args, result: fit})).snapshotDbId).toBe('published');
-    expect(checkBackupProviderCapabilities).not.toHaveBeenCalled();
+    expect(checkBackupProviderCapabilities).toHaveBeenCalledOnce();
     expect(write.set).toHaveBeenCalledWith(expect.objectContaining({pendingSnapshotDbId: 'published'}));
     expect(write.set).not.toHaveBeenCalledWith(expect.objectContaining({closedAt: expect.any(Date)}));
     expect(insert.values).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: 'series', seedOrdinal: 1}));
-    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({legalHold: true, isImmutable: true, immutabilityEnforcement: 'application'}));
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({legalHold: true, isImmutable: true, immutabilityEnforcement: 'provider'}));
+    expect(applyBackupSnapshotImmutability).toHaveBeenCalledOnce();
     await flushAfterContextExit();
     expect(applyBackupSnapshotImmutability).toHaveBeenCalledOnce();
-    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({immutabilityEnforcement: 'provider'}));
   });
 
   it('uses the stored automatic retry stamp for an intentional stop with a null series echo', async () => {
@@ -3620,7 +3680,8 @@ describe('automatic incremental results', () => {
     try {
       await applyBackupCommandResultToJob({...args, result, dispatchExpectationVerified: verified});
       expect(write.set).toHaveBeenCalledWith(expect.objectContaining({status: 'failed', seedResult: expect.objectContaining({autoRefusal: code})}));
-      expect(log).toHaveBeenCalledWith(expect.stringContaining('backup'), expect.objectContaining({code}));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('backup'), expect.objectContaining({code, jobId: job.id}));
+      if (code === 'newer_backup') expect(log.mock.calls[0]![0]).not.toMatch(/retry/i);
       expect((await metric())?.values).toContainEqual(expect.objectContaining({labels: {code}, value: before + 1}));
     } finally {
       log.mockRestore();

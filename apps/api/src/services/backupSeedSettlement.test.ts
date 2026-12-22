@@ -24,6 +24,19 @@ vi.mock('../db', () => ({
     }})}),
   },
 }));
+it.each(['timeout', 'attempts', 'missing'])('releases only the pending slot for undecided ordinary verification (%s)', async reason => {
+  read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: reason === 'attempts' ? new Date() : new Date(0),
+    consecutiveFailures: 0, nextOrdinal: 1, epoch: 0}])
+    .mockResolvedValueOnce([{snapshot: {coverageKind: null},
+      job: {id: 'job', seedSliceKind: 'reconcile', seedResult: {ordinaryComplete: true}},
+      attestation: reason === 'missing' ? null : {status: 'pending', attemptCount: reason === 'attempts' ? 20 : 0}}]);
+  write.mockClear();
+  await settlePendingSeedSnapshot('series');
+  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({pendingSnapshotDbId: null, pendingSince: null}));
+  expect(write).not.toHaveBeenCalledWith(backupSnapshots, expect.anything());
+  expect(write).not.toHaveBeenCalledWith(backupJobs, expect.anything());
+});
+
 it.each(['attempts', 'timeout'])('drops a selection_complete at %s and fails its job', async reason => {
   read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: reason === 'timeout' ? new Date(0) : new Date(),
     consecutiveFailures: 1, nextOrdinal: 1, epoch: 0}])
@@ -124,7 +137,7 @@ it.each([
       : {consecutiveFailures: 1})}));
   if (!promote) {
     expect(write.mock.calls[0]![1]).not.toHaveProperty('closedAt');
-    expect(write).toHaveBeenCalledWith(backupJobs, expect.objectContaining({status: 'failed', errorLog: 'seed_snapshot_dropped'}));
+    expect(write).toHaveBeenCalledWith(backupJobs, expect.objectContaining({status: 'failed', errorLog: expect.stringMatching(/complete backup/i)}));
   }
 });
 
@@ -132,4 +145,28 @@ it('keeps a refused deferral visible to backup alerts', async () => {
   const {intentionalSeedStop} = await import('./backupSeedOutcome');
   const {sql} = new PgDialect().sqlToQuery(intentionalSeedStop());
   expect(sql).toContain("seed_result->>'autoRefusal' IS NULL");
+});
+
+it.each([0, 1])('closes on a late verified ordinary retry after its pending slot expired (epoch %i)', async epoch => {
+  read.mockResolvedValueOnce([{pendingSnapshotDbId: null, pendingSince: null, baseSnapshotDbId: epoch ? 'checkpoint' : 'prior',
+    storageIdentity: 'storage', nextOrdinal: epoch + 1, epoch}]).mockResolvedValueOnce([{
+    originalParent: 'prior',
+    snapshot: {coverageKind: null, integrityStatus: 'attested', snapshotId: 'provider', parentSnapshotId: 'prior', seedOrdinal: 1},
+    job: {id: 'job', deviceId: 'device', baseSnapshotId: 'base', seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'reconcile',
+      seedResult: {ordinaryComplete: true}},
+    attestation: {status: 'verified', verificationMode: 'server_fetched', jobId: 'job', deviceId: 'device',
+      storageIdentity: 'storage', parentProviderSnapshotId: 'base', providerSnapshotId: 'provider'},
+  }]);
+  write.mockClear();
+  await settlePendingSeedSnapshot('series', 'snap');
+  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({closeReason: 'selection_complete'}));
+});
+
+it('keeps an ordinary snapshot when its pending job no longer joins at expiry', async () => {
+  read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: new Date(0), epoch: 0, nextOrdinal: 1}])
+    .mockResolvedValueOnce([]).mockResolvedValueOnce([{id: 'snap', coverageKind: null}]);
+  write.mockClear();
+  await settlePendingSeedSnapshot('series', 'snap');
+  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({pendingSnapshotDbId: null}));
+  expect(write).not.toHaveBeenCalledWith(backupSnapshots, expect.anything());
 });

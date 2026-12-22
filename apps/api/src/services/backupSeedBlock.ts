@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
 import type { db } from '../db';
 import { backupJobs, backupSlaEvents, backupSeedSeries, backupSnapshots, devices, IN_FLIGHT_BACKUP_JOB_STATUSES, RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema';
 import type { SnapshotKeyRoot } from './backupKeyLayout';
@@ -127,6 +127,21 @@ export function seedSelectionLock(s: Selection, version: string | null) {
   return sql`select pg_advisory_xact_lock(hashtext('backup-job'), hashtext(${key}))`;
 }
 
+// After promotion the base points at a checkpoint in either kind of
+// series. The first checkpoint job retains the original complete parent,
+// including when a layout restart transfers its protection to another series.
+export function laterSeriesSql() {
+  return sql<boolean>`((
+    backup_seed_series.epoch = 0 AND backup_seed_series.phase = 'reconciling'
+    AND backup_seed_series.base_snapshot_db_id IS NOT NULL
+  ) OR EXISTS (
+    SELECT 1 FROM backup_jobs pin WHERE pin.org_id = backup_seed_series.org_id
+      AND pin.device_id = backup_seed_series.device_id AND pin.seed_series_id IS NOT NULL
+      AND pin.status = 'checkpointed' AND pin.seed_ordinal = 1 AND pin.base_snapshot_id IS NOT NULL
+      AND coalesce(pin.seed_result->>'protectedSeriesId', pin.seed_series_id::text) = backup_seed_series.id::text
+  ))`;
+}
+
 async function priorComplete(tx: Tx, selection: Selection, since?: Date, previousBase?: string | null) {
   const [prior] = await tx.select({id: backupSnapshots.id}).from(backupSnapshots)
     .innerJoin(backupJobs, eq(backupJobs.id, backupSnapshots.jobId)).where(and(
@@ -174,7 +189,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   const [job] = await tx.select({
     featureLinkId: backupJobs.featureLinkId, backupMode: backupJobs.backupMode,
     seedSeriesId: backupJobs.seedSeriesId, seedOrdinal: backupJobs.seedOrdinal, seedResult: backupJobs.seedResult,
-    backupVersion: devices.backupVersion,
+    backupVersion: devices.backupVersion, type: backupJobs.type,
   }).from(backupJobs).innerJoin(devices, eq(backupJobs.deviceId, devices.id)).where(and(
     eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), eq(backupJobs.orgId, orgId),
     eq(backupJobs.configId, configId), eq(devices.orgId, orgId),
@@ -183,18 +198,29 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   if (!job) throw new Error('base_unavailable');
   const selection = {deviceId, orgId, configId, featureLinkId: job.featureLinkId, backupMode: job.backupMode};
   await tx.execute(seedSelectionLock(selection, job.backupVersion));
-  const [series] = await tx.select().from(backupSeedSeries).where(and(
-    eq(backupSeedSeries.orgId, orgId), eq(backupSeedSeries.deviceId, deviceId), eq(backupSeedSeries.configId, configId),
-    sql`${backupSeedSeries.featureLinkId} IS NOT DISTINCT FROM ${job.featureLinkId}`,
-    sql`${backupSeedSeries.backupMode} IS NOT DISTINCT FROM ${job.backupMode}`,
-    isNull(backupSeedSeries.closedAt),
-  )).for('update');
+  const [series] = await tx.select({...getTableColumns(backupSeedSeries), laterSeries: laterSeriesSql()})
+    .from(backupSeedSeries).where(and(
+      eq(backupSeedSeries.orgId, orgId), eq(backupSeedSeries.deviceId, deviceId), eq(backupSeedSeries.configId, configId),
+      sql`${backupSeedSeries.featureLinkId} IS NOT DISTINCT FROM ${job.featureLinkId}`,
+      sql`${backupSeedSeries.backupMode} IS NOT DISTINCT FROM ${job.backupMode}`,
+      isNull(backupSeedSeries.closedAt),
+    )).for('update');
   const fingerprints = seedFingerprints(input);
-  if (job.seedSeriesId && job.seedSeriesId !== series?.id) throw new Error('base_unavailable');
+  if (job.seedSeriesId && job.seedSeriesId !== series?.id) {
+    // No retry to detach. Let the worker report the gate that cancelled this dispatch.
+    if (input.ordinaryOnly) return undefined;
+    throw new Error('base_unavailable');
+  }
   // Only a later run at epoch zero can fall back to its ordinary complete
   // base. Other joined jobs still require a seed-capable dispatch.
-  const ordinaryRetry = !input.autoSlice && !!job.seedSeriesId && series?.phase === 'reconciling' &&
-    series.epoch === 0 && series.nextOrdinal === 1 && !!series.baseSnapshotDbId;
+  const epochZeroRetry = series?.phase === 'reconciling' && series.epoch === 0 &&
+    series.nextOrdinal === 1 && !!series.baseSnapshotDbId;
+  // Scheduled catch-ups can spend hours in the queue after joining. If
+  // slicing has since stopped, select an ordinary base, never a checkpoint.
+  const fallback = series && (series.laterSeries || epochZeroRetry) &&
+    (series.hold || series.reconcileAttempts >= 3 || input.ordinaryOnly) &&
+    job.seedOrdinal == null && (job.type === 'scheduled' || job.type === 'manual');
+  const ordinaryRetry = !!job.seedSeriesId && (Boolean(fallback) || (!input.autoSlice && epochZeroRetry));
   if (input.ordinaryOnly && !ordinaryRetry) return undefined;
   const layoutChanged = series && (series.layoutFingerprint !== fingerprints.layoutFingerprint ||
     series.storageIdentity !== storageIdentity);
@@ -202,10 +228,11 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   // actual layout. A change can start a fresh series, never join the one
   // bypassed at creation or retry the same unsupported destination.
   const retryDestination = series?.hold === 'unsupported_destination' && layoutChanged;
+  if (fallback && !job.seedSeriesId) return undefined;
   if (series && !job.seedSeriesId && (!retryDestination || series.pendingSnapshotDbId)) return undefined;
   const recovered = series && (series.hold === 'helper_downgraded' || series.hold === 'waiting_for_window' ||
     (series.hold === 'paused' && series.holdReason === 'seeding_disabled') || retryDestination);
-  if (series && (series.pendingSnapshotDbId || (series.hold && !recovered))) throw new Error('seed_not_due');
+  if (series && !fallback && (series.pendingSnapshotDbId || (series.hold && !recovered))) throw new Error('seed_not_due');
   const policy = job.featureLinkId
     ? await (await import('./featureConfigResolver')).resolveBackupConfigForDevice(deviceId)
     : null;
@@ -223,6 +250,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
       previousTrial.filterFingerprint !== fingerprints.filterFingerprint)) throw new Error('base_unavailable');
   const first = { autoSlice: input.autoSlice, ordinaryRetry, previousTrial, ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
     retryStamped: !series && job.seedOrdinal != null, priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
+  if (fallback) return first;
   const windowClosed = close && close <= now;
   if (windowClosed || (series?.nextEligibleAt && series.nextEligibleAt > now)) {
     if (job.seedSeriesId) throw new Error(windowClosed ? 'seed_window_closed' : 'seed_not_due');

@@ -912,7 +912,7 @@ it.each([null, 'parent'])('requires the attested coverage kind even for a base o
   }
 });
 
-vi.mock('./backupSeedPromotion', () => ({settlePendingSeedSnapshot: vi.fn()}));
+vi.mock('./backupSeedPromotion', () => ({settlePendingSeedSnapshot: vi.fn(), closeSeriesForOrdinaryBackup: vi.fn()}));
 
 it.each(['seed_checkpoint', null])('commits verification with the seed still pending when settlement throws (coverage %s)', async coverageKind => {
   const {db, runOutsideDbContext, withSystemDbAccessContext} = await import('../db');
@@ -957,7 +957,7 @@ describe('manifest format at attestation settlement', () => {
     const { db, runOutsideDbContext, withSystemDbAccessContext } = await import('../db');
     const binding = { jobId: 'job', deviceId: 'device', storageIdentity: IDENTITY, keyLayout: 'legacy_flat' };
     const rows = [
-      { ...binding, keyPrefix: null, snapshotId: changed ? 'changed' : SID },
+      { ...binding, coverageKind: null, seedSeriesId: null, keyPrefix: null, snapshotId: changed ? 'changed' : SID },
       { ...binding, providerSnapshotId: SID, attemptCount: MAX_VERIFY_ATTEMPTS - 1 },
     ];
     const updates: Record<string, unknown>[] = [];
@@ -978,6 +978,16 @@ describe('manifest format at attestation settlement', () => {
       : { ...ids, status, verifyError: null })).toBe(changed && status === 'verified' ? 'mismatch' : status);
     return updates;
   }
+
+  it('checks an ordinary complete backup for an open selection only once verified', async () => {
+    const {closeSeriesForOrdinaryBackup} = await import('./backupSeedPromotion');
+    vi.mocked(closeSeriesForOrdinaryBackup).mockClear();
+    await settle('pending');
+    await settle('verified', undefined, true);
+    expect(closeSeriesForOrdinaryBackup).not.toHaveBeenCalled();
+    await settle('verified');
+    expect(closeSeriesForOrdinaryBackup).toHaveBeenCalledExactlyOnceWith('snap');
+  });
 
   it('preserves single-object settlement and index invalidation', async () => {
     expect(await settle('verified')).toEqual([

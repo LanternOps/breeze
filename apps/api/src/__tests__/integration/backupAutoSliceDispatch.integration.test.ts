@@ -6,6 +6,9 @@ import { withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs, backupJobs, backupSeedSeries, backupSnapshotAttestations, backupSnapshots, devices,
 } from '../../db/schema';
+import {
+  createManualBackupJobIfIdle, createScheduledBackupJobIfAbsent, createSeedContinuation, seedCatchUpDue,
+} from '../../services/backupJobCreation';
 import { __testOnly } from '../../jobs/backupWorker';
 import { recordDispatchedExpectation } from '../../services/agentWorkExpectation';
 import { getTestDb } from './setup';
@@ -143,4 +146,50 @@ it.each(['server switch', 'organization flag', 'helper downgrade'])('sends an or
   expect(payload.seed).toBeUndefined();
   expect(job).toMatchObject({...ordinary, baseSnapshotId: t.base!.snapshotId, status: 'pending'});
   expect(series).toMatchObject([{id: t.seriesId, closedAt: null, epoch: 0, baseSnapshotDbId: t.base!.id}]);
+});
+
+it.each([['off', 1, 'seeding_disabled'], ['on', 0, 'helper_downgraded']] as const)(
+  'cancels a first backup closed before dispatch (%s)', async (flag, capability, reason) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+    const {orgId, configId, deviceId, jobId} = await fixture(capability, false);
+    const db = getTestDb();
+    const [closed] = await db.insert(backupSeedSeries).values({
+      orgId, configId, deviceId, backupMode: 'file', storageIdentity: WRITE_IDENTITY, phase: 'superseded',
+      layoutFingerprint: digest, filterFingerprint: digest, closedAt: new Date(),
+    }).returning();
+    await db.update(backupJobs).set({seedSeriesId: closed!.id}).where(eq(backupJobs.id, jobId));
+    const [config] = await db.select().from(backupConfigs).where(eq(backupConfigs.id, configId));
+    await withSystemDbAccessContext(() => __testOnly.prepareBackupDispatchTargets(
+      {type: 'dispatch-backup', jobId, configId, orgId, deviceId}, config!, 1, null,
+    ));
+    expect(await db.select().from(backupJobs).where(eq(backupJobs.id, jobId)))
+      .toMatchObject([{status: 'cancelled', errorLog: reason}]);
+  },
+);
+
+it.each([false, true])('allows ordinary starts after a stall only for a series with a complete origin (%s)', async later => {
+  const t = await retry();
+  const db = getTestDb();
+  const {orgId, configId, deviceId, jobId, seriesId} = t;
+  const key = {orgId, configId, deviceId, featureLinkId: null, ...fileSelection};
+  await db.update(backupJobs).set({status: 'checkpointed', seedOrdinal: 1, baseSnapshotId: later ? t.base!.snapshotId : null})
+    .where(eq(backupJobs.id, jobId));
+  await db.update(backupSeedSeries).set({epoch: 1, nextOrdinal: 2, hold: 'stalled', holdReason: 'not_converging'})
+    .where(eq(backupSeedSeries.id, seriesId));
+  const createdAt = new Date(Date.now() + 86_400_000);
+  const scheduled = await withSystemDbAccessContext(() => createScheduledBackupJobIfAbsent({
+    ...key, createdAt, occurrenceKey: randomUUID(),
+  }));
+  if (later) {
+    expect(scheduled).toMatchObject({created: true, job: {seedSeriesId: null}});
+    const id = scheduled!.job.id;
+    await db.update(backupJobs).set({catchUpUntil: new Date(+createdAt + 3600000)}).where(eq(backupJobs.id, id));
+    expect(await withSystemDbAccessContext(() => seedCatchUpDue({...key, jobId: id}))).toBe(true);
+    await db.update(backupJobs).set({status: 'cancelled'}).where(eq(backupJobs.id, id));
+  } else expect(scheduled).toBeNull();
+  expect(await withSystemDbAccessContext(() => createSeedContinuation({
+    ...key, id: seriesId, backupVersion: null,
+  }, createdAt, async () => {}))).toBeNull();
+  const manual = await withSystemDbAccessContext(() => createManualBackupJobIfIdle({...key, createdAt, reportSeedNotDue: true}));
+  expect(manual).toMatchObject(later ? {created: true, job: {seedSeriesId: null}} : {created: false, reason: 'seed_not_due'});
 });

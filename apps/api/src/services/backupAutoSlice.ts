@@ -35,9 +35,11 @@ const refusals = new Counter({
   registers: [metricsRegistry],
 });
 
-export function refuseAutoResult(code: Refusal, details: object) {
-  const errorLog = `${refusalReasons[code]} — retry the backup to create a restore point.`;
-  console.warn(errorLog, {code});
+export function refuseAutoResult(code: Refusal, details: object, jobId: string) {
+  const errorLog = code === 'newer_backup'
+    ? `${refusalReasons[code]}. Breeze kept the newer result. No action is needed.`
+    : `${refusalReasons[code]} — retry the backup to create a restore point.`;
+  console.warn(errorLog, {code, jobId});
   refusals.inc({code});
   return {errorLog, seedResult: {...details, autoRefusal: code}};
 }
@@ -63,10 +65,11 @@ export function autoDispatch(job: Pick<SeedJob, 'seedResult'>) {
 // Called under the job lock. Both outcomes must still own the same selection,
 // parent and write reservation. Keep those locks through snapshot insertion.
 export async function autoPublicationRefusal(
-  tx: Tx, job: SeedJob, result: ParsedBackupCommandResult, orgId: string, legacyFull: boolean,
+  tx: Tx, job: SeedJob, result: ParsedBackupCommandResult, orgId: string, legacyFull: boolean, skipped = false,
 ): Promise<Refusal | null> {
   const stamp = autoDispatch(job);
   const {snapshot, seedFit, seedCoverageKind} = result;
+  if (stamp && typeof stamp.orgId === 'string' && stamp.orgId !== job.orgId) return 'device_changed';
   if (!stamp || stamp.orgId !== job.orgId || orgId !== job.orgId || !job.storageIdentity ||
       !job.configId || !job.baseSnapshotId ||
       job.seedSliceKind !== 'reconcile' || job.seedOrdinal !== 1 || job.seedBaseEpoch !== 0 ||
@@ -75,12 +78,18 @@ export async function autoPublicationRefusal(
       !Number.isFinite(Date.parse(stamp.dispatchedAt)) ||
       ![stamp.layoutFingerprint, stamp.filterFingerprint, stamp.baseManifestSha256]
         .every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))) return 'stamp_mismatch';
-  if (!snapshot) return 'incomplete_result';
-  if ((result.snapshotId !== undefined && result.snapshotId !== snapshot.id) ||
+  if ((result.snapshotId !== undefined && result.snapshotId !== snapshot?.id) ||
       (result.jobId !== undefined && result.jobId !== job.id) ||
       result.seedSeriesId !== null || result.seedOrdinal !== 1 || result.seedBaseEpoch !== 0) return 'echo_mismatch';
 
   const declined = result.seedDeclinedReason === 'ordinary_run';
+  if (!snapshot) {
+    if (!skipped || !declined) return 'incomplete_result';
+    const {seedSeriesId: _series, seedOrdinal: _ordinal, seedBaseEpoch: _epoch,
+      seedDeclinedReason: _reason, ...extra} = pickSeedResult(result);
+    return Object.values(extra).some(value => value !== undefined) || result.attestation !== undefined
+      ? 'unexpected_coverage' : null;
+  }
   const parent = snapshot.baseSnapshotId ?? null;
   if (parent !== job.baseSnapshotId && !(parent === null && (declined || legacyFull))) return 'parent_mismatch';
   if (parent === null && ((result.referencedFiles ?? 0) > 0 || (result.referencedBytes ?? 0) > 0)) return 'parent_mismatch';
@@ -104,9 +113,11 @@ export async function autoPublicationRefusal(
   if (result.attestation !== undefined) {
     const raw = attestationStatementOf(result.attestation);
     const parsed = raw && parseAttestationStatement(raw);
-    if (!parsed || !parsed.ok || parsed.statement.parentSnapshotId !== parent ||
+    // The ordinary attestation step records unreadable statements. Only a
+    // readable statement can contradict this job's publication details.
+    if (parsed && parsed.ok && (parsed.statement.parentSnapshotId !== parent ||
         parsed.statement.dispatchedBaseSnapshotId !== job.baseSnapshotId || parsed.statement.snapshotId !== snapshot.id ||
-        parsed.statement.jobId !== job.id || parsed.statement.agentId !== device.agentId) return 'attestation_mismatch';
+        parsed.statement.jobId !== job.id || parsed.statement.agentId !== device.agentId)) return 'attestation_mismatch';
   }
 
   await tx.execute(seedSelectionLock(job, device.version));
@@ -157,4 +168,22 @@ export async function autoPublicationRefusal(
         : sql`NOT EXISTS (SELECT 1 FROM active)`}) THEN 'series_changed'
     END AS reason FROM base`);
   return check?.id === stamp.baseSnapshotDbId ? check.reason ?? null : 'base_unavailable';
+}
+
+// A skip has no new restore point to verify. Wait for the selection's next
+// scheduled run, or one day for manual selections without a schedule.
+export async function nextSkippedRetry(job: SeedJob, now: Date) {
+  if (job.featureLinkId) {
+    const {resolveBackupConfigForDevice} = await import('./featureConfigResolver');
+    const policy = await resolveBackupConfigForDevice(job.deviceId);
+    if (policy?.featureLinkId === job.featureLinkId && policy.configId === job.configId) {
+      const schedule = policy.settings?.schedule as import('../routes/backup/types').BackupPolicySchedule | undefined;
+      if (schedule?.frequency && schedule.time) {
+        const {getNextRun} = await import('../routes/backup/helpers');
+        const next = getNextRun(schedule, policy.resolvedTimezone);
+        if (next) return new Date(next);
+      }
+    }
+  }
+  return new Date(+now + 86_400_000);
 }

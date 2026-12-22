@@ -1969,12 +1969,10 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       // An unknown report (explicit null) is never a drop: the column was
       // kept, or a stored 0 moved to "not reported yet", which is recorded
       // as a state change (backups for the device now wait for a report).
-      if (data[field] === null || (capability === 'seed' && seedCapability === null)) {
+      if (data[field] === null) {
         const stored = device[field] ?? null;
-        // A failed seed probe clears the capability to NULL without reporting a downgrade.
-        const after = deviceUpdates[field];
-        if (after !== undefined && after !== stored) {
-          changes.push({ field, before: stored, after });
+        if (field in deviceUpdates && deviceUpdates[field] === null && stored !== null) {
+          changes.push({ field, before: stored, after: null });
         }
         continue;
       }

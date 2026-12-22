@@ -1,7 +1,7 @@
 import { clearBackupWriterPhase } from './backupWriterPhase';
 import { and, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { safeErrorMessage } from './aiModels/safeDbError';
-import { db, withSystemDbAccessContext, runAfterDbContextCommit, runAfterDbContextExit, withDbTransactionIfHeld } from '../db';
+import { db, runAfterDbContextCommit, runAfterDbContextExit, withDbTransactionIfHeld } from '../db';
 import { nudgeConnectionHealth } from './connectionHealth/nudge';
 import {
   backupJobs,
@@ -24,7 +24,7 @@ import {
 } from '../jobs/backupRetention';
 import { enqueueSnapshotFileIndexHydration } from '../jobs/backupSnapshotFileIndexWorker';
 import { checkSeedResult, seedPublishSchema, publishSeedSnapshot, holdUnsupportedDestination, type SeedJob } from './backupSeedPromotion';
-import { autoDispatch, autoPublicationRefusal, canReconcileSnapshotSql, refuseAutoResult } from './backupAutoSlice';
+import { autoDispatch, autoPublicationRefusal, canReconcileSnapshotSql, nextSkippedRetry, refuseAutoResult } from './backupAutoSlice';
 import { pickSeedResult } from './backupSeedResultSchema';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import {
@@ -1119,7 +1119,8 @@ async function applyBackupCommandResult(params: {
     // would too. We still record `completed` (the alternative is a non-enum
     // value that fails the UPDATE outright and loses the whole result), but an
     // operator must be able to find it afterwards.
-    if (agentStatus && agentStatus !== 'completed') {
+    if (agentStatus && agentStatus !== 'completed' &&
+        !(agentStatus === 'skipped' && result.seedDeclinedReason === 'ordinary_run' && !providerSnapshotId)) {
       const msg =
         `[BackupPersistence] Unrecognized agent terminal status "${agentStatus}" for job ${jobId} ` +
         `(device ${deviceId}) recorded as '${hadFileFailures ? 'completed_with_errors' : 'completed'}' — the run may not be a good restore point.`;
@@ -1461,23 +1462,24 @@ async function applyBackupCommandResult(params: {
         const ordinary = result.seedFit || ordinaryRun || legacyFull;
         const autoPublication = ordinary || (reportsCheckpoint && (!isSeedJob || firstReconcile)) ||
           (automatic && hasSnapshot && !seedResult.seedDeclinedReason);
+        const skipped = ordinaryRun && agentStatus === 'skipped' && !hasSnapshot;
         const problem = !autoPublication ? null
           : !dispatchExpectationVerified ? 'dispatch_unconfirmed'
-          : !reserved || snapshotOwnershipConflict ? 'reservation_mismatch'
-          : await autoPublicationRefusal(tx, currentJob, result, orgId, legacyFull);
+          : (!skipped && !reserved) || snapshotOwnershipConflict ? 'reservation_mismatch'
+          : await autoPublicationRefusal(tx, currentJob, result, orgId, legacyFull, skipped);
         const wireJob = automatic ? {...currentJob, seedSeriesId: null} : currentJob;
         const invalid = ordinary ? null : checkSeedResult(wireJob, seedResult, hasSnapshot);
         const withoutCoverage = !seedResult.seedCoverageKind && !seedResult.seedDeclinedReason;
         const empty = !invalid && !problem && !ordinary && withoutCoverage && !hasSnapshot;
         const refusal = invalid ??
           (!ordinary && withoutCoverage && result.snapshot?.baseSnapshotId ? 'seed_result_mismatch' : null) ??
-          (!providerSnapshotId || snapshotOwnershipConflict ? 'seed_result_missing' : null);
+          ((!providerSnapshotId && !skipped) || snapshotOwnershipConflict ? 'seed_result_missing' : null);
         if (problem || refusal) {
           // Like a deferral, an empty job is not a restore point. Only the
           // server can add emptySlice after checking the locked dispatch stamp.
           const failure = empty ? {errorLog: 'seed_empty_slice', seedResult: {...seedResult, emptySlice: true}}
             : problem || automatic ? refuseAutoResult(problem ??
-              (invalid === 'seed_result_mismatch' ? 'echo_mismatch' : 'incomplete_result'), seedResult)
+              (invalid === 'seed_result_mismatch' ? 'echo_mismatch' : 'incomplete_result'), seedResult, jobId)
             : {errorLog: refusal, seedResult};
           await tx.update(backupJobs).set({
             status: 'failed', publishLeaseExpiresAt: null, ...failure, errorCount: 1, completedAt: now, updatedAt: now,
@@ -1488,20 +1490,31 @@ async function applyBackupCommandResult(params: {
           // Remove the trial and its transient progress before ordinary accounting.
           // A retry retains its server-side binding until verification settles it.
           const details = {...uploadMarker, ...(warning ? {warning} : {})};
-          if (currentJob.seedSeriesId) updateData.seedResult = {...details, ordinaryComplete: true};
+          if (skipped && currentJob.seedSeriesId) {
+            const nextEligibleAt = await nextSkippedRetry(currentJob, now);
+            await tx.update(backupSeedSeries).set({nextEligibleAt, updatedAt: now}).where(and(
+              eq(backupSeedSeries.id, currentJob.seedSeriesId), eq(backupSeedSeries.orgId, orgId),
+              eq(backupSeedSeries.deviceId, deviceId), eq(backupSeedSeries.epoch, 0), eq(backupSeedSeries.nextOrdinal, 1),
+              eq(backupSeedSeries.baseSnapshotDbId, autoDispatch(currentJob)!.baseSnapshotDbId as string),
+              sql`${backupSeedSeries.closedAt} IS NULL AND ${backupSeedSeries.pendingSnapshotDbId} IS NULL`,
+            ));
+          }
+          if (currentJob.seedSeriesId && !skipped) updateData.seedResult = {...details, ordinaryComplete: true};
           else Object.assign(updateData, {seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null,
             seedSliceKind: null, seedResult: Object.keys(details).length ? details : null});
           // As for a checkpoint, finish only after the insert wins its reservation.
-          return {rejected: false as const, row: currentJob, fitting: currentJob};
+          if (!skipped) return {rejected: false as const, row: currentJob, fitting: currentJob};
+          updateData.publishLeaseExpiresAt = null;
+        } else {
+          if (seedResult.seedCoverageKind === 'seed_checkpoint') updateData.errorLog = null;
+          updateData.seedResult = { ...seedResult, ...uploadMarker, ...(warning ? { warning } : {}) };
+          if (seedResult.seedCoverageKind) {
+            // Releasing this savepoint retains the job row lock in the outer
+            // request/worker transaction. Defer the UPDATE to the snapshot CTE.
+            return {rejected: false as const, row: currentJob, publishing: currentJob};
+          }
+          if (seedResult.seedDeclinedReason) declined = currentJob;
         }
-        if (seedResult.seedCoverageKind === 'seed_checkpoint') updateData.errorLog = null;
-        updateData.seedResult = { ...seedResult, ...uploadMarker, ...(warning ? { warning } : {}) };
-        if (seedResult.seedCoverageKind) {
-          // Releasing this savepoint retains the job row lock in the outer
-          // request/worker transaction. Defer the UPDATE to the snapshot CTE.
-          return {rejected: false as const, row: currentJob, publishing: currentJob};
-        }
-        if (seedResult.seedDeclinedReason) declined = currentJob;
       }
 
       // Not reaped-terminal, or the fence passed: proceed with the SAME
@@ -1560,7 +1573,10 @@ async function applyBackupCommandResult(params: {
       const ordinary = warning && terminalStatus === 'completed'
         ? sql`${JSON.stringify({ warning })}::jsonb`
         : clearBackupWriterPhase();
-      updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN ${stored} ELSE ${ordinary} END`;
+      updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN
+        ${stored} || CASE WHEN ${backupJobs.seedResult}->'dispatch'->'autoSlice' = 'true'::jsonb
+          THEN jsonb_build_object('dispatch', ${backupJobs.seedResult}->'dispatch') ELSE '{}'::jsonb END
+        ELSE ${ordinary} END`;
     }
     const [row] = await db
       .update(backupJobs)
@@ -1812,7 +1828,7 @@ async function applyBackupCommandResult(params: {
   if ((publishing || fitting) && existingSnapshot) {
     await db.update(backupJobs).set({
       status: 'failed', publishLeaseExpiresAt: null, errorCount: 1, updatedAt: now, completedAt: now,
-      ...(fitting || (publishing && autoDispatch(publishing)) ? refuseAutoResult('reservation_mismatch', {})
+      ...(fitting || (publishing && autoDispatch(publishing)) ? refuseAutoResult('reservation_mismatch', {}, jobId)
         : {errorLog: 'seed_epoch_conflict', seedResult: updateData.seedResult}),
     }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
     return { applied: true, snapshotDbId: null, providerSnapshotId };
@@ -1978,7 +1994,7 @@ async function applyBackupCommandResult(params: {
           refusedForeignClaim = true;
           if (fitting) {
             await db.update(backupJobs).set({
-              status: 'failed', ...refuseAutoResult('reservation_mismatch', {}), errorCount: 1,
+              status: 'failed', ...refuseAutoResult('reservation_mismatch', {}, jobId), errorCount: 1,
               publishLeaseExpiresAt: null, completedAt: now, updatedAt: now,
             }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
             recordSnapshotPublishRefused('foreign_claim');
@@ -2236,22 +2252,7 @@ async function applyBackupCommandResult(params: {
             return {immutabilityEnforcement: 'application' as const, immutabilityFallbackReason: reason};
           }
         };
-        if (fitting || adoptedTrial || (publishing && autoDispatch(publishing))) {
-          // Commit the hold and application protection with the snapshot.
-          // Remote object locking must not retain the publication locks.
-          const pending = 'Breeze is protecting this backup while it waits for confirmation of storage protection.';
-          protectionUpdate = {...protectionUpdate, immutabilityEnforcement: 'application', immutabilityFallbackReason: pending};
-          runAfterDbContextCommit('backupResultPersistence.applyProviderProtection', async () => {
-            const applied = await applyProtection();
-            await withSystemDbAccessContext(() => db.update(backupSnapshots).set(applied).where(and(
-              eq(backupSnapshots.id, snapshot.id), eq(backupSnapshots.orgId, effectiveOrgId),
-              eq(backupSnapshots.jobId, jobId), eq(backupSnapshots.deviceId, deviceId),
-              eq(backupSnapshots.immutableUntil, retainUntil), eq(backupSnapshots.immutabilityFallbackReason, pending),
-            )));
-          });
-        } else {
-          protectionUpdate = {...protectionUpdate, ...await applyProtection()};
-        }
+        protectionUpdate = {...protectionUpdate, ...await applyProtection()};
       }
 
       await db
@@ -2372,7 +2373,7 @@ async function refuseSnapshotReservationMismatch(params: {
   await db
     .update(backupJobs)
     .set({ status: 'failed', completedAt: now, updatedAt: now, ...(params.automatic
-      ? refuseAutoResult('reservation_mismatch', {})
+      ? refuseAutoResult('reservation_mismatch', {}, params.jobId)
       : {errorLog: RESERVATION_MISMATCH_MESSAGE, seedResult: clearBackupWriterPhase()}) })
     .where(and(
       eq(backupJobs.id, params.jobId),
