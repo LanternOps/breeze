@@ -93,7 +93,7 @@ func TestIntakeCrashHelper(t *testing.T) {
 		p.takePolled([]Command{{ID: testUUID(1), Type: deliveryTestType, session: p.commandJournal.Session()}})
 		time.Sleep(5 * time.Minute)
 	}
-	p.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
+	p.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 	os.Exit(3)
 }
 
@@ -293,7 +293,7 @@ func TestReenrolWithNewAgentIdStartsNewStore(t *testing.T) {
 	before := openCommandJournal(outboxOf(outboxDir, "agent-a"))
 	running, finished := uuid.NewString(), uuid.NewString()
 	for _, id := range []string{running, finished} {
-		if _, err := before.Intake(Command{ID: id, Type: deliveryTestType}, func() {}); err != nil {
+		if _, err := before.Intake(Command{ID: id, Type: deliveryTestType}, func() time.Duration { return time.Hour }, func(cmdstore.IntakeDecision) {}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -469,7 +469,7 @@ func TestDowngradeAndBack(t *testing.T) {
 		t.Fatalf("after the way back: %v", results)
 	}
 	for _, id := range []string{pending, running, oldRunning, oldPending} {
-		next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: next.commandJournal.Session()})
+		next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: next.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 		next.wantRuns(t, id, 0)
 	}
 }
@@ -563,7 +563,7 @@ func TestNewWithVersion_OpensTheCommandStore(t *testing.T) {
 	if !strings.HasPrefix(outboxDir, home) {
 		t.Skipf("outbox dir %q is not under the test HOME on this host; cannot isolate", outboxDir)
 	}
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", ServerURL: "http://127.0.0.1:1", AuthToken: "t"}, "test", nil, nil)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: "http://127.0.0.1:1", AuthToken: "t"}, "test", nil, nil)
 	defer h.commandJournal.CloseStore()
 	if h.commandJournal.store == nil || h.commandJournal.store.onSession == nil {
 		t.Fatal("no command store")

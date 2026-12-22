@@ -264,7 +264,7 @@ func TestStoredResultKeepsAnUnlistedCommandFromRunning(t *testing.T) {
 	mustPut(t, p.resultOutbox, testResult(id)) // of an older release
 	p = p.restart(t, api.URL, nil)
 	p.wantState(t, id, cmdstore.StateFinished)
-	res := p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
+	res := p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 	if res.Status != "completed" {
 		t.Fatalf("answered %+v, want the stored result", res)
 	}
@@ -338,7 +338,7 @@ func TestTypeTheStoreCannotHold(t *testing.T) {
 	api := newRestAPI(t, 200)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 	long := strings.Repeat("x", 300)
-	announced := p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: long, AgentSession: p.commandJournal.Session()})
+	announced := p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: long, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 	if !strings.HasPrefix(announced.Error, "acceptance_not_recorded") {
 		t.Fatalf("answered %+v", announced)
 	}
@@ -398,7 +398,7 @@ func TestLateOriginalIsNotRefusedByAStoppingAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.StopAcceptingCommands()
-	res := p.HandleCommand(websocket.Command{ID: disowned, Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
+	res := p.HandleCommand(websocket.Command{ID: disowned, Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 	if res.Status != "duplicate" || p.resultOutbox.has(disowned) {
 		t.Fatalf("answered %+v", res)
 	}
@@ -416,7 +416,7 @@ func TestRefusedBackupRunIsNotSubmittedOverREST(t *testing.T) {
 	session := p.commandJournal.Session()
 	backup, other := uuid.NewString(), uuid.NewString()
 	for id, typ := range map[string]string{backup: tools.CmdBackupRun, other: deliveryTestType} {
-		if res := p.HandleCommand(websocket.Command{ID: id, Type: typ, AgentSession: session}); !strings.HasPrefix(res.Error, "acceptance_not_recorded") {
+		if res := p.HandleCommand(websocket.Command{ID: id, Type: typ, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}); !strings.HasPrefix(res.Error, "acceptance_not_recorded") {
 			t.Fatalf("answered %+v", res)
 		}
 	}

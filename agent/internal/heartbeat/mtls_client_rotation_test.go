@@ -233,7 +233,7 @@ func TestNewWithVersionReadsTheSharedHolder(t *testing.T) {
 	src := mtls.NewClientCertSource(srv.ClientTemplate())
 	src.Store(a.TLS)
 
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", ServerURL: "http://127.0.0.1:1", AuthToken: "t"}, "test", nil, src)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: "http://127.0.0.1:1", AuthToken: "t"}, "test", nil, src)
 	if h.clientCertSource() != src {
 		t.Fatal("NewWithVersion did not keep the shared holder")
 	}

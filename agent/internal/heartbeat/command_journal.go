@@ -179,8 +179,8 @@ func (j *commandJournal) entryPath(commandID string) string {
 // Intake asks the command store what to do with one delivery of cmd, and has it
 // recorded if it is to run; see storeGuard.intake. It waits for the disk, but not
 // for ever.
-func (j *commandJournal) Intake(cmd Command, late func()) (cmdstore.IntakeDecision, error) {
-	return j.guard().intake(cmd, late)
+func (j *commandJournal) Intake(cmd Command, patience func() time.Duration, late func(cmdstore.IntakeDecision)) (cmdstore.IntakeDecision, error) {
+	return j.guard().intake(cmd, patience, late)
 }
 
 // Preview is what Intake would decide, without recording anything. It never

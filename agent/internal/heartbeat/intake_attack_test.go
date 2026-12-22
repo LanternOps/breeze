@@ -46,7 +46,7 @@ func (p *intakeAgentProcess) interruptedOnce(t *testing.T, id string) {
 	if len(sent) != 1 || sent[0].CommandID != id || sent[0].Error != interruptedCommandError {
 		t.Fatalf("results after the restart: %+v, want one interrupted failure", sent)
 	}
-	p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
+	p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 	p.wantRuns(t, id, 0)
 }
 
@@ -59,7 +59,7 @@ func TestRecordOfAQueuedCommandStaysOpen(t *testing.T) {
 		p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 		p.pool = workerpool.New(1, 4)
 		_ = saturateWorker(t, p.pool) // never released: the agent dies with the command queued
-		p.commandJournal.store.wait = 50 * time.Millisecond
+		p.commandJournal.store.setWait(50 * time.Millisecond)
 		release := p.stall(t)
 		id := uuid.NewString()
 		p.takePolled([]Command{{ID: id, Type: deliveryTestType}}) // no session: runs without a record
@@ -89,7 +89,7 @@ func TestRecordOfAQueuedCommandStaysOpen(t *testing.T) {
 func TestRedeliveryThatCannotBeRecordedIsRefusedForGood(t *testing.T) {
 	for name, breakStore := range map[string]func(t *testing.T, p *intakeAgentProcess) (repair func()){
 		"the disk hangs": func(t *testing.T, p *intakeAgentProcess) func() {
-			p.commandJournal.store.wait = 50 * time.Millisecond
+			p.commandJournal.store.setWait(50 * time.Millisecond)
 			return p.stall(t)
 		},
 		"the disk is full": func(t *testing.T, p *intakeAgentProcess) func() {
@@ -160,7 +160,7 @@ func TestStoredRefusalCannotBeDisownedAfterARestart(t *testing.T) {
 			api := newRestAPI(t, 403)
 			p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 			id := uuid.NewString()
-			refuse(t, p, websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
+			refuse(t, p, websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 			if !p.resultOutbox.has(id) {
 				t.Fatal("setup: no refusal on disk")
 			}
@@ -172,7 +172,7 @@ func TestStoredRefusalCannotBeDisownedAfterARestart(t *testing.T) {
 			}
 			meta, _ := next.resultOutbox.lookup(id)
 			next.onResultAcked(id, meta.gen)
-			next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, RedeliveryOf: request, AgentSession: next.commandJournal.Session()})
+			next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, RedeliveryOf: request, AgentSession: next.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 			next.wantRuns(t, id, 0)
 		})
 	}
@@ -181,7 +181,7 @@ func TestStoredRefusalCannotBeDisownedAfterARestart(t *testing.T) {
 		p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 		failWrites(p)
 		id := uuid.NewString()
-		res := p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
+		res := p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 		p.store.hook(nil, nil)
 		p.preserveUndeliveredResult(res)
 		p.wantState(t, id, cmdstore.StateFinished)
@@ -206,7 +206,7 @@ func TestCommandIsNotRefusedOnOnePathAndRunOnTheOther(t *testing.T) {
 		}
 	}
 	deliver := func(id string) websocket.CommandResult {
-		return p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.store.Identity().SessionID})
+		return p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: p.store.Identity().SessionID, Reconcile: websocket.KnownReconcileOffer(true)})
 	}
 	// Right when the other delivery has been recorded.
 	for range 50 {
@@ -286,7 +286,7 @@ func TestCommandOfALeftoverJournalFileDoesNotRunAgain(t *testing.T) {
 		p, id := leaveFile(t, api)
 		defersResults(t)
 		next := p.restart(t, api.URL, nil)
-		if res := next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: next.commandJournal.Session()}); res.Status != "duplicate" {
+		if res := next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: next.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)}); res.Status != "duplicate" {
 			t.Fatalf("answered %+v; the run goes on, and reports itself", res)
 		}
 		next.wantRuns(t, id, 0)
@@ -304,7 +304,7 @@ func TestCommandOfALeftoverJournalFileDoesNotRunAgain(t *testing.T) {
 		defer h.commandJournal.CloseStore()
 		h.recoverCommands()
 		h.resultOutbox.faultFn = nil
-		h.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: h.commandJournal.Session()})
+		h.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: h.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 		if runs.of(id) != 0 {
 			t.Fatal("ran again")
 		}
@@ -317,10 +317,10 @@ func TestCommandOfALeftoverJournalFileDoesNotRunAgain(t *testing.T) {
 func TestStalledStoreStillKnowsItsCommands(t *testing.T) {
 	stalled := func(t *testing.T, p *intakeAgentProcess) (release func()) {
 		t.Helper()
-		p.commandJournal.store.wait = 50 * time.Millisecond
+		p.commandJournal.store.setWait(50 * time.Millisecond)
 		release = p.stall(t)
 		// The first command after the disk hangs has the session withdrawn.
-		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
+		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 		if p.commandJournal.Session() != "" {
 			t.Fatal("setup: still a session")
 		}
@@ -354,7 +354,7 @@ func TestStalledStoreStillKnowsItsCommands(t *testing.T) {
 				}
 				release := stalled(t, next)
 				within(t, 5*time.Second, "a duplicate", func() {
-					if res := next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session}); res.Status != "duplicate" {
+					if res := next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}); res.Status != "duplicate" {
 						t.Errorf("answered %+v, want nothing", res)
 					}
 				})
@@ -374,7 +374,7 @@ func TestLateOriginalDuringAStallThenTheBoundRedelivery(t *testing.T) {
 			if _, err := p.store.Disown(id, request); err != nil {
 				t.Fatal(err)
 			}
-			p.commandJournal.store.wait = 50 * time.Millisecond
+			p.commandJournal.store.setWait(50 * time.Millisecond)
 			release := p.stall(t)
 			late := Command{ID: id}
 			if named {
@@ -384,7 +384,7 @@ func TestLateOriginalDuringAStallThenTheBoundRedelivery(t *testing.T) {
 				t.Fatalf("the late original was answered %+v", res)
 			}
 			release()
-			p.commandJournal.store.wait = time.Hour // for a flush that really takes place
+			p.commandJournal.store.setWait(time.Hour) // for a flush that really takes place
 			if res := deliver(Command{ID: id, RedeliveryOf: request, session: session}); res == nil || res.Status != "completed" {
 				t.Fatalf("the re-send was answered %+v", res)
 			}
@@ -398,7 +398,7 @@ func TestLateOriginalDuringAStallThenTheBoundRedelivery(t *testing.T) {
 // the command again, so by then the refusal has to be on disk.
 func TestRefusalOfACommandRecordedLateIsKept(t *testing.T) {
 	onEachPath(t, 403, nil, func(t *testing.T, p *intakeAgentProcess, api *restAPI, deliver func(Command) *websocket.CommandResult) {
-		p.commandJournal.store.wait = 50 * time.Millisecond
+		p.commandJournal.store.setWait(50 * time.Millisecond)
 		release := p.stall(t)
 		id := uuid.NewString()
 		if res := deliver(Command{ID: id, session: p.commandJournal.Session()}); res == nil || !strings.HasPrefix(res.Error, "acceptance_not_recorded") {
@@ -492,7 +492,7 @@ func TestRefusalThatCouldNotBeStoredIsNotForgotten(t *testing.T) {
 		api := newRestAPI(t, 403)
 		p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 		p.pool.StopAccepting() // as a full pool
-		p.commandJournal.store.wait = 50 * time.Millisecond
+		p.commandJournal.store.setWait(50 * time.Millisecond)
 		release := p.stall(t)
 		diskFull(p, true)
 		id := uuid.NewString()
@@ -514,7 +514,7 @@ func TestRefusalThatCouldNotBeStoredIsNotForgotten(t *testing.T) {
 			until := identitySyncNow().Add(time.Hour)
 			p.identitySync.intakePausedUntil.Store(&until)
 			diskFull(p, true)
-			p.preserveUndeliveredResult(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session}))
+			p.preserveUndeliveredResult(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}))
 			diskFull(p, false)
 			p.identitySync.intakePausedUntil.Store(nil) // the restart failed; the agent takes work again
 			if _, err := p.store.Disown(id, request); err != nil {
@@ -588,7 +588,7 @@ func TestDuplicateOfARefusedCommandDoesNotHoldUpTheIntakeQueue(t *testing.T) {
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 	refused := uuid.NewString()
 	failWrites(p)
-	p.HandleCommand(websocket.Command{ID: refused, Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
+	p.HandleCommand(websocket.Command{ID: refused, Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 	p.store.hook(nil, nil)
 	release, stored := stallDisk(t, p.resultOutbox, uuid.NewString())
 	later := uuid.NewString()
@@ -614,7 +614,7 @@ func TestRefusedRedeliveryIsNotRunByTheNextProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.StopAcceptingCommands()
-	resend := websocket.Command{ID: id, Type: deliveryTestType, RedeliveryOf: request, AgentSession: p.commandJournal.Session()}
+	resend := websocket.Command{ID: id, Type: deliveryTestType, RedeliveryOf: request, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)}
 	if res := p.HandleCommand(resend); res.Error != shuttingDownError {
 		t.Fatalf("answered %+v", res)
 	}
@@ -631,7 +631,7 @@ func TestRefusedRedeliveryIsNotRunByTheNextProcess(t *testing.T) {
 func TestRecordThatLandsAsItsDeliveryGivesUp(t *testing.T) {
 	api := newRestAPI(t, 200)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-	p.commandJournal.store.wait = 20 * time.Millisecond
+	p.commandJournal.store.setWait(20 * time.Millisecond)
 	release := p.stall(t)
 	cmd := Command{ID: uuid.NewString(), Type: deliveryTestType}
 	p.resultOutbox.mu.Lock() // the delivery is held here: it looks for a stored result next
@@ -706,7 +706,7 @@ func TestRecordOfASecondCopyIsClosedWhileTheFirstIsRefused(t *testing.T) {
 		return nil
 	}, nil)
 
-	cmd := websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session}
+	cmd := websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}
 	answered := make(chan websocket.CommandResult, 1)
 	go func() { answered <- p.HandleCommand(cmd) }()
 	<-refusing

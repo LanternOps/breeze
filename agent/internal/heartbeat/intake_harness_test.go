@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/cmdstore"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
@@ -67,6 +68,13 @@ func (s *hookedStore) Finish(id string) (identity cmdstore.Identity, err error) 
 
 func (s *hookedStore) Acked(id string) (err error) {
 	if hooked := s.around("Acked", id, func() { err = s.Store.Acked(id) }); hooked != nil {
+		return hooked
+	}
+	return err
+}
+
+func (s *hookedStore) Renew() (err error) {
+	if hooked := s.around("Renew", "", func() { err = s.Store.Renew() }); hooked != nil {
 		return hooked
 	}
 	return err
@@ -133,7 +141,18 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 	h.commandJournal.store.store = store
 	h.pool = workerpool.New(1, 64)
 	h.recoverCommands()
-	t.Cleanup(h.commandJournal.CloseStore)
+	guard := h.commandJournal.store
+	t.Cleanup(func() {
+		guard.close()
+		// What was recorded late is still being dealt with, on this disk.
+		settled := make(chan struct{})
+		go func() { defer close(settled); guard.lates.Wait(); <-guard.behind.Flushed() }()
+		select {
+		case <-settled:
+		case <-time.After(10 * time.Second):
+			t.Error("a late record was never dealt with")
+		}
+	})
 	return &intakeAgentProcess{Heartbeat: h, store: store, runs: runs, root: root}
 }
 
@@ -197,6 +216,9 @@ func (a *restAPI) submitted(id string) []tools.CommandResult {
 	return append([]tools.CommandResult(nil), a.bodies[id]...)
 }
 
+// setWait makes every wait for the store end after d.
+func (g *storeGuard) setWait(d time.Duration) { g.wait, g.recordWait = d, d }
+
 // path is one of the ways a command reaches the agent.
 type path struct {
 	name string
@@ -208,7 +230,7 @@ type path struct {
 var intakePaths = []path{
 	{"websocket", func(t *testing.T, p *intakeAgentProcess, _ *restAPI, cmd Command) *websocket.CommandResult {
 		res := p.HandleCommand(websocket.Command{ID: cmd.ID, Type: cmd.Type, Payload: cmd.Payload,
-			RedeliveryOf: cmd.RedeliveryOf, AgentSession: cmd.session})
+			RedeliveryOf: cmd.RedeliveryOf, AgentSession: cmd.session, Reconcile: websocket.KnownReconcileOffer(true)})
 		if res.Status == "duplicate" || res.Status == tools.StatusResultHandedOff {
 			return nil // the client drops both
 		}
@@ -218,6 +240,7 @@ var intakePaths = []path{
 	{"heartbeat", func(t *testing.T, p *intakeAgentProcess, api *restAPI, cmd Command) *websocket.CommandResult {
 		t.Helper()
 		before := len(api.submitted(cmd.ID))
+		cmd.reconcile = websocket.KnownReconcileOffer(true)
 		p.takePolled([]Command{cmd})
 		p.drainPool(t)
 		p.answers.Wait()

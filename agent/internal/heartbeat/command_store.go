@@ -18,6 +18,7 @@ type commandStore interface {
 	Intake(id, typ, redeliveryOf string) (cmdstore.IntakeDecision, cmdstore.Identity, error)
 	Finish(id string) (cmdstore.Identity, error)
 	Acked(id string) error
+	Renew() error
 	Close() error
 	// These never wait.
 	Preview(id, typ, redeliveryOf string) cmdstore.IntakeDecision
@@ -34,20 +35,27 @@ const (
 	// let go of the store. Windows frees the lock of a dead process a moment
 	// late.
 	storeInUseWait = 2 * time.Second
-	// storeCallWait bounds how long a command waits to be recorded, and its
-	// result for the record that the command ended.
+	// storeCallWait is how long the store may take to complete one call. If none
+	// completes for that long while some wait, the disk is taken to be stuck. A
+	// result waits as long for the record that its command ended, and a command
+	// that may run without a record for its own.
 	storeCallWait = 10 * time.Second
+	// storeRecordWait bounds the wait of a command that must not run without a
+	// record: refusing it is worse than running it late.
+	storeRecordWait = time.Minute
 	// storeResumeAfter is how long the store must have gone without a failure
-	// before the server is told its session again. A disk that is full on and
-	// off must not cost a reconnect each time.
+	// before the server is told its session again, which costs a reconnect. It
+	// doubles with every relapse, up to storeResumeMax, for a disk that is full on
+	// and off, and starts over when the store has worked for storeResumeMax.
 	storeResumeAfter = time.Minute
+	storeResumeMax   = time.Hour
 	// storeCloseWait bounds Stop's wait. The process ends right after it, which
 	// frees the store too.
 	storeCloseWait = time.Second
 )
 
-// errStoreStalled: the store did not answer in time, or still owes an answer to
-// an earlier command.
+// errStoreStalled: the store did not answer in time. It may still record the
+// command.
 var errStoreStalled = errors.New("the command store waits for a disk that does not answer")
 
 // storeGuard is the heartbeat's side of the command store: it bounds the wait at
@@ -62,53 +70,74 @@ type storeGuard struct {
 	// onSession runs when Session's answer may have changed. It must not block.
 	onSession func()
 
-	wait        time.Duration
-	resumeAfter time.Duration
+	wait, recordWait       time.Duration
+	resumeAfter, resumeMax time.Duration
 
-	// behind records what ended while the store did not answer.
+	// behind records what nobody waits for while the store does not answer.
 	behind offload.Queue
+	// lates tracks the decisions that came too late. Only tests wait for them.
+	lates sync.WaitGroup
 
 	mu sync.Mutex // never held across disk work
-	// stalled counts the calls given up on that have not returned.
-	stalled int
-	// failing: the store could not record a command, last at failedAt, and has
-	// not been trusted again since.
-	failing  bool
-	failedAt time.Time
-	session  string // the store's, as last seen
+	// calls counts the calls the store has not completed. progress is when it
+	// last completed one, or got the first of these.
+	calls    int
+	progress time.Time
+	// unlanded holds the ids of the intakes given up on that are not decided.
+	unlanded map[string]struct{}
+	// failing: the store could not record a command, last at failedAt. It is
+	// trusted again once it records one pause later, last at trustedAt.
+	failing, renewing   bool
+	failedAt, trustedAt time.Time
+	pause               time.Duration
+	// unvouched is a session under which a command ran that the store will never
+	// list. It must not be named again, nor be in the store's lineage when it is.
+	unvouched string
+	session   string // the store's, as last seen
 }
 
 func newStoreGuard(store commandStore) *storeGuard {
 	return &storeGuard{store: store, session: store.Identity().SessionID,
-		wait: storeCallWait, resumeAfter: storeResumeAfter}
+		wait: storeCallWait, recordWait: storeRecordWait,
+		resumeAfter: storeResumeAfter, resumeMax: storeResumeMax}
 }
 
-// isStalled: do not make every command wait for the same disk in turn.
-func (g *storeGuard) isStalled() bool {
+// call makes one call to the store that waits for the disk, perhaps for ever.
+func (g *storeGuard) call(run func()) {
+	g.mu.Lock()
+	if g.calls == 0 {
+		g.progress = time.Now()
+	}
+	g.calls++
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		g.calls--
+		g.progress = time.Now()
+		g.mu.Unlock()
+		g.noteSession()
+	}()
+	run()
+}
+
+// untilStalled is how long the store may still take to complete a call before
+// the disk is taken to be stuck: 0 if it is. Commands that wait for each other's
+// writes say nothing about the disk as long as they get their turn.
+func (g *storeGuard) untilStalled() time.Duration {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.stalled > 0
+	if g.calls == 0 {
+		return g.wait
+	}
+	return max(0, g.wait-time.Since(g.progress))
 }
+
+func (g *storeGuard) isStalled() bool { return g.untilStalled() == 0 }
 
 func (g *storeGuard) isFailing() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.failing
-}
-
-// giveUpOn counts a call that did not return in time, until done closes.
-func (g *storeGuard) giveUpOn(done <-chan struct{}) {
-	g.mu.Lock()
-	g.stalled++
-	g.mu.Unlock()
-	g.noteStall()
-	go func() {
-		<-done
-		g.mu.Lock()
-		g.stalled--
-		g.mu.Unlock()
-		g.noteSession()
-	}()
 }
 
 // Session is the session to name to the server, "" for none. It never waits.
@@ -138,11 +167,12 @@ func (g *storeGuard) preview(cmd Command) cmdstore.IntakeDecision {
 }
 
 // intake is Store.Intake with a bound on the wait, which a command that is not to
-// run is spared. NotDurable with an error means that the command may run but is
-// not recorded; without a store the error is ErrNoDurableStore. If the store is
-// given up on, and the command turns out to be recorded after all, late is
-// called.
-func (g *storeGuard) intake(cmd Command, late func()) (cmdstore.IntakeDecision, error) {
+// run is spared: patience is how long this one waits in all, asked again whenever
+// that seems used up. NotDurable with an error means that the command is not
+// recorded; without a store the error is ErrNoDurableStore. With errStoreStalled
+// it may be recorded yet, and late gets the store's decision once there is one.
+// The store is asked in any case.
+func (g *storeGuard) intake(cmd Command, patience func() time.Duration, late func(cmdstore.IntakeDecision)) (cmdstore.IntakeDecision, error) {
 	switch decision := g.preview(cmd); decision {
 	case cmdstore.Run, cmdstore.RunRedelivery, cmdstore.NotDurable:
 	default:
@@ -151,33 +181,60 @@ func (g *storeGuard) intake(cmd Command, late func()) (cmdstore.IntakeDecision, 
 	if g == nil {
 		return cmdstore.NotDurable, cmdstore.ErrNoDurableStore
 	}
-	if g.isStalled() {
-		g.noteStall()
-		return cmdstore.NotDurable, errStoreStalled
-	}
 
 	var decision cmdstore.IntakeDecision
 	var err error
 	done := make(chan struct{})
-	go func() {
+	record := func() {
 		defer close(done)
-		decision, _, err = g.store.Intake(cmd.ID, cmd.Type, cmd.RedeliveryOf)
-	}()
-	timer := time.NewTimer(g.wait)
-	defer timer.Stop()
+		g.call(func() { decision, _, err = g.store.Intake(cmd.ID, cmd.Type, cmd.RedeliveryOf) })
+		g.noteIntake(decision, err)
+	}
+	start := time.Now()
+	if patience() > 0 {
+		go record()
+	} else {
+		g.behind.Add(record)
+	}
+	for {
+		left := patience() - time.Since(start)
+		if left <= 0 {
+			break
+		}
+		look := g.untilStalled()
+		if look == 0 {
+			g.noteStall()
+			look = g.wait
+		}
+		timer := time.NewTimer(min(left, look))
+		select {
+		case <-done:
+			timer.Stop()
+			return decision, err
+		case <-timer.C:
+		}
+	}
+	if g.isStalled() {
+		g.noteStall()
+	}
 	select {
 	case <-done:
-		g.noteIntake(decision, err)
 		return decision, err
-	case <-timer.C:
+	default:
 	}
-	g.giveUpOn(done)
-	go func() {
+	g.mu.Lock()
+	if g.unlanded == nil {
+		g.unlanded = map[string]struct{}{}
+	}
+	g.unlanded[cmd.ID] = struct{}{}
+	g.mu.Unlock()
+	g.lates.Go(func() {
 		<-done
-		if decision == cmdstore.Run || decision == cmdstore.RunRedelivery {
-			late()
-		}
-	}()
+		g.mu.Lock()
+		delete(g.unlanded, cmd.ID)
+		g.mu.Unlock()
+		late(decision)
+	})
 	return cmdstore.NotDurable, errStoreStalled
 }
 
@@ -191,14 +248,30 @@ func (g *storeGuard) noteIntake(decision cmdstore.IntakeDecision, err error) {
 	was := g.failing
 	switch {
 	case errors.Is(err, cmdstore.ErrNotDurable):
-		g.failing, g.failedAt = true, time.Now()
+		now := time.Now()
+		if !was {
+			if g.trustedAt.IsZero() || now.Sub(g.trustedAt) >= g.resumeMax {
+				g.pause = g.resumeAfter
+			} else {
+				g.pause = min(2*g.pause, g.resumeMax)
+			}
+		}
+		g.failing, g.failedAt = true, now
 	case decision != cmdstore.Run && decision != cmdstore.RunRedelivery:
 		// Nothing was written, so this says nothing about the disk.
-	case g.failing && time.Since(g.failedAt) >= g.resumeAfter:
-		g.failing = false
+	case !g.failing || g.renewing || time.Since(g.failedAt) < g.pause:
+	case g.unvouched == g.store.Identity().SessionID:
+		g.renewing = true
+		go g.renew()
+	default:
+		g.failing, g.trustedAt = false, time.Now()
 	}
 	is := g.failing
 	g.mu.Unlock()
+	g.report(was, is, err)
+}
+
+func (g *storeGuard) report(was, is bool, err error) {
 	switch {
 	case is && !was:
 		log.Error("the command store cannot record commands; until it can, the server is not told a session, and commands run without a record",
@@ -206,10 +279,42 @@ func (g *storeGuard) noteIntake(decision cmdstore.IntakeDecision, err error) {
 	case was && !is:
 		log.Warn("the command store records commands again") // shipped, as its opposite is
 	default:
-		g.noteSession()
 		return
 	}
 	g.changed()
+}
+
+// cannotVouchFor notes that a command delivered under session ran, and that the
+// store will never list it. Only the current session matters: an earlier one of
+// this process left the lineage with the identity it was part of.
+func (g *storeGuard) cannotVouchFor(session string) {
+	if g == nil || session == "" || session != g.store.Identity().SessionID {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.unvouched = session
+}
+
+// renew gives the store an identity that does not include the unvouched session,
+// and then trusts it again.
+func (g *storeGuard) renew() {
+	var err error
+	g.call(func() { err = g.store.Renew() })
+	g.mu.Lock()
+	was := g.failing
+	g.renewing = false
+	if err != nil {
+		g.failedAt = time.Now()
+	} else {
+		g.failing, g.trustedAt = false, time.Now()
+	}
+	is := g.failing
+	g.mu.Unlock()
+	if err != nil {
+		log.Warn("the command store could not take a new identity; trying again later", "error", err.Error())
+	}
+	g.report(was, is, err)
 }
 
 // noteSession notices that the store has rotated.
@@ -242,7 +347,9 @@ func (g *storeGuard) finish(id string) {
 	done := make(chan struct{})
 	record := func() {
 		defer close(done)
-		if _, err := g.store.Finish(id); err != nil {
+		var err error
+		g.call(func() { _, err = g.store.Finish(id) })
+		if err != nil {
 			report := log.Warn
 			if g.isFailing() {
 				report = log.Debug // said once already: noteIntake
@@ -250,7 +357,10 @@ func (g *storeGuard) finish(id string) {
 			report("could not record that a command ended", "commandId", id, "error", err.Error())
 		}
 	}
-	if g.isStalled() {
+	g.mu.Lock()
+	_, unlanded := g.unlanded[id]
+	g.mu.Unlock()
+	if unlanded || g.isStalled() { // its own start is not even recorded yet
 		g.behind.Add(record)
 		return
 	}
@@ -259,9 +369,10 @@ func (g *storeGuard) finish(id string) {
 	defer timer.Stop()
 	select {
 	case <-done:
-		g.noteSession()
 	case <-timer.C:
-		g.giveUpOn(done)
+		if g.isStalled() {
+			g.noteStall()
+		}
 	}
 }
 
@@ -270,7 +381,9 @@ func (g *storeGuard) acked(id string) {
 	if g == nil {
 		return
 	}
-	if err := g.store.Acked(id); err != nil {
+	var err error
+	g.call(func() { err = g.store.Acked(id) })
+	if err != nil {
 		log.Debug("could not record that a command's result was acknowledged", "commandId", id, "error", err.Error())
 	}
 }

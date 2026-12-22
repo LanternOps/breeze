@@ -38,7 +38,7 @@ func TestDiskFullAtAcceptance_CleanupStillAcceptedViaReserve(t *testing.T) {
 	session := p.commandJournal.Session()
 	deliver := func(session string) (string, websocket.CommandResult) {
 		id := uuid.NewString()
-		res := p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session})
+		res := p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)})
 		p.onWSResultHandedOff(res)
 		return id, res
 	}
@@ -97,7 +97,7 @@ func TestDiskFullAtAcceptance_CleanupStillAcceptedViaReserve(t *testing.T) {
 
 	// Space returns.
 	fill(-1)
-	p.commandJournal.store.resumeAfter = 0
+	p.commandJournal.store.pause = 0
 	id, res = deliver("")
 	if res.Status != "completed" || p.commandJournal.Session() != session {
 		t.Fatalf("answered %+v, session %q", res, p.commandJournal.Session())
@@ -109,8 +109,9 @@ func TestDiskFullAtAcceptance_CleanupStillAcceptedViaReserve(t *testing.T) {
 // An fsync that does not return, with the store's real lock held across it.
 func TestHangingFsyncOfTheStoreHoldsUpNothingElse(t *testing.T) {
 	api := newFakeAPI(t, false, restStatus(403, `{}`))
+	api.capabilities = []string{websocket.CommandReconcileCapability}
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-	p.commandJournal.store.wait = 300 * time.Millisecond
+	p.commandJournal.store.setWait(300 * time.Millisecond)
 	unanswered := uuid.NewString()
 	mustPut(t, p.resultOutbox, testResult(unanswered))
 	ws := connectWS(t, p.Heartbeat, api.URL)
@@ -186,12 +187,12 @@ func hangLog(t *testing.T) (hung <-chan struct{}, release func()) {
 func TestQuestionsToAHangingStoreAreAnswered(t *testing.T) {
 	api := newRestAPI(t, 200)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-	p.commandJournal.store.wait = 200 * time.Millisecond
+	p.commandJournal.store.setWait(200 * time.Millisecond)
 	hung, release := hangLog(t)
 	first := make(chan struct{})
 	go func() {
 		defer close(first)
-		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
+		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
 	}()
 	<-hung
 	<-first
@@ -220,7 +221,7 @@ func TestHangingStoreDoesNotHoldUpTheStart(t *testing.T) {
 	if h.commandJournal.store == nil {
 		t.Fatal("setup")
 	}
-	h.commandJournal.store.wait = 200 * time.Millisecond
+	h.commandJournal.store.setWait(200 * time.Millisecond)
 	_, release := hangLog(t)
 	within(t, 5*time.Second, "the start", h.recoverCommands)
 	if got := replayedIDs(o); len(got) != 3 {
@@ -309,7 +310,7 @@ func TestStoreFailingAtAnyStepNeverStopsCommands(t *testing.T) {
 						mu.Unlock()
 					}
 					id := uuid.NewString()
-					cmd := websocket.Command{ID: id, Type: deliveryTestType, AgentSession: h.commandJournal.Session()}
+					cmd := websocket.Command{ID: id, Type: deliveryTestType, AgentSession: h.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)}
 					res := h.HandleCommand(cmd)
 					h.onWSResultHandedOff(res)
 					switch {

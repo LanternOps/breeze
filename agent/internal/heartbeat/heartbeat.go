@@ -515,6 +515,11 @@ type Command struct {
 	// session is the agent session the server was told on the connection or
 	// request that brought this delivery, "" for none.
 	session string
+	// reconcile is what the server offered on the connection that brought this
+	// delivery (websocket.Command.Reconcile). For one from a heartbeat response,
+	// polled, the last welcome counts.
+	reconcile *websocket.ReconcileOffer
+	polled    bool
 	// admitted: intake (admit) has established that this delivery runs the
 	// command.
 	admitted bool
@@ -8506,6 +8511,7 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 		Payload:      wsCmd.Payload,
 		RedeliveryOf: wsCmd.RedeliveryOf,
 		session:      wsCmd.AgentSession,
+		reconcile:    wsCmd.Reconcile,
 	}
 
 	if !h.accepting.Load() {
@@ -8604,7 +8610,11 @@ func (h *Heartbeat) refuseWhileStopping(cmd Command, reason string) websocket.Co
 		case cmdstore.RunRedelivery:
 			// Taken on and refused, not left bound: the next process would run a
 			// second copy.
-			if _, err := h.commandJournal.Intake(cmd, func() { h.adopt(cmd) }); err != nil {
+			if _, err := h.commandJournal.Intake(cmd, func() time.Duration { return storeCallWait }, func(decision cmdstore.IntakeDecision) {
+				if decision == cmdstore.Run || decision == cmdstore.RunRedelivery {
+					h.adopt(cmd)
+				}
+			}); err != nil {
 				log.Warn("could not record that a re-send was refused; a second copy could run after a restart",
 					logging.KeyCommandID, cmd.ID, "error", err.Error())
 			}

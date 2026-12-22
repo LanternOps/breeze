@@ -30,6 +30,7 @@ import (
 // fakeAPI is both result transports of the server. acks controls whether a
 // WebSocket result is answered; rest writes the answer to a REST submit.
 type fakeAPI struct {
+	capabilities []string // of the welcome; set before the first connection
 	*httptest.Server
 	rest http.HandlerFunc
 
@@ -69,7 +70,7 @@ func newFakeAPI(t *testing.T, acks bool, rest http.HandlerFunc) *fakeAPI {
 		defer func() { _ = conn.Close() }()
 		// mu also keeps the writes to a connection apart.
 		f.mu.Lock()
-		_ = conn.WriteJSON(map[string]any{"type": "connected"})
+		_ = conn.WriteJSON(map[string]any{"type": "connected", "capabilities": f.capabilities})
 		for _, frame := range f.send {
 			_ = conn.WriteJSON(frame)
 		}

@@ -26,7 +26,7 @@ func noTPM() (transport.TPMCloser, error) { return nil, tpmattest.ErrNoTPM }
 
 func TestHardwareReportSaysThereIsNoTPM(t *testing.T) {
 	server, received := captureHardwarePUT(t)
-	h := newMemoryHWTestHeartbeat(server.URL)
+	h := newMemoryHWTestHeartbeat(t, server.URL)
 	h.tpmEnabled.Store(true)
 	h.tpmOpen = noTPM
 	h.sendHardwareInventory()
@@ -38,7 +38,7 @@ func TestHardwareReportSaysThereIsNoTPM(t *testing.T) {
 
 func TestHardwareReportOmitsTPMAvailableWhenTheProbeCannotTell(t *testing.T) {
 	server, received := captureHardwarePUT(t)
-	h := newMemoryHWTestHeartbeat(server.URL)
+	h := newMemoryHWTestHeartbeat(t, server.URL)
 	h.tpmEnabled.Store(true)
 	h.tpmOpen = func() (transport.TPMCloser, error) { return nil, errors.New("permission denied") }
 	h.sendHardwareInventory()
@@ -49,7 +49,7 @@ func TestHardwareReportOmitsTPMAvailableWhenTheProbeCannotTell(t *testing.T) {
 }
 
 func TestMaybeAttestTPMRunsOnlyForAUsableTPMNotAttestedLately(t *testing.T) {
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: "http://127.0.0.1:1"}, "1.2.3", nil, nil)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: "http://127.0.0.1:1"}, "1.2.3", nil, nil)
 	h.tpmEnabled.Store(true)
 	var opens atomic.Int32
 	h.tpmOpen = func() (transport.TPMCloser, error) { opens.Add(1); return nil, tpmattest.ErrNoTPM }
@@ -106,7 +106,7 @@ func TestTPMAttestationAPISpeaksTheRouteContract(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: server.URL}, "1.2.3", nil, nil)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: server.URL}, "1.2.3", nil, nil)
 	api := tpmAttestationAPI{h: h}
 
 	challenge, err := api.Challenge(context.Background(), []byte{1, 2}, []byte{3, 4})
@@ -130,7 +130,7 @@ func TestTPMAttestationAPIReportsARefusalByCode(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":"The EK is not the RSA-2048 default template","code":"TPM_EK_REFUSED","reason":"ek_policy"}`))
 	}))
 	t.Cleanup(server.Close)
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: server.URL}, "1.2.3", nil, nil)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: server.URL}, "1.2.3", nil, nil)
 	_, err := tpmAttestationAPI{h: h}.Challenge(context.Background(), []byte{1}, []byte{2})
 	if err == nil || !strings.Contains(err.Error(), "TPM_EK_REFUSED ek_policy") {
 		t.Fatalf("err = %v", err)
@@ -144,7 +144,7 @@ func TestTPMAttestationPostsAreNotRetried(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(server.Close)
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: server.URL}, "1.2.3", nil, nil)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: server.URL}, "1.2.3", nil, nil)
 	h.retryCfg.MaxRetries = 3
 	h.retryCfg.InitialDelay = time.Millisecond
 	h.retryCfg.MaxDelay = time.Millisecond
@@ -163,7 +163,7 @@ func TestTPMAttestationPostsAreNotRetried(t *testing.T) {
 
 func TestTheSwitchOffMeansNoTPMIsTouched(t *testing.T) {
 	server, received := captureHardwarePUT(t)
-	h := newMemoryHWTestHeartbeat(server.URL)
+	h := newMemoryHWTestHeartbeat(t, server.URL)
 	var opens atomic.Int32
 	h.tpmOpen = func() (transport.TPMCloser, error) { opens.Add(1); return nil, tpmattest.ErrNoTPM }
 	h.sendHardwareInventory()
@@ -181,7 +181,7 @@ func TestTheSwitchOffMeansNoTPMIsTouched(t *testing.T) {
 }
 
 func TestTheServerSwitchTurnsAttestationOnAndOff(t *testing.T) {
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: "http://127.0.0.1:1"}, "1.2.3", nil, nil)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: "http://127.0.0.1:1"}, "1.2.3", nil, nil)
 	opened := make(chan struct{}, 4)
 	h.tpmOpen = func() (transport.TPMCloser, error) { opened <- struct{}{}; return nil, tpmattest.ErrNoTPM }
 
@@ -210,7 +210,7 @@ func TestAHungTPMIsAbandonedAndNotCalledAgainUntilItReturns(t *testing.T) {
 	tpmProbeTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { tpmProbeTimeout = restore })
 
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: "http://127.0.0.1:1"}, "1.2.3", nil, nil)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: "http://127.0.0.1:1"}, "1.2.3", nil, nil)
 	h.tpmEnabled.Store(true)
 	release := make(chan struct{})
 	var opens atomic.Int32
@@ -249,7 +249,7 @@ func TestAHungTPMIsAbandonedAndNotCalledAgainUntilItReturns(t *testing.T) {
 }
 
 func TestADeferredRouteCreatesNoKeys(t *testing.T) {
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: "http://127.0.0.1:1"}, "1.2.3", nil, nil)
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: "http://127.0.0.1:1"}, "1.2.3", nil, nil)
 	h.tpmEnabled.Store(true)
 	var opens atomic.Int32
 	h.tpmOpen = func() (transport.TPMCloser, error) { opens.Add(1); return nil, tpmattest.ErrNoTPM }

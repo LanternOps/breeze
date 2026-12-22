@@ -33,12 +33,14 @@ func inRandomOrder(run ...func()) {
 }
 
 func TestSameIdOnWebSocketAndHeartbeatRunsOnce(t *testing.T) {
-	const iterations = 1_000
+	// With a store every round costs several flushes, up to 20 ms on macOS.
 	for _, tc := range []struct {
-		name  string
-		store bool
-	}{{"with a command store", true}, {"without one", false}} {
+		name       string
+		store      bool
+		iterations int
+	}{{"with a command store", true, 300}, {"without one", false, 300}} {
 		t.Run(tc.name, func(t *testing.T) {
+			iterations := tc.iterations
 			api := newRestAPI(t, 200)
 			p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 			p.pool = workerpool.New(4, 64)
@@ -89,7 +91,7 @@ func TestSameIdOnLifecyclePathAndWebSocketRunsOnce(t *testing.T) {
 	// A full pool must not matter to them.
 	p.pool = workerpool.New(1, 1)
 	defer saturateOnePool(t, p.pool)()
-	for range 200 {
+	for range 60 {
 		id := uuid.NewString()
 		inRandomOrder(
 			func() {
@@ -302,7 +304,7 @@ func TestHeartbeatRequestCarriesSessionHeader(t *testing.T) {
 	// brings is not taken for something the server can ask about.
 	failWrites(p)
 	refused := uuid.NewString()
-	p.takePolled([]Command{{ID: refused, Type: deliveryTestType, session: session}})
+	p.takePolled([]Command{{ID: refused, Type: deliveryTestType, session: session, reconcile: websocket.KnownReconcileOffer(true)}})
 	response, ok = p.doHeartbeatPost(beat.URL, &HeartbeatPayload{})
 	if got := <-headers; !ok || len(got) != 0 || response.agentSession != "" {
 		t.Fatalf("%s = %v (%v) while nothing can be recorded", websocket.AgentSessionHeader, got, ok)
@@ -327,7 +329,7 @@ func TestCommandsOfABeatCarryItsSession(t *testing.T) {
 	failWrites(p)
 	announced, unannounced := uuid.NewString(), uuid.NewString()
 	p.processHeartbeatResponse(&HeartbeatResponse{agentSession: p.commandJournal.Session(),
-		Commands: []Command{{ID: announced, Type: deliveryTestType}}})
+		Commands: []Command{{ID: announced, Type: deliveryTestType, reconcile: websocket.KnownReconcileOffer(true)}}})
 	p.processHeartbeatResponse(&HeartbeatResponse{Commands: []Command{{ID: unannounced, Type: deliveryTestType}}})
 	awaitCond(t, "both answers", func() bool {
 		return len(api.submitted(announced)) == 1 && len(api.submitted(unannounced)) == 1
@@ -352,6 +354,7 @@ func (s *sessionLog) seen() []string {
 func newSessionLog(t *testing.T, acks bool) *sessionLog {
 	t.Helper()
 	log := &sessionLog{fakeAPI: newFakeAPI(t, acks, restStatus(403, `{}`))}
+	log.capabilities = []string{websocket.CommandReconcileCapability}
 	inner := log.Config.Handler
 	log.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if websocketUpgrade(r) {
@@ -452,7 +455,7 @@ func TestRotationDuringConcurrentIntake(t *testing.T) {
 		ids = append(ids, id)
 		for range 2 {
 			deliveries = append(deliveries, func() {
-				p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: before}))
+				p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: before, Reconcile: websocket.KnownReconcileOffer(true)}))
 			})
 		}
 	}

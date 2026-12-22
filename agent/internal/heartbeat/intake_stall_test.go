@@ -46,6 +46,7 @@ func within(t *testing.T, limit time.Duration, what string, run func()) {
 
 func TestStalledStoreStopsNeitherThePumpNorAReconnectNorAStop(t *testing.T) {
 	api := newFakeAPI(t, false, restStatus(403, `{}`))
+	api.capabilities = []string{websocket.CommandReconcileCapability}
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 	unanswered := uuid.NewString()
 	mustPut(t, p.resultOutbox, testResult(unanswered))
@@ -97,7 +98,7 @@ func TestStalledStoreDoesNotHoldUpTheHeartbeat(t *testing.T) {
 func TestCommandThatCannotBeRecordedInTimeIsRefused(t *testing.T) {
 	onEachPath(t, 200, nil, func(t *testing.T, p *intakeAgentProcess, api *restAPI, deliver func(Command) *websocket.CommandResult) {
 		session := p.commandJournal.Session()
-		p.commandJournal.store.wait = 100 * time.Millisecond
+		p.commandJournal.store.setWait(2 * time.Second)
 		release := p.stall(t)
 		refused, asBefore, resend := uuid.NewString(), uuid.NewString(), uuid.NewString()
 		res := deliver(Command{ID: refused, session: session})
@@ -109,8 +110,7 @@ func TestCommandThatCannotBeRecordedInTimeIsRefused(t *testing.T) {
 		}
 
 		// The next command does not wait its turn behind the same disk.
-		p.commandJournal.store.wait = time.Hour
-		within(t, 5*time.Second, "a second command", func() {
+		within(t, time.Second, "a second command", func() {
 			cmd := Command{ID: asBefore, Type: deliveryTestType}
 			if got := p.admit(&cmd); got != admitted {
 				t.Errorf("%v, %+v; want it to run without a record", got, cmd)
@@ -131,9 +131,10 @@ func TestCommandThatCannotBeRecordedInTimeIsRefused(t *testing.T) {
 			return e.State == cmdstore.StateFinished
 		})
 		p.wantRuns(t, refused, 0)
-		p.wantUnlisted(t, asBefore)
-		if got := p.store.Unfinished(); len(got) != 0 {
-			t.Fatalf("a restart would report %v as interrupted", got)
+		// The other one was taken on, and is recorded as such.
+		awaitCond(t, "its late record", func() bool { _, ok := p.store.Lookup(asBefore); return ok })
+		if got := p.store.Unfinished(); len(got) != 1 || got[0].ID != asBefore {
+			t.Fatalf("a restart would report %v as interrupted, want %s", got, asBefore)
 		}
 	})
 }
@@ -144,7 +145,7 @@ func TestCommandThatCannotBeRecordedInTimeIsRefused(t *testing.T) {
 func TestSameIdWhileTheStoreStallsRunsAtMostOnce(t *testing.T) {
 	api := newRestAPI(t, 200)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-	p.commandJournal.store.wait = 50 * time.Millisecond
+	p.commandJournal.store.setWait(50 * time.Millisecond)
 	for range 20 {
 		release := p.stall(t)
 		id := uuid.NewString()
@@ -214,7 +215,7 @@ func TestStopClosesTheStore(t *testing.T) {
 // command, and that one is not refused.
 func TestStoreThatStallsAtTheEndOfACommand(t *testing.T) {
 	onEachPath(t, 200, nil, func(t *testing.T, p *intakeAgentProcess, api *restAPI, deliver func(Command) *websocket.CommandResult) {
-		p.commandJournal.store.wait = 2 * time.Second // the intake before it is a real flush
+		p.commandJournal.store.wait = 500 * time.Millisecond
 		resume := make(chan struct{})
 		p.store.hook(func(call, _ string) error {
 			if call == "Finish" {
@@ -229,7 +230,6 @@ func TestStoreThatStallsAtTheEndOfACommand(t *testing.T) {
 		if got := p.commandJournal.Session(); got != "" {
 			t.Fatalf("the server is still told session %q", got)
 		}
-		p.commandJournal.store.wait = time.Hour // nobody waits for it again
 		second := uuid.NewString()
 		within(t, 10*time.Second, "the next command", func() {
 			if res := deliver(Command{ID: second}); res == nil || res.Status != "completed" {
