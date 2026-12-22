@@ -4,7 +4,7 @@ import { db, runAfterDbContextCommit, withDbTransaction, withSystemDbAccessConte
 import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
 import { retryFields } from './backupSeedContinuation';
 import { deferredSlice } from './backupSeedOutcome';
-import { AUTO_RESULT_REFUSAL, autoDispatch } from './backupAutoSlice';
+import { refuseAutoResult, autoDispatch } from './backupAutoSlice';
 import { seedSelectionLock } from './backupSeedBlock';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 
@@ -171,9 +171,12 @@ export async function publishSeedSnapshot(
     if (!(err instanceof PublicationConflict) &&
         !isPgUniqueViolation(err, 'backup_snapshots_storage_identity_snapshot_id_uq') &&
         !isPgUniqueViolation(err, reservationConstraint)) throw err;
-    const reason = automatic ? AUTO_RESULT_REFUSAL : err instanceof PublicationConflict && err.message || 'seed_epoch_conflict';
+    const failure = automatic ? refuseAutoResult(
+      err instanceof PublicationConflict ? (err.message === 'seed_checkpoint_mismatch' ? 'entry_mismatch' : 'series_changed')
+        : 'reservation_mismatch', result,
+    ) : {errorLog: err instanceof PublicationConflict && err.message || 'seed_epoch_conflict', seedResult: result};
     await db.update(backupJobs).set({
-      status: 'failed', publishLeaseExpiresAt: null, errorLog: reason, errorCount: 1, completedAt: new Date(), updatedAt: new Date(), seedResult: result,
+      status: 'failed', publishLeaseExpiresAt: null, ...failure, errorCount: 1, completedAt: new Date(), updatedAt: new Date(),
     }).where(and(eq(backupJobs.id, job.id), eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), guard));
     return null;
   }
@@ -198,6 +201,10 @@ export function pendingDecision(
   return 'wait';
 }
 
+function completedSelection(now: Date) {
+  return {phase: 'protected', closedAt: now, protectedAt: now, closeReason: 'selection_complete'};
+}
+
 export function promotionFields(
   series: Pick<typeof backupSeedSeries.$inferSelect, 'reconcileAttempts' | 'reconcileRemainingBytes'> & {bytesCovered?: number | null},
   sliceKind: string, ordinal: number, result: SeedPublish, now: Date,
@@ -209,7 +216,7 @@ export function promotionFields(
   return {
     phase: closed ? 'protected' : reconcile || result.seedStopReason === 'inventory_exhausted'
       ? 'reconciling' : result.seedInventoryComplete ? 'seeding' : 'inventorying',
-    ...(closed ? {closedAt: now, protectedAt: now, closeReason: 'selection_complete'} : {}),
+    ...(closed ? completedSelection(now) : {}),
     ...(reconcile ? {
       reconcileAttempts: shrank ? 0 : series.reconcileAttempts + 1,
       reconcileRemainingBytes: result.seedBytesRemaining,
@@ -272,17 +279,28 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
     const parsed = seedPublishSchema.safeParse(job?.seedResult);
     // Verification scanned coverageKind from the same stream it hashed. The
     // snapshot value compared there must still equal the saved result.
-    const promote = !!job && !!snapshot && decision === 'promote' && parsed.success &&
-      parsed.data.seedCoverageKind === snapshot.coverageKind &&
-      parsed.data.seedOrdinal === job.seedOrdinal && parsed.data.seedBaseEpoch === series.epoch &&
+    const ordinary = snapshot?.coverageKind === null && job?.seedSliceKind === 'reconcile' &&
+      series.epoch === 0 && series.nextOrdinal === 1 &&
+      (job.seedResult as {ordinaryComplete?: boolean} | null)?.ordinaryComplete === true;
+    const matchesResult = ordinary
+      ? snapshot.parentSnapshotId === null ? attestation?.parentProviderSnapshotId === null
+        : snapshot.parentSnapshotId === series.baseSnapshotDbId && !!job.baseSnapshotId &&
+          job.baseSnapshotId === attestation?.parentProviderSnapshotId
+      : parsed.success && parsed.data.seedCoverageKind === snapshot?.coverageKind &&
+        parsed.data.seedOrdinal === job?.seedOrdinal && parsed.data.seedBaseEpoch === series.epoch &&
+        !!attestation && matchesSeedParent(series.nextOrdinal, job.baseSnapshotId, attestation.parentProviderSnapshotId, job.seedSliceKind);
+    const promote = !!job && !!snapshot && decision === 'promote' && matchesResult &&
       attestation?.verificationMode === 'server_fetched' && attestation.jobId === job.id &&
-      matchesSeedParent(series.nextOrdinal, job.baseSnapshotId, attestation.parentProviderSnapshotId, job.seedSliceKind) &&
       attestation.deviceId === job.deviceId && attestation.providerSnapshotId === snapshot.snapshotId &&
       attestation.storageIdentity === series.storageIdentity && snapshot.integrityStatus === 'attested';
     const [moved] = await db.update(backupSeedSeries).set({
       pendingSnapshotDbId: null, pendingSince: null, updatedAt: now,
       ...(promote ? {
-        ...promotionFields(series, job.seedSliceKind!, job.seedOrdinal!, parsed.data, now),
+        ...(parsed.success ? promotionFields(series, job.seedSliceKind!, job.seedOrdinal!, parsed.data, now) : {
+          ...completedSelection(now), nextOrdinal: series.nextOrdinal + 1, consecutiveFailures: 0,
+          lastAdvanceAt: now, nextEligibleAt: now, windowSecondsSinceAdvance: 0, inventoryComplete: true,
+          filesCovered: snapshot.fileCount, bytesCovered: snapshot.size,
+        }),
         epoch: series.epoch + 1, baseSnapshotDbId: id,
       } : retryFields(series.consecutiveFailures, now)),
     }).where(and(eq(backupSeedSeries.id, seriesId), eq(backupSeedSeries.epoch, series.epoch),
@@ -315,7 +333,7 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
         await processSeedMonitor(seriesId);
       });
     }
-    if (moved && !promote && job && snapshot?.coverageKind === 'selection_complete') {
+    if (moved && !promote && job && (ordinary || snapshot?.coverageKind === 'selection_complete')) {
       // The helper finished, but there is no usable restore point. Do not let
       // a retired snapshot contribute a successful job to health or SLA.
       await db.update(backupJobs).set({

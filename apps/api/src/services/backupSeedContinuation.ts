@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { db } from '../db';
 import { backupJobs, backupSeedSeries as seeds, devices } from '../db/schema';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
-import { progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
+import { AUTO_SLICE_ENABLED, progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 import { supportsBackupSeed } from './backupHelperProtocols';
 import { isWithinBackupWindow, type BackupWindow } from './backupSeedBlock';
 import { deferredSlice, emptySlice, intentionalSeedStop } from './backupSeedOutcome';
@@ -61,7 +61,10 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   const autoRetry = series.phase === 'reconciling' && series.epoch === 0 &&
     series.nextOrdinal === 1 && !!series.baseSnapshotDbId;
   const capable = autoRetry ? capability === 2 : supportsBackupSeed(capability);
-  const next = seedHold(series, enabled, capable, within);
+  // A monitor tick must not start an ordinary backup every five minutes
+  // during rollback. Manual and scheduled jobs still reach ordinary dispatch.
+  const monitorPaused = monitor && autoRetry && !AUTO_SLICE_ENABLED;
+  const next = seedHold(series, enabled && !monitorPaused, capable, within);
   if (next.hold !== series.hold || next.holdReason !== series.holdReason) {
     await tx.update(seeds).set({...next, updatedAt: now}).where(eq(seeds.id, series.id));
     Object.assign(series, next);

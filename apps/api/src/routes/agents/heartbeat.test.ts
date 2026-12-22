@@ -7702,9 +7702,9 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
 
     it.each([
       [1, true, 2], [1, false, 1], [1, undefined, 1], [1, 'true', 1], [1, null, 1],
-      [0, true, 0], [2, true, 0], [null, undefined, 0], [undefined, true, 0], ['1', true, 0],
-      [0, undefined, 0], [2, undefined, 0], [undefined, undefined, 0], ['1', undefined, 0],
-    ] as const)('stores protocol %o and automatic slicing %o as %i', async (reported, autoSlice, expected) => {
+      [0, true, 0], [2, true, 0], [null, undefined, null], [undefined, true, null], ['1', true, null],
+      [0, undefined, 0], [2, undefined, 0], [undefined, undefined, null], ['1', undefined, null],
+    ] as const)('stores protocol %o and automatic slicing %o as %o', async (reported, autoSlice, expected) => {
       arrange({ backupSeedProtocolVersion: expected === 2 ? 1 : 2 });
       const set = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning([{ id: 'device-1' }])) }));
       updateMock.mockReturnValue({ set });
@@ -7712,16 +7712,16 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
       expect(resp.status).toBe(200);
       expect(set).toHaveBeenCalledWith(expect.objectContaining({ backupSeedProtocolVersion: expected }));
       const audits = (await regressionAudits()).map(a => a.details);
-      expect(audits).toEqual(expected === 2 || reported === null ? [] : [{ capability: 'seed', before: 2, after: expected }]);
-      if (reported === null) {
+      expect(audits).toEqual(expected === 2 || expected === null ? [] : [{ capability: 'seed', before: 2, after: expected }]);
+      if (expected === null) {
         expect(await auditCalls()).toContainEqual([expect.anything(), expect.objectContaining({
-          details: { changes: expect.arrayContaining([{ field: 'backupSeedProtocolVersion', before: 2, after: 0 }]) },
+          details: { changes: expect.arrayContaining([{ field: 'backupSeedProtocolVersion', before: 2, after: null }]) },
         })]);
       }
     });
 
     it.each([
-      [1, true, 2], [1, undefined, 1], [null, undefined, null], [0, true, 0], [undefined, undefined, 0],
+      [1, true, 2], [1, undefined, 1], [null, undefined, null], [0, true, 0], [undefined, undefined, null],
     ] as const)('uses the carrying beat for seed delivery (%o, %o)', async (reported, autoSlice, expected) => {
       arrange({ backupSeedProtocolVersion: expected === 2 ? 1 : 2 });
       const { deliveryRefreshers } = await import('../../services/commandDelivery');

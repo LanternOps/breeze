@@ -85,7 +85,8 @@ export function manifestProtocolColumnWrite(reported: unknown): 0 | 1 | null {
 }
 
 /** Only version 1 can seed. A failed probe must clear a prior positive report. */
-export function backupSeedProtocolColumnWrite(reported: unknown, autoSlice?: unknown): 0 | 1 | 2 {
+export function backupSeedProtocolColumnWrite(reported: unknown, autoSlice?: unknown): 0 | 1 | 2 | null {
+  if (!Number.isInteger(reported)) return null;
   if (reported !== 1) return 0;
   // 2 is a stored capability. The helper still speaks protocol 1.
   return autoSlice === true ? 2 : 1;

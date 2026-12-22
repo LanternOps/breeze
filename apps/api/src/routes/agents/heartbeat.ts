@@ -1969,9 +1969,9 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       // An unknown report (explicit null) is never a drop: the column was
       // kept, or a stored 0 moved to "not reported yet", which is recorded
       // as a state change (backups for the device now wait for a report).
-      if (data[field] === null) {
+      if (data[field] === null || (capability === 'seed' && seedCapability === null)) {
         const stored = device[field] ?? null;
-        // A failed seed probe clears the capability to 0 without reporting a downgrade.
+        // A failed seed probe clears the capability to NULL without reporting a downgrade.
         const after = deviceUpdates[field];
         if (after !== undefined && after !== stored) {
           changes.push({ field, before: stored, after });
@@ -2603,7 +2603,7 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // command delivered on a beat whose probe got no answer is deferred
     // (services/hypervCheckpointDelivery.ts).
     // A failed probe still defers an ordinary seed on this beat.
-    reportedBackupSeedProtocolVersion: data.backupSeedProtocolVersion === null ? null : seedCapability,
+    reportedBackupSeedProtocolVersion: seedCapability,
     reportedBackupManifestProtocolVersion: manifestProtocolColumnWrite(data.backupManifestProtocolVersion),
     reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
       data.backupHypervCheckpointProtocolVersion,

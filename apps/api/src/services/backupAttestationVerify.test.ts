@@ -55,7 +55,7 @@ function attestation(overrides: Partial<AttestationUnderVerification> = {}): Att
 
 function deps(opts: {
   attestation?: AttestationUnderVerification;
-  snapshot?: Partial<{ coverageKind: string; deviceId: string; jobId: string; snapshotId: string; storageIdentity: string | null; keyLayout: string; keyPrefix: string | null }> | null;
+  snapshot?: Partial<{ coverageKind: string | null; deviceId: string; jobId: string; snapshotId: string; storageIdentity: string | null; keyLayout: string; keyPrefix: string | null }> | null;
   provider?: { type: string; config: Record<string, unknown> } | null;
   objects?: Record<string, Uint8Array>;
   fetchError?: Error;
@@ -554,7 +554,7 @@ describe('verifySnapshotAttestation of a large manifest (#11026)', () => {
     expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({ outcome: 'mismatch', reason: 'manifest_unparseable' });
   });
 
-  it('an incremental run is not parsed: only its bytes are checked', async () => {
+  it('an opaque legacy incremental still checks only its bytes', async () => {
     const bytes = Buffer.from('not json at all');
     const { d } = deps({
       attestation: manifestOnly({ sha256: sha(bytes), size: bytes.byteLength }, 'snapshot-older'),
@@ -817,7 +817,7 @@ describe('verifySnapshotAttestation key root (#7081)', () => {
   });
 });
 
-it.each(['off', 'on'])('ordinary incremental attestation only checks digest and length (%s)', async flag => {
+it.each(['off', 'on'])('opaque incremental attestation only checks digest and length (%s)', async flag => {
   vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
   try {
     const bytes = Buffer.from('opaque incremental');
@@ -840,6 +840,34 @@ describe('seed incremental coverage', () => {
       id: SID, files: [{ backupPath: 'snapshots/parent/files/a' }], coverageKind,
     }));
   }
+
+  describe.each(['v4', 'single-object'])('%s ordinary snapshot', format => {
+    it.each([null, 'parent'])('requires absent coverage for base %s', async parent => {
+      for (const coverageKind of [undefined, 'seed_checkpoint', 'selection_complete']) {
+        const logical = Buffer.from(JSON.stringify({id: SID, files: [{sourcePath: 'data'}], coverageKind}));
+        const fixture = format === 'v4' ? v4Fixture(SID, logical, 1) : null;
+        const bytes = fixture?.root ?? logical;
+        const { d } = deps({
+          snapshot: { coverageKind: null },
+          attestation: manifestOnly({ sha256: sha(bytes), size: bytes.length }, parent),
+          objects: { [key]: bytes, ...Object.fromEntries(fixture?.segments ?? []) },
+        });
+        expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual(coverageKind === undefined
+          ? { outcome: 'verified' }
+          : { outcome: 'mismatch', reason: 'seed_coverage_mismatch' });
+      }
+    });
+  });
+
+  it('checks coverage after leading whitespace across chunks and rejects duplicate keys', async () => {
+    const chunks = [Buffer.from(' \n'), Buffer.from('\t {"coverageKind":"seed_checkpoint","coverageKind":"selection_complete"}')];
+    const bytes = Buffer.concat(chunks);
+    const {d, openObject} = deps({attestation: manifestOnly({sha256: sha(bytes), size: bytes.length}, 'parent')});
+    openObject.mockResolvedValueOnce(Readable.from(chunks));
+    expect(await verifySnapshotAttestation('snap-db-1', d)).toEqual({
+      outcome: 'mismatch', reason: 'manifest_unparseable',
+    });
+  });
 
   it.each(['v4', 'single-object'])('%s checks logical coverage and permits parent references', async format => {
     for (const kind of ['seed_checkpoint', 'selection_complete']) {
@@ -886,12 +914,12 @@ it.each([null, 'parent'])('requires the attested coverage kind even for a base o
 
 vi.mock('./backupSeedPromotion', () => ({settlePendingSeedSnapshot: vi.fn()}));
 
-it('commits verification with the seed still pending when settlement throws', async () => {
+it.each(['seed_checkpoint', null])('commits verification with the seed still pending when settlement throws (coverage %s)', async coverageKind => {
   const {db, runOutsideDbContext, withSystemDbAccessContext} = await import('../db');
   const {settlePendingSeedSnapshot} = await import('./backupSeedPromotion');
   const binding = {jobId: 'job', deviceId: 'device', storageIdentity: IDENTITY, keyLayout: 'legacy_flat'};
   const rows = [
-    {...binding, keyPrefix: null, snapshotId: SID, coverageKind: 'seed_checkpoint', seedSeriesId: 'series'},
+    {...binding, keyPrefix: null, snapshotId: SID, coverageKind, seedSeriesId: 'series'},
     {...binding, providerSnapshotId: SID},
   ];
   const state = {status: 'pending', integrityStatus: 'pending', pendingSnapshotDbId: 'snap'};
@@ -911,7 +939,7 @@ it('commits verification with the seed still pending when settlement throws', as
       return {returning: () => [{id: 'att'}]};
     }}),
   }) as never);
-  vi.mocked(settlePendingSeedSnapshot).mockRejectedValueOnce(new Error('sensitive query'));
+  vi.mocked(settlePendingSeedSnapshot).mockClear().mockRejectedValueOnce(new Error('sensitive query'));
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   try {
     expect(await defaultVerifyDeps.finish({attestationId: 'att', snapshotDbId: 'snap', status: 'verified', verifyError: null}))

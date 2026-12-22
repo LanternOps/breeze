@@ -8,6 +8,7 @@ import { backupConfigs, backupJobs, backupSnapshots, backupSnapshotRetirements }
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import { applyBackupCommandResultToJob, LATE_RESULT_FENCE_REASON_PATTERN } from './backupResultPersistence';
+import { canReconcileSnapshotSql } from './backupAutoSlice';
 import { loadSnapshotIdClaims } from './backupSnapshotIdReservations';
 import { captureException, captureMessage } from './sentry';
 import { recordSnapshotFileIndex } from './backupMetrics';
@@ -246,8 +247,7 @@ export type ReconcileResult = {
 };
 
 type ClaimingJob = {
-  seedSeriesId: string | null;
-  seedSliceKind: string | null;
+  canReconcile: boolean;
   jobId: string;
   orgId: string;
   deviceId: string;
@@ -287,8 +287,7 @@ type SnapshotClaims = {
 };
 
 type AdoptableJob = {
-  seedSeriesId: string | null;
-  seedSliceKind: string | null;
+  canReconcile: boolean;
   id: string;
   deviceId: string;
   startedAt: Date | null;
@@ -583,8 +582,7 @@ async function loadClaimsAndSharing(params: {
             deviceId: backupJobs.deviceId,
             configId: backupJobs.configId,
             status: backupJobs.status,
-            seedSeriesId: backupJobs.seedSeriesId,
-            seedSliceKind: backupJobs.seedSliceKind,
+            canReconcile: canReconcileSnapshotSql(),
             createdAt: backupJobs.createdAt,
             snapshotId: backupJobs.snapshotId,
             errorLog: backupJobs.errorLog,
@@ -595,8 +593,7 @@ async function loadClaimsAndSharing(params: {
           if (!row.snapshotId) continue;
           const claim: ClaimingJob = {
             jobId: row.id,
-            seedSeriesId: row.seedSeriesId,
-            seedSliceKind: row.seedSliceKind,
+            canReconcile: row.canReconcile,
             orgId: row.orgId,
             deviceId: row.deviceId,
             configId: row.configId ?? null,
@@ -670,8 +667,7 @@ async function loadUnattributedJobs(params: {
       id: backupJobs.id,
       deviceId: backupJobs.deviceId,
       startedAt: backupJobs.startedAt,
-      seedSeriesId: backupJobs.seedSeriesId,
-      seedSliceKind: backupJobs.seedSliceKind,
+      canReconcile: canReconcileSnapshotSql(),
       completedAt: backupJobs.completedAt,
       createdAt: backupJobs.createdAt,
     })
@@ -1048,8 +1044,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
   const now = new Date();
   const candidates: ReconcileCandidate[] = [];
   const adoptable: {
-    seedSeriesId: string | null;
-    seedSliceKind: string | null;
+    canReconcile: boolean;
     snapshotId: string;
     jobId: string;
     deviceId: string;
@@ -1159,8 +1154,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
       adoptable.push({
         snapshotId,
         jobId: claimingJob.jobId,
-        seedSeriesId: claimingJob.seedSeriesId,
-        seedSliceKind: claimingJob.seedSliceKind,
+        canReconcile: claimingJob.canReconcile,
         deviceId: claimingJob.deviceId,
         matchedBy: 'job-snapshot-id',
         writtenAt,
@@ -1212,8 +1206,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     adoptable.push({
       snapshotId,
       jobId: job.id,
-      seedSeriesId: job.seedSeriesId,
-      seedSliceKind: job.seedSliceKind,
+      canReconcile: job.canReconcile,
       deviceId: job.deviceId,
       matchedBy: 'time-window',
       writtenAt,
@@ -1349,14 +1342,14 @@ export async function reconcileOrphanedBackupSnapshots(params: {
 
     // Storage alone cannot attest a checkpoint or prove that a series
     // completed without skips or errors. Report the same refusal in previews.
-    if (coverageKind === 'seed_checkpoint' || (coverageKind === 'selection_complete' && entry.seedSeriesId)) {
+    if (coverageKind !== undefined) {
       candidate.skipReason = coverageKind === 'seed_checkpoint' ? 'seed-checkpoint' : 'seed-series-job';
       candidates.push(candidate);
       continue;
     }
-    // An automatic first slice has no series yet. Only the helper's result
-    // can confirm a fit or open the series, even if storage shows no coverage.
-    if (!entry.seedSeriesId && entry.seedSliceKind === 'reconcile') {
+    // A fitting auto-slice writes an ordinary manifest. Preview the same
+    // eligibility check that persistence repeats when it updates the job.
+    if (!entry.canReconcile) {
       candidate.skipReason = 'job-not-adoptable';
       candidates.push(candidate);
       continue;

@@ -104,3 +104,32 @@ it('wakes only the promoted series after the verification commits', async () => 
   await afterCommit.mock.calls[0]![1]();
   expect(run).toHaveBeenCalledExactlyOnceWith(id);
 });
+
+it.each([
+  ['verified', 'base', true], ['verified', null, true], ['mismatch', 'base', false],
+  ['verified', 'other', false],
+] as const)('settles a complete automatic retry after %s with parent %s', async (status, parent, promote) => {
+  read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: new Date(), baseSnapshotDbId: 'prior',
+    storageIdentity: 'storage', nextOrdinal: 1, epoch: 0, consecutiveFailures: 0}]).mockResolvedValueOnce([{
+    snapshot: {coverageKind: null, integrityStatus: 'attested', snapshotId: 'provider', parentSnapshotId: parent ? 'prior' : null},
+    job: {id: 'job', deviceId: 'device', baseSnapshotId: 'base', seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'reconcile',
+      seedResult: {ordinaryComplete: true}},
+    attestation: {status, verificationMode: 'server_fetched', jobId: 'job', deviceId: 'device',
+      storageIdentity: 'storage', parentProviderSnapshotId: parent, providerSnapshotId: 'provider'},
+  }]);
+  write.mockClear();
+  await settlePendingSeedSnapshot('series', 'snap');
+  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({pendingSnapshotDbId: null,
+    ...(promote ? {phase: 'protected', closeReason: 'selection_complete', baseSnapshotDbId: 'snap', epoch: 1}
+      : {consecutiveFailures: 1})}));
+  if (!promote) {
+    expect(write.mock.calls[0]![1]).not.toHaveProperty('closedAt');
+    expect(write).toHaveBeenCalledWith(backupJobs, expect.objectContaining({status: 'failed', errorLog: 'seed_snapshot_dropped'}));
+  }
+});
+
+it('keeps a refused deferral visible to backup alerts', async () => {
+  const {intentionalSeedStop} = await import('./backupSeedOutcome');
+  const {sql} = new PgDialect().sqlToQuery(intentionalSeedStop());
+  expect(sql).toContain("seed_result->>'autoRefusal' IS NULL");
+});

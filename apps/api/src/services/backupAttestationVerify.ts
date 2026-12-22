@@ -199,13 +199,11 @@ async function checkManifestObject(
 ): Promise<ManifestCheck> {
   let problem: string | null = null;
   let scanError: ManifestScanError | null = null;
-  let scanner = fullRun || coverageKind
-    ? createManifestScanner({
-        onEntry: (entry) => {
-          if (fullRun) problem ??= fullRunReferenceProblem(entry, snapshotId);
-        },
-      }, coverageKind ? { fields: ['coverageKind'] } : {})
-    : null;
+  let scanner: ReturnType<typeof createManifestScanner> | null = createManifestScanner({
+    onEntry: (entry) => {
+      if (fullRun) problem ??= fullRunReferenceProblem(entry, snapshotId);
+    },
+  }, { fields: ['coverageKind'] });
 
   let v4 = false;
   let decoded = false;
@@ -232,9 +230,21 @@ async function checkManifestObject(
     if (v4) onV4Root();
     // Incrementals must also drain the source: v4 checks its logical document
     // and count at EOF, independently of a full run's reference check.
+    // Legacy opaque incrementals only have a byte check. Once a JSON object
+    // starts, require a complete scan, even if the row has no coverage.
+    let checkStart = !v4 && !fullRun && coverageKind == null;
     for await (const chunk of source.stream) {
       decoded = v4;
       if (!scanner) continue;
+      if (checkStart) {
+        const first = chunk.find((byte: number) => byte !== 32 && byte !== 9 && byte !== 10 && byte !== 13);
+        if (first === undefined) continue;
+        checkStart = false;
+        if (first !== 0x7b) {
+          scanner = null;
+          continue;
+        }
+      }
       try {
         await scanner.write(chunk);
       } catch (err) {
@@ -244,10 +254,10 @@ async function checkManifestObject(
         scanner = null;
       }
     }
-    if (scanner) {
+    if (scanner && !checkStart) {
       const scanned = scanner.finish();
       source.verifyEntries(scanned.entries);
-      if (coverageKind && scanned.fields?.coverageKind !== coverageKind) problem = 'seed_coverage_mismatch';
+      if (scanned.fields?.coverageKind !== (coverageKind ?? undefined)) problem = 'seed_coverage_mismatch';
     }
   } catch (err) {
     if (err instanceof ManifestBindingError) {
@@ -548,7 +558,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         .for('update');
       if (!snapshot || !row) return null;
       const settleSeed = async () => {
-        if (!snapshot.seedSeriesId || !snapshot.coverageKind) return;
+        if (!snapshot.seedSeriesId) return;
         try {
           const { settlePendingSeedSnapshot } = await import('./backupSeedPromotion');
           await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);

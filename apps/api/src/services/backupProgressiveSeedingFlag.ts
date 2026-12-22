@@ -5,6 +5,9 @@ import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE, supportsBackupSeed } from '.
 import { CommandDeliveryDeferredError } from './commandDeliveryRefusal';
 import { PG_UUID_REGEX } from '../utils/uuid';
 
+// Part A removes this switch once retention protects the previous complete backup.
+export const AUTO_SLICE_ENABLED = false;
+
 /** Gates dispatch only. An unknown setting or an empty canary list enables no organizations. */
 export function progressiveSeedingEnabledForOrg(orgId: string): boolean {
   const setting = process.env.BACKUP_PROGRESSIVE_SEEDING?.trim().toLowerCase();
@@ -24,6 +27,7 @@ export function checkSeedDelivery(
   deviceId: string,
   reported?: number | null,
   autoBase?: string,
+  autoSliceEnabled = AUTO_SLICE_ENABLED,
 ): Promise<'seeding_disabled' | 'helper_downgraded' | 'seed_job_unavailable' | 'ordinary' | null> {
   return withSystemDbAccessContextIsolated(async () => {
     if (!PG_UUID_REGEX.test(jobId)) return 'seed_job_unavailable';
@@ -44,11 +48,11 @@ export function checkSeedDelivery(
     // A deferred refresher can replay the original command after the job
     // was downgraded. Only resend it against the very same pinned base.
     if (autoBase && !job.autoSlice) return job.seedOrdinal === null && !job.seriesId ? 'ordinary' : 'seed_job_unavailable';
-    const enabled = progressiveSeedingEnabledForOrg(job.orgId);
+    const enabled = progressiveSeedingEnabledForOrg(job.orgId) && (!job.autoSlice || autoSliceEnabled);
     const capability = reported === undefined ? job.capability : reported;
+    if (enabled && capability === null) throw new CommandDeliveryDeferredError(BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE);
     if (enabled && job.autoSlice && capability === 2) return null;
     if (enabled && !job.autoSlice) {
-      if (capability === null) throw new CommandDeliveryDeferredError(BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE);
       if (supportsBackupSeed(capability)) return null;
     }
 

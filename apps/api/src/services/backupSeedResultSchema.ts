@@ -33,7 +33,7 @@ export const seedResultShape = {
   seedUnknownSubtrees: seedCount,
   seedOutstandingFiles: seedCount,
   seedLiveRoots: seedCount,
-  seedDeclinedReason: z.literal('unsupported_destination').optional(),
+  seedDeclinedReason: z.enum(['unsupported_destination', 'ordinary_run']).optional(),
 };
 
 // Preserve enough of the snapshot to check it against the flat result.

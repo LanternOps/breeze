@@ -168,7 +168,7 @@ export async function supersedeSeed(
 }
 
 export async function prepareSeedDispatch(tx: Tx, input: Layout & {
-  jobId: string; deviceId: string; orgId: string; configId: string; autoSlice?: boolean;
+  jobId: string; deviceId: string; orgId: string; configId: string; autoSlice?: boolean; ordinaryOnly?: boolean;
 }) {
   const {jobId, deviceId, orgId, configId, storageIdentity} = input;
   const [job] = await tx.select({
@@ -191,6 +191,11 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   )).for('update');
   const fingerprints = seedFingerprints(input);
   if (job.seedSeriesId && job.seedSeriesId !== series?.id) throw new Error('base_unavailable');
+  // Only a later run at epoch zero can fall back to its ordinary complete
+  // base. Other joined jobs still require a seed-capable dispatch.
+  const ordinaryRetry = !input.autoSlice && !!job.seedSeriesId && series?.phase === 'reconciling' &&
+    series.epoch === 0 && series.nextOrdinal === 1 && !!series.baseSnapshotDbId;
+  if (input.ordinaryOnly && !ordinaryRetry) return undefined;
   const layoutChanged = series && (series.layoutFingerprint !== fingerprints.layoutFingerprint ||
     series.storageIdentity !== storageIdentity);
   // Creation leaves destination refusals unstamped. Only dispatch knows the
@@ -213,10 +218,10 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   const close = backupWindowCloseAt(schedule, now, policy?.resolvedTimezone);
   const saved = (job.seedResult as {dispatch?: Record<string, unknown>} | null)?.dispatch;
   const previousTrial = saved?.autoSlice === true ? saved : undefined;
-  if (previousTrial && (!input.autoSlice || previousTrial.orgId !== orgId ||
+  if (previousTrial && ((!input.autoSlice && !ordinaryRetry) || previousTrial.orgId !== orgId ||
       previousTrial.layoutFingerprint !== fingerprints.layoutFingerprint ||
       previousTrial.filterFingerprint !== fingerprints.filterFingerprint)) throw new Error('base_unavailable');
-  const first = { autoSlice: input.autoSlice, previousTrial, ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
+  const first = { autoSlice: input.autoSlice, ordinaryRetry, previousTrial, ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
     retryStamped: !series && job.seedOrdinal != null, priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
   const windowClosed = close && close <= now;
   if (windowClosed || (series?.nextEligibleAt && series.nextEligibleAt > now)) {
@@ -228,7 +233,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
     }
     return undefined;
   }
-  if (!series) return first;
+  if (!series || (ordinaryRetry && layoutChanged)) return first;
 
   // An ordinary backup can finish while seeding is disabled. Limit this to
   // completions since opening so a layout restart may still retry from zero.
@@ -251,7 +256,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
     if (!opened) throw new Error('base_unavailable');
     return {...first, seriesId: opened.id};
   }
-  if (recovered || series.filterFingerprint !== fingerprints.filterFingerprint) {
+  if (!ordinaryRetry && (recovered || series.filterFingerprint !== fingerprints.filterFingerprint)) {
     await tx.update(backupSeedSeries).set({
       ...(recovered ? {hold: null, holdReason: null} : {}),
       ...(series.filterFingerprint !== fingerprints.filterFingerprint ? {bytesCovered: null} : {}),
@@ -272,8 +277,19 @@ export async function stampSeedDispatch(
   if (plan.priorCompleteBase && !candidate) throw new Error('base_unavailable');
   const retry = !!seriesId && !!plan.priorCompleteBase && sliceKind === 'reconcile';
   const auto = !!plan.autoSlice && !!candidate && (retry || (!seriesId && (!plan.retryStamped || !!plan.previousTrial)));
-  if (plan.previousTrial && (!auto || plan.previousTrial.baseSnapshotDbId !== candidate?.id ||
+  if (plan.previousTrial && ((!auto && !plan.ordinaryRetry) || (plan.previousTrial.retrySeriesId ?? null) !== seriesId ||
+      plan.previousTrial.baseSnapshotDbId !== candidate?.id ||
       plan.previousTrial.baseManifestSha256 !== candidate?.baseAttestation?.manifestSha256)) throw new Error('base_unavailable');
+  if (plan.ordinaryRetry) {
+    // Keep the series and its protection until a verified completion is
+    // observed. This job must accept an ordinary result without seed echoes.
+    const [detached] = await tx.update(backupJobs).set({
+      seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null, seedResult: null,
+    }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.orgId, plan.orgId), eq(backupJobs.deviceId, plan.deviceId),
+      inArray(backupJobs.status, IN_FLIGHT_BACKUP_JOB_STATUSES))).returning({id: backupJobs.id});
+    if (!detached) throw new Error('base_unavailable');
+    return undefined;
+  }
   // A seed pass skips covered names until reconciliation. Use the ordinary
   // incremental path unless an older dispatch already stamped this job.
   if (!auto && !seriesId && candidate && !plan.retryStamped) {
