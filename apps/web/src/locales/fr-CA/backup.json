@@ -77,7 +77,8 @@
     "loadingBackupOverview": "Chargement de la sauvegarde générale...",
     "tryAgain": "Réessayer",
     "activeInstantBoots": "Démarrages instantanés actifs",
-    "monitorInstantBootSessionsThatAreStillPending": "Surveillez les sessions de démarrage instantané qui sont encore en attente ou en cours."
+    "monitorInstantBootSessionsThatAreStillPending": "Surveillez les sessions de démarrage instantané qui sont encore en attente ou en cours.",
+    "tabsNeedOrganization": "Le tableau ci-dessus couvre toutes les organisations. Les instantanés, les restaurations, SQL Server, Hyper-V, les coffres, le SLA et les autres onglets de sauvegarde concernent une seule organisation à la fois. Choisissez-en une pour les ouvrir."
   },
   "backupJobList": {
     "loadingBackupJobs": "Chargement des tâches de sauvegarde...",
@@ -190,7 +191,15 @@
     "offlineSkipped_one": "{{count}} l’appareil hors ligne sera ignoré.",
     "offlineSkipped_other": "{{count}} les appareils hors ligne seront ignorés.",
     "cancel": "Annuler",
-    "runBackups": "Faire des sauvegardes"
+    "runBackups": "Faire des sauvegardes",
+    "overdueShown": "{{shown}} appareils en retard affichés sur {{total}}.",
+    "attentionShown": "{{shown}} alertes affichées sur {{total}}.",
+    "attentionShownAtLeast": "{{shown}} alertes affichées sur au moins {{total}}.",
+    "runOverdueTitle": "Lancer les sauvegardes en retard ?",
+    "runOverdueMessage": "Une sauvegarde démarre maintenant sur {{count}} appareils.",
+    "runOverdueMessage_one": "Une sauvegarde démarre maintenant sur {{count}} appareil.",
+    "runOverdueMessage_other": "Une sauvegarde démarre maintenant sur {{count}} appareils.",
+    "runOverdueCut": "{{total}} appareils sont en retard. Seuls ceux affichés sur cette page sont lancés."
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Présentation de la vérification du chargement...",

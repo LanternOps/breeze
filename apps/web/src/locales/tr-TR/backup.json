@@ -77,7 +77,8 @@
     "loadingBackupOverview": "Yedeklemeye genel bakış yükleniyor...",
     "tryAgain": "Tekrar deneyin",
     "activeInstantBoots": "Aktif anlık önyüklemeler",
-    "monitorInstantBootSessionsThatAreStillPending": "Halen beklemede veya çalışmakta olan anlık önyükleme oturumlarını izleyin."
+    "monitorInstantBootSessionsThatAreStillPending": "Halen beklemede veya çalışmakta olan anlık önyükleme oturumlarını izleyin.",
+    "tabsNeedOrganization": "Yukarıdaki tablo tüm kuruluşları kapsar. Anlık görüntüler, geri yüklemeler, SQL Server, Hyper-V, kasalar, SLA ve diğer yedekleme sekmeleri her seferinde tek bir kuruluş için çalışır. Açmak için birini seçin."
   },
   "backupJobList": {
     "loadingBackupJobs": "Yedekleme işleri yükleniyor...",
@@ -190,7 +191,15 @@
     "offlineSkipped_one": "{{count}} çevrimdışı cihaz atlanacak.",
     "offlineSkipped_other": "{{count}} çevrimdışı cihazlar atlanacak.",
     "cancel": "İptal",
-    "runBackups": "Yedeklemeleri çalıştır"
+    "runBackups": "Yedeklemeleri çalıştır",
+    "overdueShown": "Gecikmiş {{total}} cihazdan {{shown}} tanesi gösteriliyor.",
+    "attentionShown": "{{total}} uyarıdan {{shown}} tanesi gösteriliyor.",
+    "attentionShownAtLeast": "En az {{total}} uyarıdan {{shown}} tanesi gösteriliyor.",
+    "runOverdueTitle": "Gecikmiş yedeklemeler çalıştırılsın mı?",
+    "runOverdueMessage": "Bu işlem şimdi {{count}} cihazda yedekleme başlatır.",
+    "runOverdueMessage_one": "Bu işlem şimdi {{count}} cihazda yedekleme başlatır.",
+    "runOverdueMessage_other": "Bu işlem şimdi {{count}} cihazda yedekleme başlatır.",
+    "runOverdueCut": "{{total}} cihaz gecikmiş durumda. Yalnızca bu sayfada listelenenler başlatılır."
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Doğrulamaya genel bakış yükleniyor...",

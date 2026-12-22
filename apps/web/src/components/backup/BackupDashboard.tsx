@@ -22,6 +22,7 @@ import {
 import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
+import { OrgRequiredState } from '../shared/OrgRequiredState';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 import type { FeatureKey } from '@breeze/shared';
@@ -163,6 +164,9 @@ function BackupDashboardInner() {
   const [showAllJobs, setShowAllJobs] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // The API cuts both lists; these say how many there are in all.
+  const [overdueTotal, setOverdueTotal] = useState(0);
+  const [attentionTotal, setAttentionTotal] = useState<{ count: number; atLeast: boolean }>({ count: 0, atLeast: false });
   const [runAllPreview, setRunAllPreview] = useState<{ deviceCount: number; alreadyRunning: number; offline: number } | null>(null);
   const [runAllLoading, setRunAllLoading] = useState(false);
   const [runAllResult, setRunAllResult] = useState<string>();
@@ -241,6 +245,11 @@ function BackupDashboardInner() {
             ? overview.alerts
             : []
       );
+      setOverdueTotal(typeof overview.overdueTotal === 'number' ? overview.overdueTotal : 0);
+      setAttentionTotal({
+        count: typeof overview.attentionTotal === 'number' ? overview.attentionTotal : 0,
+        atLeast: overview.attentionTotalIsMinimum === true,
+      });
 
       try {
         const usageResponse = await fetchWithAuth('/backup/usage-history?days=14');
@@ -491,6 +500,8 @@ function BackupDashboardInner() {
           showAllJobs={showAllJobs}
           setShowAllJobs={setShowAllJobs}
           error={error}
+          overdueTotal={overdueTotal}
+          attentionTotal={attentionTotal}
           runAllResult={runAllResult}
           runAllLoading={runAllLoading}
           runAllPreview={runAllPreview}
@@ -576,6 +587,7 @@ function BackupDashboardInner() {
 // the gate resolves loading/error/empty/fleet before the data component — with
 // all its fetch effects — ever mounts without an org.
 export default function BackupDashboard() {
+  const { t } = useTranslation('backup');
   const scope = useOrgScope();
   // The org gate renders OrgRequiredState for scope 'all' (OrgRequiredGate.tsx:40),
   // which would hide the very view all-organizations mode exists to show. The
@@ -585,6 +597,7 @@ export default function BackupDashboard() {
     return (
       <div className="space-y-6">
         <BackupHealthOverview orgId={null} />
+        <OrgRequiredState description={t('backupDashboard.tabsNeedOrganization')} />
       </div>
     );
   }

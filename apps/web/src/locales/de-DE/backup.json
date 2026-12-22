@@ -77,7 +77,8 @@
     "loadingBackupOverview": "Backup-Übersicht wird geladen...",
     "tryAgain": "Versuchen Sie es erneut",
     "activeInstantBoots": "Aktive Sofortstiefel",
-    "monitorInstantBootSessionsThatAreStillPending": "Überwachen Sie Instant-Boot-Sitzungen, die noch ausstehen oder ausgeführt werden."
+    "monitorInstantBootSessionsThatAreStillPending": "Überwachen Sie Instant-Boot-Sitzungen, die noch ausstehen oder ausgeführt werden.",
+    "tabsNeedOrganization": "Die Tabelle oben umfasst alle Organisationen. Snapshots, Wiederherstellungen, SQL Server, Hyper-V, Tresore, SLA und die übrigen Backup-Registerkarten gelten jeweils für eine Organisation. Wählen Sie eine aus, um sie zu öffnen."
   },
   "backupJobList": {
     "loadingBackupJobs": "Sicherungsjobs werden geladen...",
@@ -190,7 +191,15 @@
     "offlineSkipped_one": "{{count}} Offline-Gerät wird übersprungen.",
     "offlineSkipped_other": "{{count}} Offline-Geräte werden übersprungen.",
     "cancel": "Abbrechen",
-    "runBackups": "Führen Sie Backups durch"
+    "runBackups": "Führen Sie Backups durch",
+    "overdueShown": "{{shown}} von {{total}} überfälligen Geräten werden angezeigt.",
+    "attentionShown": "{{shown}} von {{total}} Warnungen werden angezeigt.",
+    "attentionShownAtLeast": "{{shown}} von mindestens {{total}} Warnungen werden angezeigt.",
+    "runOverdueTitle": "Überfällige Backups starten?",
+    "runOverdueMessage": "Damit startet jetzt auf {{count}} Geräten ein Backup.",
+    "runOverdueMessage_one": "Damit startet jetzt auf {{count}} Gerät ein Backup.",
+    "runOverdueMessage_other": "Damit startet jetzt auf {{count}} Geräten ein Backup.",
+    "runOverdueCut": "{{total}} Geräte sind überfällig. Gestartet werden nur die auf dieser Seite aufgeführten."
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Verifizierungsübersicht wird geladen...",

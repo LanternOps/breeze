@@ -77,7 +77,8 @@
     "loadingBackupOverview": "Loading backup overview...",
     "tryAgain": "Try again",
     "activeInstantBoots": "Active instant boots",
-    "monitorInstantBootSessionsThatAreStillPending": "Monitor instant boot sessions that are still pending or running."
+    "monitorInstantBootSessionsThatAreStillPending": "Monitor instant boot sessions that are still pending or running.",
+    "tabsNeedOrganization": "The table above covers all organizations. Snapshots, restores, SQL Server, Hyper-V, vaults, SLA and the other backup tabs work for one organization at a time. Choose one to open them."
   },
   "backupJobList": {
     "loadingBackupJobs": "Loading backup jobs...",
@@ -190,7 +191,15 @@
     "offlineSkipped_one": "{{count}} offline device will be skipped.",
     "offlineSkipped_other": "{{count}} offline devices will be skipped.",
     "cancel": "Cancel",
-    "runBackups": "Run backups"
+    "runBackups": "Run backups",
+    "overdueShown": "Showing {{shown}} of {{total}} overdue devices.",
+    "attentionShown": "Showing {{shown}} of {{total}} alerts.",
+    "attentionShownAtLeast": "Showing {{shown}} of at least {{total}} alerts.",
+    "runOverdueTitle": "Run overdue backups?",
+    "runOverdueMessage": "This starts a backup now on {{count}} devices.",
+    "runOverdueMessage_one": "This starts a backup now on {{count}} device.",
+    "runOverdueMessage_other": "This starts a backup now on {{count}} devices.",
+    "runOverdueCut": "{{total}} devices are overdue. Only the ones listed on this page are started."
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Loading verification overview...",

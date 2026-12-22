@@ -77,7 +77,8 @@
     "loadingBackupOverview": "Cargando descripción general de la copia de seguridad...",
     "tryAgain": "Intentar otra vez",
     "activeInstantBoots": "Botas instantáneas activas",
-    "monitorInstantBootSessionsThatAreStillPending": "Supervise las sesiones de arranque instantáneo que aún están pendientes o en ejecución."
+    "monitorInstantBootSessionsThatAreStillPending": "Supervise las sesiones de arranque instantáneo que aún están pendientes o en ejecución.",
+    "tabsNeedOrganization": "La tabla de arriba incluye todas las organizaciones. Las instantáneas, las restauraciones, SQL Server, Hyper-V, las bóvedas, el SLA y las demás pestañas de copia de seguridad funcionan para una organización a la vez. Elija una para abrirlas."
   },
   "backupJobList": {
     "loadingBackupJobs": "Cargando trabajos de copia de seguridad...",
@@ -190,7 +191,15 @@
     "offlineSkipped_one": "Se omitirá el dispositivo fuera de línea {{count}}.",
     "offlineSkipped_other": "Se omitirán los dispositivos {{count}} fuera de línea.",
     "cancel": "Cancelar",
-    "runBackups": "Ejecutar copias de seguridad"
+    "runBackups": "Ejecutar copias de seguridad",
+    "overdueShown": "Se muestran {{shown}} de {{total}} dispositivos atrasados.",
+    "attentionShown": "Se muestran {{shown}} de {{total}} alertas.",
+    "attentionShownAtLeast": "Se muestran {{shown}} de al menos {{total}} alertas.",
+    "runOverdueTitle": "¿Ejecutar las copias de seguridad atrasadas?",
+    "runOverdueMessage": "Esto inicia ahora una copia de seguridad en {{count}} dispositivos.",
+    "runOverdueMessage_one": "Esto inicia ahora una copia de seguridad en {{count}} dispositivo.",
+    "runOverdueMessage_other": "Esto inicia ahora una copia de seguridad en {{count}} dispositivos.",
+    "runOverdueCut": "Hay {{total}} dispositivos atrasados. Solo se inician los que aparecen en esta página."
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Cargando descripción general de verificación...",

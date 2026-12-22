@@ -221,7 +221,8 @@ async function loadDestinationEvidence(
 // an empty list (genuinely no failing devices). Surfacing this lets the UI show
 // a degraded/error state instead of implying an all-clear — F11's whole purpose
 // is surfacing failures, so a swallowed error must never render as "healthy".
-type AttentionItemsResult = { items: Array<AttentionItem | DestinationAttentionItem>; error: boolean };
+/** `total` counts them all, before `items` was cut. */
+type AttentionItemsResult = { items: Array<AttentionItem | DestinationAttentionItem>; total: number; error: boolean };
 
 // Terminal job statuses that mean "this device did NOT get a good backup".
 // `partial` belongs here alongside `failed` (#3000): a run that stored a
@@ -242,7 +243,7 @@ async function resolveAttentionItems(
   allowedDeviceIds: string[] | null,
   noSiteAllowedDevices: boolean
 ): Promise<AttentionItemsResult> {
-  if (noSiteAllowedDevices) return { items: [], error: false };
+  if (noSiteAllowedDevices) return { items: [], total: 0, error: false };
 
   try {
     const rankedJobs = db
@@ -389,13 +390,14 @@ async function resolveAttentionItems(
       items: [...destinationItems, ...items]
         .slice(0, ATTENTION_MAX_ITEMS)
         .map(({ lastFailureAt: _lastFailureAt, ...item }) => item),
+      total: destinationItems.length + items.length,
       error: destinationError,
     };
   } catch (err) {
     console.error('[BackupDashboard] Failed to resolve attention items:', err instanceof Error ? err.message : err);
     // Do NOT 500 the whole dashboard for one failed sub-query, but signal the
     // degraded state so the UI does not render an all-clear it can't vouch for.
-    return { items: [], error: true };
+    return { items: [], total: 0, error: true };
   }
 }
 
@@ -412,27 +414,32 @@ async function resolveAttentionItems(
  */
 const OVERDUE_MAX_ITEMS = 20;
 
+type OverdueDevice = { id: string; name: string; lastBackup: string | null; seeding?: boolean };
+
 async function resolveOverdueDevices(
   orgId: string,
   assignedDeviceIds: string[],
   nameByDeviceId: ReadonlyMap<string, string>,
-): Promise<Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }>> {
-  if (assignedDeviceIds.length === 0) return [];
+): Promise<{ devices: OverdueDevice[]; total: number }> {
+  if (assignedDeviceIds.length === 0) return { devices: [], total: 0 };
   const firstParty = await getFirstPartyCoverageForDevices(orgId, assignedDeviceIds);
   const provider = await getProviderCoverageForDevices(orgId, assignedDeviceIds);
-  const overdue: Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }> = [];
+  const overdue: OverdueDevice[] = [];
+  // The list is cut; the total is what the page says beside it.
+  let total = 0;
   for (const deviceId of assignedDeviceIds) {
     if (firstParty.get(deviceId)?.covered) continue;
     if (provider.get(deviceId)?.covered) continue;
+    total += 1;
+    if (overdue.length >= OVERDUE_MAX_ITEMS) continue;
     overdue.push({
       id: deviceId,
       name: nameByDeviceId.get(deviceId) ?? deviceId.slice(0, 8),
       ...(firstParty.get(deviceId)?.seeding ? { seeding: true } : {}),
       lastBackup: firstParty.get(deviceId)?.lastSuccessAt ?? null,
     });
-    if (overdue.length >= OVERDUE_MAX_ITEMS) break;
   }
-  return overdue;
+  return { devices: overdue, total };
 }
 
 dashboardRoutes.get(
@@ -654,14 +661,14 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   // dashboard — and must SAY it degraded, so the UI never renders "no devices
   // need backup" it cannot vouch for. There is one flag for the three reads, so
   // partial results have nothing to report them with.
-  let overdueDevices: Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }> = [];
+  let overdue: { devices: OverdueDevice[]; total: number } = { devices: [], total: 0 };
   let providerCoverage = new Map<string, { covered: boolean; health: string }>();
   let providerAttention: AttentionItem[] = [];
   let providerError = false;
   try {
     // In sequence, not Promise.all: a read still running when a sibling fails
     // would carry on after the savepoint has rolled back.
-    [overdueDevices, providerCoverage, providerAttention] = await withDbTransaction(async () => [
+    [overdue, providerCoverage, providerAttention] = await withDbTransaction(async () => [
       await resolveOverdueDevices(orgId, assignedDeviceIds, nameByDeviceId),
       await getProviderCoverageForDevices(orgId, assignedDeviceIds),
       noSiteAllowedDevices
@@ -742,8 +749,12 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       // was written. Provider-covered devices are excluded — dispatching a
       // first-party job to a machine Cove already backed up is the false
       // negative this integration removes.
-      overdueDevices,
+      overdueDevices: overdue.devices,
+      overdueTotal: overdue.total,
       attentionItems: [...attention.items, ...providerAttention].slice(0, ATTENTION_MAX_ITEMS),
+      attentionTotal: attention.total + providerAttention.length,
+      // The provider read stops at its limit, so there can be more behind it.
+      attentionTotalIsMinimum: providerAttention.length >= ATTENTION_MAX_ITEMS,
       // Additive, backward-compatible degraded signal: true when the
       // attention-items sub-query failed and the list could not be computed.
       // The UI must treat this as "unknown", not "all clear". A failed assigned-

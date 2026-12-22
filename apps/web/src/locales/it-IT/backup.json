@@ -77,7 +77,8 @@
     "loadingBackupOverview": "Caricamento panoramica backup...",
     "tryAgain": "Riprova",
     "activeInstantBoots": "Avvii istantanei attivi",
-    "monitorInstantBootSessionsThatAreStillPending": "Monitora le sessioni di avvio istantaneo ancora in sospeso o in esecuzione."
+    "monitorInstantBootSessionsThatAreStillPending": "Monitora le sessioni di avvio istantaneo ancora in sospeso o in esecuzione.",
+    "tabsNeedOrganization": "La tabella qui sopra comprende tutte le organizzazioni. Snapshot, ripristini, SQL Server, Hyper-V, vault, SLA e le altre schede di backup riguardano una sola organizzazione alla volta. Scegline una per aprirle."
   },
   "backupJobList": {
     "loadingBackupJobs": "Caricamento processi di backup...",
@@ -190,7 +191,15 @@
     "offlineSkipped_one": "{{count}} dispositivo offline verrà ignorato.",
     "offlineSkipped_other": "{{count}} dispositivi offline verranno ignorati.",
     "cancel": "Annulla",
-    "runBackups": "Esegui backup"
+    "runBackups": "Esegui backup",
+    "overdueShown": "Sono mostrati {{shown}} dispositivi in ritardo su {{total}}.",
+    "attentionShown": "Sono mostrati {{shown}} avvisi su {{total}}.",
+    "attentionShownAtLeast": "Sono mostrati {{shown}} avvisi su almeno {{total}}.",
+    "runOverdueTitle": "Eseguire i backup in ritardo?",
+    "runOverdueMessage": "Viene avviato subito un backup su {{count}} dispositivi.",
+    "runOverdueMessage_one": "Viene avviato subito un backup su {{count}} dispositivo.",
+    "runOverdueMessage_other": "Viene avviato subito un backup su {{count}} dispositivi.",
+    "runOverdueCut": "{{total}} dispositivi sono in ritardo. Vengono avviati solo quelli elencati in questa pagina."
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Caricamento panoramica verifica...",

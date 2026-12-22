@@ -1,6 +1,6 @@
 import { BackupErrorDetail } from './BackupErrorDetail';
 import { phaseWithWait } from './backupJobProgress';
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -12,6 +12,7 @@ import {
 import { cn, widthPercentClass } from '@/lib/utils';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BackupHealthOverview from './BackupHealthOverview';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import BackupJobList from './BackupJobList';
 import {
   type AttentionItem,
@@ -153,6 +154,8 @@ export type BackupOverviewContentProps = {
   handleRunAllConfirm: () => void;
   handleRunAllCancel: () => void;
   handleRunOverdueClick: () => void;
+  overdueTotal: number;
+  attentionTotal: { count: number; atLeast: boolean };
   resolveChangeType: (stat: BackupStat) => StatChangeType;
   resolveStatIcon: (stat: BackupStat) => typeof Database;
   resolveJobStatus: (status?: string) => string;
@@ -170,8 +173,11 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
     runAllResult, runAllLoading, runAllPreview, runOverdueResult, runOverdueLoading, runAllDialogRef,
     handleRunAllClick, handleRunAllConfirm, handleRunAllCancel, handleRunOverdueClick,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
-    fetchOverview, healthOrgId
+    fetchOverview, healthOrgId, overdueTotal, attentionTotal
   } = props;
+  const [confirmOverdue, setConfirmOverdue] = useState(false);
+  // What "Run overdue" starts: the devices listed, not all that are overdue.
+  const overdueToStart = overdueDevices.filter((device) => Boolean(device.id)).length;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -401,6 +407,11 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             <div>
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.devicesNeedingBackup')}</h3>
               <p className="text-sm text-muted-foreground">{t('backupOverviewContent.overdueBasedOnSchedule')}</p>
+              {overdueTotal > overdueDevices.length && (
+                <p data-testid="backup-overdue-shown" className="mt-1 text-sm font-medium text-foreground">
+                  {t('backupOverviewContent.overdueShown', { shown: overdueDevices.length, total: overdueTotal })}
+                </p>
+              )}
             </div>
             <AlertTriangle className="h-5 w-5 text-warning" />
           </div>
@@ -432,8 +443,8 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           </div>
           <button
             type="button"
-            onClick={handleRunOverdueClick}
-            disabled={runOverdueLoading || overdueDevices.length === 0}
+            onClick={() => setConfirmOverdue(true)}
+            disabled={runOverdueLoading || overdueToStart === 0}
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
           >
             {runOverdueLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
@@ -446,6 +457,13 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.attentionNeeded')}</h3>
               <p className="text-sm text-muted-foreground">
                 {t('backupOverviewContent.alertsForBackupPerformanceAndCoverage')} </p>
+              {(attentionTotal.count > attentionItems.length || (attentionTotal.atLeast && attentionItems.length > 0)) && (
+                <p data-testid="backup-attention-shown" className="mt-1 text-sm font-medium text-foreground">
+                  {attentionTotal.atLeast
+                    ? t('backupOverviewContent.attentionShownAtLeast', { shown: attentionItems.length, total: attentionTotal.count })
+                    : t('backupOverviewContent.attentionShown', { shown: attentionItems.length, total: attentionTotal.count })}
+                </p>
+              )}
             </div>
           </div>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -511,6 +529,25 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmOverdue}
+        onClose={() => setConfirmOverdue(false)}
+        onConfirm={() => {
+          setConfirmOverdue(false);
+          handleRunOverdueClick();
+        }}
+        variant="warning"
+        title={t('backupOverviewContent.runOverdueTitle')}
+        message={t('backupOverviewContent.runOverdueMessage', { count: overdueToStart })}
+        confirmLabel={t('backupOverviewContent.runBackups')}
+        confirmTestId="backup-run-overdue-confirm"
+        dialogTestId="backup-run-overdue-dialog"
+      >
+        {overdueTotal > overdueToStart && (
+          <p className="text-sm text-muted-foreground">{t('backupOverviewContent.runOverdueCut', { total: overdueTotal })}</p>
+        )}
+      </ConfirmDialog>
 
       <dialog
         ref={runAllDialogRef}

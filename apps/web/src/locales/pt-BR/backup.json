@@ -77,7 +77,8 @@
     "loadingBackupOverview": "Carregando visão geral de backup...",
     "tryAgain": "Tentar novamente",
     "activeInstantBoots": "Instant boots ativos",
-    "monitorInstantBootSessionsThatAreStillPending": "Monitore sessões de instant boot que ainda estão pendentes ou em execução."
+    "monitorInstantBootSessionsThatAreStillPending": "Monitore sessões de instant boot que ainda estão pendentes ou em execução.",
+    "tabsNeedOrganization": "A tabela acima abrange todas as organizações. Snapshots, restaurações, SQL Server, Hyper-V, vaults, SLA e as outras guias de backup funcionam para uma organização por vez. Escolha uma para abri-las."
   },
   "backupJobList": {
     "loadingBackupJobs": "Carregando jobs de backup...",
@@ -190,7 +191,15 @@
     "offlineSkipped_one": "{{count}} dispositivo offline será ignorado.",
     "offlineSkipped_other": "{{count}} dispositivos offline serão ignorados.",
     "cancel": "Cancelar",
-    "runBackups": "Executar backups"
+    "runBackups": "Executar backups",
+    "overdueShown": "Mostrando {{shown}} de {{total}} dispositivos atrasados.",
+    "attentionShown": "Mostrando {{shown}} de {{total}} alertas.",
+    "attentionShownAtLeast": "Mostrando {{shown}} de pelo menos {{total}} alertas.",
+    "runOverdueTitle": "Executar os backups atrasados?",
+    "runOverdueMessage": "Isso inicia agora um backup em {{count}} dispositivos.",
+    "runOverdueMessage_one": "Isso inicia agora um backup em {{count}} dispositivo.",
+    "runOverdueMessage_other": "Isso inicia agora um backup em {{count}} dispositivos.",
+    "runOverdueCut": "{{total}} dispositivos estão atrasados. Só os listados nesta página são iniciados."
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Carregando visão geral de verificação...",
