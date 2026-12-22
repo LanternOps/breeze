@@ -6297,7 +6297,10 @@
     "testing": "Testando...",
     "testConnection": "Testar conexão",
     "cancel": "Cancelar",
-    "saving": "Salvando..."
+    "saving": "Salvando...",
+    "partnerWideInviteOnly": "Este provedor não cria contas. Primeiro convide as pessoas em Usuários; depois elas poderão entrar por aqui.",
+    "currentRoleNameUnknown": "Função atual (nome não disponível)",
+    "testAfterSaving": "A conexão pode ser testada depois de salvar."
   },
   "ssoProviderList": {
     "active": "Ativo",
@@ -6342,14 +6345,11 @@
     "cancel": "Cancelar",
     "connectionTestResult": "Resultado do teste de conexão",
     "testing": "Teste",
-    "connectionSuccessful": "Conexão bem-sucedida",
     "discoveredEndpoints": "Pontos de extremidade descobertos:",
     "issuer": "Emissor:",
     "auth": "Autenticação:",
     "token": "Token:",
     "userInfo": "Informações do usuário:",
-    "connectionFailed": "Falha na conexão",
-    "pleaseVerifyYourIssuerURLAndCredentialsAreCorrect": "Verifique se o URL e as credenciais do emissor estão corretos.",
     "close": "Fechar",
     "failedToUpdateProviderStatus": "Falha ao atualizar o status do provedor",
     "failedToDeleteProvider": "Falha ao excluir provedor",
@@ -6362,7 +6362,6 @@
     "updateTheSSOProviderConfiguration": "Atualize a configuração do provedor de SSO.",
     "deleting": "Excluindo...",
     "deleteProvider": "Excluir provedor",
-    "providerConfigurationIsValid": "A configuração do provedor é válida.",
     "unableToConnectToTheIdentityProvider": "Não é possível conectar-se ao provedor de identidade.",
     "testFailed": "Falha no teste",
     "createProvider": "Criar provedor",
@@ -9450,5 +9449,14 @@
       "saveError": "Falha ao salvar o aviso",
       "loadFailed": "Falha ao carregar o aviso"
     }
+  },
+  "ssoTestResult": {
+    "issuerReached": "Emissor alcançado",
+    "signInNotTested": "O Breeze leu a configuração pública do emissor. O login não foi testado: o ID do cliente, o segredo do cliente e o endereço de retorno não foram usados.",
+    "issuerNotReached": "Não foi possível ler o emissor",
+    "checkIssuer": "Verifique a URL do emissor. Nada mais foi testado.",
+    "nothingTested": "Nada foi testado",
+    "noIssuer": "O provedor não tem URL do emissor. Informe-a, salve e teste novamente.",
+    "savedSettingsTested": "As configurações salvas foram testadas. As alterações não salvas não fizeram parte do teste."
   }
 }

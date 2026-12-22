@@ -822,6 +822,53 @@ describe('sso routes', () => {
     expect(selectSpy.mock.calls.at(-1)?.[0]).toHaveProperty('redirectUriMode');
   });
 
+  it('lists the providers of every accessible organization, each with its organization', async () => {
+    setAuthContext({ scope: 'partner', orgId: null, partnerId: PARTNER_UUID, accessibleOrgIds: [ORG_UUID, ORG_UUID_OTHER] });
+    const rows = [{ id: 'p1', name: 'Okta', orgId: ORG_UUID_OTHER, orgName: 'Acme' }];
+    const where = vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue(rows) });
+    const selectSpy = vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where }) })
+    } as any);
+
+    const res = await app.request('/sso/providers?scope=all', { method: 'GET' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual(rows);
+    expect(Object.keys(selectSpy.mock.calls.at(-1)?.[0] ?? {})).toEqual(expect.arrayContaining(['orgId', 'orgName']));
+    expect(where.mock.calls[0]?.[0]).toBeDefined();
+  });
+
+  it('lists nothing across organizations for a caller who can open none', async () => {
+    setAuthContext({ scope: 'partner', orgId: null, partnerId: PARTNER_UUID, accessibleOrgIds: [] });
+    vi.mocked(db.select).mockClear();
+    const res = await app.request('/sso/providers?scope=all', { method: 'GET' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual([]);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  describe('POST /sso/providers/:id/test says what it tried', () => {
+    const mockRow = (issuer: string | null) => vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([
+        { id: PROVIDER_UUID, name: 'Okta', type: 'oidc', issuer, orgId: ORG_UUID, partnerId: null }
+      ]) }) })
+    } as any);
+
+    it('issuer reached, sign-in not tested', async () => {
+      mockRow('https://issuer.example.com');
+      vi.mocked(discoverOIDCConfig).mockResolvedValue({ issuer: 'https://issuer.example.com' } as any);
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}/test`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true, checked: 'issuer', message: 'Issuer reached; sign-in not tested' });
+    });
+
+    it('without an issuer nothing was tested, so it is no success', async () => {
+      mockRow(null);
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}/test`, { method: 'POST' });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ success: false, code: 'sso_test_no_issuer' });
+    });
+  });
+
   it('requires an orgId when listing providers', async () => {
     setAuthContext({ orgId: null, accessibleOrgIds: [] });
 
@@ -5217,7 +5264,7 @@ describe('sso routes', () => {
     // Partner-axis provider WITHOUT an issuer → skips discovery, returns the
     // "appears valid" success path once access is granted.
     const partnerProviderRow = {
-      id: PROVIDER_UUID, orgId: null, partnerId: PARTNER_UUID, type: 'oidc', name: 'MSP IdP', issuer: null
+      id: PROVIDER_UUID, orgId: null, partnerId: PARTNER_UUID, type: 'oidc', name: 'MSP IdP', issuer: 'https://idp.example.com'
     };
 
     it('allows a partner-scope caller to test their own partner-axis provider', async () => {

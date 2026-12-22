@@ -43,11 +43,35 @@ describe('SsoProviderForm ownership selector', () => {
     expect(screen.queryByRole('option', { name: 'Partner Technician' })).toBeNull();
   });
 
-  it('filters the default-role dropdown to partner roles when partner scope is selected', () => {
+  it('a partner-wide provider offers neither auto-provisioning nor a default role, and says people must be invited', () => {
     render(<SsoProviderForm showOwnerScope roles={ROLES} />);
+    expect(screen.getByLabelText(/Default role/i)).toBeTruthy();
+    expect(screen.queryByTestId('sso-provider-invite-only')).toBeNull();
     fireEvent.click(screen.getByTestId('sso-provider-owner-partner'));
-    expect(screen.getByRole('option', { name: 'Partner Technician' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: 'Org Technician' })).toBeNull();
+    expect(screen.queryByLabelText(/Default role/i)).toBeNull();
+    expect(screen.queryByLabelText(/Auto-provision users/i)).toBeNull();
+    expect(screen.getByTestId('sso-provider-invite-only').textContent).toMatch(/invite/i);
+  });
+
+  it('says the same while editing a partner-wide provider', () => {
+    render(<SsoProviderForm isEditing partnerWide roles={ROLES} />);
+    expect(screen.queryByLabelText(/Default role/i)).toBeNull();
+    expect(screen.getByTestId('sso-provider-invite-only')).toBeTruthy();
+  });
+
+  it('keeps the stored default role selected when its name is not known here', async () => {
+    const onSubmit = vi.fn();
+    render(<SsoProviderForm isEditing roles={ROLES} onSubmit={onSubmit} defaultValues={{ name: 'Okta', defaultRoleId: 'elsewhere' }} />);
+    expect((screen.getByLabelText(/Default role/i) as HTMLSelectElement).value).toBe('elsewhere');
+    fireEvent.click(screen.getByTestId('provider-save'));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]![0].defaultRoleId).toBe('elsewhere');
+  });
+
+  it('offers no connection test before the provider is saved', () => {
+    render(<SsoProviderForm roles={ROLES} />);
+    expect(screen.queryByRole('button', { name: /test connection/i })).toBeNull();
+    expect(screen.getByText(/after saving/i)).toBeTruthy();
   });
 
   it('submits ownerScope: "partner" in the payload when the partner radio is selected', async () => {
@@ -82,13 +106,6 @@ describe('SsoProviderForm ownership selector', () => {
     expect(screen.getByRole('option', { name: 'Org Technician' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: 'Built-in Org Admin' })).toBeNull();
   });
-
-  it('excludes isSystem roles from the partner default-role dropdown', () => {
-    render(<SsoProviderForm showOwnerScope roles={ROLES_WITH_SYSTEM} />);
-    fireEvent.click(screen.getByTestId('sso-provider-owner-partner'));
-    expect(screen.getByRole('option', { name: 'Partner Technician' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: 'Built-in Partner Admin' })).toBeNull();
-  });
 });
 
 // #7252: in the All-organizations (fleet) view there is no org for an
@@ -109,8 +126,8 @@ describe('SsoProviderForm in the All-organizations view (#7252)', () => {
     expect(orgRadio.checked).toBe(false);
     expect(orgRadio.disabled).toBe(true);
     expect(screen.getByTestId('sso-provider-owner-org-hint')).toBeTruthy();
-    // Partner roles are offered because the form starts on the partner axis.
-    expect(screen.getByRole('option', { name: 'Partner Technician' })).toBeTruthy();
+    // The form starts on the partner axis, which has no default role.
+    expect(screen.getByTestId('sso-provider-invite-only')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/Provider name/i), { target: { value: 'Authentik' } });
     fireEvent.click(screen.getByRole('button', { name: /save provider/i }));

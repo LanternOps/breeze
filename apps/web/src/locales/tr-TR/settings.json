@@ -6297,7 +6297,10 @@
     "testing": "Test ediliyor...",
     "testConnection": "Bağlantıyı Test Et",
     "cancel": "İptal",
-    "saving": "Kaydediliyor..."
+    "saving": "Kaydediliyor...",
+    "partnerWideInviteOnly": "Bu sağlayıcı hesap oluşturmaz. Önce kişileri Kullanıcılar bölümünden davet edin; ardından buradan oturum açabilirler.",
+    "currentRoleNameUnknown": "Geçerli rol (adı bilinmiyor)",
+    "testAfterSaving": "Bağlantı kaydettikten sonra test edilebilir."
   },
   "ssoProviderList": {
     "active": "Aktif",
@@ -6342,14 +6345,11 @@
     "cancel": "İptal",
     "connectionTestResult": "Bağlantı Testi Sonucu",
     "testing": "Test ediliyor",
-    "connectionSuccessful": "Bağlantı başarılı",
     "discoveredEndpoints": "Keşfedilen uç noktalar:",
     "issuer": "Veren:",
     "auth": "Yetki:",
     "token": "Jeton:",
     "userInfo": "Kullanıcı Bilgileri:",
-    "connectionFailed": "Bağlantı başarısız oldu",
-    "pleaseVerifyYourIssuerURLAndCredentialsAreCorrect": "Lütfen veren kuruluş URL'nizin ve kimlik bilgilerinizin doğru olduğunu doğrulayın.",
     "close": "Kapat",
     "failedToUpdateProviderStatus": "Sağlayıcı durumu güncellenemedi",
     "failedToDeleteProvider": "Sağlayıcı silinemedi",
@@ -6362,7 +6362,6 @@
     "updateTheSSOProviderConfiguration": "SSO sağlayıcı yapılandırmasını güncelleyin.",
     "deleting": "Siliniyor...",
     "deleteProvider": "Sağlayıcıyı sil",
-    "providerConfigurationIsValid": "Sağlayıcı yapılandırması geçerlidir.",
     "unableToConnectToTheIdentityProvider": "Kimlik sağlayıcıya bağlanılamıyor.",
     "testFailed": "Test başarısız oldu",
     "createProvider": "Sağlayıcı oluştur",
@@ -9450,5 +9449,14 @@
       "saveError": "Bildirim kaydedilemedi",
       "loadFailed": "Bildirim yüklenemedi"
     }
+  },
+  "ssoTestResult": {
+    "issuerReached": "Yayımcıya ulaşıldı",
+    "signInNotTested": "Breeze, yayımcının herkese açık ayarlarını okudu. Oturum açma test edilmedi: istemci kimliği, istemci gizli anahtarı ve geri çağırma adresi denenmedi.",
+    "issuerNotReached": "Yayımcı okunamadı",
+    "checkIssuer": "Yayımcı URL'sini denetleyin. Başka bir şey test edilmedi.",
+    "nothingTested": "Hiçbir şey test edilmedi",
+    "noIssuer": "Sağlayıcının yayımcı URL'si yok. URL'yi girip kaydedin, ardından yeniden test edin.",
+    "savedSettingsTested": "Kaydedilen ayarlar test edildi. Kaydetmediğiniz değişiklikler teste dahil değildi."
   }
 }
