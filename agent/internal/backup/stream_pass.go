@@ -615,7 +615,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 				} else if block.SliceKind == "reconcile" && r.autoSliceEnabled() {
 					opts.auto = m.selectionNames(ctx)
 				}
-				if opts.auto != nil {
+				if opts.auto != nil && r.nameStat != nil {
 					opts.auto.stat = r.nameStat
 				}
 				if block.SeriesID == nil {
