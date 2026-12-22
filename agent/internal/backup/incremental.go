@@ -466,6 +466,11 @@ func (a *autoSelection) sameRoot(root, old string) bool {
 		stat = os.Stat
 	}
 	current, err := stat(root)
+	if errors.Is(err, os.ErrNotExist) {
+		// A link whose target is gone can still be compared itself.
+		stat = os.Lstat
+		current, err = stat(root)
+	}
 	result := unverifiedRoot
 	if err == nil && (a.ctx == nil || a.ctx.Err() == nil) {
 		prior, err := stat(old)

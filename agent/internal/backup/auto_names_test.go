@@ -59,6 +59,37 @@ func TestAutoNameRootIdentity(t *testing.T) {
 	}
 }
 
+// A selected link whose target is gone is still one link under both
+// spellings, so that its old entry does not stay beside the link itself.
+func TestAutoNameLinkWithoutTarget(t *testing.T) {
+	dir := t.TempDir()
+	root, old := filepath.Join(dir, "single"), filepath.Join(dir, "SINGLE")
+	if err := os.Symlink(filepath.Join(dir, "gone"), root); err != nil {
+		t.Skipf("cannot create link: %v", err)
+	}
+	a := windowsSelection(t, root)
+	if _, err := os.Lstat(old); err != nil {
+		// Where case matters, a second name of the same link stands in. Until
+		// it exists there is no answer.
+		if got := a.liveKey(old); got != old || !a.unanswered {
+			t.Errorf("missing spelling joined: %q", got)
+		}
+		if err := os.Link(root, old); err != nil {
+			t.Skipf("cannot link a link: %v", err)
+		}
+		a = windowsSelection(t, root)
+	}
+	if got := a.liveKey(old); got != root || a.unanswered {
+		t.Errorf("key %q, unanswered %t", got, a.unanswered)
+	}
+	// Another failure says nothing about the link.
+	a = windowsSelection(t, root)
+	a.stat = func(string) (os.FileInfo, error) { return nil, os.ErrDeadlineExceeded }
+	if got := a.liveKey(old); got != old || !a.unanswered {
+		t.Errorf("key %q after a failed lookup, unanswered %t", got, a.unanswered)
+	}
+}
+
 func TestAutoNameUnavailable(t *testing.T) {
 	for _, cancelled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cancel=%t", cancelled), func(t *testing.T) {
