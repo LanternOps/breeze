@@ -5488,7 +5488,26 @@
   },
   "deviceAssetRecord": {
     "title": "Scheda asset",
-    "description": "Chi contattare, dove si trova e chi lo paga."
+    "description": "Chi contattare, in quali gruppi di dispositivi si trova, dov’è e chi lo paga."
+  },
+  "deviceGroupsCard": {
+    "title": "Gruppi di dispositivi",
+    "empty": "Nessun gruppo di dispositivi da mostrare",
+    "openPage": "Apri Gruppi di dispositivi",
+    "showAll": "Mostra tutti e {{count}}",
+    "siteLimited": "Sono mostrati solo i gruppi dei tuoi siti.",
+    "loadError": "Impossibile caricare i gruppi di dispositivi",
+    "selectAllOrgs": "Apri il gruppo, poi seleziona Tutte le organizzazioni per esaminarlo",
+    "line": {
+      "run": "I job di questo gruppo vengono eseguiti su questo dispositivo.",
+      "proposed": "In attesa dell’esame di una persona. I job di questo gruppo non vengono eseguiti su questo dispositivo.",
+      "removalProposed": "La regola non corrisponde più. I job di questo gruppo vengono ancora eseguiti su questo dispositivo finché una persona non lo rimuove.",
+      "dismissed": "Una persona lo ha scartato. I job di questo gruppo non vengono eseguiti su questo dispositivo.",
+      "pinnedUnmatched": "Fissato al gruppo, ma la regola non corrisponde. I job di questo gruppo non vengono eseguiti su questo dispositivo finché una persona non lo ammette.",
+      "notAdmitted": "I job di questo gruppo non vengono eseguiti su questo dispositivo.",
+      "refused": "Su questo gruppo non vengono eseguiti job a causa di come è configurato.",
+      "managedByPartner": "Gestito dal tuo fornitore di servizi, che decide se i suoi job vengono eseguiti su questo dispositivo."
+    }
   },
   "tpmKeyPanel": {
     "title": "Chiave TPM",
