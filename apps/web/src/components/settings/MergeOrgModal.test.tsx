@@ -720,6 +720,19 @@ describe('MergeOrgModal: progress that cannot be read', () => {
     expect(run.onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('a 404 for the run means that its result is not known: it stops at once, offers no Retry and points to the list', async () => {
+    const run = await startMerge(async () => jsonResponse({ error: 'Merge run not found' }, false, 404));
+    expect(screen.getByTestId('org-merge-progress-error')).toHaveTextContent('The result of the merge is not known');
+    expect(screen.getByTestId('org-merge-progress-error')).toHaveTextContent('organization list');
+    expect(screen.getByTestId('org-merge-progress-error')).not.toHaveTextContent('goes on');
+    expect(screen.queryByTestId('org-merge-progress-error-retry')).toBeNull();
+    await tick(MERGE_POLL_INTERVAL_MS * 10);
+    expect(run.polls()).toBe(1);
+    fireEvent.click(screen.getByTestId('org-merge-progress-close'));
+    expect(run.onProgressUnknown).toHaveBeenCalledWith({ loser: LOSER, survivor: SURVIVOR, jobId: 'job-1', runNotFound: true });
+    expect(run.onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('Retry reads the progress again and does not start a second merge', async () => {
     let up = false;
     const run = await startMerge(async () => (up ? jsonResponse(done) : jsonResponse({}, false, 503)));

@@ -7353,6 +7353,10 @@
       "progressUnknown": {
         "title": "No se pudo leer el progreso de la fusión",
         "hint": "La fusión continúa sin esta ventana. Puede cerrarla o intentar leer el progreso otra vez."
+      },
+      "progressNotFound": {
+        "title": "No se conoce el resultado de la fusión",
+        "hint": "El servidor ya no tiene ningún registro de esta fusión. Cierre esta ventana y revise la lista de organizaciones."
       }
     },
     "archive": {

@@ -845,7 +845,8 @@
       "running": "La fusion de {{loser}} avec {{survivor}} est toujours en cours.",
       "done": "{{loser}} a été fusionnée avec {{survivor}}.",
       "failed": "{{loser}} n’a pas été fusionnée avec {{survivor}}.",
-      "check": "Vérifier à nouveau"
+      "check": "Vérifier à nouveau",
+      "notFound": "Le résultat de la fusion de {{loser}} avec {{survivor}} n’est pas connu : le serveur n’en a plus aucune trace. Consultez la liste des organisations ci-dessous."
     }
   },
   "shared": {

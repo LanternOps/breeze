@@ -7416,6 +7416,10 @@
       "progressUnknown": {
         "title": "Não foi possível ler o andamento da mesclagem",
         "hint": "A mesclagem continua sem esta janela. Você pode fechá-la ou tentar ler o andamento novamente."
+      },
+      "progressNotFound": {
+        "title": "O resultado da mesclagem não é conhecido",
+        "hint": "O servidor não tem mais registro desta mesclagem. Feche esta janela e verifique a lista de organizações."
       }
     },
     "archive": {

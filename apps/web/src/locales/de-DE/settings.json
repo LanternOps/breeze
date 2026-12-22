@@ -7353,6 +7353,10 @@
       "progressUnknown": {
         "title": "Der Fortschritt der Zusammenführung konnte nicht gelesen werden",
         "hint": "Die Zusammenführung läuft ohne dieses Fenster weiter. Sie können es schließen oder erneut versuchen, den Fortschritt zu lesen."
+      },
+      "progressNotFound": {
+        "title": "Das Ergebnis der Zusammenführung ist nicht bekannt",
+        "hint": "Der Server hat keine Aufzeichnung dieser Zusammenführung mehr. Schließen Sie dieses Fenster und prüfen Sie die Organisationsliste."
       }
     },
     "archive": {

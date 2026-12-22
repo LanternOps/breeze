@@ -7416,6 +7416,10 @@
       "progressUnknown": {
         "title": "Birleştirmenin ilerlemesi okunamadı",
         "hint": "Birleştirme bu pencere olmadan da sürer. Pencereyi kapatabilir veya ilerlemeyi yeniden okumayı deneyebilirsiniz."
+      },
+      "progressNotFound": {
+        "title": "Birleştirmenin sonucu bilinmiyor",
+        "hint": "Sunucuda bu birleştirmenin kaydı artık yok. Bu pencereyi kapatın ve kuruluş listesini denetleyin."
       }
     },
     "archive": {

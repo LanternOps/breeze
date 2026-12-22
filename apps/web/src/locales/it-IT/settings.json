@@ -7406,6 +7406,10 @@
       "progressUnknown": {
         "title": "Impossibile leggere l’avanzamento dell’unione",
         "hint": "L’unione continua senza questa finestra. Puoi chiuderla o provare a leggere di nuovo l’avanzamento."
+      },
+      "progressNotFound": {
+        "title": "L’esito dell’unione non è noto",
+        "hint": "Il server non ha più traccia di questa unione. Chiudi questa finestra e controlla l’elenco delle organizzazioni."
       }
     },
     "archive": {

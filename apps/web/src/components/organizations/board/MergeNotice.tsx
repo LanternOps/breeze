@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { UnknownMerge } from '@/components/settings/MergeOrgModal';
 import { fetchWithAuth } from '@/stores/auth';
 
-type RunState = 'unknown' | 'running' | 'done' | 'failed';
+type RunState = 'unknown' | 'notFound' | 'running' | 'done' | 'failed';
 
 interface MergeNoticeProps {
   merge: UnknownMerge;
@@ -19,7 +19,7 @@ interface MergeNoticeProps {
  */
 export function MergeNotice({ merge, onChecked, onDismiss }: MergeNoticeProps) {
   const { t } = useTranslation('organizations');
-  const [state, setState] = useState<RunState>('unknown');
+  const [state, setState] = useState<RunState>(merge.runNotFound ? 'notFound' : 'unknown');
   const [reason, setReason] = useState<string>();
   const [checking, setChecking] = useState(false);
   const names = { loser: merge.loser.name, survivor: merge.survivor?.name ?? '—' };
@@ -29,6 +29,10 @@ export function MergeNotice({ merge, onChecked, onDismiss }: MergeNoticeProps) {
     setChecking(true);
     try {
       const response = await fetchWithAuth(`/orgs/organizations/merge-runs/${merge.jobId}`);
+      if (response.status === 404) {
+        setState('notFound');
+        return;
+      }
       const run = response.ok ? ((await response.json()) as { state?: string; failedReason?: string } | null) : null;
       if (run?.state === 'completed') setState('done');
       else if (run?.state === 'failed') {
@@ -46,6 +50,7 @@ export function MergeNotice({ merge, onChecked, onDismiss }: MergeNoticeProps) {
 
   const text = {
     unknown: t('orgBoard.mergeNotice.unknown', names),
+    notFound: t('orgBoard.mergeNotice.notFound', names),
     running: t('orgBoard.mergeNotice.running', names),
     done: t('orgBoard.mergeNotice.done', names),
     failed: t('orgBoard.mergeNotice.failed', names),

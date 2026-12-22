@@ -845,7 +845,8 @@
       "running": "{{loser}} ainda está sendo mesclada com {{survivor}}.",
       "done": "{{loser}} foi mesclada com {{survivor}}.",
       "failed": "{{loser}} não foi mesclada com {{survivor}}.",
-      "check": "Verificar novamente"
+      "check": "Verificar novamente",
+      "notFound": "O resultado da mesclagem de {{loser}} com {{survivor}} não é conhecido: o servidor não tem mais registro dela. Verifique a lista de organizações abaixo."
     }
   },
   "shared": {

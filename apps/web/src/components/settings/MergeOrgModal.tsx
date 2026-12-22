@@ -64,6 +64,8 @@ export interface UnknownMerge {
   loser: Organization;
   survivor: Organization | undefined;
   jobId: string;
+  /** The server has no run of this merge any more: reading it again tells nothing. */
+  runNotFound?: true;
 }
 
 export interface MergeOrgModalProps {
@@ -142,7 +144,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
   const [failedReason, setFailedReason] = useState<string | null>(null);
   // The job of the merge that runs, for a Retry that only reads its progress again.
   const [jobId, setJobId] = useState<string | null>(null);
-  const [progressUnknown, setProgressUnknown] = useState(false);
+  const [progressUnknown, setProgressUnknown] = useState<false | 'unread' | 'notFound'>(false);
   const pollFailuresRef = useRef(0);
   const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped whenever a poll chain is superseded (unmount, a fresh
@@ -261,7 +263,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
           return;
         }
         invalidatePolling();
-        setProgressUnknown(true);
+        setProgressUnknown('unread');
       };
 
       let response: Response;
@@ -277,6 +279,11 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
       if (response.status === 401) {
         invalidatePolling();
         handleSessionExpired();
+        return;
+      }
+      if (response.status === 404) {
+        invalidatePolling();
+        setProgressUnknown('notFound');
         return;
       }
       if (!response.ok) {
@@ -373,7 +380,14 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
   const canSubmit = Boolean(survivorId) && Boolean(preview) && preview?.verdict === 'ok' && nameMatches && !submitting;
 
   const closeWithUnknownProgress = () => {
-    if (jobId) onProgressUnknown?.({ loser: loserOrg, survivor: orgs.find((org) => org.id === survivorId), jobId });
+    if (jobId) {
+      onProgressUnknown?.({
+        loser: loserOrg,
+        survivor: orgs.find((org) => org.id === survivorId),
+        jobId,
+        ...(progressUnknown === 'notFound' ? { runNotFound: true } : {}),
+      });
+    }
     onClose();
   };
 
@@ -553,9 +567,9 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
               <>
                 <ErrorState
                   testId="org-merge-progress-error"
-                  title={t('organizationsPage.merge.progressUnknown.title')}
-                  hint={t('organizationsPage.merge.progressUnknown.hint')}
-                  onRetry={() => startPolling(jobId)}
+                  title={progressUnknown === 'notFound' ? t('organizationsPage.merge.progressNotFound.title') : t('organizationsPage.merge.progressUnknown.title')}
+                  hint={progressUnknown === 'notFound' ? t('organizationsPage.merge.progressNotFound.hint') : t('organizationsPage.merge.progressUnknown.hint')}
+                  onRetry={progressUnknown === 'notFound' ? undefined : () => startPolling(jobId)}
                 />
                 <div className="mt-4 flex justify-end">
                   <button

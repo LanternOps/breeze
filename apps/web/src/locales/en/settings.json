@@ -7411,6 +7411,10 @@
       "progressUnknown": {
         "title": "The progress of the merge could not be read",
         "hint": "The merge goes on without this window. You can close it, or try to read the progress again."
+      },
+      "progressNotFound": {
+        "title": "The result of the merge is not known",
+        "hint": "The server has no record of this merge any more. Close this window and check the organization list."
       }
     },
     "archive": {

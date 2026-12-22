@@ -196,10 +196,10 @@ describe('OrganizationsBoardPage: footer and repair links', () => {
 
 describe('OrganizationsBoardPage: a merge whose progress could not be read', () => {
   /** Merges ALPHA into BETA, lets every progress read fail and closes the dialog; `run` is what a later read answers. */
-  async function closeWithUnknownProgress() {
+  async function closeWithUnknownProgress(status = 503, beforeClose?: (state: ReturnType<typeof mockBoardApi>['state']) => void) {
     const api = mockBoardApi(fetchMock);
     const route = fetchMock.getMockImplementation()!;
-    const run = { answer: null as object | null, status: 503 };
+    const run = { answer: null as object | null, status };
     fetchMock.mockImplementation((async (input: string, init?: RequestInit) =>
       String(input).includes('/merge-runs/')
         ? run.answer ? jsonResponse(run.answer) : jsonResponse({}, false, run.status)
@@ -216,6 +216,7 @@ describe('OrganizationsBoardPage: a merge whose progress could not be read', () 
     };
     await merge();
     for (let i = 0; i < MERGE_POLL_MAX_FAILURES; i += 1) await flush(MERGE_POLL_INTERVAL_MS);
+    beforeClose?.(api.state);
     fireEvent.click(screen.getByTestId('org-merge-progress-close'));
     const notice = () => screen.getByTestId('org-board-merge-notice');
     const check = async () => {
@@ -300,5 +301,28 @@ describe('OrganizationsBoardPage: a merge whose progress could not be read', () 
     await merge(GAMMA);
     await flush();
     expect(notice()).toHaveTextContent(ALPHA.name);
+  });
+
+  it('says that the result is not known when the server has no run of the merge any more, and offers no further check', async () => {
+    const { api, run, notice, check } = await closeWithUnknownProgress();
+    run.status = 404;
+    api.state.orgs = [BETA, GAMMA];
+    await check();
+    expect(notice()).toHaveTextContent(`The result of merging ${ALPHA.name} into ${BETA.name} is not known`);
+    expect(notice()).toHaveTextContent('organization list');
+    expect(notice()).not.toHaveTextContent('goes on');
+    expect(screen.queryByTestId('org-board-merge-notice-refresh')).toBeNull();
+    expect(renderedRowIds()).toEqual([BETA.id, GAMMA.id]);
+    fireEvent.click(screen.getByTestId('org-board-merge-notice-dismiss'));
+    expect(screen.queryByTestId('org-board-merge-notice')).toBeNull();
+  });
+
+  it('a dialog that was closed on such an answer leaves that notice, and the list is read again', async () => {
+    const { api, notice } = await closeWithUnknownProgress(404, (state) => { state.orgs = [BETA, GAMMA]; });
+    await flush();
+    expect(notice()).toHaveTextContent('is not known');
+    expect(screen.queryByTestId('org-board-merge-notice-refresh')).toBeNull();
+    expect(api.state.orgs).toHaveLength(2);
+    expect(renderedRowIds()).toEqual([BETA.id, GAMMA.id]);
   });
 });

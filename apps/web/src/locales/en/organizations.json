@@ -851,7 +851,8 @@
       "running": "{{loser}} is still being merged into {{survivor}}.",
       "done": "{{loser}} was merged into {{survivor}}.",
       "failed": "{{loser}} was not merged into {{survivor}}.",
-      "check": "Check again"
+      "check": "Check again",
+      "notFound": "The result of merging {{loser}} into {{survivor}} is not known: the server has no record of it any more. Check the organization list below."
     }
   },
   "shared": {

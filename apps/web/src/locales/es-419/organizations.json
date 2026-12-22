@@ -845,7 +845,8 @@
       "running": "{{loser}} todavía se está fusionando con {{survivor}}.",
       "done": "{{loser}} se fusionó con {{survivor}}.",
       "failed": "{{loser}} no se fusionó con {{survivor}}.",
-      "check": "Volver a comprobar"
+      "check": "Volver a comprobar",
+      "notFound": "No se conoce el resultado de la fusión de {{loser}} con {{survivor}}: el servidor ya no tiene ningún registro de ella. Revise la lista de organizaciones a continuación."
     }
   },
   "shared": {

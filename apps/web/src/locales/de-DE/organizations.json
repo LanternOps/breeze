@@ -845,7 +845,8 @@
       "running": "{{loser}} wird noch mit {{survivor}} zusammengeführt.",
       "done": "{{loser}} wurde mit {{survivor}} zusammengeführt.",
       "failed": "{{loser}} wurde nicht mit {{survivor}} zusammengeführt.",
-      "check": "Erneut prüfen"
+      "check": "Erneut prüfen",
+      "notFound": "Das Ergebnis der Zusammenführung von {{loser}} mit {{survivor}} ist nicht bekannt: Der Server hat keine Aufzeichnung mehr davon. Prüfen Sie die Organisationsliste unten."
     }
   },
   "shared": {
