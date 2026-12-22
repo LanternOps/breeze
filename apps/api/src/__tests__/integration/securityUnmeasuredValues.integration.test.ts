@@ -71,7 +71,6 @@ describe('the security endpoints', () => {
     const get = async (path: string) => {
       const res = await app.request(`/security/${path}`, { headers: { Authorization: `Bearer ${env.token}` } });
       if (res.status !== 200) throw new Error(`${path}: ${res.status} ${await res.text()}`);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return await res.json() as { data: any[]; summary: any };
     };
     const names_ = async (path: string) => (await get(path)).data.map((d) => d.deviceName).sort();
@@ -144,7 +143,6 @@ describe('the securityStatus projection of the device list', () => {
   async function listed(caller: Caller, orgId: string, extra: Record<string, unknown> = {}) {
     const res = await caller.post({ ...query(orgId), ...extra });
     if (res.status !== 200) throw new Error(`list: ${res.status} ${await res.text()}`);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (await res.json() as { data: Array<{ hostname: string; projections: { securityStatus: any } }> }).data;
   }
 
