@@ -7,7 +7,7 @@ import type { Quote } from './quoteTypes';
 const LIMIT = 50;
 const DEBOUNCE_MS = 300;
 
-type Answer = { state: 'searching' | 'failed' } | { state: 'ready'; quotes: Quote[]; total: number };
+type Answer = { state: 'searching' } | { state: 'failed' } | { state: 'ready'; quotes: Quote[]; total: number };
 
 /**
  * "Start from" in the new-quote dialog: any quote of the organization in view,
