@@ -200,7 +200,9 @@ function flowBanners(t: TFunction<'flows'>, flow: FlowRecord, options: FlowHeade
         )}
       </div>
     ),
-  ].filter(Boolean);
+  ];
+  if (!banners.some(Boolean)) return [];
   // One node: the header's own spacing does not reach through the wrapper it puts around each banner.
-  return banners.length > 0 ? [<div className="space-y-3">{banners.map((banner, i) => <div key={i}>{banner}</div>)}</div>] : [];
+  // Keyed by place in the full list, so a notice is not drawn anew when one above it goes away.
+  return [<div className="space-y-3">{banners.map((banner, place) => (banner ? <div key={place}>{banner}</div> : null))}</div>];
 }

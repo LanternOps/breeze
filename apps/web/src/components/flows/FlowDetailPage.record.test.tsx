@@ -136,6 +136,30 @@ describe('states', () => {
   });
 });
 
+describe('the next flow, and an ended session', () => {
+  it('a dialog of one flow is not open on the next', async () => {
+    const next = '9f1c0f4e-0000-4000-8000-000000000002';
+    api.getFlow.mockImplementation(async (id: string) => flow(id === next ? { id: next, name: 'Second flow' } : {}));
+    const { rerender } = render(<FlowDetailPage flowId={ID} />);
+    await screen.findByTestId('flow-name');
+    await openMore();
+    await userEvent.click(screen.getByTestId('flow-delete'));
+    expect(screen.getByTestId('flow-delete-confirm')).toBeInTheDocument();
+    rerender(<FlowDetailPage flowId={next} />);
+    await waitFor(() => expect(screen.getByTestId('flow-name')).toHaveTextContent('Second flow'));
+    expect(screen.queryByTestId('flow-delete-confirm')).toBeNull();
+    expect(api.deleteFlowDraft).not.toHaveBeenCalled();
+  });
+
+  it('a 401 draws no error: the sign-in redirect handles it', async () => {
+    api.getFlow.mockRejectedValue(failure(401));
+    render(<FlowDetailPage flowId={ID} />);
+    await act(async () => {});
+    expect(screen.getByTestId('flow-loading')).toBeInTheDocument();
+    for (const id of ['flow-error', 'flow-forbidden', 'flow-not-found']) expect(screen.queryByTestId(id)).toBeNull();
+  });
+});
+
 describe('links to the record', () => {
   it.each([
     ['', 'flow-steps', ''],
@@ -265,6 +289,22 @@ describe('header', () => {
     const ids = ['flow-moved-from', 'flow-shadowing-notice', 'flow-paused-reason', 'flow-refusal-banner'];
     const drawn = [...screen.getByTestId('flow-banners').querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'));
     expect(drawn.filter((id) => ids.includes(id!))).toEqual(ids);
+  });
+
+  it('a notice stays the same element when one above it goes away', async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.getFlow
+      .mockResolvedValueOnce(webhookFlow({ status: 'paused', pausedReason: 'drift' }))
+      .mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    api.enableFlow.mockResolvedValue({ ok: true, flow: {}, publication: {}, webhookSecretInvalidated: true });
+    await open();
+    await userEvent.click(screen.getByTestId('flow-enable'));
+    await userEvent.click(screen.getByTestId('flow-enable-confirm'));
+    const notice = await screen.findByTestId('flow-webhook-secret-invalidated');
+    expect(screen.getByTestId('flow-paused-reason')).toBeInTheDocument();
+    await act(async () => answer(webhookFlow({ status: 'enabled' })));
+    expect(screen.queryByTestId('flow-paused-reason')).toBeNull();
+    expect(screen.getByTestId('flow-webhook-secret-invalidated')).toBe(notice);
   });
 
   it('has no empty banner area when there is nothing to say', async () => {
