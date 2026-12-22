@@ -50,11 +50,15 @@ func TestSeedReportingAdoption(t *testing.T) {
 	createTempFile(t, root, "other", "def")
 	defer setUploadConcurrencyForTest(1)()
 	p.limit = providers.ErrSeedCallsLimit
+	// Preserve the actual publish record as if the helper stopped just
+	// before retiring its checkpoint.
+	restore := setJournalRemoveFnForTest(func(string) error { return nil })
 	job, err := m.RunBackupContext(t.Context(), nil)
+	restore()
 	if err != nil || job.SeedResult.StopReason != "calls" {
 		t.Fatal(job, err)
 	}
-	seedBrokeredJournal(t, m.GetStagingDir(), journalIdentity(p, m.config.Paths), job.Snapshot.ID, "job", "")
+	p.id = brokeredSecondIssuedID
 	p.resume = func(string) (providers.ResumeMode, error) { return providers.ResumeReadOnlyCompletion, nil }
 	retry, err := m.RunBackupContext(t.Context(), nil)
 	if err != nil {
