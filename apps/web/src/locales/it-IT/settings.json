@@ -6271,10 +6271,7 @@
     "testing": "Test in corso...",
     "testConnection": "Testa connessione",
     "cancel": "Annulla",
-    "saving": "Salvataggio...",
-    "partnerWideInviteOnly": "Questo provider non crea account. Invita prima le persone in Utenti; dopo potranno accedere da qui.",
-    "currentRoleNameUnknown": "Ruolo attuale (nome non disponibile)",
-    "testAfterSaving": "La connessione può essere provata dopo il salvataggio."
+    "saving": "Salvataggio..."
   },
   "ssoProviderList": {
     "active": "Attivo",
@@ -6319,11 +6316,14 @@
     "cancel": "Annulla",
     "connectionTestResult": "Risultato test connessione",
     "testing": "Test in corso",
+    "connectionSuccessful": "Connessione riuscita",
     "discoveredEndpoints": "Endpoint rilevati:",
     "issuer": "Issuer:",
     "auth": "Auth:",
     "token": "Token:",
     "userInfo": "UserInfo:",
+    "connectionFailed": "Connessione non riuscita",
+    "pleaseVerifyYourIssuerURLAndCredentialsAreCorrect": "Verifica che l'URL issuer e le credenziali siano corretti.",
     "close": "Chiudi",
     "failedToUpdateProviderStatus": "Aggiornamento stato provider non riuscito",
     "failedToDeleteProvider": "Eliminazione provider non riuscita",
@@ -6336,6 +6336,7 @@
     "updateTheSSOProviderConfiguration": "Aggiorna la configurazione del provider SSO.",
     "deleting": "Eliminazione in corso...",
     "deleteProvider": "Elimina provider",
+    "providerConfigurationIsValid": "La configurazione del provider è valida.",
     "unableToConnectToTheIdentityProvider": "Impossibile connettersi al provider di identità.",
     "testFailed": "Test non riuscito",
     "createProvider": "Crea provider",
@@ -9433,15 +9434,5 @@
       "saveError": "Impossibile salvare l'informativa",
       "loadFailed": "Impossibile caricare l'informativa"
     }
-  },
-  "ssoTestResult": {
-    "issuerReached": "Emittente raggiunto",
-    "signInNotTested": "Breeze ha letto la configurazione pubblica dell'emittente. L'accesso non è stato provato: ID client, segreto client e indirizzo di callback non sono stati usati.",
-    "issuerNotReached": "Impossibile leggere l'emittente",
-    "checkIssuer": "Controlla l'URL dell'emittente. Non è stato provato altro.",
-    "nothingTested": "Non è stato provato nulla",
-    "noIssuer": "Il provider non ha un URL dell'emittente. Inseriscilo, salva e riprova.",
-    "savedSettingsTested": "Sono state provate le impostazioni salvate. Le modifiche non salvate non facevano parte della prova.",
-    "testNotRun": "Il test non è stato eseguito"
   }
 }

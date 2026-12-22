@@ -6281,10 +6281,7 @@
     "testing": "Testing...",
     "testConnection": "Test Connection",
     "cancel": "Cancel",
-    "saving": "Saving...",
-    "partnerWideInviteOnly": "This provider does not create accounts. Invite people under Users first; after that they can sign in here.",
-    "currentRoleNameUnknown": "Current role (name not available)",
-    "testAfterSaving": "The connection can be tested after saving."
+    "saving": "Saving..."
   },
   "ssoProviderList": {
     "active": "Active",
@@ -6329,11 +6326,14 @@
     "cancel": "Cancel",
     "connectionTestResult": "Connection Test Result",
     "testing": "Testing",
+    "connectionSuccessful": "Connection successful",
     "discoveredEndpoints": "Discovered endpoints:",
     "issuer": "Issuer:",
     "auth": "Auth:",
     "token": "Token:",
     "userInfo": "UserInfo:",
+    "connectionFailed": "Connection failed",
+    "pleaseVerifyYourIssuerURLAndCredentialsAreCorrect": "Please verify your issuer URL and credentials are correct.",
     "close": "Close",
     "failedToUpdateProviderStatus": "Failed to update provider status",
     "failedToDeleteProvider": "Failed to delete provider",
@@ -6346,6 +6346,7 @@
     "updateTheSSOProviderConfiguration": "Update the SSO provider configuration.",
     "deleting": "Deleting...",
     "deleteProvider": "Delete provider",
+    "providerConfigurationIsValid": "Provider configuration is valid.",
     "unableToConnectToTheIdentityProvider": "Unable to connect to the identity provider.",
     "testFailed": "Test failed",
     "createProvider": "Create provider",
@@ -9433,15 +9434,5 @@
       "saveError": "Failed to save the disclosure",
       "loadFailed": "Failed to load the disclosure"
     }
-  },
-  "ssoTestResult": {
-    "issuerReached": "Issuer reached",
-    "signInNotTested": "Breeze read the issuer's public settings. Sign-in was not tested: the client ID, the client secret and the callback address were not tried.",
-    "issuerNotReached": "The issuer could not be read",
-    "checkIssuer": "Check the issuer URL. Nothing else was tested.",
-    "nothingTested": "Nothing was tested",
-    "noIssuer": "The provider has no issuer URL. Enter it and save, then test again.",
-    "savedSettingsTested": "The saved settings were tested. Changes that you have not saved were not part of the test.",
-    "testNotRun": "The test did not run"
   }
 }

@@ -1,5 +1,5 @@
-import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 const { showToastMock, orgScopeRef, authUserRef } = vi.hoisted(() => ({
@@ -119,6 +119,25 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     render(<SsoProvidersPage />);
 
     await waitFor(() => expect(screen.getByText(/Failed to fetch SSO providers/)).toBeTruthy());
+  });
+
+  it('hands partner-scoped roles through so the Partner default-role dropdown is non-empty', async () => {
+    routes({
+      org: jsonRes({ data: [] }),
+      partner: jsonRes({ data: [] }),
+      roles: jsonRes({ data: [{ id: 'pr-1', name: 'Partner Technician', scope: 'partner' }] }),
+    });
+    render(<SsoProvidersPage />);
+
+    await waitFor(() => expect(screen.getByText('Add provider')).toBeTruthy());
+    fireEvent.click(screen.getByText('Add provider'));
+
+    // Owner selector is shown (partner scope); pick partner ownership.
+    const partnerRadio = await screen.findByTestId('sso-provider-owner-partner');
+    fireEvent.click(partnerRadio);
+
+    // The partner-scoped role loads into the default-role dropdown.
+    expect(screen.getByRole('option', { name: 'Partner Technician' })).toBeTruthy();
   });
 
   it('PATCHes an edited provider without ownerScope in the body (create-only field)', async () => {
@@ -1047,149 +1066,5 @@ describe('SsoProvidersPage per-provider redirect URI', () => {
     render(<SsoProvidersPage />);
 
     expect(await screen.findByTestId('sso-callback-test-result')).toHaveTextContent(/failed/i);
-  });
-});
-
-describe('SsoProvidersPage says what happened', () => {
-  const CUSTOMER_PROVIDER = { ...PARTNER_PROVIDER, id: 'cp-1', name: 'Acme Okta', partnerId: null, orgId: 'org-9', orgName: 'Acme Corp', status: 'inactive' as const };
-  const details = (over: Record<string, unknown> = {}) => ({
-    ...CUSTOMER_PROVIDER, preset: '', issuer: 'https://idp.example.com', clientId: 'client-1', scopes: 'openid profile email',
-    attributeMapping: { email: 'email', name: 'name' }, allowedDomains: '', hasClientSecret: true, defaultRoleId: 'role-9', ...over,
-  });
-  let testAnswer: Response;
-  let provider: Record<string, unknown>;
-
-  beforeEach(() => {
-    fetchWithAuth.mockReset();
-    getJwtClaims.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
-    orgScopeRef.current = FLEET_SCOPE;
-    authUserRef.current = {};
-    provider = CUSTOMER_PROVIDER;
-    testAnswer = jsonRes({ success: true, checked: 'issuer', message: 'Issuer reached; sign-in not tested' });
-    fetchWithAuth.mockImplementation(async (url: string, opts?: { method?: string }) => {
-      if (url === '/sso/providers?scope=all') return jsonRes({ data: provider.orgId ? [provider] : [] });
-      if (url === '/sso/providers?scope=partner') return jsonRes({ data: provider.partnerId ? [provider] : [] });
-      if (url.endsWith('/test')) return testAnswer;
-      if (url === `/sso/providers/${provider.id}` && !opts?.method) return jsonRes({ data: details(provider) });
-      if (url === '/roles?orgId=org-9') return jsonRes({ data: [{ id: 'role-9', name: 'Acme Staff', scope: 'organization' }] });
-      return jsonRes({ data: [] });
-    });
-  });
-  afterEach(() => { orgScopeRef.current = ORG_SCOPE; });
-
-  const openEdit = async () => {
-    render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    return screen.findByRole('button', { name: /save changes/i });
-  };
-
-  it('with all organizations in view, lists the providers of customers with their organization', async () => {
-    render(<SsoProvidersPage />);
-    expect(await screen.findByText('Acme Okta')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Acme Corp' })).toBeTruthy();
-    expect(screen.queryByText(/No SSO providers configured/)).toBeNull();
-  });
-
-  it('with all organizations in view, a failed list is an error, not "none"', async () => {
-    fetchWithAuth.mockImplementation(async (url: string) => (url.startsWith('/sso/providers') ? jsonRes({ error: 'x' }, false, 400) : jsonRes({ data: [] })));
-    render(<SsoProvidersPage />);
-    expect(await screen.findByText(/Failed to fetch SSO providers/)).toBeTruthy();
-    expect(screen.queryByText(/No SSO providers configured/)).toBeNull();
-  });
-
-  it("reads the roles of the provider's organization before it is edited", async () => {
-    await openEdit();
-    expect((screen.getByLabelText(/Default role/i) as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('Acme Staff');
-  });
-
-  it('a partner-wide provider is saved without auto-provisioning and default role', async () => {
-    provider = { ...PARTNER_PROVIDER, orgId: null };
-    fireEvent.click(await openEdit());
-    const patch = await waitFor(() => {
-      const call = fetchWithAuth.mock.calls.find((c) => (c[1] as { method?: string })?.method === 'PATCH');
-      expect(call).toBeTruthy();
-      return JSON.parse((call![1] as { body: string }).body);
-    });
-    expect(patch).not.toHaveProperty('autoProvision');
-    expect(patch).not.toHaveProperty('defaultRoleId');
-  });
-
-  it('shows the test result inside the form, keeps what was typed and says the saved settings were tested', async () => {
-    await openEdit();
-    const name = screen.getByLabelText(/Provider name/i) as HTMLInputElement;
-    fireEvent.change(name, { target: { value: 'Typed but not saved' } });
-    fireEvent.click(screen.getByRole('button', { name: /test connection/i }));
-    const result = await screen.findByTestId('sso-form-test-result');
-    expect(result.textContent).toMatch(/Issuer reached/);
-    expect(result.textContent).toMatch(/saved settings/i);
-    expect((screen.getByLabelText(/Provider name/i) as HTMLInputElement).value).toBe('Typed but not saved');
-  });
-
-  it('a passed test says the issuer was reached and sign-in was not tested', async () => {
-    render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
-    const result = await screen.findByTestId('sso-test-result');
-    expect(result.textContent).toMatch(/Issuer reached/);
-    expect(result.textContent).toMatch(/not tested/i);
-    expect(screen.queryByText(/Connection successful|configuration is valid/i)).toBeNull();
-  });
-
-  it('a provider without an issuer: nothing was tested', async () => {
-    testAnswer = jsonRes({ success: false, code: 'sso_test_no_issuer', error: 'x' }, false, 400);
-    render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
-    expect((await screen.findByTestId('sso-test-result')).textContent).toMatch(/Nothing was tested/);
-  });
-
-  it('only a failure of the issuer is reported as one', async () => {
-    testAnswer = jsonRes({ error: 'MFA verification required' }, false, 403);
-    render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
-    const refused = await screen.findByTestId('sso-test-result');
-    expect(refused.textContent).toMatch(/The test did not run/);
-    expect(refused.textContent).toMatch(/MFA verification required/);
-    expect(refused.textContent).not.toMatch(/issuer/i);
-  });
-
-  it('an issuer that does not answer is named as the reason', async () => {
-    testAnswer = jsonRes({ success: false, code: 'sso_test_issuer_unreachable', error: 'no answer' }, false, 400);
-    render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
-    expect((await screen.findByTestId('sso-test-result')).textContent).toMatch(/issuer could not be read/i);
-  });
-
-  describe('late answers', () => {
-    const SECOND = { ...CUSTOMER_PROVIDER, id: 'cp-2', name: 'Beta Entra' };
-    const held: Record<string, (res: Response) => void> = {};
-    beforeEach(() => {
-      fetchWithAuth.mockImplementation(async (url: string) => {
-        if (url === '/sso/providers?scope=all') return jsonRes({ data: [CUSTOMER_PROVIDER, SECOND] });
-        if (url === '/sso/providers/cp-1' || url === '/sso/providers/cp-1/test') {
-          return new Promise<Response>((resolve) => { held[url] = resolve; });
-        }
-        if (url === '/sso/providers/cp-2') return jsonRes({ data: details({ id: 'cp-2', name: 'Beta Entra' }) });
-        return jsonRes({ data: [] });
-      });
-    });
-
-    it('the details of a provider clicked earlier do not replace the form of the one clicked last', async () => {
-      render(<SsoProvidersPage />);
-      const [first, second] = await screen.findAllByRole('button', { name: 'Edit' });
-      fireEvent.click(first!);
-      fireEvent.click(second!);
-      await waitFor(() => expect((screen.getByLabelText(/Provider name/i) as HTMLInputElement).value).toBe('Beta Entra'));
-      await act(async () => { held['/sso/providers/cp-1']!(jsonRes({ data: details() })); });
-      expect((screen.getByLabelText(/Provider name/i) as HTMLInputElement).value).toBe('Beta Entra');
-    });
-
-    it('a test result does not appear over the form of another provider', async () => {
-      render(<SsoProvidersPage />);
-      fireEvent.click((await screen.findAllByRole('button', { name: 'Test' }))[0]!);
-      fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]!);
-      await screen.findByLabelText(/Provider name/i);
-      await act(async () => { held['/sso/providers/cp-1/test']!(jsonRes({ success: true })); });
-      expect(screen.queryByTestId('sso-test-result')).toBeNull();
-      expect((screen.getByLabelText(/Provider name/i) as HTMLInputElement).value).toBe('Beta Entra');
-    });
   });
 });

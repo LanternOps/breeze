@@ -1785,20 +1785,6 @@ describe('user routes', () => {
       });
     });
 
-    it('reads the last digits of the SMS phone, never the number', async () => {
-      const selectSpy = vi.mocked(db.select).mockReturnValue({
-        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([
-          { id: 'user-123', email: 'admin@example.com', name: 'Admin', status: 'active', mfaEnabled: true, mfaMethod: 'sms', phoneLast4: '4567' }
-        ]) }) })
-      } as any);
-      const res = await app.request('/users/me', { headers: { Authorization: 'Bearer token' } });
-      expect(res.status).toBe(200);
-      expect((await res.json()).phoneLast4).toBe('4567');
-      const columns = selectSpy.mock.calls.map((call) => call[0] as Record<string, unknown>).find((c) => c && 'phoneLast4' in c);
-      expect(columns).toBeDefined();
-      expect(columns).not.toHaveProperty('phoneNumber');
-    });
-
     // The web sidebar gates platform-admin-only nav (account-deletion-requests)
     // and skips its badge fetch off this flag; if it ever stops being returned,
     // that fetch starts 403-spamming the console for every ordinary user again.

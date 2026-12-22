@@ -6281,10 +6281,7 @@
     "testing": "Testen...",
     "testConnection": "Testverbindung",
     "cancel": "Abbrechen",
-    "saving": "Speichern...",
-    "partnerWideInviteOnly": "Dieser Anbieter legt keine Konten an. Laden Sie Personen zuerst unter „Benutzer“ ein; danach können sie sich hier anmelden.",
-    "currentRoleNameUnknown": "Aktuelle Rolle (Name nicht verfügbar)",
-    "testAfterSaving": "Die Verbindung kann nach dem Speichern getestet werden."
+    "saving": "Speichern..."
   },
   "ssoProviderList": {
     "active": "Aktiv",
@@ -6329,11 +6326,14 @@
     "cancel": "Abbrechen",
     "connectionTestResult": "Ergebnis des Verbindungstests",
     "testing": "Testen",
+    "connectionSuccessful": "Verbindung erfolgreich",
     "discoveredEndpoints": "Erkannte Endpunkte:",
     "issuer": "Emittent:",
     "auth": "Authentifizierung:",
     "token": "Token:",
     "userInfo": "Benutzerinfo:",
+    "connectionFailed": "Verbindung fehlgeschlagen",
+    "pleaseVerifyYourIssuerURLAndCredentialsAreCorrect": "Bitte überprüfen Sie, ob Ihr Aussteller URL und Ihre Anmeldeinformationen korrekt sind.",
     "close": "Schließen",
     "failedToUpdateProviderStatus": "Der Anbieterstatus konnte nicht aktualisiert werden",
     "failedToDeleteProvider": "Anbieter konnte nicht gelöscht werden",
@@ -6346,6 +6346,7 @@
     "updateTheSSOProviderConfiguration": "Aktualisieren Sie die SSO-Anbieterkonfiguration.",
     "deleting": "Löschen...",
     "deleteProvider": "Anbieter löschen",
+    "providerConfigurationIsValid": "Die Anbieterkonfiguration ist gültig.",
     "unableToConnectToTheIdentityProvider": "Es kann keine Verbindung zum Identitätsanbieter hergestellt werden.",
     "testFailed": "Test fehlgeschlagen",
     "createProvider": "Anbieter erstellen",
@@ -9433,15 +9434,5 @@
       "saveError": "Hinweis konnte nicht gespeichert werden",
       "loadFailed": "Hinweis konnte nicht geladen werden"
     }
-  },
-  "ssoTestResult": {
-    "issuerReached": "Aussteller erreicht",
-    "signInNotTested": "Breeze hat die öffentlichen Einstellungen des Ausstellers gelesen. Die Anmeldung wurde nicht getestet: Client-ID, Client-Secret und Callback-Adresse wurden nicht ausprobiert.",
-    "issuerNotReached": "Der Aussteller konnte nicht gelesen werden",
-    "checkIssuer": "Prüfen Sie die Aussteller-URL. Sonst wurde nichts getestet.",
-    "nothingTested": "Es wurde nichts getestet",
-    "noIssuer": "Der Anbieter hat keine Aussteller-URL. Geben Sie sie ein, speichern Sie und testen Sie erneut.",
-    "savedSettingsTested": "Getestet wurden die gespeicherten Einstellungen. Nicht gespeicherte Änderungen waren nicht Teil des Tests.",
-    "testNotRun": "Der Test wurde nicht ausgeführt"
   }
 }

@@ -3839,6 +3839,8 @@
   "settings.ssoProvidersPage.addProvider",
   "settings.ssoProvidersPage.anErrorOccurred",
   "settings.ssoProvidersPage.areYouSureYouWantToDelete",
+  "settings.ssoProvidersPage.connectionFailed",
+  "settings.ssoProvidersPage.connectionSuccessful",
   "settings.ssoProvidersPage.connectionTestResult",
   "settings.ssoProvidersPage.createProvider",
   "settings.ssoProvidersPage.deleteProvider",

@@ -2,7 +2,6 @@ import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useMemo, useState } from 'react';
 import { FilterSelect } from '../shared/FilterSelect';
-import { EntityLink } from '../shared/EntityLink';
 
 export type SsoProvider = {
   id: string;
@@ -16,9 +15,6 @@ export type SsoProvider = {
   // Set for partner-wide providers used for technician login (#2183). When
   // present, the row shows a "Partner" badge.
   partnerId?: string | null;
-  // The owning organization, sent when all organizations are in view.
-  orgId?: string | null;
-  orgName?: string | null;
   // Which callback address the provider's sign-ins return to. 'shared' marks a
   // provider created before per-provider redirect URIs that has not switched.
   redirectUriMode?: 'shared' | 'per_provider';
@@ -86,8 +82,6 @@ export default function SsoProviderList({
     });
   }, [providers, query, statusFilter]);
 
-  const showOrganization = providers.some(p => !!p.orgName);
-
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -124,7 +118,6 @@ export default function SsoProviderList({
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3">{t('ssoProviderList.name')}</th>
-              {showOrganization && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
               <th className="px-4 py-3">{t('ssoProviderList.type')}</th>
               <th className="px-4 py-3">{t('ssoProviderList.status')}</th>
               <th className="px-4 py-3">{t('ssoProviderList.enforceSSO')}</th>
@@ -135,7 +128,7 @@ export default function SsoProviderList({
           <tbody className="divide-y">
             {filteredProviders.length === 0 ? (
               <tr>
-                <td colSpan={showOrganization ? 7 : 6} className="px-4 py-12 text-center">
+                <td colSpan={6} className="px-4 py-12 text-center">
                   {providers.length === 0 ? (
                     <div className="space-y-2">
                       <div className="mx-auto h-12 w-12 rounded-full bg-muted flex items-center justify-center">
@@ -191,13 +184,6 @@ export default function SsoProviderList({
                         )}
                       </div>
                     </td>
-                    {showOrganization && (
-                      <td className="px-4 py-3 text-sm" data-testid="sso-provider-org">
-                        {provider.orgId && provider.orgName
-                          ? <EntityLink kind="org" id={provider.orgId} name={provider.orgName} tone="muted" />
-                          : t('customFieldsPage.ownerScope.allOrganizations')}
-                      </td>
-                    )}
                     <td className="px-4 py-3 text-sm">
                       <span className="inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium">
                         {typeLabels[provider.type]}
