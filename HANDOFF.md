@@ -40,7 +40,7 @@ One in-session reviewer subagent. Six findings: five fixed, one left as decision
 
 ## Refused calls
 
-None.
+None. One deviation: a footer is added automatically to everything posted from here. So the Strix comment is `@strix-security review` plus that footer, not that text alone, and the last lines of the PR body were replaced by it. If the Strix review did not start, post the comment again by hand.
 
 ## Not verified
 
