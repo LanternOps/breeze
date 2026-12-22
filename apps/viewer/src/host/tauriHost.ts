@@ -1,0 +1,113 @@
+import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { open } from '@tauri-apps/plugin-shell';
+import type { RemoteDesktopHost } from '@breeze/remote-desktop-ui';
+import { createTauriClipboardIO } from '../lib/clipboardIO';
+import { getTauriPrefsStore } from '../lib/devicePrefs';
+import { createNativeSessionEnd } from '../lib/nativeSessionEnd';
+
+type Invoke = (cmd: string, args?: Record<string, unknown> | Uint8Array) => Promise<unknown>;
+
+/** The part of the Tauri window the host uses. */
+export interface WebviewWindowLike {
+  listen(event: string, handler: () => void): Promise<() => void>;
+}
+
+export interface TauriHostDeps {
+  invoke?: Invoke;
+  window?: () => WebviewWindowLike;
+}
+
+/**
+ * The native viewer as a RemoteDesktopHost (#12355). Create one per window and
+ * keep it: DesktopViewer re-runs its effects when the host changes.
+ */
+export function createTauriHost({
+  invoke = tauriInvoke,
+  window: currentWindow = getCurrentWebviewWindow,
+}: TauriHostDeps = {}): RemoteDesktopHost {
+  return {
+    kind: 'tauri',
+    transports: { websocketFallback: true, vncSwitch: true },
+    clipboard: createTauriClipboardIO(),
+
+    async readPasteText() {
+      try {
+        // Use Tauri native clipboard to bypass macOS "Allow Paste" prompt
+        const { readText } = await import('@tauri-apps/plugin-clipboard-manager');
+        return await readText();
+      } catch (tauriErr) {
+        console.warn('Tauri clipboard read failed, trying browser API:', tauriErr);
+        try {
+          return await navigator.clipboard.readText();
+        } catch (browserErr) {
+          console.warn('Browser clipboard read also failed:', browserErr);
+          return null;
+        }
+      }
+    },
+
+    // Opened on first use. An unavailable store (logged once by
+    // getTauriPrefsStore) means defaults, and writes are dropped.
+    prefs: {
+      get: async (key) => (await getTauriPrefsStore())?.get(key),
+      set: async (key, value) => { await (await getTauriPrefsStore())?.set(key, value); },
+    },
+
+    // Window title set from Rust in update_session_hostname
+    setTitle(hostname) {
+      invoke('update_session_hostname', { hostname }).catch((err) => {
+        console.warn('Failed to update session hostname:', err);
+      });
+    },
+
+    registerSession(sessionId) {
+      invoke('register_session', { sessionId }).catch((err) => {
+        console.error('Failed to register desktop session:', err);
+      });
+    },
+
+    unregisterSession(during) {
+      invoke('unregister_session').catch((err) => {
+        console.error(`Failed to unregister desktop session${during ? ` on ${during}` : ''}:`, err);
+      });
+    },
+
+    registerDevice(deviceId, mode = 'desktop') {
+      invoke('register_device', { deviceId }).catch((err) => {
+        console.error(`Failed to register ${mode} device:`, err);
+      });
+    },
+
+    // #12129: tells the native close hook which session to end when the window
+    // closes.
+    sessionEnd: createNativeSessionEnd(invoke),
+
+    // #12129: Rust owns the close. Do NOT use the window's own close listener
+    // here: with one registered, Tauri holds every close until the page
+    // destroys the window itself, which a hung page never does.
+    onCloseRequested(handler) {
+      let disposed = false;
+      let unlisten: (() => void) | undefined;
+      currentWindow().listen('session-window-closing', () => {
+        void handler();
+      }).then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      }).catch((err) => {
+        console.warn('Could not listen for the window closing:', err);
+      });
+      return () => {
+        disposed = true;
+        unlisten?.();
+      };
+    },
+
+    // The save command picks the folder and the file name itself.
+    async saveScreenshot(bytes) {
+      return (await invoke('save_screenshot', bytes)) as string;
+    },
+
+    openExternal: (url) => open(url),
+  };
+}
