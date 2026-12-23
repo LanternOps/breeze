@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/breeze-rmm/agent/internal/cmdstore"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/websocket"
@@ -132,7 +134,15 @@ type intakeAgentProcess struct {
 	store *hookedStore
 	runs  *executions
 	root  string
+	// deliveries are those that a test started and need not have waited for.
+	deliveries sync.WaitGroup
 }
+
+// background runs run, which hands the agent a command, on a goroutine of its
+// own. A test starts every such goroutine here, not with a go statement: the
+// result can be stored after the test has ended, and the process's cleanup waits
+// for that before the directory is removed.
+func (p *intakeAgentProcess) background(run func()) { p.deliveries.Go(run) }
 
 // startIntakeProcess starts the agent on root as the constructor does: outbox,
 // store, import and recovery. Commands of deliveryTestType run run, which may
@@ -154,11 +164,24 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 	h.pool = workerpool.New(1, 64)
 	h.recoverCommands()
 	guard := h.commandJournal.store
+	p := &intakeAgentProcess{Heartbeat: h, store: store, runs: runs, root: root}
 	t.Cleanup(func() {
 		// Whatever still writes to this directory has to be through with it before
-		// it is removed: first the commands that run or are queued.
+		// it is removed: first the deliveries on their way in, while the pool still
+		// takes their commands, then the commands that run or are queued.
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
+		delivered := make(chan struct{})
+		go func() {
+			defer close(delivered)
+			p.deliveries.Wait()
+			<-h.polled.Flushed()
+		}()
+		select {
+		case <-delivered:
+		case <-ctx.Done():
+			t.Error("a delivery never ended")
+		}
 		if h.pool != nil {
 			h.pool.StopAccepting()
 			h.pool.Drain(ctx)
@@ -172,7 +195,6 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 		settled := make(chan struct{})
 		go func() {
 			defer close(settled)
-			<-h.polled.Flushed()
 			h.answers.Wait()
 			guard.lates.Wait()
 			<-guard.behind.Flushed()
@@ -185,7 +207,7 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 			t.Error("an answer or a late record was never dealt with")
 		}
 	})
-	return &intakeAgentProcess{Heartbeat: h, store: store, runs: runs, root: root}
+	return p
 }
 
 // restart is the next process on the same disk.
@@ -337,4 +359,29 @@ func acceptedOnDisk(t *testing.T, root, id string) bool {
 		}
 	}
 	return false
+}
+
+// A test can end while a delivery it started still waits. Its result is stored
+// after that, and the directory must not be removed before.
+func TestProcessCleanupWaitsForDeliveriesUnderWay(t *testing.T) {
+	for _, path := range []string{"websocket", "heartbeat"} {
+		t.Run(path, func(t *testing.T) {
+			var stored atomic.Bool
+			t.Run("a test that does not wait", func(t *testing.T) {
+				p := startIntakeProcess(t, newRestAPI(t, 403).URL, t.TempDir(), nil)
+				p.commandJournal.store.patient()
+				flush := p.resultOutbox.syncFile
+				p.resultOutbox.syncFile = func(f *os.File) error {
+					time.Sleep(200 * time.Millisecond) // a cleanup that does not wait is over by now
+					defer stored.Store(true)
+					return flush(f)
+				}
+				p.stall(t)
+				p.arrive(t, path, uuid.NewString(), deliveryTestType, p.commandJournal.Session())
+			})
+			if !stored.Load() {
+				t.Fatal("the directory was removed before the result was stored")
+			}
+		})
+	}
 }

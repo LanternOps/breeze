@@ -190,10 +190,10 @@ func TestQuestionsToAHangingStoreAreAnswered(t *testing.T) {
 	p.commandJournal.store.setWait(200 * time.Millisecond)
 	hung, release := hangLog(t)
 	first := make(chan struct{})
-	go func() {
+	p.background(func() {
 		defer close(first)
 		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
-	}()
+	})
 	<-hung
 	<-first
 	within(t, hangs, "the orphan watch", func() { p.commandJournal.RecoverOne(uuid.NewString(), p.resultOutbox) })
