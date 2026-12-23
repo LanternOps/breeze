@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/logging"
+	"github.com/breeze-rmm/agent/internal/observability"
 )
 
 var log = logging.L("tunnel")
@@ -24,6 +26,9 @@ const (
 // permanently shrinking the command worker pool (issue #2387). Tests shorten
 // the bound via the Session.writeTimeout field.
 const defaultWriteTimeout = 30 * time.Second
+
+// errRelayPanicked is reported when one of a session's goroutines panicked.
+var errRelayPanicked = errors.New("the relay of the tunnel failed")
 
 // DataCallback takes the data read from the TCP connection, in order, one call
 // at a time. The callee may keep data. It may block, which slows the target
@@ -170,8 +175,17 @@ func (s *Session) touch() {
 func (s *Session) start() {
 	gathered := newPieceBuffer()
 	readErr := make(chan error, 1)
-	go func() { readErr <- s.readLoop(gathered) }()
-	go s.sendLoop(gathered, readErr)
+	go func() {
+		// Sent whatever happens: sendLoop waits for it.
+		err := errRelayPanicked
+		defer func() { readErr <- err }()
+		defer observability.Recoverer("tunnel.readLoop")
+		err = s.readLoop(gathered)
+	}()
+	go func() {
+		defer observability.Recoverer("tunnel.sendLoop")
+		s.sendLoop(gathered, readErr)
+	}()
 }
 
 // readLoop gathers what the target sends until it closes, or the session does.
@@ -206,9 +220,13 @@ func (s *Session) readLoop(gathered *pieceBuffer) error {
 // of it. When the session is closed from this side, the rest is of no use to
 // anyone and is dropped.
 func (s *Session) sendLoop(gathered *pieceBuffer, readErr <-chan error) {
+	panicked := true
 	defer func() {
 		s.Close()
 		closeErr := <-readErr // the read ends with the connection, at the latest
+		if panicked {
+			closeErr = errRelayPanicked
+		}
 		// A recorded close reason (e.g. write timeout) is the true cause;
 		// the read error here is usually just its symptom.
 		if reason, ok := s.closeReason.Load().(error); ok {
@@ -222,6 +240,7 @@ func (s *Session) sendLoop(gathered *pieceBuffer, readErr <-chan error) {
 	for {
 		piece := gathered.next(s.done)
 		if piece == nil {
+			panicked = false
 			return
 		}
 		s.onData(s.ID, piece, s.done)

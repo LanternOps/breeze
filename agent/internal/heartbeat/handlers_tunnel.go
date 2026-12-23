@@ -140,7 +140,7 @@ func handleTunnelOpen(h *Heartbeat, cmd Command) tools.CommandResult {
 		}
 		if err := h.wsClient.SendResult(websocket.CommandResult{
 			Type:      "command_result",
-			CommandID: "tun-closed-" + tid,
+			CommandID: websocket.TunnelClosedPrefix + tid,
 			Status:    "completed",
 			Error:     errMsg,
 		}); err != nil {

@@ -85,6 +85,8 @@ type streamLanes struct {
 	endedOrder   []string
 	failures     streamFailureLog
 	pieceLogs    logging.RepeatLimit
+	// output is there for each tunnel with data on its way to the server.
+	output map[string]*tunnelOutput
 	// clock is replaced by tests.
 	clock func() time.Time
 }
@@ -402,7 +404,7 @@ func (c *Client) endTunnel(id, reason string) {
 	log.Warn("ending a tunnel: data could not be delivered", "tunnelId", id, "error", reason)
 	if err := c.SendResult(CommandResult{
 		Type:      "command_result",
-		CommandID: "tun-closed-" + id,
+		CommandID: TunnelClosedPrefix + id,
 		Status:    "completed",
 		Error:     "tunnel data could not be delivered: " + reason,
 	}); err != nil {

@@ -10,10 +10,10 @@ const (
 	gatherFor = 5 * time.Millisecond
 	// sendAtOnce is enough data to send without waiting for more.
 	sendAtOnce = 64 << 10
-	// maxPiece bounds one piece. The server refuses frames over 1 MB, and a slow
-	// uplink has to get a whole piece out before the websocket's write deadline,
-	// while everything else the agent sends waits behind it.
-	maxPiece = 128 << 10
+	// maxPiece bounds one piece. Everything else the agent sends waits for the
+	// piece that is being written: at 512 kbit/s 64 KiB take one second. With 128
+	// KiB a text message waited longer, on average, than with one message per read.
+	maxPiece = 64 << 10
 	// maxGathered bounds what a session holds until the websocket's queue takes
 	// it. When it is reached the target is not read any more, which slows it
 	// down; nothing is dropped.
