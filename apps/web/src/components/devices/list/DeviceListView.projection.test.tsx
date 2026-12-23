@@ -281,8 +281,9 @@ describe('DeviceListView page filter fields', () => {
     await loaded();
     fireEvent.click(screen.getByTestId('quick-add-compliant'));
     fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
-    fireEvent.click(await screen.findByTestId('sentence-add-condition-0'));
-    fireEvent.change(await screen.findByTestId('sentence-field-0-1'), { target: { value: 'patch.compliant' } });
+    fireEvent.click(within(await screen.findByTestId('device-filter-advanced-panel')).getByRole('button', { name: 'Condition' }));
+    fireEvent.click(screen.getAllByTestId('condition-field-button')[1]!);
+    fireEvent.click(screen.getByTestId('condition-field-patch.compliant'));
     await waitFor(() => expect(lastFilter()?.conditions).toHaveLength(2));
     expect(lastFilter()?.conditions.map((c) => (c as { operator: string }).operator)).toEqual(['equals', 'equals']);
   });

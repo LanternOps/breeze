@@ -89,11 +89,15 @@ export function ValueInput({
 
   // Multi-select for in/notIn/hasAny/hasAll
   if (['in', 'notIn', 'hasAny', 'hasAll'].includes(operator)) {
-    const arrayValue = Array.isArray(value) ? value.map(v => String(v)) : [];
+    const items = Array.isArray(value) ? value.map(v => String(v)) : [];
+    // An edit leaves blank items out: they are no option, hold nothing alone, and add rows to "any of".
+    // Beside the other texts of an exclusion or of "all of" one narrows the match, so it stays.
+    const keepBlank = !field?.enumValues && ['notIn', 'hasAll'].includes(operator) && items.some((v) => v.trim() !== '');
+    const edit = (next: string[]) => onChange(keepBlank ? next : next.filter((v) => v.trim() !== ''));
     return (
       <MultiValueInput
-        value={arrayValue}
-        onChange={onChange}
+        value={items}
+        onChange={edit}
         enumValues={field?.enumValues}
         labelOf={(v) => enumLabel(field, v, t)}
         className={className}
@@ -295,7 +299,7 @@ function MultiValueInput({
   className
 }: {
   value: string[];
-  onChange: (value: FilterValue) => void;
+  onChange: (value: string[]) => void;
   enumValues?: string[];
   labelOf: (value: string) => string;
   className?: string;

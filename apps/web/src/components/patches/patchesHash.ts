@@ -12,6 +12,7 @@
 import { OEM_DISPLAY_STATES, OEM_LANES, type OemDisplayState, type OemLane } from '@breeze/shared';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
+import { completeConditionsOnly } from '../shared/filter/completeConditionsOnly';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 
 /** Prefix of the compliance device list's hash keys (`devices.filters`, `devices.sort`, …). */
@@ -81,6 +82,25 @@ function unreadableSegment(hash: string, hashPrefix: string): string | null {
 }
 
 /**
+ * A filter the list holds because a condition in it has no value (`DeviceListView`),
+ * when it is not kept: the next organization's list holds too, without what the filter names.
+ */
+function heldSegment(hash: string, hashPrefix: string): string | null {
+  const { unreadableFilter } = parseListHash(hash, { hashPrefix, knownTabs: PATCHES_TABS });
+  return unreadableFilter === undefined && heldFilterValue(hash, hashPrefix) ? `${hashPrefix}.filters=${encodeURIComponent('old:filter')}` : null;
+}
+
+/**
+ * The link value of a filter the list holds: one that cannot be read, or one with a condition
+ * without a value. A link's own `status=` or `state=` does not take its place.
+ */
+export function heldFilterValue(hash: string, hashPrefix: string): string | undefined {
+  const { filter, unreadableFilter } = parseListHash(hash, { hashPrefix, knownTabs: PATCHES_TABS });
+  if (unreadableFilter !== undefined) return unreadableFilter;
+  return filter && !completeConditionsOnly('')(filter).ok ? encodeListFilter(filter) : undefined;
+}
+
+/**
  * The compliance list's filter when it means the same in every organization:
  * only conditions on patch state. One that names a site, a group or an
  * organization, or any other field, is not kept.
@@ -117,26 +137,35 @@ function orgAgnosticVendorListFilter(hash: string): FilterConditionGroup | null 
  * A filter that cannot be read is kept as it is, so the list goes on holding.
  */
 export function orgAgnosticPatchesHash(hash: string): string | null {
-  const { tab, status } = parsePatchesHash(hash);
+  const { tab } = parsePatchesHash(hash);
   if (tab === null || tab === 'compliance') {
     const unreadable = unreadableSegment(hash, COMPLIANCE_LIST_HASH_PREFIX);
     if (unreadable) return `compliance&${unreadable}`;
   }
   const listFilter = tab === null || tab === 'compliance' ? orgAgnosticListFilter(hash) : null;
   if (listFilter) return `compliance&${COMPLIANCE_LIST_HASH_PREFIX}.filters=${encodeListFilter(listFilter)}`;
-  const keptTab = tab ?? (status ? 'compliance' : null);
+  if (tab === null || tab === 'compliance') {
+    const held = heldSegment(hash, COMPLIANCE_LIST_HASH_PREFIX);
+    if (held) return `compliance&${held}`;
+  }
+  // A status link the list has not adopted yet; one it does not know is kept too, so the list goes on holding.
+  const linked = parseHashGrammar(hash, PATCHES_TABS).params.status?.filter((value) => value !== 'all') ?? [];
+  const keptTab = tab ?? (linked.length > 0 ? 'compliance' : null);
   if (!keptTab) return null;
   if (keptTab === 'vendor-updates') {
     const unreadable = unreadableSegment(hash, VENDOR_UPDATES_LIST_HASH_PREFIX);
     if (unreadable) return `${keptTab}&${unreadable}`;
     const vendorFilter = orgAgnosticVendorListFilter(hash);
     if (vendorFilter) return `${keptTab}&${VENDOR_UPDATES_LIST_HASH_PREFIX}.filters=${encodeListFilter(vendorFilter)}`;
+    const held = heldSegment(hash, VENDOR_UPDATES_LIST_HASH_PREFIX);
+    if (held) return `${keptTab}&${held}`;
     // A link not adopted yet (the tab adopts it when it opens, and holds on a value it does not know).
     const { params } = parseHashGrammar(hash, PATCHES_TABS);
     return writeHashKeys(`#${keptTab}`, { state: params.state ?? null, lane: params.lane ?? null }, PATCHES_TABS).slice(1);
   }
   // The status is a compliance-tab filter; on any other tab it means nothing.
-  return status && keptTab === 'compliance' ? `${keptTab}&status=${status}` : keptTab;
+  if (keptTab !== 'compliance' || linked.length === 0) return keptTab;
+  return writeHashKeys('#compliance', { status: linked }, PATCHES_TABS).slice(1);
 }
 
 /** A standalone compliance-tab hash for a link: `#compliance[&status=…]`. */

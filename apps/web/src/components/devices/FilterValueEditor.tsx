@@ -14,7 +14,7 @@
 // Spec section 4.2 — when the field is `software.installed` /
 // `software.notInstalled` and softwareOptions are provided, render a
 // multi-select chip list with All/Any combinator.
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   FilterCondition,
@@ -66,16 +66,8 @@ export function FilterValueEditor({
   const { t } = useTranslation('devices');
   const op = condition.operator;
 
-  // If the chosen field doesn't support the current operator (e.g. when
-  // switching field types), snap to the first valid operator.
-  useEffect(() => {
-    if (!field.operators.includes(op)) {
-      const nextOp = field.operators[0];
-      onChange({ ...condition, operator: nextOp, value: defaultFilterValue(field, nextOp) });
-    }
-    // Intentionally keyed on field.key only: snap the operator when the field
-    // changes, not on every onChange/condition identity change.
-  }, [field.key]);
+  // Drawing the editor never calls `onChange`: only something a person does changes a filter. An
+  // operator the field does not take is shown as it is stored until another one is chosen.
 
   const setOp = (nextOp: FilterOperator) => {
     // below / atLeast / equals all take the same { name, version } value: keep what was typed.
@@ -151,7 +143,7 @@ export function FilterValueEditor({
         onChange={e => setOp(e.target.value as FilterOperator)}
         className="rounded border bg-background px-2 py-1 text-sm"
       >
-        {field.operators.map(o => (
+        {(field.operators.includes(op) ? field.operators : [op, ...field.operators]).map(o => (
           <option key={o} value={o}>{operatorLabel(o)}</option>
         ))}
       </select>
@@ -166,12 +158,17 @@ export function FilterValueEditor({
   );
 }
 
+/** The ids or names a picker's condition holds. A blank one names nothing, and the server takes none beside the others. */
+const heldNames = (value: FilterValue | undefined): string[] =>
+  (Array.isArray(value) ? value.map(String) : typeof value === 'string' ? [value] : []).filter((v) => v.trim() !== '');
+
 // Searchable multi-select that renders names + stores UUIDs as condition.value.
 // Always stores an array, so the operator is `in` or `notIn`. The scalar forms
 // (`equals` / `notEquals`) are collapsed to in([one]) / notIn([one]) when the
 // selection is edited, which is equivalent in the filter engine. Negation is
 // preserved on every edit: resetting it to `in` would silently turn an
-// exclusion into an inclusion.
+// exclusion into an inclusion. Any other stored operator (a text match from a
+// link) is shown as it is; its value need not be ids, so a pick starts over.
 interface NamedMultiSelectProps {
   field: FilterFieldDefinition;
   label: string;
@@ -183,38 +180,39 @@ interface NamedMultiSelectProps {
 function NamedMultiSelect({ field, label, options, condition, onChange, testId }: NamedMultiSelectProps) {
   const { t } = useTranslation('devices');
   const [q, setQ] = useState('');
-  const selected: string[] = Array.isArray(condition.value)
-    ? (condition.value as string[])
-    : typeof condition.value === 'string' && condition.value
-      ? [condition.value]
-      : [];
+  const selected = heldNames(condition.value);
   const filtered = useMemo(() => {
     const lc = q.toLowerCase().trim();
     return lc ? options.filter(o => o.name.toLowerCase().includes(lc)) : options;
   }, [q, options]);
   const negated = condition.operator === 'notIn' || condition.operator === 'notEquals';
+  const holdsIds = negated || condition.operator === 'in' || condition.operator === 'equals';
   const setSelection = (next: string[], nextNegated: boolean = negated) => {
     onChange({ ...condition, operator: nextNegated ? 'notIn' : 'in', value: next });
   };
   const toggle = (id: string) => {
-    setSelection(selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id]);
+    if (selected.includes(id)) setSelection(selected.filter(x => x !== id));
+    else setSelection(holdsIds ? [...selected, id] : [id]);
   };
   // Only offer the any-of / none-of choice when the field supports both.
   const canNegate = field.operators.includes('in') && field.operators.includes('notIn');
+  const offered: FilterOperator[] = canNegate ? ['in', 'notIn'] : ['in'];
+  const shown: FilterOperator = holdsIds ? (negated ? 'notIn' : 'in') : condition.operator;
   const byId = useMemo(() => new Map(options.map(o => [o.id, o.name])), [options]);
   return (
     <div className="flex flex-col gap-2" data-testid={testId}>
-      {canNegate && (
+      {(canNegate || !offered.includes(shown)) && (
         <>
           <label className="text-xs font-medium text-muted-foreground">{t('filterValueEditor.operator')}</label>
           <select
             data-testid="filter-operator-select"
-            value={negated ? 'notIn' : 'in'}
-            onChange={e => setSelection(selected, e.target.value === 'notIn')}
+            value={shown}
+            onChange={e => setSelection(holdsIds ? selected : [], e.target.value === 'notIn')}
             className="rounded border bg-background px-2 py-1 text-sm"
           >
-            <option value="in">{operatorLabel('in')}</option>
-            <option value="notIn">{operatorLabel('notIn')}</option>
+            {(offered.includes(shown) ? offered : [shown, ...offered]).map(o => (
+              <option key={o} value={o}>{operatorLabel(o)}</option>
+            ))}
           </select>
         </>
       )}
@@ -287,17 +285,21 @@ interface SoftwareMultiSelectProps {
 function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts, onSearch }: SoftwareMultiSelectProps) {
   const { t } = useTranslation('devices');
   const [q, setQ] = useState('');
-  const selected: string[] = Array.isArray(condition.value)
-    ? (condition.value as string[])
-    : typeof condition.value === 'string' && condition.value
-      ? [condition.value]
-      : [];
-  const combinator: 'all' | 'any' = condition.operator === 'hasAll' ? 'all' : 'any';
+  const selected = heldNames(condition.value);
+  // One name with `equals`, and a new row with no name yet, read as "any of"; a text match reads as itself.
+  const isAny =
+    ['hasAny', 'in', 'equals'].includes(condition.operator) ||
+    (selected.length === 0 && field.operators.includes(condition.operator));
+  const combinator: 'all' | 'any' | null = condition.operator === 'hasAll' ? 'all' : isAny ? 'any' : null;
+  // "All" only where the field takes it, or where it is what the condition holds.
+  const showAll = field.operators.includes('hasAll') || combinator === 'all';
+  // A text match holds no program names, and an exclusion must not turn into its opposite: a pick starts over.
+  const names = combinator === null ? [] : selected;
   const setCombinator = (next: 'all' | 'any') => {
-    onChange({ ...condition, operator: next === 'all' ? 'hasAll' : 'hasAny', value: selected });
+    onChange({ ...condition, operator: next === 'all' ? 'hasAll' : 'hasAny', value: names });
   };
   const toggle = (name: string) => {
-    const nextSel = selected.includes(name) ? selected.filter(x => x !== name) : [...selected, name];
+    const nextSel = selected.includes(name) ? names.filter(x => x !== name) : [...names, name];
     const op: FilterOperator = condition.operator === 'hasAll' ? 'hasAll' : 'hasAny';
     onChange({ ...condition, operator: op, value: nextSel });
   };
@@ -311,15 +313,22 @@ function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts
     <div className="flex flex-col gap-2" data-testid="filter-software-picker">
       <div className="flex items-center gap-2">
         <label className="text-xs font-medium text-muted-foreground">{field.label}</label>
+        {combinator === null && (
+          <span className="text-xs" data-testid="filter-software-operator">{operatorLabel(condition.operator)}</span>
+        )}
         <div className="ml-auto inline-flex overflow-hidden rounded border text-[10px]">
+          {showAll && (
+            <button
+              type="button"
+              aria-pressed={combinator === 'all'}
+              data-testid="filter-software-all"
+              onClick={() => setCombinator('all')}
+              className={`px-2 py-0.5 ${combinator === 'all' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
+            >{t('common:labels.all')}</button>
+          )}
           <button
             type="button"
-            data-testid="filter-software-all"
-            onClick={() => setCombinator('all')}
-            className={`px-2 py-0.5 ${combinator === 'all' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
-          >{t('common:labels.all')}</button>
-          <button
-            type="button"
+            aria-pressed={combinator === 'any'}
             data-testid="filter-software-any"
             onClick={() => setCombinator('any')}
             className={`px-2 py-0.5 ${combinator === 'any' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}

@@ -448,7 +448,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Scope badge** (`shared/ScopeBadge.tsx`): a 12px icon plus a label; organization is neutral, partner-wide is a primary tint, system is neutral with a package icon.
 - **Count badge:** fully round, `warning/15` fill, `warning-strong` tabular text (`shared/OverflowTabs.tsx`).
 - **Beta** (`shared/MaturityBadge.tsx`): the only maturity label. `feature` key from `@breeze/shared` `FEATURE_MATURITY`; never hand-write a Beta/Alpha/Preview chip.
-- **Filter chips** (`devices/FilterChipBar.tsx`): bordered `muted` pills inside a bordered `bg-card` well; the chip/advanced mode toggle is a segmented control whose selected half fills primary.
+- **Filter chips** (`shared/filter/FilterBar.tsx`, `ActiveChips.tsx`; device lists use its preset `devices/DeviceFilterToolbar.tsx`): bordered `muted` pills under the row of search, one-click filters, Add filter, Groups and Advanced; a condition with no value or one the list cannot take is dashed `warning`.
 
 ### Cards / Containers
 - **Corner Style:** 8px.
