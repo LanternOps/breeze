@@ -54,29 +54,14 @@ func ComputerActionWithCapture(payload map[string]any, capFn CaptureFunc) Comman
 		return NewErrorResult(err, time.Since(start).Milliseconds())
 	}
 
-	// The AI sends coordinates in screenshot image space (e.g., 1920x1080
-	// after scaling). If the actual screen is larger (e.g., 2560x1440),
-	// we need to scale the coordinates up. The AI can provide the image
-	// dimensions via coordinateSpaceWidth/Height so we know what to scale from.
-	coordW := GetPayloadInt(payload, "coordinateSpaceWidth", 0)
-	coordH := GetPayloadInt(payload, "coordinateSpaceHeight", 0)
-	if coordW > 0 && coordH > 0 {
-		// Get actual screen resolution for the target monitor
-		screenW, screenH := desktop.GetScreenResolution(monitor)
-		if screenW > 0 && screenH > 0 && (screenW != coordW || screenH != coordH) {
-			scaleX := float64(screenW) / float64(coordW)
-			scaleY := float64(screenH) / float64(coordH)
-			origX, origY := x, y
-			x = int(float64(x) * scaleX)
-			y = int(float64(y) * scaleY)
-			slog.Debug("scaled coordinates from image to screen space",
-				"origX", origX,
-				"origY", origY,
-				"scaledX", x, "scaledY", y,
-				"coordSpace", fmt.Sprintf("%dx%d", coordW, coordH),
-				"screenSpace", fmt.Sprintf("%dx%d", screenW, screenH),
-			)
-		}
+	// Read once, so that the size used here and the origin added later belong
+	// to the same desktop.
+	secureDesktop := false
+	if isPointerAction(action) {
+		secureDesktop = inputOS == "windows" && onSecureDesktop()
+		x, y = pictureToDisplay(monitor, secureDesktop, x, y,
+			GetPayloadInt(payload, "coordinateSpaceWidth", 0),
+			GetPayloadInt(payload, "coordinateSpaceHeight", 0))
 	}
 
 	// Clamp capture delay
@@ -89,7 +74,7 @@ func ComputerActionWithCapture(payload map[string]any, capFn CaptureFunc) Comman
 
 	// Execute the input action (skip for screenshot-only)
 	if action != "screenshot" {
-		if err := executeInputAction(monitor, action, x, y, text, key, modifiers, scrollDelta); err != nil {
+		if err := executeInputAction(monitor, secureDesktop, action, x, y, text, key, modifiers, scrollDelta); err != nil {
 			return NewErrorResult(fmt.Errorf("input action %q failed: %w", action, err), time.Since(start).Milliseconds())
 		}
 
@@ -142,11 +127,13 @@ func validateComputerActionInput(text, key string, modifiers []string) (string, 
 
 // Test seams.
 var (
-	newInputHandler  = desktop.NewInputHandler
-	screenOrigin     = desktop.GetScreenOrigin
-	findScreenOrigin = desktop.FindScreenOrigin
-	onSecureDesktop  = desktop.OnSecureInputDesktop
-	inputOS          = runtime.GOOS
+	newInputHandler    = desktop.NewInputHandler
+	screenOrigin       = desktop.GetScreenOrigin
+	findScreenOrigin   = desktop.FindScreenOrigin
+	onSecureDesktop    = desktop.OnSecureInputDesktop
+	captureSize        = desktop.CaptureSize
+	primaryCaptureSize = desktop.PrimaryCaptureSize
+	inputOS            = runtime.GOOS
 )
 
 // isPointerAction reports whether action uses x and y.
@@ -158,16 +145,61 @@ func isPointerAction(action string) bool {
 	return false
 }
 
-// windowsPointerTarget moves x and y from the screenshot of the given display
-// to the virtual screen. It adds the origin itself because the Windows handler
+// pictureToDisplay scales x and y from the picture the AI aimed in to pixels of
+// the display, relative to the display's top-left corner.
+//
+// Without a coordinate space (spaceW x spaceH) x and y are positions in the
+// picture a screenshot of that display would return now. The agent works out
+// that picture's size itself, from the display's size and pictureSize: the
+// caller only sees the picture (#15114). A coordinate space in the payload is
+// used instead when it is given.
+//
+// On a Windows secure desktop the picture shows the primary display whatever
+// display was asked for. A display whose size is not known is not scaled.
+func pictureToDisplay(monitor int, secureDesktop bool, x, y, spaceW, spaceH int) (int, int) {
+	var displayW, displayH int
+	var err error
+	if secureDesktop {
+		displayW, displayH, err = primaryCaptureSize()
+	} else {
+		displayW, displayH, err = captureSize(monitor)
+	}
+	if err != nil {
+		slog.Warn("cannot read the display size, pointer position is not scaled",
+			"monitor", monitor, "secureDesktop", secureDesktop, "error", err.Error())
+		return x, y
+	}
+	if spaceW <= 0 || spaceH <= 0 {
+		spaceW, spaceH, _ = pictureSize(displayW, displayH)
+	}
+	if spaceW == displayW && spaceH == displayH {
+		return x, y
+	}
+	scaledX, scaledY := scalePosition(x, spaceW, displayW), scalePosition(y, spaceH, displayH)
+	slog.Debug("scaled pointer position from picture to display",
+		"x", x, "y", y, "scaledX", scaledX, "scaledY", scaledY,
+		"picture", fmt.Sprintf("%dx%d", spaceW, spaceH),
+		"display", fmt.Sprintf("%dx%d", displayW, displayH))
+	return scaledX, scaledY
+}
+
+// scalePosition maps pixel v of a from-pixel axis to a to-pixel axis: the pixel
+// ScaleImageFast took it from. A v outside the axis counts as its nearest edge,
+// so the result is always on the display.
+func scalePosition(v, from, to int) int {
+	return min(max(v, 0), from-1) * to / from
+}
+
+// windowsPointerTarget moves x and y, pixels of the given display, to the
+// virtual screen. It adds the origin itself because the Windows handler
 // applies SetDisplayOffset only to viewer events (HandleEvent), not to the
 // Send* calls used here (#15100). Without an origin a display other than 0 is
 // refused: the input would land on the wrong display.
 //
-// On a secure desktop x and y already are the position: the picture is taken
+// On a secure desktop x and y already are the position: the frame is captured
 // from the primary display's origin whatever display was asked for.
-func windowsPointerTarget(monitor, x, y int) (int, int, error) {
-	if onSecureDesktop() {
+func windowsPointerTarget(monitor int, secureDesktop bool, x, y int) (int, int, error) {
+	if secureDesktop {
 		return x, y, nil
 	}
 	originX, originY, err := findScreenOrigin(monitor)
@@ -180,16 +212,16 @@ func windowsPointerTarget(monitor, x, y int) (int, int, error) {
 	return x + originX, y + originY, nil
 }
 
-func executeInputAction(monitor int, action string, x, y int, text, key string, modifiers []string, scrollDelta int) error {
+func executeInputAction(monitor int, secureDesktop bool, action string, x, y int, text, key string, modifiers []string, scrollDelta int) error {
 	if inputOS == "windows" && isPointerAction(action) {
 		var err error
-		if x, y, err = windowsPointerTarget(monitor, x, y); err != nil {
+		if x, y, err = windowsPointerTarget(monitor, secureDesktop, x, y); err != nil {
 			return err
 		}
 	}
 
 	input := newInputHandler("user_session")
-	// x and y are relative to the screenshot, which on Linux shows only the
+	// x and y are relative to the captured frame, which on Linux shows only the
 	// selected monitor (#13052).
 	if inputOS == "linux" {
 		input.SetDisplayOffset(screenOrigin(monitor))
