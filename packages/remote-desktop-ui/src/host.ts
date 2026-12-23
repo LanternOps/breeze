@@ -27,7 +27,10 @@ export interface RemoteDesktopHost {
    */
   transports: { websocketFallback: boolean; vncSwitch: boolean };
   clipboard: LocalClipboardIO;
-  /** The text to paste as keystrokes; null when the clipboard cannot be read. */
+  /**
+   * The text to paste as keystrokes; null when the clipboard cannot be read.
+   * Rejects with ClipboardReadRefusedError when the browser does not allow it.
+   */
   readPasteText(): Promise<string | null>;
   prefs: PrefsStore;
   setTitle(hostname: string): void;
@@ -74,7 +77,9 @@ export interface RemoteDesktopHost {
   /**
    * Watches the remote video. `attach` is called for each new WebRTC video
    * track and returns its detach; neither may throw. With it, no keyboard,
-   * pointer or paste input reaches the remote until `markFirstFrame()` was called for the current track, so it is only for a
+   * pointer or paste input reaches the remote until `markFirstFrame()` was
+   * called for the current track, and during a monitor switch until
+   * `framePresented()` reported a frame of the new monitor, so it is only for a
    * host without the other transports. Session controls are not input and work
    * before any picture, "Block remote input" among them.
    * It also gives the component the whole teardown, as `lifecycle` does.
@@ -104,8 +109,23 @@ export interface PeerMediaContext {
   requestKeyframe(): void;
   /** The first frame of this track is on screen: opens input. */
   markFirstFrame(): void;
+  /**
+   * A frame of this track is on screen. Call it for every one, the first
+   * included: without it a monitor switch never opens input again.
+   */
+  framePresented(frame: PresentedFrame): void;
   /** The video cannot be used: ends the session, with no reconnect. */
   failTerminal(kind: MediaFailure): void;
+}
+
+/** A frame on the screen. The times are those of `performance.now()`. */
+export interface PresentedFrame {
+  width: number;
+  height: number;
+  /** When it was shown; the earliest possible time where the host cannot tell exactly. */
+  presentedAt: number;
+  /** When its last packet arrived; left out where the browser does not say. */
+  receivedAt?: number;
 }
 
 /** The same device was opened elsewhere, or the operator signed out. */
