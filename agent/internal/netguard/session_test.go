@@ -21,11 +21,11 @@ func TestBegin_SelectsNonPrimaryMatch(t *testing.T) { // review focus 3
 	w := newWorld(t, att("Wi-Fi", 7, "10.1.2.57/24", "10.1.2.100", true), att("Ethernet", 4, "192.168.1.57/24", "192.168.1.1", false))
 	w.setProof(4, goodMAC)
 	servers := []netip.AddrPort{netip.MustParseAddrPort("192.168.1.1:53")}
-	readNameservers = func(_ context.Context, index uint32) []netip.AddrPort {
+	readNameservers = func(_ context.Context, index uint32) nameservers {
 		if index != 4 {
 			t.Errorf("read the DNS servers of interface %d", index)
 		}
-		return servers
+		return nameservers{servers: servers, own: true}
 	}
 	b := begin(t).Binding()
 	if b.InterfaceIndex != 4 || b.InterfaceName != "Ethernet" || b.SourceAddress != addr("192.168.1.57") || b.GatewayID != "g-1" || b.NetworkID != "n-1" ||
@@ -43,9 +43,9 @@ func TestBegin_DNSReadThatHangsCostsOnlyTheNames(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld(t, att("Ethernet", 4, "192.168.1.57/24", "192.168.1.1", true))
 		w.setProof(4, goodMAC)
-		readNameservers = func(ctx context.Context, _ uint32) []netip.AddrPort {
+		readNameservers = func(ctx context.Context, _ uint32) nameservers {
 			<-ctx.Done()
-			return nil
+			return nameservers{}
 		}
 		s, err := Begin(context.Background(), []ExpectedGateway{gwA})
 		if err != nil {
@@ -422,14 +422,15 @@ func TestNameservers(t *testing.T) {
 		index uint32
 		err   error
 		want  []netip.AddrPort
+		own   bool
 	}{
-		"own servers only":           {rows: all, index: 4, want: list("192.168.1.1:53")},
+		"own servers only":           {rows: all, index: 4, want: list("192.168.1.1:53"), own: true},
 		"system-wide when none":      {rows: []networkcontext.ResolverRow{row("127.0.0.53", &eth), row("10.1.2.100", &wifi), row("203.0.113.20", nil)}, index: 4, want: list("203.0.113.20:53")},
 		"only a stub":                {rows: []networkcontext.ResolverRow{row("127.0.0.53", nil)}, index: 4},
 		"unknown interface":          {rows: all, index: 9},
-		"rows beside an error count": {rows: all, index: 7, err: errors.New("partial"), want: list("10.1.2.100:53")},
+		"rows beside an error count": {rows: all, index: 7, err: errors.New("partial"), want: list("10.1.2.100:53"), own: true},
 	} {
-		if got := nameserversFrom(context.Background(), nameReader{resolvers: c.rows, err: c.err}, c.index); !slices.Equal(got, c.want) {
+		if got := nameserversFrom(context.Background(), nameReader{resolvers: c.rows, err: c.err}, c.index); !slices.Equal(got.servers, c.want) || got.own != c.own {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}

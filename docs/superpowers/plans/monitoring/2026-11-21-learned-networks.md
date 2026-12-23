@@ -219,8 +219,8 @@ wave starts.
     release.
 11. **W06 uses a distinct `_guarded` command type per command** (C5), and **checks that run at the same
     time share one guarded session**, so many checks cost one proof. The ages of a proof are those of
-    the scan: 5 seconds for requests with credentials, 15 seconds for every other probe, and none after a
-    report. After the last check a session stays for 15 seconds at most, and it takes new checks for 5
+    the scan: 5 seconds for requests with credentials (2 for an SNMP datagram, which the system can hold
+    back), 15 seconds for every other probe, and none after a report. After the last check a session stays for 15 seconds at most, and it takes new checks for 5
     minutes. Discovery scans never share.
     **Known effect:** when the gateway itself is down, a guarded check says `network_changed` and not
     `offline`, also a monitor whose target is that gateway. W06b decides how the web shows it.
@@ -384,7 +384,7 @@ export const verifiedNetworkSchema: z.ZodType<VerifiedNetwork>;
   `verifiedNetwork`, a failed probe included.** A good answer counts while a proof stands; any other
   outcome counts once the gateway has answered a proof that began after the probe. Only a refusal
   carries none: the gateway could not be proven or confirmed, a change was reported during the check and
-  again during its one repeat, or the probe could not be run through the binding (for example no DNS
+  again during its one repeat, no DNS server answered and those that were asked belong to no interface, or the probe could not be run through the binding (for example no DNS
   server on the bound interface, or a target with IPv6 addresses only). A refusal is never `offline`; a
   gateway that is down is one too. The targets are IPv4. The API reads a guarded result
   with a valid `verifiedNetwork` as its base result, and any guarded result without one as not checked.
@@ -467,6 +467,7 @@ type Binding struct {
 	Proven               func(ctx context.Context, maxAge time.Duration) error // set by the session; use AwaitProof
 }
 const CredentialProofAge, ProbeProofAge = 5 * time.Second, 15 * time.Second
+const CredentialDatagramAge = 2 * time.Second // SNMP: Linux can hold a datagram back for 3 s
 func (b Binding) AwaitProof(ctx context.Context, maxAge time.Duration) error // call before every send; an error means: do not send
 func (b Binding) Control() func(network, address string, c syscall.RawConn) error // an incomplete binding fails the open
 func (b Binding) Dialer(timeout time.Duration) *net.Dialer                  // TCP: LocalAddr + netbind.Control
@@ -493,7 +494,7 @@ func (l *Lease) Release()
 // Connections behind the guard: closed on a report, each write waits for a proof.
 func (b Binding) DialTCP(ctx context.Context, address string, timeout time.Duration) (net.Conn, error)
 func (b Binding) DialRequest(ctx context.Context, address string, timeout time.Duration) (net.Conn, error) // with credentials
-func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort) *net.Resolver
+func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort, seen *Answers) *net.Resolver
 
 type MismatchError struct{ Observed []ObservedGateway } // -> network_mismatch
 type ObservedGateway struct { InterfaceName string; Address netip.Addr; MAC net.HardwareAddr } // proven, else as cached; nil: neither

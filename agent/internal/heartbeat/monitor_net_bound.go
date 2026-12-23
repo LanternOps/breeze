@@ -31,6 +31,7 @@ var (
 	errTargetIPv6     = errors.New("a guarded check reaches IPv4 addresses only")
 	errTargetLoopback = errors.New("a guarded check cannot reach a loopback address")
 	errNoAddress      = errors.New("no IPv4 address")
+	errNoServer       = errors.New("no DNS server answered, and the system names none for the bound interface, which may not reach the others")
 	errSystemName     = errors.New("the DNS servers of the bound interface do not know this name, which only the system may be able to resolve")
 )
 
@@ -78,10 +79,15 @@ func (n *boundNet) addresses(ctx context.Context, host string) ([]netip.Addr, er
 	if known != nil {
 		return known, nil
 	}
-	if len(n.b.Nameservers) == 0 {
+	servers, own := n.attempt.Nameservers()
+	if len(servers) == 0 {
 		return nil, n.cannot(netguard.ErrNoNameserver)
 	}
-	all, err := n.b.LookupResolver(ctx, n.b.Nameservers).LookupNetIP(ctx, "ip", host)
+	var seen netguard.Answers
+	all, err := n.b.LookupResolver(ctx, servers, &seen).LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		n.lookedUp(own, &seen)
+	}
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) && dnsErr.IsNotFound && systemName(host) {
 		return nil, n.cannot(errSystemName)
@@ -97,6 +103,15 @@ func (n *boundNet) addresses(ctx context.Context, host string) ([]netip.Addr, er
 	n.names[host] = found
 	n.mu.Unlock()
 	return found, nil
+}
+
+// lookedUp follows a lookup that ended: that nobody answered is the target's fault only
+// when the servers are those of the interface. A run that a report disturbed is
+// repeated instead.
+func (n *boundNet) lookedUp(own bool, seen *netguard.Answers) {
+	if !own && seen.None() && !n.attempt.Disturbed() {
+		_ = n.cannot(errNoServer)
+	}
 }
 
 // systemName: a name without a domain, or in .local. The system finds one with its
@@ -221,10 +236,16 @@ func (n *boundNet) recovered(err *error) {
 func (n *boundNet) resolver(nameserver string, timeout time.Duration) (*net.Resolver, context.Context, context.CancelFunc, error) {
 	ctx, cancel := n.attempt.WithTimeout(orDefault(timeout, boundTimeout))
 	if nameserver == "" {
-		if len(n.b.Nameservers) == 0 {
+		servers, own := n.attempt.Nameservers()
+		if len(servers) == 0 {
 			return nil, ctx, cancel, n.cannot(netguard.ErrNoNameserver)
 		}
-		return n.b.LookupResolver(ctx, n.b.Nameservers), ctx, cancel, nil
+		seen := &netguard.Answers{}
+		done := func() {
+			n.lookedUp(own, seen)
+			cancel()
+		}
+		return n.b.LookupResolver(ctx, servers, seen), ctx, done, nil
 	}
 	host, port, err := splitNameserver(nameserver)
 	if err != nil {
@@ -238,7 +259,7 @@ func (n *boundNet) resolver(nameserver string, timeout time.Duration) (*net.Reso
 	for _, ip := range found {
 		servers = append(servers, netip.AddrPortFrom(ip, port))
 	}
-	return n.b.LookupResolver(ctx, servers), ctx, cancel, nil
+	return n.b.LookupResolver(ctx, servers, nil), ctx, cancel, nil
 }
 
 // splitNameserver: "host", "host:port".

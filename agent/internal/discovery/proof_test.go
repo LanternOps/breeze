@@ -104,7 +104,7 @@ func TestBoundProbes_NothingIsSentWithoutAProof(t *testing.T) {
 		"arp": {netguard.ProbeProofAge, func(b *netguard.Binding, sent *int) {
 			sendARPRequests(context.Background(), b, func([]byte) error { *sent++; return nil }, net.HardwareAddr{0, 0x1a, 0x8c, 0, 0, 1}, net.IPv4(192, 168, 1, 57).To4(), subnet, nil)
 		}},
-		"snmp": {netguard.CredentialProofAge, func(b *netguard.Binding, sent *int) {
+		"snmp": {netguard.CredentialDatagramAge, func(b *netguard.Binding, sent *int) {
 			loop := loopbackBinding(t)
 			loop.Proven = b.Proven
 			openers.newSNMPClient = systemNewSNMPClient
@@ -207,7 +207,10 @@ func TestBoundProbes_ReportBetweenTheProofAndTheWriteHoldsIt(t *testing.T) {
 					t.Errorf("%s written, held: %v", kind, g.held)
 				}
 			}
-			if !probe(t, &b) || g.reports != 0 || g.proofs < 4 {
+			sent := probe(t, &b)
+			g.mu.Lock() // a connection that is being closed may still ask
+			defer g.mu.Unlock()
+			if !sent || g.reports != 0 || g.proofs < 4 {
 				t.Fatalf("not sent after the reports, or not held: %d reports left, %d proofs", g.reports, g.proofs)
 			}
 		})
@@ -233,7 +236,7 @@ func TestBoundWalk_AsksBeforeEveryRequest(t *testing.T) {
 		t.Fatal(err, opened, len(p.asked()))
 	}
 	for _, age := range p.asked() {
-		if age != netguard.CredentialProofAge {
+		if age != netguard.CredentialDatagramAge {
 			t.Fatal(p.asked())
 		}
 	}
@@ -419,7 +422,7 @@ func TestBoundScan_ProofsOfASlash24(t *testing.T) {
 		}
 		inPass, passTook := renewed-inScan, time.Since(began)
 		t.Logf("host scan %s: %d proofs; SNMP with two credentials %s: %d proofs; besides the 3 fixed ones; %d probes asked", scanTook, inScan, passTook, inPass, asked)
-		if inScan == 0 || inPass == 0 || inScan > int(scanTook/(10*time.Second))+1 || inPass > int(passTook/netguard.CredentialProofAge) {
+		if inScan == 0 || inPass == 0 || inScan > int(scanTook/(10*time.Second))+1 || inPass > int(passTook/netguard.CredentialDatagramAge) {
 			t.Fatal("more than one proof for each period, or none")
 		}
 	})

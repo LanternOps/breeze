@@ -34,6 +34,9 @@ type boundRun struct {
 	sent     []string
 	ages     []time.Duration
 	report   context.CancelFunc // a change is reported
+	shared   bool               // the DNS servers belong to no interface
+	moved    []netip.AddrPort   // the DNS servers there are when they are read again
+	asked    bool
 	failure  error
 	attempts int
 	releases int
@@ -62,6 +65,7 @@ func newBoundRun(t *testing.T) *boundRun {
 		r.ages = append(r.ages, age)
 		return nil
 	}
+	r.binding.ProofAge = func() time.Duration { return 0 }
 	r.binding.Sending = func(kind string) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -103,8 +107,19 @@ type boundAttempt struct {
 
 func (a *boundAttempt) Context() context.Context  { return a.ctx }
 func (a *boundAttempt) Binding() netguard.Binding { return a.r.binding }
-func (a *boundAttempt) End()                      { a.cancel() }
-func (a *boundAttempt) Disturbed() bool           { held, _ := a.r.binding.Reported(); return held }
+func (a *boundAttempt) Nameservers() ([]netip.AddrPort, bool) {
+	a.r.asked = true
+	return a.r.binding.Nameservers, !a.r.shared
+}
+func (a *boundAttempt) NameserversMoved() (bool, error) {
+	if !a.r.asked || a.r.moved == nil || slices.Equal(a.r.moved, a.r.binding.Nameservers) {
+		return false, nil
+	}
+	a.r.binding.Nameservers = a.r.moved
+	return true, nil
+}
+func (a *boundAttempt) End()            { a.cancel() }
+func (a *boundAttempt) Disturbed() bool { held, _ := a.r.binding.Reported(); return held }
 func (a *boundAttempt) Now() time.Time {
 	if a.clock != nil {
 		return a.clock()
@@ -567,5 +582,91 @@ func TestBoundSNMP_PollsTheAddressWithTheAttemptsClock(t *testing.T) {
 	}
 	if body := stdoutMap(t, r.run("snmp", "target", "nas.example").Stdout); body["verifiedNetwork"] == nil || body["protocol"] == nil {
 		t.Fatal(body)
+	}
+}
+
+// byName are the checks that ask the DNS servers of the interface.
+var byName = map[string][]any{
+	"ping":                  {"ping", "target", "nas.example"},
+	"tcp":                   {"tcp", "target", "nas.example", "port", float64(9)},
+	"http":                  {"http", "url", "http://nas.example:9/"},
+	"snmp":                  {"snmp", "target", "nas.example"},
+	"dns":                   {"dns"},
+	"dns at a named server": {"dns", "nameserver", "nas.example"},
+}
+
+func (r *boundRun) runByName(name string) tools.CommandResult {
+	args := append(slices.Clone(byName[name]), "timeout", float64(1))
+	return r.run(args[0].(string), args[1:]...)
+}
+
+// wantDown: the target is said to be down, with the proof.
+func wantDown(t *testing.T, res tools.CommandResult) {
+	t.Helper()
+	if res.Error != "" { // an SNMP poll fails as a whole
+		if body, _ := res.Result.(map[string]any); res.ErrorCode != "" || body["verifiedNetwork"] == nil {
+			t.Fatalf("%+v", res)
+		}
+		return
+	}
+	if body := stdoutMap(t, res.Stdout); body["status"] != "offline" || body["verifiedNetwork"] == nil {
+		t.Fatal(body)
+	}
+}
+
+// silentServer is a name server that never answers.
+func silentServer(t *testing.T) netip.AddrPort {
+	t.Helper()
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	return netip.MustParseAddrPort(pc.LocalAddr().String())
+}
+
+// The bound interface may not reach servers that belong to no interface, such as a
+// VPN's. Their silence says nothing about the target; that of its own servers does.
+func TestBoundNames_ServersOfNoInterfaceThatDoNotAnswer(t *testing.T) {
+	silent := silentServer(t)
+	for name := range byName {
+		t.Run(name, func(t *testing.T) {
+			r := newBoundRun(t)
+			r.binding.Nameservers, r.shared = []netip.AddrPort{silent}, true
+			r.wantCannot(t, r.runByName(name), errNoServer)
+			r = newBoundRun(t)
+			r.binding.Nameservers = []netip.AddrPort{silent}
+			wantDown(t, r.runByName(name))
+		})
+	}
+	// One that answers is reached.
+	answers := newDNSServer(t, nil)
+	r := newBoundRun(t)
+	r.binding.Nameservers, r.shared = []netip.AddrPort{answers.address}, true
+	wantDown(t, r.runByName("tcp"))
+	// A report explains the silence as well, and then the check is repeated.
+	r = newBoundRun(t)
+	r.binding.Nameservers, r.shared = []netip.AddrPort{silent}, true
+	time.AfterFunc(100*time.Millisecond, r.report)
+	if res := r.runByName("dns"); res.Error != errDisturbed.Error() || r.attempts != 2 {
+		t.Fatalf("%d attempts, %+v", r.attempts, res)
+	}
+}
+
+// When the interface has other DNS servers by the time a check fails, the check says
+// nothing. It is repeated with those.
+func TestBoundNames_TheServersMovedMeanwhile(t *testing.T) {
+	gone := newDNSServer(t, nil)
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	_, port := hostPort(t, l.Addr().String())
+	now := newDNSServer(t, map[string][]dnsmessage.ResourceBody{"nas.example A": {a4("127.0.0.1")}})
+	r := newBoundRun(t)
+	r.binding.Nameservers, r.moved = []netip.AddrPort{gone.address}, []netip.AddrPort{now.address}
+	if body := stdoutMap(t, r.run("tcp", "target", "nas.example", "port", port).Stdout); body["status"] != "online" || r.attempts != 2 {
+		t.Fatal(body, r.attempts)
 	}
 }

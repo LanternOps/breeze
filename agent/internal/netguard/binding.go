@@ -50,6 +50,9 @@ type Binding struct {
 	// Reported tells, without waiting, whether a change was reported since that
 	// proof. The context ends with the next report. The session sets it.
 	Reported func() (held bool, next context.Context)
+	// ProofAge is how long ago the last proof that succeeded began, also while a new
+	// one is under way. The session sets it.
+	ProofAge func() time.Duration
 	// Sending is told of each write; nil unless the session has an observer.
 	Sending func(kind string)
 	// renew is Proven for a connection that is open: it holds nobody back. An Attempt
@@ -111,7 +114,8 @@ func (b Binding) UDPDialer(timeout time.Duration) *net.Dialer {
 }
 
 func (b Binding) plainDialer(protocol string, timeout time.Duration) *net.Dialer {
-	d := &net.Dialer{Timeout: timeout, Control: b.Control()}
+	// Go would send a keep-alive after 15 seconds without traffic, on any proof.
+	d := &net.Dialer{Timeout: timeout, Control: b.Control(), KeepAlive: -1}
 	// A multipath connection may open more paths, which nothing binds.
 	d.SetMultipathTCP(false)
 	if protocol != "udp" {
@@ -148,22 +152,23 @@ func (b Binding) plainDialer(protocol string, timeout time.Duration) *net.Dialer
 // the socket at once; the connect is tried again after the next proof, for the time
 // that is left.
 //
-// The connection stays behind the guard: it is closed when a report comes in or ctx
-// ends, and each write waits for a proof.
+// The connection stays behind the guard: it is closed when a report comes in, when ctx
+// ends and before its proof is too old, and each write waits for a proof.
 func (b Binding) DialTCP(ctx context.Context, address string, timeout time.Duration) (net.Conn, error) {
-	return b.dialStream(ctx, "tcp", address, timeout, stream{kind: "tcp", age: ProbeProofAge, connectAge: RepeatedProbeAge(timeout)})
+	return b.dialStream(ctx, "tcp", address, timeout, stream{kind: "tcp", age: ProbeProofAge, connectAge: RepeatedProbeAge(timeout + proofLead)})
 }
 
 // DialRequest is DialTCP for a connection whose writes may carry credentials.
 func (b Binding) DialRequest(ctx context.Context, address string, timeout time.Duration) (net.Conn, error) {
-	return b.dialStream(ctx, "tcp", address, timeout, stream{kind: "http", age: CredentialProofAge, connectAge: CredentialProofAge})
+	return b.dialStream(ctx, "tcp", address, timeout, stream{kind: "http", age: CredentialProofAge, connectAge: CredentialProofAge - proofLead})
 }
 
-// stream is what a connection is for: the name of its writes, and how old the proof
-// may be for them and for the connect.
+// stream is what a connection is for: the name of its writes, how old the proof may be
+// at most while it is open, and how old when the connect begins.
 type stream struct {
 	kind            string
 	age, connectAge time.Duration
+	read            func() // told of each read that brought something; may be nil
 }
 
 func (b Binding) dialStream(ctx context.Context, network, address string, timeout time.Duration, use stream) (conn net.Conn, err error) {
@@ -197,7 +202,9 @@ func (b Binding) dialUntilReport(ctx context.Context, network, address string, t
 	dial, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer context.AfterFunc(next, func() { cancel(errReported) })()
-	if use.connectAge+timeout > use.age { // the system may repeat the SYN for longer
+	// The system may repeat the SYN for longer. Without a watch, enough of the time is
+	// left at the end for the one over the open connection. No timeout is no limit.
+	if timeout <= 0 || use.connectAge+timeout > use.age-proofLead {
 		defer b.keepProven(dial, use.age, cancel)()
 	}
 	conn, err := b.plainDialer("tcp", timeout).DialContext(dial, network, address)
@@ -222,19 +229,29 @@ func (b Binding) ListenConfig() net.ListenConfig {
 // Resolver looks names up at Nameservers only, through the bound interface.
 func (b Binding) Resolver() *net.Resolver {
 	var none context.Context
-	return b.resolver(none, b.Nameservers)
+	return b.resolver(none, b.Nameservers, nil)
 }
 
 // LookupResolver asks these servers only, through the bound interface, for a lookup
 // that ends with ctx. The resolver's own limits do not run while the guard holds a
-// question back.
-func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort) *net.Resolver {
-	return b.resolver(ctx, servers)
+// question back. seen, if not nil, notes whether a server answered.
+func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort, seen *Answers) *net.Resolver {
+	return b.resolver(ctx, servers, seen)
 }
+
+// Answers tells what came back from the servers of one resolver.
+type Answers struct{ asked, answered atomic.Bool }
+
+// None: servers were asked, and none said that it has the name or that there is no
+// such name.
+func (a *Answers) None() bool { return a.asked.Load() && !a.answered.Load() }
 
 // resolver takes the servers in turn. Without lookup, each exchange ends with the
 // context the resolver gives it, held or not.
-func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort) *net.Resolver {
+func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort, seen *Answers) *net.Resolver {
+	if seen == nil {
+		seen = &Answers{}
+	}
 	var turn atomic.Uint32 // moves on when a server fails
 	return &net.Resolver{
 		PreferGo: true,
@@ -249,6 +266,7 @@ func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort) *net
 			if len(servers) == 0 {
 				return nil, ErrNoNameserver
 			}
+			seen.asked.Store(true)
 			asking := turn.Load()
 			failed := func() { turn.CompareAndSwap(asking, asking+1) }
 			server := servers[int(asking%uint32(len(servers)))].String()
@@ -260,7 +278,7 @@ func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort) *net
 				}
 			}
 			if strings.HasPrefix(network, "tcp") {
-				conn, err := b.dialStream(ctx, network, server, limit, stream{kind: "dns", age: ProbeProofAge, connectAge: RepeatedProbeAge(limit)})
+				conn, err := b.dialStream(ctx, network, server, limit, stream{kind: "dns", age: ProbeProofAge, connectAge: RepeatedProbeAge(limit + proofLead), read: func() { seen.answered.Store(true) }})
 				if err != nil {
 					failed()
 				}
@@ -280,7 +298,7 @@ func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort) *net
 				_ = conn.Close()
 				return nil, errIncomplete
 			}
-			c := &gatedUDP{UDPConn: udp, gate: gate{b: b, kind: "dns", age: ProbeProofAge, ctx: ctx, held: held}, failed: failed}
+			c := &gatedUDP{UDPConn: udp, gate: gate{b: b, kind: "dns", age: ProbeProofAge, ctx: ctx, held: held}, failed: failed, seen: seen}
 			if lookup != nil && len(servers) > 1 {
 				c.most = serverTime
 			}
@@ -354,6 +372,7 @@ type gatedUDP struct {
 	// failed is told at the close unless the server gave an answer that counts.
 	failed   func()
 	answered atomic.Bool
+	seen     *Answers
 }
 
 func (c *gatedUDP) Read(p []byte) (int, error) {
@@ -361,6 +380,7 @@ func (c *gatedUDP) Read(p []byte) (int, error) {
 	// The answer code of a DNS header: no error, or no such name.
 	if err == nil && n > 3 && (p[3]&0xf == 0 || p[3]&0xf == 3) {
 		c.answered.Store(true)
+		c.seen.answered.Store(true)
 	}
 	return n, err
 }
@@ -377,37 +397,47 @@ func (c *gatedUDP) Close() error {
 	return c.UDPConn.Close()
 }
 
-// gatedTCP is every open connection of a guarded run. The system repeats what is not
-// acknowledged by itself, so a report closes it.
+// gatedTCP is every open connection of a guarded run. A report closes it, and it is
+// never open on a proof older than its limit, because the system sends by itself: it
+// repeats what is not acknowledged, and it answers each segment of the other side, also
+// on a connection that only reads. The close sends one reset. There are no keep-alives.
 type gatedTCP struct {
 	net.Conn
 	gate
 	stop   func() bool // forgets the connection at the hub's alarm
 	forget func() bool // and at its context
 
-	watch   sync.Once
-	over    context.Context // ends with Close
-	overNow context.CancelFunc
+	read    func()
+	overNow func() // ends the watch over the age of the proof
 }
 
 func (b Binding) gateTCP(ctx context.Context, conn net.Conn, use stream, held time.Duration) *gatedTCP {
 	reported, next := b.Reported()
-	c := &gatedTCP{Conn: conn, gate: gate{b: b, kind: use.kind, age: use.age, ctx: ctx, held: held}}
-	c.over, c.overNow = context.WithCancel(ctx)
+	c := &gatedTCP{Conn: conn, read: use.read,
+		// Below the limit, so that the watch has the time to renew the proof.
+		gate: gate{b: b, kind: use.kind, age: use.age - proofLead, ctx: ctx, held: held}}
+	c.overNow = b.keepProven(ctx, use.age, func(error) { _ = conn.Close() })
 	c.stop = context.AfterFunc(next, func() {
 		c.overNow() // first: a proof that is late now is late because of the report
 		_ = conn.Close()
 	})
 	c.forget = context.AfterFunc(ctx, func() { _ = conn.Close() })
 	if reported {
+		c.overNow()
 		_ = conn.Close()
 	}
 	return c
 }
 
 func (c *gatedTCP) SetDeadline(t time.Time) error { return c.setDeadline(t, c.Conn.SetDeadline) }
+func (c *gatedTCP) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 && c.read != nil {
+		c.read()
+	}
+	return n, err
+}
 func (c *gatedTCP) Write(p []byte) (int, error) {
-	c.watch.Do(func() { c.b.keepProven(c.over, c.age, func(error) { _ = c.Conn.Close() }) })
 	return c.write(p, c.Conn.SetDeadline, c.Conn.Write)
 }
 func (c *gatedTCP) Close() error {
@@ -422,46 +452,65 @@ const (
 	// answer again, and proofLook how often it looks at the age.
 	proofLead = 2 * time.Second
 	proofLook = 250 * time.Millisecond
+	// proofCut is how long before the limit a connection is cut: a timer can be late.
+	proofCut = 100 * time.Millisecond
 )
 
 var errNotRenewed = &blindError{text: "the gateway did not answer in time while a connection was open"}
 
-// keepProven is for what the system sends by itself: it repeats a SYN, and data
-// without an acknowledgement, for as long as the socket is open. So the proof is
-// renewed while it is, and cut is called before the proof is older than age. The
-// watch ends with ctx, with stop, and with cut.
-func (b Binding) keepProven(ctx context.Context, age time.Duration, cut func(error)) (stop func()) {
+// keepProven keeps what the system sends by itself on an open or opening connection
+// within the limit. The proof is renewed from proofLead before its age reaches limit.
+// When that does not succeed, cut is called before the last good proof is that old. The
+// time counts from that proof, however old it was when the watch began, so whoever
+// starts one asks for a proof of at most limit-proofLead first.
+//
+// The watch ends with ctx, with stop, and with cut.
+func (b Binding) keepProven(ctx context.Context, limit time.Duration, cut func(error)) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	renew := b.renew
 	if renew == nil {
 		renew = b.AwaitProof
 	}
-	end := func(err error) {
-		if ctx.Err() == nil {
+	pause := func(d time.Duration) error {
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return nil
+		}
+	}
+	watch := func(look func() error) {
+		err := func() (err error) {
+			defer b.recovered(&err)
+			for err == nil {
+				err = look()
+			}
+			return err
+		}()
+		if ctx.Err() == nil { // else somebody else ended it
 			b.fail(err)
+			cut(err)
 		}
-		cut(err)
+		cancel()
 	}
-	look := func() (err error) {
-		defer b.recovered(&err)
-		late := time.AfterFunc(proofLead-proofLook, func() { end(errNotRenewed) })
-		defer late.Stop()
-		return renew(ctx, age-proofLead)
-	}
-	go func() {
-		defer cancel()
-		for {
-			if err := look(); err != nil {
-				cut(err)
-				return
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(proofLook):
-			}
+	go watch(func() error {
+		if b.ProofAge == nil {
+			return errNoProof
 		}
-	}()
+		left := limit - proofCut - b.ProofAge()
+		if left <= 0 {
+			return errNotRenewed
+		}
+		return pause(min(left, proofLook)) // the age jumps when the device slept
+	})
+	go watch(func() error {
+		if err := renew(ctx, limit-proofLead); err != nil {
+			return err
+		}
+		return pause(proofLook)
+	})
 	return cancel
 }
 

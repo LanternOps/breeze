@@ -24,6 +24,8 @@ const (
 	// and nothing watches, the name servers, would otherwise stay for as long as
 	// checks follow one another.
 	shareLimit = 5 * time.Minute
+	// joinLimit is how long Acquire waits for the proof of sessions that exist.
+	joinLimit = 20 * time.Second
 	// confirmLimit is how long Confirm waits for the gateway.
 	confirmLimit = 20 * time.Second
 )
@@ -81,6 +83,8 @@ type Lease struct {
 // ctx ends this caller's wait and lease only.
 func Acquire(ctx context.Context, expected []ExpectedGateway) (*Lease, error) {
 	p := sharedPool
+	join, cancel := context.WithTimeoutCause(ctx, joinLimit, errStartTooLong)
+	defer cancel()
 	for {
 		if ctx.Err() != nil {
 			return nil, context.Cause(ctx)
@@ -100,7 +104,7 @@ func Acquire(ctx context.Context, expected []ExpectedGateway) (*Lease, error) {
 			}
 			return l, nil
 		}
-		err := l.binding.AwaitProof(l.ctx, ProbeProofAge)
+		err := l.binding.AwaitProof(join, ProbeProofAge)
 		if err == nil {
 			return l, nil
 		}
@@ -177,7 +181,7 @@ func (p *pool) leaseLocked(ctx context.Context, sh *share, expected []ExpectedGa
 	l.forget = context.AfterFunc(ctx, func() { l.cancel(context.Cause(ctx)) })
 	b.NetworkID, b.GatewayID = expected[match].NetworkID, expected[match].GatewayID
 	b.GatewayMAC = bytes.Clone(b.GatewayMAC)
-	proven, reported := b.Proven, b.Reported
+	proven, reported := sh.session.awaitProof, b.Reported // too slow for one check is not too slow for all
 	b.Proven = func(ctx context.Context, maxAge time.Duration) error {
 		if l.ctx.Err() != nil {
 			return context.Cause(l.ctx)

@@ -32,7 +32,11 @@ sees, so the ages of W02c apply to the checks as well.
 
 - **The age of a proof is W02c's.** A request with credentials (the SNMP poll, and the HTTP check, whose
   URL may carry some) goes out on a proof no older than `CredentialProofAge` (5 s); every other probe on
-  one no older than `ProbeProofAge` (15 s); nothing after a report until the gateway has answered again.
+  one no older than `ProbeProofAge` (15 s); nothing after a report until the gateway has answered again,
+  except the one reset that closes a TCP connection that was open.
+- **An SNMP datagram is written on a proof no older than `CredentialDatagramAge` (2 s)**, in a poll and in a
+  scan: Linux can hold a datagram back for 3 s while it asks for the hardware address of the next hop. For
+  how long macOS and Windows hold one was not measured.
 - Order for every guarded check: validate the payload (base fields and `expectedNetwork`) → `Acquire` →
   `Attempt` → the base probe through `boundNet` → `End` (everything is closed) → `Confirm` → the result
   plus `"verifiedNetwork"`. Nothing leaves the host before `Acquire` returns.
@@ -40,7 +44,7 @@ sees, so the ages of W02c apply to the checks as well.
   older than 15 s stands without a later report. Any other outcome: the gateway must answer in a proof
   that **began after the probe ended**, or the result is `network_changed`.
 - **A disturbed run says nothing about its target.** When a change was reported during a run that did not
-  end well, the check runs once more after the next proof. If that run is disturbed too, the result is
+  end well, or its DNS servers are no longer the interface's, the check runs once more after the next proof. If that run is disturbed too, the result is
   `network_changed`. The HTTP check is repeated for `GET` and `HEAD` only.
 - **Index C5: every result that counts carries `verifiedNetwork`, a failed probe included** (an `offline`
   ping, an SNMP poll that fails as a whole). A refusal carries none, and never says `offline`.
@@ -54,6 +58,11 @@ sees, so the ages of W02c apply to the checks as well.
   reached through the binding: `network_changed` with the reason, not `offline`. So is a name without a
   domain or in `.local` that those servers do not know, because the system may find it by other means. Any
   other unknown name is `offline`, as in the base check.
+- **Silent DNS servers.** When the system names no DNS server for the bound interface, the guard asks those
+  that belong to no interface (a plain `resolv.conf`). They can be a VPN's, which the interface does not
+  reach, so a lookup that none of them answered is a refusal. Silent servers of the interface itself are
+  `offline`, as in the base check. Before any check that asked these servers and did not end well counts,
+  they are read once more: when they are others, the run counts as disturbed, and the next one asks those.
 - **Known effect: when the gateway itself is down, a guarded check says `network_changed` and not
   `offline`**, also a monitor whose target is that gateway. A dead gateway and another network look the
   same from here. W06b decides how the web shows it.
@@ -95,10 +104,20 @@ sees, so the ages of W02c apply to the checks as well.
 | SNMP poll | `snmppoll.CollectMetrics` | `discovery.CollectSNMPBound`, with the client configuration of the scan |
 
 Each write of the right column waits for a proof and takes the last look directly before it. A TCP
-connection, and a connect that waits, is closed as soon as a change is reported. Because the system repeats
-a SYN and unacknowledged data by itself, the gateway goes on being asked while a connect may last longer
-than the age allows and while a connection that has sent something is open; when it does not answer in time
-the connection is closed. The system repeats no datagram, so a UDP socket only stops sending.
+connection, and a connect that waits, is closed as soon as a change is reported; closing an open one sends
+one reset.
+
+The system also sends by itself: it repeats a SYN and unacknowledged data, and it answers segments of the
+other side, also on a connection that only reads. So an open connection, and a connect that may last longer
+than the age allows, is watched. The gateway is asked again from 2 s before the limit (5 s for HTTP, 15 s for
+the others), and the connection is closed before the last good proof reaches the limit, counted from that
+proof. A connect and a write that go on with such a watch need a proof that is 2 s younger than the limit, so
+that a renewal has its time. Guarded connections send no keep-alives.
+
+The system repeats no datagram, but it can hold one back while it looks for the hardware address of the next
+hop, and nothing calls it back. That is why SNMP needs a younger proof. A DNS question and a ping carry no
+credentials and are sent on a proof of 15 s at most; what the system holds back of those can leave up to 3 s
+later on Linux.
 
 ## Interfaces
 
@@ -117,30 +136,37 @@ func (a *Attempt) WithTimeout(d time.Duration) (context.Context, context.CancelF
 func (a *Attempt) Fail(err error)                                  // the binding, not the target, is why
 func (a *Attempt) Failure() error
 func (a *Attempt) Disturbed() bool
+func (a *Attempt) Nameservers() (servers []netip.AddrPort, own bool)
+func (a *Attempt) NameserversMoved() (bool, error)                 // reads them once more
 func (a *Attempt) End()
 func (b Binding) DialTCP(ctx context.Context, address string, timeout time.Duration) (net.Conn, error)
 func (b Binding) DialRequest(ctx context.Context, address string, timeout time.Duration) (net.Conn, error)
-func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort) *net.Resolver
+func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort, seen *Answers) *net.Resolver
+func (a *Answers) None() bool                                      // servers were asked, and none answered
 ```
 
 - Leases share a session when its interface, gateway address and MAC match one of the caller's expected
   gateways and it is not over. Callers that arrive while a session for the same gateways starts share the
   start and its outcome, a refusal too. `Begin` never shares.
 - After the last release the session stays until its proof is `ProbeProofAge` old, then it is closed. So 20
-  checks at once take one proof, and one check every 10 seconds takes one proof every 20 seconds.
+  checks at once that all get a good answer take one proof, and one such check every 10 seconds takes one
+  proof every 20 seconds. Each other outcome needs a proof that began after it; checks that end at the same
+  moment share that one.
 - A session takes new leases for 5 minutes. Then the next check begins another one, which reads the name
   servers of the interface again; nothing watches those.
 - A lookup stays with a DNS server until that one fails, for 2 seconds at most when there is another.
 - The end of a caller's context ends that caller's wait and lease only.
-- Each wait has an end: 20 s for a start and for `Confirm`; 15 s plus a quarter of its own time for all
-  holds of one attempt.
+- Each wait has an end: 20 s for sessions that exist, 20 s for a start, 20 s for the proof an attempt begins
+  with, 20 s for `Confirm`, 6 s for the DNS servers that are read again; 15 s plus a quarter of its own time for
+  all holds of one attempt. A gateway that takes as long to answer as the proof may be old ends the attempt, or
+  the scan.
 
 ## Tasks
 
 - [x] **Task 1: `Acquire`, `Lease`, `Confirm`, `Attempt`; every open connection behind the guard.**
   `acquire_test.go` (`TestAcquire_ChecksAtOnceShareOneProof`,
   `TestAcquire_ACheckEveryTenSecondsProvesEverySecondTime`, `TestBegin_NeverSharesASession`,
-  `TestConfirm_*`), `attempt_test.go`, `proof_test.go`.
+  `TestConfirm_*`), `attempt_test.go`, `watch_test.go`, `proof_test.go`.
 - [x] **Task 2: `SNMPDevice` carries the binding**, through `boundSNMPConfig`. `metrics_bind_test.go`,
   `bound_probes_test.go`.
 - [x] **Task 3: `monitorNet`.** `monitor_net_test.go`; the existing handler tests pass untouched.
@@ -154,7 +180,9 @@ func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort) *
   each type normally; mismatch; the cable moved to a second router during each type, slowly and fast; a move
   without a link event while the target is unreachable (never `offline` after the move); an unreachable
   target without a move (`offline` with `verifiedNetwork`); a second interface with the same range (nothing
-  leaves on it); 20 checks at once (count the proofs).
+  leaves on it); 20 checks at once (count the proofs); a TCP check that waits for a banner while the port is
+  moved; names when a VPN's resolver is the only one; an SNMP poll of an address that another computer takes
+  after the move; a guarded scan.
 
 ## Done when
 

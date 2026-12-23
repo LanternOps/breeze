@@ -119,7 +119,7 @@ func boundSNMPConfig(ctx context.Context, b *netguard.Binding, cfg snmppoll.SNMP
 		cfg.Control = b.Control()
 		cfg.Context = ctx
 		cfg.NoPacketLog = true
-		cfg.BeforeSend = func() error { return b.AwaitProof(ctx, netguard.CredentialProofAge) }
+		cfg.BeforeSend = func() error { return b.AwaitProof(ctx, netguard.CredentialDatagramAge) }
 		cfg.MaySend = func() bool { return b.MaySend("snmp") }
 	}
 	return cfg

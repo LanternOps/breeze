@@ -30,6 +30,8 @@ import (
 //	BREEZE_GUARD_GATEWAY, BREEZE_GUARD_GATEWAY_MAC  the expected gateway
 //	BREEZE_GUARD_TARGET          an IPv4 address or name: ping, tcp, http and snmp
 //	BREEZE_GUARD_PORT            for tcp, 443 if empty
+//	BREEZE_GUARD_BANNER          for tcp: the check then waits for this text
+//	BREEZE_GUARD_TIMEOUT         for tcp, in seconds, 5 if empty
 //	BREEZE_GUARD_URL             for http, http://TARGET/ if empty
 //	BREEZE_GUARD_NAME            for dns, TARGET if empty
 //	BREEZE_GUARD_NAMESERVER      for dns, the interface's servers if empty
@@ -42,6 +44,8 @@ import (
 //
 //	(empty)             each check answers, twice, and carries verifiedNetwork
 //	mismatch            give a MAC that is not the gateway's: each is refused
+//	refused             the guard cannot tell, such as for a name when the only DNS
+//	                    server is a VPN's: each is refused, and none is "offline"
 //	unreachable         the target is silent: each says so, and carries verifiedNetwork
 //	change              the target answers: move the port to another network when told
 //	                    to; the run ends with the first refusal, and before it no
@@ -60,8 +64,8 @@ func TestLive_GuardedProbes(t *testing.T) {
 		t.Skip("live only: set BREEZE_GUARD_LIVE=1 on a lab machine (probes the network it is on)")
 	}
 	expect := os.Getenv("BREEZE_GUARD_EXPECT")
-	if !slices.Contains([]string{"", "mismatch", "unreachable", "change", "change-unreachable"}, expect) {
-		t.Fatal("BREEZE_GUARD_EXPECT must be empty, mismatch, unreachable, change or change-unreachable")
+	if !slices.Contains([]string{"", "mismatch", "refused", "unreachable", "change", "change-unreachable"}, expect) {
+		t.Fatal("BREEZE_GUARD_EXPECT must be empty, mismatch, refused, unreachable, change or change-unreachable")
 	}
 	commands := liveCommands(t)
 	copies := 1
@@ -116,8 +120,11 @@ func TestLive_GuardedProbes(t *testing.T) {
 			before := log.proofs()
 			for _, o := range round() {
 				good := o.verified && o.code == "" && o.answered == (expect == "")
-				if expect == "mismatch" {
+				switch expect {
+				case "mismatch":
 					good = !o.verified && o.code == wire.ErrCodeNetworkMismatch
+				case "refused":
+					good = !o.verified && o.code == wire.ErrCodeNetworkChanged
 				}
 				if !good {
 					t.Errorf("outcome: %s: %s", o.typ, o)
@@ -146,6 +153,10 @@ func liveCommands(t *testing.T) []Command {
 	if err != nil {
 		t.Fatal("BREEZE_GUARD_PORT must be a number")
 	}
+	timeout, err := strconv.Atoi(cmp.Or(os.Getenv("BREEZE_GUARD_TIMEOUT"), "5"))
+	if err != nil || timeout < 1 {
+		t.Fatal("BREEZE_GUARD_TIMEOUT must be a number of seconds")
+	}
 	only, community := os.Getenv("BREEZE_GUARD_TYPE"), os.Getenv("BREEZE_GUARD_SNMP_COMMUNITY")
 	var out []Command
 	for _, c := range []struct {
@@ -153,7 +164,7 @@ func liveCommands(t *testing.T) []Command {
 		payload   map[string]any
 	}{
 		{"ping", tools.CmdNetworkPingGuarded, map[string]any{"target": target, "count": float64(2), "timeout": float64(2)}},
-		{"tcp", tools.CmdNetworkTcpCheckGuarded, map[string]any{"target": target, "port": float64(port), "timeout": float64(5)}},
+		{"tcp", tools.CmdNetworkTcpCheckGuarded, map[string]any{"target": target, "port": float64(port), "timeout": float64(timeout), "expectBanner": os.Getenv("BREEZE_GUARD_BANNER")}},
 		{"http", tools.CmdNetworkHttpCheckGuarded, map[string]any{"url": cmp.Or(os.Getenv("BREEZE_GUARD_URL"), "http://"+target+"/"), "verifySsl": false, "timeout": float64(5)}},
 		{"dns", tools.CmdNetworkDnsCheckGuarded, map[string]any{"hostname": cmp.Or(os.Getenv("BREEZE_GUARD_NAME"), target), "nameserver": os.Getenv("BREEZE_GUARD_NAMESERVER"), "timeout": float64(5)}},
 		{"snmp", tools.CmdSnmpPollGuarded, map[string]any{"target": target, "community": community, "oids": []any{"1.3.6.1.2.1.1.3.0"}, "timeout": float64(2), "retries": float64(1)}},

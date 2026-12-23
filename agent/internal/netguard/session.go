@@ -89,6 +89,7 @@ type Session struct {
 	// the session unchanged. Guarded by hub.mu.
 	checked uint64
 	proof   proofState
+	names   nameState
 	// linkMoved tells whether the link went up or down since the proof of Begin,
 	// where the system counts that; nil elsewhere.
 	linkMoved func() bool
@@ -210,7 +211,7 @@ func (s *Session) establish(expected []ExpectedGateway) error {
 			return e.Address == c.GatewayAddress && len(mac) > 0 && bytes.Equal(e.MAC, mac)
 		})
 		if match >= 0 {
-			return s.bind(expected[match], c, mac, link, &goodProof{at: began, reports: reports})
+			return s.bind(expected[match], c, mac, link, &goodProof{at: began, took: time.Since(began), reports: reports})
 		}
 	}
 	if len(candidates) > 0 && len(failures) == len(candidates) {
@@ -228,17 +229,15 @@ func (s *Session) establish(expected []ExpectedGateway) error {
 }
 
 func (s *Session) bind(e ExpectedGateway, a netattach.Attachment, mac net.HardwareAddr, link linkState, proof *goodProof) error {
-	nameservers, err := guardedRead(s.ctx, s.hub, func(ctx context.Context) []netip.AddrPort {
-		ctx, cancel := context.WithTimeout(ctx, nameserverTimeout)
-		defer cancel()
-		return readNameservers(ctx, a.InterfaceIndex)
-	})
+	names, err := s.readNames(a.InterfaceIndex)
 	if err != nil {
 		return err
 	}
+	s.names.turn = make(chan struct{}, 1)
+	s.names.known.Store(&names)
 	s.binding = Binding{NetworkID: e.NetworkID, GatewayID: e.GatewayID, GatewayAddress: a.GatewayAddress, GatewayMAC: mac,
 		InterfaceName: a.InterfaceName, InterfaceIndex: a.InterfaceIndex, SourceAddress: a.LocalAddress,
-		Nameservers: nameservers, Proven: s.awaitProof, Reported: s.held}
+		Nameservers: names.servers, Proven: s.awaitOwnProof, Reported: s.held, ProofAge: s.provenAge}
 	if s.observer != nil {
 		s.binding.Sending = s.sending
 	}
@@ -247,7 +246,7 @@ func (s *Session) bind(e ExpectedGateway, a netattach.Attachment, mac net.Hardwa
 			return readFailure(err)
 		}
 	}
-	s.proof.last.Store(proof)
+	s.proven(proof)
 	snap := &snapshot{index: a.InterfaceIndex, source: a.LocalAddress, prefix: a.PrefixLength, gateway: a.GatewayAddress, gatewayMAC: mac, link: link}
 	s.hub.mu.Lock()
 	s.snapshot = snap
@@ -290,7 +289,10 @@ func (s *Session) Binding() Binding { return s.binding }
 // lost is why the session is over, always as ErrNetworkChanged.
 func (s *Session) lost() error {
 	cause := context.Cause(s.ctx)
-	if errors.Is(cause, ErrNetworkChanged) {
+	switch {
+	case cause == nil: // it is not over
+		return ErrNetworkChanged
+	case errors.Is(cause, ErrNetworkChanged):
 		return cause
 	}
 	return fmt.Errorf("%w: %w", ErrNetworkChanged, cause)

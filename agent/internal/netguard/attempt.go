@@ -3,7 +3,9 @@ package netguard
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,6 +20,8 @@ type Attempt struct {
 	binding Binding
 	reports uint64 // how many reports there were when its first proof began
 	began   time.Time
+	names   *nameservers
+	asked   atomic.Bool // names were asked for
 
 	mu       sync.Mutex
 	waiting  int // senders that wait for a proof
@@ -36,16 +40,20 @@ var errHeldTooLong = &blindError{text: "the network did not settle while a check
 
 // Attempt begins a run once a proof stands. Everything it opens ends with it.
 func (l *Lease) Attempt() (*Attempt, error) {
-	if err := l.Confirm(l.ctx, true); err != nil {
+	if l.ctx.Err() != nil {
+		return nil, context.Cause(l.ctx)
+	}
+	limit, cancel := context.WithTimeoutCause(l.ctx, confirmLimit, errConfirmTooLong)
+	defer cancel()
+	s := l.share.session
+	proof, err := s.awaitProofOf(limit, ProbeProofAge)
+	if err != nil {
 		return nil, err
 	}
-	last := l.share.session.proof.last.Load()
-	if last == nil { // it failed since: the session is over
-		return nil, l.share.session.lost()
-	}
-	a := &Attempt{lease: l, reports: last.reports, began: time.Now()}
+	a := &Attempt{lease: l, reports: proof.reports, began: time.Now(), names: s.names.known.Load()}
 	a.ctx, a.cancel = context.WithCancelCause(l.ctx)
 	a.binding = l.binding
+	a.binding.Nameservers = a.names.servers
 	a.binding.failed = a.Fail
 	a.binding.Proven = a.awaitProof
 	a.binding.renew = l.binding.AwaitProof // it does not stop the clock
@@ -84,6 +92,24 @@ func (a *Attempt) Failure() error {
 	return a.failure
 }
 
+// Nameservers are the DNS servers for this attempt. own: they belong to the bound
+// interface; otherwise to none, and that nobody answers says nothing.
+func (a *Attempt) Nameservers() (servers []netip.AddrPort, own bool) {
+	a.asked.Store(true)
+	return a.names.servers, a.names.own
+}
+
+// NameserversMoved reads the DNS servers once more, for an attempt that asked them and
+// did not end well. True: they are others now, so its outcome says nothing about the
+// target. The next attempt asks those.
+func (a *Attempt) NameserversMoved() (bool, error) {
+	if !a.asked.Load() {
+		return false, nil
+	}
+	now, err := a.lease.share.session.namesNow()
+	return err == nil && !now.equal(*a.names), err
+}
+
 // Disturbed tells whether a change was reported since the attempt began.
 func (a *Attempt) Disturbed() bool {
 	return a.lease.share.session.reported(&goodProof{reports: a.reports})
@@ -101,7 +127,7 @@ func (a *Attempt) awaitProof(ctx context.Context, maxAge time.Duration) error {
 	ctx, cancel := context.WithTimeoutCause(ctx, left, errHeldTooLong)
 	defer cancel()
 	err := a.lease.binding.AwaitProof(ctx, maxAge)
-	if errors.Is(err, error(errHeldTooLong)) {
+	if errors.Is(err, error(errHeldTooLong)) || errors.Is(err, error(errGatewaySlow)) {
 		a.Fail(err)
 	}
 	return err

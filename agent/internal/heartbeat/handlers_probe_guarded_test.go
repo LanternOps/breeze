@@ -73,6 +73,8 @@ type probeRun struct {
 	// Per run of the check, from the first; a missing entry is the zero value.
 	unanswered []bool
 	disturbed  []bool
+	moved      []bool
+	movedErr   error
 	failures   []error
 	confirmErr []error
 	during     func()
@@ -138,10 +140,12 @@ func (a *probeAttempt) Binding() netguard.Binding { return a.r.binding }
 func (a *probeAttempt) WithTimeout(d time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), d)
 }
-func (a *probeAttempt) Now() time.Time  { return time.Now() }
-func (a *probeAttempt) Fail(err error)  { a.r.t.Errorf("Fail: %v", err) }
-func (a *probeAttempt) Failure() error  { return at(a.r.failures, a.run) }
-func (a *probeAttempt) Disturbed() bool { return at(a.r.disturbed, a.run) }
+func (a *probeAttempt) Nameservers() ([]netip.AddrPort, bool) { return a.r.binding.Nameservers, true }
+func (a *probeAttempt) NameserversMoved() (bool, error)       { return at(a.r.moved, a.run), a.r.movedErr }
+func (a *probeAttempt) Now() time.Time                        { return time.Now() }
+func (a *probeAttempt) Fail(err error)                        { a.r.t.Errorf("Fail: %v", err) }
+func (a *probeAttempt) Failure() error                        { return at(a.r.failures, a.run) }
+func (a *probeAttempt) Disturbed() bool                       { return at(a.r.disturbed, a.run) }
 func (a *probeAttempt) End() {
 	if !a.ended {
 		a.r.note("end")
@@ -480,5 +484,35 @@ func TestGuardRefusalKeepsTheReason(t *testing.T) {
 	res := guardRefusal(errDisturbed, 1)
 	if !errors.Is(errDisturbed, netguard.ErrNetworkChanged) || !strings.Contains(res.Error, "while the check ran") {
 		t.Fatalf("%+v", res)
+	}
+}
+
+// Other DNS servers than those that were asked are a disturbance, for every type. A
+// good answer does not need them read again.
+func TestGuardedProbe_NameServersThatMovedDisturbARun(t *testing.T) {
+	each(t, func(t *testing.T, name string) {
+		r := newProbeRun(t)
+		useHTTP(r)
+		r.unanswered, r.moved = []bool{true, true}, []bool{true, true}
+		r.wantRefused(r.run(guardedCommand(name)), wire.ErrCodeNetworkChanged,
+			"acquire", "attempt", "probe", "end", "confirm false", "attempt", "probe", "end", "confirm false", "release")
+		r = newProbeRun(t)
+		useHTTP(r)
+		r.unanswered, r.moved = []bool{true, true}, []bool{true}
+		if res := r.run(guardedCommand(name)); r.runs != 2 || res.ErrorCode != "" {
+			t.Fatalf("%d runs, %+v", r.runs, res)
+		} else {
+			verifiedOnBothTransports(t, res)
+		}
+		// They could not be read.
+		r = newProbeRun(t)
+		useHTTP(r)
+		r.unanswered, r.movedErr = []bool{true}, netguard.ErrNetworkChanged
+		r.wantRefused(r.run(guardedCommand(name)), wire.ErrCodeNetworkChanged, "acquire", "attempt", "probe", "end", "release")
+	})
+	r := newProbeRun(t)
+	r.moved, r.movedErr = []bool{true}, netguard.ErrNetworkChanged
+	if res := r.run(guardedCommand("tcp")); r.runs != 1 || res.Error != "" {
+		t.Fatalf("%d runs, %+v", r.runs, res)
 	}
 }

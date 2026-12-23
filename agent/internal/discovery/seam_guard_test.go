@@ -53,7 +53,7 @@ var harmlessNames = map[string]*regexp.Regexp{
 		`|NewScanner|OpenAdjacencyState|ParseAdjacencyDispatch|PingBound|PingResult|SNMPCredential|ScanConfig|Scanner|Section\w+|TargetPhysical)$`),
 	"github.com/breeze-rmm/agent/internal/httputil":     regexp.MustCompile(`^RetryConfig$`),
 	"github.com/breeze-rmm/agent/internal/snmppoll":     regexp.MustCompile(`^(OctetStringToText|SNMP(Auth|Client|ClientConfig|Device|Metric|Version)|SnmpStatusError|Cadence(Fast|Slow)|Default(Mode|PollLimits)|ErrCode\w+|Mode(Get|Walk)|OIDSpec|PollLimits|SpecsFromOIDs|Version(1|2c|3)|\w+OID|AssembleFdbV2|Fdb(Column|Status\w+|Tables|V2Row)|NewFdbColumn|Parse(Auth|Priv)Protocol|VLANMappingComplete)$`),
-	"github.com/breeze-rmm/agent/internal/netguard":     regexp.MustCompile(`^(Binding|CredentialProofAge|Err[A-Z]\w*|ExpectedGateway|MaxObserved|MismatchError|ProbeProofAge|RepeatedProbeAge)$`),
+	"github.com/breeze-rmm/agent/internal/netguard":     regexp.MustCompile(`^(Answers|Binding|CredentialDatagramAge|CredentialProofAge|Err[A-Z]\w*|ExpectedGateway|MaxObserved|MismatchError|ProbeProofAge|RepeatedProbeAge)$`),
 	"github.com/breeze-rmm/agent/internal/netattach":    regexp.MustCompile(`^Attachment$`),
 	"github.com/breeze-rmm/agent/internal/gatewayproof": regexp.MustCompile(`^(Err[A-Z]\w*|Interface)$`),
 	"github.com/breeze-rmm/agent/internal/procspawn":    regexp.MustCompile(`^$`),

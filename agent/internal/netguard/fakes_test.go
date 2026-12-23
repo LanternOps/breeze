@@ -113,7 +113,7 @@ func newWorld(t *testing.T, atts ...netattach.Attachment) *world {
 			return ctx.Err()
 		}
 	}
-	readNameservers = func(context.Context, uint32) []netip.AddrPort { return nil }
+	readNameservers = func(context.Context, uint32) nameservers { return nameservers{} }
 	maxWatchStarts, watchRestartDelay = 0, 0
 	t.Cleanup(func() {
 		close(w.exit)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	neturl "net/url"
 	"runtime/debug"
 	"strconv"
@@ -36,6 +37,8 @@ type guardLease interface {
 type guardAttempt interface {
 	Context() context.Context
 	Binding() netguard.Binding
+	Nameservers() (servers []netip.AddrPort, own bool)
+	NameserversMoved() (bool, error)
 	WithTimeout(time.Duration) (context.Context, context.CancelFunc)
 	Now() time.Time
 	Fail(error)
@@ -66,11 +69,11 @@ var (
 	newBoundNet = newBoundMonitorNet
 )
 
-// guardedRuns is how often a check runs at most: one that a network change disturbed
-// is repeated once.
+// guardedRuns is how often a check runs at most: one that a network change disturbed,
+// or that asked DNS servers which are no longer the interface's, is repeated once.
 const guardedRuns = 2
 
-var errDisturbed = fmt.Errorf("%w: a change was reported while the check ran", netguard.ErrNetworkChanged)
+var errDisturbed = fmt.Errorf("%w: the network changed while the check ran", netguard.ErrNetworkChanged)
 
 // guardedCheck is one of the five commands: its base command behind a proven gateway.
 type guardedCheck struct {
@@ -156,7 +159,7 @@ type guardedOutcome struct {
 	res  tools.CommandResult
 	body map[string]json.RawMessage // of a completed one
 	// answered: the target is as it should be. disturbed: a change was reported
-	// before the outcome was confirmed.
+	// before the outcome was confirmed, or the DNS servers it asked are others now.
 	answered, disturbed bool
 }
 
@@ -178,10 +181,16 @@ func runGuardedOnce(cmd Command, c guardedCheck, lease guardLease) (guardedOutco
 		}
 		out.answered = answeredWell(out.body)
 	}
+	moved := false
+	if !out.answered {
+		if moved, err = attempt.NameserversMoved(); err != nil {
+			return guardedOutcome{}, err
+		}
+	}
 	if err := lease.Confirm(context.Background(), out.answered); err != nil {
 		return guardedOutcome{}, err
 	}
-	out.disturbed = attempt.Disturbed()
+	out.disturbed = moved || attempt.Disturbed()
 	return out, nil
 }
 

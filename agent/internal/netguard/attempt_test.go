@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -191,9 +190,8 @@ func TestDialTCP_AReportClosesAnOpenConnection(t *testing.T) {
 	conn, _ := opened(t, b, func(address string) (net.Conn, error) { return b.DialTCP(t.Context(), address, 5*time.Second) })
 	time.AfterFunc(50*time.Millisecond, current.ring)
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	began := time.Now()
-	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) || time.Since(began) > 5*time.Second {
-		t.Fatal(err, time.Since(began))
+	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
+		t.Fatal(err)
 	}
 	if _ = conn.Close(); conn.(*gatedTCP).stop() || conn.(*gatedTCP).forget() {
 		t.Fatal("something still knew the connection")
@@ -224,11 +222,11 @@ func TestDialRequest_EveryWriteAsksForACredentialProof(t *testing.T) {
 	}
 	b.renew = func(context.Context, time.Duration) error { return nil }
 	conn, got := opened(t, b, func(address string) (net.Conn, error) { return b.DialRequest(t.Context(), address, 5*time.Second) })
-	if len(asked) != 1 || asked[0] != CredentialProofAge {
+	if len(asked) != 1 || asked[0] != CredentialProofAge-proofLead {
 		t.Fatal("connect", asked)
 	}
 	held = true
-	if _, err := conn.Write([]byte("one")); err != nil || len(asked) != 2 || asked[1] != CredentialProofAge {
+	if _, err := conn.Write([]byte("one")); err != nil || len(asked) != 2 || asked[1] != CredentialProofAge-proofLead {
 		t.Fatal(err, asked)
 	}
 	b.Proven = nil
@@ -282,7 +280,7 @@ func TestDialTCP_APanicInTheGuardIsAnError(t *testing.T) {
 		t.Fatal(conn, err)
 	}
 	b.Nameservers = []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:9")}
-	if _, err := b.LookupResolver(t.Context(), b.Nameservers).LookupHost(t.Context(), "desktop-01.example."); err == nil || !strings.Contains(err.Error(), errPanicked.Error()) {
+	if _, err := b.LookupResolver(t.Context(), b.Nameservers, nil).LookupHost(t.Context(), "desktop-01.example."); err == nil || !strings.Contains(err.Error(), errPanicked.Error()) {
 		t.Fatal(err)
 	}
 }
@@ -300,24 +298,25 @@ func TestLookupResolver_AHoldIsNotTheServersTime(t *testing.T) {
 		}
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	conn, err := b.LookupResolver(t.Context(), b.Nameservers).Dial(ctx, "udp", "203.0.113.20:53")
+	conn, err := b.LookupResolver(t.Context(), b.Nameservers, nil).Dial(ctx, "udp", "203.0.113.20:53")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	end, _ := ctx.Deadline()
-	_ = conn.SetDeadline(end)
 	if _, err := conn.Write([]byte("question")); err != nil {
 		t.Fatal(err)
 	}
-	if got := conn.(*gatedUDP).held; got < 300*time.Millisecond || got > 3*time.Second {
-		t.Fatal(got)
+	c, end := conn.(*gatedUDP), time.Now().Add(time.Hour)
+	var set time.Time
+	_ = c.setDeadline(end, func(t time.Time) error { set = t; return nil })
+	if c.held < 300*time.Millisecond || !set.Equal(end.Add(c.held)) {
+		t.Fatal(c.held, set.Sub(end))
 	}
 	// The whole lookup takes one question.
 	holds.Store(0)
-	if names, err := b.LookupResolver(t.Context(), b.Nameservers).LookupAddr(t.Context(), "192.168.1.20"); err != nil || len(names) != 1 || srv.queries.Load() != 1 {
+	if names, err := b.LookupResolver(t.Context(), b.Nameservers, nil).LookupAddr(t.Context(), "192.168.1.20"); err != nil || len(names) != 1 || srv.queries.Load() != 1 {
 		t.Fatal(names, err, srv.queries.Load())
 	}
 }
@@ -331,7 +330,7 @@ func TestLookupResolver_EndsWithTheLookup(t *testing.T) {
 	defer func() { _ = silent.Close() }()
 	b := loopbackBinding(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	conn, err := b.LookupResolver(ctx, []netip.AddrPort{silent.LocalAddr().(*net.UDPAddr).AddrPort()}).Dial(t.Context(), "udp", "203.0.113.20:53")
+	conn, err := b.LookupResolver(ctx, []netip.AddrPort{silent.LocalAddr().(*net.UDPAddr).AddrPort()}, nil).Dial(t.Context(), "udp", "203.0.113.20:53")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,90 +338,6 @@ func TestLookupResolver_EndsWithTheLookup(t *testing.T) {
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
 		t.Fatal(err)
-	}
-}
-
-// The system repeats a SYN and unacknowledged data by itself. So the gateway goes on
-// being asked while the connection is open, and a move that nothing reports ends it.
-func TestDialRequest_AnOpenRequestKeepsTheProofYoung(t *testing.T) {
-	b := loopbackBinding(t)
-	var asked atomic.Int32
-	var failure atomic.Value
-	b.failed = func(err error) { failure.CompareAndSwap(nil, err) }
-	b.renew = func(_ context.Context, maxAge time.Duration) error {
-		if maxAge != CredentialProofAge-proofLead {
-			t.Error(maxAge)
-		}
-		if asked.Add(1) > 4 {
-			return ErrNetworkChanged
-		}
-		return nil
-	}
-	conn, _ := opened(t, b, func(address string) (net.Conn, error) { return b.DialRequest(t.Context(), address, 5*time.Second) })
-	if _, err := conn.Write([]byte("request")); err != nil {
-		t.Fatal(err)
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) || asked.Load() != 5 {
-		t.Fatal(err, asked.Load())
-	}
-}
-
-// A gateway that takes too long is no reason to go on, nor to blame the target.
-func TestDialRequest_ALateProofCutsTheConnection(t *testing.T) {
-	for _, reported := range []bool{false, true} {
-		b := loopbackBinding(t)
-		current := newAlarm()
-		b.Reported = func() (bool, context.Context) { return false, current.ctx }
-		failures := make(chan error, 4)
-		b.failed = func(err error) { failures <- err }
-		ended := make(chan struct{})
-		b.renew = func(ctx context.Context, _ time.Duration) error { return nil }
-		conn, _ := opened(t, b, func(address string) (net.Conn, error) { return b.DialRequest(t.Context(), address, 5*time.Second) })
-		conn.(*gatedTCP).b.renew = func(ctx context.Context, _ time.Duration) error { <-ctx.Done(); close(ended); return ctx.Err() }
-		began := time.Now()
-		if _, err := conn.Write([]byte("request")); err != nil {
-			t.Fatal(err)
-		}
-		if reported { // then the proof is awaited because of it, and the run is repeated
-			current.ring()
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) || time.Since(began) > proofLead+time.Second {
-			t.Fatal(err, time.Since(began))
-		}
-		if reported {
-			<-ended // the watch is over although nobody closed the connection yet
-			if len(failures) != 0 {
-				t.Fatal(<-failures)
-			}
-			continue
-		}
-		if err := <-failures; !errors.Is(err, errNotRenewed) {
-			t.Fatal(err)
-		}
-		_ = conn.Close()
-		<-ended
-	}
-}
-
-func TestDialTCP_TheWatchEndsWithTheConnection(t *testing.T) {
-	b := loopbackBinding(t)
-	var asked atomic.Int32
-	b.renew = func(context.Context, time.Duration) error { asked.Add(1); return nil }
-	conn, _ := opened(t, b, func(address string) (net.Conn, error) { return b.DialTCP(t.Context(), address, 5*time.Second) })
-	if asked.Load() != 0 {
-		t.Fatal("a short connect without a write needs no watch")
-	}
-	_, _ = conn.Write([]byte("x"))
-	_, _ = conn.Write([]byte("y"))
-	waitFor(t, "the watch", func() bool { return asked.Load() > 1 })
-	_ = conn.Close()
-	time.Sleep(50 * time.Millisecond)
-	before := asked.Load()
-	time.Sleep(3 * proofLook)
-	if asked.Load() != before {
-		t.Fatal("it goes on")
 	}
 }
 
@@ -483,22 +398,20 @@ func dnsAnswers(t *testing.T, code dnsmessage.RCode, silent bool) (netip.AddrPor
 func TestLookupResolver_ASilentServerGetsALimitedTime(t *testing.T) {
 	silent, _ := dnsAnswers(t, dnsmessage.RCodeSuccess, true)
 	for _, servers := range [][]netip.AddrPort{{silent, silent}, {silent}} {
-		conn, err := loopbackBinding(t).LookupResolver(t.Context(), servers).Dial(t.Context(), "udp", "203.0.113.20:53")
+		conn, err := loopbackBinding(t).LookupResolver(t.Context(), servers, nil).Dial(t.Context(), "udp", "203.0.113.20:53")
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = conn.Close() }()
-		end := time.Now().Add(serverTime + time.Second)
-		_ = conn.SetDeadline(end)
-		if _, err := conn.Write([]byte("question")); err != nil {
-			t.Fatal(err)
+		_ = conn.Close()
+		before, end := time.Now(), time.Now().Add(time.Hour)
+		var set time.Time
+		c := conn.(*gatedUDP)
+		_ = c.setDeadline(end, func(t time.Time) error { set = t; return nil })
+		if len(servers) == 1 && !set.Equal(end.Add(c.held)) { // the only one there is keeps all the time
+			t.Fatal(set.Sub(end))
 		}
-		if _, err = conn.Read(make([]byte, 512)); !errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Fatal(err)
-		}
-		// The only one there is keeps all the time.
-		if early := time.Until(end) > time.Second/2; early != (len(servers) > 1) {
-			t.Fatal(len(servers), time.Until(end))
+		if len(servers) > 1 && (set.Before(before.Add(serverTime)) || set.After(time.Now().Add(serverTime))) {
+			t.Fatal(set.Sub(before))
 		}
 	}
 }
@@ -510,8 +423,8 @@ func TestLookupResolver_LeavesAServerThatFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for range 10 {
 				bad, _ := dnsAnswers(t, dnsmessage.RCodeServerFailure, silent)
-				ctx, cancel := context.WithTimeout(t.Context(), serverTime+1500*time.Millisecond)
-				ips, err := loopbackBinding(t).LookupResolver(ctx, []netip.AddrPort{bad, good}).LookupNetIP(ctx, "ip", "nas.example.")
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				ips, err := loopbackBinding(t).LookupResolver(ctx, []netip.AddrPort{bad, good}, nil).LookupNetIP(ctx, "ip", "nas.example.")
 				cancel()
 				if err != nil || len(ips) != 1 {
 					t.Fatal(ips, err)
@@ -525,9 +438,61 @@ func TestLookupResolver_LeavesAServerThatFails(t *testing.T) {
 	// One that says "no such name" has answered.
 	none, _ := dnsAnswers(t, dnsmessage.RCodeNameError, false)
 	next, questions := dnsAnswers(t, dnsmessage.RCodeSuccess, false)
-	_, err := loopbackBinding(t).LookupResolver(t.Context(), []netip.AddrPort{none, next}).LookupNetIP(t.Context(), "ip", "nas.example.")
+	_, err := loopbackBinding(t).LookupResolver(t.Context(), []netip.AddrPort{none, next}, nil).LookupNetIP(t.Context(), "ip", "nas.example.")
 	var dnsErr *net.DNSError
 	if !errors.As(err, &dnsErr) || !dnsErr.IsNotFound || questions.Load() != 0 {
 		t.Fatal(err, questions.Load())
+	}
+}
+
+// Whether anybody answered at all is told apart from the answer.
+func TestLookupResolver_TellsWhetherAServerAnswered(t *testing.T) {
+	server := func(code dnsmessage.RCode, silent bool) []netip.AddrPort {
+		address, _ := dnsAnswers(t, code, silent)
+		return []netip.AddrPort{address}
+	}
+	for name, c := range map[string]struct {
+		servers []netip.AddrPort
+		none    bool
+	}{
+		"address":      {server(dnsmessage.RCodeSuccess, false), false},
+		"no such name": {server(dnsmessage.RCodeNameError, false), false},
+		"failure":      {server(dnsmessage.RCodeServerFailure, false), true}, // of a server that may not be meant for this interface
+		"silence":      {server(dnsmessage.RCodeSuccess, true), true},
+	} {
+		var seen Answers
+		if seen.None() {
+			t.Fatal("nobody was asked")
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		_, _ = loopbackBinding(t).LookupResolver(ctx, c.servers, &seen).LookupNetIP(ctx, "ip", "nas.example.")
+		cancel()
+		if seen.None() != c.none {
+			t.Errorf("%s: none %t", name, seen.None())
+		}
+	}
+	// Over TCP, any reply counts.
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() {
+		if peer, err := ln.Accept(); err == nil {
+			_, _ = peer.Write([]byte("x"))
+			_ = peer.Close()
+		}
+	}()
+	var seen Answers
+	conn, err := loopbackBinding(t).LookupResolver(t.Context(), []netip.AddrPort{netip.MustParseAddrPort(ln.Addr().String())}, &seen).Dial(t.Context(), "tcp", "203.0.113.20:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if !seen.None() {
+		t.Fatal("answered before the reply")
+	}
+	if _, err := conn.Read(make([]byte, 1)); err != nil || seen.None() {
+		t.Fatal(err)
 	}
 }

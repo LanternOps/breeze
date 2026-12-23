@@ -98,7 +98,7 @@ func TestCollectSNMPBound_IsBoundAsTheSNMPPassOfAScan(t *testing.T) {
 	if _, err := CollectSNMPBound(t.Context(), &b, device); err == nil {
 		t.Fatal("no error")
 	}
-	want := netguard.CredentialProofAge
+	want := netguard.CredentialDatagramAge
 	if !reflect.DeepEqual(ages, []time.Duration{want, want}) || !reflect.DeepEqual(sent, []string{"snmp", "snmp"}) {
 		t.Fatal(ages, sent)
 	}
