@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -206,39 +207,24 @@ func TestCloseLogsOneReleaseLine(t *testing.T) {
 	}
 }
 
-// After Close nothing runs any more, whichever queue it is offered to.
+// A job that slips into a queue as the worker ends, past the check for the
+// close, does not run; and later ones are refused.
 func TestNothingRunsAfterClose(t *testing.T) {
-	for round := range 300 {
-		s := NewSafeInput(&downRecorder{down: map[string]bool{}}, "close-race")
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		closed, late := false, 0
-		start := make(chan struct{})
-		for i := range 8 {
-			wg.Go(func() {
-				<-start
-				for range 20 {
-					_ = s.submit(i%2 == 0, 0, func() error {
-						mu.Lock()
-						defer mu.Unlock()
-						if closed {
-							late++
-						}
-						return nil
-					})
-				}
-			})
+	s := NewSafeInput(&downRecorder{down: map[string]bool{}}, "close-race")
+	s.Close()
+	ran := make(chan string, 4)
+	for name, q := range map[string]chan safeInputJob{"queued": s.jobs, "urgent": s.urgent} {
+		q <- safeInputJob{run: func() error { ran <- name; return nil }, gen: urgentGen}
+	}
+	for _, urgent := range []bool{false, true} {
+		err := s.submit(urgent, 0, func() error { ran <- "submitted"; return nil })
+		if !errors.Is(err, errInputClosed) {
+			t.Errorf("submit after Close, urgent=%v: %v, want errInputClosed", urgent, err)
 		}
-		close(start)
-		s.Close()
-		mu.Lock()
-		closed = true
-		mu.Unlock()
-		wg.Wait()
-		mu.Lock()
-		if late != 0 {
-			t.Fatalf("round %d: %d jobs ran after Close", round, late)
-		}
-		mu.Unlock()
+	}
+	select {
+	case name := <-ran:
+		t.Fatalf("a %s job ran after Close", name)
+	case <-time.After(50 * time.Millisecond):
 	}
 }

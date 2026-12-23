@@ -21,11 +21,15 @@ import (
 // heldKeyRecorder stands in for the platform's input handler.
 type heldKeyRecorder struct {
 	desktop.InputHandler
-	mu    sync.Mutex
-	calls []string
+	mu      sync.Mutex
+	calls   []string
+	onEvent func() // before the event is recorded; set before the first one
 }
 
 func (r *heldKeyRecorder) HandleEvent(ev desktop.InputEvent) error {
+	if r.onEvent != nil {
+		r.onEvent()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, ev.Type+":"+ev.Key)
@@ -154,9 +158,11 @@ func TestSecondReleaseDoesNotWaitForAnotherSession(t *testing.T) {
 		_ = h.wsDesktopMgr.HandleInput(id, desktop.InputEvent{Type: "key_down", Key: key})
 	}
 	press(streamSessionID, "shift")
-	hung.mu.Lock() // its handler hangs from here on
+	entered, unblock := make(chan struct{}, 4), make(chan struct{})
+	hung.onEvent = func() { entered <- struct{}{}; <-unblock }
 	hungThrough, through := make(chan struct{}), make(chan struct{})
 	go func() { defer close(hungThrough); press(hungID, "alt") }()
+	<-entered
 
 	h.onCommandConnectionLost(map[string]<-chan struct{}{streamSessionID: through, hungID: hungThrough})
 	waitForCalls(t, rec, time.Second, "key_down:shift", "key_up:shift")
@@ -171,7 +177,7 @@ func TestSecondReleaseDoesNotWaitForAnotherSession(t *testing.T) {
 	}
 
 	press(streamSessionID, "shift") // over the next connection
-	hung.mu.Unlock()
+	close(unblock)
 	waitForCalls(t, hung, 5*time.Second, "key_down:alt", "key_up:alt")
 	time.Sleep(50 * time.Millisecond)
 	if calls := rec.snapshot(); calls[len(calls)-1] != "key_down:shift" {
