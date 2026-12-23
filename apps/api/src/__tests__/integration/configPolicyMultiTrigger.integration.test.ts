@@ -646,6 +646,69 @@ describe('de-duplication and limits (#13838 Task 2)', () => {
   });
 });
 
+describe('the quiet period counts from the trigger (#13824)', () => {
+  const HOUR = 60 * 60_000;
+  const MINUTE = 60_000;
+  // Full hours, one apart; the clock is set per call.
+  const second = Math.floor(Date.now() / HOUR) * HOUR;
+  const first = second - HOUR;
+
+  async function at<T>(clock: number, fn: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers({ toFake: ['Date'], now: clock });
+    try {
+      return await fn();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+  const slot = (s: Seeded, slotAt: number, processedAt: number) => at(processedAt, () => sys(() => processTriggerConfigPolicySchedule({
+    ...legacySlotJob(s),
+    scanAt: new Date(slotAt).toISOString(),
+    slotKey: new Date(slotAt).toISOString().slice(0, 16).replace(/[-T:]/g, ''),
+  } as never)));
+  const statuses = async (s: Seeded) => (await runsOf(s.policyId)).map((run) => run.status).sort();
+
+  it.each([
+    ['the first slot is processed later than the second', 7 * MINUTE, 0],
+    ['the second slot is processed later than the first', 0, 7 * MINUTE],
+    ['both at once', 0, 0],
+  ])('an hourly schedule with 60 minutes runs every hour: %s', async (_name, firstDelay, secondDelay) => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '0 * * * *' }], quietPeriodMinutes: 60 });
+    await slot(s, first, first + firstDelay);
+    await slot(s, second, second + secondDelay);
+    expect(await statuses(s)).toEqual(['running', 'running']);
+  });
+
+  it('an hourly slot processed after the next one still runs, and its replay is the same run', async () => {
+    const s = await seed({ triggers: [{ kind: 'schedule', cron: '0 * * * *' }], quietPeriodMinutes: 60 });
+    await slot(s, second, second);
+    await slot(s, first, second + MINUTE);
+    const late = (await runsOf(s.policyId)).find((run) => run.occurrenceKey?.endsWith(`:${new Date(first).toISOString().slice(0, 16).replace(/[-T:]/g, '')}`));
+    expect(await slot(s, first, second + 2 * MINUTE)).toEqual({ runId: late!.id });
+    expect(await statuses(s)).toEqual(['running', 'running']);
+  });
+
+  it('an event at ten past covers the slot of the next hour, and with 15 minutes it does not', async () => {
+    for (const [quietPeriodMinutes, expected] of [[60, ['running', 'skipped']], [15, ['running', 'running']]] as const) {
+      const s = await seed({
+        triggers: [{ kind: 'schedule', cron: '0 * * * *' }, { kind: 'event', eventType: 'device.online' }],
+        quietPeriodMinutes,
+      });
+      await at(first + 10 * MINUTE, () => deliver(s.orgId, s.deviceIds[0]!));
+      await slot(s, second, second + 30_000);
+      expect(await statuses(s)).toEqual(expected);
+    }
+  });
+
+  it('every 15 minutes: with 0 each slot runs, with 60 one in the hour', async () => {
+    for (const [quietPeriodMinutes, running] of [[0, 5], [60, 2]] as const) {
+      const s = await seed({ triggers: [{ kind: 'schedule', cron: '*/15 * * * *' }], quietPeriodMinutes });
+      for (let n = 0; n <= 4; n++) await slot(s, first + n * 15 * MINUTE, first + n * 15 * MINUTE + (4 - n) * 10_000);
+      expect((await statuses(s)).filter((status) => status === 'running')).toHaveLength(running);
+    }
+  });
+});
+
 describe('runs nobody executes (#13838 review round 2)', () => {
   it('a running run that no execute job claimed holds no device once its quiet key is gone', async () => {
     const s = await seed({ triggers: [{ kind: 'schedule', cron: '* * * * *' }], quietPeriodMinutes: 60 });

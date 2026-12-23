@@ -203,7 +203,7 @@
         "unknownTriggerType": "Bu otomasyonun, bu sürümün tanımadığı bir tetikleyici türü var (\"{{type}}\"). Kayıtlı haliyle korunur; değiştirmek için bir tetikleyici ekleyin.",
         "removeLastConfirm": "Tetikleyiciyi kaldır",
         "quietPeriod": "Bekleme süresi (dakika)",
-        "quietPeriodHelp": "Bir cihazda çalıştıktan sonra, bir tetikleyicinin bu otomasyonu orada yeniden başlatabilmesi için beklenecek dakika sayısı. 0 bunu kapatır.",
+        "quietPeriodHelp": "Bir cihaz bu otomasyonu, planlanan saatten veya olaydan itibaren sayılan bu dakika süresinde en fazla bir kez çalıştırır. 0: her tetikleyici çalıştırır.",
         "errTriggerLimit": "Bir otomasyonun en fazla {{max}} tetikleyicisi olabilir.",
         "errScheduleLimit": "Bir otomasyonun en fazla {{max}} zamanlama tetikleyicisi olabilir.",
         "errCron": "Beş alanlı bir cron ifadesi girin, örneğin 0 */6 * * *.",
