@@ -105,12 +105,13 @@ vi.mock('../services/softwareDeployment', () => ({
 import {
   isDeploymentDue,
   isMaintenanceWindowOpen,
+  resetDueCursorForTests,
   runSoftwareDeploymentSchedulerTick,
-  MAINTENANCE_SCHEDULE_TYPES,
   MAX_DEPLOYMENTS_PER_TICK,
   SCHEDULER_INTERVAL_MS,
   type DueDeploymentCandidate,
 } from './softwareDeploymentScheduler';
+import { MAINTENANCE_SCHEDULE_TYPES } from '../services/softwareDeploymentScheduleTypes';
 import { fingerprintSoftwareVersionDependency } from '../services/softwareDependencyIdentity';
 
 // ---------------------------------------------------------------------------
@@ -210,6 +211,7 @@ function queueHappyPathSelects(pendingDeviceIds: string[]) {
 }
 
 beforeEach(() => {
+  resetDueCursorForTests();
   selectMock.mockReset();
   updateMock.mockReset();
   buildAndDispatchMock.mockReset();
@@ -401,6 +403,7 @@ describe('which scheduled rows the candidate read returns', () => {
       if (at >= 0) rows = rows.filter((row) => row.scheduledAt !== null && row.scheduledAt.getTime() <= Date.now());
       return chain;
     });
+    chain.orderBy = vi.fn(() => chain);
     chain.limit = vi.fn((n: number) => {
       limitApplied = n;
       return Promise.resolve(rows.slice(0, n));
@@ -415,6 +418,85 @@ describe('which scheduled rows the candidate read returns', () => {
     expect(limitApplied).toBe(MAX_DEPLOYMENTS_PER_TICK);
     expect(buildAndDispatchMock).toHaveBeenCalledTimes(1);
     expect(buildAndDispatchMock.mock.calls[0]![0]).toMatchObject({ deploymentId: 'due-1' });
+  });
+});
+
+// The window's status and times are conditions of the read too, not only of the
+// JS check that runs on what the read returned.
+describe('which maintenance rows the candidate read returns', () => {
+  it.each<[string, (now: number) => Partial<DueDeploymentCandidate>]>([
+    ['has ended', (now) => ({ windowStartTime: new Date(now - 120 * MINUTE), windowEndTime: new Date(now - 60 * MINUTE) })],
+    ['is cancelled', () => ({ windowStatus: 'cancelled' })],
+    ['has not started', (now) => ({ windowStartTime: new Date(now + 60 * MINUTE), windowEndTime: new Date(now + 120 * MINUTE) })],
+    ['is not joined', () => ({ windowStatus: null, windowStartTime: null, windowEndTime: null })],
+  ])('returns the due deployment and none whose window %s', async (_label, window) => {
+    const now = Date.now();
+    let rows: DueDeploymentCandidate[] = [
+      ...Array.from({ length: MAX_DEPLOYMENTS_PER_TICK + 1 }, (_, i) =>
+        maintenanceCandidate({ id: `not-open-${i}`, ...window(now) })),
+      maintenanceCandidate({ id: 'dep-mw' }),
+    ];
+    // The fake database applies each window condition only when the query states it.
+    const chain: Record<string, any> = {};
+    for (const method of ['from', 'leftJoin', 'orderBy']) chain[method] = vi.fn(() => chain);
+    chain.where = vi.fn((condition: unknown) => {
+      const parts = sqlStrings(condition);
+      const states = (column: string, operator: string) =>
+        parts.some((part, i) => part === column && parts[i + 1] === operator);
+      if (states('maintenance_windows.status', ' = ')) rows = rows.filter((row) => row.windowStatus === 'scheduled');
+      if (states('maintenance_windows.start_time', ' <= ')) rows = rows.filter((row) => row.windowStartTime !== null && row.windowStartTime.getTime() <= now);
+      if (states('maintenance_windows.end_time', ' >= ')) rows = rows.filter((row) => row.windowEndTime !== null && row.windowEndTime.getTime() >= now);
+      return chain;
+    });
+    chain.limit = vi.fn((n: number) => Promise.resolve(rows.slice(0, n)));
+    selectMock.mockReturnValueOnce(chain);
+    updateMock.mockReturnValueOnce(updChain([{ id: 'dep-mw' }]));
+    queueHappyPathSelects(['dev-1']);
+
+    expect(await runSoftwareDeploymentSchedulerTick()).toEqual({ claimed: 1, skipped: 0, errors: 0 });
+    expect(buildAndDispatchMock.mock.calls[0]![0]).toMatchObject({ deploymentId: 'dep-mw' });
+  });
+});
+
+describe('where the next read starts', () => {
+  const FULL = MAX_DEPLOYMENTS_PER_TICK;
+  const dueAtOf = (i: number) => `2026-07-28 12:00:00.${String(i).padStart(6, '0')}`;
+
+  /** One read of `length` rows. Each claim is lost, except that the first `failed` ones throw. */
+  function queueRead(length: number, failed: number) {
+    const chain = selectChain(Array.from({ length }, (_, i) => ({ ...scheduledCandidate({ id: `row-${i}` }), dueAt: dueAtOf(i) })));
+    selectMock.mockReturnValueOnce(chain);
+    for (let i = 0; i < length; i += 1) {
+      if (i < failed) updateMock.mockImplementationOnce(() => { throw new Error('claim failed'); });
+      else updateMock.mockReturnValueOnce(updChain([]));
+    }
+    return chain;
+  }
+  /** The row the read starts behind; null when it starts from the oldest due deployment. */
+  const startsBehind = (chain: ReturnType<typeof selectChain>): number | null => {
+    const parts = sqlStrings(chain.where.mock.calls[0]![0]);
+    if (!parts.join('').includes('::timestamp')) return null;
+    return Array.from({ length: FULL }, (_, i) => i).find((i) => parts.includes(dueAtOf(i)) && parts.includes(`row-${i}`)) ?? -1;
+  };
+
+  it.each([
+    ['a full page with a failed claim: behind its last row', FULL, 1, FULL - 1],
+    ['a full page without a failed claim: from the oldest', FULL, 0, null],
+    ['a page that is not full, with a failed claim: from the oldest', FULL - 1, 1, null],
+  ])('after %s', async (_label, length, failed, expected) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const first = queueRead(length, failed);
+    expect(await runSoftwareDeploymentSchedulerTick()).toEqual({ claimed: 0, skipped: length - failed, errors: failed });
+    expect(startsBehind(first)).toBe(null);
+
+    const next = queueRead(0, 0);
+    await runSoftwareDeploymentSchedulerTick();
+    expect(startsBehind(next)).toBe(expected);
+
+    // The read behind a page returned nothing more, so the one after it starts over.
+    const afterNext = queueRead(0, 0);
+    await runSoftwareDeploymentSchedulerTick();
+    expect(startsBehind(afterNext)).toBe(null);
   });
 });
 

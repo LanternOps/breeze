@@ -57,7 +57,17 @@ export async function cancelSoftwareDeployment(params: {
 }): Promise<SoftwareOpResult> {
   const { auth, permissions, orgId, deploymentId: id, audit } = params;
 
-  const deployment = await loadScopedSoftwareDeployment({ permissions, orgId, deploymentId: id });
+  let deployment = await loadScopedSoftwareDeployment({ permissions, orgId, deploymentId: id });
+  // While the scheduler can still claim the deployment: its row first, before any
+  // result row. The claim holds the same row from its first statement to its
+  // commit, so a cancel and a claim run one after the other: the claim then finds
+  // no pending result, or this cancel finds the commands the claim has queued.
+  // The result rows are read by the UPDATE below, after the lock. Any other
+  // deployment is not locked: its automation actions are settled below on a
+  // second connection, which must never wait for this transaction.
+  if (deployment && deployment.scheduleType !== 'immediate' && !deployment.dispatchedAt) {
+    deployment = await loadScopedSoftwareDeployment({ permissions, orgId, deploymentId: id, lock: true });
+  }
   if (!deployment) return { status: 404, body: { error: 'Deployment not found' } };
 
   // Update pending results to cancelled. `.returning()` surfaces which rows
