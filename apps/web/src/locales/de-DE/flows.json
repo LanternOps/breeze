@@ -81,7 +81,8 @@
     "deleteConfirmTitle": "Diesen Entwurf löschen?",
     "deleteConfirmMessage": "Der Entwurf wird endgültig entfernt. Das lässt sich nicht rückgängig machen.",
     "deleteHasHistory": "Dieser Ablauf wurde aktiviert oder aus einem Auftrag verschoben und kann daher nicht mehr gelöscht werden. Deaktivieren Sie ihn stattdessen.",
-    "deleteHasHistoryLink": "Auftrag öffnen"
+    "deleteHasHistoryLink": "Auftrag öffnen",
+    "deleteVersionConflict": "Dieser Ablauf wurde in der Zwischenzeit geändert und deshalb nicht gelöscht. Er wurde neu geladen: Sehen Sie ihn sich an und löschen Sie ihn erneut, wenn Sie das weiterhin möchten."
   },
   "flowRecord": {
     "object": "Ablauf",

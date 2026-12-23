@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Activity as ActivityIcon,
   Building2,
@@ -28,7 +28,8 @@ import {
   type NotFoundAnswer,
   type RecordTab,
 } from '@/components/shared/record';
-import { loadErrorFromStatus } from '@/components/shared/states';
+import { useFocusAfterAction } from '@/components/shared/record/useFocusAfterAction';
+import { ErrorState, loadErrorFromStatus, loadErrorFromThrown } from '@/components/shared/states';
 import { STATE_BUTTON } from '@/components/shared/states/stateButton';
 import TrustCenterTab from '@/components/trustCenter/TrustCenterTab';
 import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
@@ -82,7 +83,7 @@ export default function OrganizationRecordPage({ orgId }: { orgId: string }) {
       <EmptyState
         testId="org-record-unavailable"
         icon={<Building2 className="h-7 w-7" />}
-        headingLevel={2}
+        headingLevel={1}
         title={t('orgRecord.unavailable.title')}
         description={t('orgRecord.unavailable.description')}
         action={
@@ -109,6 +110,10 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   const { permissions } = usePermissions();
   const orgFetch = useMemo(() => makeOrgFetch(orgId), [orgId]);
   const isPartnerScope = scope === 'partner';
+  // Around everything the page can show: an archive or a restore can end with the header gone.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const keepFocus = useFocusAfterAction(rootRef);
+  const [inactiveCardShown, setInactiveCardShown] = useState(false);
 
   const [summary, setSummary] = useState<OrgSummary | null>(null);
   const [summaryFailed, setSummaryFailed] = useState(false);
@@ -188,14 +193,32 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
    * /orgs/organizations` for partner scope either, so the store names it only
    * when it was read before the status changed. Without that row the report
    * history (#6771) is asked: it is an authorized read for exactly these orgs,
-   * so a 200 there is proof that the org is readable read-only.
+   * so a 200 there is proof that the org is readable read-only. Only a 403
+   * there means that there is nothing to say; any other failure left the
+   * question open, and says so.
    */
   const notFoundDetail = async (): Promise<NotFoundAnswer | null> => {
     const known = () => inactiveOrgRow(useOrgStore.getState().organizations, orgId) !== null;
-    const card = { card: <InactiveOrgCard orgId={orgId} orgFetch={orgFetch} /> };
+    const card = { card: <InactiveOrgCard orgId={orgId} orgFetch={orgFetch} onShown={setInactiveCardShown} /> };
     if (known()) return card;
-    const readable = await orgFetch('/reports?limit=1').then((res) => res.ok, () => false);
-    return readable || known() ? card : null;
+    const failure = await orgFetch('/reports?limit=1')
+      .then(async (res) => (res.ok ? 'readable' : loadErrorFromStatus(res.status, await res.json().catch(() => undefined))))
+      .catch(loadErrorFromThrown);
+    // The list may have named it in the meantime.
+    if (failure === 'readable' || known()) return card;
+    // An ended session: the auth redirect is on its way.
+    if (failure === null) return { card: null };
+    if (failure.kind === 'forbidden') return null;
+    return {
+      card: (
+        <ErrorState
+          testId="org-record-check-failed"
+          kind={failure.kind === 'timeout' ? 'timeout' : 'error'}
+          message={failure.message}
+          onRetry={() => void source.reload()}
+        />
+      ),
+    };
   };
 
   // The partner's own billing country (#9024): the header leaves a matching
@@ -250,6 +273,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
 
   const handleRestore = async () => {
     if (restoring) return;
+    keepFocus();
     setRestoring(true);
     try {
       await runAction({
@@ -311,8 +335,10 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
     }),
   );
 
-  const open = (kind: 'archive' | 'merge', record: OrgRecordOrg) =>
+  const open = (kind: 'archive' | 'merge', record: OrgRecordOrg) => {
+    keepFocus();
     setModal({ kind, org: { ...record, status: record.status as Organization['status'] } as Organization });
+  };
 
   const statusLabel = (status: string): string => {
     const key = statusLabelKeys[status as Organization['status']];
@@ -320,7 +346,11 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   };
 
   return (
-    <>
+    <div ref={rootRef}>
+      {/* The header and the inactive card have the page's first-level heading; the other states have none. */}
+      {!(source.status === 'ready' && org) && !inactiveCardShown && (
+        <h1 className="sr-only">{t('pages:titles.organizationsDetail')}</h1>
+      )}
       <RecordPage<OrgRecordOrg>
         {...source}
         kind="org"
@@ -390,7 +420,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -405,9 +435,10 @@ function ArchivedBanner({ restoring, onRestore }: { restoring: boolean; onRestor
       <button
         type="button"
         data-testid="org-record-restore"
-        disabled={restoring}
+        // Not `disabled`, which would drop focus; `onRestore` takes no second press.
+        aria-disabled={restoring || undefined}
         onClick={onRestore}
-        className="inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-accent disabled:opacity-60"
+        className="inline-flex items-center rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-accent aria-disabled:opacity-60"
       >
         {t('orgRecord.actions.restore')}
       </button>

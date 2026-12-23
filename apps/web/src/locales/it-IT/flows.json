@@ -81,7 +81,8 @@
     "deleteConfirmTitle": "Eliminare questa bozza?",
     "deleteConfirmMessage": "La bozza viene rimossa definitivamente. L'operazione non può essere annullata.",
     "deleteHasHistory": "Questo flusso è stato abilitato o spostato da un'attività, quindi non può più essere eliminato. Disattivalo invece.",
-    "deleteHasHistoryLink": "Apri l'attività"
+    "deleteHasHistoryLink": "Apri l'attività",
+    "deleteVersionConflict": "Qualcuno ha modificato questo flusso nel frattempo, quindi non è stato eliminato. È stato ricaricato: controllalo ed eliminalo di nuovo se lo vuoi ancora."
   },
   "flowRecord": {
     "object": "flusso",

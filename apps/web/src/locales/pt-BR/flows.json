@@ -81,7 +81,8 @@
     "deleteConfirmTitle": "Excluir este rascunho?",
     "deleteConfirmMessage": "O rascunho é removido permanentemente. Isso não pode ser desfeito.",
     "deleteHasHistory": "Este fluxo foi ativado ou movido de um job, então não pode mais ser excluído. Desative-o em vez disso.",
-    "deleteHasHistoryLink": "Abrir o job"
+    "deleteHasHistoryLink": "Abrir o job",
+    "deleteVersionConflict": "Alguém alterou este fluxo nesse meio-tempo, por isso ele não foi excluído. Ele foi recarregado: revise-o e exclua-o novamente se ainda quiser."
   },
   "flowRecord": {
     "object": "fluxo",

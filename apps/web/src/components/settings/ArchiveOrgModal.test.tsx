@@ -330,3 +330,34 @@ describe('ArchiveOrgModal — submit', () => {
     expect(toastMock).not.toHaveBeenCalled();
   });
 });
+
+describe('ArchiveOrgModal — focus', () => {
+  it('stays on the submit button while the archive runs and when it fails, and it sends once', async () => {
+    let answer!: (res: Response) => void;
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    renderModal();
+    const submit = screen.getByTestId('org-archive-submit');
+    submit.focus();
+    fireEvent.click(submit);
+    // A disabled button loses focus in a browser.
+    expect(submit).toBeEnabled();
+    expect(submit).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(submit);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    answer(jsonResponse({ error: 'No' }, false, 409));
+    await waitFor(() => expect(submit).not.toHaveAttribute('aria-disabled'));
+    expect(submit).toHaveFocus();
+  });
+
+  it('goes to Close, in a dialog that is now named by its result', async () => {
+    routeFetch({});
+    renderModal();
+    // The dialog takes focus once, some frames after it opened.
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+    const submit = screen.getByTestId('org-archive-submit');
+    submit.focus();
+    fireEvent.click(submit);
+    expect(await screen.findByTestId('org-archive-close')).toHaveFocus();
+    expect(screen.getByRole('dialog', { name: 'Archiving started' })).toBeInTheDocument();
+  });
+});

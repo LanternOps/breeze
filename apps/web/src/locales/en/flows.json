@@ -81,7 +81,8 @@
     "deleteConfirmTitle": "Delete this draft?",
     "deleteConfirmMessage": "The draft is removed permanently. This cannot be undone.",
     "deleteHasHistory": "This flow has been enabled or moved from a job, so it can no longer be deleted. Disable it instead.",
-    "deleteHasHistoryLink": "Open the job"
+    "deleteHasHistoryLink": "Open the job",
+    "deleteVersionConflict": "Someone changed this flow in the meantime, so it was not deleted. It was read again: look at it, and delete it again if you still want to."
   },
   "flowRecord": {
     "object": "flow",

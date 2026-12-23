@@ -97,13 +97,19 @@ describe('RecordPage: states of its own read', () => {
     expect(screen.getByTestId('thing-not-found')).toHaveTextContent('It may have been deleted');
   });
 
-  it('403 shows access denied and no Retry', async () => {
+  it('403 shows access denied, and Retry beside the way to the list reads again', async () => {
     const notFoundDetail = vi.fn(async () => null);
-    render(page(() => Promise.reject({ kind: 'forbidden' }), { notFoundDetail, copy: { forbidden: 'Not this thing' } }));
+    const load = vi.fn<Load>().mockRejectedValueOnce({ kind: 'forbidden' }).mockResolvedValueOnce(thing('a'));
+    render(page(load, { notFoundDetail, copy: { forbidden: 'Not this thing' } }));
     expect(await screen.findByTestId('thing-forbidden')).toHaveTextContent('Not this thing');
     expect(screen.getByTestId('thing-forbidden-action')).toHaveAttribute('href', '/things');
-    expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByTestId('thing-not-found')).toBeNull();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(title()).toBe('Thing a'));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     expect(notFoundDetail).not.toHaveBeenCalled();
   });
 

@@ -1030,11 +1030,12 @@ describe('ConfigPolicyDetailPage — record states (#14904)', () => {
     [403, 'config-policy-record-forbidden', 'config-policy-record-forbidden-action'],
     [404, 'config-policy-record-not-found', null],
     [400, 'config-policy-record-error', 'config-policy-record-error-home'],
-  ])('a %i shows its own state, a way to the list and no Retry', async (status, testId, home) => {
+  ])('a %i shows its own state and a way to the list, and Retry only when it was refused', async (status, testId, home) => {
     policyReads(() => answer(status, { error: 'Server says no' }));
     render(<ConfigPolicyDetailPage policyId="pol-1" />);
     expect(await screen.findByTestId(testId)).toBeInTheDocument();
     expect(screen.queryByTestId('config-policy-record-error-action')).toBeNull();
+    expect(screen.queryAllByRole('button', { name: 'Retry' })).toHaveLength(status === 403 ? 1 : 0);
     expect(screen.queryByTestId('config-policy-feature-panel')).toBeNull();
     const link = home ? screen.getByTestId(home) : screen.getByRole('link', { name: 'Back to list' });
     expect(link).toHaveAttribute('href', '/configuration-policies');

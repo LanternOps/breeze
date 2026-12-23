@@ -81,7 +81,8 @@
     "deleteConfirmTitle": "¿Eliminar este borrador?",
     "deleteConfirmMessage": "El borrador se elimina de forma permanente. No se puede deshacer.",
     "deleteHasHistory": "Este flujo se habilitó o se movió desde un trabajo, por lo que ya no se puede eliminar. Deshabilítalo en su lugar.",
-    "deleteHasHistoryLink": "Abrir el trabajo"
+    "deleteHasHistoryLink": "Abrir el trabajo",
+    "deleteVersionConflict": "Alguien cambió este flujo mientras tanto, por lo que no se eliminó. Se volvió a cargar: revíselo y elimínelo de nuevo si aún lo desea."
   },
   "flowRecord": {
     "object": "flujo",

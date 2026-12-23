@@ -94,13 +94,16 @@ beforeEach(() => {
 });
 
 describe('states', () => {
-  it('a 403 shows access denied with a way to the list, and no Retry', async () => {
+  it('a 403 shows access denied with a way to the list, and Retry reads the flow again', async () => {
     api.getFlow.mockRejectedValue(failure(403));
     render(<FlowDetailPage flowId={ID} />);
     expect(await screen.findByTestId('flow-forbidden')).toBeInTheDocument();
     expect(screen.getByTestId('flow-forbidden-action')).toHaveAttribute('href', '/flows');
     expect(screen.queryByTestId('flow-error-action')).toBeNull();
     expect(screen.queryByTestId('flow-not-found')).toBeNull();
+    api.getFlow.mockRejectedValue(failure(404));
+    await userEvent.click(screen.getByTestId('flow-forbidden-retry'));
+    expect(await screen.findByTestId('flow-not-found')).toBeInTheDocument();
   });
 
   it('a 404 names the object and links the list', async () => {

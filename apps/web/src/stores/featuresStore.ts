@@ -95,6 +95,12 @@ interface FeaturesState {
    *  such as the sending-domains probe, reads this to tell the two apart. */
   configOk: boolean;
   load: () => Promise<void>;
+  /** True while `reload` waits for its answer. */
+  reloading: boolean;
+  /** Reads `/config` again, also after a read that failed. What is known stands
+   *  until the answer is there, so no gate closes meanwhile. A read in flight is
+   *  joined and not raced: there is never an older answer to come after it. */
+  reload: () => Promise<void>;
 }
 
 // aiOperatorTasks default CLOSED: this gates a write action that starts
@@ -219,6 +225,15 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     }
   };
 
+  /** The read in flight, or a new one. It never rejects. */
+  const readOnce = (): Promise<void> => {
+    inflight ??= readConfig().finally(() => {
+      inflight = null;
+      set({ reloading: false });
+    });
+    return inflight;
+  };
+
   const readPartnerPreviews = async (generation: number): Promise<void> => {
     let previews: PartnerPreview[] = [];
     try {
@@ -295,8 +310,12 @@ export const useFeaturesStore = create<FeaturesState>()((set, get) => {
     configOk: false,
     load: () => {
       if (get().loaded) return Promise.resolve();
-      inflight ??= readConfig().finally(() => { inflight = null; });
-      return inflight;
+      return readOnce();
+    },
+    reloading: false,
+    reload: () => {
+      set({ reloading: true });
+      return readOnce();
     },
   };
 });

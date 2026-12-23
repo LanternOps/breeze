@@ -52,14 +52,16 @@ beforeEach(() => {
 });
 
 describe('DeviceDetailPage: the first read', () => {
-  it('403 shows access denied and forgets nothing', async () => {
+  it('403 shows access denied, with a Retry that reads again, and forgets nothing', async () => {
     answer(403, { error: 'Forbidden' });
     render(<DeviceDetailPage deviceId={ID} />);
     expect(await screen.findByTestId('device-record-forbidden')).toBeInTheDocument();
     expect(screen.queryByTestId('record')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Back to devices' })).toHaveAttribute('href', '/devices');
     expect(recentIds()).toEqual([ID]);
+    answer(404);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('device-record-not-found')).toBeInTheDocument();
   });
 
   it('404 shows not found and drops the device from recents', async () => {

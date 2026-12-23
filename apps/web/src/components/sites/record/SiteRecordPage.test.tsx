@@ -91,6 +91,7 @@ describe('SiteRecordPage', () => {
     render(<SiteRecordPage siteId={SITE_ID} />);
     expect(await screen.findByTestId('site-record-forbidden')).toHaveTextContent('You do not have access to this site');
     expect(screen.getByTestId('site-record-forbidden-action')).toHaveAttribute('href', '/settings/sites');
+    expect(screen.getByTestId('site-record-forbidden-retry')).toBeInTheDocument();
     expect(screen.queryByTestId('site-record-not-found')).toBeNull();
   });
 

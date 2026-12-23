@@ -1,10 +1,12 @@
 import { isValidElement, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import AccessDenied from '../AccessDenied';
 import { ErrorState } from '../states/ErrorState';
 import { LoadingState } from '../states/LoadingState';
 import type { LoadError } from '../states/loadError';
 import { NotFoundState } from '../states/NotFoundState';
 import { STATE_BUTTON } from '../states/stateButton';
+import { useStateRegion } from '../states/StateRegion';
 import type { NotFoundAnswer, RecordPageBase, RecordStatus } from './types';
 import { completeLoadError } from './useRecordSource';
 
@@ -66,6 +68,30 @@ export function RecordState({ id, object, home, copy, notFoundDetail, status, on
   return <Failure {...{ failure, object, home, copy, testId, detail, onRetry }} />;
 }
 
+/**
+ * A whole record that is refused offers Retry: access can come back while the
+ * page is open (a role is given, a VPN is up again), and the page has nothing
+ * else to show. `AccessDenied` itself offers none, for a list or a panel.
+ */
+function ForbiddenRetry({ onRetry, testId }: { onRetry(): void; testId: string }): JSX.Element {
+  const { t } = useTranslation('common');
+  const region = useStateRegion();
+  return (
+    <button
+      type="button"
+      className={STATE_BUTTON}
+      onClick={(event) => {
+        region?.retryStarted(event.currentTarget);
+        onRetry();
+      }}
+      data-state-retry=""
+      data-testid={testId}
+    >
+      {t('stateParts.error.retry')}
+    </button>
+  );
+}
+
 function Failure({
   failure,
   object,
@@ -82,9 +108,12 @@ function Failure({
     return (
       <div className="space-y-4 text-center">
         <AccessDenied message={copy?.forbidden} testId={`${testId}-forbidden`} />
-        <a href={home.href} className={STATE_BUTTON} data-testid={`${testId}-forbidden-action`}>
-          {home.label}
-        </a>
+        <div className="flex flex-wrap justify-center gap-2">
+          {onRetry && <ForbiddenRetry onRetry={onRetry} testId={`${testId}-forbidden-retry`} />}
+          <a href={home.href} className={STATE_BUTTON} data-testid={`${testId}-forbidden-action`}>
+            {home.label}
+          </a>
+        </div>
       </div>
     );
   }

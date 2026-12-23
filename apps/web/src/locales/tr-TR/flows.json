@@ -81,7 +81,8 @@
     "deleteConfirmTitle": "Bu taslak silinsin mi?",
     "deleteConfirmMessage": "Taslak kalıcı olarak kaldırılır. Bu işlem geri alınamaz.",
     "deleteHasHistory": "Bu akış etkinleştirildi veya bir işten taşındı, bu nedenle artık silinemez. Bunun yerine devre dışı bırakın.",
-    "deleteHasHistoryLink": "İşi aç"
+    "deleteHasHistoryLink": "İşi aç",
+    "deleteVersionConflict": "Bu akış bu arada değiştirildi, bu nedenle silinmedi. Yeniden yüklendi: inceleyin ve hâlâ istiyorsanız tekrar silin."
   },
   "flowRecord": {
     "object": "akış",
