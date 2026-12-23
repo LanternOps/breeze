@@ -629,7 +629,8 @@ cisHardeningRoutes.post(
 
     if (jobId === null) {
       return c.json({
-        message: 'CIS scan queued',
+        message: 'No CIS scan was queued: no device can be scanned with this baseline',
+        reason: 'no_eligible_devices',
         jobId: null,
         baselineId: baseline.id,
         deviceCount: 0,
@@ -640,6 +641,7 @@ cisHardeningRoutes.post(
       message: 'CIS scan queued',
       jobId,
       baselineId: baseline.id,
+      deviceCount: resolvedDeviceIds.length,
     }, 202);
   }
 );
