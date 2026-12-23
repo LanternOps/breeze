@@ -2,6 +2,7 @@
 // group means: an OR group stays OR when a chip is edited or removed, and a
 // condition added to one narrows it instead of joining it.
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
+import { conditionIsComplete } from '../../../lib/filterConditionCompleteness';
 import type { FilterSupport, FilterSupports, QuickFilter } from './types';
 
 type Entry = FilterCondition | FilterConditionGroup;
@@ -40,6 +41,8 @@ function chosenValues(group: FilterConditionGroup | null, field: string): unknow
 /**
  * Replaces the choice on `field` with `values`, in the place of the first one
  * it replaces. One value keeps the operator it was chosen with: a field may take only a list.
+ * With no values the choice goes, but one without a value stays: it holds the list, and only an
+ * edit of it may let it go.
  */
 function setChosenValues(
   group: FilterConditionGroup | null,
@@ -54,7 +57,8 @@ function setChosenValues(
   let placed = false;
   const next = andEntries(group).flatMap((entry): Entry[] => {
     if (!isChoiceOf(entry, field)) return [entry];
-    if (!merged || placed) return [];
+    if (!merged) return conditionIsComplete(entry) ? [] : [entry];
+    if (placed) return [];
     placed = true;
     return [merged];
   });
@@ -99,28 +103,27 @@ export function replaceAt(group: FilterConditionGroup, path: readonly number[], 
   };
 }
 
-const isBlank = (value: unknown): boolean =>
-  value === '' || value === null || value === undefined || (Array.isArray(value) && value.length === 0);
-
 /**
  * Two choices on one field under AND match nothing (a row has one status), so
  * they become one `in`. Only for a field `mergeable` says takes `in`; an OR
- * group and a nested one keep their meaning.
+ * group and a nested one keep their meaning. A field with a choice that has no
+ * value yet is left alone: merging would drop that choice, and the hold it puts on the list.
  */
 export function mergeChoices(group: FilterConditionGroup | null, mergeable: (field: string) => boolean): FilterConditionGroup | null {
   if (!group || group.operator !== 'AND') return group;
   const counts = new Map<string, number>();
+  const waiting = new Set<string>();
   for (const entry of group.conditions) {
-    if (!isGroup(entry) && isChoiceOf(entry, entry.field) && !isBlank(entry.value)) {
-      counts.set(entry.field, (counts.get(entry.field) ?? 0) + 1);
-    }
+    if (isGroup(entry) || !isChoiceOf(entry, entry.field)) continue;
+    if (conditionIsComplete(entry)) counts.set(entry.field, (counts.get(entry.field) ?? 0) + 1);
+    else waiting.add(entry.field);
   }
   let merged: FilterConditionGroup | null = group;
   for (const [field, count] of counts) {
-    if (count < 2 || !mergeable(field)) continue;
+    if (count < 2 || waiting.has(field) || !mergeable(field)) continue;
     const values: unknown[] = [];
     for (const value of chosenValues(merged, field)) {
-      if (!isBlank(value) && !values.some((v) => sameValue(v, value))) values.push(value);
+      if (!values.some((v) => sameValue(v, value))) values.push(value);
     }
     merged = setChosenValues(merged, field, values);
   }

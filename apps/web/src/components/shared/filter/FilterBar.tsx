@@ -49,6 +49,9 @@ export function FilterBar({
   const { t } = useTranslation('common');
   const narrow = useMediaQuery('(max-width: 639.98px)');
   const { filter } = state;
+  // What is on screen to be edited. A draft or an open edit is of one of these and goes when it changes,
+  // so it is never applied to a filter the person did not see when starting it.
+  const filterKey = JSON.stringify([state.listKey, state.unreadable, state.unreadableFilter, filter]);
   const idOf: PartId = (part) => testIds?.(part) ?? `${testId}-${part}`;
   const lookup = useMemo(() => fieldLookup(fields, deviceFields, hiddenFields), [fields, deviceFields, hiddenFields]);
   const addable = useMemo(() => fieldsToAdd(lookup, filter, supports), [lookup, filter, supports]);
@@ -65,7 +68,10 @@ export function FilterBar({
 
   // A cleared search box starts again, with nothing waiting in it.
   const [clears, setClears] = useState(0);
-  const [draft, setDraft] = useState<FilterCondition | null>(null);
+  const [started, setStarted] = useState<{ condition: FilterCondition; on: string } | null>(null);
+  // Gone for good, so going back to the first filter does not bring it back.
+  if (started && started.on !== filterKey) setStarted(null);
+  const draft = started?.on === filterKey ? started.condition : null;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
@@ -92,7 +98,7 @@ export function FilterBar({
     const condition = defaultConditionForField(field);
     // Yes on a yes/no field, the first status: applied as they stand. A text waits for its value.
     if (conditionIsReady(condition, field)) add(condition);
-    else setDraft(condition);
+    else setStarted({ condition, on: filterKey });
   };
   const toggle = (chip: QuickFilter) => {
     const next = toggleQuickFilter(filter, chip, quickFilters);
@@ -100,7 +106,7 @@ export function FilterBar({
     say(quickFilterOn(next, chip) ? t('filterBar.announce.added', { filter: textOf(chip.condition) }) : t('filterBar.announce.removed'));
   };
   const clear = () => {
-    setDraft(null);
+    setStarted(null);
     setClears((n) => n + 1);
     state.clearFilters();
     say(t('filterBar.announce.cleared'));
@@ -161,6 +167,7 @@ export function FilterBar({
   const advancedPanel = advanced && advancedOpen && (
     <AdvancedFilter
       filter={filter}
+      filterKey={filterKey}
       unreadableFilter={state.unreadableFilter}
       lookup={lookup}
       supports={supports}
@@ -216,6 +223,7 @@ export function FilterBar({
         </div>
         <ActiveChips
           filter={filter}
+          filterKey={filterKey}
           lookup={lookup}
           supports={supports}
           draft={draft}
@@ -236,7 +244,7 @@ export function FilterBar({
             say(t('filterBar.announce.removed'));
           }}
           onDraftDone={(condition) => {
-            setDraft(null);
+            setStarted(null);
             if (condition) add(condition);
           }}
           onOpenAdvanced={

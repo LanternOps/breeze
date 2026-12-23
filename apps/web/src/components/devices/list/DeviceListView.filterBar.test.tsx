@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 
@@ -91,6 +91,141 @@ describe('a filter from a link', () => {
     fireEvent.click(screen.getByTestId('filter-add-field-hostname'));
     expect(screen.queryByTestId(`${LIST}-state-unreadable`)).toBeNull();
     expect(queries).toHaveLength(asked);
+  });
+});
+
+describe('a link with two conditions without a value', () => {
+  const OS = { field: 'osVersion', operator: 'contains', value: '' } as const;
+  const WEB = { ...BLANK, value: 'web' };
+  const heldAs = async (filter: FilterConditionGroup) => {
+    expect(await screen.findByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    expect(queries).toHaveLength(0);
+    expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-select-all-matching`)).toBeNull();
+    if (!screen.queryByTestId('device-group-menu')) fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    expect(await screen.findByTestId('device-group-menu-save-as-group')).toBeDisabled();
+    expect(hashFilter()).toEqual(filter);
+  };
+  const panel = () => within(screen.getByTestId('device-filter-advanced-panel'));
+  const openAdvanced = async (filter: FilterConditionGroup) => {
+    open(`#filters=${encodeListFilter(filter)}`);
+    await heldAs(filter);
+    fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
+  };
+  const emptyInputs = () => panel().getAllByRole('textbox').filter((input) => (input as HTMLInputElement).value === '');
+
+  const flat = and(ONLINE, BLANK, OS);
+  const nested = and(ONLINE, BLANK, { operator: 'OR', conditions: [OS] });
+
+  it.each([
+    ['side by side', flat, and(ONLINE, WEB, { ...OS, value: '11' })],
+    ['one in a nested group', nested, and(ONLINE, WEB, { operator: 'OR', conditions: [{ ...OS, value: '11' }] })],
+  ])('filling in one in Advanced applies nothing; filling in both does (%s)', async (_name, filter, whole) => {
+    await openAdvanced(filter);
+    fireEvent.change(emptyInputs()[0]!, { target: { value: 'web' } });
+    await heldAs(filter);
+    fireEvent.change(emptyInputs()[0]!, { target: { value: '11' } });
+    await waitFor(() => expect(queries).not.toHaveLength(0));
+    expect(queries[0]!.filter).toEqual(whole);
+  });
+
+  it.each([
+    ['side by side', and(BLANK, OS), and(ONLINE, BLANK, OS)],
+    ['one in a nested group', and(BLANK, { operator: 'OR', conditions: [OS] }), nested],
+  ])('removing one in Advanced applies nothing (%s)', async (_name, alone, withStatus) => {
+    for (const filter of [alone, withStatus]) {
+      cleanup();
+      await openAdvanced(filter);
+      const index = filter.conditions.findIndex((c) => c === BLANK);
+      fireEvent.click(panel().getAllByTitle('Remove condition')[index]!);
+      await heldAs(filter);
+    }
+  });
+
+  it('a quick filter on another field keeps both of two choices and the one without a value', async () => {
+    const filter = and(ONLINE, { ...ONLINE, value: 'offline' }, { ...ONLINE, value: '' });
+    open(`#filters=${encodeListFilter(filter)}`);
+    await heldAs(filter);
+    fireEvent.click(screen.getByTestId('quick-add-servers'));
+    await heldAs(and(...filter.conditions, { field: 'deviceRole', operator: 'equals', value: 'server' }));
+  });
+
+  it('counts no devices in Advanced while the list is held', async () => {
+    await openAdvanced(flat);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(screen.queryByTestId('filter-preview-count')).toBeNull();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/filters/preview'))).toEqual([]);
+  });
+});
+
+describe('a draft in the bar', () => {
+  const follow = (hash: string) => act(() => {
+    window.history.replaceState(null, '', `/devices${hash}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  const draft = () => {
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    fireEvent.click(screen.getByTestId('filter-add-field-hostname'));
+    fireEvent.change(within(screen.getByRole('dialog')).getByRole('textbox'), { target: { value: 'web' } });
+  };
+
+  it.each([
+    ['one that cannot be read', '#filters=!!!'],
+    ['another readable one', `#filters=${encodeListFilter(and({ ...ONLINE, value: 'offline' }))}`],
+    ['one held for a condition without a value', `#filters=${encodeListFilter(and(ONLINE, { ...BLANK, field: 'osVersion' }))}`],
+    ['none', ''],
+  ])('goes when the link changes to %s', async (_name, hash) => {
+    open(`#filters=${encodeListFilter(and(ONLINE))}`);
+    await screen.findAllByText('host-1');
+    draft();
+    follow(hash);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.mouseDown(document.body);
+    expect(window.location.hash).toBe(hash);
+  });
+
+  it('does not come back with the filter it was started on', async () => {
+    const start = `#filters=${encodeListFilter(and(ONLINE))}`;
+    open(start);
+    await screen.findAllByText('host-1');
+    draft();
+    follow('#filters=!!!');
+    follow(start);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('goes when the organization changes, also under the same filter', async () => {
+    const org = (n: number) => ({ scope: 'org' as const, orgId: `00000000-0000-4000-8000-0000000000a${n}` });
+    const view = open('', { context: org(1) });
+    await screen.findAllByText('host-1');
+    draft();
+    view.rerender(<DeviceListView context={org(2)} handlers={{}} messagingEnabled={false} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.mouseDown(document.body);
+    expect(hashFilter()).toBeNull();
+  });
+
+  it('an edit of a chip goes too when the rest of the filter changes under it', async () => {
+    open(`#filters=${encodeListFilter(and({ ...BLANK, value: 'web' }))}`);
+    await screen.findAllByText('host-1');
+    fireEvent.click(screen.getByTestId('filter-chip-hostname'));
+    fireEvent.change(within(screen.getByRole('dialog')).getByRole('textbox'), { target: { value: 'db' } });
+    const next = and({ ...BLANK, value: 'web' }, ONLINE);
+    follow(`#filters=${encodeListFilter(next)}`);
+    fireEvent.mouseDown(document.body);
+    expect(hashFilter()).toEqual(next);
+  });
+
+  it('a row started in Advanced goes when a link that cannot be read is followed', async () => {
+    open('');
+    await screen.findAllByText('host-1');
+    fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
+    const panel = within(screen.getByTestId('device-filter-advanced-panel'));
+    fireEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    expect(panel.getAllByTitle('Remove condition')).toHaveLength(2);
+    follow('#filters=!!!');
+    expect(panel.getAllByTitle('Remove condition')).toHaveLength(1);
   });
 });
 

@@ -592,7 +592,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [toQuery, staticRows, listKey],
+    [toQuery, staticRows, listKey, supports],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -1024,6 +1024,7 @@ export function DeviceListView(props: DeviceListViewProps) {
           quickFilters={quickFilters}
           unreadable={api.unreadable}
           unreadableFilter={api.unreadableFilter}
+          listKey={contextKey}
           supports={supports}
           rowsCurrent={api.rowsCurrent && !api.held}
           presetChip={preset ? { label: preset.label, testId: `${testId}-preset` } : undefined}

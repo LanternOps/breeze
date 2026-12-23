@@ -23,6 +23,11 @@ describe('adoptVendorUpdatesLink', () => {
     expect(adoptVendorUpdatesLink('#state=failing')).toBeNull();
   });
 
+  it('keeps a filter held for a condition without a value', () => {
+    const held = encodeListFilter({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] });
+    expect(adoptVendorUpdatesLink(`#vendor-updates&state=failing&vendor.filters=${held}`)).toBe(`#vendor-updates&vendor.filters=${held}`);
+  });
+
   it('replaces the list’s filter and its page, and keeps other keys', () => {
     const next = adoptVendorUpdatesLink(`${listHash([hp], '&vendor.page=3&vendor.sort=hostname.asc&foo=1')}&state=failing`)!;
     expect(filterOf(next)).toEqual({ operator: 'AND', conditions: [failing] });

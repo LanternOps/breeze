@@ -19,10 +19,10 @@ import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import type { ListColumn } from '../shared/list/types';
-import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
+import { encodeListFilter } from '../shared/list/useListHashState';
 import type { ComplianceSummary } from './PatchComplianceSummaryBar';
 import { formatLastActivity, formatPatchRelativeTime } from './patchActivity';
-import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
+import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, heldFilterValue, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -124,7 +124,7 @@ export function adoptStatusLink(hash: string): string | null {
   if (tab !== null && tab !== 'compliance') return null;
   if (params.status === undefined || params.status.every((value) => value === 'all')) return null;
   const { status } = parsePatchesHash(hash);
-  const { unreadableFilter } = parseListHash(hash, { hashPrefix: COMPLIANCE_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
+  const held = heldFilterValue(hash, COMPLIANCE_LIST_HASH_PREFIX);
   const filters =
     params.status.length === 1 && status !== null
       ? encodeListFilter({ operator: 'AND', conditions: [COMPLIANCE_STATUS_CONDITIONS[status]] })
@@ -134,7 +134,7 @@ export function adoptStatusLink(hash: string): string | null {
     hash,
     {
       status: null,
-      [`${COMPLIANCE_LIST_HASH_PREFIX}.filters`]: [unreadableFilter ?? filters],
+      [`${COMPLIANCE_LIST_HASH_PREFIX}.filters`]: [held ?? filters],
       [`${COMPLIANCE_LIST_HASH_PREFIX}.page`]: null,
     },
     PATCHES_TABS,

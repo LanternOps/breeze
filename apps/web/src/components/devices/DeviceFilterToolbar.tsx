@@ -50,6 +50,8 @@ export interface DeviceFilterToolbarProps {
   unreadable?: boolean;
   /** That filter's link value. */
   unreadableFilter?: string;
+  /** The list's scope: what was started in the bar on one organization's list is dropped on the next's. */
+  listKey?: string;
   /** The page's own one-click filters, in place of the standard set. */
   quickFilters?: readonly QuickFilter[];
   /** What the list accepts; the same function the list is given. */
@@ -105,6 +107,7 @@ export function DeviceFilterToolbar({
   quickFilters,
   unreadable = false,
   unreadableFilter,
+  listKey,
   supports,
   presetChip,
   rowsCurrent = true,
@@ -203,6 +206,7 @@ export function DeviceFilterToolbar({
           },
           unreadable,
           unreadableFilter,
+          listKey,
         }}
         fields={fields}
         quickFilters={quickFilters ?? standardFilters}

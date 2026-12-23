@@ -86,8 +86,18 @@ function unreadableSegment(hash: string, hashPrefix: string): string | null {
  * when it is not kept: the next organization's list holds too, without what the filter names.
  */
 function heldSegment(hash: string, hashPrefix: string): string | null {
-  const { filter } = parseListHash(hash, { hashPrefix, knownTabs: PATCHES_TABS });
-  return filter && !completeConditionsOnly('')(filter).ok ? `${hashPrefix}.filters=${encodeURIComponent('old:filter')}` : null;
+  const { unreadableFilter } = parseListHash(hash, { hashPrefix, knownTabs: PATCHES_TABS });
+  return unreadableFilter === undefined && heldFilterValue(hash, hashPrefix) ? `${hashPrefix}.filters=${encodeURIComponent('old:filter')}` : null;
+}
+
+/**
+ * The link value of a filter the list holds: one that cannot be read, or one with a condition
+ * without a value. A link's own `status=` or `state=` does not take its place.
+ */
+export function heldFilterValue(hash: string, hashPrefix: string): string | undefined {
+  const { filter, unreadableFilter } = parseListHash(hash, { hashPrefix, knownTabs: PATCHES_TABS });
+  if (unreadableFilter !== undefined) return unreadableFilter;
+  return filter && !completeConditionsOnly('')(filter).ok ? encodeListFilter(filter) : undefined;
 }
 
 /**

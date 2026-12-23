@@ -69,6 +69,11 @@ describe('adoptStatusLink', () => {
     expect(adoptStatusLink('#rings&status=bogus')).toBeNull();
   });
 
+  it('keeps a filter held for a condition without a value', () => {
+    const held = encodeListFilter({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] });
+    expect(adoptStatusLink(`#compliance&status=failed&devices.filters=${held}`)).toBe(`#compliance&devices.filters=${held}`);
+  });
+
   it('replaces the list filter, returns to page 1 and keeps the other keys', () => {
     const next = adoptStatusLink(`#compliance&status=failed&devices.page=4&devices.size=100&devices.filters=${OLD}`);
     expect(next).toMatch(/^#compliance&devices\.size=100&devices\.filters=[\w-]+$/);

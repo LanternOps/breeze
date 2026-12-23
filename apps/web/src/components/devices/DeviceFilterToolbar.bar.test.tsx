@@ -82,6 +82,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe('a group condition in Advanced', () => {
+  it('draws the group picker', () => {
+    render(<Host initial={and({ field: 'groupId', operator: 'in', value: [] })} groups={[{ id: '33333333-3333-3333-3333-333333333333', name: 'Domain Controllers' }]} />);
+    fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
+    const picker = within(screen.getByTestId('device-filter-advanced-panel')).getByTestId('filter-group-picker');
+    expect(picker).toHaveTextContent('Domain Controllers');
+  });
+});
+
 describe('the fields offered', () => {
   it('offers the device catalog, the page’s own fields and custom fields', async () => {
     const firewall = securityFilterField('firewallEnabled', 'Firewall', 'boolean');

@@ -21,6 +21,11 @@ export interface FilterBarState {
   unreadable: boolean;
   /** The link value that cannot be read, so Advanced can show what of it can and name what cannot. */
   unreadableFilter?: string;
+  /**
+   * Which list the filter is of, when one bar goes on to another list, as a list
+   * does whose organization changes. What was started on one is dropped on the next.
+   */
+  listKey?: string;
 }
 
 /**

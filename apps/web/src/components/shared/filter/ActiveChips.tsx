@@ -17,6 +17,8 @@ const EDITOR_WIDTH = 288;
 
 export interface ActiveChipsProps {
   filter: FilterConditionGroup | null;
+  /** Changes with the filter and the list it is of: an editor open on another one closes without applying. */
+  filterKey: string;
   lookup: FieldLookup;
   supports?: FilterSupports;
   /** A field just added whose condition has no value yet; drawn last, with its editor open. */
@@ -51,7 +53,7 @@ const REMOVE = 'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded
  * leaves the condition as it was.
  */
 export function ActiveChips(props: ActiveChipsProps) {
-  const { filter, lookup, supports, draft, presetChip, unreadable, labelFor, valueFooter, conditionEditor, idOf } = props;
+  const { filter, filterKey, lookup, supports, draft, presetChip, unreadable, labelFor, valueFooter, conditionEditor, idOf } = props;
   const { t } = useTranslation('common');
   const rowRef = useRef<HTMLDivElement>(null);
   const reasonId = useId();
@@ -126,6 +128,7 @@ export function ActiveChips(props: ActiveChipsProps) {
               ) : (
                 <ConditionChip
                   {...shared}
+                  filterKey={filterKey}
                   condition={entry}
                   field={lookup.get(entry.field)}
                   label={labelFor?.(entry)}
@@ -147,6 +150,7 @@ export function ActiveChips(props: ActiveChipsProps) {
         {draft && (
           <ConditionChip
             key={`draft-${draft.field}`}
+            filterKey={filterKey}
             condition={draft}
             field={lookup.get(draft.field)}
             editorField={(field, condition) => fieldForNew(field, condition, filter, supports)}
@@ -258,6 +262,7 @@ const countConditions = (group: FilterConditionGroup): number =>
 
 interface ConditionChipProps extends SharedChipProps {
   index?: number;
+  filterKey: string;
   condition: FilterCondition;
   /** Undefined: a field this list does not know; the chip can only be removed. */
   field: FilterFieldDefinition | undefined;
@@ -270,9 +275,11 @@ interface ConditionChipProps extends SharedChipProps {
   onDone(next: FilterCondition | null, byKeyboard: boolean): void;
 }
 
-function ConditionChip({ index, condition, field, label, reason, reasonId, editorField, valueFooter, startOpen = false, conditionEditor, onRemove, onDone, part, idOf }: ConditionChipProps) {
+function ConditionChip({ index, filterKey, condition, field, label, reason, reasonId, editorField, valueFooter, startOpen = false, conditionEditor, onRemove, onDone, part, idOf }: ConditionChipProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(startOpen);
+  const [openedOn, setOpenedOn] = useState(filterKey);
+  if (open && openedOn !== filterKey) setOpen(false);
   const [edited, setEdited] = useState(condition);
   const [alignRight, setAlignRight] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -280,6 +287,7 @@ function ConditionChip({ index, condition, field, label, reason, reasonId, edito
 
   const start = () => {
     setEdited(condition);
+    setOpenedOn(filterKey);
     setOpen(true);
   };
   const close = useCallback(

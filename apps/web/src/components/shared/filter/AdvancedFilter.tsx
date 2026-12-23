@@ -9,7 +9,7 @@ import { operatorLabel } from '../../filters/OperatorSelector';
 import { readDamagedFilter, type DamagedPart } from '../list/listFilterCodec';
 import { conditionIsReady } from './conditionIsReady';
 import { fieldsAt, type FieldLookup } from './fieldLookup';
-import { isGroup } from './filterGroup';
+import { isGroup, refusals } from './filterGroup';
 import type { ConditionEditorSlot, FilterSupports } from './types';
 
 /** The group without its half-built rows; null when nothing is left. */
@@ -24,16 +24,14 @@ function completeOnly(group: FilterConditionGroup, lookup: FieldLookup): FilterC
   return conditions.length > 0 ? { ...group, conditions } : null;
 }
 
-/** How many of the group's conditions are not whole. */
-function halfBuilt(group: FilterConditionGroup, lookup: FieldLookup): number {
-  return group.conditions.reduce(
-    (n, entry) => n + (isGroup(entry) ? halfBuilt(entry, lookup) : conditionIsReady(entry, lookup.get(entry.field)) ? 0 : 1),
-    0,
-  );
-}
+/** Whether a condition at any depth is not whole. */
+const hasHalfBuilt = (group: FilterConditionGroup, lookup: FieldLookup): boolean =>
+  group.conditions.some((entry) => (isGroup(entry) ? hasHalfBuilt(entry, lookup) : !conditionIsReady(entry, lookup.get(entry.field))));
 
 export interface AdvancedFilterProps {
   filter: FilterConditionGroup | null;
+  /** Changes with the filter and the list it is of: rows not applied yet go when it does. */
+  filterKey: string;
   /**
    * The link value of a filter that cannot be read. The rows show what of it
    * can, under a notice that names the rest. Nothing is applied until a row is
@@ -46,14 +44,14 @@ export interface AdvancedFilterProps {
   normalize(group: FilterConditionGroup): FilterConditionGroup | null;
   onChange(next: FilterConditionGroup | null): void;
   conditionEditor?: ConditionEditorSlot;
-  /** Drawn under the rows, for the conditions that are complete. */
+  /** Drawn under the rows for the applied filter; null while it is held, so nothing is counted for a filter the list does not show. */
   footer?(filter: FilterConditionGroup | null): ReactNode;
   stacked?: boolean;
   testId: string;
 }
 
 /** The whole filter as rows and groups. A half-built row stays here; only complete conditions reach the filter. */
-export function AdvancedFilter({ filter, unreadableFilter, lookup, supports, normalize, onChange, conditionEditor, footer, stacked, testId }: AdvancedFilterProps) {
+export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, supports, normalize, onChange, conditionEditor, footer, stacked, testId }: AdvancedFilterProps) {
   const damaged = useMemo(() => (unreadableFilter === undefined ? null : readDamagedFilter(unreadableFilter)), [unreadableFilter]);
   const start = damaged ? damaged.rest : filter;
 
@@ -67,15 +65,29 @@ export function AdvancedFilter({ filter, unreadableFilter, lookup, supports, nor
   const [rows, setRows] = useState<FilterConditionGroup>(() => start ?? { operator: 'AND', conditions: [blank()] });
   // What the rows were last in step with: the filter, or the readable part of a damaged one.
   const sent = useRef(JSON.stringify(start));
+  const shownKey = useRef(filterKey);
+  // An edit made here is on its way back as the filter; the rows stay, with what is still being built in them.
+  const own = useRef(false);
 
   // A change from elsewhere (a chip, a quick filter, a group's rule, Clear) replaces the rows.
   const current = JSON.stringify(start);
   useEffect(() => {
-    if (current === sent.current) return;
+    if (shownKey.current === filterKey) return;
+    shownKey.current = filterKey;
+    const mine = own.current && current === sent.current;
+    own.current = false;
+    if (mine) return;
     sent.current = current;
     setRows(start ?? { operator: 'AND', conditions: [blank()] });
-    // `current` stands in for the filter, which is a new object on each read of the URL.
-  }, [current]);
+    // The key stands in for the filter, which is a new object on each read of the URL.
+  }, [filterKey]);
+
+  const held = damaged !== null || (filter !== null && (hasHalfBuilt(filter, lookup) || refusals(supports, filter).length > 0));
+  const apply = (next: FilterConditionGroup | null) => {
+    sent.current = JSON.stringify(next);
+    own.current = true;
+    onChange(next);
+  };
 
   return (
     <div className="space-y-2" data-testid={testId}>
@@ -89,23 +101,21 @@ export function AdvancedFilter({ filter, unreadableFilter, lookup, supports, nor
           const text = JSON.stringify(complete);
           if (text === sent.current) return;
           if (start) {
-            // A filter that came with a condition without a value (from a link) is held whole, and the rows
-            // wait with it until that condition gets its value or goes: without it the list would show more.
-            const waiting = halfBuilt(start, lookup);
-            if (waiting > 0 && halfBuilt(shown, lookup) >= waiting) return;
+            // A filter that came with a condition without a value (from a link) is held whole. The rows wait
+            // with it until every condition has a value: without the others the list would show more.
+            const waiting = hasHalfBuilt(start, lookup);
+            if (waiting && hasHalfBuilt(shown, lookup)) return;
             // A new row alone changes nothing, also when the rows now show two choices on a field as one.
             const same = normalize(start);
-            if (waiting === 0 && text === JSON.stringify(same && completeOnly(same, lookup))) return;
+            if (!waiting && text === JSON.stringify(same && completeOnly(same, lookup))) return;
           }
-          sent.current = text;
-          onChange(complete);
+          apply(complete);
         }}
         onRemove={() => {
           setRows({ operator: 'AND', conditions: [blank()] });
           // A damaged filter is there to be cleared also when none of it could be read.
           if (sent.current === 'null' && !damaged) return;
-          sent.current = 'null';
-          onChange(null);
+          apply(null);
         }}
         filterFields={[...lookup.offered]}
         fieldsAt={(path, condition) => fieldsAt(lookup, condition, rows, path, supports)}
@@ -113,7 +123,7 @@ export function AdvancedFilter({ filter, unreadableFilter, lookup, supports, nor
         conditionEditor={conditionEditor}
         stacked={stacked}
       />
-      {footer && <div className="text-xs text-muted-foreground">{footer(damaged ? null : filter)}</div>}
+      {footer && <div className="text-xs text-muted-foreground">{footer(held ? null : filter)}</div>}
     </div>
   );
 }
