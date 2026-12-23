@@ -1056,6 +1056,10 @@
     "pagination": {
       "previous": "Previous",
       "pageOf": "Page {{page}} of {{totalPages}}"
+    },
+    "export": {
+      "limit": "An export holds the newest {{limit}} of these {{total}} requests. Narrow the filters to export the rest.",
+      "partial": "Exported {{exported}} of {{total}} requests. The older ones are not in the file."
     }
   },
   "pamPamOverviewTab": {
@@ -1092,7 +1096,11 @@
     },
     "recent": {
       "title": "Recent decisions",
-      "empty": "No decided requests yet."
+      "empty": "No decided requests yet.",
+      "amongNewest_one": "In the newest request",
+      "amongNewest_other": "Among the {{count}} newest requests",
+      "noneAmongNewest_one": "The newest request is not decided yet.",
+      "noneAmongNewest_other": "None of the {{count}} newest requests is decided yet."
     },
     "expires": {
       "expired": "expired"

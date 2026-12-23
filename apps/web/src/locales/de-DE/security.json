@@ -1056,6 +1056,10 @@
     "pagination": {
       "previous": "Zurück",
       "pageOf": "Seite {{page}} von {{totalPages}}"
+    },
+    "export": {
+      "limit": "Ein Export enthält die neuesten {{limit}} dieser {{total}} Anforderungen. Grenzen Sie die Filter ein, um den Rest zu exportieren.",
+      "partial": "{{exported}} von {{total}} Anforderungen exportiert. Die älteren sind nicht in der Datei."
     }
   },
   "pamPamOverviewTab": {
@@ -1092,7 +1096,11 @@
     },
     "recent": {
       "title": "Aktuelle Entscheidungen",
-      "empty": "Noch keine entschiedenen Anträge."
+      "empty": "Noch keine entschiedenen Anträge.",
+      "amongNewest_one": "In der neuesten Anforderung",
+      "amongNewest_other": "Unter den {{count}} neuesten Anforderungen",
+      "noneAmongNewest_one": "Die neueste Anforderung ist noch nicht entschieden.",
+      "noneAmongNewest_other": "Keine der {{count}} neuesten Anforderungen ist bisher entschieden."
     },
     "expires": {
       "expired": "abgelaufen"

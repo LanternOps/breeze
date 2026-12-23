@@ -1056,6 +1056,10 @@
     "pagination": {
       "previous": "Önceki",
       "pageOf": "Sayfa {{page}} / {{totalPages}}"
+    },
+    "export": {
+      "limit": "Bir dışa aktarma, bu {{total}} isteğin en yeni {{limit}} tanesini içerir. Kalanını dışa aktarmak için filtreleri daraltın.",
+      "partial": "{{total}} istekten {{exported}} tanesi dışa aktarıldı. Daha eski olanlar dosyada yok."
     }
   },
   "pamPamOverviewTab": {
@@ -1092,7 +1096,11 @@
     },
     "recent": {
       "title": "Son kararlar",
-      "empty": "Henüz kararlaştırılan bir istek yok."
+      "empty": "Henüz kararlaştırılan bir istek yok.",
+      "amongNewest_one": "En yeni istekte",
+      "amongNewest_other": "En yeni {{count}} istek arasında",
+      "noneAmongNewest_one": "En yeni istek henüz karara bağlanmadı.",
+      "noneAmongNewest_other": "En yeni {{count}} istekten hiçbiri henüz karara bağlanmadı."
     },
     "expires": {
       "expired": "süresi doldu"
