@@ -40,6 +40,7 @@ import {
   isUnverifiedWrite,
   uploadFile,
   summarizeBulkResults,
+  bulkReasons,
   UnverifiedOperationError,
   type FileOpResult,
 } from './fileOperations';
@@ -47,9 +48,10 @@ import FolderPickerDialog from './FolderPickerDialog';
 import DeleteConfirmDialog from './DeleteConfirmDialog';
 import NewFolderDialog from './NewFolderDialog';
 import ReplaceNamesDialog from './ReplaceNamesDialog';
-import TrashView from './TrashView';
+import TrashView, { type PurgeNote } from './TrashView';
 import FileActivityPanel from './FileActivityPanel';
 import type { FileActivity } from './FileActivityPanel';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { AGENT_MAX_FILE_READ_BYTES, ERROR_CODES } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
@@ -182,10 +184,7 @@ function formatSize(bytes?: number): string {
 // Format date
 function formatDate(dateString?: string): string {
   if (!dateString) return '-';
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-
-  return date.toLocaleDateString(undefined, {
+  return formatDateTime(dateString, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -229,6 +228,7 @@ export default function FileManager({
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
+  const [purgeNotes, setPurgeNotes] = useState<PurgeNote[]>([]);
   const [showActivity, setShowActivity] = useState(false);
   const [operationLoading, setOperationLoading] = useState(false);
   // One target is read, and one question asked, at a time.
@@ -744,8 +744,7 @@ export default function FileManager({
         const message = result === 'unverified'
           ? unconfirmed
           : problems.some((item) => item.unverified) ? `${failed} ${unconfirmed}` : failed;
-        const reasons = problems.map((item) =>
-          `${getPathBaseName(item.sourcePath ?? item.path ?? '')}: ${item.error ?? fallback}`);
+        const reasons = bulkReasons(results, (item) => getPathBaseName(item.sourcePath ?? item.path ?? ''), fallback);
         showToast({ type: 'error', message, detail: reasons[0] });
         addActivity(action, paths, result, reasons.join('\n'), note);
         setShowActivity(true);
@@ -1289,7 +1288,14 @@ export default function FileManager({
       {/* File List + Activity sidebar */}
       <div className="flex flex-1 min-h-0">
       {showTrash ? (
-        <TrashView deviceId={deviceId} onRestore={() => { refreshDirectory(currentPath); addActivity('restore', [], 'success'); }} />
+        <TrashView deviceId={deviceId} purgeNotes={purgeNotes} onPurgeNotes={setPurgeNotes} onRestore={({ paths, result, error: reason }) => {
+          refreshDirectory(currentPath);
+          addActivity('restore', paths, result, reason);
+          if (result !== 'success') setShowActivity(true);
+        }} onPurgeLeft={({ paths, error: reason }) => {
+          addActivity('purge', paths, 'failure', reason);
+          setShowActivity(true);
+        }} />
       ) : (
         <div
           className={cn(
@@ -1320,8 +1326,14 @@ export default function FileManager({
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3 w-8">
                   {!loading && entries.length > 0 && (
-                    <div
-                      className="cursor-pointer"
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={
+                        selectedEntries.length === 0 ? false : selectedEntries.length === shownEntries.length || 'mixed'
+                      }
+                      aria-label={t('fileManager.selectAll')}
+                      className="block cursor-pointer rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => {
                         const allSelected = selectedEntries.length === shownEntries.length;
                         selectionAnchor.current = null;
@@ -1333,7 +1345,7 @@ export default function FileManager({
                       ) : (
                         <Square className="w-4 h-4 text-gray-500" />
                       )}
-                    </div>
+                    </button>
                   )}
                 </th>
                 <th
@@ -1408,13 +1420,20 @@ export default function FileManager({
                         isSelected && 'bg-primary/10'
                       )}
                       onClick={(e) => handleItemClick(entry, e)}
-                      onDoubleClick={() => handleDoubleClick(entry)}
+                      onDoubleClick={(e) => {
+                        // Two quick clicks on the box or on Download are that button's.
+                        if (!(e.target as Element).closest('button')) handleDoubleClick(entry);
+                      }}
                       onContextMenu={(e) => handleContextMenu(e, entry)}
                     >
                       <td className="px-4 py-2">
                         <div className="flex items-center gap-2">
-                          <div
-                            className="cursor-pointer"
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            aria-label={t('fileManager.selectItem', { name: entry.name })}
+                            className="cursor-pointer rounded-sm opacity-0 focus:outline-hidden focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 aria-checked:opacity-100"
                             onClick={(e) => {
                               e.stopPropagation();
                               toggleSelected(entry.path);
@@ -1423,9 +1442,9 @@ export default function FileManager({
                             {isSelected ? (
                               <CheckSquare className="w-4 h-4 text-blue-400" />
                             ) : (
-                              <Square className="w-4 h-4 text-gray-500 opacity-0 group-hover:opacity-100" />
+                              <Square className="w-4 h-4 text-gray-500" />
                             )}
-                          </div>
+                          </button>
                           <FileIcon
                             className={cn(
                               'h-5 w-5',
