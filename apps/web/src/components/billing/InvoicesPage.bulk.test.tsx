@@ -150,6 +150,16 @@ describe('InvoicesPage bulk actions', () => {
       expect(JSON.parse(posts()[0]![1].body).ids.sort()).toEqual([I1, I2].sort());
     });
 
+    it('sends the invoices that the question named, also when the selection changed behind it', async () => {
+      await ask();
+      answer(async () => json({ data: { total: 2, succeeded: 2, skipped: 0, failed: 0, skippedReasons: {} } }));
+      fireEvent.click(screen.getByTestId(`invoices-select-${I2}`));
+      expect(screen.getByTestId(`invoices-select-${I2}`)).not.toBeChecked();
+      fireEvent.click(screen.getByTestId('invoices-bulk-issue-confirm'));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(JSON.parse(posts()[0]![1].body).ids.sort()).toEqual([I1, I2].sort());
+    });
+
     it('says that the result is not known when no answer came, and reads the list again', async () => {
       await ask();
       answer(() => Promise.reject(new TypeError('Failed to fetch')));

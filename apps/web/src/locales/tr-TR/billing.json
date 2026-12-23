@@ -2184,6 +2184,8 @@
     "issueConfirm": {
       "title": "Bu fatura düzenlensin mi?",
       "message": "{{customer}} faturası ({{amount}}) numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Bundan sonra yalnızca geçersiz kılınabilir.",
+      "beforeTax": "vergi hariç {{amount}}",
+      "taxAtIssue": "Vergi, fatura düzenlenirken hesaplanır.",
       "confirm": "Faturayı kes"
     },
     "issueSendError": "Fatura düzenlendi, ancak gönderim başarısız oldu.",

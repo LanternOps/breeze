@@ -2184,6 +2184,8 @@
     "issueConfirm": {
       "title": "Emitir esta fatura?",
       "message": "A fatura para {{customer}} ({{amount}}) recebe seu número e não pode mais ser editada, exceto a data de vencimento. Isso não envia a fatura por e-mail, mas um cliente com pagamento automático recebe o aviso da próxima cobrança. Depois disso, só pode ser anulada.",
+      "beforeTax": "{{amount}} antes dos impostos",
+      "taxAtIssue": "O imposto é calculado na emissão da fatura.",
       "confirm": "Emitir fatura"
     },
     "issueSendError": "Fatura emitida, mas houve falha no envio.",

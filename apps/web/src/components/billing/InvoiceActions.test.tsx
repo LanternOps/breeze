@@ -89,6 +89,42 @@ describe('InvoiceActions — issue flows', () => {
       expect(issues()).toEqual([]);
     });
 
+    describe('names the total that issuing gives', () => {
+      const taxable = { ...visibleLine, taxable: true };
+      const hidden = { ...taxable, id: 'line-2', customerVisible: false, lineTotal: '900.00' };
+      const withRate = (lines: InvoiceDetail['lines'], effectiveTaxRate?: string | null): InvoiceDetail => ({ ...detail(lines), effectiveTaxRate });
+      const issueText = async (d: InvoiceDetail) => {
+        render(<InvoiceActions detail={d} variant="header" />);
+        fireEvent.click(screen.getByTestId('invoice-issue'));
+        return screen.findByTestId('invoice-issue-question');
+      };
+      const sendText = async (d: InvoiceDetail) => {
+        render(<InvoiceActions detail={d} variant="header" />);
+        fireEvent.click(screen.getByTestId('invoice-issue-send'));
+        await screen.findByTestId('invoice-issue-send-confirm');
+        return screen.getByRole('dialog');
+      };
+
+      it.each([['Issue', issueText], ['Issue & send', sendText]])('%s: with the rate that applies now, not the one of the last edit', async (_n, open) => {
+        const dialog = await open(withRate([taxable, hidden], '0.07500'));
+        expect(dialog).toHaveTextContent('$107.50');
+        expect(dialog).not.toHaveTextContent('$100.00');
+        expect(dialog).not.toHaveTextContent(/before tax/i);
+      });
+
+      it.each([['Issue', issueText], ['Issue & send', sendText]])('%s: says that tax is worked out later when the rate is not known', async (_n, open) => {
+        const dialog = await open(withRate([taxable], null));
+        expect(dialog).toHaveTextContent(/\$100\.00 before tax/i);
+        expect(dialog).toHaveTextContent(/tax is worked out when the invoice is issued/i);
+      });
+
+      it('needs no rate when no line is taxed', async () => {
+        const question = await issueText(withRate([visibleLine], null));
+        expect(question).toHaveTextContent('$100.00');
+        expect(question).not.toHaveTextContent(/tax is worked out/i);
+      });
+    });
+
     it('sends one request for two quick presses', async () => {
       render(<InvoiceActions detail={detail([visibleLine])} variant="header" />);
       fireEvent.click(screen.getByTestId('invoice-issue'));

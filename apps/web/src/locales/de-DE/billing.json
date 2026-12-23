@@ -2184,6 +2184,8 @@
     "issueConfirm": {
       "title": "Diese Rechnung ausstellen?",
       "message": "Die Rechnung für {{customer}} ({{amount}}) erhält ihre Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Die Rechnung wird dabei nicht per E-Mail gesendet; ein Kunde mit automatischer Zahlung erhält aber die Ankündigung der Abbuchung. Danach kann sie nur noch storniert werden.",
+      "beforeTax": "{{amount}} vor Steuern",
+      "taxAtIssue": "Die Steuer wird beim Ausstellen der Rechnung berechnet.",
       "confirm": "Rechnung ausstellen"
     },
     "issueSendError": "Rechnung ausgestellt, aber der Versand ist fehlgeschlagen.",

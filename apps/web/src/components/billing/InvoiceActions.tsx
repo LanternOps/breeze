@@ -14,6 +14,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePdfDownload } from './shared/usePdfDownload';
 import InvoiceSendComposer, { type ComposedInvoiceEmail } from './InvoiceSendComposer';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, formatMoney } from './invoiceTypes';
+import { invoiceTotalsAtRate } from './invoiceTotals';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -287,9 +288,20 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
 
   // Shared by both composer intros. Spelled out per-key at the call sites (not
   // via a computed key) so the key-usage scanner can still resolve them.
+  // Issuing works the tax out again at the rate that applies then, so a draft's own
+  // total can be out of date. Without that rate a taxed line leaves the total open.
+  const issueTotals = invoiceTotalsAtRate(lines, detail.effectiveTaxRate, currency);
+  const taxOpen = detail.effectiveTaxRate == null && lines.some((l) => l.customerVisible && l.taxable && Number(l.lineTotal) !== 0);
+  const issueQuestion = (message: string) => (taxOpen ? `${message} ${t('invoiceActions.issueConfirm.taxAtIssue')}` : message);
   const composerIntroValues = {
     customer: invoice.billToName ?? t('invoiceActions.issueSendConfirm.customerFallback'),
     amount: formatMoney(invoice.total, currency),
+  };
+  const issueValues = {
+    ...composerIntroValues,
+    amount: taxOpen
+      ? t('invoiceActions.issueConfirm.beforeTax', { amount: formatMoney(issueTotals.subtotal, currency) })
+      : formatMoney(issueTotals.total, currency),
   };
 
   const resend = useCallback(async (opts: ComposedInvoiceEmail) => {
@@ -633,7 +645,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         }}
         variant="warning"
         title={t('invoiceActions.issueConfirm.title')}
-        message={t('invoiceActions.issueConfirm.message', composerIntroValues)}
+        message={issueQuestion(t('invoiceActions.issueConfirm.message', issueValues))}
         confirmLabel={t('invoiceActions.issueConfirm.confirm')}
         confirmTestId="invoice-issue-confirm"
         dialogTestId="invoice-issue-question"
@@ -649,7 +661,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         dueDate={invoice.dueDate}
         currencyCode={currency}
         amountPaid={invoice.amountPaid}
-        balance={invoice.balance}
+        balance={!isDraft ? invoice.balance : taxOpen ? undefined : issueTotals.total}
         depositDue={invoice.depositDue ?? null}
         documentLocale={invoice.documentLocale ?? null}
         isDraft={isDraft}
@@ -657,7 +669,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           ? t('invoiceActions.issueSendConfirm.title')
           : neverEmailed ? t('invoiceActions.sendConfirm.title') : t('invoiceActions.resendConfirm.title')}
         intro={isDraft
-          ? t('invoiceActions.issueSendConfirm.message', composerIntroValues)
+          ? issueQuestion(t('invoiceActions.issueSendConfirm.message', issueValues))
           : neverEmailed
           ? t('invoiceActions.sendConfirm.message', composerIntroValues)
           : t('invoiceActions.resendConfirm.message', composerIntroValues)}

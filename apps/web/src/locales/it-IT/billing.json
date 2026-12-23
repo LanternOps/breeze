@@ -2184,6 +2184,8 @@
     "issueConfirm": {
       "title": "Emettere questa fattura?",
       "message": "La fattura per {{customer}} ({{amount}}) riceve il suo numero e non può più essere modificata, tranne la data di scadenza. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. In seguito può solo essere stornata.",
+      "beforeTax": "{{amount}} prima delle imposte",
+      "taxAtIssue": "L'imposta viene calcolata all'emissione della fattura.",
       "confirm": "Emetti fattura"
     },
     "issueSendError": "Fattura emessa, ma l'invio non è riuscito.",
