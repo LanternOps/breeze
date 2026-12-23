@@ -1022,7 +1022,9 @@
       "error": "Impossible de terminer la session d'assistance",
       "alreadyEnded": "Cette session d'assistance était déjà terminée",
       "confirmTitle": "Mettre fin à cette session en cours ?",
-      "confirmMessage": "La personne que vous aidez est déconnectée immédiatement. Pour continuer, il vous faut une nouvelle session et un nouveau code."
+      "confirmMessage": "La personne que vous aidez est déconnectée immédiatement. Pour continuer, il vous faut une nouvelle session et un nouveau code.",
+      "confirmUnknownTitle": "Mettre fin à cette session ?",
+      "confirmUnknownMessage": "Son statut n'a pas pu être lu ; on ne sait donc pas si la personne que vous aidez a déjà rejoint la session. Si c'est le cas, y mettre fin la déconnecte. Pour continuer, il vous faut une nouvelle session et un nouveau code."
     },
     "errors": {
       "create": "Impossible de créer la session d'assistance",

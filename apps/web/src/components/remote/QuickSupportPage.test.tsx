@@ -806,6 +806,119 @@ describe('QuickSupportPage End', () => {
   });
 });
 
+/** Answers everything as `installFetch` does, but what is asked about the session itself as given. */
+function detailAnswers(answer: (url: string) => Response | Promise<Response>) {
+  const rest = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url === DETAIL_URL ? answer(url) : rest(url, init)));
+}
+const posts = () => fetchMock.mock.calls.filter(([url, init]) => init?.method === 'POST' && /\/end$/.test(url)).map(([url]) => url);
+
+describe('QuickSupportPage End reads the status once more', () => {
+  const failing = () => makeResponse({ error: 'boom' }, false, 500);
+
+  it('asks when the status of a session just created was never read, and names that session', async () => {
+    installFetch();
+    detailAnswers(failing);
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url === LIST_URL ? failing() : rest(url, init)));
+    render(<QuickSupportPage />);
+    fireEvent.click(screen.getByTestId('quick-support-new'));
+    fireEvent.change(screen.getByLabelText('Organization (optional)'), { target: { value: 'org-2' } });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Front desk' } });
+    fireEvent.click(screen.getByTestId('quick-support-create'));
+    await screen.findByTestId('quick-support-code');
+
+    fireEvent.click(screen.getByTestId('quick-support-end'));
+    const dialog = await screen.findByTestId('quick-support-end-dialog');
+    expect(dialog).toHaveTextContent('Front desk · Contoso');
+    expect(dialog).toHaveTextContent(/status could not be read/i);
+    expect(dialog).not.toHaveTextContent(/live|at once/i);
+    expect(posts()).toEqual([]);
+
+    fireEvent.click(screen.getByTestId('quick-support-end-confirm'));
+    await waitFor(() => expect(posts()).toEqual([`${DETAIL_URL}/end`]));
+  });
+
+  it('asks as for a live session when somebody joined since the last read', async () => {
+    window.location.hash = `#${SESSION_ID}`;
+    installFetch({ detail: [view({ status: 'pending' }), view({ status: 'active' })] });
+    render(<QuickSupportPage />);
+    fireEvent.click(await screen.findByTestId('quick-support-end'));
+    expect(await screen.findByTestId('quick-support-end-dialog')).toHaveTextContent(/live.*at once/i);
+    expect(posts()).toEqual([]);
+  });
+
+  it('does not say "live" when it was live before but cannot be read now', async () => {
+    window.location.hash = `#${SESSION_ID}`;
+    installFetch({ detail: [view({ status: 'active' })] });
+    render(<QuickSupportPage />);
+    await screen.findByTestId('quick-support-end');
+    detailAnswers(failing);
+    fireEvent.click(screen.getByTestId('quick-support-end'));
+    const dialog = await screen.findByTestId('quick-support-end-dialog');
+    expect(dialog).toHaveTextContent(/status could not be read/i);
+    expect(dialog).not.toHaveTextContent(/live|at once/i);
+  });
+
+  it('asks when the read gets no answer in time', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      window.location.hash = `#${SESSION_ID}`;
+      installFetch();
+      render(<QuickSupportPage />);
+      const end = await screen.findByTestId('quick-support-end');
+      detailAnswers(() => new Promise<Response>(() => {}));
+      fireEvent.click(end);
+      expect(end).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+      expect(screen.getByTestId('quick-support-end-dialog')).toHaveTextContent(/status could not be read/i);
+      expect(posts()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends nothing for a session that has ended by itself, and says so', async () => {
+    window.location.hash = `#${SESSION_ID}`;
+    installFetch({ detail: [view({ status: 'active' }), view({ status: 'ended' })] });
+    render(<QuickSupportPage />);
+    fireEvent.click(await screen.findByTestId('quick-support-end'));
+    await waitFor(() => expect(screen.getByTestId('quick-support-status')).toHaveTextContent('Session ended'));
+    expect(showToastMock).toHaveBeenCalledWith({ message: 'That support session had already ended', type: 'warning' });
+    expect(screen.queryByTestId('quick-support-end-dialog')).toBeNull();
+    expect(posts()).toEqual([]);
+  });
+
+  it.each([403, 404])('closes the panel when the session is not to be found any more (%s)', async (status) => {
+    window.location.hash = `#${SESSION_ID}`;
+    installFetch();
+    render(<QuickSupportPage />);
+    const end = await screen.findByTestId('quick-support-end');
+    detailAnswers(() => makeResponse({ error: 'gone' }, false, status));
+    fireEvent.click(end);
+    await waitFor(() => expect(screen.queryByTestId('quick-support-detail')).toBeNull());
+    expect(posts()).toEqual([]);
+  });
+
+  it('ends the session the question names, also when another one was opened meanwhile', async () => {
+    const other = view({ id: 'ss-2', status: 'active', attributionLabel: 'Other PC' });
+    window.location.hash = `#${SESSION_ID}`;
+    installFetch({ detail: [view({ status: 'active', attributionLabel: 'Reception PC' })], list: [other] });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === '/remote/support-sessions/ss-2' ? makeResponse(other) : rest(url, init));
+    render(<QuickSupportPage />);
+    fireEvent.click(await screen.findByTestId('quick-support-end'));
+    const dialog = await screen.findByTestId('quick-support-end-dialog');
+    // The row, not a click on it: the question lies over the page. Back does the same.
+    fireEvent.click(screen.getByTestId('quick-support-row'));
+    await waitFor(() => expect(window.location.hash).toBe('#ss-2'));
+    expect(dialog).toHaveTextContent('Reception PC');
+    fireEvent.click(screen.getByTestId('quick-support-end-confirm'));
+    await waitFor(() => expect(posts()).toEqual([`${DETAIL_URL}/end`]));
+  });
+});
+
 describe('QuickSupportPage new session organization', () => {
   const orgField = () => screen.getByLabelText('Organization (optional)');
   const createBody = () => {
@@ -824,6 +937,24 @@ describe('QuickSupportPage new session organization', () => {
 
     fireEvent.click(screen.getByTestId('quick-support-new'));
     expect(orgField()).toHaveValue('');
+  });
+
+  it('sends what the form shows when the chosen organization has left the list', async () => {
+    installFetch();
+    const all = orgState.organizations;
+    try {
+      const { rerender } = render(<QuickSupportPage />);
+      fireEvent.click(screen.getByTestId('quick-support-new'));
+      fireEvent.change(orgField(), { target: { value: 'org-2' } });
+      orgState.organizations = all.slice(0, 1);
+      rerender(<QuickSupportPage />);
+      expect(orgField()).toHaveValue('');
+      fireEvent.click(screen.getByTestId('quick-support-create'));
+      await screen.findByTestId('quick-support-code');
+      expect(createBody()).toEqual({});
+    } finally {
+      orgState.organizations = all;
+    }
   });
 
   it('starts from the organization in the header, and shows it', () => {

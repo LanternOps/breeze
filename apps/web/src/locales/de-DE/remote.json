@@ -1022,7 +1022,9 @@
       "error": "Supportsitzung konnte nicht beendet werden",
       "alreadyEnded": "Diese Supportsitzung war bereits beendet",
       "confirmTitle": "Diese laufende Sitzung beenden?",
-      "confirmMessage": "Die Verbindung zu der Person, der Sie helfen, wird sofort getrennt. Um fortzufahren, brauchen Sie eine neue Sitzung und einen neuen Code."
+      "confirmMessage": "Die Verbindung zu der Person, der Sie helfen, wird sofort getrennt. Um fortzufahren, brauchen Sie eine neue Sitzung und einen neuen Code.",
+      "confirmUnknownTitle": "Diese Sitzung beenden?",
+      "confirmUnknownMessage": "Der Status konnte nicht gelesen werden. Daher ist nicht bekannt, ob die Person, der Sie helfen, bereits beigetreten ist. Falls ja, wird ihre Verbindung getrennt. Um fortzufahren, brauchen Sie eine neue Sitzung und einen neuen Code."
     },
     "errors": {
       "create": "Supportsitzung konnte nicht erstellt werden",

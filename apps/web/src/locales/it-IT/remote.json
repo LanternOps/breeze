@@ -1022,7 +1022,9 @@
       "error": "Impossibile terminare la sessione di supporto",
       "alreadyEnded": "Questa sessione di supporto era già terminata",
       "confirmTitle": "Terminare questa sessione in corso?",
-      "confirmMessage": "La persona che stai aiutando viene disconnessa subito. Per continuare servono una nuova sessione e un nuovo codice."
+      "confirmMessage": "La persona che stai aiutando viene disconnessa subito. Per continuare servono una nuova sessione e un nuovo codice.",
+      "confirmUnknownTitle": "Terminare questa sessione?",
+      "confirmUnknownMessage": "Non è stato possibile leggerne lo stato, quindi non si sa se la persona che stai aiutando si è già collegata. In tal caso, terminare la sessione la disconnette. Per continuare servono una nuova sessione e un nuovo codice."
     },
     "errors": {
       "create": "Impossibile creare la sessione di supporto",

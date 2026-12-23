@@ -1022,7 +1022,9 @@
       "error": "Could not end the support session",
       "alreadyEnded": "That support session had already ended",
       "confirmTitle": "End this live session?",
-      "confirmMessage": "The person you are helping is cut off at once. To go on, you need a new session and a new code."
+      "confirmMessage": "The person you are helping is cut off at once. To go on, you need a new session and a new code.",
+      "confirmUnknownTitle": "End this session?",
+      "confirmUnknownMessage": "Its status could not be read, so it is not known whether the person you are helping has joined. If they have, ending the session disconnects them. To go on, you need a new session and a new code."
     },
     "errors": {
       "create": "Could not create the support session",

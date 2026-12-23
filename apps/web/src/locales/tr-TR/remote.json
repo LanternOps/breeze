@@ -1022,7 +1022,9 @@
       "error": "Destek oturumu sonlandırılamadı",
       "alreadyEnded": "Bu destek oturumu zaten sona ermişti",
       "confirmTitle": "Bu canlı oturum sonlandırılsın mı?",
-      "confirmMessage": "Yardım ettiğiniz kişinin bağlantısı hemen kesilir. Devam etmek için yeni bir oturum ve yeni bir kod gerekir."
+      "confirmMessage": "Yardım ettiğiniz kişinin bağlantısı hemen kesilir. Devam etmek için yeni bir oturum ve yeni bir kod gerekir.",
+      "confirmUnknownTitle": "Bu oturum sonlandırılsın mı?",
+      "confirmUnknownMessage": "Durumu okunamadı; bu nedenle yardım ettiğiniz kişinin katılıp katılmadığı bilinmiyor. Katıldıysa oturumu sonlandırmak bağlantısını keser. Devam etmek için yeni bir oturum ve yeni bir kod gerekir."
     },
     "errors": {
       "create": "Destek oturumu oluşturulamadı",

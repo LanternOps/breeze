@@ -77,6 +77,25 @@ interface CreatedSupportSession {
   landingUrl: string;
 }
 
+/** What names a session in a question about it. */
+interface SessionName {
+  id: string;
+  attributionLabel: string | null;
+  attributedOrgId: string | null;
+  createdAt: string | null;
+}
+
+/** A session whose code was made on this page. It is named by what was sent, for as long as it could not be read. */
+type SessionMadeHere = CreatedSupportSession & SessionName;
+
+/** What is known of a session at the moment End is pressed. */
+type StatusRead =
+  | { kind: 'read'; session: SupportSessionView }
+  | { kind: 'gone' }
+  | { kind: 'unknown' }
+  /** The console session is over: the auth redirect handles it. */
+  | { kind: 'signedOut' };
+
 /** How many of the newest sessions are asked for; the server gives no more than 100. */
 const LIST_LIMIT = 50;
 const LIST_LIMIT_MAX = 100;
@@ -111,6 +130,36 @@ const END_REASON_KEYS: Readonly<Record<string, string>> = {
 };
 
 const POLL_INTERVAL_MS = 3000;
+
+/** End does not wait longer than this for the status; it asks instead. */
+const END_READ_TIMEOUT_MS = 5000;
+
+async function readStatus(sessionId: string): Promise<StatusRead> {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<StatusRead>((resolve) => {
+    timer = setTimeout(() => {
+      resolve({ kind: 'unknown' });
+      abort.abort();
+    }, END_READ_TIMEOUT_MS);
+  });
+  const read = async (): Promise<StatusRead> => {
+    try {
+      const response = await fetchWithAuth(`/remote/support-sessions/${sessionId}`, { signal: abort.signal });
+      if (response.status === 404 || response.status === 403) return { kind: 'gone' };
+      if (response.status === 401) return { kind: 'signedOut' };
+      const session = response.ok ? ((await response.json()) as SupportSessionView | null) : null;
+      return session && typeof session.status === 'string' ? { kind: 'read', session } : { kind: 'unknown' };
+    } catch (err) {
+      return { kind: loadErrorFromThrown(err) ? 'unknown' : 'signedOut' };
+    }
+  };
+  try {
+    return await Promise.race([read(), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Technician-facing Quick Support console. A tech mints a one-time code, reads
@@ -156,13 +205,16 @@ export default function QuickSupportPage() {
   const [attributionLabel, setAttributionLabel] = useState('');
   const [creating, setCreating] = useState(false);
   const [ending, setEnding] = useState(false);
-  // The live session the question "end it?" is about.
-  const [endAsk, setEndAsk] = useState<SupportSessionView | null>(null);
+  // The status is being read once more because End was pressed.
+  const [endReading, setEndReading] = useState(false);
+  const endReadingRef = useRef(false);
+  // The session the question "end it?" is about. `live` only when the page has just read that.
+  const [endAsk, setEndAsk] = useState<(SessionName & { live: boolean }) | null>(null);
   const [reissuing, setReissuing] = useState(false);
   // Bumped by "New code": a reaper-expired session is pending again, and its
   // poller had stopped on the terminal status, so it must start over.
   const [pollNonce, setPollNonce] = useState(0);
-  const [created, setCreated] = useState<CreatedSupportSession | null>(null);
+  const [created, setCreated] = useState<SessionMadeHere | null>(null);
   // Wall clock for the code countdown; only ticks while a code is on screen.
   const [now, setNow] = useState(() => Date.now());
   // Freshest server view of the selected session, refreshed by the poller.
@@ -172,6 +224,9 @@ export default function QuickSupportPage() {
   // Selected session id, adopted from the hash post-mount (#2421 — never in a
   // useState initializer) and kept in sync with back/forward navigation.
   const [selectedId, setSelectedId] = useHashState<string | null>(null, (hash) => hash || undefined);
+
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -304,12 +359,15 @@ export default function QuickSupportPage() {
     [t],
   );
 
+  // The chosen organization can leave the list while the form is open: the form then shows none, and none is sent.
+  const formOrgId = organizations.some((org) => org.id === attributedOrgId) ? attributedOrgId : '';
+
   const handleCreate = useCallback(async () => {
     setCreating(true);
     try {
       const trimmedLabel = attributionLabel.trim();
       const body: { attributedOrgId?: string; attributionLabel?: string } = {};
-      if (attributedOrgId) body.attributedOrgId = attributedOrgId;
+      if (formOrgId) body.attributedOrgId = formOrgId;
       if (trimmedLabel) body.attributionLabel = trimmedLabel;
 
       const session = await runAction<CreatedSupportSession>({
@@ -326,7 +384,12 @@ export default function QuickSupportPage() {
         },
       });
 
-      setCreated(session);
+      setCreated({
+        ...session,
+        attributionLabel: trimmedLabel || null,
+        attributedOrgId: formOrgId || null,
+        createdAt: new Date().toISOString(),
+      });
       setSelectedDetail(null);
       setSelectedId(session.id);
       window.location.hash = session.id;
@@ -341,7 +404,7 @@ export default function QuickSupportPage() {
     } finally {
       setCreating(false);
     }
-  }, [attributedOrgId, attributionLabel, loadSessions, setSelectedId, t]);
+  }, [formOrgId, attributionLabel, loadSessions, setSelectedId, t]);
 
   const handleEnd = useCallback(
     async (sessionId: string) => {
@@ -378,6 +441,40 @@ export default function QuickSupportPage() {
     [loadSessions, t],
   );
 
+  // Somebody may have joined since the last poll, so the status is read once
+  // more. Only a session that is still waiting is ended without a question.
+  const askOrEnd = async (known: SessionName) => {
+    if (endReadingRef.current) return;
+    endReadingRef.current = true;
+    setEndReading(true);
+    const outcome = await readStatus(known.id);
+    endReadingRef.current = false;
+    setEndReading(false);
+
+    if (outcome.kind === 'signedOut') return;
+    if (outcome.kind === 'gone') {
+      if (selectedIdRef.current === known.id) closeDetail();
+      showToast({ message: t('quickSupport.errors.notFound'), type: 'warning' });
+      return;
+    }
+    if (outcome.kind === 'unknown') {
+      setEndAsk({ ...known, live: false });
+      return;
+    }
+    const { session } = outcome;
+    if (selectedIdRef.current === session.id) {
+      setSelectedDetail(session);
+      setDetailError(null);
+    }
+    if (TERMINAL_STATUSES.has(session.status)) {
+      showToast({ message: t('quickSupport.end.alreadyEnded'), type: 'warning' });
+      loadSessions();
+      return;
+    }
+    if (session.status === 'pending') await handleEnd(session.id);
+    else setEndAsk({ ...session, live: LIVE_STATUSES.has(session.status) });
+  };
+
   const handleNewCode = useCallback(
     async (sessionId: string) => {
       setReissuing(true);
@@ -393,7 +490,13 @@ export default function QuickSupportPage() {
             return parsed;
           },
         });
-        setCreated(fresh);
+        setCreated((current) => ({
+          attributionLabel: null,
+          attributedOrgId: null,
+          createdAt: null,
+          ...(current?.id === sessionId ? current : {}),
+          ...fresh,
+        }));
         setNow(Date.now());
         setPollNonce((n) => n + 1);
         // A reaper-expired session is pending again; reflect it before the
@@ -436,7 +539,7 @@ export default function QuickSupportPage() {
     setDialogOpen(true);
   };
 
-  const orgNameOf = (session: SupportSessionView): string | undefined =>
+  const orgNameOf = (session: Pick<SessionName, 'attributedOrgId'>): string | undefined =>
     organizations.find((org) => org.id === session.attributedOrgId)?.name;
 
   const statusLabel = (status: SupportSessionStatus): string => {
@@ -535,17 +638,19 @@ export default function QuickSupportPage() {
           open
           onClose={() => setEndAsk(null)}
           onConfirm={() => void handleEnd(endAsk.id).then(() => setEndAsk(null))}
-          title={t('quickSupport.end.confirmTitle')}
+          title={endAsk.live ? t('quickSupport.end.confirmTitle') : t('quickSupport.end.confirmUnknownTitle')}
           message={
             <>
               <span className="block font-medium text-foreground">
                 {[
                   endAsk.attributionLabel || t('quickSupport.list.unlabeled'),
                   orgNameOf(endAsk),
-                  formatDateTime(endAsk.createdAt),
+                  endAsk.createdAt && formatDateTime(endAsk.createdAt),
                 ].filter(Boolean).join(' · ')}
               </span>
-              <span className="mt-2 block">{t('quickSupport.end.confirmMessage')}</span>
+              <span className="mt-2 block">
+                {endAsk.live ? t('quickSupport.end.confirmMessage') : t('quickSupport.end.confirmUnknownMessage')}
+              </span>
             </>
           }
           confirmLabel={t('quickSupport.end.button')}
@@ -598,7 +703,7 @@ export default function QuickSupportPage() {
                 </label>
                 <select
                   id="quick-support-org"
-                  value={attributedOrgId}
+                  value={formOrgId}
                   onChange={(e) => setAttributedOrgId(e.target.value)}
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
                 >
@@ -872,12 +977,14 @@ export default function QuickSupportPage() {
                   type="button"
                   data-testid="quick-support-end"
                   disabled={ending}
+                  // Not `disabled`: the focus stays here while the status is read, and comes back after the question.
+                  aria-disabled={endReading || undefined}
+                  aria-busy={endReading || undefined}
                   onClick={() => {
-                    // A status that could not be refreshed may be live by now.
-                    if (selectedSession && (LIVE_STATUSES.has(currentStatus) || detailError)) setEndAsk(selectedSession);
-                    else void handleEnd(selectedId);
+                    const known = selectedSession ?? createdForSelected;
+                    if (known) void askOrEnd(known);
                   }}
-                  className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm text-red-600 transition hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950"
+                  className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm text-red-600 transition hover:bg-red-50 disabled:opacity-50 aria-disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950"
                 >
                   <X className="h-4 w-4" />
                   {t('quickSupport.end.button')}

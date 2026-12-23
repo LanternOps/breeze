@@ -1022,7 +1022,9 @@
       "error": "Impossible de mettre fin à la séance de soutien",
       "alreadyEnded": "Cette séance de soutien était déjà terminée",
       "confirmTitle": "Mettre fin à cette séance en cours?",
-      "confirmMessage": "La personne que vous aidez est déconnectée immédiatement. Pour continuer, il vous faut une nouvelle séance et un nouveau code."
+      "confirmMessage": "La personne que vous aidez est déconnectée immédiatement. Pour continuer, il vous faut une nouvelle séance et un nouveau code.",
+      "confirmUnknownTitle": "Mettre fin à cette séance?",
+      "confirmUnknownMessage": "Son état n'a pas pu être lu; on ne sait donc pas si la personne que vous aidez s'est déjà jointe à la séance. Si c'est le cas, y mettre fin la déconnecte. Pour continuer, il vous faut une nouvelle séance et un nouveau code."
     },
     "errors": {
       "create": "Impossible de créer la séance de soutien",

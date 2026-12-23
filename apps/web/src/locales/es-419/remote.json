@@ -1022,7 +1022,9 @@
       "error": "No se pudo finalizar la sesión de soporte",
       "alreadyEnded": "Esa sesión de soporte ya había finalizado",
       "confirmTitle": "¿Finalizar esta sesión en curso?",
-      "confirmMessage": "La persona a la que ayudas se desconecta de inmediato. Para continuar, necesitas una sesión y un código nuevos."
+      "confirmMessage": "La persona a la que ayudas se desconecta de inmediato. Para continuar, necesitas una sesión y un código nuevos.",
+      "confirmUnknownTitle": "¿Finalizar esta sesión?",
+      "confirmUnknownMessage": "No se pudo leer su estado, por lo que no se sabe si la persona a la que ayudas ya se unió. Si ya se unió, finalizar la sesión la desconecta. Para continuar, necesitas una sesión y un código nuevos."
     },
     "errors": {
       "create": "No se pudo crear la sesión de soporte",

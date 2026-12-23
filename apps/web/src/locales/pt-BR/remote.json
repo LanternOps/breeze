@@ -1022,7 +1022,9 @@
       "error": "Não foi possível encerrar a sessão de suporte",
       "alreadyEnded": "Essa sessão de suporte já havia sido encerrada",
       "confirmTitle": "Encerrar esta sessão em andamento?",
-      "confirmMessage": "A pessoa que você está ajudando é desconectada imediatamente. Para continuar, você precisa de uma nova sessão e um novo código."
+      "confirmMessage": "A pessoa que você está ajudando é desconectada imediatamente. Para continuar, você precisa de uma nova sessão e um novo código.",
+      "confirmUnknownTitle": "Encerrar esta sessão?",
+      "confirmUnknownMessage": "Não foi possível ler o status, portanto não se sabe se a pessoa que você está ajudando já entrou. Se já entrou, encerrar a sessão a desconecta. Para continuar, você precisa de uma nova sessão e um novo código."
     },
     "errors": {
       "create": "Não foi possível criar a sessão de suporte",
