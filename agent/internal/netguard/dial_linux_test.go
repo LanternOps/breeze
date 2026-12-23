@@ -136,3 +136,26 @@ func TestDialTCP_ReportAtTheMomentOfSuccessResets(t *testing.T) {
 		t.Fatalf("%d of the connects were cut off, %d connections ended with a FIN", cut, ended.Load())
 	}
 }
+
+// The system repeats the SYN, so a connect that may outlast the age of its proof has
+// the gateway asked meanwhile, and ends when that fails.
+func TestDialRequest_AConnectThatWaitsKeepsTheProofYoung(t *testing.T) {
+	addr := fullListener(t)
+	b := loopbackBinding(t)
+	var asked atomic.Int32
+	b.renew = func(context.Context, time.Duration) error {
+		if asked.Add(1) > 2 {
+			return ErrNetworkChanged
+		}
+		return nil
+	}
+	began := time.Now()
+	if conn, err := b.DialRequest(t.Context(), addr, 10*time.Second); err == nil || time.Since(began) > 5*time.Second || asked.Load() != 3 {
+		t.Fatal(conn, err, asked.Load(), time.Since(began))
+	}
+	// A short one is over before its proof is too old.
+	asked.Store(0)
+	if conn, err := b.DialTCP(t.Context(), addr, 300*time.Millisecond); err == nil || asked.Load() != 0 {
+		t.Fatal(conn, err, asked.Load())
+	}
+}

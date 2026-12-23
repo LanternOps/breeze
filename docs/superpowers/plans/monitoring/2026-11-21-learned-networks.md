@@ -220,7 +220,8 @@ wave starts.
 11. **W06 uses a distinct `_guarded` command type per command** (C5), and **checks that run at the same
     time share one guarded session**, so many checks cost one proof. The ages of a proof are those of
     the scan: 5 seconds for requests with credentials, 15 seconds for every other probe, and none after a
-    report. After the last check a session stays for 15 seconds at most. Discovery scans never share.
+    report. After the last check a session stays for 15 seconds at most, and it takes new checks for 5
+    minutes. Discovery scans never share.
     **Known effect:** when the gateway itself is down, a guarded check says `network_changed` and not
     `offline`, also a monitor whose target is that gateway. W06b decides how the web shows it.
 12. **Outside O7:** `snmp_devices` rows with no asset, and monitors with neither a site nor an asset
