@@ -132,10 +132,10 @@ describe('ScriptProposalDetail: what a person needs in order to decide', () => {
     expect(screen.getByText(/No check that cups exists/).closest('li')).toHaveTextContent('Blocking');
   });
 
-  it('names the target devices with a link, and says how many are not listed', async () => {
-    await show(detail({ proposal: { targetDeviceIds: ['d1', 'd2', 'd3'] } }));
+  it('names the target devices with a link, and says that there may be others', async () => {
+    await show(detail());
     expect(screen.getByRole('link', { name: 'PRINT-01' })).toHaveAttribute('href', '/devices/d1');
-    expect(screen.getByTestId('script-proposal-devices')).toHaveTextContent('2 more target devices are not listed.');
+    expect(screen.getByTestId('script-proposal-devices')).toHaveTextContent('Only target devices that you can see are listed, here and under Runs. There may be others.');
   });
 
   it('says so when there is no device and no run to show', async () => {

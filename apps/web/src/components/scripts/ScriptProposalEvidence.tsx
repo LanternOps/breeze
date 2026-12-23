@@ -8,6 +8,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { cn } from '@/lib/utils';
 import { formatOsLabel } from '../devices/formatOsLabel';
 import { EntityLink } from '../shared/EntityLink';
+import { MissingValue } from '../shared/states/MissingValue';
 import { executionRowStatusConfig } from './executionStatus';
 
 const SEVERITY_KEYS = {
@@ -45,7 +46,7 @@ function RunStatus({ status }: { status: string }) {
 
 function Runs({ runs }: { runs: ScriptProposalExecutionDto[] }) {
   const { t } = useTranslation(['scripts', 'common']);
-  const time = (at: string | null) => (at ? formatDateTime(at) : '—');
+  const time = (at: string | null) => (at ? formatDateTime(at) : <MissingValue reason="notReported" />);
   return (
     <div className="mt-3 overflow-x-auto">
       <table className="w-full text-sm">
@@ -70,7 +71,7 @@ function Runs({ runs }: { runs: ScriptProposalExecutionDto[] }) {
                 />
               </td>
               <td className="py-2 pr-4"><RunStatus status={run.status} /></td>
-              <td className="py-2 pr-4 text-right">{run.exitCode ?? '—'}</td>
+              <td className="py-2 pr-4 text-right">{run.exitCode ?? <MissingValue reason="notReported" />}</td>
               <td className="py-2 pr-4">{time(run.startedAt)}</td>
               <td className="py-2">{time(run.completedAt)}</td>
             </tr>
@@ -90,7 +91,6 @@ export function ScriptProposalEvidence({ detail }: { detail: ScriptProposalDetai
   const { t } = useTranslation(['scripts', 'ai', 'common', 'devices']);
   const runContextLabel = useRunContextLabel();
   const { proposal, review, devices, executions, verification } = detail;
-  const unlisted = proposal.targetDeviceIds.length - devices.length;
 
   return (
     <>
@@ -151,21 +151,25 @@ export function ScriptProposalEvidence({ detail }: { detail: ScriptProposalDetai
 
       <section className={CARD} data-testid="script-proposal-devices">
         <h2 className="text-lg font-semibold">{t('ai:scriptProposal.devices')}</h2>
-        {devices.length > 0 && (
-          <ul className="mt-2 space-y-1 text-sm">
-            {devices.map((device) => (
-              <li key={device.id} className="flex flex-wrap items-center gap-x-3">
-                <EntityLink kind="device" id={device.id} name={device.hostname || t('scriptProposalDetail.deviceUnnamed')} />
-                <span className="text-muted-foreground">
-                  {device.osType && `${formatOsLabel(device.osType, null)} · `}
-                  {t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${device.status}`, { defaultValue: device.status })}
-                </span>
-              </li>
-            ))}
-          </ul>
+        {devices.length > 0 ? (
+          <>
+            <ul className="mt-2 space-y-1 text-sm">
+              {devices.map((device) => (
+                <li key={device.id} className="flex flex-wrap items-center gap-x-3">
+                  <EntityLink kind="device" id={device.id} name={device.hostname || t('scriptProposalDetail.deviceUnnamed')} />
+                  <span className="text-muted-foreground">
+                    {device.osType && `${formatOsLabel(device.osType, null)} · `}
+                    {t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${device.status}`, { defaultValue: device.status })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {/* The answer holds the devices this person can see and no total, so the page cannot count the rest. */}
+            <p className="mt-2 text-sm text-muted-foreground">{t('scriptProposalDetail.visibleDevicesOnly')}</p>
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">{t('scriptProposalDetail.noDevices')}</p>
         )}
-        {devices.length === 0 && <p className="mt-2 text-sm text-muted-foreground">{t('scriptProposalDetail.noDevices')}</p>}
-        {unlisted > 0 && <p className="mt-2 text-sm text-muted-foreground">{t('scriptProposalDetail.unlistedDevices', { count: unlisted })}</p>}
       </section>
 
       <section className={CARD} data-testid="script-proposal-runs">

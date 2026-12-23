@@ -22,7 +22,7 @@ import { fetchWithAuth } from '../../stores/auth';
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status });
 
-const stored = {
+const STORED = {
   id: 'automation-1',
   orgId: 'org-1',
   name: 'Clear temp files',
@@ -34,7 +34,8 @@ const stored = {
   actions: [{ type: 'run_script', scriptId: 's1' }],
 };
 
-let saveAnswer: () => Response;
+let stored = STORED;
+let saveAnswer: () => Response | Promise<Response>;
 const confirm = vi.fn();
 const closeTab = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 const back = () => !document.dispatchEvent(new Event('astro:before-preparation', { cancelable: true }));
@@ -44,6 +45,7 @@ beforeEach(() => {
   confirm.mockReset().mockReturnValue(false);
   vi.stubGlobal('confirm', confirm);
   nav.navigateTo.mockReset();
+  stored = STORED;
   saveAnswer = () => json({ ...stored });
   fetchMock.mockReset().mockImplementation(async (url, init) => {
     if (init?.method) return saveAnswer();
@@ -94,6 +96,33 @@ describe('leaving a job with unsaved edits', () => {
     fireEvent.change(name, { target: { value: 'Clear temp files' } });
     expect([closeTab(), back()]).toEqual([false, false]);
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('an action type that is changed and changed back is no edit', async () => {
+    await open();
+    const type = screen.getAllByRole('combobox').find((el) => (el as HTMLSelectElement).value === 'run_script')!;
+    fireEvent.change(type, { target: { value: 'create_alert' } });
+    expect(closeTab()).toBe(true);
+    fireEvent.change(type, { target: { value: 'run_script' } });
+    expect(closeTab()).toBe(false);
+  });
+
+  it('an alert filter that is ticked and unticked is no edit', async () => {
+    stored = { ...STORED, trigger: { type: 'event', eventType: 'alert.triggered' } } as unknown as typeof stored;
+    await open();
+    const box = screen.getByRole('checkbox', { name: /critical/i });
+    fireEvent.click(box);
+    expect(closeTab()).toBe(true);
+    fireEvent.click(box);
+    expect(closeTab()).toBe(false);
+  });
+
+  it('takes no edit while a save is on the way, so none is lost', async () => {
+    saveAnswer = () => new Promise(() => {});
+    const name = await open();
+    fireEvent.change(name, { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(name).toBeDisabled());
   });
 
   it('has let go when a save goes back to the list', async () => {

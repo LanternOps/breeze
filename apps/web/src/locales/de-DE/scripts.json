@@ -1378,8 +1378,7 @@
     "runs": "Läufe",
     "noRuns": "Dieses Skript wurde auf keinem für Sie sichtbaren Gerät ausgeführt.",
     "noDevices": "Kein für Sie sichtbares Zielgerät.",
-    "unlistedDevices_one": "{{count}} weiteres Zielgerät ist nicht aufgeführt.",
-    "unlistedDevices_other": "{{count}} weitere Zielgeräte sind nicht aufgeführt.",
+    "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
     "deviceUnnamed": "Gerät ohne Namen"
   }
 }

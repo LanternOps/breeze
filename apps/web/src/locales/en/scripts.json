@@ -1378,8 +1378,7 @@
     "runs": "Runs",
     "noRuns": "This script has not run on a device you can see.",
     "noDevices": "No target device that you can see.",
-    "unlistedDevices_one": "{{count}} more target device is not listed.",
-    "unlistedDevices_other": "{{count}} more target devices are not listed.",
+    "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
     "deviceUnnamed": "Device without a name"
   }
 }

@@ -921,6 +921,25 @@ describe('FlowEditorPage: a new flow with all organizations in view', () => {
     expect(screen.getByTestId('mock-form')).toHaveAttribute('data-target', JSON.stringify({ kind: 'unset' }));
   });
 
+  it.each([
+    ['another organization', () => choose('org-2'), false],
+    ['all organizations', () => fireEvent.click(screen.getByTestId('flow-editor-owner-partner')), true],
+  ])('choosing %s keeps what was typed in the document', async (_owner, change, mayOwnAll) => {
+    inAllOrgs();
+    authState.user = { canManagePartnerWide: mayOwnAll };
+    render(<FlowEditorPage />);
+    await screen.findByTestId('mock-form');
+    if (mayOwnAll) fireEvent.click(screen.getByTestId('flow-editor-owner-org'));
+    choose('org-1');
+    fireEvent.click(screen.getByTestId('mock-form-pick-device'));
+    fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+    const document = () => JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
+    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify({ ...document(), name: 'Typed here' }) } });
+    change();
+    expect(document().name).toBe('Typed here');
+    expect(document().steps[0].input).not.toHaveProperty('target');
+  });
+
   it('says so when the organizations could not be read, with Retry', async () => {
     inAllOrgs([], { organizationsLoaded: false, error: 'boom' });
     render(<FlowEditorPage />);

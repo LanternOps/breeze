@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
@@ -11,6 +11,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import AutomationsPage from './AutomationsPage';
+import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -55,6 +56,13 @@ async function openDeleteDialog() {
 beforeEach(() => {
   fetchMock.mockReset();
   toastMock.mockReset();
+  vi.mocked(navigateTo).mockReset();
+  // Like the real one for an address on this page: only the hash changes.
+  vi.mocked(navigateTo).mockImplementation(async (path) => {
+    window.location.hash = path.split('#')[1] ?? '';
+    return 'soft';
+  });
+  window.location.hash = '';
 });
 
 describe('AutomationsPage delete confirmation (#3531)', () => {
@@ -139,6 +147,29 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/automations/runs/run-7'));
       expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/automations/runs/run-6');
       expect(await screen.findByText('Device Results')).toBeInTheDocument();
+    });
+
+    it.each(['started', 'no answer'])('its link still works from another page (%s)', async (outcome) => {
+      const toast = await runNow(() => jsonResponse(outcome === 'started' ? { run: RUN } : null, outcome === 'started' ? 200 : 504));
+      cleanup();
+      toast.action!.onClick();
+      expect(navigateTo).toHaveBeenCalledWith(outcome === 'started' ? '/jobs#runs-automation-1/run-7' : '/jobs#runs-automation-1');
+    });
+
+    it('the address of a run opens it, and closing the history leaves that address', async () => {
+      await runNow(() => jsonResponse({ run: RUN }));
+      cleanup();
+      window.location.hash = '#runs-automation-1/run-7';
+      render(<AutomationsPage />);
+      expect(await screen.findByText('Device Results')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('heading', { name: 'Run History' }).parentElement!.nextElementSibling!);
+      expect(screen.queryByText('Device Results')).toBeNull();
+      expect(window.location.hash).toBe('#all');
+    });
+
+    it('a run that was never sent, because the session could not be renewed, is no "may have started"', async () => {
+      const toast = await runNow(() => Promise.reject(Object.assign(new Error('x'), { name: 'AuthThrottledError' })));
+      expect(toast).toMatchObject({ type: 'error', message: 'Failed to run automation' });
     });
 
     it('refused: says the reason of the server', async () => {

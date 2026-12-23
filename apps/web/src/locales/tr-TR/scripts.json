@@ -1378,8 +1378,7 @@
     "runs": "Çalıştırmalar",
     "noRuns": "Bu komut dosyası, görebildiğiniz hiçbir cihazda çalışmadı.",
     "noDevices": "Görebildiğiniz hedef cihaz yok.",
-    "unlistedDevices_one": "{{count}} hedef cihaz daha listelenmiyor.",
-    "unlistedDevices_other": "{{count}} hedef cihaz daha listelenmiyor.",
+    "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
     "deviceUnnamed": "Adı olmayan cihaz"
   }
 }

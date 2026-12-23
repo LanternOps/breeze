@@ -450,7 +450,13 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const changeOrg = (next: string) => {
     setChosenOrgId(next);
     setOrgUnsetHeld(false);
-    setEditor((e) => (e?.formValues && namesDevicesOrGroups(e.formValues) ? withFormValues(e, { ...e.formValues, target: { kind: 'unset' } }) : e));
+    setEditor((e) => {
+      // From the text as it stands now: the document may have been edited since the form was last read.
+      const now = e && withTabSwitch(e);
+      return now?.formValues && namesDevicesOrGroups(now.formValues)
+        ? withFormValues(now, { ...now.formValues, target: { kind: 'unset' } })
+        : e;
+    });
   };
 
   /**
@@ -461,8 +467,9 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const changeOwner = (next: FlowOwner) => {
     setOwner(next);
     setEditor((e) => {
-      const v = e?.formValues;
-      if (!e || !v) return e;
+      const now = e && withTabSwitch(e);
+      const v = now?.formValues;
+      if (!now || !v) return e;
       let values = v;
       // Unset, never "all devices": the person chooses again (Save is held until they do).
       if (next === 'partner' && namesDevicesOrGroups(v)) {
@@ -478,7 +485,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
           }),
         };
       }
-      return values === v ? e : withFormValues(e, values);
+      return values === v ? e : withFormValues(now, values);
     });
   };
 

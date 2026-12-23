@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react';
 
-/** The content of a form as text: keys sorted, and a field that is empty is the same as one that is absent. */
-function contentOf(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) => {
-    if (typeof v !== 'object' || v === null || Array.isArray(v)) return v;
-    const filled = Object.entries(v).filter(([, field]) => field !== undefined && field !== null && field !== '');
-    return Object.fromEntries(filled.sort(([a], [b]) => (a < b ? -1 : 1)));
-  });
+/** The content of a value: keys sorted, and what is empty is the same as what is absent. */
+function filled(value: unknown): unknown {
+  if (value === null || value === '') return undefined;
+  if (Array.isArray(value)) return value.length > 0 ? value.map((item) => filled(item) ?? null) : undefined;
+  if (typeof value !== 'object') return value;
+  const fields = Object.entries(value).map(([key, field]) => [key, filled(field)] as const).filter(([, field]) => field !== undefined);
+  return fields.length > 0 ? Object.fromEntries(fields.sort(([a], [b]) => (a < b ? -1 : 1))) : undefined;
 }
+const contentOf = (value: unknown): string => JSON.stringify(filled(value)) ?? '';
 
 /**
  * Reports whether a form differs from what it opened with, by content: an edit

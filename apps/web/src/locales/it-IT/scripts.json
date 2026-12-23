@@ -1378,8 +1378,7 @@
     "runs": "Esecuzioni",
     "noRuns": "Questo script non è stato eseguito su nessun dispositivo che puoi vedere.",
     "noDevices": "Nessun dispositivo di destinazione che puoi vedere.",
-    "unlistedDevices_one": "{{count}} altro dispositivo di destinazione non è elencato.",
-    "unlistedDevices_other": "Altri {{count}} dispositivi di destinazione non sono elencati.",
+    "visibleDevicesOnly": "Qui e in Esecuzioni sono elencati solo i dispositivi di destinazione che puoi vedere. Potrebbero essercene altri.",
     "deviceUnnamed": "Dispositivo senza nome"
   }
 }

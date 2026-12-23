@@ -33,6 +33,7 @@ import ActionsEditor, {
 } from './ActionsEditor';
 import { readWorkflowSelection, writeWorkflowSelection } from './alertWorkflowFilter';
 import { useChannelTypeLabel } from './channelTypeLabel';
+import { buildActionPayload } from './automationActionPayload';
 import { useFormChanged } from './useFormChanged';
 
 const ALERT_WORKFLOW_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
@@ -388,7 +389,10 @@ export default function AutomationForm({
   }, [t, watchCronExpression]);
 
   const target = conditionMode === 'advanced' ? automationTargetConfig : null;
-  const changedProps = useFormChanged({ values: watch(), target }, onChangedChange);
+  // An action keeps the fields of the types it was before; only those of its own type are saved.
+  const formValues = watch();
+  const content = { ...formValues, actions: formValues.actions?.map(buildActionPayload) };
+  const changedProps = useFormChanged({ values: content, target }, onChangedChange);
 
   const copyWebhookUrl = () => {
     if (webhookUrl) {
@@ -418,8 +422,10 @@ export default function AutomationForm({
         // The zone picker is not a native field, so it is focused by hand.
         if (invalid.scheduleTimezone) document.getElementById('automation-timezone')?.focus();
       })}
-      className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
+      className="rounded-lg border bg-card p-6 shadow-xs"
     >
+      {/* What is typed while a save is on the way would not be in it, and the page leaves after it. */}
+      <fieldset disabled={isLoading} className="min-w-0 space-y-6">
       {/* Ownership scope — partner-scope creators only (#2133) */}
       {showOwnerScope && (
         <fieldset className="space-y-2 rounded-md border p-4" data-testid="automation-owner">
@@ -978,6 +984,7 @@ export default function AutomationForm({
           {isLoading ? t('common:states.saving') : resolvedSubmitLabel}
         </button>
       </div>
+      </fieldset>
     </form>
     </FormProvider>
   );
