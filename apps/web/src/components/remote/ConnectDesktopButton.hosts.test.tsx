@@ -90,11 +90,9 @@ describe('what a screen tells Connect Desktop about the default tool', () => {
     orgName: 'Org', siteId: 'site-1', siteName: 'HQ', agentVersion: '1.0.0', tags: [], remoteAccessDefaultProviderId: 'rustdesk', noDefaultRemoteTool: true,
   } as Device;
 
-  it.each([['the device page', false, false], ['its compact menu', true, false], ['its phone sheet', false, true]])('%s passes both on', (_, compact, phone) => {
+  it.each([['the device page', false], ['its menu on a phone', true]])('%s passes both on', (_, phone) => {
     vi.stubGlobal('matchMedia', (media: string) => ({ matches: phone && media.includes('max-width'), media, addEventListener() {}, removeEventListener() {} }));
-    render(<DeviceActions device={record} compact={compact} />);
-    if (compact) fireEvent.click(screen.getByTestId('device-actions-menu'));
-    if (phone) fireEvent.click(screen.getByTestId('device-actions-sheet-trigger'));
+    render(<DeviceActions device={record} />);
     expect(screen.getByTestId('default-tool')).toHaveTextContent('rustdesk none set up');
   });
 });

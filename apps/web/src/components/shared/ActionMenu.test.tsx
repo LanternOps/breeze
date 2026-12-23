@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -364,4 +365,116 @@ describe('ActionMenu', () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
+});
+
+// A question opened by a menu item can draw its confirm button where the item was: the rest of a double
+// click or double tap must not press it. `detail` is the platform's count of presses in a row.
+describe('ActionMenu: the rest of a double press', () => {
+  function QuestionMenu({ onConfirm, onCancel }: { onConfirm: () => void; onCancel?: () => void }) {
+    const [asking, setAsking] = useState(false);
+    return (
+      <>
+        <ActionMenu label="More actions" items={[{ id: 'reboot', label: 'Reboot', onSelect: () => setAsking(true) }]} />
+        {asking && (
+          <div role="dialog">
+            <button type="button" onClick={onConfirm}>Confirm</button>
+            <button type="button" onClick={onCancel}>Cancel</button>
+          </div>
+        )}
+      </>
+    );
+  }
+  const pressAt = (el: Element, detail: number) => {
+    fireEvent.mouseDown(el, { detail });
+    fireEvent.mouseUp(el, { detail });
+    fireEvent.click(el, { detail });
+  };
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+
+  it('does not press what the item opened, in whatever number it comes', () => {
+    const onConfirm = vi.fn();
+    render(<QuestionMenu onConfirm={onConfirm} />);
+    open();
+    pressAt(screen.getByRole('menuitem'), 1);
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 2);
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 3);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('is armed before the handler runs, so what the handler draws at once is covered', () => {
+    const under = vi.fn();
+    render(
+      <>
+        <button type="button" onClick={under}>under</button>
+        <ActionMenu label="More actions" items={[{ id: 'a', label: 'A', onSelect: () => pressAt(screen.getByText('under'), 2) }]} />
+      </>,
+    );
+    open();
+    fireEvent.click(screen.getByRole('menuitem'), { detail: 1 });
+    expect(under).not.toHaveBeenCalled();
+  });
+
+  it('a new press right after it works, and so does its own double click: the guard is gone', () => {
+    const onConfirm = vi.fn();
+    render(<QuestionMenu onConfirm={onConfirm} />);
+    open();
+    pressAt(screen.getByRole('menuitem'), 1);
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 1);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 2);
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('a key press on an item arms nothing', () => {
+    const onConfirm = vi.fn();
+    render(<QuestionMenu onConfirm={onConfirm} />);
+    open();
+    fireEvent.click(screen.getByRole('menuitem'), { detail: 0 });
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 2);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('a key press on the question works after an item chosen by touch', () => {
+    const onConfirm = vi.fn();
+    render(<QuestionMenu onConfirm={onConfirm} />);
+    open();
+    pressAt(screen.getByRole('menuitem'), 1);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }), { detail: 0 });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('covers an item that is a link, and leaves its navigation alone', () => {
+    const under = vi.fn();
+    render(
+      <>
+        <button type="button" onClick={under}>under</button>
+        <ActionMenu label="More actions" items={[{ id: 'a', label: 'Open', href: '#there' }]} />
+      </>,
+    );
+    open();
+    expect(fireEvent.click(screen.getByRole('menuitem'), { detail: 1 })).toBe(true);
+    pressAt(screen.getByText('under'), 2);
+    expect(under).not.toHaveBeenCalled();
+  });
+
+  it('a disabled item arms nothing', () => {
+    const under = vi.fn();
+    render(
+      <>
+        <button type="button" onClick={under}>under</button>
+        <ActionMenu label="More actions" items={[{ id: 'a', label: 'A', disabled: true }]} />
+      </>,
+    );
+    open();
+    fireEvent.click(screen.getByRole('menuitem'), { detail: 1 });
+    pressAt(screen.getByText('under'), 2);
+    expect(under).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('ActionMenu: items are at least 44 px high for a finger and unchanged for a mouse', () => {
+  render(<ActionMenu label="More actions" items={[{ id: 'a', label: 'A', onSelect: () => {} }, { id: 'b', label: 'B', href: '#b' }]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  for (const item of screen.getAllByRole('menuitem')) expect(item).toHaveClass('py-1.5', 'pointer-coarse:min-h-11', 'pointer-coarse:py-3');
 });
