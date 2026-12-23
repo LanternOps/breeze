@@ -154,10 +154,18 @@ func TestLiveStillScreen(t *testing.T) {
 		t.Logf("%-40s frames=%d keyframes=%d bytes=%d %v", what, len(f), keys, bytes, f)
 		return f
 	}
-	want := func(f []liveFrame, n int) {
+	// want checks the keyframes and the frames in all. An answer is followed by
+	// its refinement, of which the rate control may leave some out.
+	want := func(f []liveFrame, keys, frames int) {
 		t.Helper()
-		if len(f) != n {
-			t.Errorf("%d frames, want %d", len(f), n)
+		n := 0
+		for _, x := range f {
+			if x.key {
+				n++
+			}
+		}
+		if n != keys || len(f) > frames {
+			t.Errorf("%d keyframes and %d frames, want %d and at most %d", n, len(f), keys, frames)
 		}
 	}
 	request := func() { s.handleControlMessage([]byte(`{"type":"request_keyframe"}`)) }
@@ -166,29 +174,29 @@ func TestLiveStillScreen(t *testing.T) {
 	report("start")
 	sink.reset()
 	time.Sleep(10 * time.Second)
-	want(report("still screen, 10 s"), 0)
+	want(report("still screen, 10 s"), 0, 0)
 	sink.reset()
 	request()
 	time.Sleep(3 * time.Second)
-	want(report("one request"), 1)
+	want(report("one request"), 1, 1+refineCount)
 	sink.reset()
 	for range 10 {
 		request()
 		time.Sleep(10 * time.Millisecond)
 	}
 	time.Sleep(3 * time.Second)
-	want(report("ten requests in 100 ms"), 2)
+	want(report("ten requests in 100 ms"), 2, 2+refineCount)
 	sink.reset()
 	for range 100 {
 		request()
 		time.Sleep(50 * time.Millisecond)
 	}
 	time.Sleep(time.Second)
-	if f := report("a request every 50 ms for 5 s"); len(f) > 12 {
-		t.Errorf("%d frames in 6 s, want at most 12", len(f))
+	if f := report("a request every 50 ms for 5 s"); len(f) > 12+refineCount {
+		t.Errorf("%d frames in 6 s, want at most %d", len(f), 12+refineCount)
 	}
 	sink.reset()
 	s.switchMonitor(1)
 	time.Sleep(4 * time.Second)
-	want(report("monitor switch"), 4)
+	want(report("monitor switch"), 1, monitorResendCount+refineCount)
 }

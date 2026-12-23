@@ -620,3 +620,138 @@ func (r *freshRig) stop2(check func()) {
 	check()
 	r.s.doCleanup()
 }
+
+// A repaint brought the answer; a change soon after it still ends the refinement.
+func TestChangeAfterARepaintEndsTheRefinement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ordinary atomic.Bool
+		ordinary.Store(true)
+		setOrdinaryDesktop(t, &ordinary)
+		r := newFreshRig(t, loopKinds[2])
+		r.bitrate(2_500_000)
+		r.start()
+		ordinary.Store(false) // the kept picture is not used
+		r.request()
+		time.Sleep(80 * ms)
+		ordinary.Store(true)
+		time.Sleep(320 * ms)
+		if got := r.sink.take(); len(got) < 3 || r.countRepaints() == 0 {
+			t.Errorf("frames = %v, want the answer from a repaint and its refinement", got)
+		}
+		r.screen.draw(2)
+		time.Sleep(5 * time.Second)
+		if got := r.sink.take(); pictures(got, 2) != 1 {
+			t.Errorf("frames = %v, want picture 2 once", got)
+		}
+		r.stop()
+	})
+}
+
+// Every request drops what the encoder has kept since the one before.
+func TestEachRequestDropsTheEncodersPictures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ordinary atomic.Bool
+		setOrdinaryDesktop(t, &ordinary)
+		r := newFreshRig(t, loopKinds[3])
+		e := r.useRefeed()
+		r.start()
+		r.screen.set(func() { r.screen.noRepaint = true })
+		for i := range 2 {
+			r.screen.draw(byte(2 + i))
+			time.Sleep(5 * time.Second)
+			r.sink.take()
+			r.request()
+			time.Sleep(50 * ms)
+			e.left.Store(5)
+			time.Sleep(5 * time.Second)
+			if got := r.sink.take(); len(got) != 0 {
+				t.Errorf("request %d: %v", i, got)
+			}
+			e.left.Store(0)
+		}
+		r.stop()
+	})
+}
+
+func TestPLIBeforeTheFirstFrameIsNotTheIdleTimer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[0])
+		var l pliLimiter
+		r.pli(&l)
+		r.start()
+		r.pli(&l)
+		time.Sleep(time.Second)
+		if got := r.sink.take(); keyframes(got) != 1 {
+			t.Errorf("frames = %v, want one keyframe", got)
+		}
+		r.stop()
+	})
+}
+
+type secureScreen struct{ *switchingScreen }
+
+func (secureScreen) OnSecureDesktop() bool { return true }
+
+// A desktop switch starts a new still period and drops the encoded frame that
+// is cached; none is sent while a monitor switch is pending.
+func TestDesktopSwitchDropsTheCachedFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[2])
+		defer r.s.inputHandler.(*SafeInput).Close()
+		sw := &switchingScreen{fakeDXGI: fakeDXGI{r.screen}}
+		r.s.capturer = secureScreen{sw}
+		r.s.cacheEncodedFrame([]byte{0, 0, 0, 1, 0x65, 1, 1})
+		r.s.capturerSwapped.Store(true)
+		if r.s.maybeResendCachedFrameOnSecureDesktop(r.s.capturer, 16*ms) {
+			t.Error("the cached frame was sent with a monitor switch pending")
+		}
+		r.s.capturerSwapped.Store(false)
+		if !r.s.maybeResendCachedFrameOnSecureDesktop(r.s.capturer, 16*ms) {
+			t.Error("the cached frame was not sent")
+		}
+		r.s.idleAnswered.Store(true)
+		sw.switched.Store(true)
+		r.s.handleDesktopSwitch()
+		if r.s.lastEncodedFrame != nil {
+			t.Error("the old desktop's frame is still cached")
+		}
+		if r.s.idleAnswered.Load() {
+			t.Error("the still period goes on")
+		}
+	})
+}
+
+type hardwareH264 struct{ *fakeH264 }
+
+func (hardwareH264) IsHardware() bool { return true }
+
+// The switch back to the ordinary desktop can bring the hardware encoder back;
+// the iteration that found it must not go on with the closed one.
+func TestIterationEndsWhenTheSwitchReplacesTheEncoder(t *testing.T) {
+	hardwareFactoriesMu.Lock()
+	prev := hardwareFactories
+	hardwareFactories = []taggedFactory{{factory: func(EncoderConfig) (encoderBackend, error) { return hardwareH264{&fakeH264{}}, nil }}}
+	hardwareFactoriesMu.Unlock()
+	defer func() {
+		hardwareFactoriesMu.Lock()
+		hardwareFactories = prev
+		hardwareFactoriesMu.Unlock()
+	}()
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[3])
+		defer r.s.inputHandler.(*SafeInput).Close()
+		sw := &switchingScreen{fakeDXGI: fakeDXGI{r.screen}}
+		r.s.capturer = switchingGPU{sw}
+		old := r.s.encoder.Load()
+		if !r.s.keepsDesktop(old) {
+			t.Error("ended without a switch")
+		}
+		sw.switched.Store(true)
+		if r.s.keepsDesktop(old) {
+			t.Error("the iteration goes on with the old encoder")
+		}
+		if !r.s.encoder.Load().BackendIsHardware() {
+			t.Error("the encoder was not replaced")
+		}
+	})
+}

@@ -445,7 +445,6 @@ func (s *Session) openKeyframeRequest(now time.Time) {
 	f.markedOn = nil
 	f.repaintAt = time.Time{}
 	f.encoderDropped = false
-	f.refine = 0
 }
 
 // freshPause is how long the next request waits after an answer of size bytes:
@@ -524,9 +523,8 @@ func (s *Session) noteFreshFrameWritten(h264Data []byte) {
 		f.keyframe = false
 		f.notBefore = now.Add(freshKeyframeInterval)
 		if enc := s.encoder.Load(); enc != nil {
-			bitrate := enc.Bitrate()
-			f.notBefore = now.Add(freshPause(len(h264Data), bitrate))
-			if bitrate >= refineMinBitrate && !enc.RefreshesQuality() {
+			f.notBefore = now.Add(freshPause(len(h264Data), enc.Bitrate()))
+			if !enc.RefreshesQuality() {
 				f.refine, f.refineAt = refineCount, now.Add(refineEvery)
 			}
 		}
@@ -551,7 +549,7 @@ func (s *Session) keepsDesktop(enc *VideoEncoder) bool {
 // unchangedPicture returns the current picture from a capturer that has just
 // reported "no new frame", or nil after asking the desktop to repaint when
 // there is no way to get it. A kept picture is used only on the ordinary
-// desktop. A refinement is not worth a repaint and ends instead.
+// desktop. A refinement is not worth a repaint.
 func (s *Session) unchangedPicture(cap ScreenCapturer) *image.RGBA {
 	if lp, ok := cap.(LatestFrameProvider); ok {
 		img, err := lp.CaptureLatest()
@@ -578,8 +576,6 @@ func (s *Session) unchangedPicture(cap ScreenCapturer) *image.RGBA {
 	}
 	if f.keyframe || f.picture {
 		s.repaintForFreshFrame()
-	} else {
-		f.refine = 0
 	}
 	return nil
 }

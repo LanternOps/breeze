@@ -174,8 +174,10 @@ func (c fakeGPU) CaptureTexture() (uintptr, error) {
 		return 0, nil
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return uintptr(c.px), nil
+	slow, px := c.slow, c.px
+	c.mu.Unlock()
+	time.Sleep(slow)
+	return uintptr(px), nil
 }
 func (c fakeGPU) ReleaseTexture()          {}
 func (c fakeGPU) GetD3D11Device() uintptr  { return uintptr(c.px) }
@@ -1116,8 +1118,13 @@ func TestCapturerSwapPreparesTheEncoder(t *testing.T) {
 					r.s.oldCapturers = []ScreenCapturer{r.s.capturer}
 					r.s.capturer = k.cap(next)
 					r.s.capturerSwapped.Store(true)
+					r.s.idleAnswered.Store(true)
+					r.s.fresh.refine = 5
 					if _, ok := r.s.takeCapturerSwap(); !ok {
 						t.Fatal("swap not taken")
+					}
+					if r.s.idleAnswered.Load() || r.s.fresh.refine != 0 {
+						t.Error("the still period of the old monitor goes on")
 					}
 					if _, ok := r.s.takeCapturerSwap(); ok {
 						t.Error("swap taken twice")
