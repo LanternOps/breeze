@@ -2,6 +2,7 @@ package mssql
 
 import (
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -35,9 +36,7 @@ func headerRow(columns int, override map[string]string) string {
 		"MachineName": "SQLHOST", "Flags": "512", "Collation": "SQL_Latin1_General_CP1_CI_AS", "IsCopyOnly": "0", "RecoveryModel": "FULL",
 		"BackupTypeDescription": "Database", "CompressedBackupSize": "612345",
 	}
-	for k, v := range override {
-		base[k] = v
-	}
+	maps.Copy(base, override)
 	row := make([]string, columns)
 	for i := range row {
 		row[i] = "NULL"

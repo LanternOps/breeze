@@ -163,7 +163,7 @@ func splitHeadings(output string) (names, rows []string) {
 		if !strings.Contains(upper, "|FIRSTLSN|") || !strings.Contains(upper, "|LASTLSN|") {
 			continue
 		}
-		for _, name := range strings.Split(line, "|") {
+		for name := range strings.SplitSeq(line, "|") {
 			names = append(names, strings.TrimSpace(name))
 		}
 		rows = lines[i+1:]
