@@ -761,6 +761,7 @@ export default function ComplianceTab({
                         // Not a rule (a stored `null`): nothing to show, kept as it is.
                         if (!isRuleEntry(rule)) return null;
                         const ruleType = evaluatedRuleType(rule);
+                        const osType = text(rule.osType).trim().toLowerCase() || "any";
                         const isDragOver =
                           dragOverIndex?.item === index &&
                           dragOverIndex?.rule === ri &&
@@ -832,6 +833,10 @@ export default function ComplianceTab({
                                     }}
                                     className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
                                   >
+                                    {/* Not offered: a stored type the server does not know. */}
+                                    {!ruleTypeOptions.some((o) => o.value === ruleType) && (
+                                      <option value={ruleType ?? ""}>{ruleType ?? "–"}</option>
+                                    )}
                                     {ruleTypeOptions.map((o) => (
                                       <option key={o.value} value={o.value}>
                                         {o.label}
@@ -1049,7 +1054,7 @@ export default function ComplianceTab({
                                       </label>
                                       <select
                                         id={fieldId("osType")}
-                                        value={text(rule.osType).trim().toLowerCase() || "any"}
+                                        value={osType}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             osType: e.target.value,
@@ -1057,6 +1062,9 @@ export default function ComplianceTab({
                                         }
                                         className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm capitalize"
                                       >
+                                        {!osTypes.includes(osType) && (
+                                          <option value={osType}>{osType}</option>
+                                        )}
                                         {osTypes.map((t) => (
                                           <option key={t} value={t}>
                                             {t}
@@ -1399,7 +1407,7 @@ export default function ComplianceTab({
                               <button
                                 type="button"
                                 onClick={() => removeRule(index, ri)}
-                                disabled={item.rules.length <= 1}
+                                disabled={ruleCount <= 1}
                                 className="mt-4 flex h-8 w-8 items-center justify-center rounded-md text-destructive hover:bg-muted disabled:opacity-50"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />

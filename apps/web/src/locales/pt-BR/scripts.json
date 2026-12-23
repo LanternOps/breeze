@@ -142,7 +142,7 @@
         "unknownChannel": "Canal desconhecido ({{id}})",
         "removeChannel": "Parar de notificar {{name}}"
       },
-      "meaning": "Só conta como falha uma ação que não pode ser iniciada ou enviada; uma ação ignorada não conta, e o que uma ação faz depois no dispositivo não interrompe nada e não notifica ninguém."
+      "meaning": "Só conta como falha uma ação que não pode ser iniciada ou enviada; uma ação ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma ação faz depois no dispositivo não interrompe nada e não notifica ninguém."
     },
     "actions": {
       "saveAutomation": "Salvar automação",

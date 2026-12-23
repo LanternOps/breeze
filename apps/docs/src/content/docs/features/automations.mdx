@@ -79,7 +79,7 @@ The **Move to Flows** column on the **Jobs** page shows how each Job would move:
    - **Continue** -- if an action cannot be started on a device, the remaining actions still run on that device.
    - **Stop & Notify** -- if an action cannot be started on a device, the remaining actions do not run on that device, and the selected channel is told. At least one channel is required.
 
-   Only an action that cannot be started or sent counts as failed; a skipped action does not, and what an action does on the device afterwards stops nothing and notifies nobody.
+   Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody.
 
 8. **Save.** Click **Create Automation** to save and enable the automation.
 
@@ -231,7 +231,7 @@ A slot that could not run because a check failed (for example, no target device'
 | `continue` | If an action cannot be started on a device, the remaining actions still run on that device |
 | `notify` | Same as `stop`, and a failure notification is sent for that device when the action fails |
 
-Only an action that cannot be started or sent counts as failed. An action that is skipped for a device (a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
+Only an action that cannot be started or sent counts as failed; that includes a script or command set to `whenOffline: skip` on an offline device. An action that is skipped for a device (a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
 
 In an automation of a configuration policy, `notify` (**Stop and notify**) writes to the channels of that automation's own Send Notification steps. Without such a step, nobody is notified.
 

@@ -217,7 +217,7 @@
         "continueHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti vengono comunque eseguiti su quel dispositivo.",
         "stopAndNotify": "Interrompi e notifica",
         "stopAndNotifyHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti non vengono eseguiti su quel dispositivo e vengono avvisati i canali dei passaggi «Invia notifica» di questa automazione. Senza un passaggio di questo tipo, nessuno viene avvisato.",
-        "failedStepMeaning": "Conta come non riuscito solo un passaggio che non può essere avviato o inviato; un passaggio saltato no, e ciò che un passaggio fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno."
+        "failedStepMeaning": "Conta come non riuscito solo un passaggio che non può essere avviato o inviato; un passaggio saltato per una finestra di manutenzione, un sistema non supportato o una versione già aggiornata non conta, e ciò che un passaggio fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno."
       },
       "backupTab": {
         "daily": "Giornaliero",

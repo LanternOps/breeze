@@ -217,7 +217,7 @@
         "continueHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät trotzdem.",
         "stopAndNotify": "Stoppen und benachrichtigen",
         "stopAndNotifyHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät nicht, und die Kanäle der Schritte „Benachrichtigung senden“ dieser Automatisierung werden informiert. Ohne einen solchen Schritt wird niemand benachrichtigt.",
-        "failedStepMeaning": "Nur ein Schritt, der nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen; ein übersprungener Schritt nicht, und was ein Schritt danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
+        "failedStepMeaning": "Nur ein Schritt, der nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird ein Schritt wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt er nicht als fehlgeschlagen, und was ein Schritt danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
       },
       "backupTab": {
         "daily": "Täglich",

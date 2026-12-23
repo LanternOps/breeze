@@ -142,7 +142,7 @@
         "unknownChannel": "Canale sconosciuto ({{id}})",
         "removeChannel": "Non notificare più {{name}}"
       },
-      "meaning": "Conta come non riuscita solo un’azione che non può essere avviata o inviata; un’azione saltata no, e ciò che un’azione fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno."
+      "meaning": "Conta come non riuscita solo un’azione che non può essere avviata o inviata; un’azione saltata per una finestra di manutenzione, un sistema non supportato o una versione già aggiornata non conta, e ciò che un’azione fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno."
     },
     "actions": {
       "saveAutomation": "Salva automazione",

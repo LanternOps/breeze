@@ -217,7 +217,7 @@
         "continueHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda yine de çalışır.",
         "stopAndNotify": "Durdur ve bildir",
         "stopAndNotifyHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda çalışmaz ve bu otomasyonun “Bildirim Gönder” adımlarındaki kanallara haber verilir. Böyle bir adım yoksa kimseye bildirim gönderilmez.",
-        "failedStepMeaning": "Yalnızca başlatılamayan veya gönderilemeyen bir adım başarısız sayılır; atlanan bir adım sayılmaz ve bir adımın sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
+        "failedStepMeaning": "Yalnızca başlatılamayan veya gönderilemeyen bir adım başarısız sayılır; bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir adım sayılmaz ve bir adımın sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
       },
       "backupTab": {
         "daily": "Günlük",

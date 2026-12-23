@@ -435,6 +435,31 @@ describe('ComplianceTab', () => {
       expect(savedRules()).toEqual([null, { type: 'disk_space_minimum', minGb: 7 }, null, 'x']);
     });
 
+    it('does not let the last rule be deleted when only such entries would stay', () => {
+      const removable = (...rules: unknown[]) => {
+        const { container, unmount } = render(<ComplianceTab {...baseProps} existingLink={sets(rules)} />);
+        fireEvent.click(screen.getByRole('button', { name: /Set 1/ }));
+        const enabled = !container.querySelector<HTMLButtonElement>('[draggable] > div > button:last-child')!.disabled;
+        unmount();
+        return enabled;
+      };
+      expect(removable(complete, complete)).toBe(true);
+      expect(removable(null, complete)).toBe(false);
+    });
+
+    it.each([
+      [{ type: 'config_file_check', name: 'x' }, 'Rule Type', 'config_file_check'],
+      [{ description: 'no type' }, 'Rule Type', '–'],
+      [{ type: 'os_version', osType: 'Darwin' }, 'OS Type', 'darwin'],
+    ])('shows %j as it is stored, not as another choice, and keeps it', async (rule, label, shown) => {
+      open(rule);
+      const select = screen.getByLabelText<HTMLSelectElement>(label);
+      expect(select.selectedOptions[0]!.textContent).toBe(shown);
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()[0]).toEqual(rule);
+    });
+
     it('gives the older script of a set to its first real rule', async () => {
       const link = sets([null, complete]);
       (link!.inlineSettings as { items: Record<string, unknown>[] }).items[0]!.remediationScriptId = 's1';

@@ -217,7 +217,7 @@
         "continueHelp": "If a step cannot be started on a device, the remaining steps still run on that device.",
         "stopAndNotify": "Stop and notify",
         "stopAndNotifyHelp": "If a step cannot be started on a device, the remaining steps do not run on that device, and the channels of this automation’s Send Notification steps are told. Without such a step, nobody is notified.",
-        "failedStepMeaning": "Only a step that cannot be started or sent counts as failed; a skipped step does not, and what a step does on the device afterwards stops nothing and notifies nobody."
+        "failedStepMeaning": "Only a step that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what a step does on the device afterwards stops nothing and notifies nobody."
       },
       "backupTab": {
         "daily": "Daily",
