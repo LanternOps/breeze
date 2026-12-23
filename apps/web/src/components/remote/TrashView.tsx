@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import {
   Trash2,
   RotateCcw,
@@ -7,37 +7,53 @@ import {
   File,
   Loader2,
   AlertTriangle,
+  X,
 } from 'lucide-react';
 import {
   listTrash,
   restoreFromTrash,
   purgeTrash,
+  purgeLeftovers,
+  PURGE_NAMES_MAX,
   summarizeBulkResults,
+  bulkReasons,
   UnverifiedOperationError,
+  type BulkOutcome,
   type TrashItem,
 } from './fileOperations';
+import { getPathBaseName } from './filePathUtils';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { formatNumber } from '@/lib/i18n/format';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 type TrashViewProps = {
   deviceId: string;
-  onRestore: () => void; // callback to refresh file list after restore
+  /** A restore was asked for and this is how it ended. The files on the device may have changed. */
+  onRestore: (outcome: RestoreOutcome) => void;
+  /** A purge left something behind: where those the device named were deleted from, and what the page says about it. */
+  onPurgeLeft: (left: { paths: string[]; error: string }) => void;
+  /**
+   * What purges left behind. The device can drop an item from its list and
+   * still hold its data, so no read of the list takes this back. The owner
+   * holds it, because this view goes when the trash is closed.
+   */
+  purgeNotes: PurgeNote[];
+  onPurgeNotes: Dispatch<SetStateAction<PurgeNote[]>>;
 };
 
-function formatDate(dateString: string): string {
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-  return date.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+/** What one purge left behind: the ids of those the device named, and what the page says about it. */
+export type PurgeNote = { ids: string[]; text: string };
+
+export type RestoreOutcome = {
+  /** Where the items were deleted from. */
+  paths: string[];
+  result: BulkOutcome['result'];
+  /** "name: reason" per item that was not restored, or why the whole restore was not done. */
+  error?: string;
+};
 
 function formatSize(bytes?: number): string {
   if (bytes === undefined || bytes === null) return '-';
@@ -51,13 +67,15 @@ function formatSize(bytes?: number): string {
   return `${formatNumber(bytes / (1024 * 1024 * 1024 * 1024), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TB`;
 }
 
-export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
+export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes, onPurgeNotes }: TrashViewProps) {
   const { t } = useTranslation('remote');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [items, setItems] = useState<TrashItem[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The list itself could not be read: only then does reading it again repeat what failed.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [actionLoading, setActionLoading] = useState<
@@ -65,21 +83,26 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   >(null);
   const [confirmAction, setConfirmAction] = useState<'purge' | 'empty' | null>(null);
 
-  const fetchTrash = useCallback(async () => {
+  /** Answers how many items the trash holds, or null when it could not be read. */
+  const fetchTrash = useCallback(async (): Promise<number | null> => {
     setLoading(true);
     setError(null);
     setWarning(null);
     try {
-      const data = await listTrash(deviceId);
+      const data = await listTrash(deviceId, stableT('trashView.errors.load'));
       setItems(data.items);
       setTruncated(data.truncated);
+      setLoadFailed(false);
       setSelected(new Set());
+      return data.items.length;
     } catch (err) {
       const message =
         err instanceof Error ? err.message : stableT('trashView.errors.load');
       setError(message);
+      setLoadFailed(true);
       setItems([]);
       setTruncated(false);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -121,28 +144,42 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   const handleRestore = useCallback(async () => {
     const ids = Array.from(selected);
     if (ids.length === 0) return;
+    // Taken now: the trash is read again before the outcome is told.
+    const pathOf = new Map(items.map((item) => [item.trashId, item.originalPath]));
+    const paths = ids.map((id) => pathOf.get(id) ?? id);
 
     setActionLoading('restore');
     setError(null);
     setWarning(null);
     try {
-      const response = await restoreFromTrash(deviceId, ids, t('trashView.errors.unverified'));
-      const { result, summary } = summarizeBulkResults(response.results);
+      const response = await restoreFromTrash(deviceId, ids, t('trashView.errors.unverified'), t('trashView.errors.restore'));
+      const { result, failed, unverified } = summarizeBulkResults(response.results);
+      const reasons = bulkReasons(
+        response.results,
+        ({ trashId = '' }) => getPathBaseName(pathOf.get(trashId) ?? trashId),
+        t('trashView.errors.restore'),
+      ).join('\n');
       await fetchTrash();
-      onRestore();
-      if (result === 'failure') {
-        setError(summary ?? t('trashView.errors.restore'));
-      } else if (result === 'unverified') {
-        setWarning([summary, t('trashView.errors.unverified')].filter(Boolean).join('. '));
-      }
+      onRestore({ paths, result, error: reasons || undefined });
+      const told = [
+        failed > 0 && t('trashView.restoreFailed', { count: failed }),
+        unverified > 0 && t('trashView.restoreUnconfirmed', { count: unverified }),
+        unverified > 0 && t('trashView.errors.unverified'),
+      ].filter(Boolean).join(' ');
+      if (result === 'failure') setError(`${told}\n${reasons}`);
+      else if (result === 'unverified') setWarning(`${told}\n${reasons}`);
     } catch (err) {
-      if (await wasUnverified(err)) return;
+      if (await wasUnverified(err)) {
+        onRestore({ paths, result: 'unverified', error: (err as Error).message });
+        return;
+      }
       const message = err instanceof Error ? err.message : t('trashView.errors.restore');
       setError(message);
+      onRestore({ paths, result: 'failure', error: message });
     } finally {
       setActionLoading(null);
     }
-  }, [deviceId, selected, fetchTrash, wasUnverified, onRestore, t]);
+  }, [deviceId, selected, items, fetchTrash, wasUnverified, onRestore, t]);
 
   const handlePurgeSelected = useCallback(() => {
     const ids = Array.from(selected);
@@ -163,13 +200,33 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     setError(null);
     setWarning(null);
     try {
-      if (action === 'purge') {
-        const ids = Array.from(selected);
-        await purgeTrash(deviceId, ids, t('trashView.errors.unverified'));
-      } else {
-        await purgeTrash(deviceId, 'all', t('trashView.errors.unverified'));
+      const asked = action === 'purge' ? Array.from(selected) : 'all';
+      const answer = await purgeTrash(deviceId, asked, t('trashView.errors.unverified'), action === 'purge' ? t('trashView.errors.purge') : t('trashView.errors.empty'));
+      const remaining = await fetchTrash();
+      if (answer.warning) {
+        setWarning(t('trashView.errors.unverified'));
+        return;
       }
-      await fetchTrash();
+      const left = purgeLeftovers(answer, asked, items, remaining);
+      if (left.count > 0) {
+        const names = left.atLeast
+          ? [t('trashView.purgeNamesAtMost', { count: PURGE_NAMES_MAX })]
+          : left.unnamed > 0 ? [t('trashView.purgeUnnamed', { count: left.unnamed })] : [];
+        const text = [
+          left.atLeast ? t('trashView.purgeLeftAtLeast', { count: left.count }) : t('trashView.purgeLeft', { count: left.count }),
+          ...left.named,
+          ...names,
+        ].join('\n');
+        // Emptying the trash tries everything again, so only its own answer counts then.
+        // Otherwise an earlier note goes only when all it names was tried again.
+        onPurgeNotes((earlier) => [
+          ...earlier.filter(({ ids }) => action !== 'empty' && !(ids.length > 0 && ids.every((id) => left.ids.includes(id)))),
+          { ids: left.ids, text },
+        ]);
+        onPurgeLeft({ paths: left.paths, error: `${text}\n${t('trashView.purgeLeftHint')}` });
+      } else if (action === 'empty') {
+        onPurgeNotes([]);
+      }
     } catch (err) {
       if (await wasUnverified(err)) return;
       const message =
@@ -178,7 +235,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     } finally {
       setActionLoading(null);
     }
-  }, [confirmAction, deviceId, selected, fetchTrash, wasUnverified, t]);
+  }, [confirmAction, deviceId, selected, items, fetchTrash, wasUnverified, onPurgeLeft, onPurgeNotes, t]);
 
   const allSelected = items.length > 0 && selected.size === items.length;
   const someSelected = selected.size > 0 && selected.size < items.length;
@@ -186,44 +243,81 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   // Unverified outcomes. Shown whatever the list looks like: after a change that
   // may still happen, the list often cannot be read either.
   const warningBanner = warning && (
-    <div role="status" className="w-full border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
+    <div role="status" className="w-full whitespace-pre-line border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
       {warning}
+    </div>
+  );
+
+  const purgeBanner = purgeNotes.length > 0 && (
+    <div role="alert" className="flex items-start gap-2 border-b border-red-800 bg-red-900/30 px-4 py-2 text-xs text-red-400">
+      <p className="max-h-40 min-w-0 flex-1 overflow-auto whitespace-pre-line">
+        {[...purgeNotes.map(({ text }) => text), t('trashView.purgeLeftHint')].join('\n')}
+      </p>
+      <button
+        type="button"
+        onClick={() => onPurgeNotes([])}
+        aria-label={t('common:actions.close')}
+        className="shrink-0 rounded p-0.5 hover:bg-red-900/50"
+      >
+        <X className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  );
+  // One place in every state, so that a read of the list does not take it away and announce it anew.
+  const framed = (body: ReactNode) => (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {purgeBanner}
+      {body}
+      <ConfirmDialog
+        open={confirmAction !== null}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={handleConfirmTrashAction}
+        title={confirmAction === 'empty' ? t('trashView.emptyTrash') : t('trashView.permanentlyDelete')}
+        message={
+          confirmAction === 'empty'
+            ? t('trashView.emptyConfirm')
+            : t('trashView.deleteConfirm', { count: selected.size })
+        }
+        confirmLabel={confirmAction === 'empty' ? t('trashView.emptyTrash') : t('trashView.deletePermanently')}
+        variant="destructive"
+        isLoading={actionLoading !== null}
+      />
     </div>
   );
 
   // Loading state
   if (loading) {
-    return (
+    return framed(
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
         <Loader2 className="h-8 w-8 animate-spin" />
         <p className="mt-3 text-sm">{t('trashView.loading')}</p>
-      </div>
+      </div>,
     );
   }
 
   // Error state
   if (error && items.length === 0) {
-    return (
+    return framed(
       <>
       {warningBanner}
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
         <AlertTriangle className="h-8 w-8 text-red-400" />
-        <p className="mt-3 text-sm text-red-400">{error}</p>
+        <p role="alert" className="mt-3 whitespace-pre-line text-sm text-red-400">{error}</p>
         <button
           type="button"
           onClick={fetchTrash}
           className="mt-3 text-xs text-blue-400 hover:underline"
         >
-          {t('common:actions.retry')}
+          {loadFailed ? t('common:actions.retry') : t('common:actions.refresh')}
         </button>
       </div>
-      </>
+      </>,
     );
   }
 
   // Empty state
   if (items.length === 0 && !truncated) {
-    return (
+    return framed(
       <>
       {warningBanner}
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
@@ -237,13 +331,25 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           <RefreshCw className="h-3.5 w-3.5" />
           {t('common:actions.refresh')}
         </button>
+        {/* The device can hold data its list no longer shows, and emptying takes that too. */}
+        {purgeNotes.length > 0 && (
+          <button
+            type="button"
+            onClick={handleEmptyTrash}
+            disabled={actionLoading !== null}
+            className="mt-3 flex h-8 items-center gap-1.5 rounded-md border border-red-700 px-3 text-sm font-medium text-red-400 hover:bg-red-900/30 disabled:opacity-50"
+          >
+            <Trash2 className="h-4 w-4" />
+            {t('trashView.emptyTrash')}
+          </button>
+        )}
       </div>
-      </>
+      </>,
     );
   }
 
-  return (
-    <div className="flex flex-col">
+  return framed(
+    <>
       {/* Action bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-700 bg-gray-900/50 px-4 py-2">
         <div className="flex items-center gap-2">
@@ -313,7 +419,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
 
       {/* Error banner (inline, when items still visible) */}
       {error && (
-        <div className="border-b border-red-800 bg-red-900/30 px-4 py-2 text-xs text-red-400">
+        <div role="alert" className="max-h-40 overflow-auto whitespace-pre-line border-b border-red-800 bg-red-900/30 px-4 py-2 text-xs text-red-400">
           {error}
         </div>
       )}
@@ -333,6 +439,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
               <th className="w-10 px-4 py-3">
                 <input
                   type="checkbox"
+                  aria-label={t('fileManager.selectAll')}
                   checked={allSelected}
                   ref={(el) => {
                     if (el) el.indeterminate = someSelected;
@@ -364,6 +471,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
                   <td className="px-4 py-2">
                     <input
                       type="checkbox"
+                      aria-label={t('common:list.selection.selectRow', { name: getPathBaseName(item.originalPath) })}
                       checked={isSelected}
                       onChange={() => toggleItem(item.trashId)}
                       onClick={(e) => e.stopPropagation()}
@@ -386,7 +494,9 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
                     {item.isDirectory ? '-' : formatSize(item.sizeBytes)}
                   </td>
                   <td className="px-4 py-2 text-sm text-gray-400">
-                    {formatDate(item.deletedAt)}
+                    {formatDateTime(item.deletedAt, {
+                      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+                    })}
                   </td>
                   <td className="px-4 py-2 text-sm text-gray-400">
                     {item.deletedBy || '-'}
@@ -397,20 +507,6 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           </tbody>
         </table>
       </div>
-      <ConfirmDialog
-        open={confirmAction !== null}
-        onClose={() => setConfirmAction(null)}
-        onConfirm={handleConfirmTrashAction}
-        title={confirmAction === 'empty' ? t('trashView.emptyTrash') : t('trashView.permanentlyDelete')}
-        message={
-          confirmAction === 'empty'
-            ? t('trashView.emptyConfirm')
-            : t('trashView.deleteConfirm', { count: selected.size })
-        }
-        confirmLabel={confirmAction === 'empty' ? t('trashView.emptyTrash') : t('trashView.deletePermanently')}
-        variant="destructive"
-        isLoading={actionLoading !== null}
-      />
-    </div>
+    </>,
   );
 }

@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RemoteTerminal from './RemoteTerminal';
 import { fetchWithAuth } from '@/stores/auth';
+import { showToast } from '../shared/Toast';
+
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 // --- xterm.js dynamic-import mocks -----------------------------------------
 // RemoteTerminal lazy-imports xterm and its addons inside initTerminal(); the
@@ -49,7 +52,13 @@ const resetTerminalLifecycle = () => {
   terminalLifecycle.disposeCallCount = 0;
 };
 
+/** What is selected in the terminal. */
+let terminalSelection = '';
+
 const makeTerminalStub = () => ({
+  getSelection() {
+    return terminalSelection;
+  },
   loadAddon() {},
   open() {},
   write() {},
@@ -740,5 +749,44 @@ describe('RemoteTerminal ticket slot URL', () => {
       '/remote/sessions',
       '/remote/sessions/session-1/ws-ticket',
     ]);
+  });
+});
+
+describe('RemoteTerminal copy', () => {
+  const writeText = vi.fn();
+
+  const copy = async (selection: string) => {
+    terminalSelection = selection;
+    vi.mocked(showToast).mockClear();
+    writeText.mockClear();
+    const before = terminalLifecycle.constructCount;
+    renderTerminal();
+    await waitFor(() => expect(terminalLifecycle.constructCount).toBeGreaterThan(before));
+    const user = userEvent.setup();
+    // After setup(), which installs a clipboard of its own.
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await user.click(screen.getByTitle('Copy selection'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    return vi.mocked(showToast).mock.calls[0]![0];
+  };
+
+  afterEach(() => {
+    terminalSelection = '';
+  });
+
+  it('copies what is selected in the terminal and says so', async () => {
+    writeText.mockResolvedValue(undefined);
+    expect(await copy('dir C:')).toMatchObject({ type: 'success' });
+    expect(writeText).toHaveBeenCalledWith('dir C:');
+  });
+
+  it('says that nothing is selected', async () => {
+    expect(await copy('')).toMatchObject({ type: 'warning' });
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('says that the browser refused', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    expect(await copy('dir C:')).toMatchObject({ type: 'error' });
   });
 });
