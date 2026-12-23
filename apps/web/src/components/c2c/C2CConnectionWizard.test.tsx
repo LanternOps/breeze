@@ -245,6 +245,49 @@ describe('C2CConnectionWizard: what is sent, and answers that come late', () => 
     window.location.hash = '';
   });
 
+  it('a consent link does not lead away once the person went back, and its button can be pressed again', async () => {
+    window.location.hash = '';
+    let resolve!: (r: Response) => void;
+    consent = () => new Promise((r) => { resolve = r; });
+    await toGrant();
+    pick(/Back/);
+    await act(async () => resolve(reply({ url: '#to-microsoft' })));
+    expect(window.location.hash).toBe('');
+    next();
+    expect((screen.getByRole('button', { name: /Grant Access with Microsoft/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows no error of one provider in the steps of the other', async () => {
+    await toGrant();
+    await screen.findByText('no consent today');
+    pick(/Back/);
+    pick(/Back/);
+    pick(/Google/);
+    next();
+    credentials();
+    next();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    next();
+    expect(screen.queryByText('no consent today')).toBeNull();
+  });
+
+  it('offers no way back while the connection is saved', async () => {
+    let resolve!: (r: Response) => void;
+    post = () => new Promise((r) => { resolve = r; });
+    draw();
+    pick(/Google/);
+    next();
+    credentials();
+    next();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    next();
+    pick(/Save/);
+    const back = () => screen.getByRole('button', { name: /Back/ }) as HTMLButtonElement;
+    expect(back().disabled).toBe(true);
+    await act(async () => resolve(reply({ error: 'no' }, 400)));
+    expect(back().disabled).toBe(false);
+  });
+
   it.each([
     ['saved', () => reply({ id: 'c' }, 201)],
     ['unknown', () => reply(null, 504)],

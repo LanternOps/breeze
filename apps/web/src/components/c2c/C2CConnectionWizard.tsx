@@ -64,12 +64,26 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
 
   // False once the wizard was closed: an answer that comes later belongs to no wizard on the page.
   const mounted = useRef(true);
+  // The consent request whose answer still counts; none once the person went back or closed the wizard.
+  const consentRequest = useRef<symbol | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      consentRequest.current = null;
     };
   }, []);
+
+  const goBack = () => {
+    if (step === 1) {
+      onClose();
+      return;
+    }
+    consentRequest.current = null;
+    setRedirecting(false);
+    setSaveError(undefined);
+    setStep((step - 1) as Step);
+  };
 
   // What was entered for one provider means nothing to the other.
   const chooseProvider = (next: Provider, name: string) => {
@@ -127,7 +141,10 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
   }, []);
 
   const handleGrantAccess = useCallback(async () => {
+    const token = Symbol('consent');
+    consentRequest.current = token;
     setRedirecting(true);
+    setSaveError(undefined);
     try {
       const params = new URLSearchParams();
       if (displayName) params.set('displayName', displayName);
@@ -140,13 +157,14 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
       }
 
       const data = await res.json();
-      if (!mounted.current) return;
+      if (consentRequest.current !== token) return;
       if (data?.url) {
         window.location.href = data.url;
       } else {
         throw new Error(t('longTail.c2c.C2CConnectionWizard.errors.noConsentUrl'));
       }
     } catch (err) {
+      if (consentRequest.current !== token) return;
       setRedirecting(false);
       setSaveError(err instanceof Error ? err.message : t('longTail.c2c.C2CConnectionWizard.errors.initiateConsentFlow'));
     }
@@ -510,8 +528,9 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
         <div className="flex items-center justify-between border-t px-6 py-4">
           <button
             type="button"
-            onClick={() => step > 1 ? setStep((step - 1) as Step) : onClose()}
-            className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+            onClick={goBack}
+            disabled={saving}
+            className="inline-flex items-center gap-1 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
             <ChevronLeft className="h-4 w-4" /> {step === 1 ? t('common:actions.cancel') : t('common:actions.back')}
           </button>

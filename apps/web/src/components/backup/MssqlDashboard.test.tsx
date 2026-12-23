@@ -426,7 +426,40 @@ describe('MssqlDashboard', () => {
       expect(calls('/mssql/backup')).toHaveLength(1);
     });
 
-    it('says so when the list could not be read again, also without any row left', async () => {
+    it.each([
+      ['is empty', false],
+      ['is empty and the rest failed', true],
+    ])('still shows it when the list read again %s', async (_name, chainsFail) => {
+      const served = fetchMock.getMockImplementation()!;
+      let gone = false;
+      backup = async () => { gone = true; throw new TypeError('Failed to fetch'); };
+      instances = async () => makeJsonResponse({ data: gone ? [] : two });
+      fetchMock.mockImplementation(async (input, init) => (gone && chainsFail && String(input) === '/backup/mssql/chains'
+        ? makeJsonResponse({ error: 'x' }, false, 500)
+        : served(input, init)));
+      render(<MssqlDashboard orgId="org-1" />);
+      await press();
+      expect(await screen.findByTestId('mssql-backup-result')).toHaveTextContent('is not known');
+      expect(screen.queryByText('MSSQLSERVER')).toBeNull();
+    });
+
+    it('does not say that the list was read again when a newer read took over and failed', async () => {
+      const waits: ((r: Response) => void)[] = [];
+      backup = async () => {
+        instances = () => new Promise((resolve) => { waits.push(resolve); });
+        throw new TypeError('Failed to fetch');
+      };
+      render(<MssqlDashboard orgId="org-1" />);
+      await press();
+      await waitFor(() => expect(waits).toHaveLength(1));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await act(async () => waits[0]!(makeJsonResponse({ data: two })));
+      expect(screen.queryByTestId('mssql-backup-result')).toBeNull();
+      await act(async () => waits[1]!(makeJsonResponse({ error: 'x' }, false, 500)));
+      expect(screen.getByTestId('mssql-backup-result')).toHaveTextContent('could not be read again');
+    });
+
+    it('says so when the list could not be read again', async () => {
       backup = async () => { instances = async () => makeJsonResponse({ error: 'x' }, false, 500); throw new TypeError('Failed to fetch'); };
       render(<MssqlDashboard orgId="org-1" />);
       await press();

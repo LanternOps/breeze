@@ -532,9 +532,25 @@ describe('a configuration: edit', () => {
     routes['GET /c2c/connections'] = () => answer({ data: [{ ...CONNECTION, status: 'revoked' }] });
     await open('configs');
     const said = 'Its connection "Head office mail" was removed.';
-    expect(button('Edit Nightly mail').closest('tr')!.textContent).toContain(said);
+    const todo = 'Switch the configuration off or delete it.';
+    const row = button('Edit Nightly mail').closest('tr')!;
+    expect(row.textContent).toContain(said);
+    expect(row.textContent).toContain(todo);
     fireEvent.click(button('Edit Nightly mail'));
     expect(screen.getByRole('dialog').textContent).toContain(said);
+    expect(screen.getByRole('dialog').textContent).toContain(todo);
+    fireEvent.click(dialog().getByRole('switch'));
+    expect(screen.getByRole('dialog').textContent).toContain(said);
+    expect(screen.getByRole('dialog').textContent).not.toContain(todo);
+  });
+
+  it('does not ask to switch off a configuration that is off already', async () => {
+    routes['GET /c2c/connections'] = () => answer({ data: [{ ...CONNECTION, status: 'revoked' }] });
+    routes['GET /c2c/configs'] = () => answer({ data: [{ ...CONFIG, isActive: false }] });
+    await open('configs');
+    const row = button('Edit Nightly mail').closest('tr')!;
+    expect(row.textContent).toContain('was removed.');
+    expect(row.textContent).not.toContain('Switch the configuration off');
   });
 });
 

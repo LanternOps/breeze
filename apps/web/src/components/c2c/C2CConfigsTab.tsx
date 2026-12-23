@@ -108,6 +108,7 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
                         {removed.has(cfg.connectionId) && (
                           <p className="text-xs font-normal text-muted-foreground">
                             {t('longTail.c2c.C2CDashboard.configActions.connectionRemoved', { name: removed.get(cfg.connectionId) })}
+                            {canWrite && cfg.isActive && ` ${t('longTail.c2c.C2CDashboard.configActions.switchOffRemoved')}`}
                           </p>
                         )}
                       </td>

@@ -195,6 +195,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
             {connection && isRevoked(connection) && (
               <p className="mt-1 text-xs text-muted-foreground">
                 {t('longTail.c2c.C2CDashboard.configActions.connectionRemoved', { name: connection.displayName })}
+                {draft.isActive && ` ${t('longTail.c2c.C2CDashboard.configActions.switchOffRemoved')}`}
               </p>
             )}
           </div>

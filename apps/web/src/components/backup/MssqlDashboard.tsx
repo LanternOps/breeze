@@ -134,11 +134,10 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
   const [discoveryDeviceId, setDiscoveryDeviceId] = useState('');
   const [query, setQuery] = useState('');
   const discoveryInFlight = useRef(false);
-  const latestRead = useRef(0);
+  const latestRead = useRef<{ id: number; done: Promise<boolean> }>({ id: 0, done: Promise.resolve(true) });
 
-  /** True when the instances were read; a read that a newer one replaced counts as that. */
-  const fetchData = useCallback(async (): Promise<boolean> => {
-    const read = ++latestRead.current;
+  /** One read; undefined when a newer one has begun, whose answer counts then. */
+  const readLists = useCallback(async (read: number): Promise<boolean | undefined> => {
     try {
       setLoading(true);
       setError(undefined);
@@ -149,7 +148,7 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
       ]);
 
       // A newer read has begun: its answer counts, not this one.
-      if (read !== latestRead.current) return true;
+      if (read !== latestRead.current.id) return undefined;
 
       if (instRes.ok) {
         const payload = await instRes.json();
@@ -183,14 +182,23 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
       }
       return instRes.ok;
     } catch (err) {
-      if (read !== latestRead.current) return true;
+      if (read !== latestRead.current.id) return undefined;
       console.error('[MssqlDashboard] fetchData:', err);
       setError(err instanceof Error ? err.message : 'An error occurred');
       return false;
     } finally {
-      if (read === latestRead.current) setLoading(false);
+      if (read === latestRead.current.id) setLoading(false);
     }
   }, [orgId]);
+
+  /** True when the instances were read. A read that a newer one replaced ends as that one does. */
+  const fetchData = useCallback((): Promise<boolean> => {
+    const id = latestRead.current.id + 1;
+    const latest = { id, done: Promise.resolve(false) };
+    latestRead.current = latest;
+    latest.done = readLists(id).then((read) => read ?? latestRead.current.done);
+    return latest.done;
+  }, [readLists]);
 
   useEffect(() => {
     fetchData();
