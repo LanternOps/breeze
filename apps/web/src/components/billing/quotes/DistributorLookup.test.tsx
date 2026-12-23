@@ -46,7 +46,7 @@ beforeEach(() => {
 describe('DistributorLookup — EC Express (exact lookup)', () => {
   it('searches and lists results with a prefilled price', async () => {
     ecExpressLookup.mockResolvedValue(ok([product]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
     fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
     await waitFor(() => screen.getByTestId('quote-distributor-result-ABC123'));
@@ -58,10 +58,44 @@ describe('DistributorLookup — EC Express (exact lookup)', () => {
     expect(tdSynnexSftpProducts).not.toHaveBeenCalled();
   });
 
+  it('starts from the cost plus the default markup, also when the markup arrives late, and keeps a typed price', async () => {
+    ecExpressLookup.mockResolvedValue(ok([product, { ...product, synnexSku: 'NOCOST', cost: null }]));
+    const view = (pct: number | null) =>
+      <DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={pct} onImportAdd={vi.fn()} />;
+    const { rerender } = render(view(null));
+    fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
+    fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
+    await waitFor(() => screen.getByTestId('quote-distributor-result-ABC123'));
+    const price = () => (screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value;
+    expect(price()).toBe('100.00');
+    rerender(view(50));
+    expect(price()).toBe('120.00'); // cost 80 + 50 %
+    // Without a cost there is nothing to mark up: the list price stays.
+    expect((screen.getByTestId('quote-distributor-price-NOCOST') as HTMLInputElement).value).toBe('100.00');
+    fireEvent.change(screen.getByTestId('quote-distributor-price-ABC123'), { target: { value: '99' } });
+    rerender(view(60));
+    expect(price()).toBe('99');
+  });
+
+  it('uses a markup that was read while the search was running', async () => {
+    let answer: (r: Response) => void = () => {};
+    ecExpressLookup.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    const view = (pct: number | null) =>
+      <DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={pct} onImportAdd={vi.fn()} />;
+    const { rerender } = render(view(null));
+    fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
+    fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
+    rerender(view(50));
+    answer(ok([product]));
+    await waitFor(() => screen.getByTestId('quote-distributor-result-ABC123'));
+    expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe('120.00');
+    expect(ecExpressLookup).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onImportAdd with the (possibly edited) price', async () => {
     ecExpressLookup.mockResolvedValue(ok([product]));
     const onImportAdd = vi.fn();
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={onImportAdd} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
     fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
     await waitFor(() => screen.getByTestId('quote-distributor-result-ABC123'));
@@ -72,7 +106,7 @@ describe('DistributorLookup — EC Express (exact lookup)', () => {
 
   it('shows an inline error when lookup fails', async () => {
     ecExpressLookup.mockResolvedValue(new Response('{"error":"nope"}', { status: 500 }));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
     fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
     await waitFor(() => screen.getByTestId('quote-distributor-error-b1'));
@@ -81,7 +115,7 @@ describe('DistributorLookup — EC Express (exact lookup)', () => {
   it('disables Import & add and ignores clicks for an invalid price', async () => {
     ecExpressLookup.mockResolvedValue(ok([product]));
     const onImportAdd = vi.fn();
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={onImportAdd} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
     fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
     await waitFor(() => screen.getByTestId('quote-distributor-add-ABC123'));
@@ -97,7 +131,7 @@ describe('DistributorLookup — EC Express (exact lookup)', () => {
 describe('DistributorLookup — nightly catalog (keyword search)', () => {
   it('debounced keyword search hits the nightly endpoint, not EC Express', async () => {
     tdSynnexSftpProducts.mockResolvedValue(ok([nightlyRow()]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'lenovo dock' } });
     await waitFor(() => screen.getByTestId('quote-distributor-result-NF001'));
@@ -110,7 +144,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
   });
 
   it('requires >= 3 characters before firing', async () => {
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'le' } });
     await new Promise((r) => setTimeout(r, 400));
@@ -120,7 +154,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
 
   it('debounces bursts of keystrokes into a single request', async () => {
     tdSynnexSftpProducts.mockResolvedValue(ok([nightlyRow()]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     const input = screen.getByTestId('quote-distributor-search-b1');
     for (const value of ['len', 'leno', 'lenov', 'lenovo']) {
@@ -137,7 +171,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
       nightlyRow({ synnexSku: 'TBD001', abcCode: 'T' }),
       nightlyRow({ synnexSku: 'OK001', abcCode: 'A' }),
     ]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'dock' } });
     await waitFor(() => screen.getByTestId('quote-distributor-result-EOL001'));
@@ -151,7 +185,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
       nightlyRow({ synnexSku: 'ZERO1', totalQty: 0, warehouses: [] }),
       nightlyRow({ synnexSku: 'NF001' }),
     ]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'dock' } });
     await waitFor(() => screen.getByTestId('quote-distributor-result-ZERO1'));
@@ -164,7 +198,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
 
   it('in-stock-only toggle re-queries with inStockOnly', async () => {
     tdSynnexSftpProducts.mockResolvedValue(ok([nightlyRow()]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'dock' } });
     await waitFor(() => screen.getByTestId('quote-distributor-result-NF001'));
@@ -177,7 +211,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
   it('imports a nightly row as an EC-shaped product with numeric cost/msrp', async () => {
     tdSynnexSftpProducts.mockResolvedValue(ok([nightlyRow()]));
     const onImportAdd = vi.fn();
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={onImportAdd} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'dock' } });
     await waitFor(() => screen.getByTestId('quote-distributor-add-NF001'));
@@ -201,7 +235,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
 
   it('surfaces an empty result set instead of a silent no-op', async () => {
     tdSynnexSftpProducts.mockResolvedValue(ok([]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'zzzz' } });
     await waitFor(() => screen.getByTestId('quote-distributor-empty-b1'));
@@ -209,7 +243,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
 
   it('shows an inline error when the nightly search fails', async () => {
     tdSynnexSftpProducts.mockResolvedValue(new Response('{"error":"boom"}', { status: 500 }));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'dock' } });
     await waitFor(() => expect(screen.getByTestId('quote-distributor-error-b1').textContent).toBe('boom'));
@@ -217,7 +251,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
 
   it('clears results when switching back to EC Express', async () => {
     tdSynnexSftpProducts.mockResolvedValue(ok([nightlyRow()]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'dock' } });
     await waitFor(() => screen.getByTestId('quote-distributor-result-NF001'));
@@ -229,7 +263,7 @@ describe('DistributorLookup — nightly catalog (keyword search)', () => {
 describe('DistributorLookup — quote currency gate (multi-currency wave 3, review #3)', () => {
   const lookup = async (p: EcProduct, quoteCurrency = 'USD') => {
     ecExpressLookup.mockResolvedValue(ok([p]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode={quoteCurrency} onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode={quoteCurrency} defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
     fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
     await waitFor(() => screen.getByTestId('quote-distributor-result-ABC123'));
@@ -258,7 +292,7 @@ describe('DistributorLookup — quote currency gate (multi-currency wave 3, revi
 
   it('nightly rows are gated the same way (feed currency vs quote currency)', async () => {
     tdSynnexSftpProducts.mockResolvedValue(ok([nightlyRow()]));
-    render(<DistributorLookup blockId="b1" busy={false} currencyCode="EUR" onImportAdd={vi.fn()} />);
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="EUR" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     selectNightly();
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'lenovo dock' } });
     await waitFor(() => screen.getByTestId('quote-distributor-result-NF001'));
@@ -282,7 +316,7 @@ describe('DistributorLookup — quote currency gate (multi-currency wave 3, revi
 describe('DistributorLookup — quote currency changes with results on screen (#3775 review #4)', () => {
   const searchUsdProduct = async (currencyCode: string) => {
     ecExpressLookup.mockResolvedValue(ok([product])); // feed row priced in USD
-    const view = render(<DistributorLookup blockId="b1" busy={false} currencyCode={currencyCode} onImportAdd={vi.fn()} />);
+    const view = render(<DistributorLookup blockId="b1" busy={false} currencyCode={currencyCode} defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
     fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
     await waitFor(() => screen.getByTestId('quote-distributor-result-ABC123'));
@@ -293,7 +327,7 @@ describe('DistributorLookup — quote currency changes with results on screen (#
     const { rerender } = await searchUsdProduct('USD');
     expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe('100.00');
 
-    rerender(<DistributorLookup blockId="b1" busy={false} currencyCode="EUR" onImportAdd={vi.fn()} />);
+    rerender(<DistributorLookup blockId="b1" busy={false} currencyCode="EUR" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     await waitFor(() =>
       expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe(''));
     // The gate's own note agrees with the (now empty) field.
@@ -304,7 +338,7 @@ describe('DistributorLookup — quote currency changes with results on screen (#
     const { rerender } = await searchUsdProduct('EUR');
     expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe('');
 
-    rerender(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    rerender(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     await waitFor(() =>
       expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe('100.00'));
   });
@@ -312,12 +346,12 @@ describe('DistributorLookup — quote currency changes with results on screen (#
   it('never hands Import & add a foreign-currency number after a currency switch', async () => {
     const onImportAdd = vi.fn();
     ecExpressLookup.mockResolvedValue(ok([product]));
-    const { rerender } = render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={onImportAdd} />);
+    const { rerender } = render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
     fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
     fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
     await waitFor(() => screen.getByTestId('quote-distributor-result-ABC123'));
 
-    rerender(<DistributorLookup blockId="b1" busy={false} currencyCode="EUR" onImportAdd={onImportAdd} />);
+    rerender(<DistributorLookup blockId="b1" busy={false} currencyCode="EUR" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
     await waitFor(() =>
       expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe(''));
     // Empty price → Add is blocked, so the USD 100.00 can never be stamped EUR.
@@ -329,7 +363,7 @@ describe('DistributorLookup — quote currency changes with results on screen (#
   it('leaves a hand-typed price alone while the currency is unchanged', async () => {
     const { rerender } = await searchUsdProduct('USD');
     fireEvent.change(screen.getByTestId('quote-distributor-price-ABC123'), { target: { value: '133.00' } });
-    rerender(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    rerender(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe('133.00');
   });
 });

@@ -3,6 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import { providerMeta, type PsaConnection } from './PsaConnectionList';
 import { useTranslation } from 'react-i18next';
 import { FilterSelect } from '../shared/FilterSelect';
+import { LoadingState } from '../shared/states/LoadingState';
 import { secureExternalTicketUrl } from '../../lib/secureExternalTicketUrl';
 
 /**
@@ -29,6 +30,8 @@ type PsaTicketListProps = {
   /** Resolves each ticket's `connectionId` to its provider. */
   connections?: Pick<PsaConnection, 'id' | 'provider'>[];
   timezone?: string;
+  /** No answer yet: say nothing about how many there are. */
+  loading?: boolean;
 };
 
 const SUCCESS_CLASS = 'border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-400';
@@ -51,7 +54,7 @@ const createStateClass = (state: string | null | undefined): string => {
   }
 };
 
-export default function PsaTicketList({ tickets, connections = [], timezone }: PsaTicketListProps) {
+export default function PsaTicketList({ tickets, connections = [], timezone, loading = false }: PsaTicketListProps) {
   const { t } = useTranslation('common');
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState('all');
@@ -93,6 +96,15 @@ export default function PsaTicketList({ tickets, connections = [], timezone }: P
       return matchesQuery && matchesState;
     });
   }, [tickets, query, stateFilter, providerLabelByConnection]);
+
+  if (loading) {
+    return (
+      <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <h2 className="mb-4 text-lg font-semibold">{t('longTail.psa.PsaTicketList.title')}</h2>
+        <LoadingState layout="rows" columns={4} rows={3} testId="psa-tickets-loading" />
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">

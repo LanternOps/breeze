@@ -3080,36 +3080,20 @@ func (b *Broker) TerminateHelperKey(key HelperKey) {
 	}
 }
 
-// CloseSessionsByDesktopContext closes all sessions with the given desktop
-// context (e.g., "user_session"). Used on macOS to tear down stale helpers
-// after a logout event. Returns the number of sessions closed.
-//
-// Note: this method iterates b.sessions under b.mu.Lock() and queues matching
-// sessions into a local slice before releasing the lock and calling Close on
-// each one. Because the atomic snapshot is NOT refreshed until removeSession
-// runs (via the RecvLoop exit path for each closed session), snapshot-path
-// readers may briefly see closed sessions during that window. This is an
-// acceptable trade-off: Close() is idempotent, and the calling code tolerates
-// a best-effort teardown on macOS logout.
-func (b *Broker) CloseSessionsByDesktopContext(ctx string) int {
-	b.mu.Lock()
-	var toClose []*Session
+// SessionsByDesktopContext returns the sessions with the given desktop context
+// (e.g., "user_session"). Used on macOS to tear down stale helpers after a
+// logout: the caller closes the sessions that existed at that moment, so a
+// helper that connects later is left alone.
+func (b *Broker) SessionsByDesktopContext(ctx string) []*Session {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var matches []*Session
 	for _, s := range b.sessions {
 		if s.DesktopContext == ctx {
-			toClose = append(toClose, s)
+			matches = append(matches, s)
 		}
 	}
-	b.mu.Unlock()
-
-	for _, s := range toClose {
-		if err := s.Close(); err != nil {
-			log.Debug("failed to close session by desktop context",
-				"sessionId", s.SessionID,
-				"desktopContext", ctx,
-				"error", err.Error())
-		}
-	}
-	return len(toClose)
+	return matches
 }
 
 // setupSocket is implemented in broker_windows.go and broker_unix.go.

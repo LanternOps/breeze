@@ -266,7 +266,9 @@ describe("ConnectionHealthPanel — page-owned data (critique 10-20)", () => {
       />,
     );
     expect(screen.getByTestId("connection-health-empty-detail")).toHaveTextContent(
-      /checked automatically/i,
+      /checks automatically and that your access includes/i,
     );
+    expect(screen.getByText("No problems in the connections you can see")).toBeInTheDocument();
+    expect(screen.queryByText(/all connections are healthy/i)).toBeNull();
   });
 });

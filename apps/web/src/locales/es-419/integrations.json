@@ -64,7 +64,8 @@
       "syncNow": "Sincronizar ahora",
       "syncFailed": "No se pudo solicitar la sincronización del inquilino.",
       "syncSucceeded": "Sincronización del inquilino solicitada.",
-      "connectTenant": "Conectar inquilino"
+      "connectTenant": "Conectar inquilino",
+      "retestNeedsAttention": "La nueva prueba finalizó, pero la conexión todavía requiere atención."
     },
     "sync": {
       "lastSynced": "Última sincronización {{relative}}",
@@ -284,8 +285,8 @@
   },
   "connectionHealthPanel": {
     "title": "Estado de las conexiones",
-    "allHealthy": "Todas las conexiones funcionan correctamente",
-    "allHealthyDetail": "Las integraciones conectadas se verifican automáticamente. Los problemas aparecen aquí y junto a la integración en la lista.",
+    "allHealthy": "No hay problemas en las conexiones que puedes ver",
+    "allHealthyDetail": "Esto abarca las integraciones conectadas que Breeze comprueba automáticamente y a las que tienes acceso. Los problemas aparecen aquí y junto a la integración en la lista.",
     "loadError": "No se pudo cargar el estado de las conexiones.",
     "retry": "Reintentar",
     "since": "desde {{time}}",
@@ -395,6 +396,10 @@
     "showKey": "Mostrar clave",
     "updateConnection": "Actualizar conexión",
     "saveAndVerify": "Guardar y verificar",
+    "chooseOrganization": "Un Google Workspace pertenece a una organización. Elige la organización para ver o conectar su Workspace.",
+    "needsAttention": "Requiere atención",
+    "checkFailedAt": "La última comprobación de esta conexión falló ({{time}}). Breeze no puede usar el Workspace hasta que se corrija.",
+    "checkFailed": "La última comprobación de esta conexión falló. Breeze no puede usar el Workspace hasta que se corrija.",
     "loadFailed": "No se pudo cargar la conexión de Google Workspace",
     "disconnectConfirm": {
       "title": "¿Desconectar Google Workspace?",
@@ -628,6 +633,7 @@
     "unmappedWorkloadsSummary": "{{customers}} clientes sin asignar, {{devices}} cargas de trabajo",
     "workloadMappingHelp": "Asigna cada cliente del proveedor a una organización de Breeze. Las cargas de trabajo de clientes sin asignar se cuentan, pero nunca se almacenan.",
     "deleteWorkloadsConfirm": "¿Eliminar \"{{name}}\"? Sus cargas de trabajo sincronizadas y su historial se eliminarán de Breeze. El producto de respaldo no se modifica.",
+    "errorLoadCustomers": "No se pudieron cargar los clientes de esta conexión",
     "remapConfirm": {
       "title": "¿Cambiar la organización de {{customer}}?",
       "message": "{{customer}} pasa de {{from}} a {{to}}. Breeze elimina ahora sus dispositivos almacenados ({{devices}}) y su historial de copias de seguridad. La próxima sincronización recupera los dispositivos en la nueva organización, pero no el historial anterior. Las copias en el proveedor no se tocan.",
@@ -889,7 +895,9 @@
     "observingQuantity": "observando cantidad",
     "observationPaused": "observación en pausa",
     "pauseObservations": "Pausar observaciones",
-    "resumeObservations": "Reanudar observaciones"
+    "resumeObservations": "Reanudar observaciones",
+    "searchSubscriptions": "Buscar por producto, proveedor o empresa",
+    "subscriptionsLoadFailed": "No se pudieron cargar las suscripciones"
   },
   "accountingProviders": {
     "connected": "Conectado",
@@ -1456,9 +1464,7 @@
     "errorLink": "No se pudo vincular el endpoint.",
     "errorLoadTenants": "No se pudieron cargar los inquilinos del proveedor. Inténtelo de nuevo.",
     "errorLoadEndpoints": "No se pudieron cargar los endpoints. Inténtelo de nuevo.",
-    "errorLoadDevices": "No se pudieron cargar los dispositivos",
     "tenantRemapConfirm": "Cambiar la asignación de {{tenant}} de {{from}} a {{to}} elimina los endpoints sincronizados de este inquilino de {{from}} y desvincula sus detecciones. Se volverán a sincronizar con la nueva asignación. ¿Continuar?",
-    "devicesTruncated": "Se muestran los primeros 200 dispositivos.",
     "createdToast": "Conexión agregada",
     "savedToast": "Conexión guardada",
     "deletedToast": "Conexión eliminada",
@@ -1543,7 +1549,6 @@
     "stateAsOf": "lectura: {{time}}",
     "health": "Estado de salud",
     "device": "Dispositivo",
-    "selectDevice": "Seleccionar dispositivo",
     "link": "Vincular",
     "healthValue": {
       "healthy": "Correcto",
@@ -1578,7 +1583,9 @@
     "pushTestError": "No se pudo enviar el evento de prueba.",
     "pushTestNote": "El evento de prueba puede tardar unos minutos en llegar.",
     "pushLast": "Último evento push: {{relative}}",
-    "pushNone": "Aún no se han recibido eventos push"
+    "pushNone": "Aún no se han recibido eventos push",
+    "linkDevice": "Vincular a un dispositivo",
+    "linkEndpointTitle": "Vincular {{name}} a un dispositivo"
   },
   "externalMatch": {
     "suggested": "Sugerencia: {{target}}",
