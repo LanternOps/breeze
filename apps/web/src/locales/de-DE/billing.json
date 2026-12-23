@@ -135,6 +135,7 @@
           "cancel": "Vertrag gekündigt"
         },
         "invoiceGenerated": "Rechnung erstellt",
+        "notEmailed": "Die Rechnung wurde erstellt, aber das Ausstellen oder Senden per E-Mail ist fehlgeschlagen. Prüfen Sie sie auf der nächsten Seite.",
         "flaggedOverage": "{{count}} Position(en) liegen über der inbegriffenen Menge und wurden nicht berechnet: {{names}}",
         "uncoveredDevices": "Rechnung erstellt, aber {{count}} Gerät(e) werden von keiner Position dieses Vertrags abgerechnet: {{breakdown}}",
         "priceBookGaps": "{{count}} Katalogposition(en) zum Vertrags-Snapshot abgerechnet — kein {{currency}}-Preis im Katalog: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Vertragsentwurf löschen",
-        "message": "Dadurch wird der Vertragsentwurf endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.",
+        "message": "Dadurch wird der Vertragsentwurf „{{name}}“ endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.",
         "confirm": "Entwurf löschen"
+      },
+      "generateConfirm": {
+        "title": "Jetzt eine Rechnung erstellen?",
+        "draft": "Dadurch wird ein Rechnungsentwurf für „{{name}}“ für den Zeitraum {{start}} – {{end}} erstellt. Dem Kunden wird nichts gesendet.",
+        "issue": "Dadurch wird eine Rechnung für „{{name}}“ für den Zeitraum {{start}} – {{end}} erstellt, ausgestellt und per E-Mail an den Kunden gesendet.",
+        "notDue": "„{{name}}“ wird das nächste Mal am {{date}} abgerechnet. Vor diesem Tag wird keine Rechnung erstellt.",
+        "renewal": "„{{name}}“ hat sein Enddatum ({{date}}) erreicht und wartet auf die Verlängerung. Bis zur Verlängerung wird keine Rechnung erstellt.",
+        "expires": "„{{name}}“ hat sein Enddatum ({{date}}) erreicht, daher ist kein Zeitraum mehr abzurechnen. Es wird keine Rechnung erstellt, und der Vertrag wird als abgelaufen markiert.",
+        "noLines": "„{{name}}“ hat keine abrechenbaren Positionen, daher wird keine Rechnung erstellt.",
+        "unknown": "Fällige Rechnung für „{{name}}“ erstellen? Die Seite zeigt dafür kein nächstes Abrechnungsdatum an.",
+        "confirm": "Rechnung erstellen"
       },
       "documents": {
         "title": "Unterzeichnete Vereinbarungen",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Geben Sie die Anzahl der Monate ein",
-        "enterRenewalTermBeforeSaving": "Geben Sie vor dem Speichern einen Verlängerungszeitraum (Monate) ein.",
         "enterContractName": "Geben Sie einen Vertragsnamen ein.",
         "enterStartDate": "Geben Sie ein Startdatum ein.",
         "renewalTermRange": "Geben Sie eine Verlängerungslaufzeit zwischen 1 und 120 Monaten ein.",
@@ -415,7 +426,8 @@
       "relink": "Neu verknüpfen",
       "link": "Link",
       "errors": {
-        "loadSubscriptions": "Pax8-Abonnements für diese Organisation konnten nicht geladen werden."
+        "loadSubscriptions": "Pax8-Abonnements für diese Organisation konnten nicht geladen werden.",
+        "loadMore": "Die nächsten Abonnements konnten nicht geladen werden."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Diese Abrechnungszeiträume haben keine erreichbare Rechnung. Klären Sie sie vor der Neustempelung:",
         "ORPHANED_CONTRACT_SOURCE": "Diese aus Verträgen stammenden Rechnungspositionen lassen sich keinem Vertrag zuordnen. Klären Sie sie vor der Neustempelung:",
         "BROKEN_CONTRACT_LINEAGE": "Die Prüfung der Rechnungsherkunft ist für diese Rechnungen fehlgeschlagen. Klären Sie sie vor der Neustempelung:"
+      },
+      "blockerRow": {
+        "createdOn": "Erstellt am {{date}}",
+        "notDescribed": "Ein Datensatz, der hier nicht angezeigt werden kann"
       },
       "toast": {
         "changed": "Vertragswährung auf {{currency}} geändert."

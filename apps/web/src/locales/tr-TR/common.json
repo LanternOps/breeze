@@ -198,6 +198,8 @@
     "offline": "Çevrimdışı",
     "pending": "Beklemede",
     "unknown": "Bilinmiyor",
+    "resultUnknown": "Yanıt gelmediği için sonuç bilinmiyor. Sayfa yeniden okunuyor: yeniden denemeden önce kontrol edin.",
+    "missingFields": "Hâlâ gerekli: {{fields}}",
     "processing": "İşleniyor…",
     "copied": "Kopyalandı",
     "resolving": "Çözülüyor…"

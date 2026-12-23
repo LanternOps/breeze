@@ -6,7 +6,6 @@ import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { navigateTo } from '@/lib/navigation';
 import '@/lib/i18n';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
-import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 // The billing save-grammar, shared rather than re-copied. The local copy this
 // replaces had drifted to `ring-1 ring-warning` — a box-shadow signal the focus
@@ -34,6 +33,7 @@ import {
 import { CONTRACT_DECIMAL_RE } from '@breeze/shared';
 import { contractQuantityIssue, type ContractQuantityIssue, isOnlyManualQuantityError, validationFieldErrors } from './manualQuantity';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
 import ReadFailed from '../shared/ReadFailed';
 import CatalogDistributorDrawer from '../settings/CatalogDistributorDrawer';
 import Pax8CatalogDrawer from '../settings/Pax8CatalogDrawer';
@@ -46,7 +46,10 @@ import { BILLABLE_DEVICE_ROLES, getDeviceRoleIcon, getDeviceRoleLabel, type Devi
 import { LINE_TYPE_LABELS, AUTO_QTY_TYPES, ALLOWANCE_TYPES, SITE_SCOPED_TYPES, HOUR_BLOCK_TYPE } from './lineTypes';
 import DeviceCoverageNotice from './DeviceCoverageNotice';
 import RelatedContractsNotice, { ActivateOverlapConfirm, overlappingSiblings } from './RelatedContractsNotice';
+import ContractAgreementsSection from './ContractAgreementsSection';
 import ContractDeliverablesSection from './ContractDeliverablesSection';
+import DeleteDraftContract from './DeleteDraftContract';
+import { LineGroup, LineSite } from './contractLinks';
 import AllowanceCell, { OverageNotice } from './AllowanceCell';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -207,13 +210,16 @@ interface Props {
   autopayEnabled?: boolean;
   /** Present in edit mode (existing draft/active contract); absent when creating. */
   detail?: ContractDetail;
-  /** Pre-select an org when creating (e.g. deep-linked from the org Contracts tab). */
+  /** Organization to start with when creating: the one of the link, else the one chosen at the top.
+   *  It can arrive after the first render, and is taken until the person chooses one here. */
   presetOrgId?: string;
   /** Called after a successful mutation so the parent can reload. */
   onChanged?: () => void;
+  /** A new value reads the list of signed agreements again (one was recorded from the header). */
+  agreementsVersion?: number;
 }
 
-export default function ContractEditor({ detail, presetOrgId, onChanged, autopayEnabled = false }: Props) {
+export default function ContractEditor({ detail, presetOrgId, onChanged, autopayEnabled = false, agreementsVersion = 0 }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -233,6 +239,10 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
 
   // ---- header form ---------------------------------------------------------
   const [orgId, setOrgId] = useState(contract?.orgId ?? presetOrgId ?? '');
+  const orgChosen = useRef(false);
+  useEffect(() => {
+    if (isCreate && presetOrgId && !orgChosen.current) setOrgId(presetOrgId);
+  }, [isCreate, presetOrgId]);
   const [name, setName] = useState(contract?.name ?? '');
   const [billingTiming, setBillingTiming] = useState<ContractBillingTiming>(contract?.billingTiming ?? 'advance');
   const [intervalMonths, setIntervalMonths] = useState<number>(contract?.intervalMonths ?? 1);
@@ -555,7 +565,16 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
     ? customMonths.trim() !== '' && Number.isInteger(effectiveMonths) && effectiveMonths >= 1 && effectiveMonths <= 60
     : intervalMonths >= 1 && intervalMonths <= 60;
   const intervalError = intervalCustom && !intervalValid ? t('contracts.contractEditor.validation.enterMonths') : null;
-  const canSaveHeader = !!orgId && name.trim().length > 0 && !!startDate && intervalValid;
+  // What "Create contract" still needs, by the labels of the form. An organization
+  // that the list does not offer is not chosen: the select shows none for it.
+  const missingFields = [
+    ...(orgs.some((o) => o.id === orgId) ? [] : [t('common:labels.organization')]),
+    ...(name.trim() ? [] : [t('common:labels.name')]),
+    ...(startDate ? [] : [t('contracts.contractEditor.schedule.startDate')]),
+    ...(intervalValid ? [] : [t('contracts.contractEditor.schedule.intervalMonths')]),
+    ...(autoRenew && !renewalTermMonths ? [t('contracts.contractEditor.renewal.renewalTermMonths')] : []),
+  ];
+  const canSaveHeader = missingFields.length === 0;
   const orgName = orgs.find((o) => o.id === orgId)?.name ?? orgId;
 
   // ---- live "Estimated this period" ----------------------------------------
@@ -680,10 +699,6 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
     if (busy || !canSaveHeader) return;
     setBusy(true);
     try {
-      if (autoRenew && !renewalTermMonths) {
-        showToast({ type: 'error', message: t('contracts.contractEditor.validation.enterRenewalTermBeforeSaving') });
-        return;
-      }
       const result = await runAction<{ data: { id: string } }>({
         request: () => createContract({
           orgId,
@@ -990,7 +1005,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                     {t('common:labels.organization')}
                     <select
                       value={orgId}
-                      onChange={(e) => setOrgId(e.target.value)}
+                      onChange={(e) => { orgChosen.current = true; setOrgId(e.target.value); }}
                       data-testid="contract-form-org"
                       className={baseInput}
                     >
@@ -1584,19 +1599,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                               <>
                                 <td className="px-3 py-2">
                                   {t(/* i18n-dynamic */ LINE_TYPE_LABELS[l.lineType])}
-                                  {l.site
-                                    ? <span className="block text-xs text-muted-foreground" data-testid={`line-site-${idx}`}>{t('contracts.shared.lineScope.site', { name: l.site.name })}</span>
-                                    : null}
+                                  {l.site && <LineSite line={l} testId={`line-site-${idx}`} />}
                                   {l.lineType === 'per_device_role' && l.deviceRoles
                                     ? <span className="block text-xs text-muted-foreground" data-testid={`line-roles-${idx}`}>{l.deviceRoles.map(getDeviceRoleLabel).join(', ')}</span>
                                     : null}
-                                  {l.lineType === 'per_device_group'
-                                    ? <span className="block text-xs text-muted-foreground" data-testid={`line-group-${idx}`}>
-                                        {l.deviceGroup
-                                          ? `${l.deviceGroup.name}${l.deviceGroup.type === 'dynamic' ? ` · ${t('contracts.shared.dynamicGroup')}` : ''}`
-                                          : t('contracts.shared.deletedGroup', { name: l.deviceGroupName ?? '' })}
-                                      </span>
-                                    : null}
+                                  <LineGroup line={l} testId={`line-group-${idx}`} />
                                   {l.lineType === 'hour_block'
                                     ? <span className="block text-xs text-muted-foreground" data-testid={`line-block-summary-${idx}`}>
                                         {l.hourBlockRetiredAt
@@ -2042,6 +2049,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
               deliverables owed under it (and the #9309 "Paused until the
               contract is activated" note) must render in the editor too. The
               create form has no contract id to attach deliverables to yet. */}
+          {contract && <ContractAgreementsSection key={`${adoptedTick}-${agreementsVersion}`} contractId={contract.id} />}
           {contract && (
             <ContractDeliverablesSection
               key={adoptedTick}
@@ -2091,13 +2099,17 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
           <div className="space-y-2">
             {isCreate ? (
               can('contracts', 'write') && (
+                <>
                 <button
                   type="button" onClick={() => void saveCreate()} disabled={busy || !canSaveHeader}
+                  aria-describedby={canSaveHeader ? undefined : 'contract-create-missing'}
                   data-testid="save-contract-btn"
                   className="inline-flex w-full items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                 >
                   {t('contracts.contractEditor.actions.createContract')}
                 </button>
+                <MissingFieldsHint id="contract-create-missing" fields={missingFields} testId="contract-create-missing" />
+                </>
               )
             ) : (
               <>
@@ -2119,6 +2131,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                     {t('contracts.contractEditor.actions.activateHint')}
                   </p>
                 )}
+                {contract && <DeleteDraftContract contract={contract} onChanged={refresh} />}
               </>
             )}
           </div>

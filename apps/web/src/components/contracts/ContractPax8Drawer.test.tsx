@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
@@ -88,5 +88,48 @@ describe('ContractPax8Drawer load failures', () => {
     fetchWithAuth.mockRejectedValue(new TypeError('network down'));
     renderOpen();
     expect(await screen.findByTestId('contract-pax8-error')).toBeTruthy();
+  });
+});
+
+describe('ContractPax8Drawer beyond the first page', () => {
+  const page = (from: number, count: number, total: number, n: number) => new Response(JSON.stringify({
+    data: Array.from({ length: count }, (_, i) => ({ ...baseSub, id: `sub-${from + i}` })),
+    pagination: { page: n, limit: 100, total },
+  }), { status: 200 });
+
+  it('says how many are shown and reaches the rest', async () => {
+    fetchWithAuth.mockResolvedValueOnce(page(1, 100, 130, 1)).mockResolvedValueOnce(page(101, 30, 130, 2));
+    renderOpen();
+    expect(await screen.findByTestId('contract-pax8-shown')).toHaveTextContent('Showing 100 of 130');
+    fireEvent.click(screen.getByTestId('contract-pax8-more'));
+    expect(await screen.findByTestId('contract-pax8-meta-sub-130')).toBeInTheDocument();
+    expect(String(fetchWithAuth.mock.calls[1]![0])).toContain('page=2');
+    expect(screen.getByTestId('contract-pax8-meta-sub-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('contract-pax8-more')).toBeNull();
+  });
+
+  it('keeps the rows when a later page cannot be read, and offers it again', async () => {
+    fetchWithAuth.mockResolvedValueOnce(page(1, 100, 101, 1)).mockResolvedValueOnce(new Response('{}', { status: 500 }))
+      .mockResolvedValueOnce(page(101, 1, 101, 2));
+    renderOpen();
+    fireEvent.click(await screen.findByTestId('contract-pax8-more'));
+    const failed = await screen.findByTestId('contract-pax8-more-error');
+    expect(screen.getByTestId('contract-pax8-meta-sub-1')).toBeInTheDocument();
+    fireEvent.click(within(failed).getByRole('button'));
+    expect(await screen.findByTestId('contract-pax8-meta-sub-101')).toBeInTheDocument();
+  });
+
+  it('shows no count when everything fits', async () => {
+    fetchWithAuth.mockResolvedValue(page(1, 1, 1, 1));
+    renderOpen();
+    await screen.findByTestId('contract-pax8-meta-sub-1');
+    expect(screen.queryByTestId('contract-pax8-shown')).toBeNull();
+  });
+
+  it('says that the list could not be read when the answer has no list', async () => {
+    fetchWithAuth.mockResolvedValue(new Response('{}', { status: 200 }));
+    renderOpen();
+    expect(await screen.findByTestId('contract-pax8-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('contract-pax8-empty')).toBeNull();
   });
 });

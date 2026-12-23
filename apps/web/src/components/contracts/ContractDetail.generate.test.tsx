@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ContractDetail from './ContractDetail';
@@ -70,6 +70,99 @@ beforeEach(() => {
   );
 });
 
+async function generate() {
+  fireEvent.click(await screen.findByTestId('generate-now-btn'));
+  fireEvent.click(await screen.findByTestId('contract-generate-confirm'));
+}
+const withContract = (over: Partial<ContractDetailData['contract']>, rest: Partial<ContractDetailData> = {}): ContractDetailData =>
+  ({ ...detail, ...rest, contract: { ...detail.contract, ...over } });
+
+describe('ContractDetail — generate now asks first (F7)', () => {
+  const generated = () => resp({ data: { generated: true, invoiceId: 'inv-1', autoIssue: false, priceBookGaps: [] } });
+
+  it('sends nothing on the first press and names the contract, the period and a draft', async () => {
+    render(<ContractDetail detail={detail} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    const question = await screen.findByTestId('contract-generate-question');
+    expect(question).toHaveTextContent('Acme MSA');
+    expect(question).toHaveTextContent('7/1/2026 – 8/1/2026');
+    expect(question).toHaveTextContent(/draft invoice/i);
+    expect(question).not.toHaveTextContent(/issues it/i);
+    expect(contractsApi.generateContractInvoice).not.toHaveBeenCalled();
+  });
+
+  it('says that an auto-issue contract issues the invoice and emails the customer', async () => {
+    render(<ContractDetail detail={withContract({ autoIssue: true })} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    expect(await screen.findByTestId('contract-generate-question')).toHaveTextContent(/issues it and emails it to the customer/i);
+  });
+
+  it('names the period that just ended for a contract billed in arrears', async () => {
+    render(<ContractDetail detail={withContract({ billingTiming: 'arrears' })} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    expect(await screen.findByTestId('contract-generate-question')).toHaveTextContent('6/1/2026 – 7/1/2026');
+  });
+
+  it.each([
+    ['not due yet', withContract({ nextBillingAt: '2999-01-01', startDate: '2998-01-01' }), /no invoice is made before/i],
+    ['past its end', withContract({ endDate: '2026-07-01' }), /marks the contract as expired/i],
+    ['waiting on its renewal', withContract({ endDate: '2026-07-01', autoRenew: true, renewalTermMonths: 12 }), /until it is renewed/i],
+    ['without lines', withContract({}, { lines: [] }), /no lines/i],
+  ])('says what happens when the contract is %s', async (_name, d, text) => {
+    render(<ContractDetail detail={d} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    const question = await screen.findByTestId('contract-generate-question');
+    expect(question).toHaveTextContent('Acme MSA');
+    expect(question).toHaveTextContent(text);
+  });
+
+  it('says when the invoice was made but not issued or emailed', async () => {
+    vi.mocked(contractsApi.generateContractInvoice).mockResolvedValue(resp({ data: { generated: true, invoiceId: 'inv-1', autoIssue: true, emailSent: false } }));
+    render(<ContractDetail detail={withContract({ autoIssue: true })} onChanged={vi.fn()} />);
+    await generate();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/issuing or emailing it failed/i) })));
+    expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-1');
+  });
+
+  it('two quick presses on the question send one request', async () => {
+    vi.mocked(contractsApi.generateContractInvoice).mockImplementation(async () => generated());
+    render(<ContractDetail detail={detail} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    const confirm = await screen.findByTestId('contract-generate-confirm');
+    act(() => { confirm.click(); confirm.click(); });
+    await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    expect(contractsApi.generateContractInvoice).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the question when another contract comes on the page', async () => {
+    const view = render(<ContractDetail detail={detail} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    await screen.findByTestId('contract-generate-question');
+    view.rerender(<ContractDetail detail={withContract({ id: 'ct-2', name: 'Other' })} onChanged={vi.fn()} />);
+    expect(screen.queryByTestId('contract-generate-question')).toBeNull();
+  });
+
+  it('says that the result is not known when no answer came, reads again and does not repeat it', async () => {
+    vi.mocked(contractsApi.generateContractInvoice).mockRejectedValue(new TypeError('Failed to fetch'));
+    const onChanged = vi.fn();
+    render(<ContractDetail detail={detail} onChanged={onChanged} />);
+    await generate();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(contractsApi.generateContractInvoice).toHaveBeenCalledTimes(1);
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's message on a refusal and goes nowhere", async () => {
+    vi.mocked(contractsApi.generateContractInvoice).mockResolvedValue(resp({ error: 'Line bills a deleted site', code: 'SITE_DELETED' }, false));
+    render(<ContractDetail detail={detail} onChanged={vi.fn()} />);
+    await generate();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Line bills a deleted site' })));
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+});
+
 describe('ContractDetail — generate now surfaces price-book gaps', () => {
   it('warns with the affected lines + currency when the API reports priceBookGaps, then navigates', async () => {
     vi.mocked(contractsApi.generateContractInvoice).mockResolvedValue(resp({
@@ -82,7 +175,7 @@ describe('ContractDetail — generate now surfaces price-book gaps', () => {
       },
     }));
     render(<ContractDetail detail={detail} onChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    await generate();
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
     const warning = showToast.mock.calls.map((c) => c[0] as { type: string; message: string }).find((a) => a.type === 'warning')!;
@@ -98,7 +191,7 @@ describe('ContractDetail — generate now surfaces price-book gaps', () => {
       data: { generated: true, invoiceId: 'inv-1', autoIssue: false, priceBookGaps: [] },
     }));
     render(<ContractDetail detail={detail} onChanged={vi.fn()} />);
-    fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    await generate();
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-1'));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
@@ -123,7 +216,7 @@ describe('ContractDetail — generate now reports skipped outcomes (#9508)', () 
     }));
     const onChanged = vi.fn();
     render(<ContractDetail detail={detail} onChanged={onChanged} />);
-    fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    await generate();
 
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     const toasts = showToast.mock.calls.map((c) => c[0] as { type: string; message: string });

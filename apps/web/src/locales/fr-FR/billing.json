@@ -135,6 +135,7 @@
           "cancel": "Contrat annulé"
         },
         "invoiceGenerated": "Facture générée",
+        "notEmailed": "La facture a été créée, mais son émission ou son envoi par e-mail a échoué. Vérifiez-la sur la page suivante.",
         "flaggedOverage": "{{count}} ligne(s) dépassent la quantité incluse et n'ont pas été facturées : {{names}}",
         "uncoveredDevices": "Facture générée, mais {{count}} appareil(s) ne sont facturés par aucune ligne de ce contrat : {{breakdown}}",
         "priceBookGaps": "{{count}} ligne(s) de catalogue facturée(s) au prix figé du contrat — aucun prix en {{currency}} dans le catalogue : {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Supprimer le contrat brouillon",
-        "message": "Cette action supprime définitivement le contrat brouillon. Elle est irréversible.",
+        "message": "Cette action supprime définitivement le contrat brouillon « {{name}} ». Elle est irréversible.",
         "confirm": "Supprimer le brouillon"
+      },
+      "generateConfirm": {
+        "title": "Générer une facture maintenant ?",
+        "draft": "Cette action crée une facture brouillon pour « {{name}} » pour la période {{start}} – {{end}}. Rien n'est envoyé au client.",
+        "issue": "Cette action crée une facture pour « {{name}} » pour la période {{start}} – {{end}}, l'émet et l'envoie au client par e-mail.",
+        "notDue": "« {{name}} » sera facturé la prochaine fois le {{date}}. Aucune facture n'est créée avant ce jour.",
+        "renewal": "« {{name}} » a atteint sa date de fin, le {{date}}, et attend son renouvellement. Aucune facture n'est créée avant le renouvellement.",
+        "expires": "« {{name}} » a atteint sa date de fin, le {{date}} : il ne reste aucune période à facturer. Aucune facture n'est créée et le contrat est marqué comme expiré.",
+        "noLines": "« {{name}} » n'a aucune ligne à facturer, donc aucune facture n'est créée.",
+        "unknown": "Générer la facture due pour « {{name}} » ? La page n'affiche pas de prochaine date de facturation.",
+        "confirm": "Générer la facture"
       },
       "documents": {
         "title": "Conventions signées",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Saisissez le nombre de mois",
-        "enterRenewalTermBeforeSaving": "Saisissez une durée de renouvellement (mois) avant d'enregistrer.",
         "enterContractName": "Saisissez un nom de contrat.",
         "enterStartDate": "Saisissez une date de début.",
         "renewalTermRange": "Saisissez une durée de renouvellement entre 1 et 120 mois.",
@@ -415,7 +426,8 @@
       "relink": "Relier",
       "link": "Lier",
       "errors": {
-        "loadSubscriptions": "Impossible de charger les abonnements Pax8 de cette organisation."
+        "loadSubscriptions": "Impossible de charger les abonnements Pax8 de cette organisation.",
+        "loadMore": "Impossible de charger les abonnements suivants."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Ces périodes de facturation n'ont aucune facture accessible. Traitez-les avant de re-libeller :",
         "ORPHANED_CONTRACT_SOURCE": "Ces lignes de facture issues de contrats ne peuvent être rattachées à aucun contrat. Traitez-les avant de re-libeller :",
         "BROKEN_CONTRACT_LINEAGE": "La vérification de la filiation a échoué pour ces factures. Traitez-les avant de re-libeller :"
+      },
+      "blockerRow": {
+        "createdOn": "Créée le {{date}}",
+        "notDescribed": "Un élément qui ne peut pas être affiché ici"
       },
       "toast": {
         "changed": "Devise du contrat changée en {{currency}}."

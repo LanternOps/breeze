@@ -198,6 +198,8 @@
     "offline": "Desconectado",
     "pending": "Pendiente",
     "unknown": "Desconocido",
+    "resultUnknown": "No llegó respuesta, por lo que no se conoce el resultado. La página se está leyendo de nuevo: revísela antes de volver a intentarlo.",
+    "missingFields": "Falta completar: {{fields}}",
     "processing": "Procesando…",
     "copied": "Copiado",
     "resolving": "Resolviendo…"

@@ -135,6 +135,7 @@
           "cancel": "Contrato cancelado"
         },
         "invoiceGenerated": "Factura generada",
+        "notEmailed": "La factura se creó, pero no se pudo emitir o enviar por correo electrónico. Revísela en la página siguiente.",
         "flaggedOverage": "{{count}} línea(s) superan la cantidad incluida y no se facturaron: {{names}}",
         "uncoveredDevices": "Factura generada, pero {{count}} dispositivo(s) no se facturan en ninguna línea de este contrato: {{breakdown}}",
         "priceBookGaps": "{{count}} línea(s) de catálogo facturada(s) con el precio guardado en el contrato — no hay precio en {{currency}} en el catálogo: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Eliminar borrador de contrato",
-        "message": "Esto elimina permanentemente el borrador del contrato. Esto no se puede deshacer.",
+        "message": "Esto elimina permanentemente el borrador del contrato «{{name}}». Esto no se puede deshacer.",
         "confirm": "Eliminar borrador"
+      },
+      "generateConfirm": {
+        "title": "¿Generar una factura ahora?",
+        "draft": "Esto crea un borrador de factura para «{{name}}» por el período {{start}} – {{end}}. No se envía nada al cliente.",
+        "issue": "Esto crea una factura para «{{name}}» por el período {{start}} – {{end}}, la emite y la envía por correo electrónico al cliente.",
+        "notDue": "«{{name}}» se factura la próxima vez el {{date}}. No se crea ninguna factura antes de ese día.",
+        "renewal": "«{{name}}» llegó a su fecha de finalización, {{date}}, y espera su renovación. No se crea ninguna factura hasta que se renueve.",
+        "expires": "«{{name}}» llegó a su fecha de finalización, {{date}}, y no queda ningún período por facturar. No se crea ninguna factura y el contrato queda marcado como vencido.",
+        "noLines": "«{{name}}» no tiene líneas para facturar, por lo que no se crea ninguna factura.",
+        "unknown": "¿Generar la factura pendiente de «{{name}}»? La página no muestra una próxima fecha de facturación.",
+        "confirm": "Generar factura"
       },
       "documents": {
         "title": "Acuerdos firmados",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Introduzca el número de meses",
-        "enterRenewalTermBeforeSaving": "Ingrese un plazo de renovación (meses) antes de guardar.",
         "enterContractName": "Introduzca un nombre de contrato.",
         "enterStartDate": "Introduzca una fecha de inicio.",
         "renewalTermRange": "Ingrese un plazo de renovación entre 1 y 120 meses.",
@@ -415,7 +426,8 @@
       "relink": "Volver a vincular",
       "link": "Enlace",
       "errors": {
-        "loadSubscriptions": "No se pudieron cargar las suscripciones de Pax8 para esta organización."
+        "loadSubscriptions": "No se pudieron cargar las suscripciones de Pax8 para esta organización.",
+        "loadMore": "No se pudieron cargar las siguientes suscripciones."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Estos períodos de facturación no tienen una factura accesible. Resuélvalos antes de volver a sellar:",
         "ORPHANED_CONTRACT_SOURCE": "Estas líneas de factura originadas en contratos no se pueden atribuir a un contrato. Resuélvalas antes de volver a sellar:",
         "BROKEN_CONTRACT_LINEAGE": "La verificación del linaje de facturas falló para estas facturas. Resuélvalas antes de volver a sellar:"
+      },
+      "blockerRow": {
+        "createdOn": "Creada el {{date}}",
+        "notDescribed": "Un registro que no se puede mostrar aquí"
       },
       "toast": {
         "changed": "Moneda del contrato cambiada a {{currency}}."

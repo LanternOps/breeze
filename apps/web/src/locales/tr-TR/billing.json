@@ -135,6 +135,7 @@
           "cancel": "Sözleşme iptal edildi"
         },
         "invoiceGenerated": "Fatura oluşturuldu",
+        "notEmailed": "Fatura oluşturuldu, ancak düzenlenmesi veya e-postayla gönderilmesi başarısız oldu. Sonraki sayfada kontrol edin.",
         "flaggedOverage": "{{count}} satır dahil edilen miktarı aştı ve faturalandırılmadı: {{names}}",
         "uncoveredDevices": "Fatura oluşturuldu, ancak {{count}} cihaz bu sözleşmedeki hiçbir satırda faturalandırılmıyor: {{breakdown}}",
         "priceBookGaps": "{{count}} katalog satırı sözleşme anlık görüntüsündeki fiyattan faturalandırıldı — katalogda {{currency}} fiyatı yok: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Taslak sözleşmeyi sil",
-        "message": "Bu, sözleşme taslağını kalıcı olarak siler. Bu geri alınamaz.",
+        "message": "Bu, “{{name}}” sözleşme taslağını kalıcı olarak siler. Bu geri alınamaz.",
         "confirm": "Taslağı sil"
+      },
+      "generateConfirm": {
+        "title": "Şimdi fatura oluşturulsun mu?",
+        "draft": "Bu işlem, “{{name}}” için {{start}} – {{end}} dönemine ait bir taslak fatura oluşturur. Müşteriye hiçbir şey gönderilmez.",
+        "issue": "Bu işlem, “{{name}}” için {{start}} – {{end}} dönemine ait bir fatura oluşturur, düzenler ve müşteriye e-postayla gönderir.",
+        "notDue": "“{{name}}” bir sonraki kez {{date}} tarihinde faturalandırılacak. O günden önce fatura oluşturulmaz.",
+        "renewal": "“{{name}}” bitiş tarihine ({{date}}) ulaştı ve yenilenmeyi bekliyor. Yenilenene kadar fatura oluşturulmaz.",
+        "expires": "“{{name}}” bitiş tarihine ({{date}}) ulaştı, bu nedenle faturalandırılacak dönem kalmadı. Fatura oluşturulmaz ve sözleşme süresi dolmuş olarak işaretlenir.",
+        "noLines": "“{{name}}” sözleşmesinde faturalandırılacak satır yok, bu nedenle fatura oluşturulmaz.",
+        "unknown": "“{{name}}” için vadesi gelen fatura oluşturulsun mu? Sayfada sonraki faturalama tarihi görünmüyor.",
+        "confirm": "Fatura oluştur"
       },
       "documents": {
         "title": "İmzalı anlaşmalar",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Ay sayısını girin",
-        "enterRenewalTermBeforeSaving": "Kaydetmeden önce bir yenileme dönemi (ay) girin.",
         "enterContractName": "Bir sözleşme adı girin.",
         "enterStartDate": "Bir başlangıç ​​tarihi girin.",
         "renewalTermRange": "1 ila 120 ay arasında bir yenileme süresi girin.",
@@ -415,7 +426,8 @@
       "relink": "Yeniden bağlantı oluştur",
       "link": "Bağlantı",
       "errors": {
-        "loadSubscriptions": "Bu kuruluş için Pax8 abonelikleri yüklenemedi."
+        "loadSubscriptions": "Bu kuruluş için Pax8 abonelikleri yüklenemedi.",
+        "loadMore": "Sonraki abonelikler yüklenemedi."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Bu faturalama dönemlerinin erişilebilir bir faturası yok. Yeniden damgalamadan önce çözün:",
         "ORPHANED_CONTRACT_SOURCE": "Sözleşme kaynaklı bu fatura satırları bir sözleşmeye atfedilemiyor. Yeniden damgalamadan önce çözün:",
         "BROKEN_CONTRACT_LINEAGE": "Bu faturalar için fatura soy zinciri denetimi başarısız oldu. Yeniden damgalamadan önce çözün:"
+      },
+      "blockerRow": {
+        "createdOn": "Oluşturulma: {{date}}",
+        "notDescribed": "Burada gösterilemeyen bir kayıt"
       },
       "toast": {
         "changed": "Sözleşme para birimi {{currency}} olarak değiştirildi."

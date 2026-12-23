@@ -17,7 +17,9 @@ import {
 import { listContractDocuments, type ContractDocument } from '../../lib/api/contractDocuments';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { EntityLink } from '@/components/shared/EntityLink';
 import HashLink from '@/components/shared/HashLink';
+import { useOrgStore } from '../../stores/orgStore';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 import { usePageItemName } from '../layout/usePageItemName';
 import { showToast } from '../shared/Toast';
@@ -44,6 +46,9 @@ export default function ContractWorkspace({ contractId }: Props) {
     undefined,
     (h) => new URLSearchParams(h).get('orgId') ?? undefined,
   );
+
+  // A new contract starts with the organization chosen at the top of the page.
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
   const [detail, setDetail] = useState<ContractDetailData | null>(null);
   usePageItemName(detail?.contract.name);
@@ -152,12 +157,7 @@ export default function ContractWorkspace({ contractId }: Props) {
           <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
           <h1 className="text-xl font-semibold" data-testid="contract-workspace-title">{t('contracts.contractWorkspace.newContract')}</h1>
         </div>
-        {/* ContractEditor seeds its org select from presetOrgId in a useState
-            initializer, so it must remount when the hash-derived value arrives
-            post-mount (#2421) — otherwise the deep-linked org (the "New
-            contract" CTA on the org Contracts tab) is silently dropped and the
-            picker comes up empty. */}
-        <ContractEditor key={presetOrgId ?? 'new'} presetOrgId={presetOrgId} />
+        <ContractEditor presetOrgId={presetOrgId ?? currentOrgId ?? undefined} />
       </div>
     );
   }
@@ -223,6 +223,11 @@ export default function ContractWorkspace({ contractId }: Props) {
               </a>
             )}
           </div>
+          {detail.organization && (
+            <p className="text-sm text-muted-foreground" data-testid="contract-workspace-org">
+              <EntityLink kind="org" id={detail.organization.id} name={detail.organization.name} tone="muted" />
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
         <WispTalkButton kind="contract" id={contract.id} orgId={contract.orgId} label={contract.name} size="sm" />
@@ -284,9 +289,9 @@ export default function ContractWorkspace({ contractId }: Props) {
         />
       )}
       {showEditor ? (
-        <ContractEditor detail={detail} autopayEnabled={detail.autopayEnabled} onChanged={() => void load()} />
+        <ContractEditor detail={detail} agreementsVersion={recordedTick} autopayEnabled={detail.autopayEnabled} onChanged={() => void load()} />
       ) : (
-        <ContractDetail detail={detail} onChanged={() => void load()} />
+        <ContractDetail detail={detail} agreementsVersion={recordedTick} onChanged={() => void load()} />
       )}
     </div>
   );

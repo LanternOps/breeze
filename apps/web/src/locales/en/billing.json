@@ -135,6 +135,7 @@
           "cancel": "Contract cancelled"
         },
         "invoiceGenerated": "Invoice generated",
+        "notEmailed": "The invoice was made, but issuing or emailing it failed. Check it on the next page.",
         "flaggedOverage": "{{count}} line(s) are over their included quantity and were not billed: {{names}}",
         "uncoveredDevices": "Invoice generated, but {{count}} device(s) are not billed by any line on this contract: {{breakdown}}",
         "priceBookGaps": "{{count}} catalog line(s) billed at the contract snapshot — no {{currency}} price in the catalog: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Delete draft contract",
-        "message": "This permanently deletes the draft contract. This cannot be undone.",
+        "message": "This permanently deletes the draft contract “{{name}}”. This cannot be undone.",
         "confirm": "Delete draft"
+      },
+      "generateConfirm": {
+        "title": "Generate an invoice now?",
+        "draft": "This makes a draft invoice for “{{name}}” for the period {{start}} – {{end}}. Nothing is sent to the customer.",
+        "issue": "This makes an invoice for “{{name}}” for the period {{start}} – {{end}}, issues it and emails it to the customer.",
+        "notDue": "“{{name}}” is next billed on {{date}}. No invoice is made before that day.",
+        "renewal": "“{{name}}” reached its end date, {{date}}, and is waiting for its renewal. No invoice is made until it is renewed.",
+        "expires": "“{{name}}” reached its end date, {{date}}, so no period is left to bill. No invoice is made, and this marks the contract as expired.",
+        "noLines": "“{{name}}” has no lines to bill, so no invoice is made.",
+        "unknown": "Generate the due invoice for “{{name}}”? The page does not show a next billing date for it.",
+        "confirm": "Generate invoice"
       },
       "documents": {
         "title": "Signed agreements",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Enter the number of months",
-        "enterRenewalTermBeforeSaving": "Enter a renewal term (months) before saving.",
         "enterContractName": "Enter a contract name.",
         "enterStartDate": "Enter a start date.",
         "renewalTermRange": "Enter a renewal term between 1 and 120 months.",
@@ -415,7 +426,8 @@
       "relink": "Re-link",
       "link": "Link",
       "errors": {
-        "loadSubscriptions": "Could not load Pax8 subscriptions for this organization."
+        "loadSubscriptions": "Could not load Pax8 subscriptions for this organization.",
+        "loadMore": "The next subscriptions could not be loaded."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "These billing periods have no reachable invoice. Resolve them before restamping:",
         "ORPHANED_CONTRACT_SOURCE": "These contract-sourced invoice lines cannot be attributed to a contract. Resolve them before restamping:",
         "BROKEN_CONTRACT_LINEAGE": "The invoice lineage check failed for these invoices. Resolve them before restamping:"
+      },
+      "blockerRow": {
+        "createdOn": "Created {{date}}",
+        "notDescribed": "A record that cannot be shown here"
       },
       "toast": {
         "changed": "Contract currency changed to {{currency}}."

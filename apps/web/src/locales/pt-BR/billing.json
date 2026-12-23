@@ -135,6 +135,7 @@
           "cancel": "Contrato cancelado"
         },
         "invoiceGenerated": "Fatura gerada",
+        "notEmailed": "A fatura foi criada, mas não foi possível emiti-la ou enviá-la por e-mail. Confira na próxima página.",
         "flaggedOverage": "{{count}} linha(s) excedem a quantidade incluída e não foram faturadas: {{names}}",
         "uncoveredDevices": "Fatura gerada, mas {{count}} dispositivo(s) não são cobrados por nenhuma linha deste contrato: {{breakdown}}",
         "priceBookGaps": "{{count}} linha(s) de catálogo faturada(s) pelo preço salvo no contrato — sem preço em {{currency}} no catálogo: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Excluir contrato em rascunho",
-        "message": "Isso exclui permanentemente o contrato em rascunho. Esta ação não pode ser desfeita.",
+        "message": "Isso exclui permanentemente o contrato em rascunho “{{name}}”. Esta ação não pode ser desfeita.",
         "confirm": "Excluir rascunho"
+      },
+      "generateConfirm": {
+        "title": "Gerar uma fatura agora?",
+        "draft": "Isso cria uma fatura em rascunho para “{{name}}” referente ao período {{start}} – {{end}}. Nada é enviado ao cliente.",
+        "issue": "Isso cria uma fatura para “{{name}}” referente ao período {{start}} – {{end}}, emite-a e a envia ao cliente por e-mail.",
+        "notDue": "“{{name}}” será faturado novamente em {{date}}. Nenhuma fatura é criada antes desse dia.",
+        "renewal": "“{{name}}” chegou à data de término, {{date}}, e aguarda a renovação. Nenhuma fatura é criada até a renovação.",
+        "expires": "“{{name}}” chegou à data de término, {{date}}, e não resta período a faturar. Nenhuma fatura é criada e o contrato é marcado como expirado.",
+        "noLines": "“{{name}}” não tem linhas a faturar, portanto nenhuma fatura é criada.",
+        "unknown": "Gerar a fatura devida de “{{name}}”? A página não mostra uma próxima data de faturamento.",
+        "confirm": "Gerar fatura"
       },
       "documents": {
         "title": "Acordos assinados",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Informe o número de meses",
-        "enterRenewalTermBeforeSaving": "Informe um termo de renovação (meses) antes de salvar.",
         "enterContractName": "Informe um nome para o contrato.",
         "enterStartDate": "Informe uma data de início.",
         "renewalTermRange": "Informe um termo de renovação entre 1 e 120 meses.",
@@ -415,7 +426,8 @@
       "relink": "Vincular novamente",
       "link": "Vincular",
       "errors": {
-        "loadSubscriptions": "Não foi possível carregar assinaturas Pax8 para esta organização."
+        "loadSubscriptions": "Não foi possível carregar assinaturas Pax8 para esta organização.",
+        "loadMore": "Não foi possível carregar as próximas assinaturas."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Estes períodos de faturamento não têm fatura acessível. Resolva-os antes de remarcar:",
         "ORPHANED_CONTRACT_SOURCE": "Estas linhas de fatura originadas de contrato não podem ser atribuídas a um contrato. Resolva-as antes de remarcar:",
         "BROKEN_CONTRACT_LINEAGE": "A verificação de linhagem falhou para estas faturas. Resolva-as antes de remarcar:"
+      },
+      "blockerRow": {
+        "createdOn": "Criada em {{date}}",
+        "notDescribed": "Um registro que não pode ser exibido aqui"
       },
       "toast": {
         "changed": "Moeda do contrato alterada para {{currency}}."

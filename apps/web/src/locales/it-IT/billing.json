@@ -135,6 +135,7 @@
           "cancel": "Contratto annullato"
         },
         "invoiceGenerated": "Fattura generata",
+        "notEmailed": "La fattura è stata creata, ma l'emissione o l'invio via email non è riuscito. Controllala nella pagina successiva.",
         "flaggedOverage": "{{count}} riga/righe superano la quantità inclusa e non sono state fatturate: {{names}}",
         "uncoveredDevices": "Fattura generata, ma {{count}} dispositivo/i non sono fatturati da alcuna riga di questo contratto: {{breakdown}}",
         "priceBookGaps": "{{count}} riga/righe di catalogo fatturate al prezzo salvato nel contratto — nessun prezzo in {{currency}} nel catalogo: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Elimina contratto in bozza",
-        "message": "Il contratto in bozza verrà eliminato definitivamente. L'operazione non può essere annullata.",
+        "message": "Il contratto in bozza “{{name}}” verrà eliminato definitivamente. L'operazione non può essere annullata.",
         "confirm": "Elimina bozza"
+      },
+      "generateConfirm": {
+        "title": "Generare una fattura ora?",
+        "draft": "Viene creata una fattura in bozza per “{{name}}” per il periodo {{start}} – {{end}}. Al cliente non viene inviato nulla.",
+        "issue": "Viene creata una fattura per “{{name}}” per il periodo {{start}} – {{end}}, che viene emessa e inviata al cliente via email.",
+        "notDue": "“{{name}}” verrà fatturato la prossima volta il {{date}}. Prima di quel giorno non viene creata alcuna fattura.",
+        "renewal": "“{{name}}” ha raggiunto la data di fine, {{date}}, ed è in attesa di rinnovo. Non viene creata alcuna fattura finché non è rinnovato.",
+        "expires": "“{{name}}” ha raggiunto la data di fine, {{date}}, quindi non restano periodi da fatturare. Non viene creata alcuna fattura e il contratto viene contrassegnato come scaduto.",
+        "noLines": "“{{name}}” non ha righe da fatturare, quindi non viene creata alcuna fattura.",
+        "unknown": "Generare la fattura dovuta per “{{name}}”? La pagina non mostra una prossima data di fatturazione.",
+        "confirm": "Genera fattura"
       },
       "documents": {
         "title": "Accordi firmati",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Inserisci il numero di mesi",
-        "enterRenewalTermBeforeSaving": "Inserisci un periodo di rinnovo (mesi) prima di salvare.",
         "enterContractName": "Inserisci un nome per il contratto.",
         "enterStartDate": "Inserisci una data di inizio.",
         "renewalTermRange": "Inserisci un periodo di rinnovo tra 1 e 120 mesi.",
@@ -415,7 +426,8 @@
       "relink": "Ricollega",
       "link": "Collega",
       "errors": {
-        "loadSubscriptions": "Impossibile caricare gli abbonamenti Pax8 per questa organizzazione."
+        "loadSubscriptions": "Impossibile caricare gli abbonamenti Pax8 per questa organizzazione.",
+        "loadMore": "Impossibile caricare gli abbonamenti successivi."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Questi periodi di fatturazione non hanno una fattura raggiungibile. Risolvili prima di rimarcare:",
         "ORPHANED_CONTRACT_SOURCE": "Queste righe di fattura di origine contrattuale non sono attribuibili a un contratto. Risolvile prima di rimarcare:",
         "BROKEN_CONTRACT_LINEAGE": "Il controllo della discendenza è fallito per queste fatture. Risolvile prima di rimarcare:"
+      },
+      "blockerRow": {
+        "createdOn": "Creata il {{date}}",
+        "notDescribed": "Un elemento che non può essere mostrato qui"
       },
       "toast": {
         "changed": "Valuta del contratto cambiata in {{currency}}."
