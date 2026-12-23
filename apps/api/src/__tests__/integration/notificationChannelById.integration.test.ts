@@ -6,8 +6,9 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { withSystemDbAccessContext } from '../../db';
-import { notificationChannels } from '../../db/schema';
+import { notificationChannels, partnerUsers } from '../../db/schema';
 import { alertRoutes } from '../../routes/alerts';
 import { encryptNotificationChannelConfig } from '../../services/notificationChannelSecrets';
 import { writeNotificationChannelConfig } from '../../services/notificationChannelConfig';
@@ -77,6 +78,14 @@ describe('GET /alerts/channels/:id', () => {
   runDb('for a partner user: the channels of its organizations and the partner-wide ones', async () => {
     const f = await seed('partner');
     await expectSameAsList(f.client, f.all, [f.own, f.siblingOrg, f.partnerWide]);
+  });
+
+  runDb('for a partner user with selected organizations: those and the partner-wide ones', async () => {
+    const f = await seed('partner');
+    await getTestDb().update(partnerUsers)
+      .set({ orgAccess: 'selected', orgIds: [f.client.env.organization.id] })
+      .where(eq(partnerUsers.userId, f.client.env.user.id));
+    await expectSameAsList(f.client, f.all, [f.own, f.partnerWide]);
   });
 
   runDb('never sends a secret', async () => {

@@ -95,7 +95,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 </Aside>
 
 <Aside type="note" title="A backup that the device does not answer in time">
-  `POST /backup/mssql/backup` and `POST /backup/hyperv/backup` wait up to 10 minutes for the device. Without an answer they return `503` with the code `command_timeout` and the `backupJobId`. This does not say that the backup failed: the job stays open, and a later result of the device completes it. Read `GET /backup/jobs/:id` for the outcome before you start another backup.
+  `POST /backup/mssql/backup` and `POST /backup/hyperv/backup` wait up to 10 minutes for the device. Without an answer they return `503` with the code `command_timeout` and the `backupJobId`. This does not say that the backup failed: the job stays open, and a later result of the device completes it. After an hour without a result Breeze marks the job as failed. Read `GET /backup/jobs/:id` for the outcome before you start another backup.
 </Aside>
 
 ---

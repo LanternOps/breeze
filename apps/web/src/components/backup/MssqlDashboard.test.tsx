@@ -449,6 +449,19 @@ describe('MssqlDashboard', () => {
       expect(await cards()).toHaveLength(2);
     });
 
+    it.each([
+      ['fails', () => makeJsonResponse({ error: 'x' }, false, 500)],
+      ['gets no answer', () => { throw new TypeError('Failed to fetch'); }],
+    ])('no longer says that there is no chain when a later read %s', async (_name, answer) => {
+      chainsAnswer = () => makeJsonResponse({ data: [], snapshotsPerChain: 10 });
+      render(<MssqlDashboard orgId="org-1" />);
+      await screen.findByText(/No backup chain yet/);
+      chainsAnswer = answer;
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(screen.queryByText(/No backup chain yet/)).toBeNull());
+      expect(await screen.findByText(/Failed to/)).toBeTruthy();
+    });
+
     it('shows the chains also when no instance is known', async () => {
       instances = [];
       render(<MssqlDashboard orgId="org-1" />);

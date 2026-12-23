@@ -84,6 +84,9 @@ const DISCOVERY_TIMEOUT_MS = 75_000;
 const isDiscoveryUnknown = (status: number, code: string | undefined, body: unknown): boolean =>
   code !== 'command_timeout' && isUnknownOutcome(status, code, body);
 
+/** Chains that were read stay when a later read fails; an old "none" does not. */
+const keepReadChains = (current: MssqlChainsRead | null) => (current?.chains.length ? current : null);
+
 const backupKeyOf = (instanceId: string, database: string) => `${instanceId}:${database}`;
 
 const deviceName = (device: DeviceSummary) => device.displayName ?? device.hostname ?? device.id;
@@ -151,8 +154,7 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
       }
 
       const chainRead = chainRes.ok ? readMssqlChains(await chainRes.json()) : null;
-      // Chains that were read stay when a later read fails; an old "none" does not.
-      setChains((current) => chainRead ?? (current?.chains.length ? current : null));
+      setChains((current) => chainRead ?? keepReadChains(current));
 
       if (deviceRes.ok) {
         const payload = await deviceRes.json();
@@ -178,6 +180,7 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
     } catch (err) {
       if (read !== latestRead.current.id) return undefined;
       console.error('[MssqlDashboard] fetchData:', err);
+      setChains(keepReadChains);
       setError(err instanceof Error ? err.message : 'An error occurred');
       return false;
     } finally {
