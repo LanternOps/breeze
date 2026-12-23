@@ -418,13 +418,13 @@ func TestSeedBothKindsBehindLink(t *testing.T) {
 func TestSeedBothKindsSample(t *testing.T) {
 	s := kindSeries(t, "", false, true)
 	outer := filepath.Join(t.TempDir(), "outer")
-	s.extraRoots = []string{outer}
+	s.extraRoots = []string{outer, filepath.Dir(outer)} // each entry is held twice
 	var items []string
 	for _, name := range []string{"a", "b", "c", "d", "e"} {
 		items = append(items, filepath.Join(outer, name))
 		newFolder(t, items[len(items)-1], "child", "old")
 	}
-	s.slice(t, 29, "", "")
+	s.slice(t, 34, "", "")
 	for _, item := range items {
 		mustKind(t, os.RemoveAll(item))
 		settledFile(t, outer, filepath.Base(item), "current")
