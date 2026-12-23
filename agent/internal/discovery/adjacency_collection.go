@@ -45,6 +45,7 @@ type PhysicalRequest struct {
 	ConfigRevision string   // changes invalidate the negative capability cache
 	Protocols      []string // subset of lldp|cdp|fdb|interfaces
 	Cache          *UnsupportedCache
+	bind           *netguard.Binding // the interface of a guarded run; nil without one
 }
 
 // TargetPhysical is one target's sections.
@@ -561,20 +562,33 @@ func collectPhysicalForHost(ctx context.Context, ip string, creds []SNMPCredenti
 			lastErr = err
 			break
 		}
-		sess, err := openPhysicalSession(ip, cred, timeout)
+		sess, err := openPhysicalTarget(ctx, ip, cred, timeout, req.bind)
 		if err != nil {
 			lastErr = err
-			slog.Debug("SNMP physical session failed", "target", ip, "credential", cred.Describe(), "class", classifySNMPProbeError(err))
+			if req.bind == nil { // a guarded run logs no list of hosts
+				slog.Debug("SNMP physical session failed", "target", ip, "credential", cred.Describe(), "class", classifySNMPProbeError(err))
+			}
 			continue
 		}
-		sections := CollectPhysicalSections(ctx, sess, req)
-		sess.Close()
-		return TargetPhysical{Target: ip, Sections: sections}
+		defer sess.Close() // also when a walk panics
+		return TargetPhysical{Target: ip, Sections: CollectPhysicalSections(ctx, sess, req)}
 	}
 	reason := "no_usable_credentials"
 	if lastErr != nil {
 		reason = walkReason(lastErr)
 	}
+	return failedPhysical(ip, req, reason)
+}
+
+func openPhysicalTarget(ctx context.Context, ip string, cred SNMPCredential, timeout time.Duration, b *netguard.Binding) (physicalSession, error) {
+	if b != nil {
+		return openBoundPhysicalSession(ctx, ip, cred, timeout, b)
+	}
+	return openPhysicalSession(ip, cred, timeout)
+}
+
+// failedPhysical reports every requested scope as failed for one reason.
+func failedPhysical(ip string, req PhysicalRequest, reason string) TargetPhysical {
 	sections := []PhysicalSection{}
 	for _, kind := range []string{SectionLLDP, SectionCDP, SectionFDB, SectionInterfaces} {
 		if requested(req, kind) {
@@ -602,10 +616,12 @@ func (s *Scanner) CollectPhysical(ctx context.Context, hosts []DiscoveredHost) [
 }
 
 // CollectPhysicalFor collects only the requested protocols under one context
-// (the scope an adjacency v2 dispatch authorized).
+// (the scope an adjacency v2 dispatch authorized). With ScanConfig.Bind set it
+// opens its sessions through the binding, and returns nothing once ctx is done.
 func (s *Scanner) CollectPhysicalFor(ctx context.Context, hosts []DiscoveredHost, protocols []string, contextKey string) []TargetPhysical {
 	creds := s.config.SNMPCredentials
-	if len(creds) == 0 {
+	bind := s.config.Bind
+	if len(creds) == 0 || bind != nil && ctx.Err() != nil {
 		return nil
 	}
 	var targets []string
@@ -616,7 +632,7 @@ func (s *Scanner) CollectPhysicalFor(ctx context.Context, hosts []DiscoveredHost
 	}
 	out := make([]TargetPhysical, len(targets))
 	req := PhysicalRequest{ContextKey: contextKey, ConfigRevision: credentialRevision(creds), Cache: physicalUnsupportedPool,
-		Protocols: append([]string(nil), protocols...)}
+		Protocols: append([]string(nil), protocols...), bind: bind}
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	workers := physicalTargetWorkers
@@ -628,10 +644,13 @@ func (s *Scanner) CollectPhysicalFor(ctx context.Context, hosts []DiscoveredHost
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				tctx, cancel := context.WithTimeout(ctx, physicalTargetBudget)
-				out[i] = collectPhysicalFor(tctx, targets[i], creds, s.config.Timeout, req)
+				out[i] = failedPhysical(targets[i], req, "walk_error") // stays if the collection panics
+				runProbe("discovery.physicalWorker", func() {
+					tctx, cancel := context.WithTimeout(ctx, physicalTargetBudget)
+					defer cancel()
+					out[i] = collectPhysicalFor(tctx, targets[i], creds, s.config.Timeout, req)
+				})
 				out[i].CapturedAt = time.Now().UTC()
-				cancel()
 			}
 		}()
 	}
@@ -640,5 +659,8 @@ func (s *Scanner) CollectPhysicalFor(ctx context.Context, hosts []DiscoveredHost
 	}
 	close(jobs)
 	wg.Wait()
+	if bind != nil && ctx.Err() != nil {
+		return nil
+	}
 	return out
 }

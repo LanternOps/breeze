@@ -30,6 +30,9 @@ type ScanConfig struct {
 	DeepScan         bool
 	IdentifyOS       bool
 	ResolveHostnames bool
+	// Bind holds a guarded scan to one proven interface. ScanContext and
+	// CredentialedPassContext need it, and Scan refuses it.
+	Bind *netguard.Binding
 }
 
 // OpenPort represents an open TCP port and the identified service.
@@ -104,6 +107,9 @@ func (s *Scanner) TargetCount() (int, error) {
 
 // Scan executes the configured discovery methods and returns discovered hosts.
 func (s *Scanner) Scan() ([]DiscoveredHost, error) {
+	if s.config.Bind != nil {
+		return nil, errBoundScan
+	}
 	slog.Info("Starting network discovery scan")
 
 	subnets, err := parseSubnets(s.config.Subnets)
@@ -201,17 +207,20 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 		host.LastSeen = time.Now()
 	}
 
+	result := sortedHosts(hosts)
+	slog.Info("Scan completed", "hostsDiscovered", len(result))
+	return result, nil
+}
+
+func sortedHosts(hosts map[string]*DiscoveredHost) []DiscoveredHost {
 	result := make([]DiscoveredHost, 0, len(hosts))
 	for _, host := range hosts {
 		result = append(result, *host)
 	}
-
 	sort.Slice(result, func(i, j int) bool {
 		return compareIPs(result[i].IP, result[j].IP)
 	})
-
-	slog.Info("Scan completed", "hostsDiscovered", len(result))
-	return result, nil
+	return result
 }
 
 func normalizeConfig(config ScanConfig) ScanConfig {
