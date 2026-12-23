@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
-import { DEFAULT_QUEUE_HASH, canonicalQueueHash, hashFor, parseQueueHash } from './ticketsPageHash';
+import { DEFAULT_QUEUE_HASH, canonicalQueueHash, hashAcrossOrgSwitch, hashFor, parseQueueHash } from './ticketsPageHash';
 import { ticketTypeFromHash } from './ticketFilterQuery';
 
 const is = (field: string, value: unknown) => ({ field, operator: 'equals', value }) as FilterCondition;
@@ -141,5 +141,32 @@ describe('site key (#14528, tickets on this site\'s devices)', () => {
     const q = { ...DEFAULT_QUEUE_HASH, selection: 'T-2026-0001', siteId: SITE, sort: 'due' as const, filter: all(is('type', 'problem')) };
     expect(hashFor(q)).toBe(`#T-2026-0001&site=${SITE}&sort=due&${filters(is('type', 'problem'))}`);
     expect(parseQueueHash(hashFor(q).slice(1))).toEqual(q);
+  });
+});
+
+describe('a switch of the organization', () => {
+  const [ID, SITE_KEY] = ['11111111-1111-4111-8111-111111111111', '33333333-3333-4333-8333-333333333333'];
+  const cond = (field: string, value: unknown) => ({ field, operator: 'equals', value }) as FilterCondition;
+  const param = (conditions: FilterConditionGroup['conditions'], operator: 'AND' | 'OR' = 'AND') => `filters=${encodeListFilter({ operator, conditions })}`;
+
+  it('keeps the tab, the sort, the search, Show merged and what means the same elsewhere', () => {
+    const own = [cond('priority', 'high'), cond('type', 'change'), cond('unreadReplies', true), cond('waitingForTechnician', true), cond('wantsPerson', true), cond('imported', true)];
+    const kept = `queue=mine&sort=due&${param(own)}&q=vpn&merged=1`;
+    expect(hashAcrossOrgSwitch(`#T-1&site=${SITE_KEY}&queue=mine&sort=due&${param([cond('category', ID), ...own, cond('assignee', ID)])}&q=vpn&merged=1&x=1&comment=c1`)).toBe(kept);
+  });
+
+  it('keeps nothing when all of it belongs to the organization', () => {
+    expect(hashAcrossOrgSwitch(`#T-1&site=${SITE_KEY}&${param([cond('category', ID), cond('assignee', ID)])}`)).toBeNull();
+    expect(hashAcrossOrgSwitch('')).toBeNull();
+  });
+
+  it('takes the short form of an old link', () => {
+    expect(hashAcrossOrgSwitch('#type=incident')).toBe(param([cond('type', 'incident')]));
+  });
+
+  it('a filter that holds the list goes on holding it', () => {
+    expect(hashAcrossOrgSwitch('#filters=garbage')).toBe('filters=garbage');
+    const either = param([cond('category', ID), cond('priority', 'high')], 'OR');
+    expect(hashAcrossOrgSwitch(`#${either}`)).toBe(either);
   });
 });

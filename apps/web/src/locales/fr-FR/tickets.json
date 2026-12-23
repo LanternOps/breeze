@@ -441,6 +441,11 @@
   },
   "ticketFilters": {
     "assignee": "Assigné",
+    "assigneeHeld": {
+      "title": "Cet onglet détermine déjà l’assigné",
+      "description": "Votre filtre indique aussi un assigné, donc rien n’a été chargé. Retirez cette condition pour charger la liste. Vos autres filtres et la recherche sont conservés.",
+      "remove": "Retirer le filtre d’assigné"
+    },
     "nameNotKnown": "{{field}} : nom inconnu",
     "refused": {
       "nested": "Les conditions sur les tickets ne peuvent être reliées que par ET, en dehors d’un groupe",
@@ -472,6 +477,7 @@
     "clearSelection": "Effacer la sélection",
     "noSelection": "Choisissez un ticket. Utilisez j/k pour naviguer et Entrée pour développer.",
     "ticketNotInView": "Le ticket {{number}} n’est pas dans cette vue.",
+    "ticketNotLoaded": "Le ticket {{number}} n’a pas pu être chargé.",
     "ticketNotOnPage": "Le ticket {{number}} n’est pas sur cette page.",
     "movedToClosed": {
       "message": "{{status}} — désormais sous {{tab}}",
@@ -479,7 +485,7 @@
     },
     "ticketingSettings": "Paramètres de ticketterie",
     "assignFailed": "Assignation échouée. Réessayez.",
-    "assignedToYou": "Vous a été attribué",
+    "assignedToYou": "Le ticket {{number}} vous a été attribué",
     "restoreFailed": "Échec de la restauration. Réessayez.",
     "ticketRestored": "Ticket rétabli",
     "tabs": {

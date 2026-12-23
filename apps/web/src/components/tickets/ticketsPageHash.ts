@@ -1,5 +1,6 @@
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { translateLegacyFilterKeys, type LegacyFilterKey, type LegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
+import { isAnyOf, isGroup } from '../shared/filter/filterGroup';
 import { decodeListFilter, encodeListFilter } from '../shared/list/listFilterCodec';
 import { isTicketType } from './ticketType';
 
@@ -166,6 +167,25 @@ export function canonicalQueueHash(hash: string, queue?: Tab): string {
   const q = parseQueueHash(hash);
   if (queue && !q.queue) return hashFor({ ...q, queue });
   return translate(hash) === hash ? hash : hashFor(q);
+}
+
+/** Fields whose values belong to one organization. */
+const ORG_FIELDS: readonly string[] = ['category', 'assignee'];
+
+/**
+ * What of the hash means the same in another organization (no leading `#`), or
+ * null: the tab, the sort, the search, "Show merged" and the conditions on
+ * anything but a category or an assignee. The site, the open ticket and keys
+ * nobody here knows stay behind. A filter that holds the list, because it
+ * cannot be read or is no flat list of conditions, is kept as it is: it goes on
+ * holding.
+ */
+export function hashAcrossOrgSwitch(hash: string): string | null {
+  const { queue, sort, filter, unreadableFilter, search, showMerged } = parseQueueHash(hash);
+  const kept = filter === null || isAnyOf(filter) || filter.conditions.some(isGroup)
+    ? filter
+    : { ...filter, conditions: filter.conditions.filter((c) => isGroup(c) || !ORG_FIELDS.includes(c.field)) };
+  return hashFor({ selection: null, queue, sort, filter: kept?.conditions.length ? kept : null, unreadableFilter, search, showMerged }).replace(/^#/, '') || null;
 }
 
 export const isUuid = (key: string): boolean =>

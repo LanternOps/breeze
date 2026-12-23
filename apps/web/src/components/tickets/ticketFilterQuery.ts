@@ -57,6 +57,13 @@ export function normalizeTicketFilter(filter: FilterConditionGroup | null): Filt
   return { ...filter, conditions };
 }
 
+/** The filter without its conditions on the assignee; the rest stays as it is. */
+export function withoutAssignee(filter: FilterConditionGroup): FilterConditionGroup | null {
+  if (isAnyOf(filter)) return filter;
+  const conditions = filter.conditions.filter((entry) => isGroup(entry) || entry.field !== 'assignee');
+  return conditions.length > 0 ? { ...filter, conditions } : null;
+}
+
 const conditionOn = (filter: FilterConditionGroup | null, field: string): FilterCondition[] =>
   filter === null || isAnyOf(filter) ? [] : filter.conditions.filter((c): c is FilterCondition => !isGroup(c) && c.field === field);
 

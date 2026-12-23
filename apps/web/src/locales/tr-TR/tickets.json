@@ -441,6 +441,11 @@
   },
   "ticketFilters": {
     "assignee": "Atanan",
+    "assigneeHeld": {
+      "title": "Bu sekme atanan kişiyi zaten belirliyor",
+      "description": "Filtreniz de atanan bir kişi belirtiyor, bu yüzden hiçbir şey yüklenmedi. Listeyi yüklemek için bu koşulu kaldırın. Diğer filtreleriniz ve arama korunur.",
+      "remove": "Atanan filtresini kaldır"
+    },
     "nameNotKnown": "{{field}}: ad bilinmiyor",
     "refused": {
       "nested": "Biletlerle ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
@@ -472,6 +477,7 @@
     "clearSelection": "Temizle",
     "noSelection": "Bir bilet seçin. Taşımak için j/k'yi, genişletmek için Enter'ı kullanın.",
     "ticketNotInView": "{{number}} numaralı bilet bu görünümde değil.",
+    "ticketNotLoaded": "{{number}} numaralı bilet yüklenemedi.",
     "ticketNotOnPage": "{{number}} numaralı bilet bu sayfada değil.",
     "movedToClosed": {
       "message": "{{status}} — artık {{tab}} altında",
@@ -479,7 +485,7 @@
     },
     "ticketingSettings": "Biletleme ayarları",
     "assignFailed": "Atama başarısız oldu. Tekrar dene.",
-    "assignedToYou": "Size atandı",
+    "assignedToYou": "{{number}} numaralı bilet size atandı",
     "restoreFailed": "Geri yükleme başarısız oldu. Tekrar dene.",
     "ticketRestored": "Bilet geri yüklendi",
     "tabs": {

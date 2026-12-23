@@ -19,9 +19,12 @@ import TicketArchivedList from './TicketArchivedList';
 import TicketWorkbench from './TicketWorkbench';
 import InboundReviewQueue from './InboundReviewQueue';
 import TicketFilterBar from './TicketFilterBar';
-import { ticketFilterSupports, ticketListQuery } from './ticketFilterQuery';
+import AssigneeHeldState from './AssigneeHeldState';
+import { tabSetsAssignee, ticketFilterSupports, ticketListQuery, withoutAssignee } from './ticketFilterQuery';
 import { onFocusEntryFromBoard, useTicketQueueHash } from './useTicketQueueHash';
 import { holds, withCondition } from '../shared/filter/filterGroup';
+import { fieldLookup } from '../shared/filter/fieldLookup';
+import { ticketFilterFields } from './ticketFilterCatalog';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import { StateRegion } from '../shared/states/StateRegion';
 import TicketBulkBar, { MAX_BULK_TICKETS } from './TicketBulkBar';
@@ -40,7 +43,7 @@ import { showBulkOutcomeToast, type BulkResult } from './ticketBulkOutcome';
 import { useFillAvailableHeight } from './useFillAvailableHeight';
 import { useTicketImportAccess } from '../ticketImport/importAccess';
 import {
-  TABS, flagCondition, hashFor, isLiveTab, isUuid, parseQueueHash,
+  TABS, flagCondition, hashAcrossOrgSwitch, hashFor, isLiveTab, isUuid, parseQueueHash,
   type LiveTab, type Tab,
 } from './ticketsPageHash';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
@@ -54,9 +57,9 @@ const stripHash = (hash: string): string => hash.replace(/^#/, '');
 const SITE_FROM_HASH: SiteFromHashOptions = {
   parse: (hash) => parseQueueHash(hash).siteId ?? null,
   withoutSite: (hash) => stripHash(hashFor({ ...parseQueueHash(hash), siteId: undefined })),
-  // A switch in the header keeps the site and the filters, not the focused
-  // ticket or comment anchor: those belong to the organization being left.
-  keepAcrossOrgSwitch: (hash) => stripHash(hashFor({ ...parseQueueHash(hash), selection: null, comment: null })) || null,
+  // A switch in the header keeps what means the same in the other organization.
+  keepAcrossOrgSwitch: hashAcrossOrgSwitch,
+  keepWithoutSite: true,
 };
 
 type TFunction = ReturnType<typeof useTranslation>['t'];
@@ -181,8 +184,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const { sort, filter, search, showMerged } = queueHash;
   // One rule for what the bar offers and what the list is asked for.
   const supports = useMemo(() => ticketFilterSupports(t, tab), [t, tab]);
+  const { holdsOne } = useMemo(() => fieldLookup(ticketFilterFields(t)), [t]);
   // The filter cannot be read, or not sent for this tab: no list is loaded for it.
   const filterHeld = queueHash.unreadableFilter !== undefined || (filter !== null && !supports(filter).ok);
+  // Without its assignee the filter could be sent: only that condition is in the way of the tab's own.
+  const assigneeHeld = filterHeld && filter !== null && tabSetsAssignee(tab) && ((rest) => rest !== filter && (rest === null || supports(rest).ok))(withoutAssignee(filter));
   const siteFilter = siteFromHash.siteId;
   const siteHeld = !siteFromHash.canRead || (queueHash.siteId !== undefined && siteFilter === undefined);
   const siteNamed = siteStatus !== 'none' && siteStatus !== 'reading';
@@ -271,8 +277,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // the post-mutation refreshes call a fetcher captured earlier; one whose view
   // the page has since left (the unfiltered list after a site arrived, the old
   // site after it was removed) does nothing: the current fetcher has run.
-  const latestRead = useRef({ ticketQuery, siteHeld, siteFilter });
-  latestRead.current = { ticketQuery, siteHeld, siteFilter };
+  const latestRead = useRef({ ticketQuery, siteHeld, siteFilter, loadedQuery });
+  latestRead.current = { ticketQuery, siteHeld, siteFilter, loadedQuery };
   const statsSeq = useRef(0);
 
   const fetchTickets = useCallback(async () => {
@@ -323,6 +329,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       setLoadedQuery(ticketQuery);
     } catch (e) {
       if (seq !== fetchSeq.current) return;
+      // Rows of another list do not come back under this one when it is read again.
+      if (latestRead.current.loadedQuery !== ticketQuery) { setTickets([]); setLoadedQuery(null); }
       setError(e instanceof Error ? e.message : stableT('ticketsPage.loadFailed'));
     } finally {
       if (seq === fetchSeq.current) {
@@ -560,6 +568,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // or one that has since left it) is looked up directly, never swapped for
   // another ticket (sweep G10).
   const focusAbsent = inFocus && focusKey !== null && !focused;
+  const [lookupAttempt, setLookupAttempt] = useState(0); // a press of Retry
   // A held filter reads no list the ticket could be in, nor is there one after a failed read.
   const lookupReady = filterHeld || (!loading && (listIsCurrent || error !== undefined));
   // null = nothing to look up; 'missing' = lookup finished, caller cannot see it;
@@ -585,8 +594,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           if (siteFilter) params.set('siteId', siteFilter);
           const res = await fetchWithAuth(`/tickets?${params}`);
           if (res.ok) {
-            const rows = ((await res.json()) as { data?: TicketSummary[] }).data ?? [];
-            found = rows.find((r) => r.internalNumber?.toLowerCase() === key.toLowerCase()) ?? null;
+            const rows = ((await res.json()) as { data?: TicketSummary[] }).data;
+            if (Array.isArray(rows)) found = rows.find((r) => r.internalNumber?.toLowerCase() === key.toLowerCase()) ?? null;
+            else answered = false;
           } else answered = false;
         }
       } catch {
@@ -601,10 +611,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       }
     })();
     return () => { cancelled = true; };
-  }, [lookupReady, focusAbsent, focusKey, siteFilter]);
-  // Beside a list that failed too, the error with its Retry says more than "not in this view".
-  const lookupEnded = absentLookup?.key === focusKey && (absentLookup.status === 'missing' || (absentLookup.status === 'failed' && !error));
-  const absentNotice = focusAbsent && !focusTicketId && lookupEnded ? focusKey : null;
+  }, [lookupReady, focusAbsent, focusKey, siteFilter, lookupAttempt]);
+  const lookupEnded = focusAbsent && !focusTicketId && absentLookup?.key === focusKey ? absentLookup.status : null;
+  const absentNotice = lookupEnded === 'missing' ? focusKey : null;
+  // When the list failed too, its error with Retry stands for both.
+  const lookupFailed = lookupEnded === 'failed' && !error ? focusKey : null;
 
   // Where the focused ticket sits in the list: "3 of 9" and the j/k anchor.
   const focusIndex = focusTicketId ? tickets.findIndex((t) => t.id === focusTicketId) : -1;
@@ -686,19 +697,24 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     backToTriage();
   }, [backToTriage]);
 
-  const activeTicket = useMemo(() => tickets.find((tk) => tk.id === activeId) ?? null, [tickets, activeId]);
+  // The board's rows as they are on screen. An error, a held list or another
+  // tab's surface stands in their place while `tickets` still has the last ones:
+  // no key may act on those.
+  const liveTab = isLiveTab(tab);
+  const rowsShown = liveTab && !siteHeld && !filterHeld && !error;
+  const activeTicket = useMemo(() => (rowsShown && tickets.find((tk) => tk.id === activeId)) || null, [rowsShown, tickets, activeId]);
 
   // Triage j/k: move the active row (and DOM focus with it — roving tab stop),
   // announce it, never open it.
   const moveActive = useCallback((delta: 1 | -1) => {
-    if (tickets.length === 0) return;
+    if (!rowsShown || tickets.length === 0) return;
     const idx = activeTicket ? tickets.findIndex((tk) => tk.id === activeTicket.id) : -1;
     const next = tickets[idx < 0 ? 0 : Math.min(tickets.length - 1, Math.max(0, idx + delta))];
     if (!next) return;
     setActiveId(next.id);
     document.getElementById(queueOptionId(next.id))?.focus();
     setAnnouncement(queueAnnouncement(next, config, t));
-  }, [tickets, activeTicket, config, t]);
+  }, [rowsShown, tickets, activeTicket, config, t]);
 
   const assignMe = useCallback(async (target: TicketSummary | null) => {
     if (!target) return;
@@ -712,7 +728,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${target.id}/assign`, { method: 'POST', body: JSON.stringify({ assigneeId: userId }) }),
         errorFallback: t('ticketsPage.assignFailed'),
-        successMessage: t('ticketsPage.assignedToYou'),
+        successMessage: t('ticketsPage.assignedToYou', { number: ticketDisplayNumber(target) }),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
       patchTicketRow(target.id, { assignedTo: userId, assigneeName: me?.name ?? me?.email ?? null });
@@ -860,18 +876,17 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const onPrevious = () => { const next = stepTarget(-1); if (next) openFocus(next); };
   const onNext = () => { const next = stepTarget(1); if (next) openFocus(next); };
 
-  const unreadOnly = holds(filter, UNREAD);
-  const liveTab = tab !== 'review' && tab !== 'archived';
+  const unreadOnly = holds(filter, UNREAD, holdsOne);
   useQueueKeyboard({
     onMove: (delta) => (inFocus ? (delta === 1 ? onNext() : onPrevious()) : moveActive(delta)),
     onOpen: () => {
       if (inFocus) { if (nextOffer) openFocus(nextOffer.ticket); return; }
-      if (activeTicket && liveTab) openFocus(activeTicket);
+      if (activeTicket) openFocus(activeTicket);
     },
     onAssignMe: () => void assignMe(inFocus ? focused : activeTicket),
-    onFocusReply: () => (inFocus ? focusTicketId && requestCompose('reply') : liveTab && actFromBoard('reply')),
-    onFocusInternal: () => (inFocus ? focusTicketId && requestCompose('internal') : liveTab && actFromBoard('internal')),
-    onResolve: () => (inFocus ? (focusTicketId && setResolveToken((n) => n + 1)) : liveTab && actFromBoard('resolve')),
+    onFocusReply: () => (inFocus ? focusTicketId && requestCompose('reply') : actFromBoard('reply')),
+    onFocusInternal: () => (inFocus ? focusTicketId && requestCompose('internal') : actFromBoard('internal')),
+    onResolve: () => (inFocus ? (focusTicketId && setResolveToken((n) => n + 1)) : actFromBoard('resolve')),
     // Bulk selection lives on the board of the live queue tabs only.
     onToggleBulk: inFocus || !liveTab ? undefined : toggleActiveBulk,
     onEscape,
@@ -1012,6 +1027,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           <div className="min-h-0 flex-1 overflow-y-auto" data-testid="tickets-review-pane">
             <InboundReviewQueue onTotalChange={setReviewTotal} />
           </div>
+        ) : assigneeHeld ? (
+          <AssigneeHeldState onRemove={() => bar.setFilter(withoutAssignee(filter!))} />
         ) : filterHeld ? (
           <UnreadableFilterState onClear={bar.clearFilters} testId="tickets-filter-held" />
         ) : tab === 'archived' ? (
@@ -1099,7 +1116,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                   loading={loading}
                   config={config}
                   onClearFilters={filter || search ? bar.clearFilters : undefined}
-                  onClearUnreadReplies={unreadOnly ? () => bar.setFilter(withCondition(filter, UNREAD, false)) : undefined}
+                  onClearUnreadReplies={unreadOnly ? () => bar.setFilter(withCondition(filter, UNREAD, holdsOne, false)) : undefined}
                   bulkSelectedIds={bulkSelectedIds}
                   onToggleSelect={toggleBulkSelect}
                   selectionOff={selectionOff}
@@ -1202,6 +1219,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               <div className="flex h-full items-center justify-center text-sm text-muted-foreground" data-testid="tickets-no-selection">
                 {absentNotice ? (
                   <p role="status" data-testid="tickets-deeplink-absent">{t('ticketsPage.ticketNotInView', { number: absentNotice })}</p>
+                ) : lookupFailed ? (
+                  <div role="alert" className="text-center" data-testid="tickets-lookup-failed">
+                    <p>{t('ticketsPage.ticketNotLoaded', { number: lookupFailed })}</p>
+                    <button type="button" onClick={() => setLookupAttempt((n) => n + 1)} className="mt-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="tickets-lookup-failed-retry">{t('common:actions.retry')}</button>
+                  </div>
                 ) : error && !loading ? (
                   // The board's error pane is hidden in focus, and a ticket
                   // number cannot resolve without the list: say so here.

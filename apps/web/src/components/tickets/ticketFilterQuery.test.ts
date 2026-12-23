@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { listTicketsQuerySchema } from '@breeze/shared';
+import { fieldLookup } from '../shared/filter/fieldLookup';
 import { mayOffer, withCondition } from '../shared/filter/filterGroup';
+import { ticketFilterFields } from './ticketFilterCatalog';
 import { normalizeTicketFilter, ticketFilterSupports, ticketListQuery, ticketTypeOf } from './ticketFilterQuery';
 import type { LiveTab } from './ticketsPageHash';
 
@@ -15,6 +17,7 @@ const VIEW = { tab: 'open' as const, filter: null, search: '', sort: 'triage' as
 const query = (over: Partial<Parameters<typeof ticketListQuery>[0]> = {}) => ticketListQuery({ ...VIEW, ...over });
 
 const t = (key: string) => key;
+const { holdsOne } = fieldLookup(ticketFilterFields(t as Parameters<typeof ticketFilterFields>[0]));
 const reasons = (tab: LiveTab | 'archived', filter: FilterConditionGroup) => {
   const answer = ticketFilterSupports(t, tab)(filter);
   return answer.ok ? [] : answer.unsupported.map((u) => `${u.path.join('.')}: ${u.reason}`);
@@ -61,6 +64,10 @@ describe('ticketListQuery', () => {
   });
 });
 
+it('every field on offer has one value for each ticket', () => {
+  for (const { key } of ticketFilterFields(t as Parameters<typeof ticketFilterFields>[0])) expect(holdsOne(key), key).toBe(true);
+});
+
 describe('ticketFilterSupports', () => {
   it('refuses a second value where the endpoint takes one', () => {
     for (const [field, a, b] of [['priority', 'high', 'low'], ['category', CATEGORY, PERSON], ['assignee', PERSON, CATEGORY]] as const) {
@@ -75,8 +82,8 @@ describe('ticketFilterSupports', () => {
     (tab) => {
       const filter = all(is('assignee', PERSON));
       expect(reasons(tab, filter)).toEqual(['0: tickets:ticketsPage.assigneeLockedTitle']);
-      expect(mayOffer(ticketFilterSupports(t, tab), null, withCondition(null, is('assignee', PERSON)))).toBe(false);
-      expect(mayOffer(ticketFilterSupports(t, tab), null, withCondition(null, is('priority', 'high')))).toBe(true);
+      expect(mayOffer(ticketFilterSupports(t, tab), null, withCondition(null, is('assignee', PERSON), holdsOne))).toBe(false);
+      expect(mayOffer(ticketFilterSupports(t, tab), null, withCondition(null, is('priority', 'high'), holdsOne))).toBe(true);
     },
   );
 

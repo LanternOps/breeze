@@ -1,7 +1,6 @@
 components/admin/ThirdPartyCatalog.tsx
 components/ai-risk/RejectionDenialLog.tsx
 components/aiAgents/FixMemoryPage.tsx
-components/alerts/AlertList.tsx
 components/automations/AutomationList.tsx
 components/backup/BackupJobList.tsx
 components/backup/HypervDashboard.tsx

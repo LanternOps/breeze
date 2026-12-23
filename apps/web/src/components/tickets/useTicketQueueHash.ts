@@ -26,6 +26,11 @@ export const onFocusEntryFromBoard = (): boolean =>
 export type TabAccess = Record<'review' | 'archived', boolean | null>;
 export type HashPatch = Partial<QueueHash> & { push?: boolean };
 
+type View = Pick<QueueHash, 'sort' | 'filter' | 'unreadableFilter' | 'search' | 'showMerged'>;
+const viewOf = ({ sort, filter, unreadableFilter, showMerged }: QueueHash, search: string): View => ({ sort, filter, unreadableFilter, search, showMerged });
+const namesView = ({ sort, filter, unreadableFilter, search, showMerged }: View): boolean =>
+  sort !== 'triage' || filter !== null || unreadableFilter !== undefined || search !== '' || showMerged;
+
 export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: string; access: TabAccess }) {
   // One hook for the whole hash so an external change lands atomically (see QueueHash).
   const [queueHash, setQueueHash] = useHashState<QueueHash>(DEFAULT_QUEUE_HASH, parseQueueHash);
@@ -67,28 +72,25 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
   const pagePath = useRef<string | null>(null);
   useEffect(() => { pagePath.current = window.location.pathname + window.location.search; }, []);
 
-  // A link that names only a ticket (a notice, a mail) replaces the board's
-  // address: the board as it was left, to go back to. A site is not kept: it
-  // resolves from the address, by itself.
-  const leftBoard = useRef<HashPatch | null>(null);
+  // A link that names only a ticket (a notice, a mail) replaces the address of
+  // the board, or of the ticket open over it: the view that address held, to go
+  // back to. A site is not kept: it resolves from the address, by itself.
+  const leftBoard = useRef<View | null>(null);
   const written = useRef<QueueHash>(queueHash);
-  const before = useRef(queueHash);
+  const before = useRef({ hash: queueHash, view: viewOf(queueHash, searchText) });
   useIsomorphicLayoutEffect(() => {
     const from = before.current;
-    before.current = queueHash;
-    if (from === queueHash || written.current === queueHash) return;
-    // The same ticket's address read again, now with the queue in it.
-    if (from.selection !== null && from.selection === queueHash.selection) return;
-    const { selection, siteId, queue, sort, filter, unreadableFilter, search, showMerged } = queueHash;
-    const onlyTicket = selection !== null && siteId === undefined && !queue && sort === 'triage' && !filter
-      && unreadableFilter === undefined && !search && !showMerged;
+    before.current = { hash: queueHash, view: viewOf(queueHash, searchText) };
+    if (from.hash === queueHash || written.current === queueHash) return;
+    const sameTicket = queueHash.selection === from.hash.selection;
+    const onlyTicket = queueHash.selection !== null && queueHash.siteId === undefined && !namesView(viewOf(queueHash, queueHash.search))
+      // The ticket's own address, read again with the queue in it, still names only the ticket.
+      && (!queueHash.queue || sameTicket);
     if (!onlyTicket) leftBoard.current = null;
-    else if (from.selection === null && from.siteId === undefined) {
-      leftBoard.current = {
-        sort: from.sort, filter: from.filter, unreadableFilter: from.unreadableFilter, search: from.search, showMerged: from.showMerged,
-      };
-    }
-  }, [queueHash]);
+    else if (namesView(from.view)) leftBoard.current = from.view;
+    // From one ticket to the next the view of the first stays; a board without one leaves none.
+    else if (from.hash.selection === null) leftBoard.current = null;
+  }, [queueHash, searchText]);
 
   // Single writer for the hash: state and URL always move together. Omitted
   // fields keep their current values; a comment anchors only one navigation.
