@@ -24,8 +24,8 @@ function textForCode(t: TFunction<'remote'>, code: string): string {
 export function launchFailureText(t: TFunction<'remote'>, { step, reason, status, code }: LaunchFailure): string {
   if (reason === 'unreachable') return t('remote:browserDesktop.failed.tooLate');
   if (code) return textForCode(t, code);
-  // Creating a session answers 400 for a device that is not online, without a code.
-  if (step === 'create' && status === 400) return t('remote:browserDesktop.failed.offline');
+  // Creating a session answers 400, without a code, for a device in any status but online.
+  if (step === 'create' && status === 400) return t('remote:browserDesktop.failed.deviceStatus');
   if (status === 403) return t('remote:browserDesktop.failed.refused');
   if (status === 429) return t('remote:browserDesktop.failed.tooMany');
   if (status !== undefined && status >= 500) return t('remote:browserDesktop.failed.server');

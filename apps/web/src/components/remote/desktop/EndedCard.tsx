@@ -5,7 +5,7 @@ import { launchFailureText, type LaunchFailure } from './launchFailureText';
 import { BackToDevice, PRIMARY, StateCard } from './StateCard';
 
 export type Ended =
-  | { reason: 'operator' | 'replaced' | 'signed-out' | 'stall' | 'lost' }
+  | { reason: 'operator' | 'replaced' | 'signed-out' | 'stall' | 'lost' | 'crashed' }
   | { reason: 'failed'; failure: LaunchFailure };
 
 export function endedTitle(t: TFunction<'remote'>, { reason }: Ended): string {
@@ -15,6 +15,7 @@ export function endedTitle(t: TFunction<'remote'>, { reason }: Ended): string {
     case 'signed-out': return t('browserDesktop.ended.signedOutTitle');
     case 'stall': return t('browserDesktop.ended.stallTitle');
     case 'lost': return t('browserDesktop.ended.lostTitle');
+    case 'crashed': return t('browserDesktop.ended.crashedTitle');
     case 'failed': return t('browserDesktop.failed.title');
   }
 }
@@ -26,6 +27,7 @@ export function endedBody(t: TFunction<'remote'>, ended: Ended): string {
     case 'signed-out': return t('browserDesktop.ended.signedOut');
     case 'stall': return t('browserDesktop.ended.stall');
     case 'lost': return t('browserDesktop.ended.lost');
+    case 'crashed': return t('browserDesktop.ended.crashed');
     case 'failed': return launchFailureText(t, ended.failure);
   }
 }

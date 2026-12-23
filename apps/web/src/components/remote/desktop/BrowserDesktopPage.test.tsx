@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useEffect, type ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runLogoutHooks } from '@/stores/logoutHooks';
 import { useAuthStore, type User } from '@/stores/auth';
@@ -12,6 +13,11 @@ const mocks = vi.hoisted(() => ({
   connectWebRTC: vi.fn(),
   runMediaPreflight: vi.fn(),
   stopReplay: vi.fn(async () => {}),
+  captureException: vi.fn(),
+  clearBreadcrumbs: vi.fn(),
+  /** Makes a part of the component throw while it is set. */
+  renderError: null as Error | null,
+  effectError: null as Error | null,
   watchdogs: [] as { onTerminal(kind: 'decode' | 'present' | 'stall'): void }[],
 }));
 // The real component and the real host, down to the peer connection.
@@ -24,6 +30,16 @@ vi.mock('../../../../../../packages/remote-desktop-ui/src/trustedInput', async (
   ...(await importOriginal<object>()),
   dropUntrustedEvents: () => () => {},
 }));
+vi.mock('../../../../../../packages/remote-desktop-ui/src/components/ViewerToolbar', async (importOriginal) => {
+  const { default: Real } = await importOriginal<{ default: ComponentType<object> }>();
+  return {
+    default: (props: object) => {
+      if (mocks.renderError) throw mocks.renderError;
+      useEffect(() => { if (mocks.effectError) throw mocks.effectError; }, []);
+      return <Real {...props} />;
+    },
+  };
+});
 vi.mock('@/lib/remoteDesktop/mediaPreflight', () => ({ runMediaPreflight: mocks.runMediaPreflight }));
 // The real watchdog; the test keeps what it reports to.
 vi.mock('@/lib/remoteDesktop/mediaWatchdog', async (importOriginal) => {
@@ -36,7 +52,12 @@ vi.mock('@/lib/remoteDesktop/mediaWatchdog', async (importOriginal) => {
     },
   };
 });
-vi.mock('@sentry/astro', () => ({ getReplay: () => ({ stop: mocks.stopReplay }), captureMessage: vi.fn(), captureException: vi.fn() }));
+vi.mock('@sentry/astro', () => ({
+  getReplay: () => ({ stop: mocks.stopReplay }),
+  captureMessage: vi.fn(),
+  captureException: mocks.captureException,
+  getIsolationScope: () => ({ clearBreadcrumbs: mocks.clearBreadcrumbs }),
+}));
 
 import BrowserDesktopPage from './BrowserDesktopPage';
 import { SETTLE_MS } from './StateCard';
@@ -144,6 +165,8 @@ beforeEach(() => {
     calls.push({ step, url, init });
     return replies[step]();
   }));
+  mocks.renderError = null;
+  mocks.effectError = null;
   mocks.stopReplay.mockImplementation(async () => {});
   mocks.runMediaPreflight.mockResolvedValue({ ok: true, engine: 'chromium' });
   mocks.connectWebRTC.mockImplementation(async (_auth: unknown, callbacks: (typeof webrtc)[number]) => {
@@ -299,10 +322,12 @@ describe('Connect', () => {
     replies.mint = mint.reply;
     await openReady();
     const button = screen.getByTestId('browser-desktop-connect');
+    const added = vi.spyOn(window, 'addEventListener');
     // Both before React draws the next state, as a fast double-click can be.
     act(() => { button.click(); button.click(); });
     await flush();
     expect(count('create')).toBe(1);
+    expect(added.mock.calls.filter(([type]) => type === 'pageshow')).toHaveLength(1);
     // The second half of a slower double-click lands on what replaced the button.
     await click('browser-desktop-cancel');
     screen.getByTestId('browser-desktop-connecting');
@@ -460,6 +485,168 @@ describe('no session stays behind', () => {
   });
 });
 
+describe('an error while the component renders', () => {
+  const SECRETS = `${CODE} ${TOKEN} PC-1`;
+  const crash = () => Object.assign(new TypeError(`broke with ${SECRETS}`), { cause: SECRETS });
+
+  const expectEndedOnce = async () => {
+    await flush();
+    expect(screen.getByTestId('browser-desktop-ended')).toHaveAttribute('data-reason', 'crashed');
+    expect(screen.getByTestId('browser-desktop-connect-again')).toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent(text.ended.crashedTitle);
+    expect(document.title).toBe('Remote Desktop | Breeze RMM');
+    expect(ends()).toBe(1);
+    // Whatever follows does not end it again.
+    window.dispatchEvent(new Event('pagehide'));
+    cleanup();
+    await flush();
+    expect(ends()).toBe(1);
+  };
+
+  it('at the first render: ends the session once and shows the card', async () => {
+    mocks.renderError = crash();
+    await openReady();
+    await click('browser-desktop-connect');
+    await expectEndedOnce();
+    expect(mocks.connectWebRTC).not.toHaveBeenCalled();
+  });
+
+  it('right after the first render, when the component already holds the session: ends it once', async () => {
+    mocks.effectError = crash();
+    await openReady();
+    await click('browser-desktop-connect');
+    await expectEndedOnce();
+  });
+
+  it('at a later render: ends the session once and shows the card', async () => {
+    await openConnected();
+    mocks.renderError = crash();
+    act(() => { webrtc.at(-1)!.onDisconnected(); });
+    await expectEndedOnce();
+  });
+
+  it('Connect again works after it', async () => {
+    mocks.renderError = crash();
+    await openReady();
+    await click('browser-desktop-connect');
+    mocks.renderError = null;
+    await settle();
+    await click('browser-desktop-connect-again');
+    screen.getByTestId('browser-desktop-connected');
+    expect(created).toBe(2);
+    expect(ends()).toBe(1);
+  });
+
+  it('is reported with where it happened, without the code, the token or the device name', async () => {
+    mocks.captureException.mockClear();
+    mocks.clearBreadcrumbs.mockClear();
+    mocks.renderError = crash();
+    const { stack } = mocks.renderError;
+    await openReady();
+    await click('browser-desktop-connect');
+    expect(mocks.captureException).toHaveBeenCalledTimes(1);
+    const [reported, context] = mocks.captureException.mock.calls[0]! as [Error, unknown];
+    expect(reported.name).toBe('TypeError');
+    const frame = stack!.split('\n').find((line) => line.trim().startsWith('at '))!;
+    expect(reported.stack).toContain(frame);
+    const sent = [reported.name, reported.message, reported.stack, String(reported.cause), JSON.stringify(context)].join(' ');
+    expect(sent).not.toMatch(new RegExp(SECRETS.split(' ').join('|')));
+    // React has logged the raw error by now, and the console is a breadcrumb.
+    expect(mocks.clearBreadcrumbs.mock.invocationCallOrder[0]).toBeLessThan(mocks.captureException.mock.invocationCallOrder[0]!);
+  });
+});
+
+describe('an end request that the server refuses', () => {
+  const expectQuiet = async () => {
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(ends()).toBe(1);
+    expect(screen.getByTestId('browser-desktop-ended')).toHaveAttribute('data-reason', 'signed-out');
+    expect(screen.queryAllByRole('alert')).toEqual([]);
+  };
+  beforeEach(() => {
+    replies['viewer-end'] = () => json({ error: 'PROSE' }, 401);
+    replies.end = () => json({ error: 'PROSE' }, 401);
+  });
+
+  it('after a sign-out: no error, no second try, and the connection is closed', async () => {
+    render(<ToastContainer />);
+    await openConnected();
+    const { close } = await mocks.connectWebRTC.mock.results.at(-1)!.value as { close: () => void };
+    act(() => { runLogoutHooks(); });
+    await flush();
+    expect(count('viewer-end')).toBe(1);
+    expect(close).toHaveBeenCalled();
+    await expectQuiet();
+  });
+
+  it('for a session that no component took over: no error, no second try', async () => {
+    render(<ToastContainer />);
+    // Signed out between the last answer and the component.
+    const { json: read } = Response.prototype;
+    replies.exchange = () => Object.assign(json({ accessToken: TOKEN }), {
+      async json(this: Response) {
+        const body: unknown = await read.call(this);
+        void (async () => { for (let i = 0; i < gap; i += 1) await Promise.resolve(); runLogoutHooks(); })();
+        return body;
+      },
+    });
+    let gap = 0;
+    let unused = 0;
+    for (gap = 0; gap < 14; gap += 1) {
+      calls = [];
+      mocks.connectWebRTC.mockClear();
+      const { unmount } = await openReady();
+      await click('browser-desktop-connect');
+      await flush();
+      if (count('viewer-end') === 1 && count('end') === 0 && mocks.connectWebRTC.mock.calls.length === 0) {
+        unused += 1;
+        await expectQuiet();
+      }
+      unmount();
+    }
+    expect(unused).toBeGreaterThan(0);
+  });
+});
+
+describe('the host of a session', () => {
+  /** How many hosts listen to the window. */
+  const listening = () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const pageshow = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([type]) => type === 'pageshow').length;
+    return () => pageshow(add) - pageshow(remove);
+  };
+
+  it('lets go of the page when it unmounts', async () => {
+    const hosts = listening();
+    const { unmount } = await openConnected();
+    expect(hosts()).toBe(1);
+    unmount();
+    expect(hosts()).toBe(0);
+  });
+
+  it('lets go before the next session starts', async () => {
+    const hosts = listening();
+    await openConnected();
+    await click('browser-desktop-end');
+    await settle();
+    await click('browser-desktop-connect-again');
+    screen.getByTestId('browser-desktop-connected');
+    expect(created).toBe(2);
+    expect(hosts()).toBe(1);
+  });
+
+  it('leaving within the site is through before the router swaps the page', async () => {
+    await openConnected();
+    // Outside act, as the router does it: nothing may be left for later.
+    document.dispatchEvent(new Event('astro:before-swap'));
+    expect(screen.queryByTestId('browser-desktop-connected')).toBeNull();
+    screen.getByTestId('browser-desktop-ended');
+    await flush();
+    expect(ends()).toBe(1);
+  });
+});
+
 describe('an abandoned launch', () => {
   // The server ends the older session of a device when a new one is created, so
   // an abandoned create that arrives last would end the one in use.
@@ -491,7 +678,9 @@ describe('a connection that is lost for good', () => {
     expect(screen.getByRole('status')).toHaveTextContent(text.connected.problem);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await flush();
-    expect(screen.getByTestId('browser-desktop-ended')).toHaveAttribute('data-reason', 'lost');
+    const card = screen.getByTestId('browser-desktop-ended');
+    expect(card).toHaveAttribute('data-reason', 'lost');
+    expect(card).toHaveTextContent('The session has ended or the connection was lost. If you did not expect this, check that the device is online.');
     expect(ends()).toBe(1);
   });
 
@@ -529,17 +718,18 @@ describe('an error the component recovered from', () => {
 
 describe('a failed launch', () => {
   const refusals: [string, Step, Reply, string][] = [
-    ['offline device', 'create', () => json({ error: 'PROSE', deviceStatus: 'offline' }, 400), text.failed.offline],
+    ['offline device', 'create', () => json({ error: 'PROSE', deviceStatus: 'offline' }, 400), "This device can't start a session right now. It may be offline, updating or in maintenance. Check its status on the device page."],
+    ['400 when the code is minted', 'mint', () => json({ error: 'PROSE' }, 400), text.failed.general],
     ['no remote access permission', 'create', () => json({ error: 'PROSE', code: 'REMOTE_ACCESS_PERMISSION_REQUIRED' }, 403), text.failed.permission],
     ['no access to the site', 'create', () => json({ error: 'PROSE', code: 'ACCESS_DENIED' }, 403), text.failed.noAccess],
     ['unknown device', 'create', () => json({ error: 'PROSE', code: 'NOT_FOUND' }, 404), text.failed.noAccess],
-    ['policy', 'create', () => json({ error: 'PROSE', code: 'REMOTE_ACCESS_POLICY_DENIED' }, 403), text.failed.policy],
+    ['policy', 'create', () => json({ error: 'PROSE', code: 'REMOTE_ACCESS_POLICY_DENIED' }, 403), 'Remote access to this device is not allowed right now. Try again in a moment. If it stays this way, ask an administrator to check the remote access policy.'],
     ['policy, when the code is minted', 'mint', () => json({ error: 'PROSE', code: 'REMOTE_ACCESS_POLICY_DENIED' }, 403), text.failed.policy],
     ['refused without a code', 'create', () => json({ error: 'TRUST_RESTRICTED' }, 403), text.failed.refused],
     ['parked device', 'create', () => json({ error: 'PROSE', code: 'DEVICE_PENDING_ASSIGNMENT' }, 403), text.failed.unassigned],
     ['MFA', 'create', () => json({ error: 'PROSE', code: 'MFA_REQUIRED' }, 403), text.failed.mfa],
     ['old agent', 'create', () => json({ error: 'PROSE', code: 'agent_upgrade_required' }, 503), text.failed.agentUpdate],
-    ['too many sessions', 'create', () => json({ error: 'PROSE' }, 429), text.failed.tooMany],
+    ['too many sessions or requests', 'create', () => json({ error: 'PROSE' }, 429), 'Too many sessions or requests. Wait a moment, or end a session that is still open.'],
     ['server trouble', 'mint', () => json({ error: 'PROSE' }, 503), text.failed.server],
     ['lease unavailable', 'create', () => json({ error: 'PROSE', code: 'lease_unavailable' }, 503), text.failed.server],
     ['refused exchange', 'exchange', () => json({ error: 'PROSE' }, 401), text.failed.general],
@@ -688,6 +878,9 @@ describe('keyboard and screen reader', () => {
     await openConnected();
     act(() => { signOutElsewhere(); });
     await flush();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('You were signed out');
+    // Another tab or the inactivity limit can have done it.
+    expect(screen.getByTestId('browser-desktop-ended')).not.toHaveTextContent(/you signed out/i);
     expect(screen.queryByTestId('browser-desktop-connect-again')).toBeNull();
     expect(screen.getByTestId('browser-desktop-sign-in')).toHaveAttribute('href', `/login?next=${encodeURIComponent(`/remote/desktop/${DEVICE}`)}`);
   });

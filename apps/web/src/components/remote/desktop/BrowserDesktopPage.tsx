@@ -12,6 +12,7 @@ import { parseBrowserDesktopFragment } from '@/lib/remoteDesktopUrls';
 import { recordDeliberateActivity } from '@/lib/sessionActivity';
 import { useBrowserDesktopGate } from '@/stores/featuresStore';
 import { EndedCard, endedBody, endedTitle, type Ended } from './EndedCard';
+import { SessionErrorBoundary } from './SessionErrorBoundary';
 import { BackToDevice, PRIMARY, SECONDARY, StateCard } from './StateCard';
 import { UnsupportedBrowserCard, unsupportedTitle, type UnsupportedVariant } from './UnsupportedBrowserCard';
 
@@ -31,6 +32,8 @@ interface Run {
   /** `launching`: the launch ends it. `live`: the component does. `over`: it was ended. */
   phase: 'launching' | 'live' | 'over';
   overAt: number;
+  /** The component holds the session, so its unmount ends it. */
+  adopted: boolean;
   /** The component lost the session or could not set it up, and has not connected since. */
   failed: boolean;
   pageTitle: string;
@@ -55,7 +58,10 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
     const deps = createLaunchDeps();
     return {
       launch: createLaunchController(deps),
-      /** Ends a session that no component took over. The viewer token still works after a sign-out. */
+      /**
+       * Ends a session that no component took over. After a sign-out the server may refuse this, and
+       * then ends the session itself. One that the component has ends all the same: the page closes its connection.
+       */
       endUnused: ({ sessionId, accessToken }: AuthenticatedConnectionParams) => {
         deps.endWithViewerToken(sessionId, accessToken).catch(warnNotEnded);
       },
@@ -124,7 +130,7 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
     }
 
     const host = createBrowserHost({ deviceId });
-    const started: Run = { host, phase: 'launching', overAt: 0, failed: false, pageTitle: document.title };
+    const started: Run = { host, phase: 'launching', overAt: 0, adopted: false, failed: false, pageTitle: document.title };
     run.current = started;
 
     // At once: a sign-out before the component is up would be lost otherwise.
@@ -152,6 +158,12 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
       unregisterSession(during);
     };
 
+    const { track } = host.sessionEnd;
+    host.sessionEnd.track = (auth) => {
+      if (auth) started.adopted = true;
+      return track(auth);
+    };
+
     setView({ kind: 'connecting' });
     const outcome = await launch.connect({ deviceId });
 
@@ -176,10 +188,13 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
       problem: false,
       connection: { kind: 'authorized', auth, deviceId, hostname, osType, ...parseBrowserDesktopFragment(window.location.hash) },
     }));
+    // It failed before it got that far. React throws no such error here; the boundary has shown the card.
+    if (!started.adopted) endUnused(auth);
   };
 
   const finishCurrent = useCallback((next: View) => { if (run.current) finish(run.current, next); }, [finish]);
   const onEnded = useCallback((reason: EndedReason) => finishCurrent(viewOfEnd(reason)), [finishCurrent]);
+  const onCrash = useCallback(() => finishCurrent({ kind: 'ended', reason: 'crashed' }), [finishCurrent]);
   // The component's own card closes with this too, after an error or an end by the server.
   const onDisconnect = useCallback(() => {
     finishCurrent({ kind: 'ended', reason: run.current?.failed ? 'lost' : 'operator' });
@@ -279,7 +294,9 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
             </div>
             {/* The component is as high as the screen by itself. */}
             <div className="min-h-0 flex-1 [&>div]:h-full">
-              <DesktopViewer connection={view.connection} host={view.host} onDisconnect={onDisconnect} onError={onError} onEnded={onEnded} />
+              <SessionErrorBoundary onCrash={onCrash}>
+                <DesktopViewer connection={view.connection} host={view.host} onDisconnect={onDisconnect} onError={onError} onEnded={onEnded} />
+              </SessionErrorBoundary>
             </div>
           </main>
         );
