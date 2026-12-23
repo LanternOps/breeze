@@ -142,7 +142,7 @@ func TestHangingFsyncOfTheStoreHoldsUpNothingElse(t *testing.T) {
 		t.Fatal("no frame is read")
 	}
 	within(t, hangs, "the session", func() { p.commandJournal.Session() })
-	within(t, hangs, "the heartbeat", func() {
+	p.within(t, hangs, "the heartbeat", func() {
 		p.takePolled([]Command{{ID: uuid.NewString(), Type: deliveryTestType}})
 	})
 	awaitCond(t, "the refusal", func() bool {
@@ -190,18 +190,18 @@ func TestQuestionsToAHangingStoreAreAnswered(t *testing.T) {
 	p.commandJournal.store.setWait(200 * time.Millisecond)
 	hung, release := hangLog(t)
 	first := make(chan struct{})
-	go func() {
+	p.background(func() {
 		defer close(first)
 		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
-	}()
+	})
 	<-hung
 	<-first
 	within(t, hangs, "the orphan watch", func() { p.commandJournal.RecoverOne(uuid.NewString(), p.resultOutbox) })
 	id := uuid.NewString()
-	within(t, hangs, "a command", func() { p.takePolled([]Command{{ID: id, Type: deliveryTestType}}); p.drainPool(t) })
+	p.within(t, hangs, "a command", func() { p.takePolled([]Command{{ID: id, Type: deliveryTestType}}); p.drainPool(t) })
 	p.wantRuns(t, id, 1)
 	p.StopAcceptingCommands()
-	within(t, hangs, "a refusal", func() {
+	p.within(t, hangs, "a refusal", func() {
 		if res := p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType}); res.Error != shuttingDownError {
 			t.Errorf("answered %+v", res)
 		}
