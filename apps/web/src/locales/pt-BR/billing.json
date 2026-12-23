@@ -513,6 +513,10 @@
       "created": "Modelo criado",
       "archiveError": "Falha ao arquivar o modelo",
       "archiveSuccess": "Modelo arquivado",
+      "restore": "Restaurar",
+      "restoreNamed": "Restaurar {{name}}",
+      "restoreError": "Falha ao restaurar o modelo",
+      "restoreSuccess": "“{{name}}” está ativo novamente",
       "columns": {
         "name": "Nome",
         "owner": "Proprietário",
@@ -619,7 +623,7 @@
       "autoVariables": "Variáveis automáticas",
       "manualVariables": "Variáveis manuais",
       "noManualVariables": "Nenhuma detectada",
-      "archivedNotice": "Este modelo está arquivado. Novas versões não podem ser adicionadas.",
+      "archivedNotice": "Este modelo está arquivado. Novas versões só podem ser adicionadas depois que você o restaurar.",
       "saveError": "Falha ao salvar a versão de rascunho",
       "saveSuccess": "Versão de rascunho salva",
       "uploadError": "Falha ao enviar o PDF",
@@ -773,7 +777,7 @@
       "oneOrganization": "Uma organização",
       "archiveConfirm": {
         "title": "Arquivar este modelo de acordo?",
-        "message": "“{{name}}” não pode mais ser adicionado a orçamentos nem enviado para assinatura. Os orçamentos e as solicitações de assinatura já enviados o mantêm. Em um orçamento em rascunho, o bloco de acordo dele não pode mais ser editado. No momento, o Breeze não consegue recuperar um modelo arquivado.",
+        "message": "“{{name}}” não pode mais ser adicionado a orçamentos nem enviado para assinatura. Os orçamentos e as solicitações de assinatura já enviados o mantêm. Em um orçamento em rascunho, o bloco de acordo dele não pode mais ser editado. Você pode restaurá-lo depois.",
         "usageReading": "Verificando o que usa este modelo…",
         "usageNotCounted": "As solicitações de acordo que aguardam assinatura não são contadas.",
         "usageUnknown": "Não foi possível verificar onde este modelo é usado.",

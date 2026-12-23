@@ -513,6 +513,10 @@
       "created": "Şablon oluşturuldu",
       "archiveError": "Şablon arşivlenemedi",
       "archiveSuccess": "Şablon arşivlendi",
+      "restore": "Geri yükle",
+      "restoreNamed": "{{name}} şablonunu geri yükle",
+      "restoreError": "Şablon geri yüklenemedi",
+      "restoreSuccess": "“{{name}}” yeniden etkin",
       "columns": {
         "name": "Ad",
         "owner": "Sahip",
@@ -619,7 +623,7 @@
       "autoVariables": "Otomatik değişkenler",
       "manualVariables": "Manüel değişkenler",
       "noManualVariables": "Hiçbiri algılanmadı",
-      "archivedNotice": "Bu şablon arşivlendi. Yeni sürümler eklenemez.",
+      "archivedNotice": "Bu şablon arşivlendi. Geri yükleyene kadar yeni sürüm eklenemez.",
       "saveError": "Taslak sürüm kaydedilemedi",
       "saveSuccess": "Taslak sürüm kaydedildi",
       "uploadError": "PDF yüklenemedi",
@@ -773,7 +777,7 @@
       "oneOrganization": "Tek kuruluş",
       "archiveConfirm": {
         "title": "Bu anlaşma şablonu arşivlensin mi?",
-        "message": "“{{name}}” artık tekliflere eklenemez ve imzaya gönderilemez. Daha önce gönderilmiş teklifler ve imza istekleri onu korur. Taslak bir teklifte anlaşma bloğu artık düzenlenemez. Breeze şu anda arşivlenmiş bir şablonu geri getiremez.",
+        "message": "“{{name}}” artık tekliflere eklenemez ve imzaya gönderilemez. Daha önce gönderilmiş teklifler ve imza istekleri onu korur. Taslak bir teklifte anlaşma bloğu artık düzenlenemez. Şablonu daha sonra geri yükleyebilirsiniz.",
         "usageReading": "Bu şablonu nelerin kullandığı denetleniyor…",
         "usageNotCounted": "İmza bekleyen anlaşma istekleri sayılmaz.",
         "usageUnknown": "Bu şablonun nerede kullanıldığı denetlenemedi.",

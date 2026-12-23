@@ -23,6 +23,7 @@ const api = vi.hoisted(() => ({
   getTemplateVersion: vi.fn(),
   getTemplateUsage: vi.fn(),
   archiveContractTemplate: vi.fn(),
+  restoreContractTemplate: vi.fn(),
   updateContractTemplate: vi.fn(),
 }));
 vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
@@ -418,6 +419,18 @@ describe('AgreementTemplateEditor', () => {
     // A draft can no longer be published on an archived template either.
     expect(screen.queryByTestId('template-version-publish')).not.toBeInTheDocument();
     expect(screen.getByTestId('template-archived-notice')).toBeInTheDocument();
+  });
+
+  it('restores an archived template from its header, names it, and shows what can be done again', async () => {
+    api.getContractTemplate.mockResolvedValueOnce(resp({ data: activeTemplate({ status: 'archived' }) }));
+    api.restoreContractTemplate.mockResolvedValue(resp({ data: { ok: true } }));
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    fireEvent.click(await screen.findByTestId('agreement-template-restore'));
+    expect(await screen.findByTestId('template-add-version-btn')).toBeInTheDocument();
+    expect(screen.queryByTestId('agreement-template-restore')).toBeNull();
+    expect(screen.queryByTestId('template-archived-notice')).toBeNull();
+    expect(api.restoreContractTemplate.mock.calls).toEqual([['tpl-1']]);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Acme SOW') }));
   });
   it('shows the usage line from the usage endpoint', async () => {
     api.getTemplateUsage.mockResolvedValue(resp({ data: { quoteCount: 3, signedCount: 7 } }));

@@ -513,6 +513,10 @@
       "created": "Plantilla creada",
       "archiveError": "No se pudo archivar la plantilla",
       "archiveSuccess": "Plantilla archivada",
+      "restore": "Restaurar",
+      "restoreNamed": "Restaurar {{name}}",
+      "restoreError": "No se pudo restaurar la plantilla",
+      "restoreSuccess": "«{{name}}» está activa de nuevo",
       "columns": {
         "name": "Nombre",
         "owner": "Propietario",
@@ -619,7 +623,7 @@
       "autoVariables": "Variables automáticas",
       "manualVariables": "Variables manuales",
       "noManualVariables": "Ninguna detectada",
-      "archivedNotice": "Esta plantilla está archivada. No se pueden agregar nuevas versiones.",
+      "archivedNotice": "Esta plantilla está archivada. No se pueden agregar nuevas versiones hasta que la restaures.",
       "saveError": "No se pudo guardar la versión borrador",
       "saveSuccess": "Versión borrador guardada",
       "uploadError": "No se pudo subir el PDF",
@@ -773,7 +777,7 @@
       "oneOrganization": "Una organización",
       "archiveConfirm": {
         "title": "¿Archivar esta plantilla de acuerdo?",
-        "message": "«{{name}}» ya no se puede agregar a cotizaciones ni enviar para firma. Las cotizaciones y solicitudes de firma ya enviadas la conservan. En una cotización en borrador, su bloque de acuerdo ya no se puede editar. Por ahora Breeze no puede recuperar una plantilla archivada.",
+        "message": "«{{name}}» ya no se puede agregar a cotizaciones ni enviar para firma. Las cotizaciones y solicitudes de firma ya enviadas la conservan. En una cotización en borrador, su bloque de acuerdo ya no se puede editar. Puedes restaurarla más adelante.",
         "usageReading": "Comprobando qué usa esta plantilla…",
         "usageNotCounted": "No se cuentan las solicitudes de acuerdo que esperan una firma.",
         "usageUnknown": "No se pudo comprobar dónde se usa esta plantilla.",

@@ -513,6 +513,10 @@
       "created": "Template created",
       "archiveError": "Failed to archive the template",
       "archiveSuccess": "Template archived",
+      "restore": "Restore",
+      "restoreNamed": "Restore {{name}}",
+      "restoreError": "Failed to restore the template",
+      "restoreSuccess": "“{{name}}” is active again",
       "columns": {
         "name": "Name",
         "owner": "Owner",
@@ -619,7 +623,7 @@
       "autoVariables": "Auto variables",
       "manualVariables": "Manual variables",
       "noManualVariables": "None detected",
-      "archivedNotice": "This template is archived. New versions cannot be added.",
+      "archivedNotice": "This template is archived. New versions cannot be added until you restore it.",
       "saveError": "Failed to save the draft version",
       "saveSuccess": "Draft version saved",
       "uploadError": "Failed to upload the PDF",
@@ -773,7 +777,7 @@
       "oneOrganization": "One organization",
       "archiveConfirm": {
         "title": "Archive this agreement template?",
-        "message": "“{{name}}” can no longer be added to quotes or sent for signature. Quotes and signature requests already sent keep it. In a draft quote its agreement block can no longer be edited. Breeze cannot bring an archived template back today.",
+        "message": "“{{name}}” can no longer be added to quotes or sent for signature. Quotes and signature requests already sent keep it. In a draft quote its agreement block can no longer be edited. You can restore it later.",
         "usageReading": "Checking what uses this template…",
         "usageNotCounted": "Agreement requests that are waiting for a signature are not counted.",
         "usageUnknown": "We couldn't check what this template is used by.",

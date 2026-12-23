@@ -513,6 +513,10 @@
       "created": "Template creato",
       "archiveError": "Impossibile archiviare il template",
       "archiveSuccess": "Template archiviato",
+      "restore": "Ripristina",
+      "restoreNamed": "Ripristina {{name}}",
+      "restoreError": "Impossibile ripristinare il template",
+      "restoreSuccess": "“{{name}}” è di nuovo attivo",
       "columns": {
         "name": "Nome",
         "owner": "Proprietario",
@@ -619,7 +623,7 @@
       "autoVariables": "Variabili automatiche",
       "manualVariables": "Variabili manuali",
       "noManualVariables": "Nessuna rilevata",
-      "archivedNotice": "Questo template è archiviato. Non è possibile aggiungere nuove versioni.",
+      "archivedNotice": "Questo template è archiviato. Non è possibile aggiungere nuove versioni finché non lo ripristini.",
       "saveError": "Impossibile salvare la versione in bozza",
       "saveSuccess": "Versione in bozza salvata",
       "uploadError": "Impossibile caricare il PDF",
@@ -773,7 +777,7 @@
       "oneOrganization": "Una organizzazione",
       "archiveConfirm": {
         "title": "Archiviare questo modello di accordo?",
-        "message": "“{{name}}” non può più essere aggiunto ai preventivi né inviato per la firma. I preventivi e le richieste di firma già inviati lo conservano. In una bozza di preventivo il suo blocco accordo non può più essere modificato. Al momento Breeze non può ripristinare un modello archiviato.",
+        "message": "“{{name}}” non può più essere aggiunto ai preventivi né inviato per la firma. I preventivi e le richieste di firma già inviati lo conservano. In una bozza di preventivo il suo blocco accordo non può più essere modificato. Potrai ripristinarlo in seguito.",
         "usageReading": "Verifica di cosa usa questo modello…",
         "usageNotCounted": "Le richieste di accordo in attesa di firma non sono conteggiate.",
         "usageUnknown": "Impossibile verificare dove viene usato questo modello.",

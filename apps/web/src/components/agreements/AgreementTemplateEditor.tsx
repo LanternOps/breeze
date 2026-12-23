@@ -21,6 +21,7 @@ import {
   getContractTemplate,
   getTemplateUsage,
   archiveContractTemplate,
+  restoreContractTemplate,
   updateContractTemplate,
   createTemplateVersion,
   uploadTemplateVersion,
@@ -230,6 +231,18 @@ function TemplateEditorBody({ templateId }: Props) {
     });
   };
 
+  const restore = () => change(t('contracts.templatesTab.restoreError'), async () => {
+    await runAction({
+      request: () => restoreContractTemplate(templateId),
+      errorFallback: t('contracts.templatesTab.restoreError'),
+      successMessage: t('contracts.templatesTab.restoreSuccess', { name: detail?.name ?? '' }),
+      suppressErrorToast: isUnknownOutcome,
+      parseSuccess: requireApiAnswer,
+      onUnauthorized: UNAUTHORIZED,
+    });
+    await load();
+  });
+
   const archived = detail?.status === 'archived';
   // Un-saved edits in the body buffer. Publishing while dirty would publish the
   // previously-stored draft, not what's on screen — block it and prompt a save.
@@ -415,6 +428,17 @@ function TemplateEditorBody({ templateId }: Props) {
             </span>
           )}
         </div>
+        {archived && (
+          <button
+            type="button"
+            onClick={() => void restore()}
+            disabled={busy}
+            data-testid="agreement-template-restore"
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+          >
+            {t('contracts.templatesTab.restore')}
+          </button>
+        )}
         {!archived && (
           <div className="flex flex-wrap items-center gap-2">
             <button
