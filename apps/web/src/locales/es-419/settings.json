@@ -1892,6 +1892,28 @@
     "namePlaceholder": "Soporte",
     "connect": "Conectar"
   },
+  "imapMailbox": {
+    "title": "Buzones IMAP",
+    "description": "Verifica y guarda un buzón de soporte alojado en tu propio servidor. Esta versión no importa correos.",
+    "unavailable": "El operador del servidor desactivó la configuración de IMAP.",
+    "loadFailed": "No se pudieron cargar los buzones IMAP.",
+    "verified": "Conexión verificada",
+    "add": "Agregar buzón IMAP",
+    "edit": "Editar conexión",
+    "address": "Dirección del buzón",
+    "host": "Nombre de host IMAP",
+    "username": "Nombre de usuario IMAP",
+    "password": "Contraseña de aplicación IMAP",
+    "folder": "Carpeta IMAP",
+    "save": "Probar y guardar",
+    "cancel": "Cancelar",
+    "saved": "Se verificó y guardó la conexión IMAP.",
+    "saveFailed": "No se pudo guardar la conexión IMAP.",
+    "disable": "Desactivar buzón",
+    "disableDescription": "Se eliminará la contraseña de aplicación guardada. Tendrás que volver a ingresarla para reconectar el buzón.",
+    "disabled": "Buzón desactivado",
+    "disableFailed": "No se pudo desactivar el buzón IMAP."
+  },
   "gmailMailbox": {
     "title": "Buzón de soporte de Google Workspace",
     "description": "Conecta un buzón de Google Workspace para que los correos de los clientes se conviertan en tickets. Se usa la delegación en todo el dominio, así que no hay cambios de MX ni de reenvío, ni redirección OAuth.",

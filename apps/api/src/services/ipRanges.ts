@@ -322,11 +322,16 @@ const BLOCKED_V6_RANGES: ReadonlyArray<{
     category: 'loopback',
     match: (g) => g.slice(0, 7).every((x) => x === 0) && g[7] === 1
   },
-  // EC2 IMDS over IPv6 must remain blocked when private networking is allowed.
+  // IPv6 cloud metadata must remain blocked when private networking is allowed.
   {
     cidr: 'fd00:ec2::254/128',
     category: 'link-local',
     match: (g) => g[0] === 0xfd00 && g[1] === 0x0ec2 && g.slice(2, 7).every((x) => x === 0) && g[7] === 0x254
+  },
+  {
+    cidr: 'fd20:ce::254/128',
+    category: 'link-local',
+    match: (g) => g[0] === 0xfd20 && g[1] === 0x00ce && g.slice(2, 7).every((x) => x === 0) && g[7] === 0x254
   },
   // Unique Local Addresses — first byte 0xfc or 0xfd.
   { cidr: 'fc00::/7', category: 'private', match: (g) => (g[0]! >> 9) === 0x7e },

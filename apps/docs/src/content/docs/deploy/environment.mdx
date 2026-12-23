@@ -1229,6 +1229,14 @@ These enable partners to connect a Microsoft 365 shared support mailbox so custo
   Optional and independent of C2C backup. Register a **multi-tenant** app with Microsoft Graph **application** permissions `Mail.ReadWrite` and `Mail.Send`, plus the **delegated** permission `Directory.Read.All`, and add the redirect URI `<PUBLIC_APP_URL>/api/v1/tickets/mailbox/callback`. The Microsoft 365 mailbox card shows the exact value to register. The API builds it from `PUBLIC_URL`, then `PUBLIC_APP_URL`, then `DASHBOARD_URL`; the stock `docker-compose.yml` passes only `PUBLIC_APP_URL` to the API, so on a standard install it comes from `PUBLIC_APP_URL`. Open Breeze at that same scheme and host when you connect: the consent flow is bound to a browser cookie, and a different host drops it. `Directory.Read.All` lets Breeze confirm that the person completing consent is a Global Administrator or Privileged Role Administrator by reading their directory roles from Microsoft Graph when the ID token carries no `wids` claim; without it, consent in those tenants fails with *insufficient role* (the API logs `[ticketMailbox] consent admin-role check failed` with the failing check). When unset, the Microsoft 365 mailbox card is hidden and the connect routes return `400` -- nothing else is affected. See [Email-to-Ticket → Microsoft 365 support mailbox](/features/ticketing/#connecting-a-microsoft-365-support-mailbox).
 </Aside>
 
+## Ticket Mailbox (self-hosted IMAP)
+
+| Variable | Default | Description |
+|---|---|---|
+| `TICKET_MAILBOX_IMAP_ALLOWED_HOSTS` | — | Comma-separated exact IMAP server DNS names, without schemes, ports, IP addresses, or wildcards. An empty list disables IMAP setup. Breeze connects using implicit TLS on port 993 and verifies the server certificate. Hosted deployments ignore this setting. |
+
+Set `APP_ENCRYPTION_KEY_ID` to the active application encryption key ID as well, so Breeze can encrypt the mailbox app password before saving it. In **Settings → Ticketing → Inbound email**, a mailbox administrator with MFA can verify and save the connection. Connection setup alone does not import mail.
+
 ## Ticket import migration windows
 
 **v0.123.0+, groundwork for the coming ticket importers.** A migration window is the time box and write budget an admin gives one ticket import. Mapped in the v0.123.0 root `docker-compose.yml`. `deploy/docker-compose.prod.yml` maps them from v0.124.0; on v0.123.0 with that file, add them to the `api` service's `environment:` block if you need to change them.

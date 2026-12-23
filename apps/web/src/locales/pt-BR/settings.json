@@ -1892,6 +1892,28 @@
     "namePlaceholder": "Suporte",
     "connect": "Conectar"
   },
+  "imapMailbox": {
+    "title": "Caixas de correio IMAP",
+    "description": "Verifique e salve uma caixa de suporte hospedada no seu próprio servidor. Esta versão não importa e-mails.",
+    "unavailable": "O operador do servidor desativou a configuração de IMAP.",
+    "loadFailed": "Não foi possível carregar as caixas de correio IMAP.",
+    "verified": "Conexão verificada",
+    "add": "Adicionar caixa de correio IMAP",
+    "edit": "Editar conexão",
+    "address": "Endereço da caixa de correio",
+    "host": "Nome do host IMAP",
+    "username": "Nome de usuário IMAP",
+    "password": "Senha de aplicativo IMAP",
+    "folder": "Pasta IMAP",
+    "save": "Testar e salvar",
+    "cancel": "Cancelar",
+    "saved": "Conexão IMAP verificada e salva.",
+    "saveFailed": "Não foi possível salvar a conexão IMAP.",
+    "disable": "Desativar caixa de correio",
+    "disableDescription": "A senha de aplicativo salva será removida. Você terá que informá-la novamente para reconectar a caixa.",
+    "disabled": "Caixa de correio desativada",
+    "disableFailed": "Não foi possível desativar a caixa de correio IMAP."
+  },
   "gmailMailbox": {
     "title": "Caixa de suporte do Google Workspace",
     "description": "Conecte uma caixa de correio do Google Workspace para que os e-mails dos clientes virem tickets. É usada a delegação em todo o domínio, então não há alterações de MX ou encaminhamento nem redirecionamento OAuth.",
