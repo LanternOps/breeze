@@ -533,3 +533,15 @@ func TestSession_TooLargeTableSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Windows and macOS count no link changes: there the running flag alone tells.
+func TestSession_LostLinkWithoutACountCancels(t *testing.T) {
+	w := ethernet(t)
+	s := begin(t)
+	w.apply(setLink(4, linkState{}))
+	w.fire(t)
+	waitRecheck(t)
+	if !changed(s) {
+		t.Fatal("goes on without its link")
+	}
+}
