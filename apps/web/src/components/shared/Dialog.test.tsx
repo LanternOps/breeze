@@ -91,4 +91,17 @@ describe('Dialog', () => {
     screen.getByTestId('result').focus();
     expect(fireEvent.keyDown(screen.getByTestId('result'), { key: 'Tab' })).toBe(true);
   });
+
+  it('keeps Shift+Tab inside when the panel itself has focus', () => {
+    render(
+      <Dialog open onClose={vi.fn()} title="Example">
+        <button type="button">First</button>
+        <button type="button" data-testid="last">Last</button>
+      </Dialog>,
+    );
+    const panel = screen.getByRole('dialog');
+    panel.focus();
+    fireEvent.keyDown(panel, { key: 'Tab', shiftKey: true });
+    expect(screen.getByTestId('last')).toHaveFocus();
+  });
 });
