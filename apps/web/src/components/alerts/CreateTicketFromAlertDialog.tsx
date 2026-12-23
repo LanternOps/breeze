@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { AlertTriangle, X } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { runAction, ActionError } from '@/lib/runAction';
+import { runAction, handleActionError } from '@/lib/runAction';
+import { Dialog } from '../shared/Dialog';
 
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
 type Priority = (typeof PRIORITIES)[number];
@@ -53,6 +54,8 @@ type CreateTicketFromAlertDialogProps = {
   initialDescription?: string;
   /** internalNumber of an open linked ticket, if one exists — shows a duplicate warning. */
   openTicketNumber: string | null;
+  /** An open linked ticket exists, also when it has no number yet. */
+  hasOpenTicket?: boolean;
   /** True when the linked-tickets fetch failed — "no warning" must not read as "no duplicates". */
   duplicateCheckFailed?: boolean;
   onClose: () => void;
@@ -60,7 +63,8 @@ type CreateTicketFromAlertDialogProps = {
 };
 
 export default function CreateTicketFromAlertDialog({
-  alertId, alertTitle, alertSeverity, initialDescription = '', openTicketNumber, duplicateCheckFailed = false, onClose, onCreated
+  alertId, alertTitle, alertSeverity, initialDescription = '', openTicketNumber,
+  hasOpenTicket = Boolean(openTicketNumber), duplicateCheckFailed = false, onClose, onCreated
 }: CreateTicketFromAlertDialogProps) {
   const { t } = useTranslation('alerts');
   const [subject, setSubject] = useState(alertTitle);
@@ -70,6 +74,7 @@ export default function CreateTicketFromAlertDialog({
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [categoriesFailed, setCategoriesFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const inFlight = useRef(false);
 
   // Creation stays unblocked if this fails (the category is optional), but the
   // degradation must be visible — a silently empty select reads as "no
@@ -90,7 +95,9 @@ export default function CreateTicketFromAlertDialog({
   useEffect(() => { void loadCategories(); }, [loadCategories]);
 
   const submit = useCallback(async () => {
-    if (!subject.trim() || submitting) return;
+    // The ref stops the second of two quick presses, which runs before a render.
+    if (!subject.trim() || inFlight.current) return;
+    inFlight.current = true;
     setSubmitting(true);
     try {
       await runAction<{ data?: { internalNumber?: string } }>({
@@ -109,35 +116,55 @@ export default function CreateTicketFromAlertDialog({
           : t('createTicketFromAlertDialog.ticketCreated'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      onCreated();
     } catch (err) {
-      if (!(err instanceof ActionError)) throw err;
+      handleActionError(err, t('createTicketFromAlertDialog.failedToCreateTicket'));
+      return;
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
-  }, [subject, description, priority, categoryId, submitting, alertId, onCreated, t]);
+    onCreated();
+  }, [subject, description, priority, categoryId, alertId, onCreated, t]);
+
+  // Not while the ticket is being created: the outcome belongs to this dialog.
+  const close = useCallback(() => {
+    if (!inFlight.current) onClose();
+  }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" data-testid="alert-ticket-dialog">
-      <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
+    <Dialog
+      open
+      onClose={close}
+      title={t('createTicketFromAlertDialog.createTicketFromAlert')}
+      labelledBy="alert-ticket-title"
+      maxWidth="md"
+      className="max-h-[90vh] overflow-y-auto"
+      // A click beside it must not cost the text somebody typed.
+      dismissOnBackdrop={false}
+    >
+      <div className="p-6" data-testid="alert-ticket-dialog">
         <div className="flex items-start justify-between">
-          <h2 className="text-lg font-semibold">{t('createTicketFromAlertDialog.createTicketFromAlert')}</h2>
-          <button type="button" onClick={onClose} aria-label={t('createTicketFromAlertDialog.close')} className="text-muted-foreground hover:text-foreground">
+          <h2 id="alert-ticket-title" className="text-lg font-semibold">{t('createTicketFromAlertDialog.createTicketFromAlert')}</h2>
+          <button type="button" onClick={close} aria-label={t('createTicketFromAlertDialog.close')} className="text-muted-foreground hover:text-foreground">
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {openTicketNumber ? (
+        {hasOpenTicket ? (
           <div
-            className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            className="mt-3 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink"
             data-testid="alert-ticket-duplicate-warning"
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{t('createTicketFromAlertDialog.openTicketWarning', { ticket: openTicketNumber })}</span>
+            <span>
+              {openTicketNumber
+                ? t('createTicketFromAlertDialog.openTicketWarning', { ticket: openTicketNumber })
+                : t('createTicketFromAlertDialog.openTicketNoNumberWarning')}
+            </span>
           </div>
         ) : duplicateCheckFailed ? (
           <div
-            className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            className="mt-3 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink"
             data-testid="alert-ticket-duplicate-check-failed"
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -150,6 +177,7 @@ export default function CreateTicketFromAlertDialog({
             <label className="text-sm font-medium" htmlFor="alert-ticket-subject">{t('createTicketFromAlertDialog.subject')}</label>
             <input
               id="alert-ticket-subject"
+              autoFocus
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               maxLength={255}
@@ -213,8 +241,9 @@ export default function CreateTicketFromAlertDialog({
         <div className="mt-5 flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-md border px-3 py-1.5 text-sm font-medium"
+            onClick={close}
+            disabled={submitting}
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
             data-testid="alert-ticket-cancel"
           >
             {t('createTicketFromAlertDialog.cancel')}
@@ -223,13 +252,13 @@ export default function CreateTicketFromAlertDialog({
             type="button"
             onClick={() => void submit()}
             disabled={!subject.trim() || submitting}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             data-testid="alert-ticket-submit"
           >
             {submitting ? t('createTicketFromAlertDialog.creating') : t('createTicketFromAlertDialog.createTicket')}
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
