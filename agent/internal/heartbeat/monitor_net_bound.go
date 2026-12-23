@@ -31,6 +31,7 @@ var (
 	errTargetIPv6     = errors.New("a guarded check reaches IPv4 addresses only")
 	errTargetLoopback = errors.New("a guarded check cannot reach a loopback address")
 	errNoAddress      = errors.New("no IPv4 address")
+	errSystemName     = errors.New("the DNS servers of the bound interface do not know this name, which only the system may be able to resolve")
 )
 
 // boundNet runs one attempt of a guarded check: everything it opens is held to the
@@ -81,6 +82,10 @@ func (n *boundNet) addresses(ctx context.Context, host string) ([]netip.Addr, er
 		return nil, n.cannot(netguard.ErrNoNameserver)
 	}
 	all, err := n.b.LookupResolver(ctx, n.b.Nameservers).LookupNetIP(ctx, "ip", host)
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) && dnsErr.IsNotFound && systemName(host) {
+		return nil, n.cannot(errSystemName)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +97,13 @@ func (n *boundNet) addresses(ctx context.Context, host string) ([]netip.Addr, er
 	n.names[host] = found
 	n.mu.Unlock()
 	return found, nil
+}
+
+// systemName: a name without a domain, or in .local. The system finds one with its
+// search list, multicast DNS or NetBIOS, none of which goes through the binding.
+func systemName(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return !strings.Contains(host, ".") || strings.HasSuffix(host, ".local")
 }
 
 func (n *boundNet) reachable(all []netip.Addr) ([]netip.Addr, error) {

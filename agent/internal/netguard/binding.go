@@ -52,6 +52,9 @@ type Binding struct {
 	Reported func() (held bool, next context.Context)
 	// Sending is told of each write; nil unless the session has an observer.
 	Sending func(kind string)
+	// renew is Proven for a connection that is open: it holds nobody back. An Attempt
+	// sets it; nil is Proven.
+	renew func(ctx context.Context, maxAge time.Duration) error
 	// failed is told when the binding itself, and not the target, is why a probe
 	// did not run. An Attempt sets it.
 	failed func(error)
@@ -173,7 +176,7 @@ func (b Binding) dialStream(ctx context.Context, network, address string, timeou
 		}
 		began := time.Now()
 		held += began.Sub(asked)
-		conn, err := b.dialUntilReport(ctx, network, address, left)
+		conn, err := b.dialUntilReport(ctx, network, address, left, use)
 		if err == nil {
 			return b.gateTCP(ctx, conn, use, held), nil
 		}
@@ -186,7 +189,7 @@ func (b Binding) dialStream(ctx context.Context, network, address string, timeou
 	}
 }
 
-func (b Binding) dialUntilReport(ctx context.Context, network, address string, timeout time.Duration) (net.Conn, error) {
+func (b Binding) dialUntilReport(ctx context.Context, network, address string, timeout time.Duration, use stream) (net.Conn, error) {
 	if b.Reported == nil {
 		return nil, errNoProof
 	}
@@ -194,6 +197,9 @@ func (b Binding) dialUntilReport(ctx context.Context, network, address string, t
 	dial, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer context.AfterFunc(next, func() { cancel(errReported) })()
+	if use.connectAge+timeout > use.age { // the system may repeat the SYN for longer
+		defer b.keepProven(dial, use.age, cancel)()
+	}
 	conn, err := b.plainDialer("tcp", timeout).DialContext(dial, network, address)
 	if err != nil {
 		if errors.Is(context.Cause(dial), errReported) {
@@ -226,9 +232,13 @@ func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort) *
 // resolver takes the servers in turn. Without lookup, each exchange ends with the
 // context the resolver gives it, held or not.
 func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort) *net.Resolver {
-	var turn atomic.Uint32
+	var turn atomic.Uint32 // moves on when a server fails
 	return &net.Resolver{
 		PreferGo: true,
+		// A server is asked until it fails. Two questions of one lookup run side by side,
+		// so a server for each question in turn could give one of them the same dead
+		// server again.
+		//
 		// The address Go chose is one of the system's servers. The dialers here have no
 		// resolver of their own: the server is an address.
 		Dial: func(exchange context.Context, network, _ string) (_ net.Conn, err error) {
@@ -236,7 +246,9 @@ func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort) *net
 			if len(servers) == 0 {
 				return nil, ErrNoNameserver
 			}
-			server := servers[int((turn.Add(1)-1)%uint32(len(servers)))].String()
+			asking := turn.Load()
+			failed := func() { turn.CompareAndSwap(asking, asking+1) }
+			server := servers[int(asking%uint32(len(servers)))].String()
 			ctx, limit := exchange, time.Duration(0)
 			if lookup != nil {
 				ctx = lookup
@@ -245,7 +257,11 @@ func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort) *net
 				}
 			}
 			if strings.HasPrefix(network, "tcp") {
-				return b.dialStream(ctx, network, server, limit, stream{kind: "dns", age: ProbeProofAge, connectAge: RepeatedProbeAge(limit)})
+				conn, err := b.dialStream(ctx, network, server, limit, stream{kind: "dns", age: ProbeProofAge, connectAge: RepeatedProbeAge(limit)})
+				if err != nil {
+					failed()
+				}
+				return conn, err
 			}
 			asked := time.Now()
 			if err := b.AwaitProof(ctx, ProbeProofAge); err != nil {
@@ -261,7 +277,10 @@ func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort) *net
 				_ = conn.Close()
 				return nil, errIncomplete
 			}
-			c := &gatedUDP{UDPConn: udp, gate: gate{b: b, kind: "dns", age: ProbeProofAge, ctx: ctx, held: held}}
+			c := &gatedUDP{UDPConn: udp, gate: gate{b: b, kind: "dns", age: ProbeProofAge, ctx: ctx, held: held}, failed: failed}
+			if lookup != nil && len(servers) > 1 {
+				c.most = serverTime
+			}
 			// The resolver does not look at ctx while it waits for the answer.
 			c.forget = context.AfterFunc(ctx, func() { _ = udp.Close() })
 			return c, nil
@@ -277,14 +296,23 @@ type gate struct {
 	age  time.Duration
 	ctx  context.Context
 
+	most time.Duration // if not 0, how long an answer may take
+
 	mu       sync.Mutex
 	held     time.Duration
 	deadline time.Time
 }
 
+// serverTime is how long a name server may take when there is another one to ask. Go
+// would give the first one 5 seconds, which is all that most checks have.
+const serverTime = 2 * time.Second
+
 func (g *gate) setDeadline(t time.Time, set func(time.Time) error) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if most := time.Now().Add(g.most); g.most > 0 && t.After(most) {
+		t = most.Add(-g.held) // what was held before is over
+	}
 	if g.deadline = t; !t.IsZero() {
 		t = t.Add(g.held)
 	}
@@ -320,6 +348,18 @@ type gatedUDP struct {
 	*net.UDPConn
 	gate
 	forget func() bool
+	// failed is told at the close unless the server gave an answer that counts.
+	failed   func()
+	answered atomic.Bool
+}
+
+func (c *gatedUDP) Read(p []byte) (int, error) {
+	n, err := c.UDPConn.Read(p)
+	// The answer code of a DNS header: no error, or no such name.
+	if err == nil && n > 3 && (p[3]&0xf == 0 || p[3]&0xf == 3) {
+		c.answered.Store(true)
+	}
+	return n, err
 }
 
 func (c *gatedUDP) SetDeadline(t time.Time) error { return c.setDeadline(t, c.UDPConn.SetDeadline) }
@@ -328,6 +368,9 @@ func (c *gatedUDP) Write(p []byte) (int, error) {
 }
 func (c *gatedUDP) Close() error {
 	c.forget()
+	if !c.answered.Load() {
+		c.failed()
+	}
 	return c.UDPConn.Close()
 }
 
@@ -338,12 +381,20 @@ type gatedTCP struct {
 	gate
 	stop   func() bool // forgets the connection at the hub's alarm
 	forget func() bool // and at its context
+
+	watch   sync.Once
+	over    context.Context // ends with Close
+	overNow context.CancelFunc
 }
 
 func (b Binding) gateTCP(ctx context.Context, conn net.Conn, use stream, held time.Duration) *gatedTCP {
 	reported, next := b.Reported()
 	c := &gatedTCP{Conn: conn, gate: gate{b: b, kind: use.kind, age: use.age, ctx: ctx, held: held}}
-	c.stop = context.AfterFunc(next, func() { _ = conn.Close() })
+	c.over, c.overNow = context.WithCancel(ctx)
+	c.stop = context.AfterFunc(next, func() {
+		c.overNow() // first: a proof that is late now is late because of the report
+		_ = conn.Close()
+	})
 	c.forget = context.AfterFunc(ctx, func() { _ = conn.Close() })
 	if reported {
 		_ = conn.Close()
@@ -352,11 +403,63 @@ func (b Binding) gateTCP(ctx context.Context, conn net.Conn, use stream, held ti
 }
 
 func (c *gatedTCP) SetDeadline(t time.Time) error { return c.setDeadline(t, c.Conn.SetDeadline) }
-func (c *gatedTCP) Write(p []byte) (int, error)   { return c.write(p, c.Conn.SetDeadline, c.Conn.Write) }
+func (c *gatedTCP) Write(p []byte) (int, error) {
+	c.watch.Do(func() { c.b.keepProven(c.over, c.age, func(error) { _ = c.Conn.Close() }) })
+	return c.write(p, c.Conn.SetDeadline, c.Conn.Write)
+}
 func (c *gatedTCP) Close() error {
+	c.overNow()
 	c.stop()
 	c.forget()
 	return c.Conn.Close()
+}
+
+const (
+	// proofLead is how long before the limit an open connection has the gateway
+	// answer again, and proofLook how often it looks at the age.
+	proofLead = 2 * time.Second
+	proofLook = 250 * time.Millisecond
+)
+
+var errNotRenewed = &blindError{text: "the gateway did not answer in time while a connection was open"}
+
+// keepProven is for what the system sends by itself: it repeats a SYN, and data
+// without an acknowledgement, for as long as the socket is open. So the proof is
+// renewed while it is, and cut is called before the proof is older than age. The
+// watch ends with ctx, with stop, and with cut.
+func (b Binding) keepProven(ctx context.Context, age time.Duration, cut func(error)) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	renew := b.renew
+	if renew == nil {
+		renew = b.AwaitProof
+	}
+	end := func(err error) {
+		if ctx.Err() == nil {
+			b.fail(err)
+		}
+		cut(err)
+	}
+	look := func() (err error) {
+		defer b.recovered(&err)
+		late := time.AfterFunc(proofLead-proofLook, func() { end(errNotRenewed) })
+		defer late.Stop()
+		return renew(ctx, age-proofLead)
+	}
+	go func() {
+		defer cancel()
+		for {
+			if err := look(); err != nil {
+				cut(err)
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(proofLook):
+			}
+		}
+	}()
+	return cancel
 }
 
 var errPanicked = errors.New("netguard: the guard stopped on an internal error")

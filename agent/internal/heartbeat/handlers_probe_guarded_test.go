@@ -440,7 +440,7 @@ func TestGuardedProbe_MalformedPayloadNeverAcquires(t *testing.T) {
 	bad := map[string][][]any{
 		"ping": {{"target", nil}, {"target", ""}, {"target", "fe80::1"}, {"target", "::ffff:192.168.1.20"}, {"target", "fe80::1%eth0"}},
 		"tcp":  {{"target", nil}, {"target", "::1"}, {"target", "[::1]"}, {"port", float64(0)}, {"port", float64(65536)}},
-		"http": {{"url", nil}, {"url", "http://u:s3cret@[bad/"}, {"url", "ftp://192.168.1.20/s3cret"}, {"url", "s3cret"}, {"url", "http:///s3cret"},
+		"http": {{"url", nil}, {"url", "http://u:s3cret@[bad/"}, {"url", "ftp://192.168.1.20/s3cret"}, {"url", "s3cret"}, {"url", "http:///s3cret"}, {"url", "http://192.168.1.20:0/"}, {"url", "http://192.168.1.20:99999/s3cret"},
 			{"url", "http://[fe80::1]/"}, {"url", "https://[::ffff:192.168.1.20]:8443/"}},
 		"dns": {{"hostname", nil}, {"nameserver", "fe80::53"}, {"nameserver", "[fe80::53]:53"}, {"nameserver", "192.168.1.53:0"},
 			{"nameserver", "192.168.1.53:x"}, {"nameserver", ":53"}},

@@ -229,7 +229,7 @@ func TestBoundHTTP_EveryHopIsHeldAndNothingStaysOpen(t *testing.T) {
 	}
 	r.wantKinds(t, "http", "tcp") // the writes, and the connects
 	for _, age := range r.ages {
-		if age != netguard.CredentialProofAge {
+		if age > netguard.CredentialProofAge {
 			t.Fatalf("a proof of %s was enough", age)
 		}
 	}
@@ -253,6 +253,23 @@ func TestBoundHTTP_AReportCutsTheRequest(t *testing.T) {
 				t.Fatalf("%d attempts, %+v", r.attempts, res)
 			}
 		})
+	}
+}
+
+// The second hop is held like the first.
+func TestBoundHTTP_AReportBetweenTheHopsHoldsTheSecond(t *testing.T) {
+	r := newBoundRun(t)
+	var arrived atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { arrived.Add(1) }))
+	defer target.Close()
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		r.report()
+		http.Redirect(w, q, target.URL, http.StatusFound)
+	}))
+	defer first.Close()
+	res := r.run("http", "url", first.URL, "timeout", float64(1))
+	if res.ErrorCode != wire.ErrCodeNetworkChanged || arrived.Load() != 0 {
+		t.Fatalf("%d requests arrived, %+v", arrived.Load(), res)
 	}
 }
 
@@ -449,6 +466,21 @@ func TestBoundNames_ReachIPv4Only(t *testing.T) {
 		r = newBoundRun(t)
 		r.wantCannot(t, r.run(name, field, value), netguard.ErrNoNameserver)
 		r.wantKinds(t)
+	}
+}
+
+// Other means than DNS find these for the system, so an unknown one is not offline.
+func TestBoundNames_OnlyTheSystemKnowsSome(t *testing.T) {
+	server := newDNSServer(t, map[string][]dnsmessage.ResourceBody{"known.local A": {a4("127.0.0.1")}})
+	for name, unknown := range map[string]bool{"printer": true, "Printer.local.": true, "known.local": false, "gone.example": false} {
+		r := newBoundRun(t)
+		r.binding.Nameservers = []netip.AddrPort{server.address}
+		res := r.run("tcp", "target", name, "port", float64(9), "timeout", float64(2))
+		if unknown {
+			r.wantCannot(t, res, errSystemName)
+		} else if body := stdoutMap(t, res.Stdout); body["status"] != "offline" || body["verifiedNetwork"] == nil {
+			t.Fatal(name, body)
+		}
 	}
 }
 

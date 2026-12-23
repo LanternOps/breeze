@@ -48,6 +48,7 @@ func (l *Lease) Attempt() (*Attempt, error) {
 	a.binding = l.binding
 	a.binding.failed = a.Fail
 	a.binding.Proven = a.awaitProof
+	a.binding.renew = l.binding.AwaitProof // it does not stop the clock
 	reported := l.binding.Reported
 	a.binding.Reported = func() (bool, context.Context) {
 		held, next := reported()

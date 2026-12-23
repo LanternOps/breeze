@@ -281,6 +281,7 @@ func TestBinding_ReportBeforeAQuestionHoldsIt(t *testing.T) {
 			}
 			defer func() { _ = ln.Close() }()
 			b := loopbackBinding(t)
+			b.renew = func(context.Context, time.Duration) error { return nil }
 			b.Nameservers = []netip.AddrPort{ln.Addr().(*net.TCPAddr).AddrPort()}
 			held, awaited := false, 0
 			b.Reported = func() (bool, context.Context) { return held, context.Background() }

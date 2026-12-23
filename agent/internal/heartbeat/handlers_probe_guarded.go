@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	neturl "net/url"
 	"runtime/debug"
+	"strconv"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/netguard"
@@ -267,6 +268,11 @@ func checkHttpPayload(payload map[string]any) error {
 		return errors.New("url must be an http or https URL with a host") // not err: it quotes the URL
 	case isIPv6(url.Hostname()):
 		return errTargetIPv6
+	}
+	if text := url.Port(); text != "" {
+		if port, err := strconv.ParseUint(text, 10, 16); err != nil || port == 0 {
+			return errors.New("the port of the url must be 1-65535")
+		}
 	}
 	return nil
 }

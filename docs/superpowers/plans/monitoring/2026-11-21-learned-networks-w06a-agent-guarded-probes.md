@@ -51,7 +51,9 @@ sees, so the ages of W02c apply to the checks as well.
   is acquired.
 - **IPv4 only.** A name is reached at its IPv4 addresses. A name with IPv6 addresses only, a redirect to an
   IPv6 address, a loopback address and a name without a DNS server on the bound interface cannot be
-  reached through the binding: `network_changed` with the reason, not `offline`.
+  reached through the binding: `network_changed` with the reason, not `offline`. So is a name without a
+  domain or in `.local` that those servers do not know, because the system may find it by other means. Any
+  other unknown name is `offline`, as in the base check.
 - **Known effect: when the gateway itself is down, a guarded check says `network_changed` and not
   `offline`**, also a monitor whose target is that gateway. A dead gateway and another network look the
   same from here. W06b decides how the web shows it.
@@ -92,8 +94,11 @@ sees, so the ages of W02c apply to the checks as well.
 | DNS check, no `nameserver` | the system's configuration | `Binding.LookupResolver` at the interface's own servers |
 | SNMP poll | `snmppoll.CollectMetrics` | `discovery.CollectSNMPBound`, with the client configuration of the scan |
 
-Every connection of the right column is closed as soon as a change is reported, and each write waits for a
-proof and takes the last look directly before it.
+Each write of the right column waits for a proof and takes the last look directly before it. A TCP
+connection, and a connect that waits, is closed as soon as a change is reported. Because the system repeats
+a SYN and unacknowledged data by itself, the gateway goes on being asked while a connect may last longer
+than the age allows and while a connection that has sent something is open; when it does not answer in time
+the connection is closed. The system repeats no datagram, so a UDP socket only stops sending.
 
 ## Interfaces
 
@@ -123,6 +128,9 @@ func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort) *
   start and its outcome, a refusal too. `Begin` never shares.
 - After the last release the session stays until its proof is `ProbeProofAge` old, then it is closed. So 20
   checks at once take one proof, and one check every 10 seconds takes one proof every 20 seconds.
+- A session takes new leases for 5 minutes. Then the next check begins another one, which reads the name
+  servers of the interface again; nothing watches those.
+- A lookup stays with a DNS server until that one fails, for 2 seconds at most when there is another.
 - The end of a caller's context ends that caller's wait and lease only.
 - Each wait has an end: 20 s for a start and for `Confirm`; 15 s plus a quarter of its own time for all
   holds of one attempt.

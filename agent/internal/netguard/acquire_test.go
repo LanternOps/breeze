@@ -386,3 +386,26 @@ func TestConfirm_HasAnEnd(t *testing.T) {
 		l.Release()
 	})
 }
+
+// Nothing watches the name servers of the interface, so a session is not shared for
+// ever by checks that follow one another.
+func TestAcquire_ASessionTakesNewLeasesForALimitedTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ethernet(t)
+		first := acquire(t)
+		sessions := map[*Session]bool{first.share.session: true}
+		for range 31 { // over five minutes, and never idle
+			time.Sleep(10 * time.Second)
+			l := acquire(t)
+			sessions[l.share.session] = true
+			l.Release()
+		}
+		if len(sessions) != 2 || first.Context().Err() != nil {
+			t.Fatal(len(sessions), first.Context().Err())
+		}
+		first.Release()
+		time.Sleep(ProbeProofAge)
+		synctest.Wait()
+		wantNothingLeft(t)
+	})
+}

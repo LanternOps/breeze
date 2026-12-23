@@ -80,7 +80,7 @@ func TestDialTCP_ReportClosesAConnectThatWaits(t *testing.T) {
 	closed := make(chan time.Duration, 1)
 	go func() {
 		from := time.Now()
-		_, _ = bound.dialUntilReport(context.Background(), "tcp", addr, time.Minute)
+		_, _ = bound.dialUntilReport(context.Background(), "tcp", addr, time.Minute, stream{kind: "tcp", age: ProbeProofAge, connectAge: CredentialProofAge})
 		closed <- time.Since(from)
 	}()
 	time.Sleep(50 * time.Millisecond)
@@ -123,7 +123,7 @@ func TestDialTCP_ReportAtTheMomentOfSuccessResets(t *testing.T) {
 		a := newAlarm()
 		b.Reported = func() (bool, context.Context) { return false, a.ctx }
 		b.Sending = func(string) { time.AfterFunc(time.Duration(i%60)*time.Microsecond, a.ring) }
-		conn, err := b.dialUntilReport(t.Context(), "tcp", ln.Addr().String(), 5*time.Second)
+		conn, err := b.dialUntilReport(t.Context(), "tcp", ln.Addr().String(), 5*time.Second, stream{kind: "tcp", age: ProbeProofAge, connectAge: RepeatedProbeAge(5 * time.Second)})
 		if err != nil {
 			cut++
 			continue

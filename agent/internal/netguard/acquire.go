@@ -20,6 +20,10 @@ import (
 const (
 	// startLimit is how long a shared session may take to begin.
 	startLimit = 20 * time.Second
+	// shareLimit is how long a session takes new leases. What it read when it began
+	// and nothing watches, the name servers, would otherwise stay for as long as
+	// checks follow one another.
+	shareLimit = 5 * time.Minute
 	// confirmLimit is how long Confirm waits for the gateway.
 	confirmLimit = 20 * time.Second
 )
@@ -43,6 +47,7 @@ func newPool() *pool { return &pool{starts: map[string]*start{}} }
 // share is one session and the leases on it. The pool's mu guards it.
 type share struct {
 	session *Session
+	began   time.Time
 	cancel  context.CancelCauseFunc // of the context the session began with
 	leases  int
 	idle    *time.Timer // closes it; nil while it is leased
@@ -153,7 +158,7 @@ func (p *pool) lease(ctx context.Context, sh *share, expected []ExpectedGateway)
 
 // leaseLocked is nil when the session is over or has proven none of these.
 func (p *pool) leaseLocked(ctx context.Context, sh *share, expected []ExpectedGateway) *Lease {
-	if sh.closed || sh.session.ctx.Err() != nil {
+	if sh.closed || sh.session.ctx.Err() != nil || time.Since(sh.began) >= shareLimit {
 		return nil
 	}
 	b := sh.session.binding
@@ -215,7 +220,7 @@ func (p *pool) begin(ctx context.Context, key string, expected []ExpectedGateway
 }
 
 func (p *pool) addLocked(s *Session, cancel context.CancelCauseFunc) *share {
-	sh := &share{session: s, cancel: cancel}
+	sh := &share{session: s, began: time.Now(), cancel: cancel}
 	p.shares = append(p.shares, sh)
 	sh.forget = context.AfterFunc(s.ctx, func() { // with it, nothing waits for the idle time
 		p.mu.Lock()
