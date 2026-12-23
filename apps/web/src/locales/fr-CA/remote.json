@@ -421,7 +421,7 @@
     },
     "closedByUser": {
       "title": "Vous avez fermé cette session",
-      "body": "La connexion à la page de l’appareil est terminée. Se reconnecter ouvre une nouvelle session."
+      "body": "La connexion à la page de l’appareil est terminée. « Reconnecter » ouvre une nouvelle session."
     }
   },
   "registryEditor": {
@@ -634,7 +634,8 @@
     "title": "Outils à distance",
     "restartGaveUp": {
       "title": "La page n’attend plus l’agent",
-      "body": "L’agent Breeze n’a pas répondu dans la minute qui a suivi le redémarrage. Vérifiez que l’appareil est allumé et connecté au réseau et que le service de l’agent Breeze y est en cours d’exécution, puis actualisez la liste."
+      "body": "L’agent Breeze n’a pas répondu dans la minute qui a suivi le redémarrage. Vérifiez que l’appareil est allumé et connecté au réseau et que le service de l’agent Breeze y est en cours d’exécution, puis actualisez la liste.",
+      "statusUnread": "L’état de l’appareil n’a pas pu être lu dans la minute qui a suivi le redémarrage; on ne sait donc pas si l’agent Breeze est de retour. Actualisez la liste pour voir si l’appareil répond."
     }
   },
   "scheduledTasks": {
@@ -724,7 +725,7 @@
     "allStatus": "Tous les statuts",
     "cannotStartMasked": "Les unités masquées ne peuvent pas être démarrées. Démasquez d’abord l’unité sur l’appareil.",
     "cannotStopAgent": "Impossible d’arrêter l’agent",
-    "cannotStopWatchdog": "Le watchdog Breeze ne peut pas être arrêté. Utilisez plutôt Redémarrer.",
+    "cannotStopWatchdog": "Le watchdog Breeze ne peut pas être arrêté. Utilisez plutôt « Redémarrer le service ».",
     "changeStartupType": "Changement de type de démarrage",
     "confirmAction": "Confirmer l’action",
     "dependencies": "Dépendances",
@@ -737,7 +738,7 @@
     "ok": "Ok",
     "page": "Page {{current}} de {{total}}",
     "refreshHint": "Actualisez pour vérifier les services.",
-    "restartService": "Service de redémarrage",
+    "restartService": "Redémarrer le service",
     "searchPlaceholder": "Rechercher des services...",
     "serviceConfirm": "Voulez-vous vraiment {{action}} le service {{service}} ?",
     "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
@@ -881,7 +882,7 @@
     "deleteSelected": "Supprimer définitivement ({{count}})",
     "empty": "Vide",
     "emptyConfirm": "Vider toute la corbeille? Tous les éléments seront supprimés définitivement. Cette action est irréversible.",
-    "emptyTrash": "Videz les poubelles",
+    "emptyTrash": "Vider la corbeille",
     "errors": {
       "empty": "Impossible de vider",
       "load": "Impossible de charger",
@@ -895,8 +896,8 @@
     "restoreSelected": "Restaurer la sélection ({{count}})",
     "itemCount_one": "{{count}} élément dans la poubelle",
     "itemCount_other": "{{count}} éléments dans les poubelles",
-    "truncated_one": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. Vider la corbeille les supprime tous.",
-    "truncated_other": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés. Vider la corbeille les supprime tous.",
+    "truncated_one": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. « Vider la corbeille » les supprime tous.",
+    "truncated_other": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés. « Vider la corbeille » les supprime tous.",
     "purgeLeft_one": "{{count}} élément n'a pas pu être supprimé définitivement.",
     "purgeLeft_other": "{{count}} éléments n'ont pas pu être supprimés définitivement.",
     "purgeLeftAtLeast_one": "Au moins {{count}} élément n'a pas pu être supprimé définitivement.",
@@ -945,7 +946,8 @@
     "clipboard": {
       "sent": "Le texte du presse-papiers a été envoyé à l’appareil distant",
       "empty": "Le presse-papiers ne contient aucun texte à envoyer",
-      "failed": "Le texte du presse-papiers n’a pas pu être envoyé. Vérifiez que ce navigateur est autorisé à lire le presse-papiers, puis réessayez."
+      "failed": "Le texte du presse-papiers n’a pas pu être envoyé. Vérifiez que ce navigateur est autorisé à lire le presse-papiers, puis réessayez.",
+      "partlySent": "Le texte du presse-papiers a été envoyé, mais cette connexion ne peut pas transmettre certains de ses caractères. Chacun d’eux arrive sous la forme « ? »."
     }
   },
   "vncViewerPage": {

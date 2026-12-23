@@ -15,6 +15,7 @@ import { showToast } from '@/components/shared/Toast';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { clipboardCarries } from '@/lib/novncClipboard';
 
 type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'error' | 'password_required';
 
@@ -358,8 +359,11 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
       }
       // The session can end while the browser asks for permission.
       if (!rfbRef.current) throw new Error('session ended');
+      const whole = clipboardCarries(rfbRef.current, text);
       rfbRef.current.clipboardPasteFrom(text);
-      showToast({ type: 'success', message: stableT('vncViewer.clipboard.sent') });
+      showToast(whole
+        ? { type: 'success', message: stableT('vncViewer.clipboard.sent') }
+        : { type: 'warning', message: stableT('vncViewer.clipboard.partlySent') });
     } catch (err) {
       console.warn('[VNC] Clipboard sync failed:', err);
       showToast({ type: 'error', message: stableT('vncViewer.clipboard.failed') });

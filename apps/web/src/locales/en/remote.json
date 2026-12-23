@@ -634,7 +634,8 @@
     "title": "Remote Tools",
     "restartGaveUp": {
       "title": "The page stopped waiting for the agent",
-      "body": "The Breeze agent did not report back within one minute of the restart. Check that the device is turned on and connected to the network and that the Breeze agent service runs on it, then refresh the list."
+      "body": "The Breeze agent did not report back within one minute of the restart. Check that the device is turned on and connected to the network and that the Breeze agent service runs on it, then refresh the list.",
+      "statusUnread": "The status of the device could not be read in the minute after the restart, so it is not known whether the Breeze agent is back. Refresh the list to see whether the device answers."
     }
   },
   "scheduledTasks": {
@@ -724,7 +725,7 @@
     "allStatus": "All Status",
     "cannotStartMasked": "Masked units cannot be started. Unmask the unit on the device first.",
     "cannotStopAgent": "Cannot Stop Agent",
-    "cannotStopWatchdog": "The Breeze watchdog cannot be stopped. Use Restart instead.",
+    "cannotStopWatchdog": "The Breeze watchdog cannot be stopped. Use Restart Service instead.",
     "changeStartupType": "Change Startup Type",
     "confirmAction": "Confirm Action",
     "dependencies": "Dependencies",
@@ -945,7 +946,8 @@
     "clipboard": {
       "sent": "The clipboard text was sent to the remote device",
       "empty": "The clipboard holds no text to send",
-      "failed": "The clipboard text could not be sent. Check that this browser may read the clipboard, then try again."
+      "failed": "The clipboard text could not be sent. Check that this browser may read the clipboard, then try again.",
+      "partlySent": "The clipboard text was sent, but this connection cannot carry some of its characters. Each of them arrives as “?”."
     }
   },
   "vncViewerPage": {

@@ -545,7 +545,26 @@ describe('RemoteToolsPage agent restart', () => {
     const notice = await screen.findByTestId('agent-restart-gave-up');
     expect(notice).toHaveTextContent('stopped waiting');
     expect(notice).toHaveTextContent('turned on');
+    expect(notice).toHaveTextContent('did not report back');
     expect(screen.queryByText('Agent Restarting')).toBeNull();
+  });
+
+  it.each([
+    ['was refused', () => answer({ error: 'Database is busy.' }, 500)],
+    ['got no answer', () => { throw new TypeError('Failed to fetch'); }],
+  ])('says that the status could not be read when every request for it %s', async (_case, status) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let restarted = false;
+    on((url, init) => {
+      if (init?.method === 'POST') { restarted = true; return answer({ success: true }); }
+      if (url.pathname.endsWith('/services')) return restarted ? answer({ error: 'The device is offline.' }, 503) : answer({ data: [agent], meta: { total: 1 } });
+      if (url.pathname === '/devices/device-1') return restarted ? status() : answer({ hostname: 'host-1', osType: 'windows', status: 'online' });
+      return undefined;
+    });
+    await restartAndWait();
+    const notice = await screen.findByTestId('agent-restart-gave-up');
+    expect(notice).toHaveTextContent('status of the device could not be read');
+    expect(notice).not.toHaveTextContent('did not report back');
   });
 
   it('takes the notice back once the device answers', async () => {

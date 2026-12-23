@@ -421,7 +421,7 @@
     },
     "closedByUser": {
       "title": "Hai chiuso questa sessione",
-      "body": "La connessione alla pagina del dispositivo è terminata. Riconnettendoti si apre una nuova sessione."
+      "body": "La connessione alla pagina del dispositivo è terminata. “Riconnetti” apre una nuova sessione."
     }
   },
   "registryEditor": {
@@ -634,7 +634,8 @@
     "title": "Strumenti remoti",
     "restartGaveUp": {
       "title": "La pagina ha smesso di attendere l’agente",
-      "body": "L’agente Breeze non ha risposto entro un minuto dal riavvio. Verifica che il dispositivo sia acceso e connesso alla rete e che il servizio dell’agente Breeze sia in esecuzione, poi aggiorna l’elenco."
+      "body": "L’agente Breeze non ha risposto entro un minuto dal riavvio. Verifica che il dispositivo sia acceso e connesso alla rete e che il servizio dell’agente Breeze sia in esecuzione, poi aggiorna l’elenco.",
+      "statusUnread": "Non è stato possibile leggere lo stato del dispositivo nel minuto successivo al riavvio, quindi non si sa se l’agente Breeze è tornato attivo. Aggiorna l’elenco per vedere se il dispositivo risponde."
     }
   },
   "scheduledTasks": {
@@ -724,7 +725,7 @@
     "allStatus": "Tutti gli stati",
     "cannotStartMasked": "Le unità mascherate non possono essere avviate. Rimuovi prima il mascheramento dell'unità sul dispositivo.",
     "cannotStopAgent": "Impossibile arrestare l'agente",
-    "cannotStopWatchdog": "Il watchdog di Breeze non può essere arrestato. Usa invece Riavvia.",
+    "cannotStopWatchdog": "Il watchdog di Breeze non può essere arrestato. Usa invece “Riavvia servizio”.",
     "changeStartupType": "Modifica tipo di avvio",
     "confirmAction": "Conferma azione",
     "dependencies": "Dipendenze",
@@ -895,8 +896,8 @@
     "restoreSelected": "Ripristina selezionati ({{count}})",
     "itemCount_one": "{{count}} elemento nel cestino",
     "itemCount_other": "{{count}} elementi nel cestino",
-    "truncated_one": "Il cestino contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. Svuotando il cestino vengono eliminati tutti.",
-    "truncated_other": "Il cestino contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi. Svuotando il cestino vengono eliminati tutti.",
+    "truncated_one": "Il cestino contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. “Svuota cestino” li elimina tutti.",
+    "truncated_other": "Il cestino contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi. “Svuota cestino” li elimina tutti.",
     "purgeLeft_one": "Non è stato possibile eliminare definitivamente {{count}} elemento.",
     "purgeLeft_other": "Non è stato possibile eliminare definitivamente {{count}} elementi.",
     "purgeLeftAtLeast_one": "Non è stato possibile eliminare definitivamente almeno {{count}} elemento.",
@@ -945,7 +946,8 @@
     "clipboard": {
       "sent": "Il testo degli appunti è stato inviato al dispositivo remoto",
       "empty": "Gli appunti non contengono testo da inviare",
-      "failed": "Non è stato possibile inviare il testo degli appunti. Verifica che questo browser possa leggere gli appunti, poi riprova."
+      "failed": "Non è stato possibile inviare il testo degli appunti. Verifica che questo browser possa leggere gli appunti, poi riprova.",
+      "partlySent": "Il testo degli appunti è stato inviato, ma questa connessione non può trasmettere alcuni dei suoi caratteri. Ognuno di essi arriva come “?”."
     }
   },
   "vncViewerPage": {

@@ -421,7 +421,7 @@
     },
     "closedByUser": {
       "title": "Bu oturumu kapattınız",
-      "body": "Cihaz sayfasıyla bağlantı sona erdi. Yeniden bağlanmak yeni bir oturum açar."
+      "body": "Cihaz sayfasıyla bağlantı sona erdi. “Yeniden bağlan” yeni bir oturum açar."
     }
   },
   "registryEditor": {
@@ -634,7 +634,8 @@
     "title": "Uzaktan Araçlar",
     "restartGaveUp": {
       "title": "Sayfa aracıyı beklemeyi bıraktı",
-      "body": "Breeze aracısı yeniden başlatmadan sonraki bir dakika içinde yanıt vermedi. Cihazın açık ve ağa bağlı olduğunu, Breeze aracı hizmetinin çalıştığını kontrol edin, ardından listeyi yenileyin."
+      "body": "Breeze aracısı yeniden başlatmadan sonraki bir dakika içinde yanıt vermedi. Cihazın açık ve ağa bağlı olduğunu, Breeze aracı hizmetinin çalıştığını kontrol edin, ardından listeyi yenileyin.",
+      "statusUnread": "Yeniden başlatmadan sonraki bir dakika içinde cihazın durumu okunamadı; bu nedenle Breeze aracısının geri gelip gelmediği bilinmiyor. Cihazın yanıt verip vermediğini görmek için listeyi yenileyin."
     }
   },
   "scheduledTasks": {
@@ -724,7 +725,7 @@
     "allStatus": "Tüm Durumlar",
     "cannotStartMasked": "Maskelenmiş birimler başlatılamaz. Önce cihazda birimin maskesini kaldırın.",
     "cannotStopAgent": "Temsilci Durdurulamıyor",
-    "cannotStopWatchdog": "Breeze watchdog durdurulamaz. Bunun yerine Yeniden Başlat'ı kullanın.",
+    "cannotStopWatchdog": "Breeze watchdog durdurulamaz. Bunun yerine “Hizmeti Yeniden Başlatın” düğmesini kullanın.",
     "changeStartupType": "Başlangıç Türünü Değiştir",
     "confirmAction": "Eylemi Onayla",
     "dependencies": "Bağımlılıklar",
@@ -752,7 +753,7 @@
       "failed": "Başarısız",
       "unknown": "Bilinmiyor"
     },
-    "stopService": "Hizmeti Durdur\n__BREEZE_TOKEN_2__ üzerindeki __BREEZE_TOKEN_1__ hizmetlerinden ",
+    "stopService": "Hizmeti Durdur",
     "summary": "{{device}} üzerindeki {{total}} hizmetten {{shown}} tanesi",
     "title": "Hizmetler",
     "monitorThis": "Bunu izle",
@@ -895,8 +896,8 @@
     "restoreSelected": "Seçileni Geri Yükle ({{count}})",
     "itemCount_one": "{{count}} öğe çöp kutusunda",
     "itemCount_other": "{{count}} öğe çöp kutusunda",
-    "truncated_one": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler.",
-    "truncated_other": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler.",
+    "truncated_one": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. “Çöp Kutusunu Boşalt” hepsini siler.",
+    "truncated_other": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. “Çöp Kutusunu Boşalt” hepsini siler.",
     "purgeLeft_one": "{{count}} öğe kalıcı olarak silinemedi.",
     "purgeLeft_other": "{{count}} öğe kalıcı olarak silinemedi.",
     "purgeLeftAtLeast_one": "En az {{count}} öğe kalıcı olarak silinemedi.",
@@ -945,7 +946,8 @@
     "clipboard": {
       "sent": "Pano metni uzak cihaza gönderildi",
       "empty": "Panoda gönderilecek metin yok",
-      "failed": "Pano metni gönderilemedi. Bu tarayıcının panoyu okuma izni olduğunu kontrol edip yeniden deneyin."
+      "failed": "Pano metni gönderilemedi. Bu tarayıcının panoyu okuma izni olduğunu kontrol edip yeniden deneyin.",
+      "partlySent": "Pano metni gönderildi ancak bu bağlantı metindeki bazı karakterleri taşıyamıyor. Bunların her biri “?” olarak ulaşır."
     }
   },
   "vncViewerPage": {

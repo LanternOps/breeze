@@ -410,8 +410,9 @@ export default function RemoteToolsPage({
 
   // Agent restart polling state
   const [agentRestarting, setAgentRestarting] = useState(false);
-  /** The page stopped waiting for a restarted agent, and has not heard from the device since. */
-  const [restartGaveUp, setRestartGaveUp] = useState(false);
+  /** The page stopped waiting for a restarted agent, and has not heard from the device since.
+   *  `unread`: not one request for the status of the device was answered, so nothing is known of the agent. */
+  const [restartGaveUp, setRestartGaveUp] = useState<false | 'silent' | 'unread'>(false);
   /** How many processes the device has; null when it did not say. */
   const [processTotal, setProcessTotal] = useState<number | null>(null);
   const [servicesCut, setServicesCut] = useState(false);
@@ -757,11 +758,13 @@ export default function RemoteToolsPage({
     if (isAgent) {
       setAgentRestarting(true);
       setRestartGaveUp(false);
+      let statusRead = false;
       const interval = setInterval(async () => {
         try {
           const statusRes = await fetchWithAuth(`/devices/${deviceId}`);
           if (statusRes.ok) {
             const data = await statusRes.json();
+            statusRead = true;
             if (data.status === 'online') {
               clearInterval(interval);
               if (restartPollRef.current) clearTimeout(restartPollRef.current.timeout);
@@ -778,7 +781,7 @@ export default function RemoteToolsPage({
         clearInterval(interval);
         restartPollRef.current = null;
         setAgentRestarting(false);
-        setRestartGaveUp(true);
+        setRestartGaveUp(statusRead ? 'silent' : 'unread');
         console.error('[RemoteTools] Agent restart polling timed out after 60s');
         fetchServices();
       }, 60000);
@@ -1196,7 +1199,9 @@ export default function RemoteToolsPage({
         {activeTab === 'services' && restartGaveUp && (
           <div role="alert" data-testid="agent-restart-gave-up" className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-4">
             <h3 className="font-medium">{t('remoteToolsPage.restartGaveUp.title')}</h3>
-            <p className="text-sm text-muted-foreground">{t('remoteToolsPage.restartGaveUp.body')}</p>
+            <p className="text-sm text-muted-foreground">
+              {restartGaveUp === 'unread' ? t('remoteToolsPage.restartGaveUp.statusUnread') : t('remoteToolsPage.restartGaveUp.body')}
+            </p>
           </div>
         )}
         {activeTab === 'services' && (

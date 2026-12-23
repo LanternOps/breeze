@@ -90,6 +90,10 @@ class MockRfb {
   }
 
   sendCredentials() {}
+  /** The remote side announced the extended clipboard: text (1) and notify (1 << 27), as noVNC keeps them. */
+  static extended = false;
+  _clipboardServerCapabilitiesFormats: Record<number, boolean> = MockRfb.extended ? { 1: true } : {};
+  _clipboardServerCapabilitiesActions: Record<number, boolean> = MockRfb.extended ? { [1 << 27]: true } : {};
   pasted: string[] = [];
   clipboardPasteFrom(text: string) {
     this.pasted.push(text);
@@ -490,6 +494,24 @@ describe('VncViewer clipboard', () => {
   it('says that the text was sent', async () => {
     expect(await sync(async () => 'hello')).toMatchObject({ type: 'success' });
     expect(MockRfb.instances[0]!.pasted).toEqual(['hello']);
+  });
+
+  it.each(['Müller, 5 °C', 'a\nb'])('says so too for %j, which every connection carries', async (text) => {
+    expect(await sync(async () => text)).toMatchObject({ type: 'success' });
+  });
+
+  it.each(['5 € für Łódź', '日本', '😀'])('says what happens to the characters of %j that the connection cannot carry', async (text) => {
+    expect(await sync(async () => text)).toEqual({ type: 'warning', message: expect.stringMatching(/cannot carry.*“\?”/) });
+    expect(MockRfb.instances[0]!.pasted).toEqual([text]);
+  });
+
+  it('says that they were sent when the remote side takes every character', async () => {
+    MockRfb.extended = true;
+    try {
+      expect(await sync(async () => '日本 €')).toMatchObject({ type: 'success' });
+    } finally {
+      MockRfb.extended = false;
+    }
   });
 
   it('says that the browser did not hand the text over', async () => {

@@ -634,7 +634,8 @@
     "title": "Ferramentas Remotas",
     "restartGaveUp": {
       "title": "A página parou de esperar pelo agente",
-      "body": "O agente Breeze não respondeu em até um minuto após a reinicialização. Verifique se o dispositivo está ligado e conectado à rede e se o serviço do agente Breeze está em execução nele e, em seguida, atualize a lista."
+      "body": "O agente Breeze não respondeu em até um minuto após a reinicialização. Verifique se o dispositivo está ligado e conectado à rede e se o serviço do agente Breeze está em execução nele e, em seguida, atualize a lista.",
+      "statusUnread": "Não foi possível ler o status do dispositivo no minuto após a reinicialização, portanto não se sabe se o agente Breeze voltou. Atualize a lista para ver se o dispositivo responde."
     }
   },
   "scheduledTasks": {
@@ -724,7 +725,7 @@
     "allStatus": "Todos os status",
     "cannotStartMasked": "Unidades mascaradas não podem ser iniciadas. Remova primeiro o mascaramento da unidade no dispositivo.",
     "cannotStopAgent": "Não é possível parar o agente",
-    "cannotStopWatchdog": "O watchdog do Breeze não pode ser parado. Use Reiniciar.",
+    "cannotStopWatchdog": "O watchdog do Breeze não pode ser parado. Use “Reiniciar serviço”.",
     "changeStartupType": "Alterar tipo de inicialização",
     "confirmAction": "Confirmar ação",
     "dependencies": "Dependências",
@@ -895,8 +896,8 @@
     "restoreSelected": "Restaurar selecionados ({{count}})",
     "itemCount_one": "{{count}} item na lixeira",
     "itemCount_other": "{{count}} itens na lixeira",
-    "truncated_one": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. Esvaziar a lixeira exclui todos.",
-    "truncated_other": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos. Esvaziar a lixeira exclui todos.",
+    "truncated_one": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. “Esvaziar lixeira” exclui todos.",
+    "truncated_other": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos. “Esvaziar lixeira” exclui todos.",
     "purgeLeft_one": "Não foi possível excluir permanentemente {{count}} item.",
     "purgeLeft_other": "Não foi possível excluir permanentemente {{count}} itens.",
     "purgeLeftAtLeast_one": "Não foi possível excluir permanentemente pelo menos {{count}} item.",
@@ -945,7 +946,8 @@
     "clipboard": {
       "sent": "O texto da área de transferência foi enviado ao dispositivo remoto",
       "empty": "A área de transferência não contém texto para enviar",
-      "failed": "Não foi possível enviar o texto da área de transferência. Verifique se este navegador pode ler a área de transferência e tente novamente."
+      "failed": "Não foi possível enviar o texto da área de transferência. Verifique se este navegador pode ler a área de transferência e tente novamente.",
+      "partlySent": "O texto da área de transferência foi enviado, mas esta conexão não consegue transmitir alguns dos caracteres. Cada um deles chega como “?”."
     }
   },
   "vncViewerPage": {

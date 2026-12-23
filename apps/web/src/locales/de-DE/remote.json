@@ -421,7 +421,7 @@
     },
     "closedByUser": {
       "title": "Sie haben diese Sitzung geschlossen",
-      "body": "Die Verbindung zur Geräteseite ist beendet. Erneut verbinden öffnet eine neue Sitzung."
+      "body": "Die Verbindung zur Geräteseite ist beendet. „Wieder verbinden“ öffnet eine neue Sitzung."
     }
   },
   "registryEditor": {
@@ -634,7 +634,8 @@
     "title": "Remote-Tools",
     "restartGaveUp": {
       "title": "Die Seite wartet nicht mehr auf den Agenten",
-      "body": "Der Breeze-Agent hat sich innerhalb einer Minute nach dem Neustart nicht zurückgemeldet. Prüfen Sie, ob das Gerät eingeschaltet und mit dem Netzwerk verbunden ist und der Dienst des Breeze-Agenten darauf läuft, und aktualisieren Sie dann die Liste."
+      "body": "Der Breeze-Agent hat sich innerhalb einer Minute nach dem Neustart nicht zurückgemeldet. Prüfen Sie, ob das Gerät eingeschaltet und mit dem Netzwerk verbunden ist und der Dienst des Breeze-Agenten darauf läuft, und aktualisieren Sie dann die Liste.",
+      "statusUnread": "Der Status des Geräts konnte in der Minute nach dem Neustart nicht gelesen werden. Daher ist nicht bekannt, ob der Breeze-Agent wieder läuft. Aktualisieren Sie die Liste, um zu sehen, ob das Gerät antwortet."
     }
   },
   "scheduledTasks": {
@@ -724,7 +725,7 @@
     "allStatus": "Alle Status",
     "cannotStartMasked": "Maskierte Units können nicht gestartet werden. Heben Sie die Maskierung zuerst auf dem Gerät auf.",
     "cannotStopAgent": "Der Agent kann nicht gestoppt werden",
-    "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Neu starten“.",
+    "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Dienst neu starten“.",
     "changeStartupType": "Ändern Sie den Starttyp",
     "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
@@ -895,8 +896,8 @@
     "restoreSelected": "Ausgewählte wiederherstellen ({{count}})",
     "itemCount_one": "{{count}} Element im Papierkorb",
     "itemCount_other": "{{count}} Elemente im Papierkorb",
-    "truncated_one": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Beim Leeren des Papierkorbs werden alle gelöscht.",
-    "truncated_other": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt. Beim Leeren des Papierkorbs werden alle gelöscht.",
+    "truncated_one": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. „Papierkorb leeren“ löscht alle.",
+    "truncated_other": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt. „Papierkorb leeren“ löscht alle.",
     "purgeLeft_one": "{{count}} Element konnte nicht endgültig gelöscht werden.",
     "purgeLeft_other": "{{count}} Elemente konnten nicht endgültig gelöscht werden.",
     "purgeLeftAtLeast_one": "Mindestens {{count}} Element konnte nicht endgültig gelöscht werden.",
@@ -945,7 +946,8 @@
     "clipboard": {
       "sent": "Der Text der Zwischenablage wurde an das entfernte Gerät gesendet",
       "empty": "Die Zwischenablage enthält keinen Text zum Senden",
-      "failed": "Der Text der Zwischenablage konnte nicht gesendet werden. Prüfen Sie, ob dieser Browser die Zwischenablage lesen darf, und versuchen Sie es erneut."
+      "failed": "Der Text der Zwischenablage konnte nicht gesendet werden. Prüfen Sie, ob dieser Browser die Zwischenablage lesen darf, und versuchen Sie es erneut.",
+      "partlySent": "Der Text der Zwischenablage wurde gesendet, aber diese Verbindung kann einige seiner Zeichen nicht übertragen. Jedes davon kommt als „?“ an."
     }
   },
   "vncViewerPage": {

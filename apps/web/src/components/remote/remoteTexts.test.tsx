@@ -31,6 +31,20 @@ describe('headings of the remote pages', () => {
   });
 });
 
+const textOf = (path: string, key: string) =>
+  String(key.split('.').reduce<unknown>((at, part) => (at as Record<string, unknown>)[part], files[path]));
+
+describe('a text that names a button uses the words on the button', () => {
+  it.each(Object.keys(files).flatMap((path) => [
+    [path, 'proxyTunnelPage.closedByUser.body', 'proxyTunnelPage.sessionExpired.reconnect'],
+    [path, 'trashView.truncated_one', 'trashView.emptyTrash'],
+    [path, 'trashView.truncated_other', 'trashView.emptyTrash'],
+    [path, 'servicesManager.cannotStopWatchdog', 'servicesManager.restartService'],
+  ]))('%s %s', (path, text, button) => {
+    expect(textOf(path!, text!)).toContain(textOf(path!, button!));
+  });
+});
+
 describe('dates and words in the language of the console', () => {
   beforeEach(async () => {
     fetchWithAuth.mockReset();

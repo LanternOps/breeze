@@ -421,7 +421,7 @@
     },
     "closedByUser": {
       "title": "Usted cerró esta sesión",
-      "body": "La conexión con la página del dispositivo ha finalizado. Al reconectar se abre una nueva sesión."
+      "body": "La conexión con la página del dispositivo ha finalizado. Reconectar abre una nueva sesión."
     }
   },
   "registryEditor": {
@@ -634,7 +634,8 @@
     "title": "Herramientas remotas",
     "restartGaveUp": {
       "title": "La página dejó de esperar al agente",
-      "body": "El agente de Breeze no respondió en el minuto posterior al reinicio. Compruebe que el dispositivo esté encendido y conectado a la red y que el servicio del agente de Breeze esté en ejecución; luego actualice la lista."
+      "body": "El agente de Breeze no respondió en el minuto posterior al reinicio. Compruebe que el dispositivo esté encendido y conectado a la red y que el servicio del agente de Breeze esté en ejecución; luego actualice la lista.",
+      "statusUnread": "No se pudo leer el estado del dispositivo en el minuto posterior al reinicio, por lo que no se sabe si el agente de Breeze volvió. Actualice la lista para ver si el dispositivo responde."
     }
   },
   "scheduledTasks": {
@@ -724,7 +725,7 @@
     "allStatus": "Todo el estado",
     "cannotStartMasked": "Las unidades enmascaradas no se pueden iniciar. Primero quite el enmascaramiento de la unidad en el dispositivo.",
     "cannotStopAgent": "No se puede detener al agente",
-    "cannotStopWatchdog": "El watchdog de Breeze no se puede detener. Use Reiniciar en su lugar.",
+    "cannotStopWatchdog": "El watchdog de Breeze no se puede detener. Use “Reiniciar servicio” en su lugar.",
     "changeStartupType": "Cambiar tipo de inicio",
     "confirmAction": "Confirmar acción",
     "dependencies": "Dependencias",
@@ -895,8 +896,8 @@
     "restoreSelected": "Restaurar seleccionado ({{count}})",
     "itemCount_one": "elemento {{count}} en la papelera",
     "itemCount_other": "{{count}} elementos en la papelera",
-    "truncated_one": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Al vaciar la papelera se eliminan todos.",
-    "truncated_other": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos. Al vaciar la papelera se eliminan todos.",
+    "truncated_one": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. “Vaciar la papelera” elimina todos.",
+    "truncated_other": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos. “Vaciar la papelera” elimina todos.",
     "purgeLeft_one": "No se pudo eliminar definitivamente {{count}} elemento.",
     "purgeLeft_other": "No se pudieron eliminar definitivamente {{count}} elementos.",
     "purgeLeftAtLeast_one": "No se pudo eliminar definitivamente al menos {{count}} elemento.",
@@ -945,7 +946,8 @@
     "clipboard": {
       "sent": "El texto del portapapeles se envió al dispositivo remoto",
       "empty": "El portapapeles no contiene texto para enviar",
-      "failed": "No se pudo enviar el texto del portapapeles. Compruebe que este navegador pueda leer el portapapeles e inténtelo de nuevo."
+      "failed": "No se pudo enviar el texto del portapapeles. Compruebe que este navegador pueda leer el portapapeles e inténtelo de nuevo.",
+      "partlySent": "El texto del portapapeles se envió, pero esta conexión no puede transmitir algunos de sus caracteres. Cada uno de ellos llega como “?”."
     }
   },
   "vncViewerPage": {
