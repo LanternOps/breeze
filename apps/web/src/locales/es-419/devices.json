@@ -2759,6 +2759,7 @@
       "title_other": "¿Eliminar definitivamente {{count}} dispositivos?"
     },
     "confirmRunAction": "Ejecute {{script}}",
+    "confirmRunOrgsUnknown": "¿{{action}}? Número de dispositivos: {{total}}. La lista no los mostró todos, por lo que pueden pertenecer a varias organizaciones.",
     "confirmScriptRun": "Confirmar ejecución del script",
     "emptyDescription": "Comience agregando su primer dispositivo. El instalador y la clave de inscripción se generan automáticamente.",
     "gridView": "Vista de cuadrícula",
@@ -2816,6 +2817,9 @@
       "permanentlyDeleted": "{{hostname}} eliminado permanentemente",
       "restored": "Restaurado",
       "scriptQueueFailed": "No se pudo poner el script en cola",
+      "scriptOutcomeNotKnown": "El servidor no respondió, por lo que no se sabe si el script se puso en cola. La lista de ejecuciones del script lo muestra.",
+      "openScriptRuns": "Abrir la lista de ejecuciones",
+      "scriptNotPermitted": "No tiene permiso para ejecutar scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" en cola para {{count}} dispositivos",
       "scriptQueuedOne": "Script \"{{script}}\" en cola para {{hostname}}",
       "selectDeviceForScript": "Seleccione al menos un dispositivo para ejecutar un script",

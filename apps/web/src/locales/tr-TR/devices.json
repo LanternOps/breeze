@@ -2764,6 +2764,7 @@
       "message_other": "Seçilen {{total}} cihazdan {{skipped}} tanesi çıkarıldı ve atlanacak — artık yönetilen bir aracıları yok. Kalan {{count}} cihazla devam edilsin mi? Çevrimdışı olanlar bir sonraki bağlantıda bunu çalıştıracaktır."
     },
     "confirmRunAction": "Çalıştır {{script}}",
+    "confirmRunOrgsUnknown": "{{action}}? Cihaz sayısı: {{total}}. Liste hepsini göstermedi, bu nedenle birden fazla kuruluşa ait olabilirler.",
     "confirmScriptRun": "Komut dosyasının çalıştırılmasını onaylayın",
     "emptyDescription": "İlk cihazınızı ekleyerek başlayın. Yükleyici ve kayıt anahtarı otomatik olarak oluşturulur.",
     "gridView": "Tablo görünümü",
@@ -2821,6 +2822,9 @@
       "permanentlyDeleted": "{{hostname}} kalıcı olarak silindi",
       "restored": "Yenilendi",
       "scriptQueueFailed": "Betik kuyruğa alınamadı",
+      "scriptOutcomeNotKnown": "Sunucu yanıt vermedi, bu nedenle betiğin kuyruğa alınıp alınmadığı bilinmiyor. Betiğin çalıştırma listesi bunu gösterir.",
+      "openScriptRuns": "Çalıştırma listesini aç",
+      "scriptNotPermitted": "Betik çalıştırma izniniz yok.",
       "scriptQueuedMany": "\"{{script}}\" betiği {{count}} cihaz için kuyruğa alındı",
       "scriptQueuedOne": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı",
       "selectDeviceForScript": "Betik çalıştırmak için en az bir cihaz seçin",

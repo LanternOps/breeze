@@ -37,13 +37,19 @@ export interface ListPagerProps {
   onPageChange(page: number): void;
   onPageSizeChange(size: ListPageSize): void;
   pageSizes?: readonly ListPageSize[];
+  /**
+   * True while a page is read: the pager stays and does nothing. Given at all,
+   * its buttons are never `disabled` but `aria-disabled`, so that the pressed
+   * one keeps the focus.
+   */
+  busy?: boolean;
   testId: string;
 }
 
 const NAV_BUTTON =
-  'inline-flex h-9 min-w-9 items-center justify-center rounded-md border bg-background px-2 text-sm font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-50';
+  'inline-flex h-9 min-w-9 items-center justify-center rounded-md border bg-background px-2 text-sm font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-background';
 const CURRENT_BUTTON =
-  'inline-flex h-9 min-w-9 items-center justify-center rounded-md border border-primary bg-primary px-2 text-sm font-medium text-primary-foreground hover:bg-primary/90';
+  'inline-flex h-9 min-w-9 items-center justify-center rounded-md border border-primary bg-primary px-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 export function ListPager({
   page,
@@ -53,6 +59,7 @@ export function ListPager({
   onPageChange,
   onPageSizeChange,
   pageSizes = LIST_PAGE_SIZES,
+  busy,
   testId,
 }: ListPagerProps): JSX.Element {
   const { t } = useTranslation('common');
@@ -70,6 +77,10 @@ export function ListPager({
   const empty = known && total === 0;
   const atStart = page <= 1 || empty;
   const atEnd = empty || (known ? page >= (last as number) : pageRowCount < pageSize);
+
+  const button = (off: boolean, press: () => void) => (busy === undefined
+    ? { disabled: off, onClick: press }
+    : { 'aria-disabled': off || busy, onClick: () => { if (!off && !busy) press(); } });
 
   let rangeText: string | null = null;
   if (known && total > 0) {
@@ -102,8 +113,7 @@ export function ListPager({
             type="button"
             className={NAV_BUTTON}
             aria-label={t('list.pager.first')}
-            disabled={atStart}
-            onClick={() => onPageChange(1)}
+            {...button(atStart, () => onPageChange(1))}
             data-testid={`${testId}-first`}
           >
             <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
@@ -112,8 +122,7 @@ export function ListPager({
             type="button"
             className={NAV_BUTTON}
             aria-label={t('list.pager.previous')}
-            disabled={atStart}
-            onClick={() => onPageChange(page - 1)}
+            {...button(atStart, () => onPageChange(page - 1))}
             data-testid={`${testId}-prev`}
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -132,7 +141,7 @@ export function ListPager({
                   className={item === page ? CURRENT_BUTTON : NAV_BUTTON}
                   aria-label={t('list.pager.goTo', { page: formatNumber(item) })}
                   aria-current={item === page ? 'page' : undefined}
-                  onClick={() => onPageChange(item)}
+                  {...button(false, () => onPageChange(item))}
                   data-testid={`${testId}-page-${item}`}
                 >
                   {formatNumber(item)}
@@ -143,8 +152,7 @@ export function ListPager({
             type="button"
             className={NAV_BUTTON}
             aria-label={t('list.pager.next')}
-            disabled={atEnd}
-            onClick={() => onPageChange(page + 1)}
+            {...button(atEnd, () => onPageChange(page + 1))}
             data-testid={`${testId}-next`}
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -154,8 +162,7 @@ export function ListPager({
               type="button"
               className={NAV_BUTTON}
               aria-label={t('list.pager.last')}
-              disabled={atEnd}
-              onClick={() => onPageChange(last as number)}
+              {...button(atEnd, () => onPageChange(last as number))}
               data-testid={`${testId}-last`}
             >
               <ChevronsRight className="h-4 w-4" aria-hidden="true" />
@@ -168,7 +175,8 @@ export function ListPager({
             id={sizeId}
             className="h-9 rounded-md border bg-background px-2 text-sm text-foreground"
             value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value) as ListPageSize)}
+            aria-disabled={busy || undefined}
+            onChange={(e) => { if (!busy) onPageSizeChange(Number(e.target.value) as ListPageSize); }}
             data-testid={`${testId}-size`}
           >
             {pageSizes.map((size) => (
