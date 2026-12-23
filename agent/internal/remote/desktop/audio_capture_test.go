@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -10,8 +11,9 @@ import (
 	"time"
 )
 
-// fakeDevice records the calls it gets. It fails a test when a call comes
-// after the device was given back, or two run at the same time.
+// fakeDevice records the calls it gets. It fails a test when two run at the
+// same time, when they come from more than one goroutine, or when one comes
+// after the thread was given back.
 type fakeDevice struct {
 	t       *testing.T
 	comHR   uint32
@@ -22,6 +24,7 @@ type fakeDevice struct {
 	reads func(n int) (int, *captureError)
 
 	busy  atomic.Bool
+	owner string // the goroutine of the first call
 	mu    sync.Mutex
 	steps []string
 	n     int
@@ -33,6 +36,15 @@ func (d *fakeDevice) step(name string) {
 	}
 	defer d.busy.Store(false)
 	d.mu.Lock()
+	if d.owner == "" {
+		d.owner = goroutine()
+	}
+	if got := goroutine(); got != d.owner {
+		d.t.Errorf("%s on %s, the calls before on %s", name, got, d.owner)
+	}
+	if slices.Contains(d.steps, "unlock") {
+		d.t.Errorf("%s after the thread was given back", name)
+	}
 	if len(d.steps) == 0 || d.steps[len(d.steps)-1] != name {
 		d.steps = append(d.steps, name)
 	}
@@ -40,6 +52,12 @@ func (d *fakeDevice) step(name string) {
 	if d.at != nil {
 		d.at(name)
 	}
+}
+
+// goroutine names the calling goroutine, as "goroutine 12".
+func goroutine() string {
+	name, _, _ := strings.Cut(string(debug.Stack()), " [")
+	return name
 }
 
 func (d *fakeDevice) order() string {

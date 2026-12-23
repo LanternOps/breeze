@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -10,9 +11,9 @@ import (
 )
 
 // startWithSound starts a whole session, with a fake screen and encoder, for
-// an offer whose audio section edit has changed, on an agent that can capture
-// sound. It returns the viewer's connection, its control channel and the answer.
-func startWithSound(t *testing.T, canCapture bool, edit func(section string) string) (*webrtc.PeerConnection, *webrtc.DataChannel, string) {
+// an offer that edit has changed. kinds is the order of its media sections. It
+// returns the viewer's connection, its control channel and the answer.
+func startWithSound(t *testing.T, canCapture bool, kinds []webrtc.RTPCodecType, edit func(offer string) string) (*webrtc.PeerConnection, *webrtc.DataChannel, string) {
 	t.Helper()
 	withRegisteredBackend(t, &fakeSessionBackend{session: newFakeBackendSession()})
 	hardwareFactoriesMu.Lock()
@@ -33,7 +34,7 @@ func startWithSound(t *testing.T, canCapture bool, edit func(section string) str
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = viewer.Close() })
-	for _, kind := range []webrtc.RTPCodecType{webrtc.RTPCodecTypeVideo, webrtc.RTPCodecTypeAudio} {
+	for _, kind := range kinds {
 		if _, err := viewer.AddTransceiverFromKind(kind, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +56,7 @@ func startWithSound(t *testing.T, canCapture bool, edit func(section string) str
 	m := NewSessionManager()
 	t.Cleanup(func() { m.StopSession("sound") })
 	now := time.Now()
-	answer, err := m.StartSession("sound", editAudio(t, viewer.LocalDescription().SDP, edit), nil, 0, SessionPolicy{RevocationLease: &RevocationLease{
+	answer, err := m.StartSession("sound", edit(viewer.LocalDescription().SDP), nil, 0, SessionPolicy{RevocationLease: &RevocationLease{
 		Token: "t", ExpiresAt: now.Add(time.Hour), HardDeadline: now.Add(time.Hour), RenewEvery: time.Minute,
 	}})
 	if err != nil {
@@ -133,6 +134,10 @@ func TestNoFaultOfTheSoundEndsTheSession(t *testing.T) {
 		{"PCMU at another rate", true, false, withCodecs("97", "a=rtpmap:97 PCMU/16000")},
 		{"a codec without a mapping", true, false, withCodecs("99")},
 		{"a codec without a mapping beside PCMU", true, true, withCodecs("99 0", pcmu)},
+		{"a payload type that is too large", true, false, withCodecs("300", "a=rtpmap:300 PCMU/8000")},
+		{"a port that is no number", true, false, func(s string) string { return strings.Replace(s, "audio 9 ", "audio x ", 1) }},
+		{"an unknown protocol", true, true, func(s string) string { return strings.Replace(s, "UDP/TLS/RTP/SAVPF", "strange", 1) }},
+		{"a broken connection line", true, true, func(s string) string { return strings.Replace(s, "c=IN IP4 0.0.0.0", "c=x", 1) }},
 		{"a payload type that is no number", true, true, withCodecs("x 0", pcmu)},
 		{"PCMU under another payload type", true, true, withCodecs("111 100", "a=rtpmap:111 opus/48000/2", "a=rtpmap:100 PCMU/8000")},
 		{"PCMU by its fixed payload type", true, true, withCodecs("0")},
@@ -149,7 +154,7 @@ func TestNoFaultOfTheSoundEndsTheSession(t *testing.T) {
 		{"the mid of the video section", true, false, func(s string) string { return strings.Replace(s, "a=mid:1", "a=mid:0", 1) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			viewer, control, answer := startWithSound(t, tc.agent, tc.edit)
+			viewer, control, answer := startWithSound(t, tc.agent, videoFirst, func(offer string) string { return editAudio(t, offer, tc.edit) })
 			audio := mediaSection(answer, "audio")
 			if agreed := strings.Contains(audio, "a=sendonly") && strings.Contains(audio, " PCMU/8000"); agreed != tc.sound {
 				t.Fatalf("sound agreed: want %v\n%s", tc.sound, answer)
@@ -158,36 +163,108 @@ func TestNoFaultOfTheSoundEndsTheSession(t *testing.T) {
 				t.Fatalf("the audio section is not refused:\n%s", answer)
 			}
 
-			picture := make(chan struct{}, 1)
-			viewer.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
-				if _, _, err := track.ReadRTP(); err == nil && track.Kind() == webrtc.RTPCodecTypeVideo {
-					picture <- struct{}{}
-				}
-			})
-			answered := make(chan struct{}, 1)
-			control.OnOpen(func() { _ = control.SendText(`{"type":"input_capabilities"}`) })
-			control.OnMessage(func(m webrtc.DataChannelMessage) {
-				var body struct{ Type string }
-				if json.Unmarshal(m.Data, &body) == nil && body.Type == "input_capabilities" {
-					select {
-					case answered <- struct{}{}:
-					default:
-					}
-				}
-			})
-			// The viewer knows its section by the mid it gave.
-			answer = strings.Replace(answer, "a=mid:refused-audio-0", "a=mid:1", 1)
-			if err := viewer.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
-				t.Fatalf("the viewer refuses the answer: %v\n%s", err, answer)
-			}
-			for what, done := range map[string]chan struct{}{"picture": picture, "answer on the control channel": answered} {
-				select {
-				case <-done:
-				case <-time.After(15 * time.Second):
-					t.Fatalf("no %s", what)
-				}
-			}
+			wantPictureAndControl(t, viewer, control, answer)
 		})
+	}
+}
+
+var videoFirst = []webrtc.RTPCodecType{webrtc.RTPCodecTypeVideo, webrtc.RTPCodecTypeAudio}
+
+func wantPictureAndControl(t *testing.T, viewer *webrtc.PeerConnection, control *webrtc.DataChannel, answer string) {
+	t.Helper()
+	picture := make(chan struct{}, 1)
+	viewer.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		if _, _, err := track.ReadRTP(); err == nil && track.Kind() == webrtc.RTPCodecTypeVideo {
+			picture <- struct{}{}
+		}
+	})
+	answered := make(chan struct{}, 1)
+	control.OnOpen(func() { _ = control.SendText(`{"type":"input_capabilities"}`) })
+	control.OnMessage(func(m webrtc.DataChannelMessage) {
+		var body struct{ Type string }
+		if json.Unmarshal(m.Data, &body) == nil && body.Type == "input_capabilities" {
+			select {
+			case answered <- struct{}{}:
+			default:
+			}
+		}
+	})
+	// The viewer knows its section by the mid it gave.
+	answer = strings.Replace(answer, "a=mid:refused-audio-0", "a=mid:1", 1)
+	if err := viewer.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
+		t.Fatalf("the viewer refuses the answer: %v\n%s", err, answer)
+	}
+	for what, done := range map[string]chan struct{}{"picture": picture, "answer on the control channel": answered} {
+		select {
+		case <-done:
+		case <-time.After(15 * time.Second):
+			t.Fatalf("no %s", what)
+		}
+	}
+}
+
+// The first section of a bundle can be the only one that says how to connect.
+// When that is a refused audio section, the next one takes this over.
+func TestRefusedSoundThatLeadsTheBundle(t *testing.T) {
+	audioFirst := []webrtc.RTPCodecType{webrtc.RTPCodecTypeAudio, webrtc.RTPCodecTypeVideo}
+	strip := func(offer string, prefixes ...string) string {
+		first := strings.Index(offer, "\r\nm=video")
+		for _, prefix := range prefixes {
+			offer = offer[:first] + "\r\n" + dropLine(prefix)(offer[first+2:])
+		}
+		return offer
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(offer string) string
+	}{
+		{"every section says all", func(o string) string { return o }},
+		{"only the first has candidates", func(o string) string { return strip(o, "a=candidate:", "a=end-of-candidates") }},
+		{"only the first says anything", func(o string) string {
+			return strip(o, "a=candidate:", "a=end-of-candidates", "a=ice-ufrag:", "a=ice-pwd:", "a=setup:", "a=fingerprint:")
+		}},
+		{"the others are bundle-only", func(o string) string {
+			o = strip(o, "a=candidate:", "a=end-of-candidates", "a=ice-ufrag:", "a=ice-pwd:", "a=setup:", "a=fingerprint:")
+			o = strings.Replace(o, "m=video 9 ", "m=video 0 ", 1)
+			return strings.Replace(o, "a=mid:1\r\n", "a=mid:1\r\na=bundle-only\r\n", 1)
+		}},
+	} {
+		for _, canCapture := range []bool{true, false} {
+			t.Run(tc.name, func(t *testing.T) {
+				edit := func(offer string) string {
+					// pion says its fingerprint once at the top, a browser in each section.
+					top, media, _ := strings.Cut(offer, "\r\nm=")
+					fingerprint := regexp.MustCompile("a=fingerprint:.*\r\n").FindString(top + "\r\n")
+					return tc.edit(dropLine("a=fingerprint:")(top+"\r\n") + "m=" + strings.ReplaceAll(media, "a=ice-ufrag:", fingerprint+"a=ice-ufrag:"))
+				}
+				viewer, control, answer := startWithSound(t, canCapture, audioFirst, edit)
+				if sound := strings.Contains(mediaSection(answer, "audio"), "a=sendonly"); sound != canCapture {
+					t.Fatalf("sound %v, want %v\n%s", sound, canCapture, answer)
+				}
+				wantPictureAndControl(t, viewer, control, answer)
+			})
+		}
+	}
+}
+
+func TestTheNextSectionLeadsTheBundle(t *testing.T) {
+	const audio = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\n"
+	const how = "a=ice-ufrag:A\r\na=ice-pwd:P\r\na=fingerprint:F\r\na=candidate:1\r\na=candidate:2\r\n"
+	const video = "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:1\r\n"
+	const data = "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:2\r\n"
+	const refused = "m=audio 0 UDP/TLS/RTP/SAVPF 0\r\nc=IN IP4 0.0.0.0\r\na=inactive\r\na=mid:0\r\n"
+	for _, tc := range []struct{ name, offer, want string }{
+		{"it says nothing", "v=0\r\na=group:BUNDLE 0 1 2\r\n" + audio + how + video + data,
+			"v=0\r\na=group:BUNDLE 1 2\r\n" + refused + video + how + data},
+		{"it has the same ICE user but no candidates", "v=0\r\na=group:BUNDLE 0 1\r\n" + audio + how + video + "a=ice-ufrag:A\r\na=ice-pwd:P\r\n",
+			"v=0\r\na=group:BUNDLE 1\r\n" + refused + video + "a=ice-ufrag:A\r\na=ice-pwd:P\r\na=fingerprint:F\r\na=candidate:1\r\na=candidate:2\r\n"},
+		{"it connects by itself", "v=0\r\na=group:BUNDLE 0 1\r\n" + audio + how + video + "a=ice-ufrag:B\r\n",
+			"v=0\r\na=group:BUNDLE 1\r\n" + refused + video + "a=ice-ufrag:B\r\n"},
+		{"there is none", "v=0\r\na=group:BUNDLE 0\r\n" + audio + how, "v=0\r\na=group:BUNDLE\r\n" + refused},
+	} {
+		if got, _ := cleanAudioOffer(tc.offer, true); got != tc.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -225,6 +302,8 @@ func TestCleanAudioOffer(t *testing.T) {
 	}{
 		{"no audio section", head + tail, true, head + tail, false},
 		{"only PCMU stays", head + good + tail, true, head + kept + tail, true},
+		{"the last line without its end", head + strings.TrimSuffix(good, "a=rtpmap:0 PCMU/8000\r\n") + "a=rtcp-mux", true, head + strings.Replace(kept, "a=recvonly\r\n", "a=recvonly\r\na=rtcp-mux\r\n", 1), true},
+		{"encrypted header extensions as in the other sections", head + strings.Replace(good, "a=recvonly", "a=cryptex\r\na=recvonly", 1) + tail, true, head + strings.Replace(kept, "a=recvonly", "a=cryptex\r\na=recvonly", 1) + tail, true},
 		{"nothing can capture", head + good + tail, false, bundle("0 2 3") + refused("1") + tail, false},
 		{"the second section is refused", head + good + opus + tail, true, bundle("0 1 3") + kept + refused("2") + tail, true},
 		{"of two good sections the first is kept", head + good + strings.Replace(good, "mid:1", "mid:2", 1) + tail, true, bundle("0 1 3") + kept + refused("2") + tail, true},
