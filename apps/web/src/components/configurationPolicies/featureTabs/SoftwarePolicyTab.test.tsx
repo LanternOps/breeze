@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SoftwarePolicyTab from './SoftwarePolicyTab';
 import type { FeatureLink, FeatureTabProps } from './types';
 
@@ -85,5 +85,26 @@ describe('SoftwarePolicyTab — re-sync when the parent arrives (#5080)', () => 
     // from an explicit override.
     await new Promise((r) => setTimeout(r, 0));
     expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/software-policies/sp-parent');
+  });
+});
+
+describe('SoftwarePolicyTab — a linked policy outside of the list', () => {
+  it('is shown by its name and kept on save', async () => {
+    saveMock.mockClear();
+    fetchWithAuthMock.mockImplementation((async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url === '/software-policies/far-away'
+          ? { data: { id: 'far-away', name: 'Policy 120', mode: 'allowlist' } }
+          : { data: [{ id: 'p1', name: 'Policy 1' }], pagination: { page: 1, limit: 50, total: 120 } },
+    })) as never);
+    render(<SoftwarePolicyTab {...baseProps} existingLink={{ ...parentLink('far-away'), id: 'link-own' }} />);
+
+    const select = await screen.findByTestId<HTMLSelectElement>('policy-link-selector');
+    await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('Policy 120'));
+    expect(screen.getByTestId('policy-link-selector-partial')).toHaveTextContent('1 of 120');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalledWith('link-own', { featureType: 'software_policy', featurePolicyId: 'far-away' }));
   });
 });

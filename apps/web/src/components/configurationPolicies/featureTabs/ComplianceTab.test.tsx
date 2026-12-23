@@ -8,6 +8,7 @@ import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEd
 const saveMock = vi.fn(async () => ({ id: 'link-1' }));
 const removeMock = vi.fn(async () => true);
 
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('./useFeatureLink', () => ({
   useFeatureLink: () => ({
     save: saveMock,
@@ -19,6 +20,9 @@ vi.mock('./useFeatureLink', () => ({
 }));
 
 import type { FeatureTabProps } from './types';
+import { fetchWithAuth } from '../../../stores/auth';
+
+const fetchMock = vi.mocked(fetchWithAuth);
 
 const baseProps: FeatureTabProps = {
   policyId: 'policy-1',
@@ -228,6 +232,36 @@ describe('ComplianceTab', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
       await waitFor(() => expect(saveMock).toHaveBeenCalled());
       expect(savedRules()[0]!.remediation).toEqual({ type: 'none' });
+    });
+  });
+
+  describe('a stored remediation script without a name', () => {
+    const remediation = { type: 'script', scriptId: 's9' };
+    const open = () => {
+      const existingLink = {
+        id: 'link-1', featureType: 'compliance',
+        inlineSettings: { items: [{ name: 'Baseline', rules: [{ type: 'disk_space_minimum', minGb: 5, remediation }], enforcementLevel: 'enforce', checkIntervalMinutes: 60 }] },
+      } as unknown as FeatureTabProps['existingLink'];
+      render(<ComplianceTab {...baseProps} existingLink={existingLink} />);
+      fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+    };
+    const answer = (status: number, payload: unknown) =>
+      fetchMock.mockResolvedValue({ ok: status < 400, status, json: async () => payload } as unknown as Response);
+
+    it.each([
+      [200, { id: 's9', name: 'Free disk space' }, 'Free disk space'],
+      [404, {}, 'Stored choice, not in this list'],
+      [500, {}, 'Stored choice, its name could not be read'],
+    ])('with answer %i is shown as stored, never as unset, and kept', async (status, payload, text) => {
+      answer(status, payload);
+      open();
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByText(/Select a remediation script/i)).toBeNull();
+      expect(fetchMock).toHaveBeenCalledWith('/scripts/s9');
+
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()[0]!.remediation).toEqual(remediation);
     });
   });
 

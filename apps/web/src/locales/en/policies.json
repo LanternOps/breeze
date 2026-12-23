@@ -763,7 +763,8 @@
         "search": "Search...",
         "noneAvailable": "None available",
         "noMatches": "No matches",
-        "failedToLoadHttp": "Failed to load (HTTP {{status}})"
+        "failedToLoadHttp": "Failed to load (HTTP {{status}})",
+        "partial": "Shows {{shown}} of {{total}}. The search looks only at these."
       },
       "maintenanceTab": {
         "once": "Once",
@@ -967,7 +968,8 @@
         "selectAPolicy": "Select a policy...",
         "clearSelection": "Clear selection",
         "allOrgs": "All orgs",
-        "currentChoiceKept": "The current choice is kept."
+        "currentChoiceKept": "The current choice is kept.",
+        "partial": "Shows {{shown}} of {{total}} policies. The others cannot be chosen here."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -981,7 +983,8 @@
         "allCategories": "All Categories",
         "scriptSAvailable": "script(s) available",
         "noScriptsAvailable": "No scripts available",
-        "noScriptsMatchYourSearch": "No scripts match your search"
+        "noScriptsMatchYourSearch": "No scripts match your search",
+        "partial": "Shows the first {{shown}} scripts. The others cannot be chosen here."
       },
       "remoteAccessTab": {
         "desktopAccess": "Desktop Access",
@@ -1440,6 +1443,10 @@
       "duplicate": {
         "title": "Devices in this policy will alert twice",
         "body": "These conditions exist both as an attached monitor and as a legacy rule or watch: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Stored choice, not in this list",
+        "nameNotRead": "Stored choice, its name could not be read"
       }
     },
     "featureNames": {

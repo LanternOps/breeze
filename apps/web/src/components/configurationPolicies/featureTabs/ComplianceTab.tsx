@@ -21,6 +21,7 @@ import {
   shownVersionOperator,
   type RuleProblem,
 } from "./complianceRuleProblems";
+import { useStoredName } from "./useStoredName";
 import FeatureDirtyBridge from "./FeatureDirtyBridge";
 import RemediationScriptPicker, {
   type SelectedScript,
@@ -226,6 +227,25 @@ function FieldProblem({ id, problem }: { id: string; problem?: RuleProblem }) {
     <p id={`${id}-problem`} role="alert" className="mt-1 text-xs text-destructive">
       {problemText(problem)}
     </p>
+  );
+}
+/** A stored script whose name was not stored with the rule: read by its id. */
+function StoredScriptName({ scriptId }: { scriptId: string }) {
+  const stored = useStoredName("/scripts", scriptId);
+  if (stored.status === "loading") return <>{i18n.t("common:states.loading")}</>;
+  if (stored.status === "known") return <>{stored.name}</>;
+  return stored.missing ? (
+    <>
+      {i18n.t(
+        "policies:configurationPolicies.featureTabs.storedChoice.notInList",
+      )}
+    </>
+  ) : (
+    <>
+      {i18n.t(
+        "policies:configurationPolicies.featureTabs.storedChoice.nameNotRead",
+      )}
+    </>
   );
 }
 const osTypes = ["windows", "macos", "linux", "any"];
@@ -1261,11 +1281,13 @@ export default function ComplianceTab({
                                   {/* Script picker display */}
                                   {rule.remediation?.type === "script" && (
                                     <div>
-                                      {rule.remediation.scriptName ? (
+                                      {rule.remediation.scriptName || rule.remediation.scriptId ? (
                                         <div className="flex items-center gap-2">
                                           <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/30 px-3 py-1 text-xs font-medium">
                                             <FileCode className="h-3 w-3" />
-                                            {rule.remediation.scriptName}
+                                            {rule.remediation.scriptName || (
+                                              <StoredScriptName scriptId={rule.remediation.scriptId} />
+                                            )}
                                           </span>
                                           <button
                                             type="button"

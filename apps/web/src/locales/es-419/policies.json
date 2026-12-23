@@ -763,7 +763,8 @@
         "search": "Buscar...",
         "noneAvailable": "Ninguno disponible",
         "noMatches": "No hay coincidencias",
-        "failedToLoadHttp": "No se pudo cargar (HTTP {{status}})"
+        "failedToLoadHttp": "No se pudo cargar (HTTP {{status}})",
+        "partial": "Muestra {{shown}} de {{total}}. La búsqueda solo revisa estos."
       },
       "maintenanceTab": {
         "once": "Una vez",
@@ -967,7 +968,8 @@
         "selectAPolicy": "Seleccione una política...",
         "clearSelection": "Borrar selección",
         "allOrgs": "Todas las orgs",
-        "currentChoiceKept": "Se conserva la selección actual."
+        "currentChoiceKept": "Se conserva la selección actual.",
+        "partial": "Muestra {{shown}} de {{total}} políticas. Las demás no se pueden elegir aquí."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -981,7 +983,8 @@
         "allCategories": "Todas las categorías",
         "scriptSAvailable": "scripts disponibles",
         "noScriptsAvailable": "No hay scripts disponibles",
-        "noScriptsMatchYourSearch": "Ningún script coincide con su búsqueda"
+        "noScriptsMatchYourSearch": "Ningún script coincide con su búsqueda",
+        "partial": "Muestra los primeros {{shown}} scripts. Los demás no se pueden elegir aquí."
       },
       "remoteAccessTab": {
         "desktopAccess": "Acceso al escritorio",
@@ -1440,6 +1443,10 @@
       "duplicate": {
         "title": "Los dispositivos de esta política alertarán dos veces",
         "body": "Estas condiciones existen como monitor adjunto y también como regla o vigilancia heredada: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Selección guardada, no está en esta lista",
+        "nameNotRead": "Selección guardada, no se pudo leer su nombre"
       }
     },
     "featureNames": {

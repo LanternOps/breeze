@@ -763,7 +763,8 @@
         "search": "Cerca...",
         "noneAvailable": "Nessuno disponibile",
         "noMatches": "Nessuna corrispondenza",
-        "failedToLoadHttp": "Impossibile caricare (HTTP {{status}})"
+        "failedToLoadHttp": "Impossibile caricare (HTTP {{status}})",
+        "partial": "Mostra {{shown}} di {{total}}. La ricerca riguarda solo questi."
       },
       "maintenanceTab": {
         "once": "Una volta",
@@ -967,7 +968,8 @@
         "selectAPolicy": "Seleziona un criterio...",
         "clearSelection": "Cancella selezione",
         "allOrgs": "Tutte le org",
-        "currentChoiceKept": "La scelta attuale viene mantenuta."
+        "currentChoiceKept": "La scelta attuale viene mantenuta.",
+        "partial": "Mostra {{shown}} criteri su {{total}}. Gli altri non possono essere scelti qui."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -981,7 +983,8 @@
         "allCategories": "Tutte le categorie",
         "scriptSAvailable": "script disponibili",
         "noScriptsAvailable": "Nessuno script disponibile",
-        "noScriptsMatchYourSearch": "Nessuno script corrisponde alla ricerca"
+        "noScriptsMatchYourSearch": "Nessuno script corrisponde alla ricerca",
+        "partial": "Mostra i primi {{shown}} script. Gli altri non possono essere scelti qui."
       },
       "remoteAccessTab": {
         "desktopAccess": "Accesso desktop",
@@ -1440,6 +1443,10 @@
       "duplicate": {
         "title": "I dispositivi di questa policy genereranno avvisi doppi",
         "body": "Queste condizioni esistono sia come monitor collegato sia come regola o controllo legacy: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Scelta salvata, non in questo elenco",
+        "nameNotRead": "Scelta salvata, non è stato possibile leggerne il nome"
       }
     },
     "featureNames": {

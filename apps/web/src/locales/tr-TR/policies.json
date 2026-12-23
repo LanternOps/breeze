@@ -763,7 +763,8 @@
         "search": "Ara...",
         "noneAvailable": "Mevcut değil",
         "noMatches": "Eşleşme yok",
-        "failedToLoadHttp": "yüklenemedi (HTTP {{status}})"
+        "failedToLoadHttp": "yüklenemedi (HTTP {{status}})",
+        "partial": "{{total}} öğeden {{shown}} tanesi gösteriliyor. Arama yalnızca bunlara bakar."
       },
       "maintenanceTab": {
         "once": "Bir kez",
@@ -967,7 +968,8 @@
         "selectAPolicy": "Bir politika seçin...",
         "clearSelection": "Seçimi temizle",
         "allOrgs": "Tüm kuruluşlar",
-        "currentChoiceKept": "Mevcut seçim korunur."
+        "currentChoiceKept": "Mevcut seçim korunur.",
+        "partial": "{{total}} politikadan {{shown}} tanesi gösteriliyor. Diğerleri burada seçilemez."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -981,7 +983,8 @@
         "allCategories": "Tüm Kategoriler",
         "scriptSAvailable": "komut dosyaları mevcut",
         "noScriptsAvailable": "Kullanılabilir komut dosyası yok",
-        "noScriptsMatchYourSearch": "Aramanızla eşleşen komut dosyası yok"
+        "noScriptsMatchYourSearch": "Aramanızla eşleşen komut dosyası yok",
+        "partial": "İlk {{shown}} betik gösteriliyor. Diğerleri burada seçilemez."
       },
       "remoteAccessTab": {
         "desktopAccess": "Masaüstü Erişimi",
@@ -1440,6 +1443,10 @@
       "duplicate": {
         "title": "Bu ilkedeki cihazlar iki kez uyarı verecek",
         "body": "Bu koşullar hem bağlı bir monitör hem de eski bir kural veya izleme olarak mevcut: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Kayıtlı seçim, bu listede yok",
+        "nameNotRead": "Kayıtlı seçim, adı okunamadı"
       }
     },
     "featureNames": {

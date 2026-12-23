@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useFeatureDirty } from "./featureEditing";
 import MspTradeNote from "./MspTradeNote";
+import { useStoredName } from "./useStoredName";
 type EntityOption = {
   id: string;
   name: string;
@@ -15,6 +16,8 @@ type InlineEntityPickerProps = {
   value: string;
   onChange: (id: string) => void;
   endpoint: string;
+  /** Where one row is read by its id (`<itemEndpoint>/<id>`), to name a stored choice the list does not hold. */
+  itemEndpoint?: string;
   label: string;
   placeholder?: string;
   /** Transform raw API response items into EntityOption[] */
@@ -32,6 +35,7 @@ export default function InlineEntityPicker({
   value,
   onChange,
   endpoint,
+  itemEndpoint,
   label,
   placeholder = "Select...",
   transform = defaultTransform,
@@ -40,7 +44,10 @@ export default function InlineEntityPicker({
   useTranslation("policies");
   const { markDirty } = useFeatureDirty();
   const [options, setOptions] = useState<EntityOption[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Set only when the server has more rows than it sent.
+  const [partial, setPartial] = useState<{ shown: number; total: number } | null>(null);
+  // True from the first draw: until the list is read, nothing is known about the value.
+  const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string>();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
@@ -60,11 +67,18 @@ export default function InlineEntityPicker({
           ? data
           : [];
       setOptions(transformRef.current(items));
+      const total = data.pagination?.total;
+      setPartial(
+        typeof total === "number" && total > items.length
+          ? { shown: items.length, total }
+          : null,
+      );
     } catch (err) {
       setFetchError(
         err instanceof Error ? err.message : "Failed to load options",
       );
       setOptions([]);
+      setPartial(null);
     } finally {
       setLoading(false);
     }
@@ -81,6 +95,8 @@ export default function InlineEntityPicker({
     return () => document.removeEventListener("mousedown", handler);
   }, []);
   const selected = options.find((o) => o.id === value);
+  const unlisted = !loading && !!value && !selected;
+  const stored = useStoredName(unlisted ? itemEndpoint : undefined, value);
   const filtered = options.filter((o) => {
     const q = search.toLowerCase();
     return (
@@ -93,8 +109,17 @@ export default function InlineEntityPicker({
   const textSize = compact ? "text-xs" : "text-sm";
   function getButtonLabel(): string {
     if (selected) return selected.name;
-    if (loading) return "Loading...";
-    return placeholder;
+    if (loading) return i18n.t("common:states.loading");
+    if (!unlisted) return placeholder;
+    if (stored.status === "known") return stored.name;
+    if (stored.status === "loading") return i18n.t("common:states.loading");
+    return fetchError
+      ? i18n.t(
+          "policies:configurationPolicies.featureTabs.storedChoice.nameNotRead",
+        )
+      : i18n.t(
+          "policies:configurationPolicies.featureTabs.storedChoice.notInList",
+        );
   }
   return (
     <div ref={ref} className="relative">
@@ -117,7 +142,7 @@ export default function InlineEntityPicker({
           <span
             className={cn(
               "truncate",
-              selected ? "text-foreground" : "text-muted-foreground",
+              selected || unlisted ? "text-foreground" : "text-muted-foreground",
             )}
           >
             {getButtonLabel()}
@@ -207,6 +232,17 @@ export default function InlineEntityPicker({
               ))
             )}
           </div>
+          {partial && (
+            <p
+              data-testid="inline-entity-picker-partial"
+              className="border-t px-2 py-1.5 text-xs text-muted-foreground"
+            >
+              {i18n.t(
+                "policies:configurationPolicies.featureTabs.inlineEntityPicker.partial",
+                partial,
+              )}
+            </p>
+          )}
         </div>
       )}
     </div>

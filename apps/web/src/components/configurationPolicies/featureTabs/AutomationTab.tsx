@@ -165,6 +165,26 @@ const actionFieldAliases: Partial<Record<ActionType, string[]>> = {
   create_alert: ["message"],
   deploy_software: ["catalog_id"],
 };
+/** The stored choice under any spelling the API accepts, the form's own first. */
+function storedChoice(action: Action): string {
+  const record = action as Record<string, unknown>;
+  const value = [
+    requiredActionField[action.type].key as string,
+    ...(actionFieldAliases[action.type] ?? []),
+  ]
+    .map((key) => record[key])
+    .find((v) => typeof v === "string" && v.trim() !== "");
+  return (value as string | undefined) ?? "";
+}
+/** A new choice under the form's own spelling; an older one must not outlive it. */
+function choicePatch(action: Action, id: string): Partial<Action> {
+  return {
+    ...Object.fromEntries(
+      (actionFieldAliases[action.type] ?? []).map((key) => [key, undefined]),
+    ),
+    [requiredActionField[action.type].key]: id,
+  };
+}
 function isActionIncomplete(action: Action): boolean {
   const required = requiredActionField[action.type];
   if (!required) return false;
@@ -752,11 +772,12 @@ export default function AutomationTab({
 
                               {action.type === "run_script" && (
                                 <InlineEntityPicker
-                                  value={action.scriptId ?? ""}
+                                  value={storedChoice(action)}
                                   onChange={(id) =>
-                                    updateAction(index, ai, { scriptId: id })
+                                    updateAction(index, ai, choicePatch(action, id))
                                   }
                                   endpoint="/scripts?limit=200"
+                                  itemEndpoint="/scripts"
                                   label={i18n.t(
                                     "policies:configurationPolicies.featureTabs.automationTab.script",
                                   )}
@@ -870,11 +891,9 @@ export default function AutomationTab({
 
                               {action.type === "send_notification" && (
                                 <InlineEntityPicker
-                                  value={action.notificationChannelId ?? ""}
+                                  value={storedChoice(action)}
                                   onChange={(id) =>
-                                    updateAction(index, ai, {
-                                      notificationChannelId: id,
-                                    })
+                                    updateAction(index, ai, choicePatch(action, id))
                                   }
                                   endpoint="/alerts/channels?limit=200"
                                   label={i18n.t(
@@ -901,11 +920,12 @@ export default function AutomationTab({
                               {action.type === "deploy_software" && (
                                 <div className="space-y-1.5">
                                   <InlineEntityPicker
-                                    value={action.catalogId ?? ""}
+                                    value={storedChoice(action)}
                                     onChange={(id) =>
-                                      updateAction(index, ai, { catalogId: id })
+                                      updateAction(index, ai, choicePatch(action, id))
                                     }
                                     endpoint="/software/catalog?limit=100"
+                                    itemEndpoint="/software/catalog"
                                     label={i18n.t(
                                       "policies:configurationPolicies.featureTabs.automationTab.software",
                                     )}

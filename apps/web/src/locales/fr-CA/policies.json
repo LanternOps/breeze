@@ -763,7 +763,8 @@
         "search": "Rechercher...",
         "noneAvailable": "Aucune disponible",
         "noMatches": "Pas de matchs",
-        "failedToLoadHttp": "Impossible de charger (HTTP {{status}})"
+        "failedToLoadHttp": "Impossible de charger (HTTP {{status}})",
+        "partial": "Affiche {{shown}} sur {{total}}. La recherche ne porte que sur ces éléments."
       },
       "maintenanceTab": {
         "once": "Une fois",
@@ -967,7 +968,8 @@
         "selectAPolicy": "Choisissez une stratégie...",
         "clearSelection": "Effacer la sélection",
         "allOrgs": "Toutes les orgs",
-        "currentChoiceKept": "Le choix actuel est conservé."
+        "currentChoiceKept": "Le choix actuel est conservé.",
+        "partial": "Affiche {{shown}} stratégies sur {{total}}. Les autres ne peuvent pas être choisies ici."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -981,7 +983,8 @@
         "allCategories": "Toutes les catégories",
         "scriptSAvailable": "Script(s) disponible",
         "noScriptsAvailable": "Aucun script disponible",
-        "noScriptsMatchYourSearch": "Aucun script ne correspond à votre recherche"
+        "noScriptsMatchYourSearch": "Aucun script ne correspond à votre recherche",
+        "partial": "Affiche les {{shown}} premiers scripts. Les autres ne peuvent pas être choisis ici."
       },
       "remoteAccessTab": {
         "desktopAccess": "Accès au bureau",
@@ -1440,6 +1443,10 @@
       "duplicate": {
         "title": "Les appareils de cette politique alerteront deux fois",
         "body": "Ces conditions existent à la fois comme moniteur attaché et comme règle ou surveillance héritée : {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Choix enregistré, absent de cette liste",
+        "nameNotRead": "Choix enregistré, son nom n’a pas pu être lu"
       }
     },
     "featureNames": {

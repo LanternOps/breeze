@@ -846,3 +846,58 @@ describe('AutomationTab — run history labels and unknown legacy trigger type (
     expect(screen.queryByTestId('automation-0-unknown-trigger')).not.toBeInTheDocument();
   });
 });
+
+describe('AutomationTab — a stored choice outside of the lists', () => {
+  const open = (action: Record<string, unknown>) => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1', featureType: 'automation', featurePolicyId: null,
+          inlineSettings: { items: [{ name: 'Nightly', enabled: true, triggers: [], actions: [action], onFailure: 'stop' }] },
+        }}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
+  };
+  const picker = () => document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
+  const savedAction = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const [, body] = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: { items: { actions: unknown[] }[] } }];
+    return body.inlineSettings.items[0]!.actions[0];
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/scripts/s9') return makeJsonResponse({ id: 's9', name: 'Far script' });
+      if (url === '/software/catalog/c9') return makeJsonResponse({ data: { id: 'c9', name: 'Far package' } });
+      return makeJsonResponse({ data: [], pagination: { page: 1, limit: 100, total: 130 } });
+    });
+  });
+
+  it.each([
+    [{ type: 'run_script', scriptId: 's9' }, 'Far script'],
+    [{ type: 'run_script', script_id: 's9' }, 'Far script'],
+    [{ type: 'deploy_software', catalogId: 'c9' }, 'Far package'],
+    [{ type: 'deploy_software', catalog_id: 'c9' }, 'Far package'],
+    [{ type: 'send_notification', notificationChannelId: 'n9' }, 'Stored choice, not in this list'],
+    [{ type: 'send_notification', channelId: 'n9' }, 'Stored choice, not in this list'],
+  ])('%j reads as "%s" and is saved as it was', async (action, text) => {
+    open(action);
+    await waitFor(() => expect(picker()).toHaveTextContent(text));
+    expect(await savedAction()).toEqual(action);
+  });
+
+  it('a new choice replaces the stored one under every spelling', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [{ id: 's1', name: 'Near script' }] }));
+    open({ type: 'run_script', script_id: 's9' });
+    fireEvent.click(picker());
+    fireEvent.click(await screen.findByText('Near script'));
+    expect(await savedAction()).toEqual({ type: 'run_script', scriptId: 's1' });
+  });
+});

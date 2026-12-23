@@ -763,7 +763,8 @@
         "search": "Suchen...",
         "noneAvailable": "Keine verfügbar",
         "noMatches": "Keine Übereinstimmungen",
-        "failedToLoadHttp": "Laden fehlgeschlagen (HTTP {{status}})"
+        "failedToLoadHttp": "Laden fehlgeschlagen (HTTP {{status}})",
+        "partial": "Zeigt {{shown}} von {{total}}. Die Suche durchsucht nur diese."
       },
       "maintenanceTab": {
         "once": "Einmal",
@@ -967,7 +968,8 @@
         "selectAPolicy": "Wählen Sie eine Richtlinie aus...",
         "clearSelection": "Auswahl aufheben",
         "allOrgs": "Alle Orgs",
-        "currentChoiceKept": "Die aktuelle Auswahl bleibt erhalten."
+        "currentChoiceKept": "Die aktuelle Auswahl bleibt erhalten.",
+        "partial": "Zeigt {{shown}} von {{total}} Richtlinien. Die übrigen können hier nicht gewählt werden."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -981,7 +983,8 @@
         "allCategories": "Alle Kategorien",
         "scriptSAvailable": "Skript(e) verfügbar",
         "noScriptsAvailable": "Keine Skripte verfügbar",
-        "noScriptsMatchYourSearch": "Keine Skripte entsprechen Ihrer Suche"
+        "noScriptsMatchYourSearch": "Keine Skripte entsprechen Ihrer Suche",
+        "partial": "Zeigt die ersten {{shown}} Skripte. Die übrigen können hier nicht gewählt werden."
       },
       "remoteAccessTab": {
         "desktopAccess": "Desktop-Zugriff",
@@ -1440,6 +1443,10 @@
       "duplicate": {
         "title": "Geräte in dieser Richtlinie melden doppelt",
         "body": "Diese Bedingungen existieren sowohl als angehängter Monitor als auch als Alt-Regel oder -Überwachung: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Gespeicherte Auswahl, nicht in dieser Liste",
+        "nameNotRead": "Gespeicherte Auswahl, ihr Name konnte nicht gelesen werden"
       }
     },
     "featureNames": {
