@@ -24,6 +24,7 @@ import {
 import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
+import { OrgRequiredState } from '../shared/OrgRequiredState';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 import type { FeatureKey } from '@breeze/shared';
@@ -115,12 +116,12 @@ function EncryptionTab() {
 
 // The Hyper-V restore row: the VM restore wizard, plus the Active instant boots
 // card while instant boot (a hidden feature) is previewed.
-function HypervRestorePanel() {
+function HypervRestorePanel({ orgId }: { orgId: string }) {
   const { t } = useTranslation('backup');
   const { available: instantBootAvailable } = useFeatureAvailable('backup_instant_boot');
   return (
     <div className={cn('grid gap-6', instantBootAvailable && '2xl:grid-cols-[1.2fr_0.8fr]')}>
-      <VMRestoreWizard />
+      <VMRestoreWizard orgId={orgId} />
 
       <FeatureGate feature="backup_instant_boot">
         <div className="space-y-3 rounded-lg border bg-card p-5 shadow-xs">
@@ -139,6 +140,7 @@ function HypervRestorePanel() {
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
   const orgScope = useOrgScope();
+  const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [hashTab, setActiveTab] = useHashState<BackupTab>('overview', tabFromHash);
   const encryption = useFeatureAvailable('backup_client_encryption');
@@ -158,7 +160,6 @@ function BackupDashboardInner() {
   const [stats, setStats] = useState<BackupStat[]>([]);
   const [recentJobs, setRecentJobs] = useState<BackupJob[]>([]);
   const [overdueDevices, setOverdueDevices] = useState<OverdueDevice[]>([]);
-  const [overdueTotal, setOverdueTotal] = useState(0);
   const [storageProviders, setStorageProviders] = useState<StorageProvider[]>([]);
   const [usageHistory, setUsageHistory] = useState<UsageHistoryPoint[]>([]);
   const [usageHistoryError, setUsageHistoryError] = useState<string>();
@@ -169,6 +170,9 @@ function BackupDashboardInner() {
   const [showAllJobs, setShowAllJobs] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // The API cuts both lists; these say how many there are in all.
+  const [overdueTotal, setOverdueTotal] = useState(0);
+  const [attentionTotal, setAttentionTotal] = useState<{ count: number; atLeast: boolean }>({ count: 0, atLeast: false });
   const [runAllPreview, setRunAllPreview] = useState<RunAllPreview | null>(null);
   const [runAllLoading, setRunAllLoading] = useState(false);
   const [runAllResult, setRunAllResult] = useState<BackupRunOutcome>();
@@ -257,6 +261,10 @@ function BackupDashboardInner() {
             ? overview.alerts
             : []
       );
+      setAttentionTotal({
+        count: typeof overview.attentionTotal === 'number' ? overview.attentionTotal : 0,
+        atLeast: overview.attentionTotalIsMinimum === true,
+      });
 
       try {
         const usageResponse = await fetchWithAuth('/backup/usage-history?days=14');
@@ -503,6 +511,8 @@ function BackupDashboardInner() {
           showAllJobs={showAllJobs}
           setShowAllJobs={setShowAllJobs}
           error={error}
+          overdueTotal={overdueTotal}
+          attentionTotal={attentionTotal}
           runAllResult={runAllResult}
           runAllLoading={runAllLoading}
           runAllPreview={runAllPreview}
@@ -518,7 +528,7 @@ function BackupDashboardInner() {
           resolveJobStatus={resolveJobStatus}
           resolveProviderPercent={resolveProviderPercent}
           fetchOverview={fetchOverview}
-          healthOrgId={orgScope.scope === 'org' ? orgScope.orgId : null}
+          healthOrgId={orgId}
         />
       )}
 
@@ -530,9 +540,11 @@ function BackupDashboardInner() {
         </Suspense>
       )}
 
-      {activeTab === 'restore' && (
+      {activeTab === 'restore' && orgId && (
         <Suspense fallback={<TabFallback />}>
           <RestoreWizard
+            key={orgId}
+            orgId={orgId}
             initialSnapshotId={restoreHashParams?.snapshotId}
             initialSelectedPaths={restoreHashParams?.paths}
           />
@@ -551,12 +563,12 @@ function BackupDashboardInner() {
         </Suspense>
       )}
 
-      {activeTab === 'hyperv' && (
+      {activeTab === 'hyperv' && orgId && (
         <Suspense fallback={<TabFallback />}>
-          <div className="space-y-6">
-            <HypervDashboard />
+          <div key={orgId} className="space-y-6">
+            <HypervDashboard orgId={orgId} />
 
-            <HypervRestorePanel />
+            <HypervRestorePanel orgId={orgId} />
           </div>
         </Suspense>
       )}
@@ -588,6 +600,7 @@ function BackupDashboardInner() {
 // the gate resolves loading/error/empty/fleet before the data component — with
 // all its fetch effects — ever mounts without an org.
 export default function BackupDashboard() {
+  const { t } = useTranslation('backup');
   const scope = useOrgScope();
   // The org gate renders OrgRequiredState for scope 'all' (OrgRequiredGate.tsx:40),
   // which would hide the very view all-organizations mode exists to show. The
@@ -597,6 +610,7 @@ export default function BackupDashboard() {
     return (
       <div className="space-y-6">
         <BackupHealthOverview orgId={null} />
+        <OrgRequiredState description={t('backupDashboard.tabsNeedOrganization')} />
       </div>
     );
   }

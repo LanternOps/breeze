@@ -66,7 +66,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/backup/dashboard` | Organization backup summary |
+| GET | `/backup/dashboard` | Organization backup summary. `overdueDevices` and `attentionItems` hold up to 20 rows; `overdueTotal` and `attentionTotal` say how many there are (`attentionTotalIsMinimum: true` means there can be more) |
 | GET | `/backup/status/:deviceId` | Per-device backup status and next scheduled run |
 | GET | `/backup/usage-history` | Storage usage time series (query: `days`, 3–90) |
 
@@ -103,8 +103,8 @@ This page lists all backup API endpoints for teams building integrations or auto
 | GET | `/backup/hyperv/vms/:deviceId` | List VMs on a host |
 | POST | `/backup/hyperv/backup` | Export a VM (`deviceId`, `vmName`, `exportPath`, optional `consistencyType`) |
 | POST | `/backup/hyperv/restore` | Import a VM from a backup snapshot (`deviceId`, `snapshotId`, optional `vmName`, optional `generateNewId`, default `true`). Returns `202` with `commandId` and `restoreJobId` once dispatched |
-| POST | `/backup/hyperv/checkpoints/:deviceId/:vmId` | Manage VM checkpoints |
-| POST | `/backup/hyperv/vm-state/:deviceId/:vmId` | Control VM power state |
+| POST | `/backup/hyperv/checkpoints/:deviceId/:vmId` | Manage VM checkpoints. `503` with the code `command_timeout` when the host does not answer in time; the action may still finish |
+| POST | `/backup/hyperv/vm-state/:deviceId/:vmId` | Control VM power state. `503` as above |
 
 ---
 

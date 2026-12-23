@@ -221,7 +221,8 @@ async function loadDestinationEvidence(
 // an empty list (genuinely no failing devices). Surfacing this lets the UI show
 // a degraded/error state instead of implying an all-clear — F11's whole purpose
 // is surfacing failures, so a swallowed error must never render as "healthy".
-type AttentionItemsResult = { items: Array<AttentionItem | DestinationAttentionItem>; error: boolean };
+/** `total` counts them all, before `items` was cut. */
+type AttentionItemsResult = { items: Array<AttentionItem | DestinationAttentionItem>; total: number; error: boolean };
 
 // Terminal job statuses that mean "this device did NOT get a good backup".
 // `partial` belongs here alongside `failed` (#3000): a run that stored a
@@ -242,7 +243,7 @@ async function resolveAttentionItems(
   allowedDeviceIds: string[] | null,
   noSiteAllowedDevices: boolean
 ): Promise<AttentionItemsResult> {
-  if (noSiteAllowedDevices) return { items: [], error: false };
+  if (noSiteAllowedDevices) return { items: [], total: 0, error: false };
 
   try {
     const rankedJobs = db
@@ -389,13 +390,14 @@ async function resolveAttentionItems(
       items: [...destinationItems, ...items]
         .slice(0, ATTENTION_MAX_ITEMS)
         .map(({ lastFailureAt: _lastFailureAt, ...item }) => item),
+      total: destinationItems.length + items.length,
       error: destinationError,
     };
   } catch (err) {
     console.error('[BackupDashboard] Failed to resolve attention items:', err instanceof Error ? err.message : err);
     // Do NOT 500 the whole dashboard for one failed sub-query, but signal the
     // degraded state so the UI does not render an all-clear it can't vouch for.
-    return { items: [], error: true };
+    return { items: [], total: 0, error: true };
   }
 }
 
@@ -765,6 +767,11 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       // list then means "unknown", not "nothing overdue".
       overdueError: providerError || assignedError,
       attentionItems: [...attention.items, ...providerAttention].slice(0, ATTENTION_MAX_ITEMS),
+      attentionTotal: attention.total + providerAttention.length,
+      // The provider read stops at its limit, and a failed read counts as none:
+      // there can be more behind either.
+      attentionTotalIsMinimum: attention.error || providerError || assignedError
+        || providerAttention.length >= ATTENTION_MAX_ITEMS,
       // Additive, backward-compatible degraded signal: true when the
       // attention-items sub-query failed and the list could not be computed.
       // The UI must treat this as "unknown", not "all clear". A failed assigned-

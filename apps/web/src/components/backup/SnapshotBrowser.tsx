@@ -31,6 +31,8 @@ import SnapshotIndexNotice from './SnapshotIndexNotice';
 import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from './snapshotIndexState';
 import { useTranslation } from 'react-i18next';
 import { retentionBlockedMessageKey, type RetentionBlockedReason } from './retentionBlockedReason';
+import { handleActionError, runAction } from '@/lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import '../../lib/i18n';
 
 type BackupType = 'file' | 'system_image' | 'database' | 'application';
@@ -156,6 +158,19 @@ function formatDateTime(value: string | null | undefined): string {
   });
 }
 
+/** The API never turns a provider lock into a weaker one, so an extension of it is one too. */
+function effectiveEnforcement(snapshot: Snapshot | null, chosen: 'application' | 'provider'): 'application' | 'provider' {
+  return snapshot?.isImmutable && snapshot.immutabilityEnforcement === 'provider' ? 'provider' : chosen;
+}
+
+type ProtectionAction = 'apply-hold' | 'release-hold' | 'apply-immutability' | 'release-immutability';
+
+/** An immutable snapshot is extended from its present end, any other from now. */
+function immutableUntilAfter(snapshot: Snapshot, days: number): string {
+  const from = snapshot.isImmutable && snapshot.immutableUntil ? new Date(snapshot.immutableUntil).getTime() : Date.now();
+  return new Date(from + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
 export default function SnapshotBrowser() {
   const { t } = useTranslation('backup');
   // <option> text cannot hold the badge element, so the picker spells the status out.
@@ -175,6 +190,7 @@ export default function SnapshotBrowser() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [reason, setReason] = useState('');
+  const [pendingProtection, setPendingProtection] = useState<Exclude<ProtectionAction, 'apply-hold'> | null>(null);
   const [immutableDays, setImmutableDays] = useState(30);
   const [immutabilityMode, setImmutabilityMode] = useState<'application' | 'provider'>('application');
   const [actionLoading, setActionLoading] = useState(false);
@@ -362,21 +378,24 @@ export default function SnapshotBrowser() {
     if (!dirs[dir]) void loadDir(dir);
   };
 
-  const handleProtectionAction = useCallback(async (
-    action: 'apply-hold' | 'release-hold' | 'apply-immutability' | 'release-immutability',
-  ) => {
-    if (!selectedSnapshotId) return;
-
-    const trimmedReason = reason.trim();
-    if (!trimmedReason) {
+  /** Checks the form, then asks first about everything but adding a hold. */
+  const requestProtectionAction = (action: ProtectionAction) => {
+    if (!reason.trim()) {
       setActionError('A reason is required for snapshot protection changes.');
       return;
     }
-
     if (action === 'apply-immutability' && immutableDays < 1) {
       setActionError('Immutable days must be at least 1.');
       return;
     }
+    setActionError(undefined);
+    if (action === 'apply-hold') void handleProtectionAction(action);
+    else setPendingProtection(action);
+  };
+
+  const handleProtectionAction = useCallback(async (action: ProtectionAction) => {
+    if (!selectedSnapshotId) return;
+    const trimmedReason = reason.trim();
 
     const path = (() => {
       switch (action) {
@@ -392,15 +411,16 @@ export default function SnapshotBrowser() {
     })();
 
     const selectedSnapshot = snapshots.find((snapshot) => snapshot.id === selectedSnapshotId) ?? null;
+    const enforcement = effectiveEnforcement(selectedSnapshot, immutabilityMode);
     const body = action === 'apply-immutability'
       ? (
         selectedSnapshot?.isImmutable && selectedSnapshot.immutableUntil
           ? {
               reason: trimmedReason,
-              extendUntil: new Date(new Date(selectedSnapshot.immutableUntil).getTime() + immutableDays * 24 * 60 * 60 * 1000).toISOString(),
-              enforcement: immutabilityMode,
+              extendUntil: immutableUntilAfter(selectedSnapshot, immutableDays),
+              enforcement,
             }
-          : { reason: trimmedReason, immutableDays, enforcement: immutabilityMode }
+          : { reason: trimmedReason, immutableDays, enforcement }
       )
       : { reason: trimmedReason };
     const method = action === 'release-hold' ? 'DELETE' : 'POST';
@@ -410,18 +430,16 @@ export default function SnapshotBrowser() {
       setActionError(undefined);
       setActionMessage(undefined);
 
-      const response = await fetchWithAuth(path, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+      const payload = await runAction<{ data?: Partial<Snapshot> } & Partial<Snapshot>>({
+        request: () => fetchWithAuth(path, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        errorFallback: t('snapshotBrowser.protectionChangeFailed'),
       });
 
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(payload?.error ?? 'Failed to update snapshot protection');
-      }
-
-      const updated = payload?.data ?? payload;
+      const updated = payload?.data ?? payload ?? {};
       setSnapshots((prev) => prev.map((snapshot) => (
         snapshot.id === selectedSnapshotId
           ? {
@@ -437,16 +455,16 @@ export default function SnapshotBrowser() {
           : action === 'release-hold'
             ? 'Legal hold released.'
             : action === 'apply-immutability'
-              ? `${immutabilityMode === 'provider' ? 'Provider' : 'Application'} immutability ${selectedSnapshot?.isImmutable ? 'extended' : 'applied'}.`
+              ? `${enforcement === 'provider' ? 'Provider' : 'Application'} immutability ${selectedSnapshot?.isImmutable ? 'extended' : 'applied'}.`
               : 'Application immutability released.'
       );
       setReason('');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to update snapshot protection');
+      handleActionError(err, t('snapshotBrowser.protectionChangeFailed'));
     } finally {
       setActionLoading(false);
     }
-  }, [immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots]);
+  }, [immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots, t]);
 
   const selectedSnapshot = useMemo(
     () => snapshots.find((snapshot) => snapshot.id === selectedSnapshotId),
@@ -824,11 +842,51 @@ export default function SnapshotBrowser() {
                   <option value="provider">{t('snapshotBrowser.providerEnforced')}</option>
                 </select>
               </div>
+              {effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider' && (
+                <p data-testid="snapshot-provider-note" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+                  {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')} </p>
+              )}
+              <ConfirmDialog
+                open={pendingProtection !== null}
+                onClose={() => setPendingProtection(null)}
+                onConfirm={() => {
+                  const action = pendingProtection;
+                  setPendingProtection(null);
+                  if (action) void handleProtectionAction(action);
+                }}
+                variant={pendingProtection === 'apply-immutability' && effectiveEnforcement(selectedSnapshot, immutabilityMode) !== 'provider' ? 'warning' : 'destructive'}
+                title={pendingProtection === 'release-hold'
+                  ? t('snapshotBrowser.releaseHoldTitle')
+                  : pendingProtection === 'release-immutability'
+                    ? t('snapshotBrowser.releaseImmutabilityTitle')
+                    : t('snapshotBrowser.applyImmutabilityTitle')}
+                message={pendingProtection === 'apply-immutability'
+                  ? t(/* i18n-dynamic */ effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider'
+                      ? 'snapshotBrowser.applyImmutabilityMessage'
+                      : 'snapshotBrowser.applyImmutabilityReleasableMessage', {
+                      snapshot: selectedSnapshotDisplayLabel,
+                      date: formatDateTime(immutableUntilAfter(selectedSnapshot, immutableDays)),
+                    })
+                  : t('snapshotBrowser.releaseProtectionMessage', { snapshot: selectedSnapshotDisplayLabel })}
+                confirmLabel={pendingProtection === 'release-hold'
+                  ? t('snapshotBrowser.releaseLegalHold')
+                  : pendingProtection === 'release-immutability'
+                    ? t('snapshotBrowser.releaseAppImmutability')
+                    : t('snapshotBrowser.applyImmutabilityConfirm')}
+                confirmTestId="snapshot-protection-confirm"
+                dialogTestId="snapshot-protection-dialog"
+              >
+                {pendingProtection === 'apply-immutability' && effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider' && (
+                  <p className="text-sm font-medium text-foreground">
+                    {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')}
+                  </p>
+                )}
+              </ConfirmDialog>
               <div className="grid gap-2 sm:grid-cols-2">
                 <button
                   type="button"
                   disabled={actionLoading || selectedSnapshot.legalHold}
-                  onClick={() => void handleProtectionAction('apply-hold')}
+                  onClick={() => requestProtectionAction('apply-hold')}
                   className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-800 disabled:opacity-50"
                 >
                   {actionLoading ? 'Working...' : 'Apply legal hold'}
@@ -836,14 +894,14 @@ export default function SnapshotBrowser() {
                 <button
                   type="button"
                   disabled={actionLoading || !selectedSnapshot.legalHold}
-                  onClick={() => void handleProtectionAction('release-hold')}
+                  onClick={() => requestProtectionAction('release-hold')}
                   className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
                 >
                   {t('snapshotBrowser.releaseLegalHold')} </button>
                 <button
                   type="button"
                   disabled={actionLoading}
-                  onClick={() => void handleProtectionAction('apply-immutability')}
+                  onClick={() => requestProtectionAction('apply-immutability')}
                   className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm font-medium text-sky-800 disabled:opacity-50"
                 >
                   {selectedSnapshot.isImmutable ? 'Extend immutability' : 'Apply immutability'}
@@ -855,15 +913,11 @@ export default function SnapshotBrowser() {
                     !selectedSnapshot.isImmutable ||
                     selectedSnapshot.immutabilityEnforcement === 'provider'
                   }
-                  onClick={() => void handleProtectionAction('release-immutability')}
+                  onClick={() => requestProtectionAction('release-immutability')}
                   className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
                 >
                   {t('snapshotBrowser.releaseAppImmutability')} </button>
               </div>
-              {selectedSnapshot.immutabilityEnforcement === 'provider' && selectedSnapshot.isImmutable && (
-                <p className="text-xs text-muted-foreground">
-                  {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')} </p>
-              )}
             </div>
           </div>
         )}
