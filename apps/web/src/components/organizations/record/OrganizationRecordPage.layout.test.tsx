@@ -213,7 +213,7 @@ describe('what the record read answered', () => {
   const answer = (status: number, body: unknown = { error: 'The server said so' }) =>
     serve((path) => (path === recordPath ? json(body, status) : undefined));
 
-  it('a 403 shows access denied, with no Retry and no second question', async () => {
+  it('a 403 shows access denied and asks no second question, and Retry reads the record again', async () => {
     answer(403);
     arrive(`/organizations/${ORG}`);
     const state = await screen.findByTestId('org-record-forbidden');
@@ -221,6 +221,9 @@ describe('what the record read answered', () => {
     expect(screen.queryByTestId('org-record-error-action')).toBeNull();
     expect(screen.getByTestId('org-record-forbidden-action')).toHaveAttribute('href', '/organizations');
     expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toEqual([recordPath]);
+    serve();
+    fireEvent.click(screen.getByTestId('org-record-forbidden-retry'));
+    expect(await screen.findByTestId('org-record-header')).toHaveTextContent('Acme Dental');
   });
 
   it('a 500 shows the server message, and Retry reads the record again', async () => {

@@ -1,14 +1,16 @@
 import { isValidElement, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import AccessDenied from '../AccessDenied';
 import { ErrorState } from '../states/ErrorState';
 import { LoadingState } from '../states/LoadingState';
 import type { LoadError } from '../states/loadError';
 import { NotFoundState } from '../states/NotFoundState';
 import { STATE_BUTTON } from '../states/stateButton';
+import { useStateRegion } from '../states/StateRegion';
 import type { NotFoundAnswer, RecordPageBase, RecordStatus } from './types';
 import { completeLoadError } from './useRecordSource';
 
-const isCard = (answer: NotFoundAnswer | null | undefined): answer is { card: ReactNode } =>
+const isCard = (answer: NotFoundAnswer | null | undefined): answer is { card: ReactNode; hasHeading?: boolean } =>
   typeof answer === 'object' && answer !== null && !isValidElement(answer) && 'card' in answer;
 
 /** `undefined` while the page is asked, then what it says (null: nothing). */
@@ -21,9 +23,10 @@ function useNotFoundDetail(
   const readRef = useRef(read);
   readRef.current = read;
   useEffect(() => {
+    // Gone with the state it was about: the next "not found" never draws it, not even for one frame.
+    setAnswer(null);
     if (!notFound || !readRef.current) return;
     let current = true;
-    setAnswer(null);
     const settle = (detail: NotFoundAnswer | null) => {
       if (current) setAnswer({ id, detail });
     };
@@ -37,6 +40,22 @@ function useNotFoundDetail(
   }, [notFound, id]);
   if (!read) return null;
   return answer?.id === id ? answer.detail : undefined;
+}
+
+/**
+ * The page's first-level heading while there is no record to name: the kind of
+ * record, for screen readers only. `StateRegion` passes it over for the state's
+ * own words, and `useFocusAfterAction` goes on from it to the heading after it.
+ */
+function StandInHeading({ object }: { object: string }): JSX.Element {
+  const { i18n } = useTranslation();
+  // `object` is written as it stands inside a sentence.
+  const [first = '', ...rest] = object;
+  return (
+    <h1 className="sr-only" data-stand-in-heading="">
+      {first.toLocaleUpperCase(i18n.language) + rest.join('')}
+    </h1>
+  );
 }
 
 export interface RecordStateProps
@@ -55,15 +74,45 @@ export interface RecordStateProps
 export function RecordState({ id, object, home, copy, notFoundDetail, status, onRetry, testId }: RecordStateProps): JSX.Element {
   const failure = typeof status === 'object' ? completeLoadError(status) : null;
   const detail = useNotFoundDetail(failure?.kind === 'notFound', id, notFoundDetail);
+  const headed = (content: ReactNode, ownHeading = false) => (
+    <div>
+      {!ownHeading && <StandInHeading object={object} />}
+      {content}
+    </div>
+  );
   if (!failure || (failure.kind === 'notFound' && detail === undefined)) {
-    return (
+    return headed(
       <div data-testid={`${testId}-loading`} aria-busy="true">
         <LoadingState layout="record" testId={`${testId}-skeleton`} />
-      </div>
+      </div>,
     );
   }
-  if (isCard(detail)) return <>{detail.card}</>;
-  return <Failure {...{ failure, object, home, copy, testId, detail, onRetry }} />;
+  if (isCard(detail)) return headed(detail.card, detail.hasHeading);
+  return headed(<Failure {...{ failure, object, home, copy, testId, detail, onRetry }} />);
+}
+
+/**
+ * A whole record that is refused offers Retry: access can come back while the
+ * page is open (a role is given, a VPN is up again), and the page has nothing
+ * else to show. `AccessDenied` itself offers none, for a list or a panel.
+ */
+function ForbiddenRetry({ onRetry, testId }: { onRetry(): void; testId: string }): JSX.Element {
+  const { t } = useTranslation('common');
+  const region = useStateRegion();
+  return (
+    <button
+      type="button"
+      className={STATE_BUTTON}
+      onClick={(event) => {
+        region?.retryStarted(event.currentTarget);
+        onRetry();
+      }}
+      data-state-retry=""
+      data-testid={testId}
+    >
+      {t('stateParts.error.retry')}
+    </button>
+  );
 }
 
 function Failure({
@@ -82,9 +131,12 @@ function Failure({
     return (
       <div className="space-y-4 text-center">
         <AccessDenied message={copy?.forbidden} testId={`${testId}-forbidden`} />
-        <a href={home.href} className={STATE_BUTTON} data-testid={`${testId}-forbidden-action`}>
-          {home.label}
-        </a>
+        <div className="flex flex-wrap justify-center gap-2">
+          {onRetry && <ForbiddenRetry onRetry={onRetry} testId={`${testId}-forbidden-retry`} />}
+          <a href={home.href} className={STATE_BUTTON} data-testid={`${testId}-forbidden-action`}>
+            {home.label}
+          </a>
+        </div>
       </div>
     );
   }

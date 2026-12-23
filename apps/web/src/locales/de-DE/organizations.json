@@ -1,6 +1,5 @@
 {
   "orgRecord": {
-    "documentTitle": "Organisation",
     "header": {
       "type": {
         "customer": "Kunde",
@@ -27,7 +26,6 @@
       "workHere": "In dieser Organisation arbeiten",
       "workHereToast": "Zu {{orgName}} gewechselt",
       "settings": "Einstellungen",
-      "more": "Weitere Aktionen",
       "archive": "Archivieren",
       "merge": "Zusammenführen",
       "restore": "Wiederherstellen",
@@ -46,32 +44,12 @@
       "trust": "Vertrauenszentrum",
       "activity": "Aktivität"
     },
-    "comingSoon": {
-      "title": "Demnächst verfügbar",
-      "description": "Dieser Tab wird im nächsten Update des Organisationsdatensatzes verfügbar sein."
-    },
     "devices": {
-      "loadError": "Die Geräte dieser Organisation konnten nicht geladen werden.",
-      "searchPlaceholder": "Geräte suchen",
-      "searchLabel": "Geräte nach Hostname suchen",
-      "statusFilterLabel": "Nach Status filtern",
-      "siteFilterLabel": "Nach Standort filtern",
       "noneEnrolled": "In {{orgName}} sind noch keine Geräte registriert",
       "addDevice": "Gerät hinzufügen",
-      "noMatches": "Keine passenden Geräte",
-      "clearFilters": "Filter zurücksetzen",
-      "capNotice": "Die ersten {{limit}} Geräte werden angezeigt",
-      "openInDevices": "In Geräte öffnen",
-      "allStatuses": "Alle Status",
-      "allSites": "Alle Standorte",
       "status": {
         "online": "Online",
-        "offline": "Offline",
-        "maintenance": "Wartung",
-        "decommissioned": "Entfernt",
-        "quarantined": "Unter Quarantäne gestellt",
-        "updating": "Aktualisierung",
-        "pending": "Ausstehend"
+        "offline": "Offline"
       }
     },
     "overview": {
@@ -87,9 +65,7 @@
         "invoicesOverdue_other": "{{count}} überfällig",
         "invoicesNothingDue": "Nichts fällig",
         "contacts": "Kontakte",
-        "portalUsers": "Portalnutzer",
-        "sites": "Standorte",
-        "lastActivity": "Letzte Aktivität"
+        "portalUsers": "Portalnutzer"
       },
       "activity": {
         "title": "Letzte Aktivität",
@@ -155,16 +131,9 @@
       "description": "Organisationsdatensätze sind eine Ansicht auf Partnerebene. Ihre Anmeldung ist auf eine einzelne Organisation beschränkt, daher gibt es hier nichts zum Wechseln.",
       "action": "Zum Dashboard"
     },
-    "notFound": {
-      "title": "Organisation nicht gefunden",
-      "description": "Diese Organisation existiert nicht mehr, oder Sie haben keinen Zugriff mehr darauf.",
-      "action": "Zurück zu den Organisationen"
-    },
     "error": {
-      "title": "Diese Organisation konnte nicht geladen werden",
-      "description": "Beim Abrufen des Datensatzes ist ein Fehler aufgetreten. Überprüfen Sie Ihre Verbindung und versuchen Sie es erneut."
+      "title": "Diese Organisation konnte nicht geladen werden"
     },
-    "loading": "Organisation wird geladen…",
     "tickets": {
       "tabs": {
         "open": "Offen",

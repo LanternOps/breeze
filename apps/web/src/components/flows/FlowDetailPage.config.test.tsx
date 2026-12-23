@@ -39,6 +39,22 @@ describe('a failed read of /config', () => {
     expect(screen.queryByTestId('flow-error')).toBeNull();
   });
 
+  it('shows that Retry is running, and no other page sees the features go', async () => {
+    http.fetchWithAuth.mockImplementationOnce(answer(503, { error: 'unavailable' }));
+    render(<FlowDetailPage flowId="f-1" />);
+    const retry = await screen.findByTestId('flow-error-action');
+    let settle!: (res: Response) => void;
+    http.fetchWithAuth.mockReturnValue(new Promise<Response>((resolve) => { settle = resolve; }));
+    const loaded: boolean[] = [];
+    const stop = useFeaturesStore.subscribe((s) => loaded.push(s.loaded));
+    await userEvent.click(retry);
+    stop();
+    expect(screen.getByTestId('flow-loading')).toBeInTheDocument();
+    expect(loaded).not.toContain(false);
+    settle(await answer(200, { features: { flows: false } })());
+    expect(await screen.findByTestId('flow-not-found')).toBeInTheDocument();
+  });
+
   it('a Retry that fails too shows the error again', async () => {
     http.fetchWithAuth.mockImplementation(answer(503, { error: 'unavailable' }));
     render(<FlowDetailPage flowId="f-1" />);

@@ -168,9 +168,10 @@ export function usePolicyStateActions({
     );
   }
   if (status === 'archived') {
-    actions.push(
-      action('restore', i18n.t('policies:configurationPolicies.policyStateActions.restoreAction'), () => change('inactive')),
-    );
+    actions.push({
+      ...action('restore', i18n.t('policies:configurationPolicies.policyStateActions.restoreAction'), () => change('inactive')),
+      hint: i18n.t('policies:configurationPolicies.policyStateActions.restoreHint'),
+    });
   }
 
   return {
