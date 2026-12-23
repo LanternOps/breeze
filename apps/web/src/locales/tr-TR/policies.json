@@ -543,8 +543,9 @@
         "lockDestinationsReading": "Yedekleme hedefleri okunuyor. O zamana kadar sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor.",
         "lockDestinationsUnread": "Sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor. Kilit kaydedildiği gibi kalır.",
         "lockDestinationsDenied": "Yedekleme hedeflerini okuma izniniz yok, bu nedenle sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor. Kilit kaydedildiği gibi kalır.",
-        "providerLockOnceRead": "Sağlayıcı tarafından uygulanan WORM, yedekleme hedefleri okunduktan sonra seçilebilir.",
-        "destinationsNotReadNotSaved": "Kaydedilmedi: Yedekleme hedefleri okunmadı, bu nedenle seçilen hedef ve kilit denetlenemiyor."
+        "providerLockOnceRead": "Sağlayıcı tarafından uygulanan WORM’un seçilip seçilemeyeceği, yedekleme hedefleri okunduktan sonra belli olur.",
+        "destinationsNotReadNotSaved": "Kaydedilmedi: Yedekleme hedefleri okunmadı, bu nedenle seçilen hedef ve kilit denetlenemiyor.",
+        "lockPerOrganization": "Sağlayıcının seçilen kilidi destekleyip desteklemediğini her kuruluşun varsayılan hedefi belirler. Bu burada denetlenmez."
       },
       "complianceTab": {
         "requiredSoftware": "Gerekli Yazılım",
@@ -984,7 +985,7 @@
         "scriptSAvailable": "komut dosyaları mevcut",
         "noScriptsAvailable": "Kullanılabilir komut dosyası yok",
         "noScriptsMatchYourSearch": "Aramanızla eşleşen komut dosyası yok",
-        "partial": "İlk {{shown}} betik gösteriliyor. Diğerleri burada seçilemez."
+        "partial": "İlk {{shown}} komut dosyası gösteriliyor. Diğerleri burada seçilemez."
       },
       "remoteAccessTab": {
         "desktopAccess": "Masaüstü Erişimi",

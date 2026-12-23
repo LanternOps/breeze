@@ -122,11 +122,13 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
       });
       if (answer?.jobId) {
         showToast({ type: 'success', message: t('cisHardeningCisBaselinesTab.messages.triggerScanQueued', { name: baseline.name }) });
+      } else if (answer?.jobId !== null) {
+        showToast({ type: 'warning', message: t('cisHardeningCisBaselinesTab.messages.scanUnknown', { name: baseline.name }) });
       } else {
         showToast({
           type: 'warning',
           message: t('cisHardeningCisBaselinesTab.messages.scanNoneEligible', { name: baseline.name }),
-          ...(typeof answer?.reason === 'string' && answer.reason ? { detail: answer.reason } : {}),
+          ...(typeof answer.reason === 'string' && answer.reason ? { detail: answer.reason } : {}),
         });
       }
     } catch (err) {

@@ -272,6 +272,15 @@ describe('CisBaselinesTab org scoping', () => {
     expect(toast.detail).toBe(detail);
   });
 
+  it('claims neither when the answer does not say whether a job was made', async () => {
+    mockScanFlow({ ok: true, status: 202, body: null });
+    render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await screen.findByText('CIS Windows L1');
+    fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast.mock.calls[0]![0]).toMatchObject({ type: 'warning', message: expect.stringMatching(/does not say whether a scan was queued/i) });
+  });
+
   // Negative control: the confirmation must be tied to the response, not fired
   // optimistically on click.
   it('does not claim success when the scan request fails', async () => {

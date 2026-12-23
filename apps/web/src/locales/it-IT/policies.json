@@ -542,9 +542,10 @@
         },
         "lockDestinationsReading": "Lettura delle destinazioni di backup in corso. Fino ad allora non è noto se il provider supporta il blocco scelto.",
         "lockDestinationsUnread": "Non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
-        "lockDestinationsDenied": "Non è autorizzato a leggere le destinazioni di backup, quindi non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
-        "providerLockOnceRead": "Il WORM applicato dal provider può essere scelto dopo la lettura delle destinazioni di backup.",
-        "destinationsNotReadNotSaved": "Non salvato: le destinazioni di backup non sono state lette, quindi la destinazione e il blocco scelti non possono essere verificati."
+        "lockDestinationsDenied": "Non hai l’autorizzazione a leggere le destinazioni di backup, quindi non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
+        "providerLockOnceRead": "Si saprà se il WORM applicato dal provider può essere scelto dopo la lettura delle destinazioni di backup.",
+        "destinationsNotReadNotSaved": "Non salvato: le destinazioni di backup non sono state lette, quindi la destinazione e il blocco scelti non possono essere verificati.",
+        "lockPerOrganization": "La destinazione predefinita di ogni organizzazione determina se il suo provider supporta il blocco scelto. Qui non viene verificato."
       },
       "complianceTab": {
         "requiredSoftware": "Software obbligatorio",
@@ -616,10 +617,10 @@
         "none": "none",
         "notAvailableYetOnlyReports": "Non ancora disponibile, segnala soltanto.",
         "anyVersion": "Qualsiasi versione",
-        "ruleValueRequired": "Inserisca un valore. Senza, questa regola fallisce su ogni dispositivo.",
-        "ruleVersionRequired": "Inserisca una versione o scelga «Qualsiasi versione».",
-        "ruleNumberRequired": "Inserisca un numero maggiore di 0. Senza, questa regola fallisce su ogni dispositivo.",
-        "rulesIncomplete": "Non salvato: a una regola manca un dato necessario e potrebbe solo fallire. Compili i campi contrassegnati."
+        "ruleValueRequired": "Inserisci un valore. Senza, questa regola fallisce su ogni dispositivo.",
+        "ruleVersionRequired": "Inserisci una versione o scegli «Qualsiasi versione».",
+        "ruleNumberRequired": "Inserisci un numero maggiore di 0. Senza, questa regola fallisce su ogni dispositivo.",
+        "rulesIncomplete": "Non salvato: a una regola manca un dato necessario e potrebbe solo fallire. Compila i campi contrassegnati."
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Elimina definitivamente i dispositivi rimossi",

@@ -543,8 +543,9 @@
         "lockDestinationsReading": "Se están leyendo los destinos de respaldo. Hasta entonces no se sabe si el proveedor admite el bloqueo elegido.",
         "lockDestinationsUnread": "No se sabe si el proveedor admite el bloqueo elegido. El bloqueo queda como está guardado.",
         "lockDestinationsDenied": "No tiene permiso para leer los destinos de respaldo, así que no se sabe si el proveedor admite el bloqueo elegido. El bloqueo queda como está guardado.",
-        "providerLockOnceRead": "El WORM aplicado por el proveedor se puede elegir cuando se hayan leído los destinos de respaldo.",
-        "destinationsNotReadNotSaved": "No se guardó: los destinos de respaldo no se han leído, por lo que no se pueden comprobar el destino ni el bloqueo elegidos."
+        "providerLockOnceRead": "Se sabrá si se puede elegir el WORM aplicado por el proveedor cuando se hayan leído los destinos de respaldo.",
+        "destinationsNotReadNotSaved": "No se guardó: los destinos de respaldo no se han leído, por lo que no se pueden comprobar el destino ni el bloqueo elegidos.",
+        "lockPerOrganization": "El destino predeterminado de cada organización determina si su proveedor admite el bloqueo elegido. Aquí no se comprueba."
       },
       "complianceTab": {
         "requiredSoftware": "Software requerido",

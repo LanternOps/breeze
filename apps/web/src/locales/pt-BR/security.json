@@ -2006,7 +2006,8 @@
     "messages": {
       "triggerScanFailed": "Falha ao acionar verificação",
       "triggerScanQueued": "Verificação na fila para {{name}}",
-      "scanNoneEligible": "Nenhuma verificação foi iniciada para {{name}}: nenhum dispositivo é elegível para esta linha de base."
+      "scanNoneEligible": "Nenhuma verificação foi iniciada para {{name}}: nenhum dispositivo é elegível para esta linha de base.",
+      "scanUnknown": "A resposta não informa se uma verificação foi colocada na fila para {{name}}."
     },
     "table": {
       "name": "Nome",
@@ -2378,7 +2379,7 @@
       "genericError": "Ocorreu um erro",
       "approved": "A solicitação foi aprovada.",
       "rejected": "A solicitação foi rejeitada.",
-      "executed": "Baseline enviada. Dispositivos solicitados: {{asked}}. Deixados de fora: {{leftOut}}. Com falha: {{failed}}.",
+      "executed": "Dispositivos solicitados a aplicar a baseline: {{asked}}. Deixados de fora: {{leftOut}}. Com falha: {{failed}}.",
       "executedNone": "Nenhum dispositivo foi solicitado a aplicar a baseline. Deixados de fora: {{leftOut}}. Com falha: {{failed}}.",
       "executedUnknown": "O servidor aceitou a solicitação, mas a resposta não informa quantos dispositivos foram solicitados."
     },

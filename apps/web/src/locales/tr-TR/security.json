@@ -2006,7 +2006,8 @@
     "messages": {
       "triggerScanFailed": "Tarama tetiklenemedi",
       "triggerScanQueued": "Tarama {{name}} için sıraya alındı",
-      "scanNoneEligible": "{{name}} için tarama başlatılmadı: bu temel için uygun cihaz yok."
+      "scanNoneEligible": "{{name}} için tarama başlatılmadı: bu temel için uygun cihaz yok.",
+      "scanUnknown": "Yanıt, {{name}} için bir taramanın sıraya alınıp alınmadığını belirtmiyor."
     },
     "table": {
       "name": "Ad",
@@ -2378,7 +2379,7 @@
       "genericError": "Bir hata oluştu",
       "approved": "İstek onaylandı.",
       "rejected": "İstek reddedildi.",
-      "executed": "Temel gönderildi. İstek gönderilen cihaz: {{asked}}. Dışarıda bırakılan: {{leftOut}}. Başarısız: {{failed}}.",
+      "executed": "Temeli uygulaması istenen cihaz: {{asked}}. Dışarıda bırakılan: {{leftOut}}. Başarısız: {{failed}}.",
       "executedNone": "Hiçbir cihaza temeli uygulama isteği gönderilmedi. Dışarıda bırakılan: {{leftOut}}. Başarısız: {{failed}}.",
       "executedUnknown": "Sunucu isteği kabul etti, ancak yanıtı kaç cihaza istek gönderildiğini belirtmiyor."
     },

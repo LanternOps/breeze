@@ -887,6 +887,7 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     [{ type: 'deploy_software', catalog_id: 'c9' }, 'Far package'],
     [{ type: 'send_notification', notificationChannelId: 'n9' }, 'Stored choice, not in this list'],
     [{ type: 'send_notification', channelId: 'n9' }, 'Stored choice, not in this list'],
+    [{ type: 'send_notification', notification_channel_id: 'n9' }, 'Stored choice, not in this list'],
   ])('%j reads as "%s" and is saved as it was', async (action, text) => {
     open(action);
     await waitFor(() => expect(picker()).toHaveTextContent(text));

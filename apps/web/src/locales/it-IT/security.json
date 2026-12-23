@@ -2006,7 +2006,8 @@
     "messages": {
       "triggerScanFailed": "Impossibile attivare la scansione",
       "triggerScanQueued": "Scansione in coda per {{name}}",
-      "scanNoneEligible": "Nessuna scansione avviata per {{name}}: nessun dispositivo è idoneo per questa baseline."
+      "scanNoneEligible": "Nessuna scansione avviata per {{name}}: nessun dispositivo è idoneo per questa baseline.",
+      "scanUnknown": "La risposta non dice se è stata messa in coda una scansione per {{name}}."
     },
     "table": {
       "name": "Nome",
@@ -2378,7 +2379,7 @@
       "genericError": "Si è verificato un errore",
       "approved": "La richiesta è approvata.",
       "rejected": "La richiesta è rifiutata.",
-      "executed": "Baseline inviata. Dispositivi interpellati: {{asked}}. Esclusi: {{leftOut}}. Non riusciti: {{failed}}.",
+      "executed": "Dispositivi a cui è stato chiesto di applicare la baseline: {{asked}}. Esclusi: {{leftOut}}. Non riusciti: {{failed}}.",
       "executedNone": "A nessun dispositivo è stato chiesto di applicare la baseline. Esclusi: {{leftOut}}. Non riusciti: {{failed}}.",
       "executedUnknown": "Il server ha accettato la richiesta, ma la risposta non dice quanti dispositivi sono stati interpellati."
     },

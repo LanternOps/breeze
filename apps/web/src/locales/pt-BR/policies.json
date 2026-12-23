@@ -543,8 +543,9 @@
         "lockDestinationsReading": "Lendo os destinos de backup. Até lá, não se sabe se o provedor oferece suporte ao bloqueio escolhido.",
         "lockDestinationsUnread": "Não se sabe se o provedor oferece suporte ao bloqueio escolhido. O bloqueio permanece como está salvo.",
         "lockDestinationsDenied": "Você não tem permissão para ler os destinos de backup, portanto não se sabe se o provedor oferece suporte ao bloqueio escolhido. O bloqueio permanece como está salvo.",
-        "providerLockOnceRead": "O WORM imposto pelo provedor poderá ser escolhido depois que os destinos de backup forem lidos.",
-        "destinationsNotReadNotSaved": "Não salvo: os destinos de backup não foram lidos, portanto o destino e o bloqueio escolhidos não podem ser verificados."
+        "providerLockOnceRead": "Só se saberá se o WORM imposto pelo provedor pode ser escolhido depois que os destinos de backup forem lidos.",
+        "destinationsNotReadNotSaved": "Não salvo: os destinos de backup não foram lidos, portanto o destino e o bloqueio escolhidos não podem ser verificados.",
+        "lockPerOrganization": "O destino padrão de cada organização determina se o provedor dela oferece suporte ao bloqueio escolhido. Isso não é verificado aqui."
       },
       "complianceTab": {
         "requiredSoftware": "Software obrigatório",

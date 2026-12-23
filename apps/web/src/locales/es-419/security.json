@@ -2006,7 +2006,8 @@
     "messages": {
       "triggerScanFailed": "No se pudo activar el escaneo",
       "triggerScanQueued": "Escaneo en cola para {{name}}",
-      "scanNoneEligible": "No se inició ningún escaneo para {{name}}: ningún dispositivo es apto para esta línea base."
+      "scanNoneEligible": "No se inició ningún escaneo para {{name}}: ningún dispositivo es apto para esta línea base.",
+      "scanUnknown": "La respuesta no indica si se puso en cola un escaneo para {{name}}."
     },
     "table": {
       "name": "Nombre",
@@ -2378,7 +2379,7 @@
       "genericError": "Se produjo un error",
       "approved": "La solicitud está aprobada.",
       "rejected": "La solicitud está rechazada.",
-      "executed": "Línea base enviada. Dispositivos solicitados: {{asked}}. Omitidos: {{leftOut}}. Con error: {{failed}}.",
+      "executed": "Dispositivos a los que se pidió aplicar la línea base: {{asked}}. Omitidos: {{leftOut}}. Con error: {{failed}}.",
       "executedNone": "No se solicitó a ningún dispositivo aplicar la línea base. Omitidos: {{leftOut}}. Con error: {{failed}}.",
       "executedUnknown": "El servidor aceptó la solicitud, pero su respuesta no indica a cuántos dispositivos se les pidió."
     },

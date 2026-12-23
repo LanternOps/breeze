@@ -328,6 +328,7 @@ describe('ComplianceTab', () => {
       ['minimum', 'gte'],
       ['exact', 'eq'],
       ['maximum', 'lte'],
+      ['GTE', 'gte'],
     ])('shows the stored operator "%s" as what it means and keeps it', async (stored, shown) => {
       open({ type: 'required_software', softwareName: 'Contoso Agent', softwareVersion: '2', versionOperator: stored });
       expect(screen.getByLabelText('Operator')).toHaveValue(shown);

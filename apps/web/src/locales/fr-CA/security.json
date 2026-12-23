@@ -2006,7 +2006,8 @@
     "messages": {
       "triggerScanFailed": "Impossible de déclencher le scan",
       "triggerScanQueued": "Scan mis en file d’attente pour {{name}}",
-      "scanNoneEligible": "Aucun scan n’a été lancé pour {{name}} : aucun appareil n’est admissible pour cette référence."
+      "scanNoneEligible": "Aucun scan n’a été lancé pour {{name}} : aucun appareil n’est admissible pour cette référence.",
+      "scanUnknown": "La réponse n’indique pas si un scan a été mis en file d’attente pour {{name}}."
     },
     "table": {
       "name": "Nom",
@@ -2378,7 +2379,7 @@
       "genericError": "Une erreur s’est produite",
       "approved": "La demande est approuvée.",
       "rejected": "La demande est rejetée.",
-      "executed": "Référence envoyée. Appareils sollicités : {{asked}}. Laissés de côté : {{leftOut}}. En échec : {{failed}}.",
+      "executed": "Appareils sollicités pour appliquer la référence : {{asked}}. Laissés de côté : {{leftOut}}. En échec : {{failed}}.",
       "executedNone": "Aucun appareil n’a été sollicité pour appliquer la référence. Laissés de côté : {{leftOut}}. En échec : {{failed}}.",
       "executedUnknown": "Le serveur a accepté la demande, mais sa réponse n’indique pas combien d’appareils ont été sollicités."
     },

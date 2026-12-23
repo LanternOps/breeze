@@ -2006,7 +2006,8 @@
     "messages": {
       "triggerScanFailed": "Failed to trigger scan",
       "triggerScanQueued": "Scan queued for {{name}}",
-      "scanNoneEligible": "No scan was started for {{name}}: no device is eligible for this baseline."
+      "scanNoneEligible": "No scan was started for {{name}}: no device is eligible for this baseline.",
+      "scanUnknown": "The answer does not say whether a scan was queued for {{name}}."
     },
     "table": {
       "name": "Name",
@@ -2378,7 +2379,7 @@
       "genericError": "An error occurred",
       "approved": "The request is approved.",
       "rejected": "The request is rejected.",
-      "executed": "Baseline sent. Devices asked: {{asked}}. Left out: {{leftOut}}. Failed: {{failed}}.",
+      "executed": "Devices asked to apply the baseline: {{asked}}. Left out: {{leftOut}}. Failed: {{failed}}.",
       "executedNone": "No device was asked to apply the baseline. Left out: {{leftOut}}. Failed: {{failed}}.",
       "executedUnknown": "The server took the request, but its answer does not say how many devices were asked."
     },

@@ -28,7 +28,10 @@ export function complianceRuleProblems(rule: object): RuleProblems {
     const value = (rule as Record<string, unknown>)[field];
     const blank = value == null || String(value).trim() === "";
     if (field === "softwareVersion" && blank) problems.softwareVersion = "version";
-    else if (field === "minGb" || field === "diskSpaceGB") problems.minGb = "number";
+    // The evaluator reads a number stored as text; its form is the server's to refuse.
+    else if (field === "minGb" || field === "diskSpaceGB") {
+      if (!(Number(value) > 0)) problems.minGb = "number";
+    }
     else if (REQUIRED_TEXT.has(field) && blank) problems[field] = "value";
   }
   return problems;
@@ -37,5 +40,8 @@ export function complianceRuleProblems(rule: object): RuleProblems {
 const OPERATOR_SHOWN: Record<string, string> = { exact: "eq", minimum: "gte", maximum: "lte" };
 
 /** The offered operator that means what the stored one does; without one the server asks for no version. */
-export const shownVersionOperator = (stored: string | undefined): string =>
-  stored ? (OPERATOR_SHOWN[stored] ?? stored) : "any";
+export function shownVersionOperator(stored: string | undefined): string {
+  // The evaluator reads it in any case.
+  const operator = stored?.trim().toLowerCase();
+  return operator ? (OPERATOR_SHOWN[operator] ?? operator) : "any";
+}

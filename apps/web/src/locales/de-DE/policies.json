@@ -543,8 +543,9 @@
         "lockDestinationsReading": "Die Sicherungsziele werden gelesen. Bis dahin ist nicht bekannt, ob der Anbieter die gewählte Sperre unterstützt.",
         "lockDestinationsUnread": "Es ist nicht bekannt, ob der Anbieter die gewählte Sperre unterstützt. Die Sperre bleibt, wie sie gespeichert ist.",
         "lockDestinationsDenied": "Sie dürfen die Sicherungsziele nicht lesen, daher ist nicht bekannt, ob der Anbieter die gewählte Sperre unterstützt. Die Sperre bleibt, wie sie gespeichert ist.",
-        "providerLockOnceRead": "Die vom Speicheranbieter erzwungene WORM-Sperre kann gewählt werden, sobald die Sicherungsziele gelesen sind.",
-        "destinationsNotReadNotSaved": "Nicht gespeichert: Die Sicherungsziele sind nicht gelesen, daher können das gewählte Ziel und die Sperre nicht geprüft werden."
+        "providerLockOnceRead": "Ob die vom Speicheranbieter erzwungene WORM-Sperre gewählt werden kann, steht fest, sobald die Sicherungsziele gelesen sind.",
+        "destinationsNotReadNotSaved": "Nicht gespeichert: Die Sicherungsziele sind nicht gelesen, daher können das gewählte Ziel und die Sperre nicht geprüft werden.",
+        "lockPerOrganization": "Das Standardziel jeder Organisation entscheidet, ob ihr Anbieter die gewählte Sperre unterstützt. Das wird hier nicht geprüft."
       },
       "complianceTab": {
         "requiredSoftware": "Erforderliche Software",

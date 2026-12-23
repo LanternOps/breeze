@@ -224,7 +224,7 @@ describe('BaselineApplyTab says what Approve, Reject and Execute did', () => {
       failed: [{ deviceId: 'd3', error: 'Device is offline' }],
     }));
     expect(toast.type).toBe('warning');
-    expect(toast.message).toMatch(/asked: 1.*left out: 1.*failed: 1/i);
+    expect(toast.message).toMatch(/asked to apply the baseline: 1.*left out: 1.*failed: 1/i);
     expect(toast.detail).toContain('Device is offline');
   });
 
@@ -233,7 +233,7 @@ describe('BaselineApplyTab says what Approve, Reject and Execute did', () => {
       queued: [{ deviceId: 'd1' }, { deviceId: 'd2' }, { deviceId: 'd3' }], skipped: [], failed: [],
     }));
     expect(toast.type).toBe('success');
-    expect(toast.message).toMatch(/asked: 3.*left out: 0.*failed: 0/i);
+    expect(toast.message).toMatch(/asked to apply the baseline: 3.*left out: 0.*failed: 0/i);
   });
 
   it('Execute does not claim success when no device was asked', async () => {

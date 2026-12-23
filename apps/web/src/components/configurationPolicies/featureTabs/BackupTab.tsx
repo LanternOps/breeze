@@ -695,6 +695,13 @@ export default function BackupTab({
   );
   // Until this holds, nothing can be said about what a destination supports.
   const destinationsKnown = configsLoaded && configsError === "none";
+  const storedProviderMode =
+    inflateSettings(
+      effectiveLink?.inlineSettings as Record<string, unknown> | null,
+    ).immutabilityMode === "provider";
+  // A partner-wide policy goes to each organization's own default destination,
+  // which the list read here does not hold: a lock it already has is saved as stored.
+  const keepsPartnerWideLock = isPartnerWide && storedProviderMode;
   const [selectedConfigId, setSelectedConfigId] = useState<string>(() => {
     if (storedDestinationId) return storedDestinationId;
     // Legacy custom links stored the destination in featurePolicyId; profile
@@ -708,6 +715,9 @@ export default function BackupTab({
     useState<ConfigFormState>(emptyConfigForm);
   const [configSaving, setConfigSaving] = useState(false);
   const [configError, setConfigError] = useState<string>();
+  // A save refused because the destinations were not read. Shown only while
+  // that holds, so a Retry that succeeds takes the message away.
+  const [unreadRefusal, setUnreadRefusal] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [testStatus, setTestStatus] = useState<TestStatus>("idle");
   const [testMessage, setTestMessage] = useState<string>();
@@ -1300,6 +1310,7 @@ export default function BackupTab({
   }) => {
     clearError();
     setConfigError(undefined);
+    setUnreadRefusal(false);
     setFieldErrors({});
 
     // Block the save only when a profile link is actually at stake: we're
@@ -1319,14 +1330,11 @@ export default function BackupTab({
     // Neither the provider lock nor "org default" can be checked against a list
     // that is not read: say that, not that the provider or the default lacks it.
     const checksDestinations =
-      settings.immutabilityMode === "provider" ||
-      (!isPartnerWide && selectedConfigId === ORG_DEFAULT_DESTINATION);
+      !isPartnerWide &&
+      (settings.immutabilityMode === "provider" ||
+        selectedConfigId === ORG_DEFAULT_DESTINATION);
     if (!destinationsKnown && checksDestinations) {
-      setConfigError(
-        i18n.t(
-          "policies:configurationPolicies.featureTabs.backupTab.destinationsNotReadNotSaved",
-        ),
-      );
+      setUnreadRefusal(true);
       return;
     }
 
@@ -1347,6 +1355,7 @@ export default function BackupTab({
       const selected = destinationConfigForCapabilities(destination.destinationConfigId);
       const providerModeInvalid =
         settings.immutabilityMode === "provider" &&
+        !keepsPartnerWideLock &&
         !supportsProviderImmutability(selected);
       if (providerModeInvalid && !options?.downgradeInvalidProvider) {
         setConfigError(
@@ -1410,6 +1419,7 @@ export default function BackupTab({
     const selected = destinationConfigForCapabilities(destination.destinationConfigId);
     const providerModeInvalid =
       settings.immutabilityMode === "provider" &&
+      !keepsPartnerWideLock &&
       !supportsProviderImmutability(selected);
     if (providerModeInvalid && !options?.downgradeInvalidProvider) {
       setConfigError(
@@ -1471,7 +1481,12 @@ export default function BackupTab({
     !isPartnerWide &&
     (mode === "create" || mode === "edit") &&
     destinationPrefixError(configForm) !== null;
-  const combinedError = configError || error;
+  const combinedError =
+    unreadRefusal && !destinationsKnown
+      ? i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.destinationsNotReadNotSaved",
+        )
+      : configError || error;
   const retentionInfo = retentionPresets.find(
     (p) => p.value === settings.retentionPreset,
   );
@@ -1496,17 +1511,14 @@ export default function BackupTab({
   const selectedConfigSupportsProvider =
     supportsProviderImmutability(selectedConfig);
   const invalidSavedProviderMode =
+    !isPartnerWide &&
     destinationsKnown &&
     settings.immutabilityMode === "provider" &&
     !selectedConfigSupportsProvider;
   // While that is not known, the stored lock can still be chosen back.
-  const storedProviderMode =
-    inflateSettings(
-      effectiveLink?.inlineSettings as Record<string, unknown> | null,
-    ).immutabilityMode === "provider";
-  const providerModeOffered = destinationsKnown
-    ? selectedConfigSupportsProvider
-    : storedProviderMode;
+  const providerModeOffered =
+    keepsPartnerWideLock ||
+    (destinationsKnown ? selectedConfigSupportsProvider : storedProviderMode);
 
   const backupTypeOptions = [
     {
@@ -2753,7 +2765,17 @@ export default function BackupTab({
               "policies:configurationPolicies.featureTabs.backupTab.immutability",
             )}
           >
-            {!destinationsKnown && settings.immutabilityMode === "provider" && (
+            {isPartnerWide && settings.immutabilityMode === "provider" && (
+              <p
+                data-testid="backup-lock-per-organization"
+                className="mb-3 text-xs text-muted-foreground"
+              >
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.backupTab.lockPerOrganization",
+                )}
+              </p>
+            )}
+            {!isPartnerWide && !destinationsKnown && settings.immutabilityMode === "provider" && (
               <div className="mb-3">
                 {configsError === "none" ? (
                   <p
@@ -2825,7 +2847,7 @@ export default function BackupTab({
                 "policies:configurationPolicies.featureTabs.backupTab.applicationLevelProtectionBlocksDeletionInBreeze",
               )}
             </p>
-            {!destinationsKnown && !providerModeOffered && (
+            {!isPartnerWide && !destinationsKnown && configsError !== "denied" && !providerModeOffered && (
               <p className="mt-1 text-xs text-muted-foreground">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.providerLockOnceRead",
