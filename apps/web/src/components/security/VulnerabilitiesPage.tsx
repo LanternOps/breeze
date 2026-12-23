@@ -133,11 +133,7 @@ export default function VulnerabilitiesPage() {
     presentIds,
   });
   const ticked = selection.tickedRows();
-  // A ticked threat that the device has dealt with meanwhile is let go.
   const { untickRows } = selection;
-  useEffect(() => {
-    untickRows(threats.filter((row) => row.status !== "active"));
-  }, [threats, untickRows]);
   const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
   const [sending, setSending] = useState(false);
   const inFlight = useThreatRequests();
@@ -181,6 +177,8 @@ export default function VulnerabilitiesPage() {
           );
         const rows = json.data as Threat[];
         setShownListKey(listKey);
+        // A ticked threat that the device has dealt with meanwhile is let go.
+        untickRows(rows.filter((row) => row.status !== "active"));
         setThreats(rows);
         const statusById = new Map(
           rows.map((row) => [row.id, row.status]),
