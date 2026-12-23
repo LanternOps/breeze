@@ -1041,7 +1041,8 @@
       "AR": "Arjantin",
       "CL": "Şili",
       "CO": "Kolombiya"
-    }
+    },
+    "nameRequired": "Şirket adını girin."
   },
   "partnerBranding": {
     "trayIcon": "Bildirim alanındaki Assist simgesi",
@@ -2238,9 +2239,7 @@
     "slack": {
       "title": "Slack entegrasyonu",
       "webhookUrl": "Web kancası URL'si",
-      "defaultChannel": "Varsayılan kanal",
-      "test": "Testi",
-      "testSent": "Test {{channel}} adresine gönderildi."
+      "defaultChannel": "Varsayılan kanal"
     },
     "webhooks": {
       "title": "Web kancası bildirimleri",
@@ -2264,7 +2263,8 @@
         "updates": "Temsilci güncellemeleri",
         "billing": "Faturalandırma bildirimleri"
       }
-    }
+    },
+    "notSet": "Ayarlanmadı"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2529,7 +2529,9 @@
       "reactivated": "Kullanıcı yeniden etkinleştirildi",
       "disabled": "Kullanıcı devre dışı bırakıldı",
       "removed": "Kullanıcı kaldırıldı",
-      "browserAccessGranted": "Tarayıcı erişimi verildi"
+      "browserAccessGranted": "Tarayıcı erişimi verildi",
+      "resendEmailFailed": "Davet e-postası gönderilemedi.",
+      "pendingInvitedPartly": "Gönderilen davetler: {{sent}}. Gönderilemeyen e-postalar: {{failed}}. Atlananlar: {{skipped}}."
     },
     "errors": {
       "load": "Portal kullanıcıları yüklenemedi.",
@@ -2549,12 +2551,8 @@
     "sites": {
       "title": "Siteler",
       "empty": "(Bu kuruluşta site yok)",
-      "activeCount": "{{count}} aktif"
-    },
-    "policy": {
-      "title": "Etkili Politika",
-      "edit": "Politikayı düzenle",
-      "empty": "(Uzaktan erişim politikası atanmadı)"
+      "activeCount": "{{count}} aktif",
+      "search": "Sitelerde ara"
     },
     "allowlist": {
       "title": "Hedef İzin Verilenler Listesi",
@@ -2573,7 +2571,12 @@
         "discovery": "keşif",
         "policy": "politikası",
         "manual": "manuel"
-      }
+      },
+      "added": "Kural eklendi",
+      "updated": "Kural güncellendi",
+      "deleted": "Kural silindi",
+      "deleteTitle": "Bu kural silinsin mi?",
+      "deleteMessage": "{{pattern}} hedefine bu kuralla artık izin verilmeyecek."
     },
     "tunnels": {
       "title": "Aktif Tüneller",
@@ -2587,26 +2590,27 @@
         "vnc": "VNC",
         "proxy": "VEKİL"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Hedef",
-        "viaAgent": "Temsilci aracılığıyla",
-        "duration": "Süre",
-        "bytes": "Bayt"
-      }
+        "duration": "Süre"
+      },
+      "openDevice": "Cihazı aç",
+      "closed": "Tünel kapatıldı",
+      "closeTitle": "Bu tünel kapatılsın mı?",
+      "closeMessage": "{{target}} bağlantısı, onu kullanan kişi için hemen sona erer."
     },
     "errors": {
       "loadAllowlist": "İzin verilenler listesi yüklenemedi",
       "loadActiveTunnels": "Etkin tüneller yüklenemedi",
-      "loadTunnels": "Tüneller yüklenemedi",
       "addRule": "Kural eklenemedi",
       "updateRule": "Kural güncellenemedi",
       "deleteRule": "Kural silinemedi",
-      "closeTunnel": "Tünel kapatılamadı"
+      "closeTunnel": "Tünel kapatılamadı",
+      "loadSites": "Siteler yüklenemedi"
+    },
+    "policy": {
+      "note": "Bir cihazın hangi uzaktan erişim türlerine izin verdiğini yapılandırma politikaları belirler.",
+      "link": "Bu sitenin politikaları"
     }
   },
   "accessReviewForm": {
@@ -7869,7 +7873,9 @@
     "ownerScope": {
       "legend": "Şunlara uygulanır",
       "allOrganizations": "Tüm kuruluşlar (iş ortağı genelinde)",
-      "thisOrganizationOnly": "Yalnızca bu kuruluş"
+      "thisOrganizationOnly": "Yalnızca bu kuruluş",
+      "oneOrganizationOnly": "Yalnızca bir kuruluş",
+      "chooseOrganization": "Bir kuruluş seçin"
     },
     "actions": {
       "add": "Özel Alan Ekle",
@@ -7886,9 +7892,12 @@
       "nameRequired": "İsim gerekli",
       "keyRequired": "Alan anahtarı gerekli",
       "keyFormat": "Alan anahtarı bir harfle başlamalı ve yalnızca küçük harf, rakam ve alt çizgi içermelidir",
-      "dropdownChoices": "Açılan alanlarda en az 2 seçenek olmalıdır",
+      "dropdownChoices": "Açılan alanlarda etiketi ve değeri olan en az 2 seçenek olmalıdır",
       "save": "Özel alan kaydedilemedi",
-      "delete": "Özel alan silinemedi"
+      "delete": "Özel alan silinemedi",
+      "organizationRequired": "Bu alanın ait olduğu kuruluşu seçin.",
+      "organizationUnknown": "Kuruluş belirlenemedi. Sayfayı yeniden yükleyip tekrar deneyin.",
+      "limitsContradict": "En düşük değer, en yüksek değerden büyük olamaz."
     },
     "empty": {
       "filtered": "Filtrelerinizle eşleşen özel alan yok",
@@ -7953,7 +7962,8 @@
       "deviceTypesHelp": "Tüm cihaz türlerinde gösterilmesi için boş bırakın",
       "requiredField": "Gerekli alan",
       "scriptWrite": "Betiklerin bu alana yazmasına izin ver",
-      "scriptWriteHelp": "Bir cihazda çalışan betikler, ::breeze:custom-fields:: {\"key\": \"value\"} yazdırarak bu alanı ayarlayabilir. Değer, betiğin kaydedilen çıktısında da görünür — bu şekilde asla bir gizli bilgi yazmayın."
+      "scriptWriteHelp": "Bir cihazda çalışan betikler, ::breeze:custom-fields:: {\"key\": \"value\"} yazdırarak bu alanı ayarlayabilir. Değer, betiğin kaydedilen çıktısında da görünür — bu şekilde asla bir gizli bilgi yazmayın.",
+      "minLength": "Minimum Uzunluk (isteğe bağlı)"
     },
     "delete": {
       "title": "Özel Alanı Sil",
@@ -9513,5 +9523,10 @@
       "saveError": "Bildirim kaydedilemedi",
       "loadFailed": "Bildirim yüklenemedi"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Bu ayarlar kaydedilir ancak henüz kullanılmaz: Breeze, buradaki gönderen, posta sunucusu, Slack, webhook ve uyarı türü ayarlarıyla hiçbir şey göndermez. Uyarılar bildirim kanalları üzerinden gönderilir.",
+    "link": "Uyarı teslimatını aç",
+    "partnerText": "Buradaki gönderen, posta sunucusu ve Slack ayarları kaydedilir ancak henüz kullanılmaz: Breeze bunlarla hiçbir şey göndermez. Pushover ayarları kullanılır. Uyarılar bildirim kanalları üzerinden gönderilir."
   }
 }

@@ -2,7 +2,7 @@ import { renoticeSchedule, getInvoiceAutopayView } from './autopay/invoiceContro
 import { planAutopayForInvoice } from './autopay/scheduler';
 import { assertCollectionAmountAvailable, assertNoActiveCollection } from './autopay/reservation';
 import { randomUUID } from 'node:crypto';
-import { and, or, eq, desc, lt, inArray, sql, count, getTableColumns, isNull } from 'drizzle-orm';
+import { and, eq, desc, lt, inArray, sql, count, getTableColumns, isNull } from 'drizzle-orm';
 import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
 import {
@@ -42,7 +42,9 @@ import { gatherOrgTimeEntries, gatherOrgParts, gatherOrgAiUsageCharges, gatherTi
 import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
 import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
 import { planTimeLineRefresh, summarizeRefresh, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
-import { InvoiceServiceError, assertAppendixChoosable } from './invoiceTypes';
+import { InvoiceServiceError, assertAppendixChoosable, requireOrgAccess } from './invoiceTypes';
+import { invoiceAccessConditions, invoiceListConditions, invoiceListSort, type InvoiceListFilter, type InvoiceListSort } from './invoiceListQuery';
+import { afterCursor, cursorSelection, listOrderBy, type ListSortDirection } from './billingListSql';
 import { findPaymentByIdempotencyKey, assertSameRecordedPayment, type InvoicePaymentRow } from './invoicePaymentIdempotency';
 import {
   assertInvoiceSessionsRevoked,
@@ -88,11 +90,7 @@ function requirePartner(actor: InvoiceActor): string {
   return actor.partnerId;
 }
 
-export function requireOrgAccess(actor: InvoiceActor, orgId: string): void {
-  if (actor.accessibleOrgIds !== null && !actor.accessibleOrgIds.includes(orgId)) {
-    throw new InvoiceServiceError('Organization access denied', 403, 'ORG_DENIED');
-  }
-}
+export { requireOrgAccess };
 
 /**
  * Site-axis guard mirroring `siteAccessCheck` (middleware/auth.ts). An actor
@@ -1232,27 +1230,21 @@ export async function getPortalInvoiceRowOr404(invoiceId: string, orgId: string)
   return inv;
 }
 
-export async function listInvoices(query: { orgId?: string; status?: string; limit: number; cursor?: string }, actor: InvoiceActor) {
-  const conds = [] as Array<ReturnType<typeof eq>>;
-  if (query.orgId) { requireOrgAccess(actor, query.orgId); conds.push(eq(invoices.orgId, query.orgId)); }
-  if (query.status) conds.push(eq(invoices.status, query.status as never));
-  // Site-restricted callers only see invoices assigned to a site in their allowlist.
-  // `siteId IN (...)` is false for NULL, so null-site (org-level) invoices are
-  // excluded — consistent with requireSiteAccess denying a restricted caller a null site.
-  if (actor.allowedSiteIds) conds.push(inArray(invoices.siteId, actor.allowedSiteIds) as ReturnType<typeof eq>);
-  // Deterministic keyset: order by (createdAt, id) desc. The cursor is the last
-  // row's id; resolve its createdAt and filter (createdAt, id) < (cursorCreatedAt, cursorId).
+export async function listInvoices(
+  query: InvoiceListFilter & { limit: number; cursor?: string; sort?: InvoiceListSort; dir?: ListSortDirection },
+  actor: InvoiceActor,
+) {
+  const conds = invoiceListConditions(query, actor);
+  const sort = invoiceListSort(query);
+  // Deterministic keyset: (sort value,) createdAt, id. The cursor is the last
+  // row's id; its position is read back, and only when this caller may see it.
   if (query.cursor) {
-    const [c] = await db.select({ createdAt: invoices.createdAt }).from(invoices).where(eq(invoices.id, query.cursor)).limit(1);
-    if (c) {
-      conds.push(or(
-        lt(invoices.createdAt, c.createdAt),
-        and(eq(invoices.createdAt, c.createdAt), lt(invoices.id, query.cursor))
-      ) as ReturnType<typeof eq>);
-    }
+    const [at] = await db.select(cursorSelection(invoices, sort)).from(invoices)
+      .where(and(...invoiceAccessConditions(query, actor), eq(invoices.id, query.cursor))).limit(1);
+    if (at) conds.push(afterCursor(invoices, sort, query.cursor, at));
   }
   const rows = await db.select().from(invoices).where(conds.length ? and(...conds) : undefined)
-    .orderBy(desc(invoices.createdAt), desc(invoices.id)).limit(query.limit);
+    .orderBy(...listOrderBy(invoices, sort)).limit(query.limit);
   return rows;
 }
 
