@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SoftwareCatalog from './SoftwareCatalog';
@@ -39,6 +39,13 @@ vi.mock('./DeploymentWizard', () => ({
       </button>
     </div>
   ),
+}));
+const addModal = vi.hoisted(() => ({ onCreated: undefined as ((pkg: Record<string, unknown>) => void) | undefined }));
+vi.mock('./AddPackageModal', () => ({
+  default: (props: { onCreated: (pkg: Record<string, unknown>) => void }) => {
+    addModal.onCreated = props.onCreated;
+    return null;
+  },
 }));
 vi.mock('./SoftwareVersionManager', () => ({
   default: ({ catalogId, builtinReadOnly }: { catalogId: string; builtinReadOnly?: boolean }) => (
@@ -109,6 +116,44 @@ const ITEM = {
   createdAt: '2026-06-14T00:00:00Z'
 };
 
+type Row = Record<string, unknown>;
+
+const isCatalogRead = (url: string) => url.startsWith('/software/catalog?');
+const hasSource = (item: Row, source: string) =>
+  source === 'installer'
+    ? Number(item.versionCount ?? 0) > 0
+    : ((item.methodKinds as string[] | undefined) ?? []).some((kind) => (source === 'winget' ? kind === 'winget' : kind.startsWith('homebrew')));
+
+/** GET /software/catalog as the route answers it: filter, page, total, categories. */
+function catalogAnswer(url: string, items: Row[]) {
+  const params = new URLSearchParams(url.split('?')[1]);
+  const search = params.get('search')?.toLowerCase();
+  const matching = items.filter((item) =>
+    (!search || [item.name, item.vendor, item.description].some((text) => String(text ?? '').toLowerCase().includes(search)))
+    && (!params.has('category') || item.category === params.get('category'))
+    && (!params.has('source') || hasSource(item, params.get('source')!))
+    && (params.get('integrationsOnly') !== 'true' || Boolean(item.integrationProvider)));
+  const page = Number(params.get('page') ?? 1);
+  const limit = Number(params.get('limit') ?? 50);
+  return {
+    data: matching.slice((page - 1) * limit, page * limit),
+    pagination: { page, limit, total: matching.length },
+    ...(params.get('includeCategories') === 'true'
+      ? { categories: [...new Set(items.map((item) => item.category).filter(Boolean))].sort() }
+      : {}),
+  };
+}
+
+/** Serves `items()` as the library; every other request gets an empty answer. */
+function serveCatalog(items: () => Row[], other?: (url: string, init?: RequestInit) => Response | undefined) {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+    other?.(url, init) ?? jsonResponse(isCatalogRead(url) ? catalogAnswer(url, items()) : { data: null }));
+}
+/** The reads of the list on screen, not the one of integration packages and categories. */
+const listReads = () => fetchMock.mock.calls.map(([url]) => String(url))
+  .filter((url) => isCatalogRead(url) && !url.includes('integrationsOnly'))
+  .map((url) => Object.fromEntries(new URLSearchParams(url.split('?')[1])));
+
 describe('SoftwareCatalog scope note (#12053)', () => {
   beforeEach(() => {
     fetchMock.mockReset();
@@ -116,7 +161,7 @@ describe('SoftwareCatalog scope note (#12053)', () => {
   });
 
   it('says the library is for deploying and is not the list of apps Breeze keeps current', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ data: [] }));
+    serveCatalog(() => []);
     render(<SoftwareCatalog />);
     const note = await screen.findByTestId('software-library-scope-note');
     expect(note).toHaveTextContent(/not a list of software Breeze keeps up to date/i);
@@ -131,7 +176,7 @@ describe('SoftwareCatalog category filter select accessible name (#7156)', () =>
   });
 
   it('gives the category filter select a real accessible name', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ data: [] }));
+    serveCatalog(() => []);
     render(<SoftwareCatalog />);
     expect(await screen.findByRole('combobox', { name: 'Category' })).toBeInTheDocument();
   });
@@ -144,18 +189,14 @@ describe('SoftwareCatalog package-manager badges', () => {
   });
 
   it('badges a card with the package managers its install methods use', async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({
-        data: [
+    serveCatalog(() => [
           {
             ...ITEM,
             versionCount: 0,
             methodCount: 2,
             methodKinds: ['winget', 'homebrew_cask'],
           },
-        ],
-      }),
-    );
+    ]);
 
     render(<SoftwareCatalog />);
     await waitFor(() => expect(screen.getByText('TestApp')).toBeInTheDocument());
@@ -166,27 +207,22 @@ describe('SoftwareCatalog package-manager badges', () => {
   });
 
   it('collapses both Homebrew kinds into a single brew badge', async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({
-        data: [
+    serveCatalog(() => [
           {
             ...ITEM,
             methodCount: 2,
             methodKinds: ['homebrew_cask', 'homebrew_formula'],
           },
-        ],
-      }),
-    );
+    ]);
 
     render(<SoftwareCatalog />);
     await waitFor(() => expect(screen.getByText('TestApp')).toBeInTheDocument());
 
-    expect(screen.getAllByText('brew')).toHaveLength(1);
-    expect(screen.queryByText('winget')).not.toBeInTheDocument();
+    expect(screen.getByTestId('package-manager-badges')).toHaveTextContent(/^brew$/);
   });
 
   it('renders no badge row for a package with no install methods', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ data: [ITEM] }));
+    serveCatalog(() => [ITEM]);
 
     render(<SoftwareCatalog />);
     await waitFor(() => expect(screen.getByText('TestApp')).toBeInTheDocument());
@@ -206,8 +242,8 @@ describe('SoftwareCatalog source filter (#12052)', () => {
     window.location.hash = '';
   });
 
-  it('filters the library by source and records it in the URL hash', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ data: [WINGET, BREW, FILE] }));
+  it('asks the server for one source and records it in the URL hash', async () => {
+    serveCatalog(() => [WINGET, BREW, FILE]);
     render(<SoftwareCatalog />);
     await waitFor(() => expect(screen.getByText('WingetApp')).toBeInTheDocument());
 
@@ -215,7 +251,8 @@ describe('SoftwareCatalog source filter (#12052)', () => {
       target: { value: 'winget' },
     });
 
-    expect(screen.getByText('WingetApp')).toBeInTheDocument();
+    expect(await screen.findByText('WingetApp')).toBeInTheDocument();
+    expect(listReads().at(-1)).toEqual({ page: '1', limit: '50', source: 'winget' });
     expect(screen.queryByText('BrewApp')).not.toBeInTheDocument();
     expect(screen.queryByText('InstallerApp')).not.toBeInTheDocument();
     expect(window.location.hash).toBe('#catalog&source=winget');
@@ -223,34 +260,151 @@ describe('SoftwareCatalog source filter (#12052)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Source' }), {
       target: { value: 'installer' },
     });
-    expect(screen.getByText('InstallerApp')).toBeInTheDocument();
+    expect(await screen.findByText('InstallerApp')).toBeInTheDocument();
     expect(screen.queryByText('WingetApp')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Source' }), {
       target: { value: 'all' },
     });
-    expect(screen.getByText('BrewApp')).toBeInTheDocument();
+    expect(await screen.findByText('BrewApp')).toBeInTheDocument();
     expect(window.location.hash).toBe('#catalog');
   });
 
   it('applies a source carried in the hash on first load', async () => {
     window.location.hash = '#catalog&source=brew';
-    fetchMock.mockResolvedValueOnce(jsonResponse({ data: [WINGET, BREW, FILE] }));
+    serveCatalog(() => [WINGET, BREW, FILE]);
     render(<SoftwareCatalog />);
 
     await waitFor(() => expect(screen.getByText('BrewApp')).toBeInTheDocument());
     expect(screen.queryByText('WingetApp')).not.toBeInTheDocument();
   });
 
-  it('only offers sources that exist in the library', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ data: [WINGET] }));
+  it('offers every source, whatever the page on screen holds', async () => {
+    serveCatalog(() => [WINGET]);
     render(<SoftwareCatalog />);
     await waitFor(() => expect(screen.getByText('WingetApp')).toBeInTheDocument());
 
     const options = Array.from(
       screen.getByRole('combobox', { name: 'Source' }).querySelectorAll('option'),
     ).map((o) => o.getAttribute('value'));
-    expect(options).toEqual(['all', 'winget']);
+    expect(options).toEqual(['all', 'winget', 'brew', 'installer']);
+  });
+});
+
+describe('SoftwareCatalog finds everything in the library (#14905)', () => {
+  /** 120 packages; the last one is the only one of its category. */
+  const LIBRARY: Row[] = Array.from({ length: 120 }, (_, i) => ({
+    ...ITEM, id: `p${i}`, name: `Package ${String(i).padStart(3, '0')}`, category: i === 119 ? 'application' : 'browser',
+  }));
+  const cards = () => screen.queryAllByTestId(/^catalog-card-/).map((card) => card.dataset.testid!.replace('catalog-card-', ''));
+  const search = (value: string) => fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    showToast.mockReset();
+    ownerScope.isPartnerScope = false;
+    window.location.hash = '';
+  });
+
+  it('pages through the library and shows its total', async () => {
+    serveCatalog(() => LIBRARY);
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('software-library-pager-range')).toHaveTextContent('1–50 of 120');
+    fireEvent.click(screen.getByTestId('software-library-pager-page-3'));
+    await waitFor(() => expect(cards()).toEqual(LIBRARY.slice(100).map((item) => item.id)));
+  });
+
+  it('searches the whole library on the server, from page 1, once typing pauses', async () => {
+    serveCatalog(() => LIBRARY);
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByTestId('software-library-pager-page-2'));
+    await waitFor(() => expect(cards()).toHaveLength(50));
+    search('pack');
+    search(' PACKAGE 119 ');
+    await waitFor(() => expect(cards()).toEqual(['p119']));
+    expect(listReads()).toHaveLength(3);
+    expect(listReads().at(-1)).toEqual({ page: '1', limit: '50', search: 'PACKAGE 119' });
+  });
+
+  it('offers a category that no package of the page has, and finds its package', async () => {
+    serveCatalog(() => LIBRARY);
+    render(<SoftwareCatalog />);
+    await waitFor(() => expect(cards()).toHaveLength(50));
+    expect(await screen.findByRole('option', { name: 'Application' })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: 'application' } });
+    await waitFor(() => expect(cards()).toEqual(['p119']));
+  });
+
+  it('does not call a package without a category a utility', async () => {
+    serveCatalog(() => [{ ...ITEM, category: null }]);
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('catalog-card-cat-1')).not.toHaveTextContent('Utility');
+  });
+
+  it('tells no match from an empty library, and clears every filter', async () => {
+    window.location.hash = '#catalog&source=brew';
+    serveCatalog(() => LIBRARY);
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByTestId('software-library-no-match-clear-filters'));
+    await waitFor(() => expect(cards()).toHaveLength(50));
+    expect(window.location.hash).toBe('#catalog');
+    expect(screen.queryByText(/No software packages yet/i)).not.toBeInTheDocument();
+  });
+
+  it('shows a failed read as an error with Retry, never as none', async () => {
+    let fail = true;
+    serveCatalog(() => [ITEM], (url) => (isCatalogRead(url) && !url.includes('integrationsOnly') && fail ? jsonResponse({}, false) : undefined));
+    render(<SoftwareCatalog />);
+    const retry = await screen.findByTestId('software-library-error-retry');
+    expect(screen.queryByText(/No software packages yet/i)).not.toBeInTheDocument();
+    fail = false;
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('catalog-card-cat-1')).toBeInTheDocument();
+  });
+
+  it('says so when the categories could not be read, and reads them again', async () => {
+    let fail = true;
+    serveCatalog(() => LIBRARY, (url) => (url.includes('includeCategories') && fail ? jsonResponse({}, false) : undefined));
+    render(<SoftwareCatalog />);
+    const retry = await screen.findByTestId('software-library-categories-error-retry');
+    fail = false;
+    fireEvent.click(retry);
+    expect(await screen.findByRole('option', { name: 'Application' })).toBeInTheDocument();
+  });
+
+  it('knows an integration package that is on another page: it is not offered again, and its state is read', async () => {
+    ownerScope.isPartnerScope = true;
+    const s1 = { ...ITEM, id: 's1', name: 'Zz SentinelOne', category: 'security', integrationProvider: 'sentinelone', versionCount: 1 };
+    serveCatalog(() => [...LIBRARY, s1], (url) =>
+      url === '/software/builtin-packages' ? jsonResponse({ data: [] }) : undefined);
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('builtin-package-row-huntress')).toBeInTheDocument();
+    expect(screen.queryByTestId('builtin-package-row-sentinelone')).not.toBeInTheDocument();
+    expect(cards()).not.toContain('s1');
+    expect(fetchMock).toHaveBeenCalledWith('/s1/integration');
+  });
+
+  it('gives the wizard the name of the package that was pressed, also when the list shows others by then', async () => {
+    serveCatalog(() => LIBRARY);
+    render(<SoftwareCatalog />);
+    const card = await screen.findByTestId('catalog-card-p3');
+    fireEvent.click(within(card).getByRole('button', { name: /^Deploy$/ }));
+    fireEvent.change(screen.getByRole('searchbox', { hidden: true }), { target: { value: 'Package 119' } });
+    await waitFor(() => expect(cards()).toEqual(['p119']));
+    expect(screen.getByTestId('wizard')).toHaveTextContent('wizard:p3');
+    expect(screen.getByTestId('wizard')).toHaveAttribute('data-asked-name', 'Package 003');
+  });
+
+  it('shows a new package wherever it belongs in the list', async () => {
+    const items = [...LIBRARY];
+    serveCatalog(() => items);
+    render(<SoftwareCatalog />);
+    await waitFor(() => expect(cards()).toHaveLength(50));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: 'application' } });
+    items.push({ ...ITEM, id: 'new', name: 'Zz New' });
+    act(() => addModal.onCreated!({ id: 'new', name: 'Zz New', vendor: '', category: 'utility', description: '', createdAt: '', versionCount: 0 }));
+    await waitFor(() => expect(cards()).toEqual(['new']));
+    expect(screen.getByRole('searchbox')).toHaveValue('Zz New');
   });
 });
 
@@ -261,9 +415,12 @@ describe('SoftwareCatalog delete', () => {
   });
 
   it('deletes a package via DELETE /software/catalog/:id and removes it from the list', async () => {
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse({ data: [ITEM] })) // GET /software/catalog
-      .mockResolvedValueOnce(jsonResponse({ success: true, id: ITEM.id })); // DELETE
+    let deleted = false;
+    serveCatalog(() => (deleted ? [] : [ITEM]), (_url, init) => {
+      if (init?.method !== 'DELETE') return undefined;
+      deleted = true;
+      return jsonResponse({ success: true, id: ITEM.id });
+    });
 
     render(<SoftwareCatalog />);
     await waitFor(() => expect(screen.getByText('TestApp')).toBeInTheDocument());
@@ -285,7 +442,7 @@ describe('SoftwareCatalog delete', () => {
     // still resolve which org's package to remove — otherwise the API answers
     // "orgId is required for this scope" (resolveScopedOrgId).
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenLastCalledWith('/software/catalog/cat-1?orgId=org-1', { method: 'DELETE' })
+      expect(fetchMock).toHaveBeenCalledWith('/software/catalog/cat-1?orgId=org-1', { method: 'DELETE' })
     );
 
     // Success toast + item removed from the grid.
@@ -299,9 +456,8 @@ describe('SoftwareCatalog delete', () => {
     // against collapsing the conditional into an unconditional template.
     const { orgId, ...orgLessItem } = ITEM;
     void orgId;
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse({ data: [orgLessItem] })) // GET /software/catalog
-      .mockResolvedValueOnce(jsonResponse({ success: true, id: ITEM.id })); // DELETE
+    serveCatalog(() => [orgLessItem], (_url, init) =>
+      init?.method === 'DELETE' ? jsonResponse({ success: true, id: ITEM.id }) : undefined);
 
     render(<SoftwareCatalog />);
     await waitFor(() => expect(screen.getByText('TestApp')).toBeInTheDocument());
@@ -315,12 +471,12 @@ describe('SoftwareCatalog delete', () => {
     fireEvent.click(confirmButtons[confirmButtons.length - 1]);
 
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenLastCalledWith('/software/catalog/cat-1', { method: 'DELETE' })
+      expect(fetchMock).toHaveBeenCalledWith('/software/catalog/cat-1', { method: 'DELETE' })
     );
   });
 
   it('does not call the API when the delete is cancelled', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ data: [ITEM] }));
+    serveCatalog(() => [ITEM]);
 
     render(<SoftwareCatalog />);
     await waitFor(() => expect(screen.getByText('TestApp')).toBeInTheDocument());
@@ -333,8 +489,7 @@ describe('SoftwareCatalog delete', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     await waitFor(() => expect(screen.queryByText('Delete package?')).not.toBeInTheDocument());
-    // Only the initial catalog GET happened — no DELETE.
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toEqual([]);
     // Still present (in the card and the still-open detail modal).
     expect(screen.getAllByText('TestApp').length).toBeGreaterThan(0);
   });
@@ -354,7 +509,7 @@ const BUILTIN_ITEM = {
 /** Route the catalog + readiness fetches by URL so test order is robust. */
 function routeBuiltin(items: unknown[], huntress?: unknown, s1?: unknown) {
   fetchMock.mockImplementation((url: string) => {
-    if (url === '/software/catalog') return Promise.resolve(jsonResponse({ data: items }));
+    if (isCatalogRead(url)) return Promise.resolve(jsonResponse(catalogAnswer(url, items as Row[])));
     if (url.startsWith('/huntress/integration')) return Promise.resolve(jsonResponse({ data: huntress ?? null }));
     if (url.startsWith('/s1/integration')) return Promise.resolve(jsonResponse({ data: s1 ?? null }));
     return Promise.resolve(jsonResponse({ data: null }));
@@ -467,7 +622,7 @@ const SUMMARY = { active: 2, scheduled: 1, completedLast7d: 3, failedLast7d: 4 }
 /** Route catalog + summary fetches by URL so hash-driven mounts are order-robust. */
 function routeDeployments() {
   fetchMock.mockImplementation((url: string) => {
-    if (url === '/software/catalog') return Promise.resolve(jsonResponse({ data: [ITEM] }));
+    if (isCatalogRead(url)) return Promise.resolve(jsonResponse(catalogAnswer(url, [ITEM])));
     if (url === '/software/deployments/summary')
       return Promise.resolve(jsonResponse({ data: SUMMARY }));
     return Promise.resolve(jsonResponse({ data: null }));
@@ -565,7 +720,7 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
 
   it('#versions=<id> outside the loaded page is fetched by id and opened', async () => {
     fetchMock.mockImplementation((url: string) => {
-      if (url === '/software/catalog') return Promise.resolve(jsonResponse({ data: [ITEM] }));
+      if (isCatalogRead(url)) return Promise.resolve(jsonResponse(catalogAnswer(url, [ITEM])));
       if (url === '/software/catalog/cat-far')
         return Promise.resolve(jsonResponse({ data: { ...ITEM, id: 'cat-far', name: 'SentinelOne Agent', integrationProvider: 'sentinelone' } }));
       return Promise.resolve(jsonResponse({ data: null }));
@@ -579,7 +734,7 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
 
   it('#versions=<unknown id> opens nothing and is cleared (by-id lookup 404s)', async () => {
     fetchMock.mockImplementation((url: string) => {
-      if (url === '/software/catalog') return Promise.resolve(jsonResponse({ data: [ITEM] }));
+      if (isCatalogRead(url)) return Promise.resolve(jsonResponse(catalogAnswer(url, [ITEM])));
       if (url === '/software/catalog/cat-unknown') return Promise.resolve(jsonResponse({ error: 'Catalog item not found' }, false, 404));
       return Promise.resolve(jsonResponse({ data: null }));
     });
@@ -642,7 +797,7 @@ const BUILTIN_ROWS = [
 
 function routeKeyed(items: unknown[]) {
   fetchMock.mockImplementation((url: string) => {
-    if (url === '/software/catalog') return Promise.resolve(jsonResponse({ data: items }));
+    if (isCatalogRead(url)) return Promise.resolve(jsonResponse(catalogAnswer(url, items as Row[])));
     if (url === '/software/builtin-packages') return Promise.resolve(jsonResponse({ data: BUILTIN_ROWS }));
     return Promise.resolve(jsonResponse({ data: null }));
   });
@@ -757,32 +912,19 @@ describe('SoftwareCatalog DNS built-ins (#6958)', () => {
     expect(screen.queryByTestId('builtin-package-row-controld_windows')).not.toBeInTheDocument();
   });
 
-  it('a truncated catalog page never offers "connect": the integration package may be on a page that was not loaded', async () => {
+  it('never offers "connect" while it is not known which integration packages the library holds', async () => {
     ownerScope.isPartnerScope = true;
-    fetchMock.mockImplementation((url: string) => {
-      // The list endpoint pages at 50; total > data means rows exist that this page does not show.
-      if (url === '/software/catalog')
-        return Promise.resolve(jsonResponse({ data: [KEYED_ITEM], pagination: { page: 1, limit: 50, total: 51 } }));
-      if (url === '/software/builtin-packages')
-        return Promise.resolve(jsonResponse({ data: [{ ...BUILTIN_ROWS[0], key: 'nextdns_windows', name: 'NextDNS CLI (Windows)', catalogId: null }] }));
-      return Promise.resolve(jsonResponse({ data: null }));
+    serveCatalog(() => [KEYED_ITEM], (url) => {
+      if (url.includes('integrationsOnly')) return jsonResponse({}, false);
+      return url === '/software/builtin-packages'
+        ? jsonResponse({ data: [{ ...BUILTIN_ROWS[0], key: 'nextdns_windows', name: 'NextDNS CLI (Windows)', catalogId: null }] })
+        : undefined;
     });
     render(<SoftwareCatalog />);
     expect(await screen.findByTestId('builtin-package-row-nextdns_windows')).toBeInTheDocument();
+    expect(await screen.findByTestId('software-library-categories-error')).toBeInTheDocument();
     expect(screen.queryByTestId('builtin-package-row-huntress')).not.toBeInTheDocument();
     expect(screen.queryByTestId('builtin-package-row-sentinelone')).not.toBeInTheDocument();
-  });
-
-  it('a complete catalog page (total equals the rows returned) does offer the missing integrations', async () => {
-    ownerScope.isPartnerScope = true;
-    fetchMock.mockImplementation((url: string) => {
-      if (url === '/software/catalog')
-        return Promise.resolve(jsonResponse({ data: [KEYED_ITEM], pagination: { page: 1, limit: 50, total: 1 } }));
-      if (url === '/software/builtin-packages') return Promise.resolve(jsonResponse({ data: BUILTIN_ROWS }));
-      return Promise.resolve(jsonResponse({ data: null }));
-    });
-    render(<SoftwareCatalog />);
-    expect(await screen.findByTestId('builtin-package-row-huntress')).toBeInTheDocument();
   });
 
   it('the panel drops Huntress once its package is a catalog card', async () => {
@@ -826,7 +968,7 @@ describe('SoftwareCatalog deploy hand-off by reference (#13852)', () => {
         targetsBodies.push(JSON.parse(String(init?.body)));
         return Promise.resolve(jsonResponse(ok ? resolution : { error: 'Query timed out' }, ok, ok ? 200 : 503));
       }
-      if (url === '/software/catalog') return Promise.resolve(jsonResponse({ data: [ITEM] }));
+      if (isCatalogRead(url)) return Promise.resolve(jsonResponse(catalogAnswer(url, [ITEM])));
       return Promise.resolve(jsonResponse({ data: null }));
     });
   }
