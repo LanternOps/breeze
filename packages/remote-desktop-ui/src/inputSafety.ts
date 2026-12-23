@@ -7,6 +7,8 @@
  * (gotchas K5, K6, K7, M1, C1).
  */
 
+import { formatViewerString, type ViewerStrings } from './strings/types';
+
 export type ViewerOs = 'windows' | 'macos' | 'linux' | 'unknown';
 
 export function detectViewerOs(userAgent: string): ViewerOs {
@@ -236,8 +238,8 @@ export function viewerShortcut(e: ModifierState, viewerOs: ViewerOs): ViewerShor
   return SHORTCUT_BY_CODE[e.code] ?? null;
 }
 
-export function shortcutLabel(key: string, viewerOs: ViewerOs): string {
-  return viewerOs === 'macos' ? `⌃⌥⌘${key}` : `Ctrl+Alt+Shift+${key}`;
+export function shortcutLabel(key: string, viewerOs: ViewerOs, strings: ViewerStrings): string {
+  return formatViewerString(viewerOs === 'macos' ? strings.shortcutOnMac : strings.shortcut, { key });
 }
 
 /**

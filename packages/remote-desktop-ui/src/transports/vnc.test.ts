@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { connectVnc, type VncDeps } from './vnc';
+import { ENGLISH } from '../strings/types';
 
 // Mock the noVNC wrapper. RFB is a constructor that records listeners.
 vi.mock('../novnc', () => {
@@ -50,6 +51,7 @@ class MockWebSocket {
 
 function makeDeps(overrides: Partial<VncDeps> = {}): VncDeps {
   return {
+    strings: ENGLISH,
     container: document.createElement('div'),
     onStatus: vi.fn(),
     onError: vi.fn(),
@@ -258,6 +260,7 @@ describe('connectVnc', () => {
   it('wires the clipboard under the policy reported with the tunnel, and detaches it on close', async () => {
     const container = document.createElement('div');
     const deps = makeDeps({
+      strings: ENGLISH,
       container,
       clipboard: { readLocalText: vi.fn(), writeLocalText: vi.fn(), hasFocus: () => true },
     });
