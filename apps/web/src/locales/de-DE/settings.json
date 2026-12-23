@@ -8278,7 +8278,9 @@
     "unknownSite": "Standort nicht verfügbar",
     "empty": "Noch keine Kontakte. Legen Sie einen an oder importieren Sie eine CSV-Datei aus Ihrem bisherigen Werkzeug.",
     "loading": "Kontakte werden geladen…",
+    "deleteTitle": "Kontakt löschen?",
     "confirmDelete": "{{name}} löschen? Das lässt sich nicht rückgängig machen.",
+    "deleteNotKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{name}} gelöscht wurde. Die Liste wird neu gelesen.",
     "actions": {
       "add": "Kontakt hinzufügen",
       "import": "CSV importieren",

@@ -8278,7 +8278,9 @@
     "unknownSite": "Sitio no disponible",
     "empty": "Todavía no hay contactos. Agregue uno o importe un CSV de su herramienta anterior.",
     "loading": "Cargando contactos…",
+    "deleteTitle": "¿Eliminar el contacto?",
     "confirmDelete": "¿Eliminar a {{name}}? Esta acción no se puede deshacer.",
+    "deleteNotKnown": "No llegó ninguna respuesta, así que no se sabe si se eliminó a {{name}}. La lista se está leyendo de nuevo.",
     "actions": {
       "add": "Agregar contacto",
       "import": "Importar CSV",

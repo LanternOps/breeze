@@ -790,6 +790,7 @@
           "billing": "Faturalama"
         },
         "offlineCount": "{{count}} çevrimdışı",
+        "noneOnline": "hiçbiri çevrimiçi değil",
         "openCount": "{{count}} açık",
         "criticalCount": "{{count}} kritik",
         "noCritical": "yok",

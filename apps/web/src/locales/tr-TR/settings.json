@@ -8278,7 +8278,9 @@
     "unknownSite": "Site kullanılamıyor",
     "empty": "Henüz kişi yok. Bir tane ekleyin ya da önceki aracınızdan bir CSV içe aktarın.",
     "loading": "Kişiler yükleniyor…",
+    "deleteTitle": "Kişi silinsin mi?",
     "confirmDelete": "{{name}} silinsin mi? Bu geri alınamaz.",
+    "deleteNotKnown": "Yanıt gelmedi, bu nedenle {{name}} kişisinin silinip silinmediği bilinmiyor. Liste yeniden okunuyor.",
     "actions": {
       "add": "Kişi ekle",
       "import": "CSV içe aktar",
