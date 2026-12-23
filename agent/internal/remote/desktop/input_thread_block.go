@@ -67,7 +67,7 @@ func (w *inputWorker) setBlock(request uint64) error {
 	wasLifted := t.block.lifted
 	t.block.refused = 0
 	if !normal || time.Now().Before(t.block.notBefore) {
-		t.block.on, t.block.paused = true, true
+		t.block.on = true // the checks set it
 		t.mu.Unlock()
 		return nil
 	}
@@ -89,7 +89,7 @@ func (w *inputWorker) setBlock(request uint64) error {
 		return errBlockRefused
 	}
 	// Not set, but not lifted before either: an earlier block is still on.
-	t.block.on, t.block.paused = true, false
+	t.block.on = true
 	return nil
 }
 
@@ -98,7 +98,7 @@ func (t *inputThread) Unblock() error {
 	t.opMu.Lock()
 	defer t.opMu.Unlock()
 	t.mu.Lock()
-	t.block.on, t.block.paused = false, false
+	t.block.on = false
 	t.block.request++
 	t.mu.Unlock()
 	return t.lift()
@@ -111,13 +111,12 @@ func (t *inputThread) PauseForSAS() (resume func(), err error) {
 	t.opMu.Lock()
 	defer t.opMu.Unlock()
 	t.mu.Lock()
-	t.block.paused = t.block.on
 	t.block.notBefore = time.Now().Add(t.timing.sasMax)
 	t.mu.Unlock()
 
 	if err := t.lift(); err != nil {
 		t.mu.Lock()
-		t.block.paused, t.block.notBefore = false, time.Time{}
+		t.block.notBefore = time.Time{}
 		t.mu.Unlock()
 		return nil, err
 	}
@@ -213,7 +212,7 @@ func (w *inputWorker) checkBlock() {
 		return
 	}
 	if !normal {
-		b.notBefore, b.paused = time.Time{}, true
+		b.notBefore = time.Time{}
 		lifted := b.lifted
 		t.mu.Unlock()
 		if lifted {
@@ -247,9 +246,7 @@ func (w *inputWorker) checkBlock() {
 		if set {
 			slog.Info("Local input blocked again on the normal desktop")
 		}
-		// A pause for Ctrl+Alt+Del may have begun during the call; its release
-		// comes next.
-		b.paused, b.refused = b.paused && time.Now().Before(b.notBefore), 0
+		b.refused = 0
 		return
 	}
 	b.lifted = true
@@ -257,7 +254,7 @@ func (w *inputWorker) checkBlock() {
 		return
 	}
 	if b.refused++; b.refused >= maxBlockRefusals {
-		b.on, b.paused = false, false
+		b.on = false
 		if t.onLost != nil {
 			go rtcguard.Func1("input block lost", t.onLost)(errBlockLost)
 		}

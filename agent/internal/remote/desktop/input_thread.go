@@ -44,7 +44,6 @@ type inputThread struct {
 type inputBlockState struct {
 	on     bool // the manager wants the block
 	lifted bool // confirmed: no thread of ours blocks input
-	paused bool // on, but lifted until the normal desktop is back
 	// notBefore holds a pause for Ctrl+Alt+Del. Zero once another desktop was
 	// seen.
 	notBefore time.Time
@@ -190,21 +189,23 @@ func (w *inputWorker) retired() bool {
 	}
 }
 
-func (w *inputWorker) run() {
+func (w *inputWorker) run() { w.start(func() {}) }
+
+// start serves on a thread other than the main one. placed is called once it
+// has it.
+func (w *inputWorker) start(placed func()) {
 	runtime.LockOSThread() // never unlocked, except to give back the main thread
 	os := w.t.newOS()
 	if os.OnMainThread() {
 		// Keep the main thread occupied until the worker has another one.
-		placed := make(chan struct{})
-		go rtcguard.Func("input thread", func() {
-			runtime.LockOSThread()
-			close(placed)
-			w.serve(w.t.newOS())
-		})()
-		<-placed
+		elsewhere := make(chan struct{})
+		go rtcguard.Func("input thread", func() { w.start(func() { close(elsewhere) }) })()
+		<-elsewhere
 		runtime.UnlockOSThread()
+		placed()
 		return
 	}
+	placed()
 	w.serve(os)
 }
 

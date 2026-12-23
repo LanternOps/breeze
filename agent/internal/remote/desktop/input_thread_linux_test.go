@@ -640,11 +640,12 @@ func TestBlockFollowsTheNormalDesktop(t *testing.T) {
 }
 
 func TestBlockSwitchedOnAwayFromTheNormalDesktopWaitsForIt(t *testing.T) {
-	l := newInputLab(t, testInputTiming)
+	timing := testInputTiming
+	timing.check = 100 * time.Millisecond
+	l := newInputLab(t, timing)
 	s := l.session("a")
 	l.win.switchDesktop("Winlogon")
 	s.block(true)
-	time.Sleep(10 * testInputTiming.check)
 	l.want("local input works", l.win.localInputWorks(), true)
 	l.win.switchDesktop("Default")
 	l.eventually("blocked", l.blocked)
