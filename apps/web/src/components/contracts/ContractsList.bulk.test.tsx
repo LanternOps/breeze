@@ -136,6 +136,13 @@ describe('ContractsList bulk actions', () => {
     });
   });
 
+  it('names the cancel action, so that it cannot be taken for leaving the selection', async () => {
+    render(<ContractsList />);
+    await screen.findByTestId(`contract-row-${C1}`);
+    fireEvent.click(screen.getByTestId(`contract-select-${C1}`));
+    expect(screen.getByTestId('contracts-bulk-action-cancel')).toHaveTextContent(/^Cancel contracts$/);
+  });
+
   it('hides "Delete drafts" when the selection contains no drafts', async () => {
     render(<ContractsList />);
     await screen.findByTestId(`contract-row-${C3}`);

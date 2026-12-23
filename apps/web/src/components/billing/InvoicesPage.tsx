@@ -7,6 +7,8 @@ import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { useHashState } from '@/lib/useHashState';
 import { usePermissions } from '../../lib/permissions';
 import { useJwtClaims } from '../../lib/authScope';
@@ -186,6 +188,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  // The invoices that the Issue question counts; the request takes these.
+  const [issueAskedFor, setIssueAskedFor] = useState<string[] | null>(null);
 
   // Bulk void dialog state
   const [voidOpen, setVoidOpen] = useState(false);
@@ -367,8 +371,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
 
   const runBulkInvoices = useCallback(
-    async (path: string, verb: string, extraBody?: Record<string, unknown>): Promise<boolean> => {
-      const ids = Array.from(bulk.selectedIds);
+    async (path: string, verb: string, extraBody?: Record<string, unknown>, ids: string[] = Array.from(bulk.selectedIds)): Promise<boolean> => {
       if (ids.length === 0) return false;
       if (ids.length > BULK_ID_LIMIT) {
         showToast({ type: 'warning', message: t('invoicesPage.bulk.limit', { limit: BULK_ID_LIMIT }) });
@@ -379,6 +382,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         const result = await runAction<{ data: { succeeded: number; skipped: number; failed: number } }>({
           request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify({ ids, ...extraBody }) }),
           errorFallback: t('invoicesPage.bulk.failed', { verb }),
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: (data) => requireApiAnswer(data) as { data: { succeeded: number; skipped: number; failed: number } },
           onUnauthorized: UNAUTHORIZED,
         });
         const { succeeded, skipped, failed } = result.data;
@@ -391,7 +396,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         refresh();
         return true;
       } catch (err) {
-        handleActionError(err, t('invoicesPage.bulk.failed', { verb }));
+        if (reportActionError(err, t('invoicesPage.bulk.failed', { verb }))) refresh();
         return false;
       } finally {
         setBulkBusy(false);
@@ -837,7 +842,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               onClear={bulk.clear}
               testIdPrefix="invoices"
               actions={[
-                ...(can('invoices', 'send') ? [{ key: 'issue', label: t('invoicesPage.bulk.issue'), disabled: bulkBusy, onClick: () => void runBulkInvoices('/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb')) }] : []),
+                ...(can('invoices', 'send') ? [{ key: 'issue', label: t('invoicesPage.bulk.issue'), disabled: bulkBusy, onClick: () => setIssueAskedFor(Array.from(bulk.selectedIds)) }] : []),
                 ...(can('invoices', 'send') ? [{ key: 'void', label: t('invoicesPage.bulk.void'), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => { setVoidReason(''); setVoidOpen(true); } }] : []),
                 ...(canOfferBulkPush && pushProvider ? [{ key: pushProvider, label: t('invoicesPage.bulk.pushToProvider', { provider: ACCOUNTING_PROVIDER_NAMES[pushProvider] }), disabled: bulkBusy, onClick: () => void pushSelectedToAccounting() }] : []),
                 ...(can('invoices', 'write') ? [{ key: 'delete', label: t('invoicesPage.bulk.deleteDrafts'), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setDeleteOpen(true) }] : []),
@@ -886,6 +891,22 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           </div>
         </div>
       </Dialog>
+
+      <ConfirmDialog
+        open={issueAskedFor !== null}
+        onClose={() => setIssueAskedFor(null)}
+        onConfirm={() => {
+          const ids = issueAskedFor ?? [];
+          setIssueAskedFor(null);
+          void runBulkInvoices('/invoices/bulk-issue', t('invoicesPage.bulk.issuedVerb'), undefined, ids);
+        }}
+        variant="warning"
+        title={t('invoicesPage.bulkIssue.title')}
+        message={t('invoicesPage.bulkIssue.message', { count: issueAskedFor?.length ?? 0 })}
+        confirmLabel={t('invoicesPage.bulkIssue.confirm')}
+        confirmTestId="invoices-bulk-issue-confirm"
+        dialogTestId="invoices-bulk-issue-question"
+      />
 
       <ConfirmDialog
         open={deleteOpen}
