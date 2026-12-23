@@ -11,7 +11,6 @@ import { replaceUrl } from '../../lib/replaceUrl';
 
 interface MailboxConnectionDTO {
   id: string;
-  provider: 'm365' | 'gmail';
   mailboxAddress: string;
   displayName: string | null;
   status: 'pending_consent' | 'connected' | 'error' | 'reauth_required' | 'disabled';
@@ -71,15 +70,13 @@ function parseMailboxConnection(value: unknown): MailboxConnectionDTO | null {
   if (!isNullableString(value.lastPolledAt) || !isNullableString(value.lastMessageAt)) return null;
   const verificationError = 'verificationError' in value ? value.verificationError : null;
   if (!isNullableString(verificationError)) return null;
-  // Provider defaults to m365 when absent (older API responses); a gmail row is
-  // filtered out of this Microsoft card so its reconnect/retest never routes
-  // through the Microsoft consent path.
-  const provider = value.provider === 'gmail' ? 'gmail' : 'm365';
+  // Older API responses omitted the provider. An explicit non-Microsoft row
+  // must never use the Microsoft reconnect or retest path.
+  if (value.provider !== undefined && value.provider !== 'm365') return null;
   const consentExpired = value.status === 'pending_consent' && value.consentExpired === true;
 
   return {
     id: value.id,
-    provider,
     mailboxAddress: value.mailboxAddress,
     displayName: value.displayName,
     status: value.status,
@@ -272,12 +269,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
         setConnections(
           rawConnections
             .map(parseMailboxConnection)
-            .filter((connection): connection is MailboxConnectionDTO => connection !== null)
-            // This is the Microsoft 365 card; a gmail row must never be managed
-            // here (reconnect posts to the Microsoft consent endpoint, which would
-            // convert it to m365 and drop its Gmail binding). Gmail management is a
-            // separate surface.
-            .filter((connection) => connection.provider === 'm365'),
+            .filter((connection): connection is MailboxConnectionDTO => connection !== null),
         );
       }
     } finally {

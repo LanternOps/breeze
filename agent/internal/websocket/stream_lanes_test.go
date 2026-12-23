@@ -10,6 +10,8 @@ import (
 	"time"
 
 	gorillaws "github.com/gorilla/websocket"
+
+	"github.com/breeze-rmm/agent/internal/logging"
 )
 
 // #15000 / #15021: input events and tunnel bytes are ordered streams. Each
@@ -518,5 +520,51 @@ func TestStreamFailureLogIsLimitedAndNamesNoKey(t *testing.T) {
 	}
 	if got := withoutKeyName("no input handler available"); got != "no input handler available" {
 		t.Fatalf("an ordinary error was changed: %q", got)
+	}
+}
+
+// One tunnel_data command is one piece of a byte stream, and there can be
+// thousands a second. Other commands keep their line each.
+func TestTunnelPiecesDoNotFillTheLog(t *testing.T) {
+	buf := &lockedBuffer{}
+	logging.Init("text", "debug", buf)
+	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	const n = 500
+	r := &laneRecorder{}
+	c := newLaneClient(t, r)
+	for i := range n {
+		c.dispatchStreamCommand(tunnelCmd("t1", i))
+		c.dispatchStreamCommand(tunnelCmd("t2", i))
+		c.dispatchStreamCommand(inputCmd("d1", i, "key_press"))
+	}
+	eventually(t, "all ran", func() bool { return r.count("tunnel_data") == 2*n && r.count("desktop_input") == n })
+	lines := map[string]int{}
+	for line := range strings.SplitSeq(buf.String(), "\n") {
+		for _, cmdType := range []string{"tunnel_data", "desktop_input"} {
+			if strings.Contains(line, "dispatching command") && strings.Contains(line, "commandType="+cmdType) {
+				lines[cmdType]++
+			}
+		}
+	}
+	if lines["tunnel_data"] != 2 || lines["desktop_input"] != n {
+		t.Fatalf("lines = %v, want one per tunnel and one per input event", lines)
+	}
+}
+
+// Data that keeps coming for a tunnel that has ended.
+func TestDataForADeadTunnelDoesNotFillTheLog(t *testing.T) {
+	buf := &lockedBuffer{}
+	logging.Init("text", "debug", buf)
+	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	r := &laneRecorder{}
+	c := newLaneClient(t, r)
+	c.dispatchStreamCommand(closeCmd("t1"))
+	eventually(t, "the close ran", func() bool { return r.count("tunnel_close") == 1 })
+	before := strings.Count(buf.String(), "\n")
+	for i := range 5000 {
+		c.dispatchStreamCommand(tunnelCmd("t1", i))
+	}
+	if lines := strings.Count(buf.String(), "\n") - before; lines != 1 {
+		t.Fatalf("%d lines for 5,000 pieces, want 1", lines)
 	}
 }

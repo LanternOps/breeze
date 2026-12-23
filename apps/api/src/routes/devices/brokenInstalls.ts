@@ -48,6 +48,8 @@ function view(r: BrokenInstallRecord) {
     id: r.id,
     provider: r.source,
     packageId: r.packageId,
+    /** The app's name when the record opened (#14618); null when nothing named it. */
+    displayName: r.displayName,
     status: r.status,
     fromVersion: r.fromVersion,
     failedVersion: r.failedVersion,
