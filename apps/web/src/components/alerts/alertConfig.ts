@@ -75,6 +75,7 @@ export const statusConfig: Record<AlertStatus, { label: string; color: string }>
 };
 
 export const severityOrder: AlertSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
+export const statusOrder: AlertStatus[] = ['active', 'acknowledged', 'resolved', 'suppressed', 'dismissed'];
 
 export function formatRelativeTime(dateString: string): string {
   const date = new Date(dateString);

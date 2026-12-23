@@ -155,29 +155,35 @@
       "pending": "Pendente"
     }
   },
+  "alertFilters": {
+    "category": "Alerta",
+    "ofDevice": "Dispositivo: {{name}}",
+    "search": "Pesquisar alertas",
+    "searchIs": "Pesquisa: {{text}}",
+    "fields": {
+      "aiNoise": "Ruído sinalizado pela IA"
+    },
+    "aiNoiseHidden": "oculto",
+    "deviceIs": "O dispositivo é {{name}}",
+    "defaultStatus": "Os alertas dispensados estão ocultos. Filtre por Status para vê-los.",
+    "saveAsGroup": "Salvar condições de dispositivo como grupo",
+    "saveAsGroupTitle": "Salva as condições de dispositivo deste filtro como um grupo de dispositivos",
+    "devicePicker": {
+      "search": "Pesquisar dispositivos",
+      "none": "Nenhum dispositivo corresponde",
+      "failed": "Não foi possível carregar os dispositivos"
+    },
+    "refused": {
+      "nested": "As condições sobre o alerta só podem ser unidas com E, fora de um grupo",
+      "twice": "A lista aceita uma única condição neste campo",
+      "tooLong": "As condições de dispositivo são longas demais para enviar. Remova algumas ou salve-as como grupo.",
+      "devicesRead": "Você não tem permissão para filtrar por dispositivo",
+      "timeRange": "Este intervalo de tempo não pode ser usado",
+      "notHere": "A lista de alertas não pode ser filtrada por isto"
+    }
+  },
   "alertList": {
-    "searchAlerts": "Pesquisar alertas...",
-    "filters": "Filtros",
     "of": "de",
-    "allStatus": "Todos os status",
-    "active": "Ativo",
-    "acknowledged": "Reconhecido",
-    "resolved": "Resolvido",
-    "suppressed": "Suprimido",
-    "dismissed": "Dispensado",
-    "allSeverity": "Todas as gravidades",
-    "critical": "Crítico",
-    "high": "Alta",
-    "medium": "Média",
-    "low": "Baixa",
-    "info": "Informativo",
-    "allDevices": "Todos os dispositivos",
-    "allTime": "Todo o período",
-    "lastHour": "Última hora",
-    "last24h": "Últimas 24 h",
-    "last7Days": "Últimos 7 dias",
-    "last30Days": "Últimos 30 dias",
-    "clearAll": "Limpar tudo",
     "selected": "selecionados",
     "bulkActions": "Ações em lote",
     "acknowledge": "Reconhecer",
@@ -229,11 +235,7 @@
       "resolved": "Resolvido",
       "suppressed": "Suprimido",
       "dismissed": "Dispensado"
-    },
-    "filterStatusLabel": "Filtro de status",
-    "filterSeverityLabel": "Filtro de gravidade",
-    "filterDeviceLabel": "Filtro de dispositivo",
-    "filterDateRangeLabel": "Filtro de intervalo de datas"
+    }
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Carregando regra de alerta...",

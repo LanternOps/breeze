@@ -155,29 +155,35 @@
       "pending": "Ausstehend"
     }
   },
+  "alertFilters": {
+    "category": "Warnung",
+    "ofDevice": "Gerät: {{name}}",
+    "search": "Warnungen durchsuchen",
+    "searchIs": "Suche: {{text}}",
+    "fields": {
+      "aiNoise": "KI-Rauschen"
+    },
+    "aiNoiseHidden": "ausgeblendet",
+    "deviceIs": "Gerät ist {{name}}",
+    "defaultStatus": "Verworfene Warnungen sind ausgeblendet. Filtern Sie nach Status, um sie anzuzeigen.",
+    "saveAsGroup": "Gerätebedingungen als Gruppe speichern",
+    "saveAsGroupTitle": "Speichert die Gerätebedingungen dieses Filters als Gerätegruppe",
+    "devicePicker": {
+      "search": "Geräte suchen",
+      "none": "Keine passenden Geräte",
+      "failed": "Geräte konnten nicht geladen werden"
+    },
+    "refused": {
+      "nested": "Bedingungen für die Warnung können nur mit UND und außerhalb einer Gruppe verknüpft werden",
+      "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
+      "tooLong": "Die Gerätebedingungen sind zu lang zum Senden. Entfernen Sie einige oder speichern Sie sie als Gruppe.",
+      "devicesRead": "Sie sind nicht berechtigt, nach Gerät zu filtern",
+      "timeRange": "Dieser Zeitraum kann nicht verwendet werden",
+      "notHere": "Die Warnungsliste kann hiernach nicht gefiltert werden"
+    }
+  },
   "alertList": {
-    "searchAlerts": "Warnmeldungen suchen...",
-    "filters": "Filter",
     "of": "von",
-    "allStatus": "Alle Status",
-    "active": "Aktiv",
-    "acknowledged": "Anerkannt",
-    "resolved": "Gelöst",
-    "suppressed": "Unterdrückt",
-    "dismissed": "Verworfen",
-    "allSeverity": "Alle Schweregrade",
-    "critical": "Kritisch",
-    "high": "Hoch",
-    "medium": "Mittel",
-    "low": "Niedrig",
-    "info": "Infos",
-    "allDevices": "Alle Geräte",
-    "allTime": "Alle Zeit",
-    "lastHour": "Letzte Stunde",
-    "last24h": "Letzte 24 Stunden",
-    "last7Days": "Letzte 7 Tage",
-    "last30Days": "Letzte 30 Tage",
-    "clearAll": "Alles löschen",
     "selected": "ausgewählt",
     "bulkActions": "Massenaktionen",
     "acknowledge": "Bestätigen",
@@ -229,11 +235,7 @@
       "resolved": "Gelöst",
       "suppressed": "Unterdrückt",
       "dismissed": "Verworfen"
-    },
-    "filterStatusLabel": "Statusfilter",
-    "filterSeverityLabel": "Schweregradfilter",
-    "filterDeviceLabel": "Gerätefilter",
-    "filterDateRangeLabel": "Zeitraumfilter"
+    }
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Warnungsregel wird geladen...",

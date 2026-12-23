@@ -11,12 +11,12 @@ import type { FilterBarState, FilterSupports, SetListFilter } from './types';
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-type FilterHash = Pick<FilterBarState, 'filter' | 'search' | 'unreadable'>;
+type FilterHash = Pick<FilterBarState, 'filter' | 'search' | 'unreadable' | 'unreadableFilter'>;
 const EMPTY: FilterHash = { filter: null, search: '', unreadable: false };
 
 function read(hash: string, opts: ListHashOptions): FilterHash {
   const { filter, search, unreadableFilter } = parseListHash(hash, opts);
-  return { filter, search, unreadable: unreadableFilter !== undefined };
+  return { filter, search, unreadable: unreadableFilter !== undefined, unreadableFilter };
 }
 
 export interface ListFilterHashOptions extends ListHashOptions {

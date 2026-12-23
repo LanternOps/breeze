@@ -13,20 +13,35 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
 import { fetchWithAuth } from '../../stores/auth';
+import type { FilterConditionGroup } from '@breeze/shared';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { parseAlertsHash } from './alertsHash';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) => select({ user: { canManagePartnerWide: true } }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
-const DEVICE_FILTER = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: 'target-host' }] };
-vi.mock('../filters/DeviceFilterBar', () => ({
-  DeviceFilterBar: ({ onChange }: { onChange: (filter: unknown) => void }) => (
-    <button data-testid="apply-device-filter" onClick={() => onChange(DEVICE_FILTER)}>Apply</button>
-  ),
+const h = vi.hoisted(() => ({ granted: null as string[] | null }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => h.granted === null || h.granted.includes(`${r}:${a}`) }),
+  hasPermission: () => true,
 }));
+
+const DEVICE_FILTER = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: 'target-host' }] };
+const HOST = { field: 'device.hostname', operator: 'equals', value: 'target-host' };
+const link = (...conditions: unknown[]) => `#filters=${encodeListFilter({ operator: 'AND', conditions } as FilterConditionGroup)}`;
+/** The URL as Back or a link moves it. */
+const openHash = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+const applyDeviceFilter = () => openHash(link(HOST));
+/** Add filter → field → (value) → Apply, in the bar. */
+const addFilter = (field: string) => {
+  fireEvent.click(screen.getByTestId('alert-filter-add'));
+  fireEvent.click(screen.getByTestId(`alert-filter-field-${field}`));
+};
 
 // All-organizations view by default (no current org, fleet toggle on); a test
 // can pin one org instead.
@@ -83,6 +98,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
   mockCurrentOrgId = null;
+  h.granted = null;
 });
 
 describe('AlertsPage server-side filters (#12324)', () => {
@@ -93,7 +109,7 @@ describe('AlertsPage server-side filters (#12324)', () => {
     render(<AlertsPage />);
     await screen.findByText('Noise 0');
 
-    fireEvent.click(screen.getByTestId('apply-device-filter'));
+    applyDeviceFilter();
 
     expect(await screen.findByText('Disk almost full')).toBeInTheDocument();
     expect(screen.queryByText('Noise 0')).not.toBeInTheDocument();
@@ -136,20 +152,19 @@ describe('AlertsPage server-side filters (#12324)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(lastAlertsCall().get('page')).toBe('2'));
 
-    fireEvent.click(screen.getByRole('button', { name: /Filters/i }));
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'resolved' } });
+    openHash('#severity=critical,high&status=resolved');
     expect(await screen.findByText('Resolved row')).toBeInTheDocument();
     expect(lastAlertsCall().get('status')).toBe('resolved');
     expect(lastAlertsCall().get('page')).toBe('1');
 
     const before = Date.now();
-    fireEvent.change(screen.getByLabelText('Date range'), { target: { value: '24h' } });
+    addFilter('triggeredAt');
     await waitFor(() => expect(lastAlertsCall().has('startDate')).toBe(true));
     const startDate = Date.parse(lastAlertsCall().get('startDate')!);
-    expect(Math.abs(before - 24 * 3600 * 1000 - startDate)).toBeLessThan(5000);
+    expect(Math.abs(before - 7 * 24 * 3600 * 1000 - startDate)).toBeLessThan(5000);
 
     const callsBeforeSearch = alertsCalls().length;
-    fireEvent.change(screen.getByPlaceholderText('Search alerts...'), { target: { value: 'disk' } });
+    fireEvent.change(screen.getByPlaceholderText('Search alerts'), { target: { value: 'disk' } });
     // Debounced: typing does not refetch on every keystroke.
     expect(alertsCalls().length).toBe(callsBeforeSearch);
     await waitFor(() => expect(lastAlertsCall().get('search')).toBe('disk'));
@@ -159,10 +174,10 @@ describe('AlertsPage server-side filters (#12324)', () => {
     mockApi((params) => params.get('deviceFilter') ? { data: [], total: 0 } : { data: NOISE, total: 60 });
     render(<AlertsPage />);
     await screen.findByText('Noise 0');
-    fireEvent.click(screen.getByTestId('apply-device-filter'));
+    applyDeviceFilter();
     expect(await screen.findByText('No alerts match your filters.')).toBeInTheDocument();
     expect(screen.queryByText('All clear')).not.toBeInTheDocument();
-    expect(screen.getByTestId('apply-device-filter')).toBeInTheDocument();
+    expect(screen.getByTestId('alert-filter-chip-device.hostname')).toBeInTheDocument();
   });
 
   it('a failed filtered fetch hides the previous rows, blocks actions and retries', async () => {
@@ -173,7 +188,7 @@ describe('AlertsPage server-side filters (#12324)', () => {
     });
     render(<AlertsPage />);
     await screen.findByText('Noise 0');
-    fireEvent.click(screen.getByTestId('apply-device-filter'));
+    applyDeviceFilter();
     await screen.findByTestId('alert-device-filter-error');
     expect(screen.queryByText('Noise 0')).not.toBeInTheDocument();
     fail = false;
@@ -225,8 +240,7 @@ describe('AlertsPage server-side filters (#12324)', () => {
     });
     render(<AlertsPage />);
     await screen.findByText('Noise 0');
-    fireEvent.click(screen.getByRole('button', { name: /Filters/i }));
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'resolved' } });
+    openHash('#status=resolved');
     const retry = await screen.findByTestId('alert-list-fetch-error');
     expect(screen.queryByText('Noise 0')).not.toBeInTheDocument();
     fail = false;
@@ -273,5 +287,158 @@ describe('AlertsPage server-side filters (#12324)', () => {
     // 25 low rows are loaded, but the strip shows the server's 40 open lows.
     expect(await screen.findByText('40')).toBeInTheDocument();
     expect(screen.getByText('7')).toBeInTheDocument();
+  });
+
+  it('search, status and time range survive a reload', async () => {
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    const first = render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    fireEvent.click(screen.getByTestId('alert-filter-quick-active'));
+    addFilter('triggeredAt');
+    const box = screen.getByTestId('alert-filter-search');
+    fireEvent.change(box, { target: { value: 'disk' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(lastAlertsCall().get('search')).toBe('disk'));
+    first.unmount();
+
+    const before = alertsCalls().length;
+    render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    const again = alertsCalls().slice(before);
+    // One request, with everything in it: the list is never read without the filter first.
+    expect(again).toHaveLength(1);
+    expect(again[0]!.get('status')).toBe('active');
+    expect(again[0]!.has('startDate')).toBe(true);
+    expect(again[0]!.get('search')).toBe('disk');
+    expect(screen.getByTestId('alert-filter-search')).toHaveValue('disk');
+  });
+
+  it('hides AI-flagged noise with one click, and sends it as before', async () => {
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    fireEvent.click(screen.getByTestId('alert-filter-quick-ai-noise'));
+    await waitFor(() => expect(lastAlertsCall().get('hideAiNoise')).toBe('true'));
+    expect(screen.getByTestId('alert-filter-chip-aiNoise')).toHaveTextContent('Hide AI-flagged noise');
+    // From Add filter too: the picker's text is kept as the same value.
+    fireEvent.click(screen.getByTestId('alert-filter-quick-ai-noise'));
+    await waitFor(() => expect(lastAlertsCall().has('hideAiNoise')).toBe(false));
+    addFilter('aiNoise');
+    await waitFor(() => expect(lastAlertsCall().get('hideAiNoise')).toBe('true'));
+    expect(parseAlertsHash(window.location.hash).filter?.conditions).toEqual([{ field: 'aiNoise', operator: 'equals', value: false }]);
+  });
+
+  it('says that dismissed alerts are hidden until a status is chosen', async () => {
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    expect(screen.getByTestId('alert-filter-default-status')).toHaveTextContent('Dismissed alerts are hidden');
+    fireEvent.click(screen.getByTestId('alert-filter-quick-active'));
+    expect(screen.queryByTestId('alert-filter-default-status')).toBeNull();
+    await waitFor(() => expect(lastAlertsCall().get('status')).toBe('active'));
+  });
+
+  it('offers no device field or Groups without devices.read', async () => {
+    h.granted = ['alerts:read'];
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    expect(screen.queryByTestId('device-group-menu-button')).toBeNull();
+    fireEvent.click(screen.getByTestId('alert-filter-add'));
+    expect(screen.getByTestId('alert-filter-field-status')).toBeInTheDocument();
+    expect(screen.queryByTestId('alert-filter-field-deviceId')).toBeNull();
+    expect(document.querySelector('[data-testid^="alert-filter-field-device."]')).toBeNull();
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => /device-groups|custom-fields|\/filters/.test(url))).toEqual([]);
+  });
+
+  it('offers device fields and Groups with devices.read', async () => {
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    expect(screen.getByTestId('device-group-menu-button')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('alert-filter-add'));
+    expect(screen.getByTestId('alert-filter-field-deviceId')).toBeInTheDocument();
+    expect(screen.getByTestId('alert-filter-field-device.hostname')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a device condition', HOST],
+    ['a device id', { field: 'deviceId', operator: 'equals', value: '9a8b7c6d-1111-4222-8333-444455556666' }],
+  ])('a device link opened without devices.read holds the list: %s', async (_name, condition) => {
+    h.granted = ['alerts:read'];
+    window.location.hash = link(condition, { field: 'status', operator: 'equals', value: 'active' });
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    const held = await screen.findByTestId('alerts-filter-unreadable');
+    expect(alertsCalls()).toHaveLength(0);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/alerts/summary'))).toBe(false);
+    fireEvent.click(within(held).getByRole('button'));
+    await screen.findByText('Noise 0');
+    expect(alertsCalls().every((p) => !p.has('deviceFilter') && !p.has('deviceId'))).toBe(true);
+  });
+
+  it('a filter that cannot be read holds the list, and takes the open question with it', async () => {
+    mockApi(() => ({ data: [TARGET], total: 1 }));
+    render(<AlertsPage />);
+    const row = await screen.findByTestId('alert-row-target');
+    fireEvent.click(within(row).getByRole('button', { name: /^Suppress:/ }));
+    expect(await screen.findByTestId('suppress-confirm')).toBeInTheDocument();
+    const before = alertsCalls().length;
+    openHash('#status=bogus');
+    expect(await screen.findByTestId('alerts-filter-unreadable')).toBeInTheDocument();
+    expect(screen.queryByTestId('suppress-confirm')).toBeNull();
+    expect(screen.queryByTestId('alert-row-target')).toBeNull();
+    expect(screen.queryByTestId('alert-list-count')).toBeNull();
+    expect(alertsCalls()).toHaveLength(before);
+  });
+
+  it('a device filter that is too long says so and is not sent', async () => {
+    window.location.hash = link({ ...HOST, value: 'x'.repeat(8100) });
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    await screen.findByTestId('alerts-filter-unreadable');
+    expect(alertsCalls()).toHaveLength(0);
+  });
+
+  it('an alert owned by no device leaves the list only when a device condition is set', async () => {
+    const workload = alertRow('w', 'Mail backup failed', { deviceId: null, deviceHostname: null, ownerKind: 'backup_workload', subjectName: 'Mail backup' });
+    mockApi((params) => (params.has('deviceFilter') ? { data: [TARGET], total: 1 } : { data: [workload, TARGET], total: 2 }));
+    render(<AlertsPage />);
+    await screen.findByText('Mail backup failed');
+    fireEvent.click(screen.getByTestId('alert-filter-quick-critical'));
+    await waitFor(() => expect(lastAlertsCall().get('severity')).toBe('critical'));
+    expect(await screen.findByText('Mail backup failed')).toBeInTheDocument();
+    applyDeviceFilter();
+    await waitFor(() => expect(screen.queryByText('Mail backup failed')).toBeNull());
+    expect(screen.getByText('Disk almost full')).toBeInTheDocument();
+  });
+
+  it('while a new filter loads nothing acts on the old rows, and an older answer does not replace the newer one', async () => {
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    const base = fetchMock.getMockImplementation()!;
+    const answers: Record<string, (r: Response) => void> = {};
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (!url.startsWith('/alerts?')) return base(input, init);
+      return new Promise<Response>((resolve) => { answers[new URLSearchParams(url.split('?')[1]).get('severity')!] = resolve; });
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Noise 0' }));
+    expect(screen.getByRole('button', { name: /bulk actions/i })).toBeEnabled();
+    openHash('#severity=high');
+    await waitFor(() => expect(answers.high).toBeDefined());
+    expect(screen.queryByRole('button', { name: /bulk actions/i })).toBeNull();
+    expect(screen.queryByTestId('alert-list-count')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Select Noise 0' })).toBeDisabled();
+    openHash('#severity=low');
+    await waitFor(() => expect(answers.low).toBeDefined());
+    const answer = (title: string) => json({ data: [alertRow(title, title)], pagination: { total: 1 } });
+    await act(async () => answers.low!(answer('Newer')));
+    await act(async () => answers.high!(answer('Older')));
+    expect(screen.getByText('Newer')).toBeInTheDocument();
+    expect(screen.queryByText('Older')).toBeNull();
+    expect(screen.getByTestId('alert-list-count')).toHaveAttribute('data-total', '1');
   });
 });

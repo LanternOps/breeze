@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import '../../lib/i18n';
+import type { ComponentProps } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import type { AlertAiVerdictSummaryDto } from '@breeze/shared';
-import AlertList, { type Alert } from './AlertList';
+import AlertListPage, { type Alert } from './AlertList';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
@@ -31,16 +32,11 @@ const baseVerdict: AlertAiVerdictSummaryDto = {
   createdAt: '2026-08-28T00:00:00Z',
 };
 
-describe('AlertList filter selects accessible name (#7156)', () => {
-  it('gives the status/severity/date-range filter selects a real accessible name once expanded', () => {
-    render(<AlertList alerts={[baseAlert]} />);
-    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
-
-    expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Severity' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Date range' })).toBeInTheDocument();
-  });
-});
+type Props = ComponentProps<typeof AlertListPage>;
+/** One page that holds all the alerts it is given. */
+const AlertList = (props: Partial<Props> & Pick<Props, 'alerts'>) => (
+  <AlertListPage total={props.alerts.length} page={1} onPageChange={vi.fn()} {...props} />
+);
 
 describe('AlertList — Organization column follows fleet view', () => {
   it('hides the Organization column in single-org scope', () => {
@@ -99,42 +95,6 @@ describe('AlertList — AI verdict column', () => {
   });
 });
 
-describe('AlertList — hide AI-flagged noise toggle', () => {
-  it('calls onHideAiNoiseChange(true) when the toggle is checked', () => {
-    const onHideAiNoiseChange = vi.fn();
-    render(
-      <AlertList alerts={[baseAlert]} hideAiNoise={false} onHideAiNoiseChange={onHideAiNoiseChange} />
-    );
-    // The toggle lives in the collapsible filter panel.
-    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
-    fireEvent.click(screen.getByTestId('alert-hide-ai-noise-toggle'));
-    expect(onHideAiNoiseChange).toHaveBeenCalledWith(true);
-  });
-
-  it('reflects a checked hideAiNoise prop', () => {
-    render(<AlertList alerts={[baseAlert]} hideAiNoise onHideAiNoiseChange={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
-    expect(screen.getByTestId('alert-hide-ai-noise-toggle')).toBeChecked();
-  });
-
-  it('counts as an active filter — shows "Clear all" even with no other filter set', () => {
-    render(<AlertList alerts={[baseAlert]} hideAiNoise onHideAiNoiseChange={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
-    expect(screen.getByText('Clear all')).toBeTruthy();
-  });
-
-  it('"Clear all" also turns hideAiNoise off', () => {
-    const onHideAiNoiseChange = vi.fn();
-    render(
-      <AlertList alerts={[baseAlert]} hideAiNoise onHideAiNoiseChange={onHideAiNoiseChange} />
-    );
-    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
-    fireEvent.click(screen.getByText('Clear all'));
-    expect(onHideAiNoiseChange).toHaveBeenCalledWith(false);
-  });
-});
-
-
 describe('AlertList blocked scope (RMM-QA-153)', () => {
   it.each(['acknowledge', 'resolve', 'suppress', 'dismiss'])('drops selection before %s can dispatch from a blocked scope', action => {
     const onBulkAction = vi.fn();
@@ -158,26 +118,16 @@ vi.mock('../../lib/permissions', () => ({
 
 
 describe('AlertList org subjects', () => {
-  it('renders a workload chip and omits its device filter', () => {
+  it('renders a workload chip and no device link', () => {
     const { container } = render(<AlertList alerts={[{ ...baseAlert, deviceId: null, deviceName: '', ownerKind: 'backup_workload', subjectName: 'Microsoft 365 mail backup · Example organization' }]} />);
     expect(screen.getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup');
     expect(container.querySelector('a[href*="/devices/"]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
-    expect(screen.queryByRole('combobox', { name: 'Device' })).toBeNull();
   });
 
-  it('does not expose a topology origin device as a device filter', () => {
+  it('does not link a topology origin device', () => {
     const { container } = render(<AlertList alerts={[{ ...baseAlert, ownerKind: 'topology_site', topologySiteId: 'site-1', subjectName: 'Branch' }]} />);
     expect(screen.getByTestId('alert-subject-chip')).toHaveAttribute('href', '/discovery#topology/site/site-1');
     expect(container.querySelector('a[href*="/devices/"]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
-    expect(screen.queryByRole('combobox', { name: 'Device' })).toBeNull();
-  });
-
-  it('searches subjectName for a workload alert', () => {
-    render(<AlertList alerts={[{ ...baseAlert, deviceId: null, deviceName: '', ownerKind: 'backup_workload', subjectName: 'Microsoft 365 mail backup · Example organization' }]} />);
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Microsoft 365' } });
-    expect(screen.getByText(baseAlert.title)).toBeInTheDocument();
   });
 });
 
@@ -191,17 +141,35 @@ describe('AlertList e2e hooks (#10040)', () => {
     expect(screen.getByTestId('alert-row-a-2')).toBeInTheDocument();
   });
 
-  it('reports filtered vs total separately when a filter is active', () => {
-    render(
-      <AlertList
-        alerts={[baseAlert, { ...baseAlert, id: 'a-2', severity: 'low' }]}
-        initialSeverity={['critical']}
-      />,
-    );
+  it('reports the alerts on this page and all that match separately', () => {
+    render(<AlertList alerts={[baseAlert]} total={26} page={2} />);
     const count = screen.getByTestId('alert-list-count');
     expect(count).toHaveAttribute('data-filtered', '1');
-    expect(count).toHaveAttribute('data-total', '2');
-    expect(screen.queryByTestId('alert-row-a-2')).toBeNull();
+    expect(count).toHaveAttribute('data-total', '26');
+    expect(screen.getByText('26–26 of 26')).toBeInTheDocument();
+  });
+
+  it('says nothing about a filter whose rows have not come yet', () => {
+    const { rerender } = render(<AlertList alerts={[]} total={60} rowsCurrent={false} onClearFilters={vi.fn()} />);
+    expect(screen.queryByTestId('alert-list-count')).toBeNull();
+    expect(screen.queryByText('No alerts match your filters.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    const live = screen.getByTestId('alert-list-live');
+    expect(live).toBeEmptyDOMElement();
+    rerender(<AlertList alerts={[]} total={0} onClearFilters={vi.fn()} />);
+    expect(screen.getByText('No alerts match your filters.')).toBeInTheDocument();
+    // The same region, so the change is read out.
+    expect(screen.getByTestId('alert-list-live')).toBe(live);
+    expect(live).toHaveTextContent('No results match');
+  });
+
+  it('Clear filters is offered only while something narrows the list', () => {
+    const onClearFilters = vi.fn();
+    const { rerender } = render(<AlertList alerts={[]} onClearFilters={onClearFilters} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClearFilters).toHaveBeenCalledOnce();
+    rerender(<AlertList alerts={[]} />);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 });
 

@@ -42,9 +42,11 @@ export interface DeviceGroupMenuStateOptions {
   unreadable?: boolean;
   /** Bumped after a group is saved elsewhere, so the groups are read again. */
   reloadKey?: number;
+  /** False on a list of other objects: the default group is what the Devices list opens with. */
+  usesDefaultGroup?: boolean;
 }
 
-export function useDeviceGroupMenuState({ value, onApply, unreadable = false, reloadKey = 0 }: DeviceGroupMenuStateOptions) {
+export function useDeviceGroupMenuState({ value, onApply, unreadable = false, reloadKey = 0, usesDefaultGroup = true }: DeviceGroupMenuStateOptions) {
   const orgScope = useOrgScope();
   // The organization of the list the menu is in, when the list is scoped to one
   // (#14214): a list pinned to an organization lists that organization's groups
@@ -82,11 +84,11 @@ export function useDeviceGroupMenuState({ value, onApply, unreadable = false, re
   // Apply the default group once, and only when no filter is active (a shared
   // link or the hash may already have set one).
   useEffect(() => {
-    if (autoAppliedRef.current || status !== 'ready') return;
+    if (!usesDefaultGroup || autoAppliedRef.current || status !== 'ready') return;
     autoAppliedRef.current = true;
     if (value !== null || unreadable || !defaultId) return;
     if (groups.some((group) => group.id === defaultId)) onApply(groupReference(defaultId));
-  }, [status, groups, defaultId, value, unreadable, onApply]);
+  }, [usesDefaultGroup, status, groups, defaultId, value, unreadable, onApply]);
 
   const toggleDefault = useCallback((id: string) => {
     const next = defaultId === id ? null : id;
@@ -94,7 +96,7 @@ export function useDeviceGroupMenuState({ value, onApply, unreadable = false, re
     setDefaultId(next);
   }, [defaultId]);
 
-  return { orgScope, listOrgId, groups, status, legacyFilters, reload, defaultId, toggleDefault, activeId, activeGroup, editing, setEditing };
+  return { orgScope, listOrgId, groups, status, legacyFilters, reload, usesDefaultGroup, defaultId, toggleDefault, activeId, activeGroup, editing, setEditing };
 }
 
 export type DeviceGroupMenuState = ReturnType<typeof useDeviceGroupMenuState>;

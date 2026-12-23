@@ -1,9 +1,23 @@
 import { useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { FilterFieldDefinition } from '@breeze/shared';
 import { V2_FILTER_FIELDS, customFieldToFilterField, fieldCategoryLabel } from './filterFields';
 import { PageFilterFieldsContext } from './pageFilterFields';
 import { useListCustomFieldDefinitions } from './useListCustomFieldDefinitions';
+
+const withCategory = (t: TFunction<'devices'>, field: FilterFieldDefinition): FilterFieldDefinition => ({
+  ...field,
+  categoryLabel:
+    field.categoryLabel ??
+    t(/* i18n-dynamic */ `filterAddDropdown.categories.${field.category}`, { defaultValue: fieldCategoryLabel(field.category) }),
+});
+
+/** The device catalog, translated; without the custom fields, which take a request. */
+export const deviceCatalogFields = (t: TFunction<'devices'>): FilterFieldDefinition[] =>
+  V2_FILTER_FIELDS.map((field) =>
+    withCategory(t, { ...field, label: t(/* i18n-dynamic */ `filterAddDropdown.fields.${field.key}`, { defaultValue: field.label }) }),
+  );
 
 /**
  * What a device list can be filtered by, as the filter bar takes it: the page's
@@ -16,19 +30,10 @@ export function useDeviceFilterFields(): FilterFieldDefinition[] {
   const pageFields = useContext(PageFilterFieldsContext);
   const definitions = useListCustomFieldDefinitions();
   return useMemo(() => {
-    const category = (field: FilterFieldDefinition): FilterFieldDefinition => ({
-      ...field,
-      categoryLabel:
-        field.categoryLabel ??
-        t(/* i18n-dynamic */ `filterAddDropdown.categories.${field.category}`, { defaultValue: fieldCategoryLabel(field.category) }),
-    });
-    const catalog = V2_FILTER_FIELDS.map((field) =>
-      category({ ...field, label: t(/* i18n-dynamic */ `filterAddDropdown.fields.${field.key}`, { defaultValue: field.label }) }),
-    );
     const own = new Set(pageFields.map((field) => field.key));
     return [
-      ...pageFields.map(category),
-      ...[...catalog, ...definitions.map((def) => category(customFieldToFilterField(def)))].filter((field) => !own.has(field.key)),
+      ...pageFields.map((field) => withCategory(t, field)),
+      ...[...deviceCatalogFields(t), ...definitions.map((def) => withCategory(t, customFieldToFilterField(def)))].filter((field) => !own.has(field.key)),
     ];
   }, [t, pageFields, definitions]);
 }

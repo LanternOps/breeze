@@ -3,7 +3,9 @@ import { Trans, useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
 import { isDeviceAlert } from './AlertSubjectChip';
-import AlertList, { DEFAULT_ALERT_LIST_QUERY, type Alert, type AlertListQuery, type AlertListServerMode } from './AlertList';
+import AlertList, { type Alert } from './AlertList';
+import { AlertFilterBar } from './AlertFilterBar';
+import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter } from './alertFilterQuery';
 import AlertDetails, { type NotificationHistory, type LinkedAlertTicket } from './AlertDetails';
 import BulkActionDialog from './BulkActionDialog';
 import { PageHeader } from '../shared/PageHeader';
@@ -12,21 +14,26 @@ import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
 import { CONFIRM_BULK_FROM, severityOrder, type AlertSeverity } from './alertConfig';
-import { EMPTY_ALERTS_HASH, encodeAlertsHash, mergeAlertsHash, parseAlertsHash, type AlertsHashState } from './alertsHash';
+import { ALERTS_LEGACY_KEYS, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, withoutAlertId, withoutSite } from './alertsHash';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgIdParamSwitch } from '@/hooks/useOrgIdParamSwitch';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { fillDevicePlaceholders, type FilterConditionGroup } from '@breeze/shared';
-import { DeviceFilterBar } from '../filters/DeviceFilterBar';
+import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
+import { withCondition } from '../shared/filter/filterGroup';
+import type { SetListFilter } from '../shared/filter/types';
+import { useListFilterHash } from '../shared/filter/useListFilterHash';
+import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
+import { usePermissions } from '../../lib/permissions';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { normalizeMetricAnomalyContext } from './alertMlContext';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
-import { hasValidConditions } from '../../hooks/useAdvancedFilterIds';
 import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { useSiteFromHash, type SiteFromHashOptions, type SiteScope } from '@/hooks/useSiteFromHash';
@@ -41,20 +48,14 @@ const BULK_PAST_TENSE_KEY: Record<string, string> = {
   dismiss: 'dismissed',
 };
 
-// Hash layout (hash-based UI state per CLAUDE.md, spec §3.2.1):
-// `#status=active&severity=critical,high&hideAiNoise=1`. Codec lives in
-// alertsHash.ts; the bare legacy token `#hideAiNoise` still parses as on.
-function alertsStateFromHash(hash: string): AlertsHashState {
-  return parseAlertsHash(hash);
-}
-
 // `#…&site=<id>` (the site record's "Open alerts" link, #14520) narrows the
 // list and the summary strip to the alerts that site owns. The site resolves
 // before anything is read; removing it keeps every other filter.
 const SITE_FROM_HASH: SiteFromHashOptions = {
   parse: (hash) => parseAlertsHash(hash).site,
-  withoutSite: (hash) => mergeAlertsHash(hash, { site: null }).replace(/^#/, ''),
-  keepAcrossOrgSwitch: (hash) => encodeAlertsHash(parseAlertsHash(hash)).replace(/^#/, '') || null,
+  withoutSite: (hash) => withoutSite(hash).replace(/^#/, ''),
+  keepAcrossOrgSwitch: hashAcrossOrgSwitch,
+  keepWithoutSite: true,
 };
 
 /** A refusal of a site-filtered request: shown in the site chip, never retried without the site. */
@@ -64,14 +65,6 @@ function siteRefusal(status: number, siteId: string | undefined): SiteRefusal | 
   if (status === 403) return { status: 'forbidden', siteId };
   if (status === 404) return { status: 'notFound', siteId };
   return null;
-}
-
-// `#<alertId>` deep-links straight to that alert's drawer (the Ticket
-// workbench's "Linked alerts" entries use it, #9625). The page owns the whole
-// hash, so the id form and `hideAiNoise` are mutually exclusive tokens.
-const ALERT_ID_HASH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function alertIdFromHash(hash: string): string | null {
-  return ALERT_ID_HASH.test(hash) ? hash : null;
 }
 
 function normalizeAlertRows(rows: Record<string, unknown>[], unknownDevice: string): Alert[] {
@@ -106,36 +99,11 @@ const NOTIFICATION_STATUSES = ['sent', 'failed', 'pending'] as const;
 // that window (in the All-organizations view, a device's current alert behind
 // newer alerts from other orgs) could never be shown.
 const ALERTS_PAGE_SIZE = 25;
-const SEARCH_DEBOUNCE_MS = 300;
-const DATE_RANGE_MS: Record<string, number> = {
-  '1h': 3600_000,
-  '24h': 24 * 3600_000,
-  '7d': 7 * 24 * 3600_000,
-  '30d': 30 * 24 * 3600_000,
-};
 
-function alertsListParams(
-  query: AlertListQuery,
-  search: string,
-  deviceFilterParam: string | null,
-  hideAiNoise: boolean,
-  siteId: string | undefined,
-): string {
-  const params = new URLSearchParams();
-  params.set('page', String(query.page));
-  params.set('limit', String(ALERTS_PAGE_SIZE));
-  // No status = the API's default, every status except dismissed — what the
-  // "All Status" option means.
-  if (query.status !== 'all') params.set('status', query.status);
-  if (query.severity.length > 0) params.set('severity', query.severity.join(','));
-  if (query.deviceId !== 'all') params.set('deviceId', query.deviceId);
-  const rangeMs = DATE_RANGE_MS[query.dateRange];
-  if (rangeMs) params.set('startDate', new Date(Date.now() - rangeMs).toISOString());
-  if (search) params.set('search', search);
-  if (deviceFilterParam) params.set('deviceFilter', deviceFilterParam);
-  if (hideAiNoise) params.set('hideAiNoise', 'true');
-  if (siteId) params.set('siteId', siteId);
-  return params.toString();
+function alertsListParams(filter: FilterConditionGroup | null, search: string, page: number, siteId: string | undefined): string {
+  const { status, severity, deviceId, startDate, deviceFilter, hideAiNoise } = alertFilterParams(filter, Date.now());
+  const params = Object.entries({ page: String(page), limit: String(ALERTS_PAGE_SIZE), status, severity, deviceId, startDate, search, deviceFilter, hideAiNoise, siteId });
+  return new URLSearchParams(params.filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
 }
 
 /** `pagination.total` of a GET /alerts body, else the row count. */
@@ -206,30 +174,48 @@ export default function AlertsPage() {
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
   const [bulkDone, setBulkDone] = useState<readonly string[]>([]);
-  const [deviceFilter, setDeviceFilter] = useState<FilterConditionGroup | null>(null);
-  // Filters and page of the list, all applied by GET /alerts (#12324).
-  const [listQuery, setListQuery] = useState<AlertListQuery>(DEFAULT_ALERT_LIST_QUERY);
   const [listTotal, setListTotal] = useState(0);
-  // A filter/page refetch is in flight: the rows on screen belong to the
-  // previous filters, so row and bulk actions are held until it lands.
-  const [listRefreshing, setListRefreshing] = useState(false);
-  // The last filter/scope fetch failed; its rows were cleared.
-  const [listFailed, setListFailed] = useState(false);
+  // The view (filter, search, page and scope) the rows are of, and the last one
+  // whose read failed. Rows of another view stay on screen until the next
+  // answer, and nothing acts on them.
+  const [loadedView, setLoadedView] = useState<string | null>(null);
+  const [failedView, setFailedView] = useState<string | null>(null);
   const [openSeverityCounts, setOpenSeverityCounts] = useState<{ severity: AlertSeverity; count: number }[] | null>(null);
   // Every alert in scope, any status (summary `total`). The default list
   // hides dismissed alerts, so an empty list is not proof the scope has none:
   // when this is above zero the list (and its Dismissed filter) stays on
   // screen instead of the "All clear" state. null = unknown.
   const [scopeAlertTotal, setScopeAlertTotal] = useState<number | null>(null);
-  const [debouncedSearch, setDebouncedSearch] = useState('');
 
   // The open question of a bulk action, with the alerts as they were when asked.
   const [pendingBulk, setPendingBulk] = useState<{ action: string; alerts: Alert[] } | null>(null);
-  // Phase 2 wave P2-1 (alert verdicts), Task 15. SSR-safe hash adoption +
-  // hashchange subscription live in the hook (#2421); the write happens in
-  // handleHideAiNoiseChange below, per CLAUDE.md's URL-state rule.
-  const [hashState, setHashState] = useHashState<AlertsHashState>(EMPTY_ALERTS_HASH, alertsStateFromHash);
-  const hideAiNoise = hashState.hideAiNoise;
+  // `/alerts?severity=<sev>` (the palette's recents, old bookmarks) moves into
+  // the hash, before the hash is read below; other params stay.
+  useLayoutEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const severity = params.get('severity');
+    if (severity === null) return;
+    params.delete('severity');
+    const search = params.toString();
+    replaceUrl(`${window.location.pathname}${search ? `?${search}` : ''}${foldSeverityParam(severity, window.location.hash)}`);
+  }, []);
+
+  const { permissions, can } = usePermissions();
+  const permissionsKnown = permissions !== undefined;
+  const canReadDevices = can('devices', 'read');
+  // One rule for what the bar offers and what the list is asked for.
+  const supports = useMemo(
+    () => alertFilterSupports(t, { canReadDevices: canReadDevices || !permissionsKnown }),
+    [t, canReadDevices, permissionsKnown],
+  );
+  const filterHash = useListFilterHash({ legacyKeys: ALERTS_LEGACY_KEYS, supports });
+  const { filter, held, clearFilters, setFilter: setHashFilter } = filterHash;
+  const search = filterHash.search.trim();
+  const setFilter = useCallback<SetListFilter>((next, opts) => setHashFilter(normalizeAlertFilter(next), opts), [setHashFilter]);
+  // Whether a filter on devices may be applied is not known until the permissions are.
+  const waitsForPermissions = !permissionsKnown && filter !== null && namesDevice(filter);
+  const deviceFiltered = devicePartOf(filter) !== null;
+  const filterDeviceId = alertConditionsOf(filter).find((c) => c.field === 'deviceId')?.value;
   // A site in the hash holds every read until it resolves under its own
   // organization; an unreadable site shows its state with no rows.
   const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
@@ -238,48 +224,8 @@ export default function AlertsPage() {
   // The API refused a site-filtered request (403 outside the allowlist, 404 not visible).
   const [siteRefused, setSiteRefused] = useState<SiteRefusal | null>(null);
 
-  // Legacy `/alerts?severity=<sev>` (CommandPalette recents, old bookmarks):
-  // read once, fold into the hash, strip from the query with replaceState (no
-  // reload, no extra history entry). Existing hash keys win over the legacy
-  // value; unrelated query params are kept.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const legacy = params.get('severity');
-    if (legacy === null) return;
-    params.delete('severity');
-    const legacySeverity = parseAlertsHash(`severity=${legacy.toLowerCase()}`).severity;
-    const current = parseAlertsHash(window.location.hash);
-    const nextHash =
-      legacySeverity.length > 0 && current.severity.length === 0
-        ? mergeAlertsHash(window.location.hash, { severity: legacySeverity })
-        : window.location.hash;
-    const search = params.toString();
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${nextHash}`);
-    setHashState(parseAlertsHash(nextHash));
-  }, [setHashState]);
-  // `#status=` / `#severity=` seed the list filters, and re-seed them when the
-  // hash changes (summary-strip clicks, back/forward). A no-op when they
-  // already match, so a plain mount does not refetch. Every hash status is
-  // sent (`active,acknowledged` is the site record's open alerts), not the first.
-  const hashStatus = hashState.status.length > 0 ? hashState.status.join(',') : 'all';
-  const hashSeverityKey = hashState.severity.join(',');
-  useEffect(() => {
-    setListQuery((prev) => {
-      if (prev.status === hashStatus && prev.severity.join(',') === hashSeverityKey) return prev;
-      return {
-        ...prev,
-        status: hashStatus,
-        severity: hashSeverityKey ? (hashSeverityKey.split(',') as AlertSeverity[]) : [],
-        page: 1,
-      };
-    });
-  }, [hashStatus, hashSeverityKey]);
-  useEffect(() => {
-    const trimmed = listQuery.search.trim();
-    const timer = setTimeout(() => setDebouncedSearch(trimmed), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [listQuery.search]);
-  const [hashAlertId] = useHashState<string | null>(null, alertIdFromHash);
+  // `#<alertId>` opens that alert's drawer (the ticket workbench's linked alerts, #9625).
+  const [hashAlertId, setHashAlertId] = useHashState<string | null>(null, alertIdFromHash);
   // Last hash id already opened, so closing the drawer doesn't re-open it.
   const openedHashAlertRef = useRef<string | null>(null);
 
@@ -307,6 +253,8 @@ export default function AlertsPage() {
   const fleetDeviceOptions = useDeviceOptions({
     orgId: currentOrgId ?? undefined,
     siteId,
+    // Named on the filter's chip also when it is not among the first ones.
+    includeIds: typeof filterDeviceId === 'string' ? [filterDeviceId] : undefined,
     enabled: readsAllowed,
   });
   const deviceStatus = fleetDeviceOptions.state === 'error'
@@ -319,12 +267,25 @@ export default function AlertsPage() {
   // cross-org rows stay legible (mirrors the Devices list).
   const isFleetView = !currentOrgId && allOrgs;
   const scopeKey = `${currentOrgId}:${allOrgs}:${siteId ?? ''}`;
-  // A scope switch starts the list over at page 1, in the same render so the
-  // fetch never goes out for the old page in the new scope.
+  // The page of this filter in this scope: any other one starts at page 1, in
+  // the same render, so no request goes out for the old page.
+  const filterKey = JSON.stringify([filter, filterHash.unreadableFilter ?? null, search, scopeKey]);
+  const [paged, setPaged] = useState({ of: filterKey, page: 1 });
+  const page = paged.of === filterKey ? paged.page : 1;
+  if (paged.of !== filterKey) setPaged({ of: filterKey, page: 1 });
+  const setPage = useCallback((next: number) => setPaged({ of: filterKey, page: next }), [filterKey]);
+  const view = `${page}:${filterKey}`;
+  const rowsCurrent = loadedView === view && !held;
+  const listFailed = failedView === view;
+  // A question about rows of the view before is not about these.
+  const [askedView, setAskedView] = useState(view);
+  if (askedView !== view) {
+    setAskedView(view);
+    setPendingBulk(null);
+  }
   const [listScopeKey, setListScopeKey] = useState(scopeKey);
   if (listScopeKey !== scopeKey) {
     setListScopeKey(scopeKey);
-    if (listQuery.page !== 1) setListQuery((prev) => ({ ...prev, page: 1 }));
     // The old scope's rows and counts must not sit on screen while the new
     // ones load (a site resolving in place would otherwise show the unfiltered
     // rows for a frame under the site's chip).
@@ -338,11 +299,8 @@ export default function AlertsPage() {
     setDetailOpen(false);
     setSelectedAlert(null);
   }
-  const deviceFilterParam = deviceFilter && hasValidConditions(deviceFilter) ? JSON.stringify(deviceFilter) : null;
-  const deviceOptions = useMemo(
-    () => fleetDeviceOptions.options.map((o) => ({ id: o.id, name: o.displayName || o.hostname })),
-    [fleetDeviceOptions.options],
-  );
+  // Nothing is read for a filter that is held, or before the scope is known.
+  const listAllowed = filterHash.ready && !held && !waitsForPermissions && readsAllowed && !orgScopeResolving && !orgIdParamPending;
   const alertCorrelationDisabled = mlFlags.isDisabled('ml.alert_correlation.enabled');
 
   // Monotonic per-fetch request tokens. Each invocation claims a new id at the
@@ -359,18 +317,17 @@ export default function AlertsPage() {
 
   // `background` refetches leave `loading` alone so the list and any open
   // drawer stay mounted (#9625); only first loads and scope changes show the
-  // full-page spinner. `filterChange` marks a refetch for new filters or a new
-  // page: actions are held while it runs, and a failure clears the old rows,
-  // which no longer match what the filters say.
-  const fetchAlerts = useCallback(async (opts?: { background?: boolean; filterChange?: boolean }) => {
+  // spinner. `newView` marks a refetch for a new filter or page: a failure
+  // clears the old rows, which no longer match what the filter says.
+  const fetchAlerts = useCallback(async (opts?: { background?: boolean; newView?: boolean }) => {
+    if (!listAllowed) return;
     const fetchId = ++alertsFetchId.current;
-    if (!opts?.background || opts.filterChange) rowsOutdated.current = true;
+    if (!opts?.background || opts.newView) rowsOutdated.current = true;
     try {
       if (!opts?.background) setLoading(true);
-      if (opts?.filterChange) setListRefreshing(true);
       setError(undefined);
       const response = await fetchWithAuth(
-        `/alerts?${alertsListParams(listQuery, debouncedSearch, deviceFilterParam, hideAiNoise, siteId)}`
+        `/alerts?${alertsListParams(filter, search, page, siteId)}`
       );
       if (fetchId !== alertsFetchId.current) return; // superseded by a newer fetch; drop
       const refusal = response.ok ? null : siteRefusal(response.status, siteId);
@@ -393,7 +350,8 @@ export default function AlertsPage() {
       const raw: Record<string, unknown>[] = asList(data, 'alerts');
       setAlerts(normalizeAlertRows(raw, stableT('alertsPage.unknownDevice')));
       setListTotal(readListTotal(data, raw.length));
-      setListFailed(false);
+      setLoadedView(view);
+      setFailedView(null);
     } catch (err) {
       if (fetchId !== alertsFetchId.current) return;
       console.error('Failed to fetch alerts:', err);
@@ -401,26 +359,23 @@ export default function AlertsPage() {
       if (rowsOutdated.current) {
         setAlerts([]);
         setListTotal(0);
-        setListFailed(true);
+        setLoadedView(null);
+        setFailedView(view);
       }
     } finally {
       if (fetchId === alertsFetchId.current) {
         rowsOutdated.current = false;
         setLoading(false);
-        setListRefreshing(false);
       }
     }
-    // listQuery.search is deliberately absent: the debounced copy drives the
-    // fetch, so a keystroke does not refetch.
-  }, [
-    currentOrgId, hideAiNoise, stableT, deviceFilterParam, debouncedSearch, siteId,
-    listQuery.status, listQuery.severity, listQuery.deviceId, listQuery.dateRange, listQuery.page,
-  ]);
+    // `view` carries the filter, the search, the page and the scope.
+  }, [stableT, view, listAllowed]);
 
   // Summary strip: open (active + acknowledged) counts by severity for the
   // whole scope, from the server, since the loaded rows are one filtered page.
   const summaryFetchId = useRef(0);
   const fetchSummary = useCallback(async () => {
+    if (!listAllowed) return;
     const fetchId = ++summaryFetchId.current;
     try {
       const response = await fetchWithAuth(
@@ -450,7 +405,7 @@ export default function AlertsPage() {
       setScopeAlertTotal(null);
     }
     // scopeKey carries the organization, the fleet view and the site.
-  }, [scopeKey, siteId]);
+  }, [scopeKey, siteId, listAllowed]);
 
   // Id of the alert the drawer is currently for. Detail/ticket responses for
   // any other alert (a superseded click, or a drawer already closed) are
@@ -503,83 +458,50 @@ export default function AlertsPage() {
     }
   }, [fetchLinkedTickets, serviceManagementMode]);
 
-  // fetchAlerts changes identity when the scope or any filter changes, so
-  // this re-runs for both; each fetch's monotonic token drops any superseded
-  // in-flight response. Skip while the org scope is still resolving
-  // (#4147/sweep A3) — firing now would go out unscoped, then fire again the
-  // instant currentOrgId lands. A new scope (or the first load) shows the
-  // spinner; a filter or page change in the same scope refetches in the
-  // background so the filter controls stay mounted.
-  // A site in the hash holds both reads until it has resolved (readsAllowed).
+  // fetchAlerts changes identity with the view, so this re-runs for each one;
+  // the monotonic token drops any superseded in-flight response. A new scope
+  // (or the first load) shows the spinner; a filter or page change in the same
+  // scope refetches in the background.
   const fetchedScopeRef = useRef<string | null>(null);
   useEffect(() => {
-    if (orgScopeResolving || orgIdParamPending || !readsAllowed) return;
+    if (!listAllowed) return;
     const sameScope = fetchedScopeRef.current === scopeKey;
     fetchedScopeRef.current = scopeKey;
-    void fetchAlerts(sameScope ? { background: true, filterChange: true } : undefined);
-  }, [fetchAlerts, orgScopeResolving, orgIdParamPending, readsAllowed, scopeKey]);
+    void fetchAlerts(sameScope ? { background: true, newView: true } : undefined);
+  }, [fetchAlerts, listAllowed, scopeKey]);
 
   useEffect(() => {
-    if (orgScopeResolving || orgIdParamPending || !readsAllowed) return;
     void fetchSummary();
-  }, [fetchSummary, orgScopeResolving, orgIdParamPending, readsAllowed]);
+  }, [fetchSummary]);
 
-  // A new scope, or reads held (a site pending, refused or under another
-  // organization): drop every response still in flight, so none can land rows,
-  // counts or a refusal for the wrong scope. A layout effect, so no response
-  // can resolve between this commit and the invalidation; the fetch effects
-  // above (passive, later) then start the new scope's requests.
+  // A new scope, or reads held (a filter that is held; a site pending, refused
+  // or under another organization): drop every response still in flight, so none
+  // can land rows, counts or a refusal for the wrong scope. A layout effect, so
+  // no response can resolve between this commit and the invalidation; the fetch
+  // effects above (passive, later) then start the new scope's requests.
   useLayoutEffect(() => {
     alertsFetchId.current += 1;
     summaryFetchId.current += 1;
+  }, [listAllowed, scopeKey]);
+  useLayoutEffect(() => {
     activeDetailIdRef.current = null;
   }, [readsAllowed, scopeKey]);
 
   // A page past the end (its last rows were just resolved or dismissed): go
   // to the last page that has rows.
   useEffect(() => {
-    if (loading || listRefreshing || alerts.length > 0 || listQuery.page <= 1 || listTotal === 0) return;
+    if (loading || !rowsCurrent || alerts.length > 0 || page <= 1 || listTotal === 0) return;
     const lastPage = Math.max(1, Math.ceil(listTotal / ALERTS_PAGE_SIZE));
-    if (lastPage < listQuery.page) setListQuery((prev) => ({ ...prev, page: lastPage }));
-  }, [alerts.length, listTotal, listQuery.page, loading, listRefreshing]);
+    if (lastPage < page) setPage(lastPage);
+  }, [alerts.length, listTotal, page, setPage, loading, rowsCurrent]);
 
-  // A pending confirm or suppress picker was opened for rows of the previous
-  // filters or page; drop it rather than act on rows no longer on screen.
-  const listViewKey = JSON.stringify([listQuery, deviceFilterParam, hideAiNoise, scopeKey]);
-  useEffect(() => {
-    setPendingBulk(null);
-  }, [listViewKey]);
-
-  const actionsBlocked = listRefreshing || listFailed;
+  const actionsBlocked = !rowsCurrent;
   // A site narrows the list, so the empty states' whole-fleet claims do not apply.
-  const filtersActive = siteId !== undefined || deviceFilterParam !== null || hideAiNoise
-    || listQuery.search.trim() !== '' || listQuery.status !== 'all' || listQuery.severity.length > 0
-    || listQuery.deviceId !== 'all' || listQuery.dateRange !== 'all' || listQuery.page !== 1;
+  const filtersActive = siteId !== undefined || filter !== null || search !== '' || page !== 1;
   // The empty states make a claim about the whole scope ("All clear", "no
   // devices"); only make it when no filter narrows the list and the scope
   // holds no alert in any status.
-  const showEmptyState = !filtersActive && alerts.length === 0 && !(scopeAlertTotal !== null && scopeAlertTotal > 0);
-  const listServerMode = useMemo<AlertListServerMode>(
-    () => ({ query: listQuery, onQueryChange: setListQuery, total: listTotal }),
-    [listQuery, listTotal],
-  );
-
-  const handleDeviceFilterChange = (next: FilterConditionGroup | null) => {
-    setDeviceFilter(next);
-    setListQuery((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
-  };
-
-  // Phase 2 wave P2-1 (alert verdicts), Task 15. Writing the hash stays with
-  // the caller per CLAUDE.md's URL-state rule — useHashState only owns the
-  // read. fetchAlerts depends on hideAiNoise, so the effect below re-fires
-  // and refetches with hideAiNoise=true/omitted as soon as this state lands.
-  const handleHideAiNoiseChange = (value: boolean) => {
-    const next = mergeAlertsHash(window.location.hash, { hideAiNoise: value });
-    window.location.hash = next;
-    setHashState(parseAlertsHash(next));
-    setListQuery((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
-  };
-
+  const showEmptyState = rowsCurrent && !filtersActive && alerts.length === 0 && !(scopeAlertTotal !== null && scopeAlertTotal > 0);
   const handleSelect = (alert: Alert) => {
     activeDetailIdRef.current = alert.id;
     setNotificationsState('loading');
@@ -592,11 +514,11 @@ export default function AlertsPage() {
   };
 
   const handleCloseDetail = () => {
-    if (alertIdFromHash(window.location.hash.replace(/^#/, ''))) {
-      // Assigning (not replaceState) fires `hashchange`, so useHashState drops
-      // hashAlertId and following the same link again re-opens the drawer.
+    if (alertIdFromHash(window.location.hash)) {
+      // Following the same link again opens the drawer again. The filter stays.
       openedHashAlertRef.current = null;
-      window.location.hash = '';
+      replaceUrl(window.location.pathname + window.location.search + withoutAlertId(window.location.hash));
+      setHashAlertId(null);
     }
     activeDetailIdRef.current = null;
     setDetailOpen(false);
@@ -611,7 +533,7 @@ export default function AlertsPage() {
   // or filtered out) is loaded by id. One the caller cannot read (other org,
   // already purged) just leaves the page on the plain list.
   useEffect(() => {
-    if (!hashAlertId || loading || openedHashAlertRef.current === hashAlertId) return;
+    if (!hashAlertId || (loading && !held) || openedHashAlertRef.current === hashAlertId) return;
     openedHashAlertRef.current = hashAlertId;
     const target = alerts.find((a) => a.id === hashAlertId);
     if (target) {
@@ -652,7 +574,7 @@ export default function AlertsPage() {
       }
     })();
     // handleSelect is recreated every render; the ref guard makes this one-shot per id.
-  }, [hashAlertId, alerts, loading]);
+  }, [hashAlertId, alerts, loading, held]);
 
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts(prev => prev.map(a => (a.id === id ? ({ ...a, ...patch } as Alert) : a)));
@@ -681,9 +603,9 @@ export default function AlertsPage() {
     },
   });
 
-  // An open question named an alert of the previous scope.
+  // An open question named an alert of the previous view.
   const { cancelQuestions } = actions;
-  useEffect(() => cancelQuestions(), [cancelQuestions, scopeKey]);
+  useLayoutEffect(() => cancelQuestions(), [cancelQuestions, view]);
 
   const bulkInFlight = useRef(false);
   const executeBulkAction = async (action: string, selectedAlerts: Alert[], until?: Date | null) => {
@@ -757,11 +679,8 @@ export default function AlertsPage() {
     }
   };
 
-  const handleFilterBySeverity = (severity: AlertSeverity) => {
-    const next = mergeAlertsHash(window.location.hash, { severity: [severity] });
-    window.location.hash = next;
-    setHashState(parseAlertsHash(next));
-  };
+  const handleFilterBySeverity = (severity: AlertSeverity) =>
+    setFilter(withCondition(filter, { field: 'severity', operator: 'equals', value: severity }));
 
   const pageHeading = (
     <>
@@ -798,146 +717,151 @@ export default function AlertsPage() {
     );
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('alertsPage.loadingAlerts')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && alerts.length === 0 && !filtersActive) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => void fetchAlerts()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('alertsPage.tryAgain')}
-        </button>
-      </div>
-    );
-  }
+  const noDevices = showEmptyState && deviceStatus === 'success' && deviceCount === 0;
+  const retryList = () => void fetchAlerts({ background: true, newView: true });
 
   return (
     <div className="space-y-5">
       {pageHeading}
       {siteChip}
 
-      {error && (
+      {!held && error && !listFailed && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      {openSeverityCounts && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} />}
+      {!held && openSeverityCounts && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} />}
 
-      {(alerts.some(isDeviceAlert) || deviceFilter !== null || deviceCount > 0) && <DeviceFilterBar
-        value={deviceFilter}
-        onChange={handleDeviceFilterChange}
-        collapsible
-        defaultExpanded={false}
-      />}
-
-      {listFailed && deviceFilterParam !== null && <div role="alert" data-testid="alert-device-filter-error">
-        {t('devices:deviceList.advancedFilterFailed')}
-        <button type="button" onClick={() => void fetchAlerts({ background: true, filterChange: true })}>{t('common:actions.retry')}</button>
-      </div>}
-      {listFailed && deviceFilterParam === null && alerts.length === 0 && filtersActive && (
-        <div role="alert" data-testid="alert-list-fetch-error" className="flex items-center gap-3 text-sm">
-          <span>{t('alertsPage.failedToFetchAlerts')}</span>
-          <button
-            type="button"
-            onClick={() => void fetchAlerts({ background: true, filterChange: true })}
-            className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted"
-          >
-            {t('alertsPage.tryAgain')}
-          </button>
-        </div>
-      )}
-      {showEmptyState && deviceStatus === 'success' && deviceCount === 0 ? (
-        // No devices are enrolled yet, so "all clear" would be a false health
-        // signal. Point the user at enrolling their first device instead.
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="rounded-full bg-muted p-4 mb-4">
-            <HardDriveDownload className="h-8 w-8 text-muted-foreground" />
-          </div>
-          <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.noDevicesTitle')}</h2>
-          <p className="text-sm text-muted-foreground max-w-sm mb-4">
-            {t('alertsPage.noDevicesInstallAgentToSeeAlerts')}
-          </p>
-          <a
-            href="/devices#add-device"
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition"
-          >
-            <HardDriveDownload className="h-4 w-4" />
-            {t('alertsPage.installYourFirstDevice')}
-          </a>
-        </div>
-      ) : showEmptyState && deviceStatus === 'loading' ? (
-        // Device status not yet known — show a neutral spinner rather than
-        // flashing either "no devices" or "your fleet is healthy".
-        <div className="flex items-center justify-center py-16" data-testid="alerts-device-status-loading">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-        </div>
-      ) : showEmptyState && deviceStatus === 'error' ? (
-        // The devices request failed, so we cannot prove the fleet is empty OR
-        // healthy. State the one fact we have (no active alerts) and flag the
-        // unknown device status instead of asserting all-clear.
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="rounded-full bg-muted p-4 mb-4">
-            <HardDriveDownload className="h-8 w-8 text-muted-foreground" />
-          </div>
-          <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.noActiveAlerts')}</h2>
-          <p className="text-sm text-muted-foreground max-w-sm">
-            {t('alertsPage.deviceStatusUnavailable')}
-          </p>
-        </div>
-      ) : showEmptyState ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="rounded-full bg-success/10 p-4 mb-4">
-            <CheckCircle className="h-8 w-8 text-success" />
-          </div>
-          <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.allClear')}</h2>
-          <p className="text-sm text-muted-foreground max-w-sm mb-4">
-            {t('alertsPage.noActiveAlertsYourFleetIsHealthy')}
-          </p>
-          <a
-            href="/alerts/monitors"
-            className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
-          >
-            <Settings2 className="h-4 w-4" />
-            {t('alertsPage.setUpMonitors')}
-          </a>
-        </div>
-      ) : (
-        <AlertList
-          alerts={alerts}
-          onSelect={handleSelect}
-          onAcknowledge={alert => void actions.acknowledge(alert)}
-          onResolve={actions.requestResolve}
-          onSuppress={actions.requestSuppress}
-          onUnsuppress={alert => void actions.unsuppress(alert)}
-          onDismiss={actions.requestDismiss}
-          onBulkAction={handleBulkAction}
-          bulkSubmitting={bulkSubmitting}
-          bulkDone={bulkDone}
-          actionsBlocked={actionsBlocked}
-          submittingIds={actions.submittingIds}
-          alertCorrelationDisabled={alertCorrelationDisabled}
-          showOrgColumn={isFleetView}
-          hideAiNoise={hideAiNoise}
-          onHideAiNoiseChange={handleHideAiNoiseChange}
-          devices={deviceOptions}
-          pageSize={ALERTS_PAGE_SIZE}
-          server={listServerMode}
+      {/* Mounted through loading and errors, so what is being typed or edited is not lost. */}
+      {!noDevices && (
+        <AlertFilterBar
+          state={{ ...filterHash, setFilter, listKey: scopeKey }}
+          supports={supports}
+          canReadDevices={canReadDevices}
+          offersDevices={deviceCount > 0 || alerts.some(isDeviceAlert) || (filter !== null && namesDevice(filter))}
+          rowsCurrent={rowsCurrent}
+          devices={fleetDeviceOptions.options}
+          orgId={currentOrgId ?? undefined}
+          site={siteFromHash.scope.status === 'resolved' ? siteFromHash.scope.site : undefined}
         />
       )}
+
+      <StateRegion label={t('alertsPage.alerts')}>
+        {held ? (
+          <UnreadableFilterState onClear={clearFilters} testId="alerts-filter-unreadable" />
+        ) : loading || waitsForPermissions ? (
+          <div className="flex items-center justify-center py-12">
+            <div className="text-center">
+              <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
+              <p className="mt-4 text-sm text-muted-foreground">{t('alertsPage.loadingAlerts')}</p>
+            </div>
+          </div>
+        ) : listFailed && deviceFiltered ? (
+          <div role="alert" data-testid="alert-device-filter-error" className="flex items-center gap-3 text-sm">
+            <span>{t('devices:deviceList.advancedFilterFailed')}</span>
+            <button type="button" onClick={retryList} className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+              {t('common:actions.retry')}
+            </button>
+          </div>
+        ) : listFailed && filtersActive ? (
+          <div role="alert" data-testid="alert-list-fetch-error" className="flex items-center gap-3 text-sm">
+            <span>{t('alertsPage.failedToFetchAlerts')}</span>
+            <button type="button" onClick={retryList} className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+              {t('alertsPage.tryAgain')}
+            </button>
+          </div>
+        ) : listFailed ? (
+          <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
+            <p className="text-sm text-destructive">{error}</p>
+            <button
+              type="button"
+              onClick={() => void fetchAlerts()}
+              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              {t('alertsPage.tryAgain')}
+            </button>
+          </div>
+        ) : noDevices ? (
+          // No devices are enrolled yet, so "all clear" would be a false health
+          // signal. Point the user at enrolling their first device instead.
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="rounded-full bg-muted p-4 mb-4">
+              <HardDriveDownload className="h-8 w-8 text-muted-foreground" />
+            </div>
+            <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.noDevicesTitle')}</h2>
+            <p className="text-sm text-muted-foreground max-w-sm mb-4">
+              {t('alertsPage.noDevicesInstallAgentToSeeAlerts')}
+            </p>
+            <a
+              href="/devices#add-device"
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition"
+            >
+              <HardDriveDownload className="h-4 w-4" />
+              {t('alertsPage.installYourFirstDevice')}
+            </a>
+          </div>
+        ) : showEmptyState && deviceStatus === 'loading' ? (
+          // Device status not yet known — show a neutral spinner rather than
+          // flashing either "no devices" or "your fleet is healthy".
+          <div className="flex items-center justify-center py-16" data-testid="alerts-device-status-loading">
+            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+          </div>
+        ) : showEmptyState && deviceStatus === 'error' ? (
+          // The devices request failed, so we cannot prove the fleet is empty OR
+          // healthy. State the one fact we have (no active alerts) and flag the
+          // unknown device status instead of asserting all-clear.
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="rounded-full bg-muted p-4 mb-4">
+              <HardDriveDownload className="h-8 w-8 text-muted-foreground" />
+            </div>
+            <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.noActiveAlerts')}</h2>
+            <p className="text-sm text-muted-foreground max-w-sm">
+              {t('alertsPage.deviceStatusUnavailable')}
+            </p>
+          </div>
+        ) : showEmptyState ? (
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="rounded-full bg-success/10 p-4 mb-4">
+              <CheckCircle className="h-8 w-8 text-success" />
+            </div>
+            <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.allClear')}</h2>
+            <p className="text-sm text-muted-foreground max-w-sm mb-4">
+              {t('alertsPage.noActiveAlertsYourFleetIsHealthy')}
+            </p>
+            <a
+              href="/alerts/monitors"
+              className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
+            >
+              <Settings2 className="h-4 w-4" />
+              {t('alertsPage.setUpMonitors')}
+            </a>
+          </div>
+        ) : (
+          <AlertList
+            alerts={alerts}
+            onSelect={handleSelect}
+            onAcknowledge={alert => void actions.acknowledge(alert)}
+            onResolve={actions.requestResolve}
+            onSuppress={actions.requestSuppress}
+            onUnsuppress={alert => void actions.unsuppress(alert)}
+            onDismiss={actions.requestDismiss}
+            onBulkAction={handleBulkAction}
+            bulkSubmitting={bulkSubmitting}
+            bulkDone={bulkDone}
+            actionsBlocked={actionsBlocked}
+            submittingIds={actions.submittingIds}
+            alertCorrelationDisabled={alertCorrelationDisabled}
+            showOrgColumn={isFleetView}
+            total={listTotal}
+            page={page}
+            onPageChange={setPage}
+            pageSize={ALERTS_PAGE_SIZE}
+            rowsCurrent={rowsCurrent}
+            onClearFilters={filter !== null || search !== '' ? clearFilters : undefined}
+          />
+        )}
+      </StateRegion>
 
       {detailOpen && selectedAlert && (
         <AlertDetails

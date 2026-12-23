@@ -155,29 +155,35 @@
       "pending": "En attente"
     }
   },
+  "alertFilters": {
+    "category": "Alerte",
+    "ofDevice": "Appareil : {{name}}",
+    "search": "Rechercher des alertes",
+    "searchIs": "Recherche : {{text}}",
+    "fields": {
+      "aiNoise": "Bruit signalé par l’IA"
+    },
+    "aiNoiseHidden": "masqué",
+    "deviceIs": "L’appareil est {{name}}",
+    "defaultStatus": "Les alertes ignorées sont masquées. Filtrez par statut pour les afficher.",
+    "saveAsGroup": "Enregistrer les conditions d’appareil comme groupe",
+    "saveAsGroupTitle": "Enregistre les conditions d’appareil de ce filtre en tant que groupe d’appareils",
+    "devicePicker": {
+      "search": "Rechercher des appareils",
+      "none": "Aucun appareil ne correspond",
+      "failed": "Impossible de charger les appareils"
+    },
+    "refused": {
+      "nested": "Les conditions sur l’alerte ne peuvent être reliées que par ET, en dehors d’un groupe",
+      "twice": "La liste accepte une seule condition sur ce champ",
+      "tooLong": "Les conditions d’appareil sont trop longues pour être envoyées. Supprimez-en ou enregistrez-les comme groupe.",
+      "devicesRead": "Vous n’avez pas l’autorisation de filtrer par appareil",
+      "timeRange": "Cette période ne peut pas être utilisée",
+      "notHere": "La liste des alertes ne peut pas être filtrée ainsi"
+    }
+  },
   "alertList": {
-    "searchAlerts": "Rechercher des alertes...",
-    "filters": "Filtres",
     "of": "de",
-    "allStatus": "Tous les statuts",
-    "active": "Actives",
-    "acknowledged": "Acquittées",
-    "resolved": "Résolu",
-    "suppressed": "Masqué",
-    "dismissed": "Ignoré",
-    "allSeverity": "Tous les niveaux de gravité",
-    "critical": "Critique",
-    "high": "Élevée",
-    "medium": "Moyenne",
-    "low": "Faible",
-    "info": "Information",
-    "allDevices": "Tous les appareils",
-    "allTime": "Tous les temps",
-    "lastHour": "Dernière heure",
-    "last24h": "Dernières 24h",
-    "last7Days": "Les 7 derniers jours",
-    "last30Days": "30 derniers jours",
-    "clearAll": "Tout effacer",
     "selected": "Sélectionné",
     "bulkActions": "Actions en vrac",
     "acknowledge": "Accuser réception",
@@ -229,11 +235,7 @@
       "resolved": "Résolu",
       "suppressed": "Masqué",
       "dismissed": "Ignoré"
-    },
-    "filterStatusLabel": "Filtre de statut",
-    "filterSeverityLabel": "Filtre de gravité",
-    "filterDeviceLabel": "Filtre d'appareil",
-    "filterDateRangeLabel": "Filtre de plage de dates"
+    }
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Règle d’alerte de chargement...",

@@ -2,18 +2,17 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
-import { encodeAlertsHash, parseAlertsHash } from './alertsHash';
+import { parseAlertsHash } from './alertsHash';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) =>
-    select({ user: { canManagePartnerWide: true } }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
-vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
   applyOrgSwitch: vi.fn(() => Promise.resolve()),
@@ -76,38 +75,8 @@ beforeEach(() => {
 });
 afterEach(() => setUrl('/'));
 
-describe('alerts hash codec', () => {
-  it('round-trips status + severity', () => {
-    const hash = encodeAlertsHash({ status: ['active'], severity: ['critical', 'high'] });
-    expect(hash).toBe('#status=active&severity=critical,high');
-    expect(parseAlertsHash(hash.slice(1))).toEqual({
-      status: ['active'],
-      severity: ['critical', 'high'],
-      hideAiNoise: false,
-      site: null,
-    });
-  });
-
-  it('ignores unknown keys and invalid values', () => {
-    expect(parseAlertsHash('status=bogus&severity=critical,nope&x=1')).toEqual({
-      status: [],
-      severity: ['critical'],
-      hideAiNoise: false,
-      site: null,
-    });
-  });
-
-  it('reads both the legacy bare #hideAiNoise and hideAiNoise=1', () => {
-    expect(parseAlertsHash('hideAiNoise').hideAiNoise).toBe(true);
-    expect(parseAlertsHash('hideAiNoise=1').hideAiNoise).toBe(true);
-    expect(parseAlertsHash('severity=high&hideAiNoise').hideAiNoise).toBe(true);
-    expect(parseAlertsHash('').hideAiNoise).toBe(false);
-  });
-
-  it('encodes nothing for an empty state', () => {
-    expect(encodeAlertsHash({})).toBe('');
-  });
-});
+const filterNow = () => parseAlertsHash(window.location.hash);
+const listCalls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/alerts?'));
 
 describe('AlertsPage — #status=&severity= hash (#6721)', () => {
   it('#status=active&severity=critical,high filters the list and shows both chips', async () => {
@@ -118,16 +87,17 @@ describe('AlertsPage — #status=&severity= hash (#6721)', () => {
     expect(screen.queryByText('alert-m')).toBeNull();
     expect(screen.queryByText('alert-l')).toBeNull();
     expect(screen.queryByText('alert-c-ack')).toBeNull();
-    expect(screen.getByTestId('alert-severity-chip-critical')).toBeTruthy();
-    expect(screen.getByTestId('alert-severity-chip-high')).toBeTruthy();
+    expect(screen.getByTestId('alert-filter-chip-severity')).toHaveTextContent('Critical, High');
+    // The link is rewritten in the one form, and read once.
+    expect(window.location.hash).toMatch(/^#filters=/);
+    expect(listCalls()).toHaveLength(1);
   });
 
   it('the API list fetch carries the hash status and severity (#12324: filtered server-side)', async () => {
     setUrl('/alerts#status=active&severity=critical,high');
     render(<AlertsPage />);
     await waitFor(() => expect(screen.getByText('alert-c')).toBeTruthy());
-    const listCalls = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/alerts?'));
-    const last = new URLSearchParams(listCalls.at(-1)!.split('?')[1]);
+    const last = new URLSearchParams(listCalls().at(-1)!.split('?')[1]);
     expect(last.get('status')).toBe('active');
     expect(last.get('severity')).toBe('critical,high');
     expect(last.get('page')).toBe('1');
@@ -141,29 +111,21 @@ describe('AlertsPage — #status=&severity= hash (#6721)', () => {
     );
   });
 
-  it('toggling hideAiNoise merges into the hash and keeps severity', async () => {
+  it('toggling the AI noise filter keeps severity in the hash', async () => {
     setUrl('/alerts#status=active&severity=critical');
     render(<AlertsPage />);
     await waitFor(() => expect(screen.getByText('alert-c')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
-    fireEvent.click(screen.getByTestId('alert-hide-ai-noise-toggle'));
-    expect(window.location.hash).toBe('#status=active&severity=critical&hideAiNoise=1');
-    await waitFor(() => expect(screen.getByTestId('alert-severity-chip-critical')).toBeTruthy());
-    // The toggle refetches in the background (#12324), so the list and its
-    // open filter panel stay mounted.
-    fireEvent.click(screen.getByTestId('alert-hide-ai-noise-toggle'));
-    expect(window.location.hash).toBe('#status=active&severity=critical');
+    fireEvent.click(screen.getByTestId('alert-filter-quick-ai-noise'));
+    expect(filterNow()).toEqual(parseAlertsHash('#status=active&severity=critical&hideAiNoise=1'));
+    fireEvent.click(screen.getByTestId('alert-filter-quick-ai-noise'));
+    expect(filterNow()).toEqual(parseAlertsHash('#status=active&severity=critical'));
   });
 
-  it('turning hideAiNoise off from the legacy bare token removes the token', async () => {
+  it('turning the AI noise filter off from the legacy bare token empties the hash', async () => {
     setUrl('/alerts#hideAiNoise');
     render(<AlertsPage />);
     await waitFor(() => expect(screen.getByText('alert-c')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /filters/i }));
-    await waitFor(() =>
-      expect((screen.getByTestId('alert-hide-ai-noise-toggle') as HTMLInputElement).checked).toBe(true),
-    );
-    fireEvent.click(screen.getByTestId('alert-hide-ai-noise-toggle'));
+    fireEvent.click(screen.getByTestId('alert-filter-chip-aiNoise-remove'));
     expect(window.location.hash === '' || window.location.hash === '#').toBe(true);
   });
 
@@ -179,12 +141,13 @@ describe('AlertsPage — #status=&severity= hash (#6721)', () => {
 });
 
 describe('AlertsPage — legacy /alerts?severity= (RF4, Gate B #5)', () => {
-  it('reads ?severity=high once, converts to the hash, strips the query without a reload or new entry', async () => {
+  it('translates the query form: once, into the hash, converts to the hash, strips the query without a reload or new entry', async () => {
     setUrl('/alerts?severity=high');
     const before = window.history.length;
     const pushSpy = vi.spyOn(window.history, 'pushState');
     render(<AlertsPage />);
-    await waitFor(() => expect(window.location.hash).toBe('#severity=high'));
+    await waitFor(() => expect(filterNow()).toEqual(parseAlertsHash('#severity=high')));
+    expect(window.location.hash).toMatch(/^#filters=/);
     expect(window.location.search).toBe('');
     expect(window.location.pathname).toBe('/alerts');
     expect(window.history.length).toBe(before);
@@ -198,7 +161,7 @@ describe('AlertsPage — legacy /alerts?severity= (RF4, Gate B #5)', () => {
   it('a case-variant legacy value (?severity=Critical) still converts', async () => {
     setUrl('/alerts?severity=Critical');
     render(<AlertsPage />);
-    await waitFor(() => expect(window.location.hash).toBe('#severity=critical'));
+    await waitFor(() => expect(filterNow()).toEqual(parseAlertsHash('#severity=critical')));
     expect(window.location.search).toBe('');
   });
 
@@ -206,14 +169,16 @@ describe('AlertsPage — legacy /alerts?severity= (RF4, Gate B #5)', () => {
     setUrl('/alerts?severity=critical&foo=bar#status=active');
     render(<AlertsPage />);
     await waitFor(() => expect(window.location.search).toBe('?foo=bar'));
-    expect(window.location.hash).toBe('#status=active&severity=critical');
+    expect(filterNow()).toEqual(parseAlertsHash('#status=active&severity=critical'));
   });
 
-  it('an invalid legacy value is dropped without writing a hash', async () => {
+  it('an unknown value holds the list instead of opening all of it', async () => {
     setUrl('/alerts?severity=bogus');
     render(<AlertsPage />);
-    await waitFor(() => expect(window.location.search).toBe(''));
-    expect(window.location.hash).toBe('');
+    expect(await screen.findByTestId('alerts-filter-unreadable')).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    expect(filterNow().unreadable).toBe(true);
+    expect(listCalls()).toEqual([]);
   });
 
   it('clicking a summary severity writes the hash instead of navigating to ?severity=', async () => {
@@ -222,7 +187,7 @@ describe('AlertsPage — legacy /alerts?severity= (RF4, Gate B #5)', () => {
     const trigger = screen.getAllByText(/critical/i).map((el) => el.closest('button')).find(Boolean);
     expect(trigger).toBeTruthy();
     fireEvent.click(trigger!);
-    await waitFor(() => expect(window.location.hash).toContain('severity=critical'));
+    await waitFor(() => expect(filterNow()).toEqual(parseAlertsHash('#severity=critical')));
     expect(navigateTo).not.toHaveBeenCalledWith(expect.stringContaining('?severity='));
   });
 });
