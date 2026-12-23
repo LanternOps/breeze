@@ -1086,6 +1086,22 @@ exports[`notices > clipboard: view only 1`] = `
 ]
 `;
 
+exports[`notices > fullscreen of the window 1`] = `
+[
+  "span[title]: Press Ctrl+Alt+Shift+F to exit fullscreen.",
+  "span: Press Ctrl+Alt+Shift+F to exit fullscreen.",
+  "button[title]: Exit fullscreen (Ctrl+Alt+Shift+F)",
+]
+`;
+
+exports[`notices > fullscreen of the window, over VNC 1`] = `
+[
+  "span[title]: Exit fullscreen with the button in the toolbar.",
+  "span: Exit fullscreen with the button in the toolbar.",
+  "button[title]: Exit fullscreen (Ctrl+Alt+Shift+F)",
+]
+`;
+
 exports[`notices > input not delivered 1`] = `
 [
   "span[title]: Input not delivered — the connection to the remote is down.",

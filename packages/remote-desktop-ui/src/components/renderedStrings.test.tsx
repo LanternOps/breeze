@@ -57,6 +57,7 @@ import {
 } from '../__tests__/viewerApi';
 import { ClipboardReadRefusedError } from '../clipboardSync';
 import { keyboardModeSupport } from '../keyboardMode';
+import { createFullscreen } from '../fullscreen';
 import { en } from '../strings/en';
 import { ViewerStringsProvider } from '../strings/StringsContext';
 import type { ViewerStringKey } from '../strings/types';
@@ -151,11 +152,11 @@ const VNC_LINK = {
 } as const;
 
 /** A Mac opened over VNC, with the real wrapper around noVNC. */
-async function vnc(tunnel: Record<string, unknown> = {}) {
+async function vnc(tunnel: Record<string, unknown> = {}, over: HostOverrides = {}) {
   const { connectVnc } = await vi.importActual<typeof import('../transports/vnc')>('../transports/vnc');
   mocks.connectVnc.mockImplementation(connectVnc);
   mocks.exchangeVnc.mockResolvedValue({ ...VNC_EXCHANGE, ...tunnel });
-  const view = await renderViewer(DesktopViewer, { connection: VNC_LINK, host: fakeHost(NATIVE).host });
+  const view = await renderViewer(DesktopViewer, { connection: VNC_LINK, host: fakeHost({ ...NATIVE, ...over }).host });
   await until(() => mocks.connectVnc.mock.calls.length > 0);
   const rfb = () => mocks.rfbs[mocks.rfbs.length - 1];
   const fire = (type: string, detail: unknown = {}) => act(async () => { rfb().dispatchEvent(new CustomEvent(type, { detail })); });
@@ -220,6 +221,7 @@ const WEBRTC_MODES = { applies: true, physical: true, physicalUnavailableReason:
 function toolbarProps(over: Partial<ToolbarProps> = {}): ToolbarProps {
   const transport = over.transport === undefined ? 'webrtc' : over.transport;
   return {
+    fullscreen: createFullscreen(undefined),
     status: 'connected', hostname: 'PC-1', connectedAt: null, fps: 30, transport, quality: 60, scale: 1, maxFps: 60, bitrate: 2500,
     pasteProgress: null, pasteNotice: null, remapCmdCtrl: false, monitors: [], activeMonitor: 0, sessions: [], activeSessionId: null,
     audioEnabled: false, hasAudioTrack: true, showRemoteCursor: false, remoteOs: 'windows',
@@ -370,6 +372,16 @@ const pasteFails = (text: string | null, prepare: (peer: FakePeer) => void = noo
   await pasteChord(s);
   await until(hasNotice);
 }, clipboardReads(text));
+/** A window that starts out of full screen, and goes there when asked. */
+const fakeWindow = () => {
+  let on = false;
+  let changed = noop as () => void;
+  return {
+    isFullscreen: async () => on,
+    setFullscreen: async (next: boolean) => { on = next; changed(); },
+    onChange: (handler: () => void) => { changed = handler; return noop; },
+  };
+};
 const PNG = { arrayBuffer: async () => new Uint8Array([1]).buffer };
 
 const noticeScenarios: Record<string, Scenario> = {
@@ -484,6 +496,15 @@ const noticeScenarios: Record<string, Scenario> = {
     s.peers[0].control.send = () => { throw new Error('closed'); };
     await openMore('toggle-block-local-input');
   }),
+  'fullscreen of the window': () => notice(async () => {
+    await click(screen.getByTestId('toggle-fullscreen'));
+  }, { windowFullscreen: fakeWindow() })(),
+  'fullscreen of the window, over VNC': async () => {
+    await vnc({}, { windowFullscreen: fakeWindow() });
+    const before = texts();
+    await click(screen.getByTestId('toggle-fullscreen'));
+    return added(before);
+  },
   'screenshot: copied': notice(async () => {
     mocks.captureFramePng.mockResolvedValue(PNG);
     await openMore('copy-screenshot');
