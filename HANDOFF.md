@@ -100,7 +100,9 @@ Not seen red for the right reason:
 
 ## Refused calls
 
-None.
+None. One write came out different: the comment `@strix-security review` was sent with only that text, but a generated footer was added to it on the way. If the review did not start, post the comment again by hand.
+
+This branch has two commits, because this paragraph was added after the first push.
 
 ## Release note
 
