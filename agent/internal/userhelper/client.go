@@ -625,7 +625,9 @@ func (c *Client) dispatch(env *ipc.Envelope) (done bool, err error) {
 		safeGo("desktop_input", func() { c.handleDesktopInput(env) })
 
 	case ipc.TypeConsoleUserChanged:
-		safeGo("console_user_changed", func() { c.handleConsoleUserChanged(env) })
+		// Applied INLINE, not on a goroutine: the viewers must see a logout
+		// and the login after it in that order.
+		c.handleConsoleUserChanged(env)
 
 	case ipc.TypeClipboardGet:
 		safeGo("clipboard_get", func() { c.handleClipboardGet(env) })
@@ -1682,6 +1684,16 @@ func (c *Client) handleConsoleUserChanged(env *ipc.Envelope) {
 	log.Info("console user changed, updating input mode",
 		"username", payload.Username, "atLoginWindow", atLoginWindow)
 	c.desktopMgr.setAtLoginWindow(atLoginWindow)
+
+	// The sessions of a Mac are hosted here, so only this process can tell
+	// their viewers (#15058). At a logout the service closes this helper soon
+	// after, and a viewer needs its session to move to VNC.
+	switch {
+	case atLoginWindow:
+		c.desktopMgr.mgr.BroadcastDesktopState("loginwindow", "")
+	case payload.Username != "":
+		c.desktopMgr.mgr.BroadcastDesktopState("user_session", payload.Username)
+	}
 }
 
 func (c *Client) handleClipboardGet(env *ipc.Envelope) {

@@ -164,7 +164,8 @@
       "installAction": "Installa patch",
       "messageOne": "{{action}} su {{count}} dispositivo in {{org}}?",
       "messageMany": "{{action}} su {{count}} dispositivi in {{org}}?",
-      "messageMultiOrg": "{{action}} su {{count}} dispositivi in {{orgCount}} organizzazioni ({{orgNames}})?"
+      "messageMultiOrg": "{{action}} su {{count}} dispositivi in {{orgCount}} organizzazioni ({{orgNames}})?",
+      "chosen": "Scelte nella scheda Patch: {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} di {{total}}",
@@ -389,6 +390,13 @@
       "version": "Versione del pacchetto {{version}}",
       "id": "ID catalogo {{id}}",
       "title": "Un’altra voce del catalogo ha lo stesso titolo. Ognuna viene approvata separatamente."
+    },
+    "bulkDecline": {
+      "titleOne": "Rifiutare {{count}} patch?",
+      "titleMany": "Rifiutare {{count}} patch?",
+      "allRingsMessage": "Le loro approvazioni per l'intero partner e in ogni anello di aggiornamento vengono cancellate. Non vengono installate finché non sono approvate di nuovo.",
+      "ringMessage": "Rifiuto nell'anello {{ring}}. Le approvazioni negli altri anelli non vengono cancellate, ma l'installazione manuale è bloccata in tutti gli anelli fino a una nuova approvazione.",
+      "partnerMessage": "Rifiuto per il partner nel suo insieme. Le approvazioni precedenti nei singoli anelli non vengono cancellate, ma questa decisione più recente prevale finché un anello non approva di nuovo."
     }
   },
   "patchesPage": {
@@ -430,7 +438,6 @@
       "approvePatches": "Impossibile approvare le patch",
       "approveCountOne": "Impossibile approvare {{count}} patch",
       "approveCountMany": "Impossibile approvare {{count}} patch",
-      "declineCount": "Impossibile rifiutare {{count}} patch",
       "loadDevicesForScan": "Impossibile caricare i dispositivi per la scansione",
       "noDevicesForScan": "Nessun dispositivo disponibile per la scansione",
       "updateRing": "Impossibile aggiornare l'anello",
@@ -438,13 +445,14 @@
       "deleteRing": "Impossibile eliminare l'anello",
       "approveUnknown": "Stato di approvazione sconosciuto: non è stato possibile leggere la risposta del server. Aggiorna per verificare quali patch sono state approvate.",
       "approveAbortedWithFailures": "{{message}} (Il server aveva inoltre rifiutato {{count}} patch in precedenza.)",
-      "checkRingLinks": "Impossibile verificare quali criteri usano questo anello; non è stato eliminato nulla"
+      "checkRingLinks": "Impossibile verificare quali criteri usano questo anello; non è stato eliminato nulla",
+      "declineResult": "Rifiutate: {{declined}}. Non riuscite: {{failed}}."
     },
     "toast": {
       "ringSaved": "Anello di aggiornamento salvato",
       "ringCreated": "Anello di aggiornamento creato",
       "ringDeleted": "Anello di aggiornamento eliminato",
-      "chooseDevicesForInstall": "Scegli i dispositivi su cui installare questa patch dalla scheda Conformità."
+      "chooseDevicesForInstall": "Scegli i dispositivi per questa installazione."
     },
     "scan": {
       "confirmTitle": "Conferma scansione patch",
@@ -476,6 +484,15 @@
       "messageOne": "1 criterio smetterà di applicare le patch pianificate finché non sceglierai un altro anello.",
       "messageMany": "{{count}} criteri smetteranno di applicare le patch pianificate finché non sceglierai un altro anello.",
       "confirm": "Elimina anello"
+    },
+    "installChoice": {
+      "headingOne": "Installa {{patch}} su…",
+      "headingMany": "Installa {{count}} patch su…",
+      "neededBy": "Ancora necessaria per",
+      "howTo": "Seleziona i dispositivi nell'elenco qui sotto, poi scegli «{{action}}».",
+      "installsAllApproved": "Ogni dispositivo riceve tutte le patch approvate previste per esso, non solo questa scelta.",
+      "listNotNarrowed": "L'elenco non può essere filtrato per patch, quindi mostra anche dispositivi che non hanno bisogno di questa scelta.",
+      "dismiss": "Dimentica le patch scelte"
     }
   },
   "patchJobsList": {

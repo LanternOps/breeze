@@ -25,7 +25,8 @@ type seedPublishTime struct {
 	Remaining                                         int64
 	ErrorCount                                        int
 	Partial                                           bool
-	FilesCoveredOnly                                  *int64 `json:",omitempty"`
+	Kept                                              []string `json:",omitempty"`
+	FilesCoveredOnly                                  *int64   `json:",omitempty"`
 	Outcomes                                          seedOutcomes
 	Inventoried, InventoryBytes, Unknown, Outstanding int64
 }
@@ -33,6 +34,11 @@ type seedPublishTime struct {
 func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time, jobID string) (err error) {
 	if (s.CoverageKind != checkpointKind && (s.CoverageKind != selectionComplete || c.reconcile == nil)) || s.Coverage != &c.coverage {
 		return errors.New("unmarked seed checkpoint")
+	}
+	if c.autoSlice() {
+		if err := c.crashes.replaceBytes("directories", c.reconcile.volumes); err != nil {
+			return err
+		}
 	}
 	if ended.Before(c.coverage.CaptureStartedAt) {
 		ended = c.coverage.CaptureStartedAt
@@ -80,7 +86,10 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time,
 	if c.reconcile != nil {
 		record.Remaining = c.reconcile.remaining
 		record.ErrorCount = c.reconcile.scanErrors + int(c.outstandingCount)
-		record.Partial = classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, c.reconcile.entries+c.reconcile.scanErrors) == jobStatusPartial
+		if s.CoverageKind == selectionComplete {
+			record.Kept = c.reconcile.keptWarnings()
+		}
+		record.Partial = len(record.Kept) > 0 || classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, c.reconcile.entries+c.reconcile.scanErrors) == jobStatusPartial
 	}
 	if c.dispatch != nil {
 		record.StopReason = c.dispatch.reason
@@ -139,6 +148,7 @@ func (r *SeedResult) adopt(state *seedState, s *Snapshot, count int) error {
 		return errors.New("missing seed checkpoint counts")
 	}
 	r.BytesRemaining, r.adoptErrors, r.adoptPartial = record.Remaining, record.ErrorCount, record.Partial
+	r.adoptKept = record.Kept
 	r.StopReason = record.StopReason
 	r.FilesInventoried, r.BytesInventoried = record.Inventoried, record.InventoryBytes
 	r.UnknownSubtrees, r.OutstandingFiles = record.Unknown, record.Outstanding

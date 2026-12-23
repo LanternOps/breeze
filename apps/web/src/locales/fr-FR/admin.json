@@ -113,7 +113,7 @@
       "noReasonGiven": "Aucune raison donnée",
       "review": "Critique",
       "pagination": {
-        "showing": "Affichage de {{from}} à {{to}}",
+        "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
         "previous": "Précédent",
         "next": "Suivant"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "Supprimer « {{name}} » du catalogue ?",
       "errors": {
         "load": "Impossible de charger le catalogue",
-        "generic": "Une erreur s’est produite",
         "queueTestStatus": "Impossible de tester la file d’attente ({{status}})",
         "queueTest": "Impossible de faire le test en file d’attente",
         "deleteEntry": "Impossible de supprimer l’entrée",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "Échec du chargement du catalogue",
-        "generic": "Une erreur s'est produite",
         "createEntry": "Échec de la création du fournisseur",
         "createRevision": "Échec de la création de la révision",
         "activate": "Échec de l'activation de la révision",
         "setStatus": "Échec de la mise à jour du statut",
-        "verify": "La demande de vérification a échoué"
+        "verify": "La demande de vérification a échoué",
+        "loadModels": "Impossible de charger les modèles pouvant être associés"
       },
       "notice": {
         "entryCreated": "Fournisseur « {{name}} » créé.",
@@ -506,7 +505,8 @@
         "submit": "Créer la révision",
         "cancel": "Annuler",
         "errors": {
-          "noModelsMapped": "Mappez au moins un modèle avant de créer une révision."
+          "noModelsMapped": "Mappez au moins un modèle avant de créer une révision.",
+          "priceMissing": "Saisissez chaque prix en nombre entier de cents. Tapez 0 uniquement si le modèle ne coûte rien."
         }
       },
       "verifyForm": {
@@ -893,6 +893,24 @@
         "loading": "Chargement des variantes de prompt…",
         "empty": "Aucune variante de prompt n'est enregistrée.",
         "error": "Impossible de charger le rapport des variantes de prompt."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Impossible de charger plus de partenaires"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} a été suspendu",
+      "unsuspended": "La suspension de {{domain}} a été levée",
+      "forceReleased": "{{domain}} a été libéré de force",
+      "suspendConfirm": {
+        "title": "Suspendre {{domain}} ?",
+        "message": "Les e-mails que {{partner}} envoie depuis {{domain}} sont retenus dès maintenant et ne partent pas. Ils pourront repartir une fois la suspension du domaine levée.",
+        "confirm": "Suspendre"
+      },
+      "releaseConfirm": {
+        "title": "Forcer la libération de {{domain}} ?",
+        "message": "Breeze renonce à {{domain}} et la ligne de {{partner}} est supprimée. Cette action est irréversible.",
+        "confirm": "Forcer la libération"
       }
     }
   },
@@ -1335,7 +1353,8 @@
         "today": "Aujourd’hui",
         "last7Days": "Les 7 derniers jours",
         "last30Days": "30 derniers jours",
-        "custom": "Personnalisé"
+        "custom": "Personnalisé",
+        "any": "Toutes les dates"
       },
       "actions": {
         "login": "Connexion",
@@ -1372,13 +1391,13 @@
         "details": "Détails :",
         "ip": "IP :",
         "userAgent": "Agent utilisateur :",
-        "session": "Session :"
+        "session": "Session :",
+        "result": "Résultat :"
       }
     },
     "auditLogViewer": {
       "title": "Trace d’audit",
       "description": "Suivez les actions des utilisateurs, les opérations sensibles et les changements de système.",
-      "retry": "Réessayer",
       "filters": "Filtres",
       "clear": "Effacer",
       "exportLogs": "Journaux d’exportation",
@@ -1386,8 +1405,7 @@
       "viewDetails": "Voir les détails",
       "errors": {
         "export": "Impossible d’exporter les journaux d’audit",
-        "fetch": "Impossible de récupérer les journaux d’audit",
-        "load": "Impossible de charger les journaux d’audit"
+        "fetch": "Impossible de récupérer les journaux d’audit"
       },
       "columns": {
         "timestamp": "Horodatage",
@@ -1395,7 +1413,8 @@
         "action": "Action",
         "resource": "Ressource",
         "details": "Détails",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Résultat"
       },
       "expanded": {
         "fullDetails": "Détails complets",
@@ -1412,6 +1431,19 @@
         "previous": "Précédent",
         "page": "Page {{page}}",
         "next": "Suivant"
+      },
+      "results": {
+        "success": "Réussie",
+        "failure": "Échouée",
+        "denied": "Refusée"
+      },
+      "object": "journaux d’audit",
+      "exportCut": "{{total}} lignes correspondent. L’exportation n’écrit que les {{limit}} plus récentes et l’indique dans le fichier. Filtrez sur une période plus courte pour obtenir le reste.",
+      "exportLimit": "Une exportation écrit au plus les {{limit}} lignes les plus récentes. S’il y en a davantage, le fichier l’indique.",
+      "timeout": {
+        "addDates": "La recherche est plus rapide avec une plage de dates.",
+        "lastSevenDays": "Afficher les 7 derniers jours",
+        "shortenDates": "Choisissez une plage de dates plus courte pour accélérer la recherche."
       }
     },
     "userActivityReport": {
@@ -1543,10 +1575,6 @@
       "hp_warranty_collection": {
         "name": "Collecte de la garantie HP",
         "description": "Collecter les détails de garantie HP depuis l’appareil."
-      },
-      "remote_multi_monitor": {
-        "name": "Sélecteur d’écran (visionneuse)",
-        "description": "Choisir l’écran à afficher dans la visionneuse du bureau à distance."
       }
     }
   },

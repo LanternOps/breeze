@@ -64,6 +64,12 @@ it('bounds terminal history to seven days and includes retryable infrastructure 
   for (const value of ['redis_unavailable', 'redis_lease_lost', 'connection_inactive:%']) expect(query).toContain(value);
 });
 
+it('leaves out rows that wait because somebody paused the connection', () => {
+  const query = new PgDialect().sqlToQuery(psaTicketingSource.brokenQuery(now).getSQL());
+  expect(query.sql.match(/m\.last_error <> \$\d+/g)).toHaveLength(2);
+  expect(query.params).toContain('connection_inactive:connection_paused');
+});
+
 // Every mapping subquery needs the alert predicate: legacy device-only mappings
 // are not this ledger, and cannot use its partial connection/alert indexes.
 it('scopes every health mapping lookup to the indexed alert ledger', () => {

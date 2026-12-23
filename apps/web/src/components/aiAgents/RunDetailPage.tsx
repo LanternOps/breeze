@@ -45,6 +45,7 @@ import { TicketProposalCard } from './TicketProposalCard';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { readWispProvenance, wispGrantorLabel } from '../wisp/wispProvenance';
 import { isStoppableRunStatus, stopReasonLabel, useStopRun } from './StopRunControl';
+import { runFailureReason } from './runFailureReason';
 
 interface RunDetailPageProps {
   runId: string;
@@ -1907,6 +1908,20 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
             {t('aiAgentsPage.runs.detail.anomalyLink')}
             <ExternalLink className="h-3 w-3" />
           </a>
+        )}
+
+        {(run.status === 'failed' || run.status === 'blocked') && (
+          <div
+            className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            data-testid="run-detail-failure-reason"
+          >
+            <p className="font-medium">
+              {run.status === 'failed'
+                ? t('aiAgentsRuns.detail.failure.failedTitle')
+                : t('aiAgentsRuns.detail.failure.blockedTitle')}
+            </p>
+            <p>{runFailureReason(t, run.errorCode)}</p>
+          </div>
         )}
 
         {(run.budgetExceeded || run.wallClockExceeded || run.maxTurnsExceeded) && (

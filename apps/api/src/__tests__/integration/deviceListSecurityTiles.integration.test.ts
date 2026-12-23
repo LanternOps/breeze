@@ -39,6 +39,7 @@ const PAGES: Record<string, Record<string, Condition | null>> = {
     encrypted: is('encryptionStatus', 'encrypted'),
     partial: is('encryptionStatus', 'partial'),
     unencrypted: is('encryptionStatus', 'unencrypted'),
+    stateUnknown: is('encryptionStatus', 'unknown'),
     notReported: NOT_REPORTED,
     bitlocker: is('encryptionMethod', 'bitlocker'),
     filevault: is('encryptionMethod', 'filevault'),
@@ -50,6 +51,7 @@ const PAGES: Record<string, Record<string, Condition | null>> = {
     total: null,
     compliant: is('passwordPolicyCompliant', true),
     nonCompliant: is('passwordPolicyCompliant', false),
+    unknown: { field: 'securityStatus.passwordPolicyCompliant', operator: 'isNull', value: '' },
     notReported: NOT_REPORTED,
   },
   antivirus: {
@@ -70,13 +72,15 @@ const providerOf = (key: string) => PROVIDER_IDS[Number(key.slice('provider'.len
 const pageQuery = (orgId?: string) => listQuery({ scope: orgId ? { orgIds: [orgId] } : {}, include, pageSize: 25 });
 
 async function counts(caller: Caller, conditions: Record<string, Condition | null>, orgId?: string): Promise<Record<string, number>> {
-  const body = {
-    query: pageQuery(orgId),
-    counts: Object.entries(conditions).map(([key, condition]) => (condition ? { key, filter: where(condition) } : { key })),
-  };
-  const res = await caller.post(body, '/query/counts');
-  if (res.status !== 200) throw new Error(`counts: ${res.status} ${await res.text()}`);
-  return (await res.json() as { counts: Record<string, number> }).counts;
+  const entries = Object.entries(conditions).map(([key, condition]) => (condition ? { key, filter: where(condition) } : { key }));
+  const out: Record<string, number> = {};
+  // At most 8 counts a request: a page with more tiles sends several, as `securityTilesRequests` does.
+  for (let i = 0; i < entries.length; i += 8) {
+    const res = await caller.post({ query: pageQuery(orgId), counts: entries.slice(i, i + 8) }, '/query/counts');
+    if (res.status !== 200) throw new Error(`counts: ${res.status} ${await res.text()}`);
+    Object.assign(out, (await res.json() as { counts: Record<string, number> }).counts);
+  }
+  return out;
 }
 
 /** The list the page shows under one quick filter (none: the whole list). */
@@ -104,13 +108,14 @@ const UNPROTECTED: Report = {
 async function seedFleet(f: TwoPartners) {
   const a = (hostname: string, osType: 'windows' | 'macos' | 'linux', extra: Record<string, unknown> = {}) =>
     ({ orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: `tile-${hostname}`, osType, ...extra });
-  const [bitlocker, partial, unencrypted, filevaultOffline, noDetail, unreportedOnline, unreportedOffline, decommissioned, quickSupport, otherOrg, otherPartner] =
+  const [bitlocker, partial, unencrypted, filevaultOffline, noDetail, unread, unreportedOnline, unreportedOffline, decommissioned, quickSupport, otherOrg, otherPartner] =
     await insertDevices([
       a('bitlocker', 'windows'),
       { ...a('partial', 'linux'), siteId: f.p1.siteA2 },
       a('unencrypted', 'windows'),
       a('filevault-offline', 'macos', { status: 'offline' }),
       a('no-detail', 'linux'),
+      a('unread', 'windows'),
       a('unreported-online', 'windows'),
       a('unreported-offline', 'macos', { status: 'offline' }),
       a('decommissioned', 'windows', { status: 'decommissioned' }),
@@ -138,6 +143,11 @@ async function seedFleet(f: TwoPartners) {
     provider: 'eset', realTimeProtection: null, firewallEnabled: true, threatCount: 0, encryptionStatus: 'encrypted',
     encryptionDetails: null, passwordPolicySummary: null,
   });
+  // Every reading missing: encryption, firewall and password settings, protection on.
+  await report(unread!, f.p1.orgA, {
+    provider: 'eset', realTimeProtection: true, firewallEnabled: null, threatCount: 0, encryptionStatus: 'unknown',
+    encryptionDetails: { source: 'bitlocker', volumes: [] }, passwordPolicySummary: { source: 'net accounts' },
+  });
   // Devices the list never shows, each with a report that would move every tile.
   await report(decommissioned!, f.p1.orgA, UNPROTECTED);
   await report(quickSupport!, f.p1.orgA, UNPROTECTED);
@@ -151,16 +161,16 @@ async function seedFleet(f: TwoPartners) {
   };
 }
 
-/** Organization A's tiles: five devices that reported, two that did not. */
+/** Organization A's tiles: six devices that reported, two that did not. */
 const ORG_A = {
-  encryption: { encrypted: 3, partial: 1, unencrypted: 1, notReported: 2, bitlocker: 1, filevault: 1, luks: 1, unknown: 1 },
-  firewall: { total: 7, enabled: 2, disabled: 2, notReported: 2 },
-  passwordPolicy: { total: 7, compliant: 2, nonCompliant: 3, notReported: 2 },
+  encryption: { encrypted: 3, partial: 1, unencrypted: 1, stateUnknown: 1, notReported: 2, bitlocker: 1, filevault: 1, luks: 1, unknown: 2 },
+  firewall: { total: 8, enabled: 2, disabled: 2, notReported: 2 },
+  passwordPolicy: { total: 8, compliant: 2, nonCompliant: 2, unknown: 2, notReported: 2 },
   // The antivirus status ignores firewall, encryption and device state: the partly encrypted
   // device with its firewall off and the offline device are both protected (#14548).
-  antivirus: { total: 7, protected: 3, unprotected: 1, unknown: 1, notReported: 2 },
+  antivirus: { total: 8, protected: 4, unprotected: 1, unknown: 1, notReported: 2 },
 };
-const ORG_A_PROVIDERS = { windows_defender: 1, sophos: 1, other: 1, crowdstrike: 1, eset: 1 };
+const ORG_A_PROVIDERS = { windows_defender: 1, sophos: 1, other: 1, crowdstrike: 1, eset: 2 };
 
 /** Every tile and provider count equals the list total under its condition, for the scope. */
 async function expectTilesAreListTotals(caller: Caller, orgId: string | undefined, label: string) {
@@ -172,9 +182,9 @@ async function expectTilesAreListTotals(caller: Caller, orgId: string | undefine
       expect({ label, page, key, total: (await listed(caller, orgId, condition)).total }).toEqual({ label, page, key, total: tiles[key] });
     }
   }
-  // Encryption has no total tile of its own: its four states are the whole list.
+  // Encryption has no total tile of its own: its states and Not reported are the whole list.
   const e = out.encryption!;
-  expect(e.encrypted! + e.partial! + e.unencrypted! + e.notReported!, `${label} encryption total`).toBe((await listed(caller, orgId, null)).total);
+  expect(e.encrypted! + e.partial! + e.unencrypted! + e.stateUnknown! + e.notReported!, `${label} encryption total`).toBe((await listed(caller, orgId, null)).total);
   // The page draws its "None" method tile from the Unencrypted count: the same devices.
   const none = await listed(caller, orgId, { field: 'securityStatus.encryptionMethod', operator: 'equals', value: 'none' });
   expect(none.ids, `${label} method none`).toEqual((await listed(caller, orgId, PAGES.encryption!.unencrypted!)).ids);
@@ -203,9 +213,9 @@ describe('the security pages\' tiles count what their lists show', () => {
     const all = await expectTilesAreListTotals(partner, undefined, 'all');
     expect(all.tiles).toEqual({
       encryption: { ...ORG_A.encryption, encrypted: 4, bitlocker: 2 },
-      firewall: { ...ORG_A.firewall, total: 8, enabled: 3 },
-      passwordPolicy: { ...ORG_A.passwordPolicy, total: 8, compliant: 3 },
-      antivirus: { ...ORG_A.antivirus, total: 8, protected: 4 },
+      firewall: { ...ORG_A.firewall, total: 9, enabled: 3 },
+      passwordPolicy: { ...ORG_A.passwordPolicy, total: 9, compliant: 3 },
+      antivirus: { ...ORG_A.antivirus, total: 9, protected: 5 },
     });
     expect(all.providers).toEqual({ ...ORG_A_PROVIDERS, windows_defender: 2 });
 
@@ -220,12 +230,13 @@ describe('the security pages\' tiles count what their lists show', () => {
       }
     }
     // Encryption's Key missing chip (no escrowed key, and its requirements: not
-    // unencrypted, not Linux) lists the encrypted Windows and macOS devices with
+    // unencrypted or unknown, not Linux) lists the encrypted Windows and macOS devices with
     // no key, never a device with no report: the status requirement holds only
     // on a report.
     const KEY_MISSING = [
       is('recoveryKeyEscrowed', false),
       { field: 'securityStatus.encryptionStatus', operator: 'notEquals', value: 'unencrypted' },
+      { field: 'securityStatus.encryptionStatus', operator: 'notEquals', value: 'unknown' },
       { field: 'osType', operator: 'notEquals', value: 'linux' },
     ];
     expect((await listed(partner, f.p1.orgA, is('recoveryKeyEscrowed', false))).ids).toEqual(expect.arrayContaining(unreported));
@@ -260,8 +271,12 @@ describe('the security pages\' tiles count what their lists show', () => {
     expect((await partner2.post({ query: pageQuery(f.p1.orgA), counts: [{ key: 'total' }] }, '/query/counts')).status).toBe(403);
   });
 
-  runDb('each page\'s tiles fit one counts request; the provider breakdown fits in requests of at most 8', async () => {
-    for (const conditions of [...Object.values(PAGES), ...PROVIDER_PAGES]) expect(Object.keys(conditions).length).toBeLessThanOrEqual(8);
+  runDb('one counts request refuses more than 8; the provider breakdown fits in requests of at most 8', async () => {
+    const f = await seedTwoPartners();
+    const caller = await partnerCaller(f.p1.id);
+    const nine = Array.from({ length: 9 }, (_, i) => ({ key: `k${i}` }));
+    expect((await caller.post({ query: pageQuery(), counts: nine }, '/query/counts')).status).toBe(400);
+    for (const conditions of PROVIDER_PAGES) expect(Object.keys(conditions).length).toBeLessThanOrEqual(8);
     expect(PROVIDER_PAGES.flatMap((c) => Object.values(c).map((condition) => condition.value)).sort()).toEqual([...PROVIDER_IDS].sort());
   });
 });

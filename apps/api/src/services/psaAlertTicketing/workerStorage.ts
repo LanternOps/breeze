@@ -23,7 +23,7 @@ import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
 import type { TicketingContext, TicketingDeps, MappingChanges } from './execution';
 import type { TicketMapping } from './stateMachine';
 import type { CreateSnapshot } from './snapshot';
-import { TICKETING_LEASE_MS } from './constants';
+import { TICKETING_LEASE_MS, WAITS_FOR_RESUME } from './constants';
 
 export async function loadTicketingContext(id: string): Promise<TicketingContext | null> {
   let inactiveReason = 'context_missing';
@@ -255,6 +255,8 @@ async function deferInactiveTicketing(id: string, reason: string, expected?: Tic
     const rows = await db.update(psaTicketMappings).set({
       lastError: reason === 'claim_rejected' ? reason : `connection_inactive:${reason}`,
       lastErrorClass: 'transient', nextAttemptAt: new Date(now.getTime() + 30000), updatedAt: now,
+      // This replaces the mark of a row that waited for Resume, so its new deadline is set here.
+      deadlineAt: sql`CASE WHEN ${psaTicketMappings.lastError} = ${WAITS_FOR_RESUME} THEN ${new Date(now.getTime() + 24 * 3600000).toISOString()}::timestamptz ELSE ${psaTicketMappings.deadlineAt} END`,
     }).where(and(eq(psaTicketMappings.id, id),
       or(isNull(psaTicketMappings.leaseUntil), sql`${psaTicketMappings.leaseUntil} <= now()`),
       expected ? and(eq(psaTicketMappings.createState, expected.createState),

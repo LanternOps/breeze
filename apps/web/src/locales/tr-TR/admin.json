@@ -113,7 +113,7 @@
       "noReasonGiven": "Sebep belirtilmedi",
       "review": "İncele",
       "pagination": {
-        "showing": "Gösterilen {{from}}–{{to}}",
+        "showing": "{{from}}–{{to}} / {{total}} gösteriliyor",
         "previous": "Önceki",
         "next": "Sonraki"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "\"{{name}}\" katalogdan silinsin mi?",
       "errors": {
         "load": "Katalog yüklenemedi",
-        "generic": "Bir hata oluştu",
         "queueTestStatus": "Test sıraya alınamadı ({{status}})",
         "queueTest": "Test sıraya alınamadı",
         "deleteEntry": "Giriş silinemedi",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "Katalog yüklenemedi",
-        "generic": "Bir hata oluştu",
         "createEntry": "Sağlayıcı oluşturulamadı",
         "createRevision": "Revizyon oluşturulamadı",
         "activate": "Revizyon etkinleştirilemedi",
         "setStatus": "Durum güncellenemedi",
-        "verify": "Doğrulama isteği başarısız oldu"
+        "verify": "Doğrulama isteği başarısız oldu",
+        "loadModels": "Eşlenebilecek modeller yüklenemedi"
       },
       "notice": {
         "entryCreated": "\"{{name}}\" sağlayıcısı oluşturuldu.",
@@ -506,7 +505,8 @@
         "submit": "Revizyon oluştur",
         "cancel": "Vazgeç",
         "errors": {
-          "noModelsMapped": "Bir revizyon oluşturmadan önce en az bir modeli eşleyin."
+          "noModelsMapped": "Bir revizyon oluşturmadan önce en az bir modeli eşleyin.",
+          "priceMissing": "Her fiyatı tam sayı olarak sent cinsinden girin. Yalnızca model ücretsizse 0 yazın."
         }
       },
       "verifyForm": {
@@ -893,6 +893,24 @@
         "loading": "İstem varyantları yükleniyor…",
         "empty": "Kayıtlı istem varyantı yok.",
         "error": "İstem varyantı raporu yüklenemedi."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Daha fazla iş ortağı yüklenemedi"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} askıya alındı",
+      "unsuspended": "{{domain}} için askıya alma kaldırıldı",
+      "forceReleased": "{{domain}} zorla serbest bırakıldı",
+      "suspendConfirm": {
+        "title": "{{domain}} askıya alınsın mı?",
+        "message": "{{partner}} tarafından {{domain}} üzerinden gönderilen e-postalar şu andan itibaren bekletilir ve gönderilmez. Alan adının askıya alınmasını kaldırdığınızda yeniden gönderilebilir.",
+        "confirm": "Askıya al"
+      },
+      "releaseConfirm": {
+        "title": "{{domain}} zorla serbest bırakılsın mı?",
+        "message": "Breeze, {{domain}} üzerindeki hakkından vazgeçer ve {{partner}} satırı kaldırılır. Bu işlem geri alınamaz.",
+        "confirm": "Zorla serbest bırak"
       }
     }
   },
@@ -1335,7 +1353,8 @@
         "today": "Bugün",
         "last7Days": "Son 7 gün",
         "last30Days": "Son 30 gün",
-        "custom": "Özel"
+        "custom": "Özel",
+        "any": "Tüm zamanlar"
       },
       "actions": {
         "login": "giriş yap",
@@ -1372,13 +1391,13 @@
         "details": "Ayrıntılar:",
         "ip": "IP:",
         "userAgent": "Kullanıcı Aracısı:",
-        "session": "Oturum:"
+        "session": "Oturum:",
+        "result": "Sonuç:"
       }
     },
     "auditLogViewer": {
       "title": "Denetim İzi",
       "description": "Kullanıcı eylemlerini, hassas işlemleri ve sistem değişikliklerini izleyin.",
-      "retry": "Tekrar deneyin",
       "filters": "Filtreler",
       "clear": "Temizle",
       "exportLogs": "Günlükleri Dışa Aktar",
@@ -1386,8 +1405,7 @@
       "viewDetails": "Ayrıntıları görüntüle",
       "errors": {
         "export": "Denetim günlükleri dışa aktarılamadı",
-        "fetch": "Denetim günlükleri getirilemedi",
-        "load": "Denetim günlükleri yüklenemedi"
+        "fetch": "Denetim günlükleri getirilemedi"
       },
       "columns": {
         "timestamp": "Zaman Damgası",
@@ -1395,7 +1413,8 @@
         "action": "Eylem",
         "resource": "Kaynak",
         "details": "Ayrıntılar",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Sonuç"
       },
       "expanded": {
         "fullDetails": "Tüm Ayrıntılar",
@@ -1412,6 +1431,19 @@
         "previous": "Önceki",
         "page": "Sayfa {{page}}",
         "next": "Sonraki"
+      },
+      "results": {
+        "success": "Başarılı",
+        "failure": "Başarısız",
+        "denied": "Reddedildi"
+      },
+      "object": "denetim günlükleri",
+      "exportCut": "{{total}} satır eşleşiyor. Dışa aktarma yalnızca en yeni {{limit}} satırı yazar ve bunu dosyada belirtir. Kalanları almak için daha kısa bir tarih aralığına göre filtreleyin.",
+      "exportLimit": "Bir dışa aktarma en fazla en yeni {{limit}} satırı yazar. Daha fazlası eşleşirse dosya bunu belirtir.",
+      "timeout": {
+        "addDates": "Bir tarih aralığı seçmek aramayı hızlandırır.",
+        "lastSevenDays": "Son 7 günü göster",
+        "shortenDates": "Aramayı hızlandırmak için daha kısa bir tarih aralığı seçin."
       }
     },
     "userActivityReport": {
@@ -1543,10 +1575,6 @@
       "hp_warranty_collection": {
         "name": "HP garanti toplama",
         "description": "HP garanti ayrıntılarını cihazdan toplayın."
-      },
-      "remote_multi_monitor": {
-        "name": "Ekran seçici (görüntüleyici)",
-        "description": "Uzak masaüstü görüntüleyicisinde hangi ekranın görüntüleneceğini seçin."
       }
     }
   },

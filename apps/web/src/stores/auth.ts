@@ -20,6 +20,7 @@ import { AUTH_BINDING_BOOTSTRAP_PATH, ensureBrowserAuthBinding, resetBrowserAuth
 import { resetApproximateTotalCache } from '@/lib/approximateTotalCache';
 import { clearSsoReauthGrant } from '@/lib/ssoReauthGrant';
 import { clearRememberedEnrollmentArtifacts } from '@/lib/rememberedEnrollmentArtifacts';
+import { claimUnansweredActions, clearUnansweredActions } from '@/lib/unansweredActions';
 import { clearTicketComposerDrafts } from '@/lib/ticketComposerDrafts';
 import { totpEnrolledAfterPrimaryChange } from '@/lib/mfaFactorState';
 import { getSafeNext, loginPathWithNext } from '@/lib/authNext';
@@ -207,6 +208,8 @@ export const useAuthStore = create<AuthState>()(
       setUser: (user) => {
         // Another user on this document: the previous partner's previews go now.
         if (get().user?.id !== user?.id) resetPartnerPreviewsCache();
+        // Also when the page opens: another tab may have changed the user.
+        if (user) claimUnansweredActions(user.id);
         set((state) => ({
           user,
           isAuthenticated: !!user,
@@ -241,6 +244,8 @@ export const useAuthStore = create<AuthState>()(
         // Preview features switched on for the previous partner never carry
         // into this session, even before its own read answers.
         resetPartnerPreviewsCache();
+        // A tab can reach the sign-in page without logout().
+        claimUnansweredActions(user.id);
         set((state) => ({
           user,
           tokens,
@@ -283,6 +288,8 @@ export const useAuthStore = create<AuthState>()(
         // Unsent ticket replies and internal notes belong to this user; the
         // next sign-in on this tab must not find them in the composer.
         clearTicketComposerDrafts();
+        // Virtual machine actions and restores that had no answer yet.
+        clearUnansweredActions();
         // An evicted session must never come back via a stray throttle-recovery
         // reload — the redirect to /login owns navigation from here.
         cancelThrottleReload();

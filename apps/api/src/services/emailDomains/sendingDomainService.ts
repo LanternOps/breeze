@@ -578,7 +578,8 @@ export async function suspendSendingDomain(
   await setAdminStatus(domainId, { status: 'suspended', statusReason, nextCheckAt: new Date() });
 }
 
-export async function unsuspendSendingDomain(domainId: string): Promise<void> {
+/** Returns the status the row went to. */
+export async function unsuspendSendingDomain(domainId: string): Promise<'pending' | 'provisioning'> {
   const [row] = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
     .select({ providerDomainId: partnerSendingDomains.providerDomainId })
     .from(partnerSendingDomains)
@@ -587,10 +588,9 @@ export async function unsuspendSendingDomain(domainId: string): Promise<void> {
   if (!row) throw new SendingDomainServiceError('not_found', 'Sending domain not found.', 404);
   // Back to the state the worker can advance from: a row that never got a
   // provider object must re-provision; one that has it only needs a poll.
-  await setAdminStatus(domainId, {
-    status: row.providerDomainId ? 'pending' : 'provisioning',
-    statusReason: null, checkAttempts: 0, nextCheckAt: new Date(),
-  });
+  const status = row.providerDomainId ? 'pending' : 'provisioning';
+  await setAdminStatus(domainId, { status, statusReason: null, checkAttempts: 0, nextCheckAt: new Date() });
+  return status;
 }
 
 /**

@@ -1,0 +1,113 @@
+---
+title: Command reconcile
+description: After an agent reconnects, the server asks what became of commands whose delivery is uncertain. Off by default, not available yet.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Not available yet: leave it off">
+  Command reconcile has not yet been proven in lab testing. We do not recommend turning it on yet. This page describes the switch for operators who need to know what it does.
+</Aside>
+
+## What it does
+
+When a connection drops, the server cannot tell whether a command it had just handed over arrived. Without reconcile the command stays **sent** until its timeout.
+
+With reconcile on, the server asks the agent what became of such commands after it reconnects. It also asks a connected agent about a command that has been quiet for two minutes, which covers a lost heartbeat response. The agent answers from the record it keeps on disk, and nothing runs because of the question. The server asks only about the command types listed under the table. Every other type is not asked about and ends at its timeout, as without reconcile.
+
+| The agent answers that it | What the server does |
+|---|---|
+| is running it | Nothing. The command keeps its original timeout. |
+| has finished it | Nothing. The agent sends the stored result. |
+| never accepted it, and the server's own delivery records agree | Depends on the command type, below. |
+| cannot tell | Nothing. The command ends at its timeout, as without reconcile. |
+
+For a command the agent never accepted:
+
+- **Sent once more**, within the original timeout: inventory, audit policy, security status, reliability and hardware collection, process and service listings, and the log level, automatic update, browser policy and peripheral policy settings. A setting is not sent again if a newer one has replaced it.
+- **Failed at once** as `not_received`: restarts and shutdowns, including scheduled and safe mode restarts, but not **force restart**, which is left to end at its timeout. A late restart could interrupt someone. A scheduled restart that belongs to a patch job is excepted and follows the patch job's own handling.
+
+## What it does not do
+
+- It is not a retry. Most command types are never sent again, including scripts, software installs, patching and backups.
+- It is designed never to run a command a second time. A command is sent again at most once, and only when the agent and the server's records both show that it was not accepted. In any doubt the server leaves it alone.
+- It does not extend a command's timeout.
+
+## Requirements
+
+- **Agents:** the first agent release that contains command reconcile, or later. Older agents are never asked, and their commands end at their timeout as before. There is no minimum version to configure.
+- **Servers:** every API process, including a separate [worker](/deploy/worker-split/), must run the same release and the same values of `COMMAND_RECONCILE` and `COMMAND_RECONCILE_ORG_IDS`.
+- **Redis:** when the switch is not `off`, the server records each delivery in Redis. It does this before it hands a command over, by WebSocket or heartbeat. A command whose delivery cannot be recorded is not handed over. It stays queued until recording works again or its delivery deadline passes.
+
+## Turning it on
+
+Both variables are read by the API and the worker. See [Environment Variables](/deploy/environment/#feature-flags). The stock Compose files already pass them through.
+
+<Steps>
+
+1. **Start with a few organizations.** In `.env`:
+
+   ```bash
+   COMMAND_RECONCILE=canary
+   COMMAND_RECONCILE_ORG_IDS=<organization-uuid>,<organization-uuid>
+   ```
+
+2. **Recreate the containers** so they pick up the new values. `docker compose restart` keeps the old ones.
+
+   ```bash
+   docker compose up -d api
+   ```
+
+   Add `worker` if you run the worker split.
+
+3. **Watch the metrics and command results** described below.
+
+4. **Turn it on for everyone** by setting `COMMAND_RECONCILE=on`, clearing `COMMAND_RECONCILE_ORG_IDS`, and recreating the containers again.
+
+</Steps>
+
+A value other than `off`, `canary` or `on`, or an organization ID that is not a UUID, stops the API at boot.
+
+## Turning it off
+
+Set `COMMAND_RECONCILE=off` (or remove it) and recreate the containers. No database change is needed. Commands that are still open end at their timeout.
+
+## Metrics
+
+These are part of the API's Prometheus metrics. See [Monitoring Stack](/monitoring/stack/).
+
+| Metric | Labels | Counts |
+|---|---|---|
+| `breeze_command_reconcile_requests_total` | | Questions sent to agents |
+| `breeze_command_reconcile_commands_asked_total` | | Commands named in those questions |
+| `breeze_command_reconcile_answers_total` | `state`: `running`, `finished`, `never_accepted`, `indeterminate` | Answers, per command |
+| `breeze_command_reconcile_outcomes_total` | `outcome`, below | What the server did about a command the agent never accepted |
+| `breeze_command_reconcile_deferrals_total` | `reason`: `over_budget`, `lease_moved`, `lease_unavailable`, `failed` | Questions put off. A later one takes the commands up if the connection lasts. |
+| `breeze_command_reconcile_frames_dropped_total` | `reason` | Messages from agents that were not acted on |
+| `breeze_command_reconcile_resolution_seconds` | | Histogram: time from the agent's greeting on a connection to a re-send or an early failure, so a command found by the two-minute check includes how long the connection had been up |
+
+`outcome` values:
+
+- `resent`: sent again. `unconfirmed`: sent again, but the write failed partway, so it may not have arrived.
+- `not_received`: failed at once.
+- `check_failed`: the server could not check whether the command may still be delivered. It tries again.
+- `not_believed`, `evidence_unavailable`, `over_budget`, `not_eligible`, `not_written`: nothing was sent, and the command ends at its timeout.
+- `changed`: something else happened to the command first, such as a result or a cancel. Nothing was sent.
+
+Each re-send and each early failure also writes an audit log entry, `device_command.redelivered` or `device_command.not_received`.
+
+## Command results to act on
+
+### `not_received`
+
+The command failed because the device never accepted it and it must not run late. The result reads: "The device never received this command because its connection dropped."
+
+**What to do:** check that the device is online, then issue the restart or shutdown again if you still want it.
+
+### `acceptance_not_recorded`
+
+The agent did not run the command because it could not record it on the device's disk first. The error text starts with `acceptance_not_recorded`. It comes from the agent, so it has no server metric.
+
+It happens where the server offers reconcile to that agent. A server with the switch off does not cause it, except on a connection on which the server's welcome message never reaches the agent.
+
+**What to do:** check the device's disk for free space and errors. Free space or repair the disk, then run the command again. The server does not send it again by itself.

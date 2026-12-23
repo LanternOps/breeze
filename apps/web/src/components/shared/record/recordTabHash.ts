@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
-import { parseHashGrammar } from '@/lib/hashParams';
 import { hasPermission } from '@/lib/permissions';
 import { replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import type { Permission } from '@/stores/auth';
 import type { RecordTab } from './types';
+import { useRecordHistory } from './useRecordHistory';
 
 /** The tabs the viewer has, in their own order. While permissions load, only those that need no grant. */
 export function permittedTabs<Tab extends Pick<RecordTab<never>, 'permission'>>(
@@ -19,15 +19,24 @@ export function permittedTabs<Tab extends Pick<RecordTab<never>, 'permission'>>(
 
 const bare = (hash: string): string => hash.replace(/^#/, '');
 
-/** The leading segment that names a tab, right or wrong; null when the hash starts with a key. */
-function leadingSegment(hash: string): string | null {
-  const first = bare(hash).split('&')[0] ?? '';
-  return first === '' || first.includes('=') ? null : first;
+/**
+ * The tab a hash names, right or wrong: what stands before the first "/" or "&".
+ * Null when that is a key. Behind the "/" a selection may hold a "=" (`#scripts/view=all`).
+ */
+function namedTab(hash: string): string | null {
+  const name = /^[^/&]*/.exec(bare(hash))![0];
+  if (name.includes('=') || /^(&|$)/.test(bare(hash))) return null;
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
 }
 
 /** The tab of `ids` a hash selects. A list's `&key=value` and a nested `/selection` stay with their tab. */
 export function recordTabInHash<Id extends string>(hash: string, ids: readonly Id[]): Id | undefined {
-  return (parseHashGrammar(hash, ids).tab as Id | null) ?? undefined;
+  const name = namedTab(hash);
+  return ids.find((id) => id === name);
 }
 
 /**
@@ -37,7 +46,7 @@ export function recordTabInHash<Id extends string>(hash: string, ids: readonly I
  */
 export function withRecordTab(hash: string, tab: string, ownKeys: readonly string[] = []): string {
   const parts = bare(hash).split('&').filter(Boolean);
-  const keys = (leadingSegment(hash) === null ? parts : parts.slice(1)).filter((part) => !ownKeys.includes(part.split('=')[0]!));
+  const keys = (namedTab(hash) === null ? parts : parts.slice(1)).filter((part) => !ownKeys.includes(part.split('=')[0]!));
   return `#${[tab, ...keys].join('&')}`;
 }
 
@@ -56,7 +65,7 @@ function resolve(
   const named = recordTabInHash(hash, visibleIds);
   if (named) return { tab: named, valid: true };
   const fallback = visibleIds[0];
-  if (leadingSegment(hash) === null) return { tab: fallback, valid: true };
+  if (namedTab(hash) === null) return { tab: fallback, valid: true };
   // A tab the viewer has no grant for is nobody's to claim.
   if (!recordTabInHash(hash, allIds)) {
     const claimed = resolveTab?.(bare(hash));
@@ -87,21 +96,25 @@ export interface RecordHash {
   /** The hash as it was last read, without `#`. */
   hash: string;
   setHash(hash: string): void;
-  /** The change to another tab: a history entry. */
-  openTab(id: string, ownKeys?: OwnKeys): void;
+  /**
+   * The change to another tab: a history entry. With `clearSelection` the tab that
+   * is open already loses its selection and what `ownKeys` names.
+   */
+  openTab(id: string, ownKeys?: OwnKeys, options?: { clearSelection?: boolean }): void;
   /** The last hash that lost its tab, and what it became. */
   rewritten: MutableRefObject<{ from: string; to: string } | null>;
 }
 
 export function useRecordHash(): RecordHash {
   const [hash, setHash] = useHashState<string>('', (raw) => raw);
+  useRecordHistory();
   const rewritten: RecordHash['rewritten'] = useRef(null);
   const openTab = useCallback(
-    (id: string, ownKeys?: OwnKeys) => {
+    (id: string, ownKeys?: OwnKeys, { clearSelection = false }: { clearSelection?: boolean } = {}) => {
       rewritten.current = null; // the viewer chose: nothing to put back
       // The live hash, not the state: a hosted list rewrites its keys in place, without an event.
       const live = window.location.hash;
-      const next = recordTabInHash(live, [id]) ? live : withRecordTab(live, id, ownKeys?.(live, id));
+      const next = !clearSelection && recordTabInHash(live, [id]) ? live : withRecordTab(live, id, ownKeys?.(live, id));
       if (next !== live) {
         window.location.hash = next;
         seedRouterHistoryState();

@@ -113,7 +113,7 @@
       "noReasonGiven": "No se da ninguna razón",
       "review": "Revisar",
       "pagination": {
-        "showing": "Mostrando {{from}}–{{to}}",
+        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
         "previous": "Anterior",
         "next": "Siguiente"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "¿Eliminar \"{{name}}\" del catálogo?",
       "errors": {
         "load": "No se pudo cargar el catálogo",
-        "generic": "Se produjo un error",
         "queueTestStatus": "No se pudo poner en cola la prueba ({{status}})",
         "queueTest": "No se pudo hacer la prueba de cola",
         "deleteEntry": "No se pudo eliminar la entrada",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "No se pudo cargar el catálogo",
-        "generic": "Ocurrió un error",
         "createEntry": "No se pudo crear el proveedor",
         "createRevision": "No se pudo crear la revisión",
         "activate": "No se pudo activar la revisión",
         "setStatus": "No se pudo actualizar el estado",
-        "verify": "La solicitud de verificación falló"
+        "verify": "La solicitud de verificación falló",
+        "loadModels": "No se pudieron cargar los modelos que se pueden asignar"
       },
       "notice": {
         "entryCreated": "Proveedor \"{{name}}\" creado.",
@@ -506,7 +505,8 @@
         "submit": "Crear revisión",
         "cancel": "Cancelar",
         "errors": {
-          "noModelsMapped": "Asigne al menos un modelo antes de crear una revisión."
+          "noModelsMapped": "Asigne al menos un modelo antes de crear una revisión.",
+          "priceMissing": "Ingrese cada precio como un número entero de centavos. Escriba 0 solo si el modelo no cuesta nada."
         }
       },
       "verifyForm": {
@@ -893,6 +893,24 @@
         "loading": "Cargando variantes de prompt…",
         "empty": "No hay variantes de prompt registradas.",
         "error": "No se pudo cargar el informe de variantes de prompt."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "No se pudieron cargar más socios"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "Se suspendió {{domain}}",
+      "unsuspended": "Se levantó la suspensión de {{domain}}",
+      "forceReleased": "Se liberó {{domain}} de forma forzada",
+      "suspendConfirm": {
+        "title": "¿Suspender {{domain}}?",
+        "message": "El correo que {{partner}} envía desde {{domain}} queda retenido a partir de ahora y no sale. Podrá volver a salir cuando levante la suspensión del dominio.",
+        "confirm": "Suspender"
+      },
+      "releaseConfirm": {
+        "title": "¿Liberar {{domain}} de forma forzada?",
+        "message": "Breeze renuncia a {{domain}} y se elimina la fila de {{partner}}. Esta acción no se puede deshacer.",
+        "confirm": "Forzar liberación"
       }
     }
   },
@@ -1335,7 +1353,8 @@
         "today": "Hoy",
         "last7Days": "últimos 7 días",
         "last30Days": "últimos 30 días",
-        "custom": "Personalizado"
+        "custom": "Personalizado",
+        "any": "Cualquier fecha"
       },
       "actions": {
         "login": "acceso",
@@ -1372,13 +1391,13 @@
         "details": "Detalles:",
         "ip": "IP:",
         "userAgent": "Agente de usuario:",
-        "session": "Sesión:"
+        "session": "Sesión:",
+        "result": "Resultado:"
       }
     },
     "auditLogViewer": {
       "title": "Pista de auditoría",
       "description": "Realice un seguimiento de las acciones del usuario, operaciones confidenciales y cambios del sistema.",
-      "retry": "Intentar otra vez",
       "filters": "Filtros",
       "clear": "Limpiar",
       "exportLogs": "Exportar registros",
@@ -1386,8 +1405,7 @@
       "viewDetails": "Ver detalles",
       "errors": {
         "export": "No se pudieron exportar los registros de auditoría",
-        "fetch": "No se pudieron recuperar los registros de auditoría",
-        "load": "No se pudieron cargar los registros de auditoría"
+        "fetch": "No se pudieron recuperar los registros de auditoría"
       },
       "columns": {
         "timestamp": "Marca de tiempo",
@@ -1395,7 +1413,8 @@
         "action": "Acción",
         "resource": "Recurso",
         "details": "Detalles",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Resultado"
       },
       "expanded": {
         "fullDetails": "Detalles completos",
@@ -1412,6 +1431,19 @@
         "previous": "Anterior",
         "page": "Página {{page}}",
         "next": "Siguiente"
+      },
+      "results": {
+        "success": "Correcta",
+        "failure": "Con error",
+        "denied": "Denegada"
+      },
+      "object": "registros de auditoría",
+      "exportCut": "Coinciden {{total}} líneas. La exportación escribe solo las {{limit}} más recientes y lo indica en el archivo. Filtre por un período más corto para obtener el resto.",
+      "exportLimit": "Una exportación escribe como máximo las {{limit}} líneas más recientes. Si coinciden más, el archivo lo indica.",
+      "timeout": {
+        "addDates": "Con un rango de fechas, la búsqueda es más rápida.",
+        "lastSevenDays": "Mostrar los últimos 7 días",
+        "shortenDates": "Elija un rango de fechas más corto para que la búsqueda sea más rápida."
       }
     },
     "userActivityReport": {
@@ -1543,10 +1575,6 @@
       "hp_warranty_collection": {
         "name": "Recopilación de garantía de HP",
         "description": "Recopila los detalles de garantía de HP del dispositivo."
-      },
-      "remote_multi_monitor": {
-        "name": "Selector de pantalla (visor)",
-        "description": "Elija qué pantalla ver en el visor de escritorio remoto."
       }
     }
   },

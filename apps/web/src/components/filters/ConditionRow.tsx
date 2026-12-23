@@ -6,6 +6,7 @@ import { OperatorSelector } from './OperatorSelector';
 import { ValueInput } from './ValueInput';
 import { todayLocalDate } from '../../lib/filterDateTime';
 import { useTranslation } from 'react-i18next';
+import { fieldBaseKey } from './fieldBaseKey';
 
 interface ConditionRowProps {
   value: FilterCondition;
@@ -13,6 +14,8 @@ interface ConditionRowProps {
   onRemove: () => void;
   filterFields: FilterFieldDefinition[];
   canRemove?: boolean;
+  /** One control per line, for a narrow drawer. */
+  stacked?: boolean;
 }
 
 export function ConditionRow({
@@ -20,7 +23,8 @@ export function ConditionRow({
   onChange,
   onRemove,
   filterFields,
-  canRemove = true
+  canRemove = true,
+  stacked = false
 }: ConditionRowProps) {
   const { t } = useTranslation('common');
   const selectedField = useMemo(() => {
@@ -35,7 +39,7 @@ export function ConditionRow({
       onChange({
         field: fieldKey,
         operator: defaultOperator,
-        value: field.key === 'software.version'
+        value: fieldBaseKey(field) === 'software.version'
           ? { name: '', version: '' }
           : getDefaultValue(field.type, defaultOperator, startsEmpty(field) ? undefined : field.enumValues)
       });
@@ -49,7 +53,7 @@ export function ConditionRow({
   // default is today's local date, shown and held as that day.
   const handleOperatorChange = (operator: FilterOperator) => {
     const shape = valueShape(operator);
-    const keep = shape === valueShape(value.operator) || !selectedField || selectedField.key === 'software.version';
+    const keep = shape === valueShape(value.operator) || !selectedField || fieldBaseKey(selectedField) === 'software.version';
     onChange({
       ...value,
       operator,
@@ -64,7 +68,7 @@ export function ConditionRow({
   };
 
   return (
-    <div className="flex items-center gap-2 rounded-md border bg-background p-2">
+    <div className={`flex gap-2 rounded-md border bg-background p-2 ${stacked ? 'flex-col items-stretch' : 'items-center'}`}>
       <FieldSelector
         value={value.field}
         onChange={handleFieldChange}
@@ -104,12 +108,12 @@ export function ConditionRow({
 // (#14316). An empty value is a half-built condition: save blocks it and the
 // preview leaves it out.
 function startsEmpty(field: FilterFieldDefinition): boolean {
-  return field.key === 'groupId';
+  return fieldBaseKey(field) === 'groupId';
 }
 
 type ValueShape = 'none' | 'list' | 'duration' | 'range' | 'scalar';
 
-function valueShape(operator: FilterOperator): ValueShape {
+export function valueShape(operator: FilterOperator): ValueShape {
   if (['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'].includes(operator)) return 'none';
   if (operator === 'in' || operator === 'notIn' || operator === 'hasAny' || operator === 'hasAll') return 'list';
   if (operator === 'withinLast' || operator === 'notWithinLast') return 'duration';

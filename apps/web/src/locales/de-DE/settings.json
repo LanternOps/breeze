@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Kategorie",
         "categoryUnresolved": "Vorgeschlagen — Name in dieser Ansicht nicht verfügbar"
+      },
+      "failure": {
+        "failedTitle": "Warum dieser Lauf fehlgeschlagen ist",
+        "blockedTitle": "Warum dieser Lauf blockiert wurde",
+        "notRecorded": "Es wurde kein Grund aufgezeichnet.",
+        "wallClock": "Das Zeitlimit war erreicht, bevor ein Ergebnis vorlag.",
+        "budget": "Das Budget für einen einzelnen Lauf war erreicht, bevor ein Ergebnis vorlag.",
+        "orgBudget": "Das KI-Budget der Organisation ist aufgebraucht.",
+        "maxTurns": "Alle erlaubten Schritte waren verbraucht, bevor ein Ergebnis vorlag.",
+        "modelUnavailable": "Das KI-Modell war nicht erreichbar.",
+        "modelRefused": "Das KI-Modell hat die Anfrage abgelehnt.",
+        "modelUnderpowered": "Das gewählte KI-Modell kann die Arbeit dieses Agenten nicht leisten.",
+        "modelError": "Das KI-Modell hat den Lauf mit einem Fehler beendet.",
+        "badOutput": "Das KI-Modell hat kein verwertbares Ergebnis geliefert.",
+        "stalled": "Er reagierte nicht mehr und wurde beendet.",
+        "notStarted": "Er konnte nicht gestartet werden.",
+        "grantInactive": "Die Berechtigung, mit der er arbeitete, war pausiert, entzogen oder abgelaufen.",
+        "ownership": "Das Gerät oder der Agent gehört nicht mehr zu der Organisation, in der der Lauf begann.",
+        "evidence": "Die benötigten Daten konnten nicht gelesen werden.",
+        "unexpected": "Er endete mit einem unerwarteten Fehler.",
+        "other": "Fehlercode: {{code}}"
       }
     },
     "headerLinks": {
@@ -247,7 +268,18 @@
       "ai_write": "MCP-Tools, die Daten ändern.",
       "ai_execute": "MCP-Tools, die Aktionen auf Geräten ausführen.",
       "ai_execute_admin": "MCP-Tools, die administrative Aktionen ausführen. Nur an einen Client vergeben, dem Sie voll vertrauen."
-    }
+    },
+    "enable": "Aktivieren",
+    "enabled": "Dienstprinzipal aktiviert",
+    "enableFailed": "Dienstprinzipal konnte nicht aktiviert werden",
+    "ownerOnlyEnableTooltip": "Nur {{owner}} kann ihn wieder aktivieren",
+    "disableTitle": "Dienstprinzipal deaktivieren?",
+    "disableConfirm": "Alles, was „{{name}}“ verwendet, verliert den Zugriff, bis der Besitzer ihn wieder aktiviert. Schlüssel, die nicht mehr funktionieren: {{keys}}.",
+    "disableConfirmNoKeys": "„{{name}}“ hat keine aktiven Schlüssel. Bis der Besitzer ihn wieder aktiviert, kann kein Schlüssel ausgestellt werden.",
+    "rotateTitle": "Schlüssel rotieren?",
+    "rotateConfirm": "Der Schlüssel „{{name}}“ von {{principal}} funktioniert sofort nicht mehr. Alles, was ihn verwendet, braucht den neuen Schlüssel, der nur einmal angezeigt wird.",
+    "revokeTitle": "Schlüssel widerrufen?",
+    "revokeConfirm": "Der Schlüssel „{{name}}“ von {{principal}} funktioniert sofort nicht mehr, und alles, was ihn verwendet, verliert den Zugriff. Dies kann nicht rückgängig gemacht werden."
   },
   "language": {
     "title": "Sprache",
@@ -1009,7 +1041,8 @@
       "AR": "Argentinien",
       "CL": "Chile",
       "CO": "Kolumbien"
-    }
+    },
+    "nameRequired": "Geben Sie einen Firmennamen ein."
   },
   "partnerBranding": {
     "trayIcon": "Assist-Symbol im Infobereich",
@@ -1674,10 +1707,28 @@
     "deleting": "Löschen...",
     "deleteKey": "Schlüssel löschen",
     "rotateTitle": "Registrierungsschlüssel rotieren",
-    "rotateConfirm": "„{{name}}“ jetzt rotieren? Bestehende Registrierungen funktionieren weiterhin, neue Registrierungen müssen jedoch den neuen Schlüssel verwenden.",
+    "rotateConfirm": "„{{name}}“ jetzt rotieren? Bereits registrierte Geräte sind nicht betroffen. Für alles andere gilt:",
     "rotateKey": "Schlüssel rotieren",
     "deleteExpiredTitle": "Abgelaufene Registrierungsschlüssel löschen",
-    "deleteExpiredConfirm": "Alle abgelaufenen Registrierungsschlüssel löschen? Schlüssel, die noch einen aktiven Installer-Downloadlink versorgen, bleiben erhalten. Dies kann nicht rückgängig gemacht werden."
+    "validUntil": "Gültig bis {{date}}",
+    "rotateStopsKey": "Der aktuelle Schlüssel funktioniert für neue Registrierungen nicht mehr.",
+    "rotateStopsInstallers": "Daraus erstellte, noch nicht verwendete Installer funktionieren nicht mehr. Laden Sie sie danach erneut herunter.",
+    "rotateStopsLink": "Der Kurzlink erhält eine neue Adresse. Der bereits geteilte Link funktioniert nicht mehr.",
+    "rotateResetsUses": "Die Anzahl der Verwendungen beginnt wieder bei 0.",
+    "rotateExpired": "Dieser Schlüssel ist abgelaufen. Der neue erhält ein neues Enddatum, das mit dem neuen Schlüssel angezeigt wird.",
+    "deleteExpiredKept": "Schlüssel, von denen noch ein Installer-Link abhängt, bleiben erhalten. Dies kann nicht rückgängig gemacht werden.",
+    "deleteExpiredScope": "Wessen abgelaufene Schlüssel gelöscht werden",
+    "deleteExpiredScopeOne": "Nur {{organization}}",
+    "deleteExpiredScopeAll": "Alle Organisationen",
+    "deleteExpiredCounting": "Abgelaufene Schlüssel werden gezählt …",
+    "deleteExpiredCountFailed": "Die abgelaufenen Schlüssel konnten nicht gezählt werden, daher kann noch nichts gelöscht werden.",
+    "deleteExpiredNone": "Es gibt keine abgelaufenen Registrierungsschlüssel zu löschen.",
+    "deleteExpiredCountOne": "{{count}} abgelaufene Registrierungsschlüssel von {{organization}} löschen?",
+    "deleteExpiredCountOne_one": "{{count}} abgelaufenen Registrierungsschlüssel von {{organization}} löschen?",
+    "deleteExpiredCountOne_other": "{{count}} abgelaufene Registrierungsschlüssel von {{organization}} löschen?",
+    "deleteExpiredCountAll": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
+    "deleteExpiredCountAll_one": "{{count}} abgelaufenen Registrierungsschlüssel löschen?",
+    "deleteExpiredCountAll_other": "{{count}} abgelaufene Registrierungsschlüssel löschen?"
   },
   "emailTemplates": {
     "title": "E-Mail-Vorlagen",
@@ -1778,13 +1829,15 @@
       "invoice_autopay": "Rechnung mit Benachrichtigung zur automatischen Zahlung",
       "payment_reminder": "Zahlungserinnerung",
       "payment_overdue": "Erinnerung an überfällige Zahlung"
-    }
+    },
+    "resetConfirm": "Ihr Betreff, Ihre Überschrift, Ihre Schaltflächenbeschriftung und Ihr Text für diese E-Mail werden gelöscht, und Kunden erhalten die Standardtexte. Dies kann nicht rückgängig gemacht werden.",
+    "resetConfirmNoButton": "Ihr Betreff, Ihre Überschrift und Ihr Text für diese E-Mail werden gelöscht, und Kunden erhalten die Standardtexte. Dies kann nicht rückgängig gemacht werden."
   },
   "inboundEmail": {
     "saveError": "Die Einstellungen für eingehende E-Mails konnten nicht gespeichert werden – Ihre Sitzung erfordert möglicherweise eine erneute Bestätigung für MFA. Wiederholen.",
     "orgNotAccessible": "Diese Organisation ist bei Ihrem Partner nicht verfügbar.",
     "saved": "Einstellungen für eingehende E-Mails gespeichert",
-    "changeAddressConfirm": "Kunden, die Ihre aktuelle Adresse verwenden, werden Sie weiterhin erreichen. Neue Antworten werden von der neuen Adresse gesendet. Ändern?",
+    "changeAddressConfirm": "Kunden, die {{current}} verwenden, erreichen Sie weiterhin. Neue Antworten werden von {{next}} gesendet.",
     "addressUpdated": "Eingehende Adresse aktualisiert",
     "addressCopied": "Eingehende Adresse kopiert",
     "loadFailed": "Die Einstellungen für eingehende E-Mails konnten nicht geladen werden.",
@@ -1836,7 +1889,10 @@
       "ticketSubject": "E-Mail wird nicht synchronisiert",
       "requesterName": "Beispiel-Anfragender",
       "partnerName": "Ihr Unternehmen"
-    }
+    },
+    "changeAddressTitle": "Eingangsadresse ändern?",
+    "changeAddress": "Adresse ändern",
+    "changeAddressStops": "E-Mails an {{current}} erreichen Sie nicht mehr, sobald Sie die Adresse ändern. Informieren Sie vorher die Kunden, die sie verwenden. {{permanent}} funktioniert immer weiter. Neue Antworten werden von {{next}} gesendet."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Zustimmung nicht abgeschlossen",
@@ -2022,7 +2078,6 @@
       "help": "Wird im Kundenportal dieser Organisation sowie auf ihren Angeboten, Rechnungen und Berichten angezeigt. Leer lassen, um das Logo des Partners zu verwenden.",
       "inheritedSource": "Logo des Partners",
       "remove": "Entfernen",
-      "loadError": "Das gespeicherte Logo konnte nicht geladen werden. Das Hochladen ist deaktiviert, bis es geladen ist.",
       "legacyNotice": "Dieses Logo wurde früher gespeichert, Kunden aber nie angezeigt. Speichern Sie, um es zu verwenden, oder entfernen Sie es."
     },
     "colors": {
@@ -2031,17 +2086,14 @@
       "primaryInheritedSource": "Markenfarbe des Partners",
       "primaryHelp": "Akzentfarbe auf Angeboten, Rechnungen und anderen Kundendokumenten dieser Organisation. Leer lassen, um die Markenfarbe des Partners zu verwenden.",
       "primaryInvalid": "Geben Sie eine Hex-Farbe wie #2563eb ein.",
-      "primaryLoadError": "Die gespeicherte Primärfarbe konnte nicht geladen werden. Die Bearbeitung ist deaktiviert, bis sie geladen ist.",
       "secondaryInheritedSource": "Sekundärfarbe des Partners",
-      "secondaryHelp": "Überschriftenfarbe in den Angebots-PDFs dieser Organisation, sofern dunkel genug zum Lesen, und Akzentfarbe in ihren Berichts-PDFs. Leer lassen, um die Sekundärfarbe des Partners zu verwenden.",
-      "secondaryLoadError": "Die gespeicherte Sekundärfarbe konnte nicht geladen werden. Die Bearbeitung ist deaktiviert, bis sie geladen ist."
+      "secondaryHelp": "Überschriftenfarbe in den Angebots-PDFs dieser Organisation, sofern dunkel genug zum Lesen, und Akzentfarbe in ihren Berichts-PDFs. Leer lassen, um die Sekundärfarbe des Partners zu verwenden."
     },
     "customCss": {
       "title": "Benutzerdefiniertes CSS (erweitert)",
-      "description": "Verwenden Sie benutzerdefinierte Stile, um Abstände, Typografie oder Layout zu optimieren.",
-      "loadError": "Das aktuell gespeicherte benutzerdefinierte CSS konnte nicht geladen werden. Die Bearbeitung ist deaktiviert, bis dies geladen ist.",
-      "saveBlockedByLoadError": "Benutzerdefiniertes CSS wurde nicht gespeichert: Der aktuelle Wert konnte nicht überprüft werden. Laden Sie die Seite neu und versuchen Sie es erneut."
-    }
+      "description": "Verwenden Sie benutzerdefinierte Stile, um Abstände, Typografie oder Layout zu optimieren."
+    },
+    "loadError": "Die Branding-Einstellungen konnten nicht geladen werden"
   },
   "orgDefaultsEditor": {
     "title": "Standardeinstellungen",
@@ -2179,7 +2231,6 @@
       "smtpHost": "SMTP-Host",
       "port": "Port",
       "username": "Benutzername",
-      "password": "Passwort",
       "encryption": "Verschlüsselung",
       "tls": "TLS",
       "ssl": "SSL",
@@ -2188,9 +2239,7 @@
     "slack": {
       "title": "Slack-Integration",
       "webhookUrl": "Webhook URL",
-      "defaultChannel": "Standardkanal",
-      "test": "Testen",
-      "testSent": "Test an {{channel}} gesendet."
+      "defaultChannel": "Standardkanal"
     },
     "webhooks": {
       "title": "Webhook-Benachrichtigungen",
@@ -2214,7 +2263,8 @@
         "updates": "Agentenaktualisierungen",
         "billing": "Rechnungshinweise"
       }
-    }
+    },
+    "notSet": "Nicht festgelegt"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2479,7 +2529,9 @@
       "reactivated": "Benutzer reaktiviert",
       "disabled": "Benutzer deaktiviert",
       "removed": "Benutzer entfernt",
-      "browserAccessGranted": "Browserzugriff erteilt"
+      "browserAccessGranted": "Browserzugriff erteilt",
+      "resendEmailFailed": "Die Einladungs-E-Mail konnte nicht gesendet werden.",
+      "pendingInvitedPartly": "Gesendete Einladungen: {{sent}}. E-Mail nicht gesendet: {{failed}}. Übersprungen: {{skipped}}."
     },
     "errors": {
       "load": "Portalbenutzer konnten nicht geladen werden.",
@@ -2499,12 +2551,8 @@
     "sites": {
       "title": "Standorte",
       "empty": "(Keine Standorte in dieser Organisation)",
-      "activeCount": "{{count}} aktiv"
-    },
-    "policy": {
-      "title": "Effektive Richtlinie",
-      "edit": "Richtlinie bearbeiten",
-      "empty": "(Keine RAS-Richtlinie zugewiesen)"
+      "activeCount": "{{count}} aktiv",
+      "search": "Standorte suchen"
     },
     "allowlist": {
       "title": "Ziel-Zulassungsliste",
@@ -2523,7 +2571,12 @@
         "discovery": "Entdeckung",
         "policy": "Richtlinie",
         "manual": "Manuell"
-      }
+      },
+      "added": "Regel hinzugefügt",
+      "updated": "Regel aktualisiert",
+      "deleted": "Regel gelöscht",
+      "deleteTitle": "Diese Regel löschen?",
+      "deleteMessage": "Das Ziel {{pattern}} wird durch diese Regel nicht mehr zugelassen."
     },
     "tunnels": {
       "title": "Aktive Tunnel",
@@ -2537,32 +2590,32 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Ziel",
-        "viaAgent": "Über Agent",
-        "duration": "Dauer",
-        "bytes": "Bytes"
-      }
+        "duration": "Dauer"
+      },
+      "openDevice": "Gerät öffnen",
+      "closed": "Tunnel geschlossen",
+      "closeTitle": "Diesen Tunnel schließen?",
+      "closeMessage": "Die Verbindung zu {{target}} endet sofort für die Person, die sie nutzt."
     },
     "errors": {
       "loadAllowlist": "Die Zulassungsliste konnte nicht geladen werden",
       "loadActiveTunnels": "Aktive Tunnel konnten nicht geladen werden",
-      "loadTunnels": "Tunnel konnten nicht geladen werden",
       "addRule": "Die Regel konnte nicht hinzugefügt werden",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "deleteRule": "Die Regel konnte nicht gelöscht werden",
-      "closeTunnel": "Tunnel konnte nicht geschlossen werden"
+      "closeTunnel": "Tunnel konnte nicht geschlossen werden",
+      "loadSites": "Die Standorte konnten nicht geladen werden"
+    },
+    "policy": {
+      "note": "Konfigurationsrichtlinien legen fest, welche Arten des Fernzugriffs ein Gerät zulässt.",
+      "link": "Richtlinien dieses Standorts"
     }
   },
   "accessReviewForm": {
     "reviewNameIsRequired": "Der Name der Überprüfung ist erforderlich",
     "basics": "Grundlagen",
-    "scopeReviewers": "Umfang und Prüfer",
     "deadline": "Frist",
     "createAccessReview": "Zugriffsüberprüfung erstellen",
     "startANewAccessReviewToAuditUserPermissionsThisWillGener": "Starten Sie eine neue Zugriffsüberprüfung, um Benutzerberechtigungen zu prüfen. Dadurch werden Prüfelemente für alle Benutzer im Geltungsbereich generiert.",
@@ -2571,25 +2624,20 @@
     "q12024AccessReview": "Zugriffsüberprüfung Q1 2024",
     "descriptionOptional": "Beschreibung (optional)",
     "describeThePurposeOfThisAccessReview": "Beschreiben Sie den Zweck dieser Zugriffsüberprüfung ...",
-    "scope": "Umfang",
-    "currentWorkspace": "Aktueller Arbeitsbereich",
-    "organization": "Organisation",
-    "partner": "Partner",
-    "scopeIsDeterminedByYourCurrentOrganizationOrPartnerConte": "Der Umfang wird durch Ihre aktuelle Organisation oder Ihren Partnerkontext bestimmt.",
-    "reviewers": "Prüfer",
     "searchReviewers": "Prüfer suchen",
     "noReviewersFound": "Keine Prüfer gefunden.",
     "reviewer": "Prüfer",
-    "selected": "ausgewählt.",
     "setADeadlineToKeepReviewersOnSchedule": "Legen Sie eine Frist fest, damit die Prüfer den Zeitplan einhalten.",
-    "emailReviewersWhenTheCampaignStarts": "Senden Sie den Prüfern eine E-Mail, wenn die Kampagne startet.",
     "cancel": "Abbrechen",
     "back": "Zurück",
     "next": "Als nächstes",
     "creating": "Erstellen...",
     "createReview": "Überprüfung erstellen",
-    "reviewersSelectedCount_one": "{{count}} Prüfer ausgewählt.",
-    "reviewersSelectedCount_other": "{{count}} Prüfer ausgewählt."
+    "oneReviewer": "Eine Prüfung hat einen Prüfer. Wenn Sie niemanden auswählen, sind Sie der Prüfer.",
+    "youDefault": "Sie (Standard)",
+    "coversPartnerStaff": "Geprüft werden alle Mitarbeitenden Ihres Partners. Personen aus Kundenorganisationen gehören nicht dazu.",
+    "coversOrganization": "Geprüft werden alle Personen in Ihrer Organisation.",
+    "emailReviewerWhenTheReviewStarts": "Den Prüfer per E-Mail benachrichtigen, wenn die Prüfung beginnt."
   },
   "accessReviewList": {
     "noDeadline": "Keine Frist",
@@ -2695,7 +2743,6 @@
     "noReviewerEmailsAvailableForNotifications": "Für Benachrichtigungen sind keine E-Mail-Adressen der Prüfer verfügbar",
     "unableToLaunchEmailNotification": "E-Mail-Benachrichtigung kann nicht gestartet werden",
     "reviewersEmailed": "Zugewiesener Prüfer per E-Mail benachrichtigt",
-    "assignedReviewerEmailedOnly": "Zugewiesener Prüfer per E-Mail benachrichtigt. Andere ausgewählte Prüfer wurden nicht per E-Mail benachrichtigt – eine Prüfung speichert nur einen zugewiesenen Prüfer.",
     "fallbackToMailClient": "{{reason}} Stattdessen wird Ihr E-Mail-Programm geöffnet.",
     "fallbackEmailNotConfigured": "E-Mail-Versand ist auf diesem Server nicht konfiguriert.",
     "fallbackNoReviewerEmail": "Für den zugewiesenen Prüfer ist keine E-Mail-Adresse hinterlegt.",
@@ -2720,7 +2767,11 @@
     "selfDecidedHint": "Vom betroffenen Benutzer selbst entschieden, da kein anderer Administrator die Prüfung übernehmen konnte (Ausnahme für einzigen Administrator).",
     "ownItemBlocked": "Sie können nicht über Ihren eigenen Zugriff entscheiden. Ein anderer Administrator mit Benutzerverwaltungsrechten muss diesen Eintrag prüfen.",
     "ownItemBlockedShort": "Anderer Prüfer erforderlich",
-    "ownItemSelfDecisionWarning": "Sie sind der einzige Administrator, der dies prüfen kann, und dürfen daher über Ihren eigenen Zugriff entscheiden. Dies wird als Selbstentscheidung protokolliert."
+    "ownItemSelfDecisionWarning": "Sie sind der einzige Administrator, der dies prüfen kann, und dürfen daher über Ihren eigenen Zugriff entscheiden. Dies wird als Selbstentscheidung protokolliert.",
+    "reviewCreated": "Zugriffsprüfung erstellt",
+    "reviewCompleted": "Zugriffsprüfung abgeschlossen",
+    "createdButNotNotified": "Die Prüfung wurde erstellt, aber der Prüfer wurde nicht benachrichtigt.",
+    "reviewerNotNotified": "Der Prüfer wurde über diese Prüfung nicht benachrichtigt."
   },
   "aiUsagePage": {
     "aIUsageBudget": "KI-Nutzung",
@@ -2791,7 +2842,11 @@
     "todaysCost": "Kosten heute",
     "monthlyCost": "Kosten im Monat",
     "messagesToday": "Nachrichten heute",
-    "tokensThisMonth": "Token in diesem Monat"
+    "tokensThisMonth": "Token in diesem Monat",
+    "usageLoadFailed": "Die KI-Nutzung konnte nicht geladen werden",
+    "sessionsLoadFailed": "Die KI-Sitzungen konnten nicht geladen werden",
+    "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
+    "noFlaggedSessions": "Keine markierten KI-Sitzungen"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -5432,35 +5487,26 @@
       "split": "Heute in {{org}} ausgegeben: {{total}} (Alarm-Einstufungen {{verdict}}, Alarm-Triage {{alertTriage}}, Wisp-Bewertungen {{assessment}}, andere Läufe {{other}}).",
       "total": "Heute in {{org}} ausgegeben: {{total}}.",
       "shareRule": "Alarm-Einstufungen, Alarm-Triage und Wisp-Bewertungen können jeweils bis zu {{percent}} % des Tagesbudgets nutzen. Erreicht eine davon ihren Anteil, wird nur dieser Typ abgelehnt; andere Läufe laufen weiter, bis das Tagesbudget aufgebraucht ist."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Speichern Sie die Änderungen an diesem Agenten oder wählen Sie Abbrechen, um sie zu verwerfen.",
+      "discardTitle": "Änderungen an diesem Agenten verwerfen?",
+      "discardMessage": "Ihre Änderungen wurden nicht gespeichert. Beim Schließen des Editors gehen sie und ein gerade bearbeiteter Zeitplan verloren.",
+      "discardConfirm": "Änderungen verwerfen",
+      "discardNewTitle": "Diesen neuen Agenten verwerfen?",
+      "discardNewMessage": "Der Agent wurde noch nicht erstellt. Beim Verlassen gehen alle Eingaben verloren.",
+      "leaveConfirm": "Dieser Agent enthält nicht gespeicherte Änderungen. Seite verlassen und Änderungen verwerfen?"
     }
   },
   "apiKeyForm": {
     "devicesRead": "Geräte: Lesen",
-    "viewDeviceInformationAndStatus": "Geräteinformationen und -status anzeigen",
     "devicesWrite": "Geräte: Schreiben",
-    "createUpdateAndDeleteDevices": "Geräte erstellen, aktualisieren und löschen",
-    "scriptsRead": "Skripte: Lesen",
-    "viewScriptsAndExecutionHistory": "Skripte und Ausführungsverlauf anzeigen",
-    "scriptsWrite": "Skripte: Schreiben",
-    "createAndModifyScripts": "Skripte erstellen und ändern",
-    "scriptsExecute": "Skripte: Ausführen",
-    "runScriptsOnDevices": "Skripte auf Geräten ausführen",
-    "alertsRead": "Warnungen: Lesen",
-    "viewAlertsAndNotifications": "Warnungen und Benachrichtigungen anzeigen",
-    "alertsWrite": "Warnungen: Schreiben",
-    "createAndManageAlertRules": "Alarmregeln erstellen und verwalten",
-    "reportsRead": "Berichte: Lesen",
-    "viewAndDownloadReports": "Berichte anzeigen und herunterladen",
-    "reportsWrite": "Berichte: Schreiben",
-    "createAndScheduleReports": "Berichte erstellen und planen",
     "aIRead": "KI: Lesen",
     "queryDevicesAlertsAndMetricsViaAIMCP": "Geräte, Alarme und Metriken über KI/MCP abfragen",
     "aIWrite": "KI: Schreiben",
     "createAutomationsAndManageAlertsViaAIMCP": "Automatisierungen erstellen und Alarme über KI/MCP verwalten",
     "aIExecute": "KI: Ausführen",
     "executeCommandsAndScriptsViaAIMCP": "Befehle und Skripte über KI/MCP ausführen",
-    "usersRead": "Benutzer: Lesen",
-    "viewUserInformation": "Benutzerinformationen anzeigen",
     "aPIKeyCreated": "API-Schlüssel erstellt",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Ihr neuer API-Schlüssel wurde erfolgreich erstellt.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "Dieser Schlüssel wird nur einmal angezeigt. Kopieren und sicher aufbewahren.",
@@ -5484,7 +5530,9 @@
     "createKey": "Schlüssel erstellen",
     "organization": "Organisation",
     "selectOrganization": "Organisation auswählen…",
-    "organizationRequired": "Wählen Sie die Organisation für diesen Schlüssel"
+    "organizationRequired": "Wählen Sie die Organisation für diesen Schlüssel",
+    "readCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten lesen",
+    "writeCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten ändern"
   },
   "apiKeyList": {
     "aPIKeys": "API-Schlüssel",
@@ -5508,13 +5556,13 @@
     "next": "Weiter",
     "allStatuses": "Alle Statuswerte",
     "createYourFirstAPIKeyToGetStarted": "Ersten API-Schlüssel erstellen.",
-    "tryAdjustingYourSearchOrFilters": "Suche oder Filter anpassen.",
     "active": "Aktiv",
     "revoked": "Widerrufen",
     "expired": "Abgelaufen",
     "statusFilterLabel": "API-Schlüsselstatus",
     "expires": "Läuft ab",
-    "neverExpires": "Niemals"
+    "neverExpires": "Niemals",
+    "organizationUnknown": "Name der Organisation nicht verfügbar"
   },
   "apiKeysPage": {
     "loadingAPIKeys": "API-Schlüssel werden geladen...",
@@ -5639,10 +5687,10 @@
     "close": "Schließen",
     "imported": "„{{name}}“ in den Katalog importiert",
     "importedWithoutCleanup": "Importiert „{{name}}“ – KI-Bereinigung war nicht verfügbar, der Originaltitel wurde beibehalten.",
-    "couldNotImportTheDistributorItem": "Der Händlerartikel konnte nicht importiert werden."
+    "couldNotImportTheDistributorItem": "Der Händlerartikel konnte nicht importiert werden.",
+    "markupNotRead": "Der Standardaufschlag konnte nicht gelesen werden. Der Startpreis ist der Listenpreis."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Die Komponenten und Preise dieses Artikels konnten nicht geladen werden. Öffnen Sie es erneut, um es vor dem Speichern noch einmal zu versuchen.",
     "pickAnOrganization": "Wählen Sie eine Organisation.",
     "enterAValidOverridePrice": "Geben Sie einen gültigen Überschreibungspreis ein.",
     "overrideSaved": "Überschreibung gespeichert",
@@ -5738,7 +5786,11 @@
     "frequencyAnnual": "Jährlich",
     "commitmentTerm": "Bindungsdauer (Monate)",
     "commitmentTermPlaceholder": "z. B. 12",
-    "commitmentTermRange": "Bindungsdauer: Geben Sie eine ganze Zahl von 1 bis 120 Monaten ein."
+    "commitmentTermRange": "Bindungsdauer: Geben Sie eine ganze Zahl von 1 bis 120 Monaten ein.",
+    "itemDetails": "Artikeldetails",
+    "detailNotRead": "Die Preise je Organisation und der Paketinhalt dieses Artikels konnten nicht gelesen werden",
+    "orgPricesUnknown": "Nicht bekannt: Die Preise je Organisation konnten nicht gelesen werden.",
+    "choicesNotRead": "Die Artikel, die Sie hinzufügen können, konnten nicht gelesen werden"
   },
   "catalogItemsTab": {
     "viewActive": "Aktiv",
@@ -5759,12 +5811,10 @@
     "importFromPax8": "Import aus Pax8",
     "addItem": "Artikel hinzufügen",
     "catalogFailedToLoad": "Der Katalog konnte nicht geladen werden.",
-    "tryAgain": "Versuchen Sie es erneut",
     "noArchivedItems": "Keine archivierten Elemente.",
     "buildYourCatalog": "Erstellen Sie Ihren Katalog",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Fügen Sie die von Ihnen verkauften Hardware-, Software- und Serviceartikel hinzu. Katalogartikel, Stromangebote, Verträge und Rechnungen.",
     "addYourFirstItem": "Fügen Sie Ihren ersten Artikel hinzu",
-    "noItemsMatchTheseFilters": "Keine Artikel entsprechen diesen Filtern.",
     "type": "Typ",
     "sKU": "SKU",
     "cost": "Kosten",
@@ -5776,7 +5826,6 @@
     "onInvoice": "auf Rechnung",
     "componentCost": "Komponentenkosten",
     "bundleMargin": "Bündelmarge",
-    "capNote": "Die ersten {{limit}} Artikel werden angezeigt. Verwenden Sie die Suche, um die Liste einzugrenzen.",
     "archiveItem": "Element archivieren",
     "rowActions": "Zeilenaktionen",
     "edit": "Bearbeiten",
@@ -5798,7 +5847,8 @@
     "marginUnavailable": "Marge nicht verfügbar",
     "marginUnavailableCostIn": "Kosten in {{currency}} — Marge nicht verfügbar",
     "marginUnknownMissingCost_one": "Marge unbekannt — {{count}} Komponente hat keine Kosten",
-    "marginUnknownMissingCost_other": "Marge unbekannt — {{count}} Komponenten haben keine Kosten"
+    "marginUnknownMissingCost_other": "Marge unbekannt — {{count}} Komponenten haben keine Kosten",
+    "listLabel": "Katalogartikel"
   },
   "catalogSettingsPage": {
     "productCatalog": "Produktkatalog",
@@ -5974,7 +6024,11 @@
     "removeTotpBackupDescription": "Sie melden sich weiterhin mit Ihrem Passkey an. Ihre Wiederherstellungscodes bleiben unverändert.",
     "removeTotpPrimaryDescription": "Ihr Passkey wird zu Ihrer primären Anmeldemethode. Ihre Wiederherstellungscodes bleiben unverändert.",
     "removeTotpConfirmWithPasskey": "Sie bestätigen mit Ihrem Passkey.",
-    "removing": "Entfernen..."
+    "removing": "Entfernen...",
+    "smsNoLongerAllowed": "Ihre Organisation lässt keine SMS-Codes mehr zu, daher kann keiner zum Ausschalten gesendet werden. Bitten Sie einen Administrator, Ihre Zwei-Faktor-Anmeldung zurückzusetzen.",
+    "smsPasskeysFirst": "Entfernen Sie zuerst Ihre Passkeys. Danach lassen sich die SMS-Codes deaktivieren.",
+    "smsSentToVerifiedPhone": "SMS-Codes werden an Ihr bestätigtes Telefon gesendet.",
+    "smsWillBeSentToVerifiedPhone": "SMS-Codes werden künftig an Ihr bestätigtes Telefon gesendet."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Import aus Pax8",
@@ -6021,7 +6075,6 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Setzen Sie die Produkttour zurück, um die Willkommens-Komplettlösung erneut anzuzeigen.",
     "restartTour": "Tour neu starten",
-    "failedToFetchUserData": "Benutzerdaten konnten nicht abgerufen werden",
     "failedToLoadProfileData": "Profildaten konnten nicht geladen werden",
     "profileUpdatedSuccessfully": "Profil erfolgreich aktualisiert",
     "avatarSavedButNameUpdateFailed": "Bildänderung gespeichert, aber dein Name konnte nicht aktualisiert werden: {{error}}",
@@ -6190,7 +6243,8 @@
     "inheritedFromParentRole": "Von der übergeordneten Rolle geerbt",
     "waitingForPermissionCatalog": "Warten auf das Laden des Berechtigungskatalogs",
     "summary": "{{filtered}} von {{total}} Rollen",
-    "typeFilterLabel": "Rollentyp"
+    "typeFilterLabel": "Rollentyp",
+    "inheritedPermissionsNotLoaded": "Die geerbten Berechtigungen konnten nicht geladen werden"
   },
   "roleSelector": {
     "currentRole": "Aktuelle Rolle",
@@ -6215,7 +6269,9 @@
     "failedToCloneRole": "Die Rolle konnte nicht geklont werden",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Die Rolle wurde geklont, aber das Anwenden der bearbeiteten Berechtigungen ist fehlgeschlagen. Bearbeiten Sie die neue Rolle, um es erneut zu versuchen.",
     "failedToDeleteRole": "Die Rolle konnte nicht gelöscht werden",
-    "anErrorOccurred": "Es ist ein Fehler aufgetreten"
+    "anErrorOccurred": "Es ist ein Fehler aufgetreten",
+    "roleClonedWithoutParent": "Rolle „{{name}}“ geklont, sie erbt aber nicht von der übergeordneten Rolle des Originals. Es fehlen: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Rolle „{{name}}“ geklont, sie erbt aber nicht von der übergeordneten Rolle des Originals. Sie hat alle Berechtigungen, die das Original jetzt hat."
   },
   "settingsSectionNav": {
     "settingsSection": "Abschnitt „Einstellungen“.",
@@ -6378,7 +6434,8 @@
     "providerUpdated": "Anbieter aktualisiert",
     "providerDeleted": "Anbieter gelöscht",
     "providerEnabled": "Anbieter aktiviert",
-    "providerDisabled": "Anbieter deaktiviert"
+    "providerDisabled": "Anbieter deaktiviert",
+    "loadDetailsFailed": "Die Einstellungen von {{name}} konnten nicht geladen werden"
   },
   "ssoCallbackAddress": {
     "title": "Weiterleitungs-URI",
@@ -6449,7 +6506,6 @@
     "description": "Beschreibung",
     "cancel": "Abbrechen",
     "imported": "Importiert {{name}}",
-    "failed": "gescheitert",
     "tDSYNNEXSettingsFailedToSave": "TD SYNNEX-Einstellungen konnten nicht gespeichert werden.",
     "tDSYNNEXConnectionTestFailed": "TD SYNNEX Verbindungstest fehlgeschlagen.",
     "tDSYNNEXItemImportFailed": "TD SYNNEX Artikelimport fehlgeschlagen.",
@@ -6596,7 +6652,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Dies sind Ihre partnerweiten SLA-Standardwerte. Jedes Ticket verwendet den spezifischsten SLA, der gilt – eine Überschreibung pro Ticket, dann seine Kategorie, dann eine Überschreibung der Organisation – und greift ansonsten auf diese Standardwerte zurück. Lassen Sie ein Feld leer, um die integrierte Standardeinstellung zu verwenden (nur „Dringend“ und „Hoch“).",
     "couldnTSavePrioritiesAndSLAsRetry": "Prioritäten und SLAs konnten nicht gespeichert werden. Wiederholen.",
     "saving": "Speichern…",
-    "save": "Speichern"
+    "save": "Speichern",
+    "slaTimeFormat": "Geben Sie Ziele in Minuten oder mit Stunden an, z. B. 4h oder 1h 30m.",
+    "slaTimeInvalid": "Keine Zeitangabe. Geben Sie Minuten oder Stunden und Minuten ein, z. B. 4h oder 1h 30m, höchstens ein Jahr."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status aktualisiert",
@@ -7349,6 +7407,14 @@
         "payment_in_flight": "Eine Zahlung der aufzulösenden Organisation ist noch in Bearbeitung. Warten Sie, bis sie abgeschlossen ist, und versuchen Sie die Zusammenführung dann erneut.",
         "lineage_depth": "Diese Organisationen wurden bereits zu oft zusammengeführt; diese Zusammenführung würde die maximale Tiefe des Zusammenführungsverlaufs überschreiten.",
         "entra_tenant_conflict": "Die aufzulösende Organisation hat einen nachgewiesenen Microsoft-Mandanten, und die verbleibende Organisation ist ebenfalls mit einem Microsoft-Mandanten verknüpft. Entfernen Sie eine der Mandantenverknüpfungen und versuchen Sie die Zusammenführung dann erneut."
+      },
+      "progressUnknown": {
+        "title": "Der Fortschritt der Zusammenführung konnte nicht gelesen werden",
+        "hint": "Die Zusammenführung läuft ohne dieses Fenster weiter. Sie können es schließen oder erneut versuchen, den Fortschritt zu lesen."
+      },
+      "progressNotFound": {
+        "title": "Das Ergebnis der Zusammenführung ist nicht bekannt",
+        "hint": "Der Server hat keine Aufzeichnung dieser Zusammenführung mehr. Schließen Sie dieses Fenster und prüfen Sie die Organisationsliste."
       }
     },
     "archive": {
@@ -7407,7 +7473,8 @@
       "loadAppliedPolicies": "Die Richtlinien, die hier ebenfalls gelten, konnten nicht geladen werden",
       "saveSite": "Standort konnte nicht gespeichert werden",
       "assignPolicy": "Richtlinie konnte nicht zugewiesen werden",
-      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden"
+      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden",
+      "loadPolicyChoices": "Die auswählbaren Richtlinien konnten nicht geladen werden"
     },
     "saveStatus": {
       "unsaved": "Nicht gespeicherte Änderungen",
@@ -7741,7 +7808,9 @@
     "ownerScope": {
       "legend": "Gilt für",
       "allOrganizations": "Alle Organisationen (partnerweit)",
-      "thisOrganizationOnly": "Nur diese Organisation"
+      "thisOrganizationOnly": "Nur diese Organisation",
+      "oneOrganizationOnly": "Nur eine Organisation",
+      "chooseOrganization": "Organisation wählen"
     },
     "actions": {
       "add": "Benutzerdefiniertes Feld hinzufügen",
@@ -7758,9 +7827,12 @@
       "nameRequired": "Name ist erforderlich",
       "keyRequired": "Feldschlüssel ist erforderlich",
       "keyFormat": "Der Feldschlüssel muss mit einem Buchstaben beginnen und darf nur Kleinbuchstaben, Zahlen und Unterstriche enthalten",
-      "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten",
+      "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten mit Bezeichnung und Wert",
       "save": "Das benutzerdefinierte Feld konnte nicht gespeichert werden",
-      "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden"
+      "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden",
+      "organizationRequired": "Wählen Sie die Organisation, für die dieses Feld gilt.",
+      "organizationUnknown": "Die Organisation konnte nicht ermittelt werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      "limitsContradict": "Das Minimum darf nicht größer als das Maximum sein."
     },
     "empty": {
       "filtered": "Keine benutzerdefinierten Felder entsprechen Ihren Filtern",
@@ -7825,7 +7897,8 @@
       "deviceTypesHelp": "Leer lassen, um es auf allen Gerätetypen anzuzeigen",
       "requiredField": "Erforderliches Feld",
       "scriptWrite": "Skripten erlauben, dieses Feld zu beschreiben",
-      "scriptWriteHelp": "Skripte, die auf einem Gerät ausgeführt werden, können dieses Feld setzen, indem sie ::breeze:custom-fields:: {\"key\": \"value\"} ausgeben. Der Wert erscheint auch in der gespeicherten Ausgabe des Skripts – schreiben Sie damit niemals ein Geheimnis."
+      "scriptWriteHelp": "Skripte, die auf einem Gerät ausgeführt werden, können dieses Feld setzen, indem sie ::breeze:custom-fields:: {\"key\": \"value\"} ausgeben. Der Wert erscheint auch in der gespeicherten Ausgabe des Skripts – schreiben Sie damit niemals ein Geheimnis.",
+      "minLength": "Minimale Länge (optional)"
     },
     "delete": {
       "title": "Benutzerdefiniertes Feld löschen",
@@ -7903,7 +7976,7 @@
   },
   "userList": {
     "title": "Benutzer",
-    "description": "Verwalten Sie Zugriff, Rollen und Aktivitäten für Ihre Organisation.",
+    "description": "Zugriff und Rollen verwalten.",
     "actions": {
       "invite": "Benutzer einladen",
       "resendInvite": "Einladung erneut senden",
@@ -7933,7 +8006,11 @@
       "suspended": "Suspendiert",
       "pending": "Ausstehend"
     },
-    "empty": "Keine Benutzer entsprechen Ihrer Suche."
+    "empty": "Keine Benutzer entsprechen Ihrer Suche.",
+    "partnerTitle": "Partner-Mitarbeiter",
+    "partnerDescription": "Die Personen Ihres eigenen Teams, unabhängig vom ausgewählten Kunden. Benutzer eines Kunden sind hier nicht aufgeführt.",
+    "organizationTitle": "Benutzer der Organisation",
+    "organizationDescription": "Die Personen, die sich für diese Organisation anmelden, mit Rolle und letzter Anmeldung."
   },
   "usersPage": {
     "loading": "Benutzer werden geladen...",
@@ -8069,8 +8146,7 @@
       "save": "Speichern",
       "cancel": "Abbrechen",
       "edit": "Variable bearbeiten",
-      "delete": "Variable löschen",
-      "confirmDelete": "Bestätigen"
+      "delete": "Variable löschen"
     },
     "fields": {
       "key": "Schlüssel",
@@ -8119,6 +8195,18 @@
       "saveFailed": "Variable konnte nicht gespeichert werden",
       "deleted": "Variable gelöscht",
       "deleteFailed": "Variable konnte nicht gelöscht werden"
+    },
+    "delete": {
+      "title": "{{name}} löschen?",
+      "message": "Der gespeicherte Wert wird entfernt und kann nicht wiederhergestellt werden. Ein Skript, das die Variable verwendet, schlägt fehl, sofern für die Organisation des Geräts kein anderer Wert gilt.",
+      "usageLoading": "Es wird geprüft, welche Skripte sie verwenden…",
+      "usageUnknown": "Es konnte nicht geprüft werden, welche Skripte diese Variable verwenden.",
+      "usageNone": "Kein für Sie sichtbares Skript verwendet diese Variable.",
+      "usedBy_one": "{{count}} Skript verwendet diese Variable:",
+      "usedBy_other": "{{count}} Skripte verwenden diese Variable:",
+      "moreScripts_one": "und {{count}} weiteres",
+      "moreScripts_other": "und {{count}} weitere",
+      "packagesNote": "Auch Softwarepakete können Variablen verwenden; sie werden hier nicht geprüft."
     }
   },
   "officeAddinBindings": {
@@ -9448,5 +9536,10 @@
       "saveError": "Hinweis konnte nicht gespeichert werden",
       "loadFailed": "Hinweis konnte nicht geladen werden"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Diese Einstellungen werden gespeichert, aber noch nicht verwendet: Breeze versendet nichts mit den hier angegebenen Einstellungen für Absender, Mailserver, Slack, Webhooks und Warnungstypen. Warnungen werden über die Benachrichtigungskanäle versendet.",
+    "link": "Warnungszustellung öffnen",
+    "partnerText": "Die Einstellungen für Absender, Mailserver und Slack werden hier gespeichert, aber noch nicht verwendet: Breeze versendet nichts damit. Die Pushover-Einstellungen werden verwendet. Warnungen werden über die Benachrichtigungskanäle versendet."
   }
 }

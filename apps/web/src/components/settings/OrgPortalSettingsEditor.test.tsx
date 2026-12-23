@@ -186,9 +186,25 @@ describe('OrgPortalSettingsEditor', () => {
     const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
     expect(patchCall).toBeDefined();
     const body = JSON.parse(String(patchCall![1]!.body));
-    expect(body.enableTickets).toBe(false);
-    expect(body.supportEmail).toBeNull();
-    expect(body.welcomeMessage).toBe('Welcome!');
+    expect(body).toEqual({ enableTickets: false, supportEmail: null });
+  });
+
+  it('sends only what was changed, and keeps what is edited while the save runs', async () => {
+    mockApi();
+    const onSaving = vi.fn();
+    render(<OrgPortalSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSaving={onSaving} onSave={onSave} />);
+    const phone = (await screen.findByTestId('org-portal-support-phone')) as HTMLInputElement;
+    expect(screen.getByTestId('org-portal-save')).toBeDisabled();
+    fireEvent.change(phone, { target: { value: '555' } });
+    fireEvent.click(screen.getByTestId('org-portal-save'));
+    expect(onSaving).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('org-portal-toggle-enableTickets'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId('org-portal-save'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    const bodies = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(String(init!.body)));
+    expect(bodies).toEqual([{ supportPhone: '555' }, { enableTickets: false }]);
+    expect(screen.getByTestId('org-portal-save')).toBeDisabled();
   });
 
   it('refetches the Customer view preview after a successful save (stale-preview fix)', async () => {
@@ -287,7 +303,7 @@ describe('OrgPortalSettingsEditor', () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
-    expect(JSON.parse(String(patchCall![1]!.body))).toMatchObject({ enableSupportUsage: true, enableHourBlock: true });
+    expect(JSON.parse(String(patchCall![1]!.body))).toEqual({ enableHourBlock: true });
   });
 
   it('turning Support usage off also turns Support hours off', async () => {
@@ -311,7 +327,29 @@ describe('OrgPortalSettingsEditor', () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
-    expect(JSON.parse(String(patchCall![1]!.body))).toMatchObject({ enableHourBlock: false });
+    expect(JSON.parse(String(patchCall![1]!.body))).toEqual({ enableHourBlock: false });
+
+    // What was saved is what is stored now: switched on again, it is sent.
+    await waitFor(() => expect(screen.getByTestId('org-portal-save')).toBeDisabled());
+    fireEvent.click(screen.getByTestId('org-portal-toggle-enableSupportUsage'));
+    const hours = screen.getByTestId('org-portal-toggle-enableHourBlock') as HTMLInputElement;
+    if (!hours.checked) fireEvent.click(hours);
+    fireEvent.click(screen.getByTestId('org-portal-save'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').at(-1)!;
+    expect(JSON.parse(String(last[1]!.body))).toEqual({ enableSupportUsage: true, enableHourBlock: true });
+  });
+
+  it('a change that is taken back leaves nothing to save and nothing unsaved', async () => {
+    mockApi();
+    render(<OrgPortalSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+    const tickets = await screen.findByTestId('org-portal-toggle-enableTickets');
+    fireEvent.click(tickets);
+    fireEvent.click(tickets);
+    fireEvent.click(screen.getByTestId('org-portal-save'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+    expect(screen.getByTestId('org-portal-save')).toBeDisabled();
   });
 
   it.each(['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'])(
@@ -502,9 +540,8 @@ describe('OrgPortalSettingsEditor', () => {
       ([, init]) => init?.method === 'PATCH',
     );
     expect(patchCall).toBeDefined();
-    expect(JSON.parse(String(patchCall![1]!.body))).toMatchObject({
+    expect(JSON.parse(String(patchCall![1]!.body))).toEqual({
       enableDevices: true,
-      enableSelfService: false,
       enableDashboard: true,
       enableSecurity: true,
       enableBackups: true,
@@ -516,7 +553,6 @@ describe('OrgPortalSettingsEditor', () => {
       enableHardwareHealth: true,
       enableHardwareInventory: true,
       enablePerformanceMetrics: true,
-      enableSoftwareInventory: false,
       enableNetworkVisibility: true,
       enableEdrVisibility: true,
     });
@@ -534,7 +570,7 @@ describe('OrgPortalSettingsEditor', () => {
       return makeJsonResponse({ data: SETTINGS });
     });
     render(<OrgPortalSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
-    await waitFor(() => expect(screen.getByTestId('org-portal-save')).toBeInTheDocument());
+    fireEvent.click(await screen.findByTestId('org-portal-toggle-enableTickets'));
     fireEvent.click(screen.getByTestId('org-portal-save'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(onSave).not.toHaveBeenCalled();

@@ -1894,6 +1894,8 @@ describe('ApprovalsInbox — organization filter, search, and sort (findings #1)
     expect(order).toEqual(['approval-row-soon', 'approval-row-later']);
 
     fireEvent.click(screen.getByTestId('approvals-sort-newest'));
+    // The server orders the list, so the new order is a new read.
+    await screen.findByTestId('approval-row-later');
 
     order = screen.getAllByTestId(/^approval-row-/).map((el) => el.getAttribute('data-testid'));
     expect(order).toEqual(['approval-row-later', 'approval-row-soon']);

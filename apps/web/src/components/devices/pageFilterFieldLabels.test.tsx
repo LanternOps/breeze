@@ -91,14 +91,32 @@ describe('every page builds its filter fields from a listed factory', () => {
     expect(exported.filter((name) => !(name in FACTORIES))).toEqual([]);
   });
 
+  /**
+   * Shared parts that hand on the fields their caller gave them; they are no
+   * page and name no field themselves. One exact expression per file, so any
+   * other inline use there still fails, and no page belongs here.
+   */
+  const HANDED_ON: Record<string, string> = {
+    // The shared filter bar's Advanced editor: the page's `fields` that its source supports, copied from a readonly list.
+    'components/shared/filter/AdvancedFilter.tsx': '[...lookup.offered]',
+    // The rule editor: the fields its caller offers at one row, or all of the caller's.
+    'components/filters/ConditionGroup.tsx': 'fieldsAt?.([...path, index], condition) ?? filterFields',
+  };
+
   it('each list is handed its filter fields by name, never inline', () => {
     const offenders: string[] = [];
+    const handedOn: string[] = [];
     for (const path of sources) {
+      const file = relative(root, path);
       for (const m of readFileSync(path, 'utf8').matchAll(/filterFields=\{([^}]*)\}/g)) {
-        if (!/^\s*\w+\s*$/.test(m[1]!)) offenders.push(`${relative(root, path)}: ${m[1]}`);
+        if (/^\s*\w+\s*$/.test(m[1]!)) continue;
+        if (HANDED_ON[file] === m[1]!.trim()) handedOn.push(file);
+        else offenders.push(`${file}: ${m[1]}`);
       }
     }
     expect(offenders).toEqual([]);
+    // Each exception is still in use, once.
+    expect(handedOn.sort()).toEqual(Object.keys(HANDED_ON).sort());
   });
 
   it('each page computes its filterFields from a listed factory, not inline', () => {

@@ -663,6 +663,18 @@ describe('backup dashboard routes', () => {
       expect(data.attentionItems).toHaveLength(20);
       expect(data.attentionItems[0]).toMatchObject({ configId: CONFIG_ID, failingDevices: 25 });
       expect(data.attentionItems[1]).toMatchObject({ configId: OTHER_CONFIG_ID, failingDevices: 2 });
+      // 27 failing devices and the two destinations.
+      expect(data).toMatchObject({ attentionTotal: 29, attentionTotalIsMinimum: false });
+    });
+
+    it('counts a large backup in parts once, also when its failed item is past the cap (#14633)', async () => {
+      const large = (deviceId: string) => ({ deviceId, name: deviceId, severity: 'warning', stalled: false });
+      getLargeBackupAttentionMock.mockResolvedValueOnce([large('m24'), large('no-failure')]);
+      const data = await dashboardWith(Array.from({ length: 25 }, (_, n) =>
+        row({ deviceId: `m${n}`, completedAt: new Date(Date.now() - 1000 * n), createdAt: new Date(Date.now() - 1000 * n) })));
+      expect(data.attentionItems).toHaveLength(20);
+      // 25 failing devices, their destination, and the one device without a failed backup.
+      expect(data).toMatchObject({ attentionTotal: 27, attentionTotalIsMinimum: false });
     });
 
     it('does not blame the destination for Breeze API refusals or ended sessions', async () => {
@@ -1706,6 +1718,32 @@ describe('backup dashboard routes', () => {
       expect(data.overdueDevices).toMatchObject([{ id: DEVICE_ID, lastBackup: null, seeding: true }]);
     });
 
+    it('says how many devices are overdue when the list is cut (F17)', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce(
+        Array.from({ length: 23 }, (_, n) => ({ deviceId: `overdue-${n}`, configId: 'config-1', featureLinkId: 'feature-1' })),
+      );
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.overdueDevices).toHaveLength(20);
+      expect(data.overdueTotal).toBe(23);
+    });
+
+    it('does not call the alert total exact when a read behind it failed (F17)', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      getProviderAttentionItemsMock.mockRejectedValueOnce(new Error('down'));
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data).toMatchObject({ attentionError: true, attentionTotalIsMinimum: true });
+    });
+
+    it.each([[3, 3, false], [20, 20, true]])('says how many alerts there are with %i from the provider (F17)', async (found, total, atLeast) => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      getProviderAttentionItemsMock.mockResolvedValueOnce(
+        Array.from({ length: found }, (_, n) => ({ id: `provider:${n}`, title: 't', description: 'd', severity: 'critical' })),
+      );
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      // The provider read stops at its limit: with that many there may be more.
+      expect(data).toMatchObject({ attentionTotal: total, attentionTotalIsMinimum: atLeast });
+    });
+
     it('lists an assigned device with no fresh backup under overdueDevices', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([
         { deviceId: DEVICE_ID, configId: 'config-1', featureLinkId: 'feature-1' },
@@ -1805,6 +1843,36 @@ describe('backup dashboard routes', () => {
       const body = await res.json();
       // Degraded, but never an implied all-clear.
       expect(body.data.attentionError).toBe(true);
+      expect(body.data.overdueError).toBe(true);
+    });
+
+    it('says the overdue list is unknown when the assigned devices could not be read', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      resolveAllBackupAssignedDevicesMock.mockRejectedValueOnce(new Error('boom'));
+
+      const body = await (await app.request('/backup/dashboard')).json();
+
+      expect(body.data.overdueDevices).toEqual([]);
+      expect(body.data.overdueError).toBe(true);
+      errSpy.mockRestore();
+    });
+
+    it('does not call the overdue list unknown when it was worked out', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      const body = await (await app.request('/backup/dashboard')).json();
+      expect(body.data.overdueError).toBe(false);
+    });
+
+    it('names an overdue device that is in none of the recent jobs', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([{ deviceId: DEVICE_ID, configId: 'config-1' }]);
+      selectMock.mockImplementation((...args: unknown[]) => {
+        const fields = (args[0] ?? {}) as Record<string, unknown>;
+        return chainMock(Object.keys(fields).join() === 'id,displayName,hostname'
+          ? [{ id: DEVICE_ID, displayName: null, hostname: 'file-server' }]
+          : []);
+      });
+      const body = await (await app.request('/backup/dashboard')).json();
+      expect(body.data.overdueDevices).toMatchObject([{ id: DEVICE_ID, name: 'file-server' }]);
     });
   });
 });

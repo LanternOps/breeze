@@ -33,6 +33,8 @@ import { formatNumber } from '@/lib/i18n/format';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ErrorState } from '../shared/states/ErrorState';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { Dialog } from '../shared/Dialog';
 import {
   stashSsoReauthIntent,
@@ -97,6 +99,8 @@ type User = {
   // backup beside a primary passkey (GET /users/me). Absent = unknown, which
   // reads as "not enrolled" everywhere below (no authenticator proof offered).
   totpEnrolled?: boolean;
+  // Last digits of the number that receives the codes, when the factor is SMS.
+  phoneLast4?: string | null;
   preferences?: UserPreferences;
 };
 
@@ -260,6 +264,10 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   const { t } = useTranslation('settings');
   const [user, setUser] = useState<User | null>(initialUser ?? null);
   const [isLoadingUser, setIsLoadingUser] = useState(!initialUser);
+  // Without the account there is nothing true to say about its sign-in factors.
+  const [userLoadError, setUserLoadError] = useState<LoadError | null>(null);
+  // The sign-in ended: the redirect is on its way and there is no account to show.
+  const [sessionEnded, setSessionEnded] = useState(false);
   const [profileError, setProfileError] = useState<string | undefined>();
   const [profileSuccess, setProfileSuccess] = useState<string | undefined>();
   const [tourResetMsg, setTourResetMsg] = useState<string | undefined>();
@@ -335,6 +343,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   // `totpAllowed`: live policy, read once for the one state it decides (a
   // passkey primary with no authenticator yet). Unknown = offer the flow.
   const [totpAllowed, setTotpAllowed] = useState<boolean | undefined>();
+  const [smsAllowed, setSmsAllowed] = useState<boolean | undefined>();
   const totpPolicyRequested = useRef(false);
   const [totpBackupGrant, setTotpBackupGrant] = useState<RetryableGrant | null>(null);
   const [totpRemoveGrant, setTotpRemoveGrant] = useState<RetryableGrant | null>(null);
@@ -369,32 +378,36 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
       : resolvedAvatarUrl ?? '';
   const canRemoveAvatar = Boolean(user?.avatarUrl && avatarChange?.kind !== 'remove');
 
-  useEffect(() => {
-    if (initialUser) return;
-
-    const fetchUser = async () => {
-      try {
-        setIsLoadingUser(true);
-        const response = await fetchWithAuth('/users/me');
-        if (!response.ok) {
-          if (response.status === 401) {
-            void navigateTo('/login', { replace: true });
-            return;
-          }
-          throw new Error(t('profilePage.failedToFetchUserData'));
+  const fetchUser = useCallback(async () => {
+    try {
+      setIsLoadingUser(true);
+      setSessionEnded(false);
+      const response = await fetchWithAuth('/users/me');
+      if (!response.ok) {
+        if (response.status === 401) {
+          setSessionEnded(true);
+          void navigateTo('/login', { replace: true });
+          return;
         }
-        const userData = await response.json();
-        setUser(userData);
-        reset({ name: userData.name ?? '' });
-      } catch {
-        setProfileError(t('profilePage.failedToLoadProfileData'));
-      } finally {
-        setIsLoadingUser(false);
+        setUserLoadError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+        return;
       }
-    };
+      const userData = await response.json();
+      setUser(userData);
+      setUserLoadError(null);
+      reset({ name: userData.name ?? '' });
+    } catch (err) {
+      const loadError = loadErrorFromThrown(err);
+      if (!loadError) setSessionEnded(true);
+      setUserLoadError(loadError);
+    } finally {
+      setIsLoadingUser(false);
+    }
+  }, [reset]);
 
-    fetchUser();
-  }, [initialUser, reset]);
+  useEffect(() => {
+    if (!initialUser) void fetchUser();
+  }, [initialUser, fetchUser]);
 
   const loadPasskeys = useCallback(async () => {
     try {
@@ -666,19 +679,25 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   // for a passkey primary with no authenticator — and nothing else, so it is
   // read only in that state, once. A failure leaves it unknown: the add flow
   // is offered and `/auth/mfa/setup` answers 403 if the policy says no.
-  const needsTotpPolicy = user?.mfaEnabled === true && user.mfaMethod === 'passkey' && user.totpEnrolled !== true;
+  // Somebody who signs in with SMS codes needs it too: without SMS in the policy
+  // no code can be sent, so the factor cannot be turned off here.
+  const needsMethodPolicy = user?.mfaEnabled === true
+    && (user.mfaMethod === 'sms' || (user.mfaMethod === 'passkey' && user.totpEnrolled !== true));
   useEffect(() => {
-    if (!needsTotpPolicy || totpPolicyRequested.current) return;
+    if (!needsMethodPolicy || totpPolicyRequested.current) return;
     totpPolicyRequested.current = true;
     void (async () => {
       try {
         const result = await apiGetMfaEnrollmentOptions();
-        if (result.success) setTotpAllowed(result.options.allowedMethods.totp);
+        if (result.success) {
+          setTotpAllowed(result.options.allowedMethods.totp);
+          setSmsAllowed(result.options.allowedMethods.sms);
+        }
       } catch {
         // Unknown — see above.
       }
     })();
-  }, [needsTotpPolicy]);
+  }, [needsMethodPolicy]);
 
   // Consume an `#ssoReauthGrant=<id>` handed back by the SSO callback: the user
   // has just re-proved their identity at the IdP. The fragment is stripped as
@@ -1810,7 +1829,22 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     setPasskeyError(undefined);
   };
 
-  if (isLoadingUser) {
+  if (userLoadError && !user) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-8">
+        <h1 className="text-xl font-semibold tracking-tight">{t('profilePage.profileSettings')}</h1>
+        <ErrorState
+          title={t('profilePage.failedToLoadProfileData')}
+          message={userLoadError.message}
+          onRetry={userLoadError.retryable ? () => { void fetchUser(); } : undefined}
+          busy={isLoadingUser}
+          testId="profile-load-error"
+        />
+      </div>
+    );
+  }
+
+  if (isLoadingUser || (sessionEnded && !user)) {
     return (
       <div className="flex u-min-h-px-400 items-center justify-center">
         <div className="text-sm text-muted-foreground">{t('profilePage.loadingProfile')}</div>
@@ -1988,7 +2022,9 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         ssoReauthGrantAvailable={hasSsoReauthGrant}
         totpEnrolled={user?.totpEnrolled}
         totpAllowed={totpAllowed}
+        smsDisallowed={smsAllowed === false}
         passkeyCount={passkeys.length}
+        phoneLast4={user?.phoneLast4 ?? undefined}
         onRemoveTotp={handleRemoveTotp}
         qrCodeDataUrl={qrCodeDataUrl}
         totpSecret={totpSecret}

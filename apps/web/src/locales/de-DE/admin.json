@@ -113,7 +113,7 @@
       "noReasonGiven": "Keine Begründung angegeben",
       "review": "Prüfen",
       "pagination": {
-        "showing": "{{from}}–{{to}} werden angezeigt",
+        "showing": "{{from}}–{{to}} von {{total}} werden angezeigt",
         "previous": "Zurück",
         "next": "Weiter"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "„{{name}}“ aus dem Katalog löschen?",
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "generic": "Ein Fehler ist aufgetreten",
         "queueTestStatus": "Test konnte nicht eingereiht werden ({{status}})",
         "queueTest": "Test konnte nicht eingereiht werden",
         "deleteEntry": "Eintrag konnte nicht gelöscht werden",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "generic": "Ein Fehler ist aufgetreten",
         "createEntry": "Anbieter konnte nicht erstellt werden",
         "createRevision": "Revision konnte nicht erstellt werden",
         "activate": "Revision konnte nicht aktiviert werden",
         "setStatus": "Status konnte nicht aktualisiert werden",
-        "verify": "Verifizierungsanfrage fehlgeschlagen"
+        "verify": "Verifizierungsanfrage fehlgeschlagen",
+        "loadModels": "Die zuordenbaren Modelle konnten nicht geladen werden"
       },
       "notice": {
         "entryCreated": "Anbieter „{{name}}“ erstellt.",
@@ -506,7 +505,8 @@
         "submit": "Revision erstellen",
         "cancel": "Abbrechen",
         "errors": {
-          "noModelsMapped": "Ordnen Sie mindestens ein Modell zu, bevor Sie eine Revision erstellen."
+          "noModelsMapped": "Ordnen Sie mindestens ein Modell zu, bevor Sie eine Revision erstellen.",
+          "priceMissing": "Geben Sie jeden Preis als ganze Zahl in Cent ein. Geben Sie 0 nur ein, wenn das Modell nichts kostet."
         }
       },
       "verifyForm": {
@@ -893,6 +893,24 @@
         "loading": "Prompt-Varianten werden geladen…",
         "empty": "Keine Prompt-Varianten registriert.",
         "error": "Der Bericht zu den Prompt-Varianten konnte nicht geladen werden."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Weitere Partner konnten nicht geladen werden"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} wurde gesperrt",
+      "unsuspended": "Die Sperre von {{domain}} wurde aufgehoben",
+      "forceReleased": "{{domain}} wurde zwangsweise freigegeben",
+      "suspendConfirm": {
+        "title": "{{domain}} sperren?",
+        "message": "E-Mails, die {{partner}} über {{domain}} sendet, werden ab sofort zurückgehalten und nicht versendet. Sie können erst wieder versendet werden, wenn Sie die Sperre der Domain aufheben.",
+        "confirm": "Sperren"
+      },
+      "releaseConfirm": {
+        "title": "{{domain}} zwangsweise freigeben?",
+        "message": "Breeze gibt damit den Anspruch auf {{domain}} auf und entfernt die Zeile für {{partner}}. Das kann nicht rückgängig gemacht werden.",
+        "confirm": "Zwangsweise freigeben"
       }
     }
   },
@@ -1335,7 +1353,8 @@
         "today": "Heute",
         "last7Days": "Letzte 7 Tage",
         "last30Days": "Letzte 30 Tage",
-        "custom": "Benutzerdefiniert"
+        "custom": "Benutzerdefiniert",
+        "any": "Beliebiger Zeitraum"
       },
       "actions": {
         "login": "Anmeldung",
@@ -1372,13 +1391,13 @@
         "details": "Einzelheiten:",
         "ip": "IP:",
         "userAgent": "User-Agent:",
-        "session": "Sitzung:"
+        "session": "Sitzung:",
+        "result": "Ergebnis:"
       }
     },
     "auditLogViewer": {
       "title": "Auditprotokoll",
       "description": "Benutzeraktionen, sensible Vorgänge und Systemänderungen nachverfolgen.",
-      "retry": "Erneut versuchen",
       "filters": "Filter",
       "clear": "Löschen",
       "exportLogs": "Protokolle exportieren",
@@ -1386,8 +1405,7 @@
       "viewDetails": "Details anzeigen",
       "errors": {
         "export": "Audit-Protokolle konnten nicht exportiert werden",
-        "fetch": "Auditprotokolle konnten nicht abgerufen werden",
-        "load": "Auditprotokolle konnten nicht geladen werden"
+        "fetch": "Auditprotokolle konnten nicht abgerufen werden"
       },
       "columns": {
         "timestamp": "Zeitstempel",
@@ -1395,7 +1413,8 @@
         "action": "Aktion",
         "resource": "Ressource",
         "details": "Details",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Ergebnis"
       },
       "expanded": {
         "fullDetails": "Vollständige Details",
@@ -1412,6 +1431,19 @@
         "previous": "Zurück",
         "page": "Seite {{page}}",
         "next": "Weiter"
+      },
+      "results": {
+        "success": "Erfolgreich",
+        "failure": "Fehlgeschlagen",
+        "denied": "Verweigert"
+      },
+      "object": "Auditprotokolle",
+      "exportCut": "{{total}} Zeilen entsprechen der Auswahl. Der Export schreibt nur die neuesten {{limit}} und vermerkt das in der Datei. Filtern Sie nach einem kürzeren Zeitraum, um den Rest zu erhalten.",
+      "exportLimit": "Ein Export schreibt höchstens die neuesten {{limit}} Zeilen. Gibt es mehr Treffer, steht das in der Datei.",
+      "timeout": {
+        "addDates": "Mit einem Zeitraum geht die Suche schneller.",
+        "lastSevenDays": "Die letzten 7 Tage anzeigen",
+        "shortenDates": "Wählen Sie einen kürzeren Zeitraum, damit die Suche schneller geht."
       }
     },
     "userActivityReport": {
@@ -1543,10 +1575,6 @@
       "hp_warranty_collection": {
         "name": "HP-Garantieerfassung",
         "description": "HP-Garantiedetails vom Gerät erfassen."
-      },
-      "remote_multi_monitor": {
-        "name": "Bildschirmauswahl (Viewer)",
-        "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
       }
     }
   },

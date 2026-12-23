@@ -13,6 +13,8 @@ import {
 import type { TFunction } from 'i18next';
 import { cn } from '@/lib/utils';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { RestoreStartUnknown, useUnansweredRestore } from './useUnansweredRestore';
 import {
   isUnattestedRestoreStepUp,
   suppressUnattestedRestoreStepUpToast,
@@ -23,13 +25,15 @@ import SnapshotIntegrityBadge from './SnapshotIntegrityBadge';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import { formatNumber } from '@/lib/i18n/format';
-import VMRestoreSpecsStep from './VMRestoreSpecsStep';
+import VMRestoreSpecsStep, { type SpecsSource } from './VMRestoreSpecsStep';
+import { ErrorState } from '../shared/states/ErrorState';
 import VMRestoreConfirmStep from './VMRestoreConfirmStep';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import { isIncomplete } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
+import { showToast } from '../shared/Toast';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
@@ -124,6 +128,8 @@ type VMEstimate = {
   recommendedCpu?: number;
   requiredDiskGb?: number;
 };
+
+const SUGGESTED_SPECS = { memoryMB: 4096, cpuCount: 2, diskGB: 80 };
 
 type RestoreMode = 'full' | 'instant' | 'rebuild';
 
@@ -252,16 +258,17 @@ function RestoreModeOptions({
 
 // ── Component ─────────────────────────────────────────────────────
 
-export default function VMRestoreWizard() {
+export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   const { t } = useTranslation('backup');
   const [stepId, setStepId] = useState<StepId>('snapshot');
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [deviceSearch, setDeviceSearch] = useState('');
   const [snapshotId, setSnapshotId] = useState('');
   const [targetDeviceId, setTargetDeviceId] = useState('');
-  const [memoryMB, setMemoryMB] = useState(4096);
-  const [cpuCount, setCpuCount] = useState(2);
-  const [diskGB, setDiskGB] = useState(80);
+  const [memoryMB, setMemoryMB] = useState(SUGGESTED_SPECS.memoryMB);
+  const [cpuCount, setCpuCount] = useState(SUGGESTED_SPECS.cpuCount);
+  const [diskGB, setDiskGB] = useState(SUGGESTED_SPECS.diskGB);
+  const [specsSource, setSpecsSource] = useState<SpecsSource>('suggested');
   const [vmName, setVmName] = useState('');
   const [virtualSwitch, setVirtualSwitch] = useState('');
   // The operator's pick; the mode in effect is derived below from what is available.
@@ -274,7 +281,7 @@ export default function VMRestoreWizard() {
   const [hypervVmName, setHypervVmName] = useState('');
   const [hypervSwitchName, setHypervSwitchName] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [snapshotsFailed, setSnapshotsFailed] = useState(false);
   const [restoreError, setRestoreError] = useState<string>();
   const [restoreSuccess, setRestoreSuccess] = useState<string>();
   const [restoring, setRestoring] = useState(false);
@@ -320,56 +327,77 @@ export default function VMRestoreWizard() {
   const prevStep = () => setStepId(steps[Math.max(stepIndex - 1, 0)]);
 
   // Fetch snapshots; target hosts are loaded by the shared device-options contract.
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const snapRes = await fetchWithAuth('/backup/snapshots');
-
-        if (snapRes.ok) {
-          const payload = await snapRes.json();
-          const data = asList(payload);
-          const snapshotRows = Array.isArray(data) ? data : [];
-          setSnapshots(
-            snapshotRows.map((snapshot) => {
-              const row = (snapshot ?? {}) as Snapshot & { createdAt?: string };
-              return {
-                ...row,
-                timestamp: row.timestamp ?? row.createdAt,
-              };
-            })
-          );
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load data');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
+  const fetchSnapshots = useCallback(async () => {
+    setLoading(true);
+    setSnapshotsFailed(false);
+    try {
+      const snapRes = await fetchWithAuth('/backup/snapshots');
+      if (!snapRes.ok) throw new Error(`HTTP ${snapRes.status}`);
+      const data = asList(await snapRes.json());
+      const snapshotRows = Array.isArray(data) ? data : [];
+      setSnapshots(
+        snapshotRows.map((snapshot) => {
+          const row = (snapshot ?? {}) as Snapshot & { createdAt?: string };
+          return {
+            ...row,
+            timestamp: row.timestamp ?? row.createdAt,
+          };
+        })
+      );
+    } catch (err) {
+      console.error('Failed to load snapshots', err);
+      setSnapshotsFailed(true);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void fetchSnapshots();
+  }, [fetchSnapshots]);
+
+  // The API also answers with values when the backup holds no hardware profile;
+  // only a complete profile makes them measured.
+  const chips = selectedSnapshot ? hardwareChips(selectedSnapshot) : null;
+  const hardwareKnown = chips !== null && chips.cpuCores !== null && chips.memoryGb !== null && chips.diskGb !== null;
+  // The API raises the disk when the backup would not fit; it rounds each disk up.
+  const measuredDiskGb = (chips?.diskGb ?? 0) + (selectedSnapshot?.hardwareProfile?.disks?.length ?? 0);
 
   // Fetch VM estimate when snapshot is selected
   useEffect(() => {
     if (!snapshotId) return;
+    let current = true;
+    // The values of another snapshot say nothing about this one.
+    setMemoryMB(SUGGESTED_SPECS.memoryMB);
+    setCpuCount(SUGGESTED_SPECS.cpuCount);
+    setDiskGB(SUGGESTED_SPECS.diskGB);
+    setSpecsSource('loading');
     const fetchEstimate = async () => {
       try {
         const response = await fetchWithAuth(`/backup/restore/as-vm/estimate/${snapshotId}`);
-        if (response.ok) {
-          const payload = await response.json();
-          const est: VMEstimate = payload?.data ?? payload ?? {};
-          const nextMemory = est.memoryMb ?? est.recommendedMemoryMb;
-          const nextCpu = est.cpuCount ?? est.recommendedCpu;
-          const nextDisk = est.diskSizeGb ?? est.requiredDiskGb;
-          if (typeof nextMemory === 'number') setMemoryMB(nextMemory);
-          if (typeof nextCpu === 'number') setCpuCount(nextCpu);
-          if (typeof nextDisk === 'number') setDiskGB(nextDisk);
-        }
-      } catch {
-        // Use defaults
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = await response.json();
+        if (!current) return;
+        const est: VMEstimate = payload?.data ?? payload ?? {};
+        const nextMemory = est.memoryMb ?? est.recommendedMemoryMb;
+        const nextCpu = est.cpuCount ?? est.recommendedCpu;
+        const nextDisk = est.diskSizeGb ?? est.requiredDiskGb;
+        if (typeof nextMemory === 'number') setMemoryMB(nextMemory);
+        if (typeof nextCpu === 'number') setCpuCount(nextCpu);
+        if (typeof nextDisk === 'number') setDiskGB(nextDisk);
+        const complete = [nextMemory, nextCpu, nextDisk].every((value) => typeof value === 'number');
+        setSpecsSource(complete && hardwareKnown && nextDisk! <= measuredDiskGb ? 'measured' : 'suggested');
+      } catch (err) {
+        if (!current) return;
+        console.error('Failed to estimate the VM size', err);
+        setSpecsSource('suggested');
       }
     };
-    fetchEstimate();
-  }, [snapshotId]);
+    void fetchEstimate();
+    return () => {
+      current = false;
+    };
+  }, [snapshotId, hardwareKnown, measuredDiskGb]);
 
   const selectedDevice = deviceOptions.options.find((d) => d.id === targetDeviceId);
   const selectedRebuildHost = rebuildHostOptions.options.find((d) => d.id === rebuildHostDeviceId);
@@ -410,6 +438,10 @@ export default function VMRestoreWizard() {
       ? Boolean(snapshotId && rebuildHostDeviceId && outputPathValid && rebuildHostOptions.canSubmit)
       : mode !== null && Boolean(snapshotId && targetDeviceId && vmName.trim() && deviceOptions.canSubmit);
 
+  // Until the estimate answers or fails, the VM size on screen is neither
+  // measured nor chosen by anyone, so nothing starts with it.
+  const waitingForEstimate = specsSource === 'loading' && (mode !== 'rebuild' || hypervRequested);
+
   // Full restore / instant boot need a VM name; the rebuild engine takes none (#7213).
   const vmNameMissing = (mode === 'full' || mode === 'instant') && !vmName.trim();
 
@@ -417,10 +449,13 @@ export default function VMRestoreWizard() {
   // operator confirms it (two-factor when enabled); the server asks for it.
   const unattestedStepUp = useUnattestedRestoreStepUp();
 
+  const { unanswered, begin, end, lose } = useUnansweredRestore(orgId, 'vm');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     // Never submit a mode this viewer cannot use (a hidden feature, or a
     // snapshot the rebuild engine cannot take).
     if (mode === null || !availableModes.includes(mode)) return false;
+    const startedAt = begin(selectedSnapshot?.deviceName ?? null);
+    if (startedAt === null) return true; // an earlier one has no answer yet, and the page says so
     setRestoring(true);
     setRestoreError(undefined);
     setRestoreSuccess(undefined);
@@ -487,11 +522,20 @@ export default function VMRestoreWizard() {
         errorFallback: 'Failed to start restore',
         successMessage,
         friendly: (code, _message, body) => friendlyRestoreError(t, code, body),
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
+        parseSuccess: requireApiAnswer,
+        suppressErrorToast: (status, code, body) => suppressUnattestedRestoreStepUpToast(status, code) || isUnknownOutcome(status, code, body),
       });
+      end(startedAt);
       setRestoreSuccess(successMessage);
       return true;
     } catch (err) {
+      if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
+        // It may run: Start stays off, and an open confirmation prompt closes.
+        lose(startedAt);
+        showToast({ type: 'error', message: t('restoreStartUnknown.toast') });
+        return true;
+      }
+      end(startedAt);
       // The confirmation prompt handles a step-up request.
       if (isUnattestedRestoreStepUp(err)) throw err;
       handleActionError(err, 'Failed to start restore');
@@ -501,7 +545,7 @@ export default function VMRestoreWizard() {
     } finally {
       setRestoring(false);
     }
-  }, [availableModes, cpuCount, diskGB, hypervRequested, hypervSwitchName, hypervVmName, memoryMB, mode, outputPath, rebuildHostDeviceId, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
+  }, [availableModes, begin, cpuCount, diskGB, end, hypervRequested, hypervSwitchName, hypervVmName, lose, memoryMB, mode, outputPath, rebuildHostDeviceId, selectedSnapshot, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {
@@ -537,12 +581,8 @@ export default function VMRestoreWizard() {
         </p>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
       {unattestedStepUp.prompt}
+      {unanswered && !restoring && <RestoreStartUnknown start={unanswered} />}
       {restoreError && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {restoreError}
@@ -583,7 +623,13 @@ export default function VMRestoreWizard() {
                 <p className="text-sm text-muted-foreground">
                   {t('vMRestoreWizard.chooseTheSnapshotToRestoreAsAVirtual')} </p>
               </div>
-              {snapshots.length === 0 ? (
+              {snapshotsFailed ? (
+                <ErrorState
+                  testId="vm-restore-snapshots-error"
+                  title={t('vMRestoreWizard.snapshotsLoadFailed')}
+                  onRetry={() => void fetchSnapshots()}
+                />
+              ) : snapshots.length === 0 ? (
                 <div className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
                   {t('vMRestoreWizard.noSnapshotsAvailable')} </div>
               ) : (
@@ -754,6 +800,7 @@ export default function VMRestoreWizard() {
               memoryMB={memoryMB}
               cpuCount={cpuCount}
               diskGB={diskGB}
+              source={specsSource}
               onMemoryChange={setMemoryMB}
               onCpuChange={setCpuCount}
               onDiskChange={setDiskGB}
@@ -806,6 +853,7 @@ export default function VMRestoreWizard() {
               cpuCount={cpuCount}
               memoryMB={memoryMB}
               diskGB={diskGB}
+              specsSuggested={specsSource === 'suggested'}
               mode={mode}
               vmName={vmName}
               outputPath={outputPath.trim()}
@@ -827,6 +875,11 @@ export default function VMRestoreWizard() {
             {isLastStep && vmNameMissing ? (
               <p className="text-xs text-muted-foreground">{t('vMRestoreWizard.enterAVmNameOnTheVmNameStep')}</p>
             ) : null}
+            {isLastStep && !vmNameMissing && waitingForEstimate ? (
+              <p role="status" data-testid="vm-restore-waiting-estimate" className="text-xs text-muted-foreground">
+                {t('vMRestoreWizard.waitingForEstimate')}
+              </p>
+            ) : null}
             {!isLastStep ? (
               <button
                 type="button"
@@ -840,7 +893,7 @@ export default function VMRestoreWizard() {
               <button
                 type="button"
                 onClick={handleRestore}
-                disabled={restoring || !canSubmit}
+                disabled={restoring || unanswered !== null || !canSubmit || waitingForEstimate}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {restoring ? (

@@ -125,6 +125,7 @@ describe('errorCardFor', () => {
 
   it('keeps Retry for a transient connection error', () => {
     expect(errorCardFor('error')).toEqual({ title: 'Connection Error', showRetry: true });
+    expect(errorCardFor('error', false)).toEqual({ title: 'Connection Error', showRetry: false });
   });
 });
 

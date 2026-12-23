@@ -174,6 +174,9 @@ func managerFromBackupRunPayload(payload json.RawMessage) (*backup.BackupManager
 	if err != nil {
 		return nil, err
 	}
+	if err := p.rejectAutoSlice(); err != nil {
+		return nil, err
+	}
 	if p.ProviderConfig == nil || p.Provider == "" {
 		return nil, nil
 	}

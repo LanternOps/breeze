@@ -83,6 +83,10 @@
     "deleteHasHistory": "Este flujo se habilitó o se movió desde un trabajo, por lo que ya no se puede eliminar. Deshabilítalo en su lugar.",
     "deleteHasHistoryLink": "Abrir el trabajo"
   },
+  "flowRecord": {
+    "object": "flujo",
+    "slug": "Identificador"
+  },
   "step": {
     "tool": "Herramienta",
     "tier": "Nivel {{tier}}",
@@ -816,6 +820,10 @@
       "convertAll": "Iniciar sombra para todos los convertibles",
       "converting": "Iniciando…",
       "bulkSummary": "Iniciados {{created}}, omitidos {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} trabajo falló. Inténtalo de nuevo.",
+      "bulkFailedJobs_other": "{{count}} trabajos fallaron. Inténtalo de nuevo.",
+      "bulkNotAttempted_one": "{{count}} trabajo no se intentó porque los datos están en uso. Inténtalo de nuevo más tarde.",
+      "bulkNotAttempted_other": "{{count}} trabajos no se intentaron porque los datos están en uso. Inténtalo de nuevo más tarde.",
       "newJobOpensFlows": "Flujo nuevo"
     }
   },

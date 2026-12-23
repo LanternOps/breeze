@@ -1311,3 +1311,34 @@ describe('DeviceInfoTab — plaintext server connection notice (#12729)', () => 
     expect(screen.queryByTestId('plaintext-server-connection-notice')).toBeNull();
   });
 });
+
+describe('DeviceInfoTab — a custom field value the definition refuses', () => {
+  it('names the field and the rule that was broken', async () => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/custom-fields') {
+        return makeJsonResponse({
+          data: [{ id: 'f1', name: 'Asset Tag', fieldKey: 'asset_tag', type: 'text', options: { minLength: 5 }, required: false, defaultValue: null, deviceTypes: null }],
+        });
+      }
+      if (url === `/devices/${deviceId}` && init?.method === 'PATCH') {
+        return makeJsonResponse(
+          { error: 'invalid', code: 'INVALID_CUSTOM_FIELD_VALUE', fields: [{ fieldKey: 'asset_tag', reason: 'too_short' }] },
+          false,
+          400,
+        );
+      }
+      if (url === `/devices/${deviceId}`) return makeJsonResponse({ ...baseDeviceInfoPayload, customFields: { asset_tag: 'A-100' } });
+      return makeJsonResponse({}, false, 404);
+    });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const value = await screen.findByTestId('device-custom-field-value-asset_tag');
+    fireEvent.click(value.parentElement!.querySelector('button')!);
+    fireEvent.change(screen.getByDisplayValue('A-100'), { target: { value: 'A' } });
+    fireEvent.click(screen.getByTitle('Save'));
+    const message = '“Asset Tag” is too short: the minimum length is 5.';
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message }));
+  });
+});

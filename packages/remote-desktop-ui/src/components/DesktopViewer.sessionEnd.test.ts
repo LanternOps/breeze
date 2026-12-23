@@ -27,7 +27,7 @@ describe('session ended is terminal (#10421)', () => {
     for (const m of catches) {
       const rest = source.slice(m.index!);
       const block = rest.slice(0, rest.indexOf('return;'));
-      expect(block, 'SessionEndedError branch must call enterSessionEnded').toMatch(/enterSessionEnded\(/);
+      expect(block, 'SessionEndedError branch must call enterSessionEnded').toMatch(/enterSessionEnded(Ref\.current)?\(/);
       expect(block).not.toContain("setStatus('error')");
     }
   });
@@ -84,11 +84,12 @@ describe('hang-up ends the session as the operator (#11931)', () => {
   // The ordering itself (End settles before any close, a throwing close cannot
   // keep the window open, a stale continuation leaves a reused window alone) is
   // tested by behaviour in lib/sessionHangUp.test.ts (#12129). These guard that
-  // handleDisconnect runs that sequence with its inputs wired correctly.
+  // tearDown, which handleDisconnect calls, runs that sequence with its inputs wired correctly.
   it('handleDisconnect runs the hang-up sequence with every transport as a closer', () => {
-    const body = callbackBody('handleDisconnect');
+    expect(source).toContain("const handleDisconnect = useCallback(() => tearDown('disconnect'), [tearDown]);");
+    const body = callbackBody('tearDown');
     expect(body).toContain('hangUpThenClose({');
-    expect(body).toContain('onDone: onDisconnect');
+    expect(body).toContain("onDone: during === 'disconnect' ? onDisconnect : () => {}");
     // Each transport is handed over as a closer (a function the sequence calls
     // after End), never closed directly.
     expect(body).toContain("closers.push(['WebSocket session', wsCleanup])");
@@ -105,7 +106,7 @@ describe('hang-up ends the session as the operator (#11931)', () => {
   });
 
   it('a stale hang-up cannot close a window reused for a newer session (#12129)', () => {
-    const body = callbackBody('handleDisconnect');
+    const body = callbackBody('tearDown');
     expect(body).toMatch(/const generation = sessionGenerationRef\.current;/);
     expect(body).toContain('isCurrent: () => sessionGenerationRef.current === generation');
     // Every connect effect run (a new session, or a deep link reusing the
@@ -136,8 +137,8 @@ describe('hang-up ends the session as the operator (#11931)', () => {
   });
 
   it('handleDisconnect disarms the native End after sending its own, before closing the window', () => {
-    const body = callbackBody('handleDisconnect');
-    expect(body).toMatch(/hangUp: async \(\) => \{\s+await hangUpRef\.current\(auth\);\s+await host\.sessionEnd\.disarm\(auth\?\.sessionId\);\s+\}/);
+    const body = callbackBody('tearDown');
+    expect(body).toMatch(/hangUp: async \(\) => \{\s+if \(during === 'unmount' && await resumed\(\)\) return;\s+await hangUpRef\.current\(auth\);\s+await host\.sessionEnd\.disarm\(auth\?\.sessionId\);\s+\}/);
   });
 });
 

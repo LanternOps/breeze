@@ -96,7 +96,10 @@ export async function exchangeDesktopConnectCode(
   expiresInSeconds: number;
   hostname?: string | null;
   osType?: string | null;
-  /** Hidden features the server previews. Absent on an older API, which the viewer treats as none. */
+  /**
+   * Hidden features the server previews. Absent on an older API, which the viewer treats as none.
+   * The display picker does not depend on it (#15033).
+   */
   previewFeatures?: string[];
 } | null> {
   const resp = await fetch(buildApiUrl(apiUrl, '/api/v1/desktop-ws/connect/exchange'), {
@@ -162,12 +165,15 @@ export const END_DESKTOP_SESSION_TIMEOUT_MS = 2000;
  * so a slow or unreachable API never holds the hang-up or the window close;
  * the session then still ends, as `peer_disconnected`. A 400 means another
  * writer ended it first, which is also done.
+ *
+ * `keepalive` lets the request outlive the page that sends it.
  */
 export async function endDesktopSession(
   apiUrl: string,
   token: string,
   sessionId: string,
   timeoutMs: number = END_DESKTOP_SESSION_TIMEOUT_MS,
+  { keepalive = false }: { keepalive?: boolean } = {},
 ): Promise<EndDesktopSessionResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -176,7 +182,7 @@ export async function endDesktopSession(
       apiUrl,
       `/api/v1/desktop-ws/${encodeURIComponent(sessionId)}/viewer/end`,
       token,
-      { method: 'POST', signal: controller.signal },
+      { method: 'POST', signal: controller.signal, ...(keepalive ? { keepalive } : {}) },
     );
     if (resp.ok) return 'ended';
     if (resp.status === 400) return 'already_ended';

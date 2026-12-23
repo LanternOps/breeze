@@ -12,10 +12,15 @@ import { useBillingStepUp, suppressBillingStepUpToast } from './useBillingStepUp
 import type {FeeAuthorizationGap,PaymentValues,PaymentSettingsView} from '@breeze/shared';
 export type {PaymentValues,PaymentSettingsView} from '@breeze/shared';
 export type FeeAffirmations = { notified: boolean; cost: boolean };
+const cardFeeInvalid = (bps: number | null) => bps !== null && (!Number.isInteger(bps) || bps < 0 || bps > 300);
+const achFeeInvalid = (amount: string | null) => amount !== null && (!/^(0|[1-9]\d?)\.\d{2}$/.test(amount)
+  || BigInt(amount.replace('.', '')) > 2500n);
+const offsetDaysInvalid = (days: number | null) => days !== null && (!Number.isInteger(days) || days < 0 || days > 60);
+const capAmountInvalid = (v: PaymentValues) => v.autopayCapEnabled === true
+  && (!/^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/.test(v.autopayCapAmount ?? '') || !/[1-9]/.test(v.autopayCapAmount ?? ''));
+const capCurrencyInvalid = (v: PaymentValues) => v.autopayCapEnabled === true && !/^[A-Z]{3}$/.test(v.autopayCapCurrency ?? '');
 export function feeValuesInvalid(v: Pick<PaymentValues, 'cardFeeBps' | 'achFeeAmount'>): boolean {
-  return (v.cardFeeBps !== null && (!Number.isInteger(v.cardFeeBps) || v.cardFeeBps < 0 || v.cardFeeBps > 300))
-    || (v.achFeeAmount !== null && (!/^(0|[1-9]\d?)\.\d{2}$/.test(v.achFeeAmount)
-      || BigInt(v.achFeeAmount.replace('.', '')) > 2500n));
+  return cardFeeInvalid(v.cardFeeBps) || achFeeInvalid(v.achFeeAmount);
 }
 export function FeeFields({ view, setValues, disabled, scope, affirmations, setAffirmations }: {
   view: PaymentSettingsView; setValues: (patch: Partial<PaymentValues>) => void; disabled: boolean;
@@ -78,11 +83,13 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
       label={t('autopay.fees.cardBps')} value={view.values.cardFeeBps === null ? '' : String(view.values.cardFeeBps)}
       onChange={value => setValues({ cardFeeBps: value === '' ? null : Number(value) })}
       inheritedValue={String(view.inherited.cardFeeBps.value)}
-      inheritedSource={t(/* i18n-dynamic */ `autopay.source.${view.inherited.cardFeeBps.source}`)} type="number" min={0} max={300} step="1" />
+      inheritedSource={t(/* i18n-dynamic */ `autopay.source.${view.inherited.cardFeeBps.source}`)} type="number" min={0} max={300} step="1"
+      error={cardFeeInvalid(view.values.cardFeeBps) ? t('autopay.invalidCardFee') : undefined} />
     <p data-testid="autopay-fee-percent" className="text-sm text-muted-foreground">{percent}</p>
     <InheritedField id="autopay-ach-fee" data-testid="autopay-ach-fee" label={t('autopay.fees.ach')}
       value={view.values.achFeeAmount ?? ''} onChange={value => setValues({ achFeeAmount: value === '' ? null : value })}
-      inheritedValue={view.inherited.achFeeAmount.value} inheritedSource={t(/* i18n-dynamic */ `autopay.source.${view.inherited.achFeeAmount.source}`)} />
+      inheritedValue={view.inherited.achFeeAmount.value} inheritedSource={t(/* i18n-dynamic */ `autopay.source.${view.inherited.achFeeAmount.source}`)}
+      error={achFeeInvalid(view.values.achFeeAmount) ? t('autopay.invalidAchFee') : undefined} />
     <p className="text-xs text-muted-foreground" data-testid="autopay-fee-blank-help">
       {scope === 'org' ? t('autopay.fees.blankOrg') : t('autopay.fees.blankPartner')}</p>
     {/* The affirmations render below only on the partner page; the org page points there. */}
@@ -99,6 +106,7 @@ export function FeeFields({ view, setValues, disabled, scope, affirmations, setA
         onChange={event => setAffirmations({ ...affirmations, notified: event.target.checked })} /><span className="min-w-0">{t('autopay.fees.notified')}</span></label>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 shrink-0" data-testid="autopay-attest-cost" checked={affirmations.cost}
         onChange={event => setAffirmations({ ...affirmations, cost: event.target.checked })} /><span className="min-w-0">{t('autopay.fees.cost')}</span></label>
+      {affirmations.notified !== affirmations.cost && <p role="alert" data-testid="autopay-attest-error" className="text-xs text-destructive">{t('autopay.invalidAttestation')}</p>}
     </div>}
     {missing.length > 0 && <div data-testid="autopay-fee-authorization-missing" className="space-y-3">
       <p className="text-sm">{scope === 'org' ? t('autopay.fees.missingAuthorizationOrg') : t('autopay.fees.missingAuthorization', { count: missing.length })}</p>
@@ -179,10 +187,8 @@ export function usePaymentSettings(orgId?: string) {
     return () => { scope.active = false; ++scope.request; };
   }, [scope, load]);
   const values = view?.values;
-  const autopayInvalid = !!view?.autopayEnabled && !!values && ((values.autopayOffsetDays !== null &&
-    (!Number.isInteger(values.autopayOffsetDays) || values.autopayOffsetDays < 0 || values.autopayOffsetDays > 60)) ||
-    (values.autopayCapEnabled === true && (!/^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/.test(values.autopayCapAmount ?? '') ||
-      !/[1-9]/.test(values.autopayCapAmount ?? '') || !/^[A-Z]{3}$/.test(values.autopayCapCurrency ?? ''))));
+  const autopayInvalid = !!view?.autopayEnabled && !!values
+    && (offsetDaysInvalid(values.autopayOffsetDays) || capAmountInvalid(values) || capCurrencyInvalid(values));
   const feesInvalid = !!view?.autopayEnabled && !!values && feeValuesInvalid(values);
   const attestationIncomplete = !!view?.autopayEnabled && !orgId && affirmations.notified !== affirmations.cost;
   const invalid = !view || !reminders || reminderDraftInvalid(reminders) || autopayInvalid || feesInvalid || attestationIncomplete;
@@ -243,7 +249,8 @@ export function PaymentFields({ view, setValues, disabled = false }: {
     <InheritedField id="autopay-offset-days" data-testid="autopay-offset-days" label={t('autopay.offset-days')}
       value={v.autopayOffsetDays === null ? '' : String(v.autopayOffsetDays)}
       onChange={value => setValues({ autopayOffsetDays: value === '' ? null : Number(value) })}
-      inheritedValue={String(inherited.autopayOffsetDays.value)} inheritedSource={source(inherited.autopayOffsetDays.source)} type="number" min={0} max={60} step="1" />
+      inheritedValue={String(inherited.autopayOffsetDays.value)} inheritedSource={source(inherited.autopayOffsetDays.source)} type="number" min={0} max={60} step="1"
+      error={offsetDaysInvalid(v.autopayOffsetDays) ? t('autopay.invalidOffsetDays') : undefined} />
     {choice('offset-rule', v.autopayOffsetRule ?? '', t(/* i18n-dynamic */ `autopay.option.${inherited.autopayOffsetRule.value}`), inherited.autopayOffsetRule.source,
       ['earlier', 'later'], value => setValues({ autopayOffsetRule: value === '' ? null : value as 'earlier' | 'later' }))}
     {choice('cap-enabled', v.autopayCapEnabled === null ? '' : String(v.autopayCapEnabled), t(/* i18n-dynamic */ `autopay.option.${String(cap.enabled)}`), inherited.autopayCap.source,
@@ -251,10 +258,12 @@ export function PaymentFields({ view, setValues, disabled = false }: {
     {v.autopayCapEnabled === true && <div className="grid gap-4 sm:grid-cols-2">
       <InheritedField id="autopay-cap-amount" data-testid="autopay-cap-amount" label={t('autopay.cap-amount')}
         value={v.autopayCapAmount ?? ''} onChange={value => setValues({ autopayCapAmount: value || null })}
-        inheritedValue={cap.enabled ? cap.amount : null} inheritedSource={source(inherited.autopayCap.source)} />
+        inheritedValue={cap.enabled ? cap.amount : null} inheritedSource={source(inherited.autopayCap.source)}
+        error={capAmountInvalid(v) ? t('autopay.invalidCapAmount') : undefined} />
       <InheritedField id="autopay-cap-currency" data-testid="autopay-cap-currency" label={t('autopay.cap-currency')}
         value={v.autopayCapCurrency ?? ''} onChange={value => setValues({ autopayCapCurrency: value.trim().toUpperCase() || null })}
-        inheritedValue={cap.enabled ? cap.currency : null} inheritedSource={source(inherited.autopayCap.source)} />
+        inheritedValue={cap.enabled ? cap.currency : null} inheritedSource={source(inherited.autopayCap.source)}
+        error={capCurrencyInvalid(v) ? t('autopay.invalidCapCurrency') : undefined} />
     </div>}
     {choice('ach-mode', v.achMode ?? '', t(/* i18n-dynamic */ `autopay.option.${inherited.achMode.value}`), inherited.achMode.source,
       ['ach_preferred', 'ach_only'], value => setValues({ achMode: value === '' ? null : value as 'ach_preferred' | 'ach_only' }))}
@@ -276,7 +285,6 @@ export default function PaymentsSettingsTab({ orgId }: { orgId?: string }) {
       <FeeFields view={model.view} setValues={model.setValues} disabled={!canManage || model.saving} scope={orgId ? 'org' : 'partner'}
         affirmations={orgId ? undefined : model.affirmations} setAffirmations={orgId ? undefined : model.setAffirmations} />
     </section>}
-    {model.invalid && <p role="alert" className="text-sm text-destructive">{t('autopay.invalid')}</p>}
     {model.stepUpPrompt}
     {canManage && <div className="flex justify-end"><button type="button" data-testid="autopay-settings-save" disabled={model.invalid || model.saving}
       className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"

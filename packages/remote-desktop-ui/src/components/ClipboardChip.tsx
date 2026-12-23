@@ -74,6 +74,7 @@ export function ClipboardChip({ input, onCopyRemote, onSendToRemote }: Props) {
         onClick={() => setOpen(!open)}
         className="flex items-center gap-1 px-2 py-1 text-xs text-gray-300 hover:text-white hover:bg-gray-700 rounded"
         title={view.title}
+        aria-expanded={open}
       >
         <ClipboardIcon className="w-3.5 h-3.5" />
         <span className={`w-1.5 h-1.5 rounded-full ${TONE_DOT[view.tone]}`} aria-hidden="true" />

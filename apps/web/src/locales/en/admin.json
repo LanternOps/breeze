@@ -113,7 +113,7 @@
       "noReasonGiven": "No reason given",
       "review": "Review",
       "pagination": {
-        "showing": "Showing {{from}}–{{to}}",
+        "showing": "Showing {{from}}–{{to}} of {{total}}",
         "previous": "Previous",
         "next": "Next"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "Delete \"{{name}}\" from the catalog?",
       "errors": {
         "load": "Failed to load catalog",
-        "generic": "An error occurred",
         "queueTestStatus": "Failed to queue test ({{status}})",
         "queueTest": "Failed to queue test",
         "deleteEntry": "Failed to delete entry",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "Failed to load catalog",
-        "generic": "An error occurred",
         "createEntry": "Failed to create provider",
         "createRevision": "Failed to create revision",
         "activate": "Failed to activate revision",
         "setStatus": "Failed to update status",
-        "verify": "Verification request failed"
+        "verify": "Verification request failed",
+        "loadModels": "The models that can be mapped could not be loaded"
       },
       "notice": {
         "entryCreated": "Provider \"{{name}}\" created.",
@@ -506,7 +505,8 @@
         "submit": "Create revision",
         "cancel": "Cancel",
         "errors": {
-          "noModelsMapped": "Map at least one model before creating a revision."
+          "noModelsMapped": "Map at least one model before creating a revision.",
+          "priceMissing": "Enter every price as a whole number of cents. Type 0 only if the model costs nothing."
         }
       },
       "verifyForm": {
@@ -893,6 +893,24 @@
         "loading": "Loading prompt variants…",
         "empty": "No prompt variants are registered.",
         "error": "Couldn't load the prompt variant report."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "More partners could not be loaded"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "Suspended {{domain}}",
+      "unsuspended": "Unsuspended {{domain}}",
+      "forceReleased": "Force released {{domain}}",
+      "suspendConfirm": {
+        "title": "Suspend {{domain}}?",
+        "message": "Mail that {{partner}} sends from {{domain}} is held from now on and does not go out. It can go out again after you unsuspend the domain.",
+        "confirm": "Suspend"
+      },
+      "releaseConfirm": {
+        "title": "Force release {{domain}}?",
+        "message": "This drops Breeze's claim on {{domain}} and removes the row for {{partner}}. It cannot be undone.",
+        "confirm": "Force release"
       }
     }
   },
@@ -1335,7 +1353,8 @@
         "today": "Today",
         "last7Days": "Last 7 days",
         "last30Days": "Last 30 days",
-        "custom": "Custom"
+        "custom": "Custom",
+        "any": "Any time"
       },
       "actions": {
         "login": "login",
@@ -1372,13 +1391,13 @@
         "details": "Details:",
         "ip": "IP:",
         "userAgent": "User Agent:",
-        "session": "Session:"
+        "session": "Session:",
+        "result": "Result:"
       }
     },
     "auditLogViewer": {
       "title": "Audit Trail",
       "description": "Track user actions, sensitive operations, and system changes.",
-      "retry": "Try again",
       "filters": "Filters",
       "clear": "Clear",
       "exportLogs": "Export Logs",
@@ -1386,8 +1405,7 @@
       "viewDetails": "View details",
       "errors": {
         "export": "Failed to export audit logs",
-        "fetch": "Failed to fetch audit logs",
-        "load": "Failed to load audit logs"
+        "fetch": "Failed to fetch audit logs"
       },
       "columns": {
         "timestamp": "Timestamp",
@@ -1395,7 +1413,8 @@
         "action": "Action",
         "resource": "Resource",
         "details": "Details",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Result"
       },
       "expanded": {
         "fullDetails": "Full Details",
@@ -1412,6 +1431,19 @@
         "previous": "Previous",
         "page": "Page {{page}}",
         "next": "Next"
+      },
+      "results": {
+        "success": "Succeeded",
+        "failure": "Failed",
+        "denied": "Denied"
+      },
+      "object": "audit logs",
+      "exportCut": "{{total}} lines match. The export writes only the newest {{limit}} and says so in the file. Filter by a shorter date range to get the rest.",
+      "exportLimit": "An export writes at most the newest {{limit}} lines. If more match, the file says so.",
+      "timeout": {
+        "addDates": "A date range makes the search faster.",
+        "lastSevenDays": "Show the last 7 days",
+        "shortenDates": "Choose a shorter date range to make the search faster."
       }
     },
     "userActivityReport": {
@@ -1543,10 +1575,6 @@
       "hp_warranty_collection": {
         "name": "HP warranty collection",
         "description": "Collect HP warranty details from the device."
-      },
-      "remote_multi_monitor": {
-        "name": "Display picker (viewer)",
-        "description": "Choose which display to view in the remote desktop viewer."
       }
     }
   },

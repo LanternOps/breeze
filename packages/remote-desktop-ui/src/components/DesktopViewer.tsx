@@ -1,7 +1,11 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
-import { type ConnectionParams } from '../protocol';
-import { type RemoteDesktopHost } from '../host';
-import { exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '../api';
+import { sessionTargetOf, type ConnectionInput, type SessionTarget } from '../connectionInput';
+import { type EndedReason, type RemoteDesktopHost } from '../host';
+import { clipboardWhile, componentOwnsTeardown, endedText, stopMedia } from '../hostTeardown';
+import { MediaGate } from '../mediaGate';
+import { dropUntrustedEvents } from '../trustedInput';
+import { UnsentKeys } from '../unsentKeys';
+import { endDesktopSession, exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '../api';
 import { createSessionHangUp, hangUpThenClose } from '../sessionHangUp';
 import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '../webrtc';
 import { IceFailureBudget, neverConnectedStopStep } from '../iceFailure';
@@ -17,8 +21,9 @@ import { capabilitiesFor, type TransportCapabilities } from '../transports/types
 // connectVnc is loaded dynamically inside connectVncTransport so novnc's top-level await
 // is deferred until the VNC path is actually invoked.
 import type { VncSessionWrapper } from '../transports/vnc';
-import { createVncTunnel, closeTunnel, retryVncTunnel, type VncTunnelInfo } from '../tunnel';
+import { createVncTunnel, closeTunnel, retryVncTunnel, type VncTunnelInfo, TunnelRequestError } from '../tunnel';
 import { pollDesktopAccess } from '../desktopAccess';
+import { endUnusedTunnel } from '../unusedTunnel';
 import { createAttemptGeneration } from '../attemptGeneration';
 import {
   mapKey,
@@ -46,12 +51,15 @@ import {
   shouldForwardKeyRepeat,
   chordRouting,
   modifiersReleasedByKeyPress,
+  keysDownForRouting,
   viewerShortcut,
   isPasteChord,
   isCopyChord,
   countsAsOperatorInput,
 } from '../inputSafety';
 import { isServiceModeRefusal, serviceModeRefusalMessage } from '../serviceModeRefusal';
+import { grantWithin } from '../switchGrant';
+import { retryOverMessage, startAgainMessage, watchRetry } from '../retryWatch';
 import { shouldAutoHandoffToVnc, shouldAutoHandoffToWebRTC } from '../autoHandoff';
 import { startFrameCounter } from '../frameCounter';
 import { mediaFocusRing, videoHasFrame } from '../mediaFocusRing';
@@ -73,6 +81,7 @@ import { statsOverlayRows } from '../statsOverlay';
 import { loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '../devicePrefs';
 import { DEFAULT_KEYBOARD_MODE, effectiveKeyboardMode, keyboardModeSupport, type KeyboardMode } from '../keyboardMode';
 import { CompositionCapture, deliverComposedText } from '../compositionCapture';
+import { OptionHold } from '../optionHold';
 import { captureFramePng, screenshotFailureMessage } from '../screenshot';
 import {
   createKeyboardLockController,
@@ -97,11 +106,16 @@ function toggleDocumentFullscreen(): void {
 }
 
 interface Props {
-  params: ConnectionParams;
+  connection: ConnectionInput;
   /** One per window, never a new object per render: effects depend on it. */
   host: RemoteDesktopHost;
   onDisconnect: () => void;
   onError: (msg: string) => void;
+  /**
+   * The component ended the session itself, for a reason the operator did not
+   * choose. Called at once; End may still be on its way.
+   */
+  onEnded?: (reason: EndedReason) => void;
 }
 
 type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'error';
@@ -109,6 +123,13 @@ type Transport = 'webrtc' | 'websocket' | 'vnc';
 
 const RECONNECT_TIMEOUT_MS = 30_000;
 const RECONNECT_INTERVAL_MS = 3_000;
+const RECONNECT_FAILED_MESSAGE =
+  `The connection could not be restored within ${RECONNECT_TIMEOUT_MS / 1000} seconds.`;
+const RECONNECT_TIMED_OUT_MESSAGE =
+  `${RECONNECT_FAILED_MESSAGE} Start the session again from the Breeze dashboard.`;
+
+// How long a transport switch waits for the new session to be granted.
+const SWITCH_REQUEST_LIMIT_MS = 30_000;
 
 // How long Paste Text waits for the agent's input_capabilities reply before
 // giving up and using per-character key synthesis. One control-channel
@@ -135,13 +156,29 @@ function sessionEndedReasonText(err: SessionEndedError): string {
   return SESSION_ENDED_DEFAULT_MESSAGE;
 }
 
+// A VNC card adds what to do: Retry, or to start again.
+const VNC_REFUSED_MESSAGE = 'The connection was refused before it opened.';
+
 // Shown when the WebSocket upgrade was refused before it completed. The
 // browser never exposes the HTTP status behind a failed handshake, so this
 // covers every server-side refusal (expired/consumed ticket, revoked
 // permission, another connection already owning the session, rate limit).
 // Retrying is safe and always mints a brand new one-time ticket.
 const HANDSHAKE_REJECTED_MESSAGE =
-  'The connection was refused before it opened. Retry to reconnect.';
+  `${VNC_REFUSED_MESSAGE} Retry to reconnect.`;
+
+// #15022: the connection closed after the macOS login was sent and before it
+// was accepted, and the device did not say why.
+const VNC_LOGIN_DROPPED_MESSAGE =
+  'The connection closed while signing in to macOS. Check the name and password.';
+
+// Why a VNC session that cannot get a new connection ended (enterSessionEnded
+// adds how to start it again).
+const VNC_ENDED_TEXT = 'The VNC connection closed, so the session ended.';
+const VNC_LOGIN_REJECTED_TEXT = {
+  rejected: 'The macOS name or password was not accepted, so the session ended.',
+  submitted: 'The connection closed while signing in to macOS, so the session ended. Check the name and password.',
+};
 
 // Shown when this WebView has no WebRTC implementation at all, so the session
 // runs on a fallback transport instead (issue #3410). This is normal on Linux,
@@ -163,6 +200,14 @@ const WEBRTC_UNSUPPORTED_MESSAGE =
   'compatibility transport. Video quality is lower, and remote audio, ' +
   'multi-monitor switching, bitrate controls, Ctrl+Alt+Del and session ' +
   'switching are unavailable.';
+
+// Shown when WebRTC failed and the host allows no other transport.
+const WEBRTC_ONLY_FAILED_MESSAGE = 'Could not connect to the remote device over WebRTC.';
+const WEBRTC_ONLY_UNSUPPORTED_MESSAGE =
+  'WebRTC is not available here, and this session cannot use another transport.';
+
+// A toolbar action that would send input before the host has seen a frame.
+const INPUT_WAITS_FOR_PICTURE = 'Nothing is sent to the remote until the picture appears.';
 
 // Module-level dedupe for the one-time connect-code exchange.
 // React strict-mode in dev mounts → unmounts → remounts the component
@@ -202,7 +247,16 @@ function exchangeDesktopConnectCodeOnce(
   return promise;
 }
 
-export default function DesktopViewer({ params, host, onDisconnect, onError }: Props) {
+export default function DesktopViewer({ connection, host, onDisconnect, onError: onErrorProp, onEnded }: Props) {
+  // Effects depend on it: a new callback must not reconnect, least of all a
+  // session that has ended.
+  const onErrorRef = useRef(onErrorProp);
+  onErrorRef.current = onErrorProp;
+  const onError = useCallback((msg: string) => onErrorRef.current(msg), []);
+  // The same object for as long as `connection` names the same session, so an
+  // object built during render re-runs no effect.
+  const paramsRef = useRef<SessionTarget | null>(null);
+  const params = paramsRef.current = sessionTargetOf(connection, paramsRef.current);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const wsRef = useRef<WebSocketSessionWrapper | null>(null);
@@ -218,7 +272,13 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   const authRef = useRef<AuthenticatedConnectionParams | null>(null);
   const cancelledRef = useRef(false);
   const webrtcFallbackAttemptedRef = useRef(false);
+  // Keys sent as key_down whose key_up is still owed.
   const pressedKeysRef = useRef<Set<string>>(new Set());
+  // Those of them a key_press may have released on the remote. It matters only
+  // for routing the next chord; the key_up is still owed (#15001).
+  const maybeReleasedRef = useRef<Set<string>>(new Set());
+  // A Mac viewer's Option whose key_down waits for what it is used for (#15055).
+  const [optionHold] = useState(() => new OptionHold());
   // Physical key (KeyboardEvent.code) → name sent on its key_down, so key_up
   // releases the same name even if e.key changed while held (#7809).
   const heldKeyNameByCodeRef = useRef<Map<string, string>>(new Map());
@@ -270,6 +330,8 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       reconcileHeld: () => {
         const held = pressedKeysRef.current.size + pressedButtonsRef.current.size;
         pressedKeysRef.current.clear();
+        maybeReleasedRef.current.clear();
+        optionHold.clear();
         heldKeyNameByCodeRef.current.clear();
         heldCodeByKeyRef.current.clear();
         pressedButtonsRef.current.clear();
@@ -280,8 +342,40 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   }
   const reliableInput = reliableInputRef.current;
   const userDisconnectRef = useRef(false);
+  const ownsTeardown = componentOwnsTeardown(host);
+  // The component tore this session down for its host (never set on the native
+  // viewer): whatever is still in flight must not touch the session or its card.
+  const tornDownRef = useRef(false);
+  // tearDown is defined last; ref breaks the TDZ.
+  const tearDownRef = useRef<(during: 'disconnect' | 'unmount' | 'ended') => void>(() => {});
+  const [endedReason, setEndedReason] = useState<EndedReason | null>(null);
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
+  // Holds input until the host has seen a frame. Never attached without `host.media`.
+  const mediaGateRef = useRef<MediaGate | null>(null);
+  mediaGateRef.current ??= new MediaGate({
+    onClosing: () => dropPendingInputRef.current(),
+    // Sends releases left over from the previous peer.
+    onOpened: () => { getInputSenderRef.current(); },
+    onTerminal: (detail) => endForRef.current({ kind: 'media', detail }),
+  });
+  const mediaGate = mediaGateRef.current;
+  const dropPendingInputRef = useRef<() => void>(() => {});
+  // Counts how often input closed; a paste begun before that is not finished after it.
+  const inputClosuresRef = useRef(0);
+  const unsentKeysRef = useRef(new UnsentKeys());
+  const getInputSenderRef = useRef<() => unknown>(() => null);
+  const endForRef = useRef<(reason: EndedReason) => void>(() => {});
+  /** Whether input must stay local: always false on the native viewer. */
+  const inputBlocked = useCallback(
+    () => tornDownRef.current || (host.media !== undefined && !mediaGate.isOpen()),
+    [host, mediaGate],
+  );
   // #11931: sends End once per session from the viewer's own Disconnect.
-  const hangUpRef = useRef(createSessionHangUp());
+  // Where the component owns the teardown, End must outlive the page that sends it.
+  const hangUpRef = useRef(createSessionHangUp(ownsTeardown
+    ? (apiUrl, token, sessionId) => endDesktopSession(apiUrl, token, sessionId, undefined, { keepalive: true })
+    : undefined));
   // Set while handleDisconnect waits for End, so a second click does nothing.
   const hangingUpRef = useRef(false);
   // #12129: bumped by every connect effect run (a new session, or this window
@@ -291,6 +385,14 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   const reconnectTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectDeadlineRef = useRef<number | null>(null);
   const reconnectInFlightRef = useRef(false);
+  // Changes whenever an outage ends, so an attempt that began in an older one
+  // can tell that its result is no longer wanted.
+  const reconnectRunRef = useRef(0);
+  // #15056: the peer whose offer was answered but which is not connected yet.
+  // The outage and its limit go on while it tries.
+  const reconnectPeerRef = useRef<WebRTCSessionWrapper | null>(null);
+  // Since when the device's user has been asked to allow the current attempt.
+  const approvalSinceRef = useRef<number | null>(null);
   const startReconnectRef = useRef<() => void>(() => {});
   // #11838: whether this session has connected, and the count of peers in a
   // row that failed before connecting while it never has. New session on
@@ -302,7 +404,13 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   const handlePeerFailedRef = useRef<(wrapper: WebRTCSessionWrapper) => void>(() => {});
   // enterSessionEnded is defined after the transports; same TDZ break (#14258).
   const enterSessionEndedRef = useRef<(reasonText: string) => void>(() => {});
-  const switchTransportRef = useRef<(target: Transport, reason?: 'user' | 'auto') => Promise<void>>(async () => {});
+  const switchTransportRef = useRef<(
+    target: Transport, reason?: 'user' | 'auto', gaveUp?: { message: string; docsUrl?: string },
+  ) => Promise<void>>(async () => {});
+  // The switch in progress. `onRefused` replaces the notice's default follow-up
+  // for something that must wait until the new session is granted or refused.
+  const switchRef = useRef<{ onRefused: (() => void) | null } | null>(null);
+  const attemptReconnectRef = useRef<() => Promise<void>>(async () => {});
   const lastUserTransportChoiceAtRef = useRef<number>(0);
   const sessionRegisteredRef = useRef(false);
 
@@ -316,10 +424,16 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   const vncContainerRef = useRef<HTMLDivElement>(null);
   const vncSessionRef = useRef<VncSessionWrapper | null>(null);
   const activeVncTunnelIdRef = useRef<string | null>(null);
+  // #15022: how the macOS login of the VNC connection stands: sent and not yet
+  // accepted, or refused. Null before it is asked for and once it is accepted.
+  const vncLoginRef = useRef<'submitted' | 'rejected' | null>(null);
   const switchingToRef = useRef<Transport | null>(null);
+  // The viewer changed to VNC by itself, not the operator.
+  const cameToVncByItselfRef = useRef(false);
 
   // One controller per WebRTC clipboard channel (lib/clipboardSync.ts).
   const clipboardSyncRef = useRef<ClipboardSync | null>(null);
+  const clipboardChannelRef = useRef<RTCDataChannel | null>(null);
   const [clipboardState, setClipboardState] = useState<ClipboardSyncState | null>(null);
   const [vncClipboardState, setVncClipboardState] = useState<VncClipboardState | null>(null);
   const webrtcMouseMovePendingRef = useRef<{ x: number; y: number } | null>(null);
@@ -340,6 +454,12 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // Letter keys go by produced char or physical position depending on how the
   // remote agent injects them (#7809 — see KeyNameMode).
   const keyNameMode = keyNameModeFor(remoteOs);
+  // An authorized connection brings the OS the exchange would have reported.
+  const isAuthorized = connection.kind === 'authorized';
+  const authorizedOs = isAuthorized ? connection.osType : undefined;
+  useEffect(() => {
+    if (isAuthorized) setRemoteOs(authorizedOs ?? null);
+  }, [params, isAuthorized, authorizedOs]);
   const [connectedAt, setConnectedAt] = useState<Date | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Setup/troubleshooting link for a never-connected WebRTC stop. Kept with
@@ -365,6 +485,10 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // null = follow the viewer/remote OS default. Only a Mac on exactly one side
   // needs the swap; on Windows → Windows it turned a held Ctrl into the Win key.
   const [remapOverride, setRemapOverride] = useState<boolean | null>(null);
+  // On a Mac viewer Option types characters (#15055). Only for a Windows device:
+  // a Mac types them itself, and the Linux agent cannot type outside ASCII.
+  const optionTypesRef = useRef(false);
+  optionTypesRef.current = VIEWER_OS === 'macos' && remoteOs === 'windows';
   const remapCmdCtrl = remapOverride ?? defaultRemapCmdCtrl(VIEWER_OS, remoteOs);
   // Transient toolbar notice for input that could not be delivered.
   const [inputNotice, setInputNotice] = useState<string | null>(null);
@@ -378,10 +502,6 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   const [cursorStreamActive, setCursorStreamActive] = useState(false);
   const [monitors, setMonitors] = useState<Array<{ index: number; name: string; width: number; height: number; isPrimary: boolean }>>([]);
   const [activeMonitor, setActiveMonitor] = useState(0);
-  // Multi-display picker is a hidden feature (remote_multi_monitor): the server lists it in the connect
-  // exchange's previewFeatures. Absent (older API) means hidden, and the display list is never requested.
-  const [multiMonitorAvailable, setMultiMonitorAvailable] = useState(false);
-  const multiMonitorAvailableRef = useRef(false);
   const [sessions, setSessions] = useState<Array<{ sessionId: number; username: string; state: string; type: string; helperConnected: boolean }>>([]);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(
     params.mode === 'desktop' ? (params.targetSessionId ?? null) : null
@@ -390,6 +510,8 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   const switchingSessionRef = useRef(false);
   // VNC / transport-switcher state
   const [switchingTo, setSwitchingTo] = useState<Transport | null>(null);
+  // Why the last switch was refused; the session it wanted to leave goes on.
+  const [switchNotice, setSwitchNotice] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<TransportCapabilities | null>(null);
   const [desktopState, setDesktopState] = useState<{ state: 'loginwindow' | 'user_session' | null; username: string | null }>({ state: null, username: null });
   const [webRTCAvailable, setWebRTCAvailable] = useState(false);
@@ -415,7 +537,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   }, []);
   const [webrtcNoticeDismissed, setWebrtcNoticeDismissed] = useState(false);
   const [remoteUserName, setRemoteUserName] = useState<string | null>(null);
-  const [credentialsPrompt, setCredentialsPrompt] = useState<{ requiresUsername: boolean; submit: (creds: { username?: string; password: string }) => void } | null>(null);
+  const [credentialsPrompt, setCredentialsPrompt] = useState<{ requiresUsername: boolean; rejected: boolean; submit: (creds: { username?: string; password: string }) => void } | null>(null);
   // Bumped every time a new WebRTC connection is established (initial connect
   // AND auto-reconnect). Effects that attach listeners to the control channel
   // must depend on this: `transport` alone stays 'webrtc' across a reconnect,
@@ -459,12 +581,24 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     if (captureEnabledRef.current && ime) ime.focus({ preventScroll: true });
     else fallback?.focus();
   }, []);
+  // After a click in the toolbar the keyboard goes back to the remote screen
+  // (#15023); an open dialog keeps it.
+  const returnFocusToRemote = useCallback(() => {
+    if (status !== 'connected' || credentialsPrompt) return;
+    if (transportRef.current === 'webrtc') focusKeyboardTarget(videoRef.current);
+    else if (transportRef.current === 'websocket') focusKeyboardTarget(canvasRef.current);
+    // noVNC draws on, and listens to, its own canvas.
+    else focusKeyboardTarget(vncContainerRef.current?.querySelector('canvas'));
+  }, [status, credentialsPrompt, focusKeyboardTarget]);
 
   // One per viewer window; its state is reset on blur and on mode changes.
   const [composition] = useState(() => new CompositionCapture({
     sendText: (text) => sendComposedTextRef.current(text),
     enabled: () => captureEnabledRef.current && !viewOnlyRef.current,
     onDropped: () => setInputNotice('Typed text was not sent — the keyboard mode changed while you were composing.'),
+    // Not while Alt is down on the remote: then the key belongs to that chord.
+    optionTypesText: () => optionTypesRef.current && !pressedKeysRef.current.has('alt'),
+    onCapture: () => optionHold.usedForText(),
   }));
   // Set once the operator picks a mode, so the async prefs restore cannot undo it.
   const keyboardModeChosenRef = useRef(false);
@@ -489,11 +623,24 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     setCapabilities(t ? capabilitiesFor(t) : null);
   }, []);
 
+  // Ends the current outage: its timer, its limit and any claim an attempt
+  // still in flight has on them.
+  const stopReconnect = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearInterval(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    reconnectDeadlineRef.current = null;
+    reconnectRunRef.current += 1;
+    reconnectPeerRef.current = null;
+    setReconnectSecondsLeft(0);
+  }, []);
+
   // ── VNC connect helper ─────────────────────────────────────────────
 
   const connectVncTransport = useCallback(async (tunnel: VncTunnelInfo): Promise<boolean> => {
     const container = vncContainerRef.current;
-    if (!container) return false;
+    if (!container || tornDownRef.current) return false;
 
     // Every connect attempt owns a generation. Anything an abandoned attempt
     // reports later (noVNC keeps emitting on its own RFB) is ignored so it can
@@ -505,6 +652,8 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     // server refused the upgrade (401/403/409/429 — a status the browser never
     // exposes). That attempt is dead and its URL can never be replayed.
     let vncOpened = false;
+    // What the device itself said about the refusal, when it said something.
+    let refusal: string | null = null;
     let ownSession: VncSessionWrapper | null = null;
 
     // Tears down only this attempt's session; an older attempt's session (or a
@@ -541,6 +690,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
           if (s === 'connecting') setStatus('connecting');
           else if (s === 'connected') {
             vncOpened = true;
+            vncLoginRef.current = null;
             setStatus('connected');
             setConnectedAt(new Date());
             setErrorMessage(null);
@@ -558,17 +708,26 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
             setStatus('error');
             setConnectedAt(null);
             if (!vncOpened) {
-              // Rejected handshake: dispose only this attempt. Retrying goes
-              // back through retryVncTunnel, which mints a fresh ticket.
+              // Rejected handshake: dispose only this attempt.
               vncAttemptRef.current += 1;
               disposeOwnSession();
-              setErrorMessage(HANDSHAKE_REJECTED_MESSAGE);
+              setErrorMessage(refusal ?? (vncLoginRef.current === 'submitted' ? VNC_LOGIN_DROPPED_MESSAGE : VNC_REFUSED_MESSAGE));
             }
           }
         },
         onError: (message) => {
           if (isStale()) return;
+          refusal = message;
           setErrorMessage(message);
+        },
+        onCredentialsRejected: () => {
+          if (isStale()) return;
+          // The connection is spent. A new one asks for the login again.
+          vncAttemptRef.current += 1;
+          vncLoginRef.current = 'rejected';
+          setCredentialsPrompt(null);
+          disposeOwnSession();
+          startReconnectRef.current();
         },
         onAgentMoved: () => {
           if (isStale()) return;
@@ -581,7 +740,14 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         },
         onCredentialsRequired: (requiresUsername, submit) => {
           if (isStale()) return;
-          setCredentialsPrompt({ requiresUsername, submit });
+          setCredentialsPrompt({
+            requiresUsername,
+            rejected: vncLoginRef.current === 'rejected',
+            submit: (creds) => {
+              vncLoginRef.current = 'submitted';
+              submit(creds);
+            },
+          });
         },
         // The policy rides on the tunnel info; without one the clipboard stays off.
         clipboard: {
@@ -657,7 +823,26 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // auto-handoff).  The ref is kept in sync below after connectWebRTC is defined.
   const connectWebRTCRef = useRef<(auth: AuthenticatedConnectionParams, targetSessionId?: number) => Promise<boolean>>(async () => false);
 
-  const switchTransport = useCallback(async (target: Transport, reason: 'user' | 'auto' = 'auto') => {
+  /** Gives up the switch in progress. A session granted to it later is ended. */
+  const cancelSwitch = useCallback(() => {
+    switchRef.current = null;
+    switchingToRef.current = null;
+    setSwitchingTo(null);
+  }, []);
+
+  /**
+   * #14990: asks for the new session first. Until it is granted nothing of the
+   * old one is touched, so a refusal leaves the old session usable. Once
+   * granted, the new session is the live one and the old one is closed.
+   *
+   * `gaveUp`: the old session is already given up as lost. A refusal then shows
+   * this message, with the reason of the refusal, instead of a notice.
+   */
+  const switchTransport = useCallback(async (
+    target: Transport,
+    reason: 'user' | 'auto' = 'auto',
+    gaveUp?: { message: string; docsUrl?: string },
+  ) => {
     if (reason === 'user') {
       lastUserTransportChoiceAtRef.current = Date.now();
     }
@@ -666,6 +851,9 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       return;
     }
     if (transportRef.current === target) return;
+    if (target === 'vnc' && !host.transports.vncSwitch) return;
+    // websocket switching not wired here — only webrtc/vnc are in the switcher
+    if (target === 'websocket') return;
     // Never tear down a working session to switch to a transport this WebView
     // cannot run (issue #3410). Backstop only: the toolbar already hides or
     // disables both WebRTC affordances via `transportAvailability`, and the
@@ -678,56 +866,22 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     }
     const auth = authRef.current;
     if (!auth) return;
-    // #11838: a switch starts a new run of attempts. A leftover never-connected
-    // count would make the next failure stop with no retry. A manual choice
-    // also lets the automatic VNC→WebRTC handoff run again.
-    if (reason === 'user') iceBudgetRef.current.userChoseTransport();
-    else iceBudgetRef.current.resetFailures();
 
-    // Stop any pending reconnect so attemptReconnect can't fire mid-switch.
-    if (reconnectTimerRef.current) {
-      clearInterval(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-    }
-    reconnectDeadlineRef.current = null;
-    setReconnectSecondsLeft(0);
-    reconnectInFlightRef.current = false;
-    setCredentialsPrompt(null);
-
+    const mine: { onRefused: (() => void) | null } = { onRefused: null };
+    switchRef.current = mine;
+    // Also makes the reconnect loop skip its attempts; an outage and its limit
+    // go on, and end when the new session takes over.
     switchingToRef.current = target;
     setSwitchingTo(target);
-    setStatus('connecting');
+    setSwitchNotice(null);
+    const abandoned = () => switchRef.current !== mine;
+    const outageRun = reconnectRunRef.current;
+    const label = target === 'vnc' ? 'VNC' : 'WebRTC';
+    const textOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-    // Tear down current VNC session + tunnel before switching
-    const prevVnc = vncSessionRef.current;
-    vncSessionRef.current = null;
-    prevVnc?.close();
-    if (activeVncTunnelIdRef.current) {
-      const tunnelId = activeVncTunnelIdRef.current;
-      activeVncTunnelIdRef.current = null;
-      void closeTunnel(tunnelId, { apiUrl: auth.apiUrl, accessToken: auth.accessToken });
-    }
-
-    // Tear down current WebRTC session
-    if (webrtcMouseMoveRafRef.current !== null) {
-      cancelAnimationFrame(webrtcMouseMoveRafRef.current);
-      webrtcMouseMoveRafRef.current = null;
-    }
-    webrtcMouseMovePendingRef.current = null;
-    // A reconnect's connectWebRTC may still be in flight; it must not install
-    // itself over the transport this switch brings up.
-    webrtcAttemptsRef.current.invalidate();
-    const prevRtc = webrtcRef.current;
-    webrtcRef.current = null;
-    prevRtc?.close();
-
-    // Tear down WebSocket
-    wsCleanupRef.current?.();
-    wsCleanupRef.current = null;
-
-    setTransportState(null);
-
-    try {
+    // ── 1. Ask for the new session and its token ──
+    type Grant = { auth: AuthenticatedConnectionParams; tunnel?: VncTunnelInfo };
+    const requestGrant = async (): Promise<Grant> => {
       if (target === 'vnc') {
         if (!auth.deviceId) throw new Error('deviceId required for VNC switch');
         // Browser-originated viewers carry a full JWT and go through the
@@ -737,8 +891,6 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         // tokens by the presence of a sessionId — the initial VNC deep
         // link arrives with sessionId=='', which also works but that path
         // already has an open tunnel so it doesn't hit this branch.
-        let tunnel: VncTunnelInfo;
-        let tunnelAuth = auth;
         if (auth.sessionId) {
           const { response: res } = await fetchFromAgentOwner(auth.apiUrl, (url) => fetch(`${url}/api/v1/vnc-viewer/downgrade-to-vnc`, {
             method: 'POST',
@@ -749,60 +901,166 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
             throw new Error(body?.error ?? `Downgrade to VNC failed (${res.status})`);
           }
           const body = await res.json() as { tunnelId: string; wsUrl: string; accessToken: string };
-          tunnel = { tunnelId: body.tunnelId, wsUrl: body.wsUrl, clipboard: parseClipboardPolicy(body) };
-          // sessionId stays '' after a VNC switch so the next WebRTC
-          // handoff knows to mint a fresh desktop session via the upgrade
-          // endpoint instead of reusing a stale (or worse, tunnel-shaped)
-          // id. The tunnel id is tracked in activeVncTunnelIdRef below.
-          tunnelAuth = { ...auth, sessionId: '', accessToken: body.accessToken };
-          authRef.current = host.sessionEnd.track(tunnelAuth);
-        } else {
-          tunnel = await createVncTunnel(auth.deviceId, { apiUrl: auth.apiUrl, accessToken: auth.accessToken });
+          return {
+            tunnel: { tunnelId: body.tunnelId, wsUrl: body.wsUrl, clipboard: parseClipboardPolicy(body) },
+            // sessionId stays '' after a VNC switch so the next WebRTC
+            // handoff knows to mint a fresh desktop session via the upgrade
+            // endpoint instead of reusing a stale (or worse, tunnel-shaped)
+            // id. The tunnel id is tracked in activeVncTunnelIdRef below.
+            auth: { ...auth, sessionId: '', accessToken: body.accessToken },
+          };
         }
-        activeVncTunnelIdRef.current = tunnel.tunnelId;
-        const ok = await connectVncTransport(tunnel);
+        return { auth, tunnel: await createVncTunnel(auth.deviceId, { apiUrl: auth.apiUrl, accessToken: auth.accessToken }) };
+      }
+      // VNC-originated viewers arrive with sessionId='' (see the vnc mode
+      // branch in the connect effect). To hand off to WebRTC we need a real
+      // `remote_sessions.id` and a desktop-scoped viewer token. The
+      // upgrade endpoint creates both using the current viewer token.
+      if (auth.sessionId) return { auth };
+      const res = await fetch(`${auth.apiUrl}/api/v1/vnc-viewer/upgrade-to-webrtc`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${auth.accessToken}` },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null) as { error?: string } | null;
+        throw new Error(body?.error ?? `Upgrade to WebRTC failed (${res.status})`);
+      }
+      const { sessionId, accessToken } = await res.json() as { sessionId: string; accessToken: string };
+      return { auth: { ...auth, sessionId, accessToken } };
+    };
+    // A session granted to a switch that is over: nothing else would end it.
+    const release = (grant: Grant) => {
+      if (grant.tunnel) endUnusedTunnel(grant.tunnel.wsUrl);
+      else if (grant.auth.sessionId !== auth.sessionId) void hangUpRef.current(grant.auth);
+    };
+
+    let grant: Grant;
+    try {
+      grant = await grantWithin(requestGrant(), SWITCH_REQUEST_LIMIT_MS, release);
+    } catch (err) {
+      if (abandoned()) return;
+      const onRefused = mine.onRefused;
+      cancelSwitch();
+      console.warn(`Switch to ${label} refused; keeping the current session:`, err);
+      // A changed run means that the old session connected again meanwhile.
+      if (gaveUp && reconnectRunRef.current === outageRun) {
+        // The peer may have failed during the request and begun a new outage.
+        stopReconnect();
+        webrtcAttemptsRef.current.invalidate();
+        reconnectInFlightRef.current = false;
+        mediaGate.detach();
+        const peer = webrtcRef.current;
+        webrtcRef.current = null;
+        peer?.close();
+        const message = `${gaveUp.message} Switching to ${label} also failed: ${textOf(err)}`;
+        setStatus('error');
+        setConnectedAt(null);
+        setErrorMessage(message);
+        if (gaveUp.docsUrl) setErrorDocs({ message, url: gaveUp.docsUrl });
+        onError(message);
+        return;
+      }
+      setSwitchNotice(`Could not switch to ${label}: ${textOf(err)}`);
+      if (onRefused) onRefused();
+      // An outage that began before or during the request goes on at once.
+      else if (reconnectTimerRef.current) void attemptReconnectRef.current();
+      return;
+    }
+    if (abandoned()) {
+      release(grant);
+      return;
+    }
+
+    // ── 2. The new session is the live one; close the old ──
+    releaseAllKeysRef.current();
+    authRef.current = host.sessionEnd.track(grant.auth);
+    // #11838: a switch starts a new run of attempts. A leftover never-connected
+    // count would make the next failure stop with no retry. A manual choice
+    // also lets the automatic VNC→WebRTC handoff run again.
+    if (reason === 'user') iceBudgetRef.current.userChoseTransport();
+    else iceBudgetRef.current.resetFailures();
+    // WebRTC was given up: only the operator goes back to it (that would cycle).
+    if (gaveUp) iceBudgetRef.current.handedOffToVnc();
+    cameToVncByItselfRef.current = target === 'vnc' && reason === 'auto';
+    stopReconnect();
+    reconnectInFlightRef.current = false;
+    approvalSinceRef.current = null;
+    userDisconnectRef.current = false;
+    setCredentialsPrompt(null);
+    setErrorMessage(null);
+    if (target === 'webrtc') setWebRTCAvailable(false);
+    setStatus('connecting');
+
+    // Retire every old transport before closing it: what it reports about its
+    // own close must not start a reconnect of the new session.
+    mediaGate.detach();
+    if (webrtcMouseMoveRafRef.current !== null) {
+      cancelAnimationFrame(webrtcMouseMoveRafRef.current);
+      webrtcMouseMoveRafRef.current = null;
+    }
+    webrtcMouseMovePendingRef.current = null;
+    clipboardSyncRef.current?.close();
+    clipboardSyncRef.current = null;
+    setClipboardState(null);
+    webrtcAttemptsRef.current.invalidate();
+    vncAttemptRef.current += 1;
+    vncLoginRef.current = null;
+    wsAttemptRef.current += 1;
+    const prevVnc = vncSessionRef.current;
+    vncSessionRef.current = null;
+    const prevTunnelId = activeVncTunnelIdRef.current;
+    activeVncTunnelIdRef.current = grant.tunnel?.tunnelId ?? null;
+    const prevRtc = webrtcRef.current;
+    webrtcRef.current = null;
+    const prevWs = wsRef.current;
+    wsRef.current = null;
+    wsCleanupRef.current = null;
+    setTransportState(null);
+
+    const closers: Array<readonly [string, () => void]> = [];
+    if (prevVnc) closers.push(['VNC session', () => prevVnc.close()]);
+    if (prevTunnelId) closers.push(['VNC tunnel', () => { void closeTunnel(prevTunnelId, auth); }]);
+    if (prevRtc) closers.push(['WebRTC session', () => prevRtc.close()]);
+    if (prevWs) closers.push(['WebSocket session', () => prevWs.close()]);
+    const closed = hangUpThenClose({
+      hangUp: () => (auth.sessionId !== grant.auth.sessionId ? hangUpRef.current(auth) : Promise.resolve()),
+      closers,
+      isCurrent: () => false,
+      onDone: () => {},
+    });
+
+    // ── 3. Connect the new session ──
+    try {
+      if (grant.tunnel) {
+        const ok = await connectVncTransport(grant.tunnel);
         if (!ok) throw new Error('VNC connect failed');
-      } else if (target === 'webrtc') {
-        setWebRTCAvailable(false);
-        // VNC-originated viewers arrive with sessionId='' (see the vnc mode
-        // branch in the connect effect). To hand off to WebRTC we need a real
-        // `remote_sessions.id` and a desktop-scoped viewer token. The
-        // upgrade endpoint creates both using the current viewer token.
-        let webrtcAuth = auth;
-        if (!auth.sessionId) {
-          const res = await fetch(`${auth.apiUrl}/api/v1/vnc-viewer/upgrade-to-webrtc`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${auth.accessToken}` },
-          });
-          if (!res.ok) {
-            const body = await res.json().catch(() => null) as { error?: string } | null;
-            throw new Error(body?.error ?? `Upgrade to WebRTC failed (${res.status})`);
-          }
-          const { sessionId, accessToken } = await res.json() as { sessionId: string; accessToken: string };
-          webrtcAuth = { ...auth, sessionId, accessToken };
-          authRef.current = host.sessionEnd.track(webrtcAuth);
-        }
-        const ok = await connectWebRTCRef.current(webrtcAuth);
+      } else {
+        // The same session on another transport: the old one must be gone first.
+        if (auth.sessionId === grant.auth.sessionId) await closed;
+        if (abandoned()) return;
+        const ok = await connectWebRTCRef.current(grant.auth);
         if (!ok) throw new Error('WebRTC connect failed');
       }
-      // websocket switching not wired here — only webrtc/vnc are in the switcher
     } catch (err) {
-      // If we created a tunnel during this attempt, close it now — the caller
-      // won't get a chance to.
-      if (target === 'vnc' && activeVncTunnelIdRef.current) {
-        void closeTunnel(activeVncTunnelIdRef.current, {
-          apiUrl: auth.apiUrl,
-          accessToken: auth.accessToken,
-        });
-        activeVncTunnelIdRef.current = null;
+      if (abandoned()) return;
+      stopReconnect();
+      if (grant.tunnel) {
+        if (activeVncTunnelIdRef.current === grant.tunnel.tunnelId) activeVncTunnelIdRef.current = null;
+        endUnusedTunnel(grant.tunnel.wsUrl);
+        // Retry must come back as VNC: there is no desktop session to offer to.
+        setTransportState('vnc');
       }
-      setErrorMessage(`Failed to switch to ${target}: ${err instanceof Error ? err.message : String(err)}`);
+      if (err instanceof SessionEndedError) {
+        enterSessionEndedRef.current(sessionEndedReasonText(err));
+        return;
+      }
+      setErrorMessage(`Failed to switch to ${label}: ${textOf(err)}`);
       setStatus('error');
+      setConnectedAt(null);
     } finally {
-      switchingToRef.current = null;
-      setSwitchingTo(null);
+      if (!abandoned()) cancelSwitch();
     }
-  }, [host, connectVncTransport, setTransportState]);
+  }, [host, mediaGate, connectVncTransport, setTransportState, stopReconnect, cancelSwitch, onError]);
 
   // ── WebRTC connection ──────────────────────────────────────────────
 
@@ -810,7 +1068,9 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
   const connectWebRTC = useCallback(async (auth: AuthenticatedConnectionParams, targetSessionId?: number): Promise<boolean> => {
     const videoEl = videoRef.current;
-    if (!videoEl) return false;
+    if (!videoEl || tornDownRef.current) return false;
+    const media = host.media;
+    mediaGate.detach();
 
     // The previous peer connection's clipboard session is over; the chip must
     // not keep describing it if this one brings no clipboard channel.
@@ -831,11 +1091,16 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         targetSessionId: targetSessionId ?? defaultTargetSessionId,
         showRemoteCursorRef,
         remoteCursorShapeRef,
-        onAwaitingUserApproval: () => setAwaitingUserApproval(true),
+        onAwaitingUserApproval: () => {
+          approvalSinceRef.current = Date.now();
+          setAwaitingUserApproval(true);
+        },
         onConnected: () => {
           // Guard: ignore stale session events after the ref has moved on
           if (webrtcRef.current !== sessionWrapper) return;
           iceBudgetRef.current.peerConnected();
+          // #15056: only a connected peer ends an outage, not an answer.
+          stopReconnect();
           setStatus('connected');
           setConnectedAt(new Date());
           setErrorMessage(null);
@@ -858,21 +1123,37 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         onClosed: () => {
           if (webrtcRef.current !== sessionWrapper) return;
           if (userDisconnectRef.current) return;
+          mediaGate.detach();
           setStatus('disconnected');
           setConnectedAt(null);
         },
+        onVideoTrack: media && ((peer) => {
+          if (!attempt.isStale()) mediaGate.attach(media, peer, videoEl);
+        }),
         onAudioTrack: (audioEl) => {
+          // The peer stays open while End is sent.
+          if (tornDownRef.current) {
+            stopMedia(audioEl);
+            return;
+          }
           audioElRef.current = audioEl;
           setHasAudioTrack(true);
         },
         onClipboardChannel: (channel) => {
+          if (tornDownRef.current) {
+            channel.close();
+            return;
+          }
           // A new channel is a new session as far as the clipboard is concerned:
           // anything the old one was doing (a paste waiting on its ack) must
           // never complete into this one.
           clipboardSyncRef.current?.close();
-          const sync = new ClipboardSync({
+          clipboardChannelRef.current = channel;
+          const sync: ClipboardSync = new ClipboardSync({
             channel,
-            io: host.clipboard,
+            io: ownsTeardown
+              ? clipboardWhile(() => clipboardSyncRef.current === sync, host.clipboard)
+              : host.clipboard,
             hasFocus: () => document.hasFocus(),
             lastInputAt: () => lastRemoteInputAtRef.current,
             lastCopyIntentAt: () => lastCopyIntentAtRef.current,
@@ -891,10 +1172,14 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       // A superseded attempt's failure belongs to nobody: its owner has moved
       // on and must not be told this attempt failed.
       if (attempt.isStale()) return false;
+      mediaGate.detach();
       throw err;
     }
 
-    if (!sessionWrapper) return false;
+    if (!sessionWrapper) {
+      if (!attempt.isStale()) mediaGate.detach();
+      return false;
+    }
     // The owner moved on while this attempt was negotiating. Close this
     // attempt's own peer and leave webrtcRef to whoever owns it now — closing
     // or overwriting it here is what orphaned the live peer (#8947).
@@ -920,7 +1205,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     // Hostname is already set from the exchange response before connectWebRTC is called.
     // Connection state will flip to 'connected' via onConnected callback.
     return true;
-  }, [host, defaultTargetSessionId, markWebRTCUnusable]);
+  }, [host, defaultTargetSessionId, markWebRTCUnusable, stopReconnect]);
 
   // Keep the forward ref in sync so switchTransport can call the latest version.
   connectWebRTCRef.current = connectWebRTC;
@@ -929,7 +1214,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
   const connectWebSocket = useCallback(async (auth: AuthenticatedConnectionParams) => {
     const canvasEl = canvasRef.current;
-    if (!canvasEl) return null;
+    if (!canvasEl || tornDownRef.current) return null;
 
     // The transport now resolves only after the socket has opened, so the
     // callbacks below can fire before `wsRef` has been pointed at this
@@ -1014,15 +1299,6 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
   // ── Reconnect logic (refs to break circular deps with hooks defined later) ──
 
-  const stopReconnect = useCallback(() => {
-    if (reconnectTimerRef.current) {
-      clearInterval(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-    }
-    reconnectDeadlineRef.current = null;
-    setReconnectSecondsLeft(0);
-  }, []);
-
   // #11838: a WebRTC peer failed. A session that has connected reconnects at
   // once (synchronously, as before). One that never has reads the candidates
   // each side offered, then retries once or stops with a reason the operator
@@ -1035,11 +1311,16 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       () => webrtcRef.current === wrapper && !userDisconnectRef.current && !cancelledRef.current,
       {
         reconnect: () => startReconnectRef.current(),
-        stop: (decision) => {
+        stop: function stop(decision) {
+          if (switchRef.current && webrtcRef.current === wrapper) {
+            // The switch may be the way out; stop only when it is refused.
+            switchRef.current.onRefused = () => { if (webrtcRef.current === wrapper) stop(decision); };
+            return;
+          }
           stopReconnect();
           // Same handoff the reconnect deadline takes: a macOS device may
           // still be reachable over VNC.
-          const step = neverConnectedStopStep({
+          const step = host.transports.vncSwitch && neverConnectedStopStep({
             remoteOs,
             deviceId: authRef.current?.deviceId,
             currentTransport: transportRef.current,
@@ -1047,11 +1328,10 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
           });
           if (step === 'handoff_to_vnc') {
             console.warn(`WebRTC never connected; handing off to VNC. ${decision.message}`);
-            // Keeps the VNC poll from switching straight back (that would cycle).
-            iceBudgetRef.current.handedOffToVnc();
-            void switchTransportRef.current('vnc', 'auto');
+            void switchTransportRef.current('vnc', 'auto', decision);
             return;
           }
+          mediaGate.detach();
           webrtcRef.current = null;
           wrapper.close();
           setStatus('error');
@@ -1062,7 +1342,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         },
       },
     );
-  }, [stopReconnect, onError, remoteOs]);
+  }, [host, stopReconnect, onError, remoteOs]);
   handlePeerFailedRef.current = handlePeerFailed;
 
   // #10421: the session is over for good — the agent said so on the control
@@ -1070,19 +1350,51 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // (re)connect. Stop the reconnect loop, suppress every auto-reconnect
   // trigger, and show the reason on a card that offers Close, not Retry.
   const enterSessionEnded = useCallback((reasonText: string) => {
+    if (tornDownRef.current) return;
     userDisconnectRef.current = true;
+    cancelSwitch();
     stopReconnect();
+    mediaGate.detach();
     setErrorKind('session_ended');
     setStatus('error');
     setConnectedAt(null);
     const msg = sessionEndedCardMessage(reasonText);
     setErrorMessage(msg);
     onError(msg);
-  }, [stopReconnect, onError]);
+  }, [cancelSwitch, stopReconnect, onError]);
   enterSessionEndedRef.current = enterSessionEnded;
 
   // releaseAllKeys is defined after sendInputFn; use ref to break TDZ
   const releaseAllKeysRef = useRef<() => void>(() => {});
+
+  // The outage reached its limit.
+  const giveUpReconnect = useCallback((auth: AuthenticatedConnectionParams) => {
+    stopReconnect();
+    // Auto-handoff to VNC on macOS when WebRTC reconnect times out
+    if (host.transports.vncSwitch && shouldAutoHandoffToVnc({
+      remoteOs,
+      deviceId: auth.deviceId,
+      currentTransport: transportRef.current,
+      desktopState: null,
+      userJustSwitchedAt: lastUserTransportChoiceAtRef.current,
+    })) {
+      void switchTransportRef.current('vnc', 'auto', { message: RECONNECT_FAILED_MESSAGE });
+      return;
+    }
+    // Nothing that is still being set up may come up over the card.
+    webrtcAttemptsRef.current.invalidate();
+    wsAttemptRef.current += 1;
+    vncAttemptRef.current += 1;
+    reconnectInFlightRef.current = false;
+    mediaGate.detach();
+    const peer = webrtcRef.current;
+    webrtcRef.current = null;
+    peer?.close();
+    setCredentialsPrompt(null);
+    setStatus('disconnected');
+    setConnectedAt(null);
+    setErrorMessage(RECONNECT_TIMED_OUT_MESSAGE);
+  }, [host, mediaGate, remoteOs, stopReconnect]);
 
   const attemptReconnect = useCallback(async () => {
     const auth = authRef.current;
@@ -1090,38 +1402,32 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       stopReconnect();
       return;
     }
-    if (reconnectInFlightRef.current) return;
     if (switchingToRef.current !== null) {
       // A transport switch is in progress — skip this reconnect tick.
       // The switch will either install a new session or restore the previous.
       return;
     }
 
-    // Check deadline
+    // Check the limit, also while an attempt or its peer is still at work.
     const deadline = reconnectDeadlineRef.current;
+    if (deadline) setReconnectSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     if (!deadline || Date.now() >= deadline) {
-      stopReconnect();
-      // Auto-handoff to VNC on macOS when WebRTC reconnect times out
-      if (shouldAutoHandoffToVnc({
-        remoteOs,
-        deviceId: auth.deviceId,
-        currentTransport: transportRef.current,
-        desktopState: null,
-        userJustSwitchedAt: lastUserTransportChoiceAtRef.current,
-      })) {
-        void switchTransportRef.current('vnc', 'auto');
-        return;
-      }
-      setStatus('disconnected');
-      setConnectedAt(null);
-      setErrorMessage('Reconnection timed out');
+      // The person at the device is being asked: that wait has its own bound.
+      if (deadline && approvalSinceRef.current !== null) return;
+      // A session that never connected stops with a reason once its peer has
+      // failed (#11838). Wait for that, but not without end.
+      if (deadline && reconnectPeerRef.current && !iceBudgetRef.current.sessionConnected
+        && Date.now() < deadline + RECONNECT_TIMEOUT_MS) return;
+      giveUpReconnect(auth);
       return;
     }
-
-    setReconnectSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    if (reconnectInFlightRef.current || reconnectPeerRef.current) return;
+    const run = reconnectRunRef.current;
+    const isOver = () => reconnectRunRef.current !== run || cancelledRef.current || userDisconnectRef.current;
 
     // Tear down old connections
     releaseAllKeysRef.current();
+    mediaGate.detach();
     if (webrtcMouseMoveRafRef.current !== null) {
       cancelAnimationFrame(webrtcMouseMoveRafRef.current);
       webrtcMouseMoveRafRef.current = null;
@@ -1141,16 +1447,19 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       await announceViewerReconnect(auth);
     }
     oldRtc?.close();
-    if (cancelledRef.current || userDisconnectRef.current) {
-      reconnectInFlightRef.current = false;
+    if (isOver()) {
+      // A newer outage may have an attempt of its own in flight by now.
+      if (reconnectRunRef.current === run || !reconnectTimerRef.current) reconnectInFlightRef.current = false;
       return;
     }
-    const recordedTransport = transportRef.current;
+    // Without a session id there is only a tunnel to come back to.
+    const recordedTransport = transportRef.current ?? (auth.sessionId ? null : 'vnc');
     // No transport recorded — the drop beat the first successful connect. Default
     // to WebRTC, except on a WebView that has none: there WebSocket is the only
     // transport that can ever come back, and retrying WebRTC would burn the
     // entire 30s reconnect window on attempts that cannot succeed (issue #3410).
-    const originalTransport: Transport = recordedTransport ?? (webrtcUsableRef.current ? 'webrtc' : 'websocket');
+    const originalTransport: Transport = recordedTransport
+      ?? (webrtcUsableRef.current || !host.transports.websocketFallback ? 'webrtc' : 'websocket');
     if (!recordedTransport) {
       console.warn(`Reconnect: transport ref was null, defaulting to ${originalTransport}`);
     }
@@ -1190,6 +1499,10 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
           apiUrl: auth.apiUrl,
           accessToken: auth.accessToken,
         });
+        if (isOver()) {
+          endUnusedTunnel(tunnel.wsUrl);
+          return;
+        }
         activeVncTunnelIdRef.current = tunnel.tunnelId;
         const ok = await connectVncTransport(tunnel);
         if (cancelledRef.current || userDisconnectRef.current) return;
@@ -1197,21 +1510,40 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         // If !ok, the next interval tick retries.
       } else {
         // Original connection was WebRTC (or unknown) — reconnect with WebRTC only
-        const webrtcOk = await connectWebRTC(auth);
-        if (cancelledRef.current || userDisconnectRef.current) return;
-
-        if (webrtcOk) {
-          stopReconnect();
+        approvalSinceRef.current = null;
+        let webrtcOk: boolean;
+        try {
+          webrtcOk = await connectWebRTC(auth);
+        } finally {
+          // The time the device's user took to answer is not part of the outage.
+          const askedAt = approvalSinceRef.current as number | null;
+          approvalSinceRef.current = null;
+          if (askedAt !== null && !isOver() && reconnectDeadlineRef.current) {
+            reconnectDeadlineRef.current += Date.now() - askedAt;
+          }
         }
+        if (isOver()) return;
+
+        // Answered, not connected: onConnected ends the outage, and a failure
+        // of this peer starts the next attempt within the same limit.
+        if (webrtcOk) reconnectPeerRef.current = webrtcRef.current;
         // If WebRTC fails, let the interval retry — don't fall back to WS
       }
     } catch (err) {
+      // Also when a switch took over: the session this attempt was for is gone.
+      if (tornDownRef.current || reconnectRunRef.current !== run) return;
       // Session ended/revoked server-side (401) — retrying the same sessionId
       // is futile. Stop the loop and surface a clear terminal state so the
       // operator knows to relaunch from the dashboard instead of seeing an
       // opaque error or the loop hammering the dead endpoint (Finding #5, C2).
       if (err instanceof SessionEndedError) {
         enterSessionEnded(sessionEndedReasonText(err));
+        reconnectInFlightRef.current = false;
+        return;
+      }
+      // #15022: this viewer may not open a new tunnel, so no attempt can work.
+      if (err instanceof TunnelRequestError && err.status === 401) {
+        enterSessionEnded(vncLoginRef.current ? VNC_LOGIN_REJECTED_TEXT[vncLoginRef.current] : VNC_ENDED_TEXT);
         reconnectInFlightRef.current = false;
         return;
       }
@@ -1226,17 +1558,26 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       }
       console.warn('Reconnect attempt failed (will retry):', err);
     } finally {
-      reconnectInFlightRef.current = false;
+      if (reconnectRunRef.current === run || !reconnectTimerRef.current) reconnectInFlightRef.current = false;
     }
-  }, [connectWebRTC, connectWebSocket, connectVncTransport, stopReconnect, enterSessionEnded, remoteOs]);
+  }, [host, connectWebRTC, connectWebSocket, connectVncTransport, stopReconnect, giveUpReconnect, enterSessionEnded]);
 
   const startReconnect = useCallback(() => {
-    if (!authRef.current || userDisconnectRef.current) return;
+    if (!authRef.current || userDisconnectRef.current || tornDownRef.current) return;
 
-    // Don't start if already reconnecting
-    if (reconnectTimerRef.current) return;
+    if (reconnectTimerRef.current) {
+      // Already reconnecting. When it is this attempt's own peer that failed,
+      // make the next offer, still within the limit of the same outage.
+      if (reconnectPeerRef.current) {
+        reconnectPeerRef.current = null;
+        void attemptReconnect();
+      }
+      return;
+    }
 
     setStatus('reconnecting');
+    // Only a prompt of this outage's own attempts counts.
+    approvalSinceRef.current = null;
     const deadline = Date.now() + RECONNECT_TIMEOUT_MS;
     reconnectDeadlineRef.current = deadline;
     setReconnectSecondsLeft(Math.ceil(RECONNECT_TIMEOUT_MS / 1000));
@@ -1252,6 +1593,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
   // Keep refs in sync so callbacks inside earlier useCallback closures use the latest version
   startReconnectRef.current = startReconnect;
+  attemptReconnectRef.current = attemptReconnect;
   switchTransportRef.current = switchTransport;
 
   // ── Connection lifecycle ───────────────────────────────────────────
@@ -1265,10 +1607,16 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     webrtcFallbackAttemptedRef.current = false;
     // #11838: a new session, or this window reused for a new deep link.
     iceBudgetRef.current.newSession();
+    cameToVncByItselfRef.current = false;
     userDisconnectRef.current = false;
     // #12129: a hang-up still in flight belongs to the previous session.
     sessionGenerationRef.current += 1;
     hangingUpRef.current = false;
+    tornDownRef.current = false;
+    setEndedReason(null);
+    cancelSwitch();
+    setSwitchNotice(null);
+    vncLoginRef.current = null;
     reconnectInFlightRef.current = false;
     authRef.current = host.sessionEnd.track(null);
     wheelAccRef.current = DEFAULT_WHEEL_ACCUMULATOR;
@@ -1296,11 +1644,42 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     setConnectedAt(null);
     setErrorMessage(null);
 
+    async function connectDesktop(auth: AuthenticatedConnectionParams) {
+      // Try WebRTC first — unless this WebView has no WebRTC at all, in which
+      // case skip straight to WebSocket rather than paying a doomed signalling
+      // round trip on every connect and reconnect (issue #3410).
+      const webrtcOk = webrtcUsableRef.current ? await connectWebRTC(auth) : false;
+      // Cancelled: the cleanup below invalidated this run's WebRTC attempt,
+      // so connectWebRTC already closed its own peer instead of installing
+      // it. webrtcRef now belongs to the newer run — never touch it here
+      // (#8947: closing it orphaned the newer run's live peer).
+      if (cancelled || tornDownRef.current) return;
+      // A switch took over meanwhile: this session is over, so no fallback for it.
+      if (authRef.current?.sessionId !== auth.sessionId) return;
+
+      if (!webrtcOk) {
+        if (!host.transports.websocketFallback) {
+          throw new Error(webrtcUsableRef.current ? WEBRTC_ONLY_FAILED_MESSAGE : WEBRTC_ONLY_UNSUPPORTED_MESSAGE);
+        }
+        // Fall back to WebSocket
+        const cleanup = await connectWebSocket(auth);
+        if (cancelled) {
+          cleanup?.();
+          return;
+        }
+        wsCleanupRef.current = cleanup;
+      }
+    }
+
     async function connect() {
       // VNC deep link — exchange the short-lived connect code for credentials + tunnel info.
       if (params.mode === 'vnc') {
         const exchange = await exchangeVncConnectCode(params.apiUrl, params.code);
         if (cancelled) return;
+        if (tornDownRef.current) {
+          if (exchange) endUnusedTunnel(exchange.wsUrl);
+          return;
+        }
         if (!exchange) {
           setStatus('error');
           onError('Invalid or expired VNC connect code');
@@ -1319,15 +1698,12 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
           wsUrl: exchange.wsUrl,
           clipboard: parseClipboardPolicy(exchange),
         });
-        if (cancelled) return;
+        if (cancelled || tornDownRef.current) return;
         if (!ok) {
           // Viewer stays mounted on error; close the tunnel we own so it doesn't
           // linger on the server until idle-reaper TTL.
           if (activeVncTunnelIdRef.current) {
-            void closeTunnel(activeVncTunnelIdRef.current, {
-              apiUrl: params.apiUrl,
-              accessToken: exchange.accessToken,
-            });
+            endUnusedTunnel(exchange.wsUrl);
             activeVncTunnelIdRef.current = null;
           }
           setStatus('error');
@@ -1336,16 +1712,28 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         return;
       }
 
-      // Desktop connect-code flow.
-      // Use the module-level dedupe wrapper so React strict-mode double-mount
-      // (dev) doesn't fire a second POST against the now-consumed code.
       try {
+        // Already exchanged by the page: connect directly. Adopted before the
+        // first await, which is what lets a remount claim its session back.
+        if ('auth' in params) {
+          authRef.current = host.sessionEnd.track(params.auth);
+          if (params.hostname) {
+            setHostname(params.hostname);
+            host.setTitle(params.hostname);
+          }
+          await connectDesktop(params.auth);
+          return;
+        }
+
+        // Desktop connect-code flow.
+        // Use the module-level dedupe wrapper so React strict-mode double-mount
+        // (dev) doesn't fire a second POST against the now-consumed code.
         const exchange = await exchangeDesktopConnectCodeOnce(
           params.apiUrl,
           params.sessionId,
           params.connectCode
         );
-        if (cancelled) return;
+        if (cancelled || tornDownRef.current) return;
 
         if (!exchange?.accessToken) {
           setStatus('error');
@@ -1371,31 +1759,10 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         if (exchange.osType) {
           setRemoteOs(exchange.osType);
         }
-        const multiMonitor = exchange.previewFeatures?.includes('remote_multi_monitor') ?? false;
-        multiMonitorAvailableRef.current = multiMonitor;
-        setMultiMonitorAvailable(multiMonitor);
 
-        // Try WebRTC first — unless this WebView has no WebRTC at all, in which
-        // case skip straight to WebSocket rather than paying a doomed signalling
-        // round trip on every connect and reconnect (issue #3410).
-        const webrtcOk = webrtcUsableRef.current ? await connectWebRTC(authParams) : false;
-        // Cancelled: the cleanup below invalidated this run's WebRTC attempt,
-        // so connectWebRTC already closed its own peer instead of installing
-        // it. webrtcRef now belongs to the newer run — never touch it here
-        // (#8947: closing it orphaned the newer run's live peer).
-        if (cancelled) return;
-
-        if (!webrtcOk) {
-          // Fall back to WebSocket
-          const cleanup = await connectWebSocket(authParams);
-          if (cancelled) {
-            cleanup?.();
-            return;
-          }
-          wsCleanupRef.current = cleanup;
-        }
+        await connectDesktop(authParams);
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || tornDownRef.current) return;
         console.error('Remote desktop connect failed:', err);
         // A SessionEndedError on the initial connect means the session was
         // already ended/revoked — show the terminal message and don't let the
@@ -1423,11 +1790,15 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     return () => {
       cancelled = true;
       cancelledRef.current = true;
+      cancelSwitch();
       // An in-flight connectWebRTC from this run must not install itself
       // after this cleanup has run (#8947).
       webrtcAttemptsRef.current.invalidate();
       stopReconnect();
       reconnectInFlightRef.current = false;
+
+      // Takes the transports and ends the session; the rest finds nothing left.
+      if (ownsTeardown) tearDownRef.current('unmount');
 
       // Best-effort: release keys before closing the transport.
       releaseAllKeys();
@@ -1469,7 +1840,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 	        host.unregisterSession('unmount');
 	      }
 	    };
-	  }, [host, connectWebRTC, connectWebSocket, connectVncTransport, onError, params, stopReconnect, enterSessionEnded]);
+	  }, [host, connectWebRTC, connectWebSocket, connectVncTransport, onError, params, stopReconnect, cancelSwitch, enterSessionEnded]);
 
   // Mark a window as "session active" only when fully connected.
   // Pass session_id so Rust can detect duplicate deep links for the same session.
@@ -1498,6 +1869,22 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 	    params.mode === 'desktop' ? params.sessionId : params.tunnelId,
 	    params.deviceId,
 	  ]);
+
+  // #15057: the error card offers Retry only while the API still has the
+  // session. Once it is over the card keeps its reason and says to start again.
+  const watchesRetry = status === 'error' && errorKind === 'error'
+    && (connection.kind !== 'authorized' || host.transports.vncSwitch);
+  useEffect(() => {
+    const auth = authRef.current;
+    // A VNC connection has no desktop session to ask about.
+    if (!watchesRetry || !auth?.sessionId || !auth.accessToken) return;
+    return watchRetry(auth, () => {
+      userDisconnectRef.current = true;
+      setErrorKind('session_ended');
+      setErrorDocs((docs) => docs && { ...docs, message: retryOverMessage(docs.message) });
+      setErrorMessage(retryOverMessage);
+    });
+  }, [watchesRetry]);
 
   // Revocation-lease renewal. A live session is peer-to-peer, so once the
   // answer arrives the server has no other way to reach this viewer: every 25s
@@ -1631,7 +2018,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 	    if (!ch) return;
 
 	    const onOpen = () => {
-	      if (multiMonitorAvailableRef.current) ch.send(JSON.stringify({ type: 'list_monitors' }));
+	      ch.send(JSON.stringify({ type: 'list_monitors' }));
 	      ch.send(JSON.stringify({ type: 'list_sessions' }));
 	      // Ask what this agent can do with pasted text. An agent that predates
 	      // type_text has no case for this and no default branch, so it simply
@@ -1712,6 +2099,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
             setDesktopState({ state: msg.state ?? null, username: msg.username ?? null });
             if (
               msg.state === 'loginwindow' &&
+              host.transports.vncSwitch &&
               shouldAutoHandoffToVnc({
                 remoteOs,
                 deviceId: authRef.current?.deviceId,
@@ -1720,8 +2108,9 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
                 userJustSwitchedAt: lastUserTransportChoiceAtRef.current,
               })
             ) {
-              stopReconnect();
-              setCredentialsPrompt(null);
+              // #15058: a drop of the old peer, before or after this message,
+              // waits for the switch: a grant ends its outage, a refusal goes on
+              // with it. So nothing is stopped here.
               void switchTransportRef.current?.('vnc', 'auto');
             }
             break;
@@ -1797,7 +2186,8 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     const deviceId = auth.deviceId;
     // Tracked locally so a fresh VNC session always starts with "unknown"
     // previous mode — a user who logged in before opening the viewer still
-    // triggers the auto-switch on the first successful poll.
+    // triggers the auto-switch on the first successful poll. Not after the
+    // viewer changed to VNC by itself: that answer can be older than the change.
     let previousMode: 'user_session' | 'login_window' | 'unavailable' | null = null;
 
     const pollOnce = async () => {
@@ -1824,7 +2214,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       // this saves a stray backstop log per login transition rather than one
       // per 2s tick — but it keeps the decision where the other gates live
       // instead of relying on the backstop to clean up (issue #3410).
-      // #11838: not after a never-connected WebRTC stop handed off to VNC.
+      // Not after a given-up WebRTC connection handed off to VNC (#11838, #14990).
       if (webrtcUsableRef.current && iceBudgetRef.current.autoWebRTCHandoffAllowed && shouldAutoHandoffToWebRTC({
         remoteOs,
         deviceId,
@@ -1832,6 +2222,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         userJustSwitchedAt: lastUserTransportChoiceAtRef.current,
         previousMode,
         currentMode: mode,
+        cameToVncByItself: cameToVncByItselfRef.current,
       })) {
         void switchTransportRef.current?.('webrtc', 'auto');
       }
@@ -1946,6 +2337,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // The live input channel's send, with any stranded releases flushed first,
   // or null when no channel is open.
   const getInputSender = useCallback((): ((event: Record<string, unknown>) => void) | null => {
+    if (inputBlocked()) return null;
     let send: ((event: Record<string, unknown>) => void) | null = null;
     if (transportRef.current === 'webrtc') {
       const lossy = webrtcRef.current?.inputChannel;
@@ -1973,12 +2365,16 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       }
     }
     return send;
-  }, [reliableInput]);
+  }, [reliableInput, inputBlocked]);
+  getInputSenderRef.current = getInputSender;
 
   const sendInputFn = useCallback((event: Record<string, unknown>): boolean => {
     // Not delivered, but not a fault either: no "connection down" notice.
     if (suppressedByViewOnly(event, viewOnlyRef.current)) return false;
-    const send = getInputSender();
+    if (inputBlocked()) return false;
+    // A WebSocket that has closed takes nothing, also before its close is reported.
+    const closed = transportRef.current === 'websocket' && wsRef.current?.inputChannel.readyState === 'closed';
+    const send = closed ? null : getInputSender();
     if (!send) {
       // Pointer motion is disposable; a dropped click or keystroke is not, and
       // the operator should know it went nowhere.
@@ -1990,20 +2386,29 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     send(event);
     if (countsAsOperatorInput(event)) lastRemoteInputAtRef.current = Date.now();
     return true;
-  }, [getInputSender]);
+  }, [getInputSender, inputBlocked]);
+
+  // Alt goes down on the remote just before the event that needs it.
+  const pressAlt = useCallback((keyDown: Record<string, unknown> | null) => {
+    if (!keyDown) return;
+    pressedKeysRef.current.add('alt');
+    maybeReleasedRef.current.delete('alt');
+    sendInputFn(keyDown);
+  }, [sendInputFn]);
 
   // Composed text (IME commit, dead-key result) as type_text on the reliable
   // control channel, chunked like Paste Text. Not on the input sender, so
   // view-only is checked here. Never logged.
   const sendComposedText = useCallback((text: string) => {
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     const delivered = deliverComposedText(
       text,
       control && control.readyState === 'open' ? (json: string) => control.send(json) : null,
     );
     if (!delivered) setInputNotice('Typed text not delivered — the connection to the remote is down.');
-  }, []);
+  }, [inputBlocked]);
   sendComposedTextRef.current = sendComposedText;
 
   // Releases every key and mouse button the remote believes is held. Called
@@ -2024,12 +2429,15 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       }
     }
     pressedKeysRef.current.clear();
+    maybeReleasedRef.current.clear();
+    optionHold.clear();
     heldKeyNameByCodeRef.current.clear();
     heldCodeByKeyRef.current.clear();
     pressedButtonsRef.current.clear();
     if (releases.length === 0) {
       // Reliable input: ask the agent to release anything it still holds
       // (no-op otherwise). Same at the end of the releases below.
+      if (inputBlocked()) return;
       reliableInput.resetHeld();
       return;
     }
@@ -2045,8 +2453,16 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       destination,
       events: prior?.destination === destination ? [...prior.events, ...releases] : releases,
     };
-  }, [getInputSender, reliableInput]);
+  }, [getInputSender, reliableInput, inputBlocked]);
   releaseAllKeysRef.current = releaseAllKeys;
+  // Input closes for a new track: nothing held, half typed or queued may pass to it.
+  dropPendingInputRef.current = () => {
+    releaseAllKeys();
+    composition.reset();
+    webrtcMouseMovePendingRef.current = null;
+    pasteCancelRef.current = true;
+    inputClosuresRef.current += 1;
+  };
 
   // "Release stuck keys" (toolbar and shortcut). releaseAllKeys only covers
   // what this viewer believes is held, and its agent-side reset is sequenced
@@ -2055,6 +2471,10 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // modifier state, so the viewer just forgets its own: key_ups sent on
   // `input` could land after the release on `control` as stray key-ups.
   const handleReleaseStuckKeys = useCallback(() => {
+    if (inputBlocked()) {
+      setInputNotice(INPUT_WAITS_FOR_PICTURE);
+      return;
+    }
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     if (viewOnlyRef.current || !inputCapabilitiesRef.current.snapshot().releaseHeldOnRequest
       || !control || control.readyState !== 'open') {
@@ -2078,12 +2498,14 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       return;
     }
     pressedKeysRef.current.clear();
+    maybeReleasedRef.current.clear();
+    optionHold.clear();
     heldKeyNameByCodeRef.current.clear();
     heldCodeByKeyRef.current.clear();
     pressedButtonsRef.current.clear();
     // Fire-and-forget: the agent sends no ack, so this reports the request.
     setInputNotice('Asked the remote to release every held key, mouse button and modifier.');
-  }, [releaseAllKeys, getInputSender]);
+  }, [releaseAllKeys, getInputSender, inputBlocked]);
 
   // A new session's channel may open with releases still stranded from the
   // last one; send them as soon as it can carry them rather than waiting for
@@ -2157,9 +2579,10 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
     webrtcMouseMovePendingRef.current = null;
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     if (pointerHeldForGeometry()) return;
     reliableInput.send({ type: 'mouse_move', x: pending.x, y: pending.y });
-  }, [getInputSender, reliableInput, pointerHeldForGeometry]);
+  }, [getInputSender, reliableInput, pointerHeldForGeometry, inputBlocked]);
 
   // Native wheel handler to enable preventDefault on non-passive listener
   useEffect(() => {
@@ -2172,6 +2595,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       if (viewOnlyRef.current) return;
       const e = event as WheelEvent;
       e.preventDefault();
+      if (inputBlocked()) return;
       const r = wheelDeltaToSteps(wheelAccRef.current, e.deltaY, e.deltaMode);
       wheelAccRef.current = r.acc;
       // Horizontal wheel only for an agent that injects it (W2c); otherwise
@@ -2185,6 +2609,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       if (r.steps === 0 && stepsX === 0) return;
       if (pointerHeldForGeometry()) return;
       const { x, y } = scaleCoordsFn(e.clientX, e.clientY);
+      pressAlt(optionHold.take());
       sendInputFn(stepsX !== 0
         ? { type: 'mouse_scroll', x, y, delta: r.steps, deltaX: stepsX }
         : { type: 'mouse_scroll', x, y, delta: r.steps });
@@ -2192,12 +2617,13 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [transport, scaleCoordsFn, sendInputFn, reliableInput, pointerHeldForGeometry]);
+  }, [transport, scaleCoordsFn, sendInputFn, pressAlt, optionHold, reliableInput, pointerHeldForGeometry, inputBlocked]);
 
   // ── Input: mouse handlers ──────────────────────────────────────────
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     const { x, y } = scaleCoordsFn(e.clientX, e.clientY);
     lastPointerRef.current = { x, y };
     if (transport === 'webrtc') {
@@ -2208,7 +2634,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       return;
     }
     sendInputFn({ type: 'mouse_move', x, y });
-  }, [flushWebRTCMouseMove, scaleCoordsFn, sendInputFn, transport]);
+  }, [flushWebRTCMouseMove, scaleCoordsFn, sendInputFn, transport, inputBlocked]);
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -2217,6 +2643,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     // (or the composition input, while IME capture is on).
     focusKeyboardTarget(e.currentTarget as HTMLElement);
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     // Back/forward only for an agent that injects them (W2c); otherwise they
     // are dropped (they used to arrive as a left click).
     const button = mouseButtonName(e.button, { extraButtons: reliableInput.extended().extraButtons });
@@ -2242,11 +2669,13 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     const { x, y } = scaleCoordsFn(e.clientX, e.clientY);
     lastPointerRef.current = { x, y };
     pressedButtonsRef.current.add(button);
+    pressAlt(optionHold.take());
     sendInputFn({ type: 'mouse_down', x, y, button });
-  }, [scaleCoordsFn, sendInputFn, reliableInput, focusKeyboardTarget, pointerHeldForGeometry]);
+  }, [scaleCoordsFn, sendInputFn, pressAlt, optionHold, reliableInput, focusKeyboardTarget, pointerHeldForGeometry, inputBlocked]);
 
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     const button = mouseButtonName(e.button, { extraButtons: reliableInput.extended().extraButtons });
     // A release for a press that started elsewhere (toolbar, another window)
     // or was already released on focus loss is not ours to send.
@@ -2266,7 +2695,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     lastPointerRef.current = { x, y };
     pressedButtonsRef.current.delete(button);
     sendInputFn({ type: 'mouse_up', x, y, button });
-  }, [scaleCoordsFn, sendInputFn, reliableInput]);
+  }, [scaleCoordsFn, sendInputFn, reliableInput, inputBlocked]);
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -2316,6 +2745,10 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
   const handlePasteAsKeystrokes = useCallback(async () => {
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) {
+      setPasteNotice(INPUT_WAITS_FOR_PICTURE);
+      return;
+    }
     // Reset before the awaits below: view-only switched on during them sets
     // it, and that must not be undone here.
     pasteCancelRef.current = false;
@@ -2327,6 +2760,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     // briefly for it rather than silently dropping to the lossy fallback.
     await inputCapabilitiesRef.current.settled(INPUT_CAPABILITIES_WAIT_MS);
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
 
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     setPasteNotice(null);
@@ -2356,7 +2790,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       console.warn('Paste Text failed:', err);
       setPasteNotice('Paste failed — the text could not be sent to the remote machine.');
     }
-  }, [host, sendInputFn]);
+  }, [host, sendInputFn, inputBlocked]);
 
   // Clear the paste notice on a timer so it reads as a transient alert rather
   // than sticky chrome the operator has to dismiss.
@@ -2381,7 +2815,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   const handleCopyRemoteClipboard = useCallback(async () => {
     const target = activeClipboard();
     if (!target) return;
-    if (!(await target.copyRemoteClipboard())) {
+    if (!(await target.copyRemoteClipboard()) && !tornDownRef.current) {
       setPasteNotice('The remote clipboard could not be copied to this computer.');
     }
   }, [activeClipboard]);
@@ -2393,12 +2827,17 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       setPasteNotice('View only is on — nothing is sent to the remote.');
       return;
     }
+    if (inputBlocked()) {
+      setPasteNotice(INPUT_WAITS_FOR_PICTURE);
+      return;
+    }
     const target = activeClipboard();
     if (!target) return;
     const outcome = await target.sendLocalClipboard();
+    if (tornDownRef.current) return;
     if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'send'));
     else if (outcome.result === 'empty') setPasteNotice('Nothing sent — your clipboard is empty or holds something that can\'t be sent to the remote (such as a file).');
-  }, [activeClipboard]);
+  }, [activeClipboard, inputBlocked]);
 
   const clipboardChipInput: ClipboardChipInput =
     transport === 'vnc'
@@ -2416,18 +2855,29 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // ── Input: keyboard handlers ───────────────────────────────────────
 
   // An older agent's key_press presses its modifiers around the key and then
-  // releases them, so a modifier we had sent as key_down is no longer down on
-  // the remote. Forget it, or the next chord would take the 'held' route and
-  // lose it (Shift+A arriving as a lowercase a). A current agent leaves held
-  // modifiers down, and forgetting them would strand them (#9595).
-  const forgetModifiersReleasedByKeyPress = useCallback((modifiers: string[]) => {
+  // releases them, so a modifier we had sent as key_down may no longer be down
+  // on the remote. Do not count on it, or the next chord would take the 'held'
+  // route and lose it (Shift+A arriving as a lowercase a). Its key_up is still
+  // sent when the operator lets go: a current agent left it down (#9595, #15001).
+  const noteModifiersReleasedByKeyPress = useCallback((modifiers: string[]) => {
     for (const m of modifiersReleasedByKeyPress(modifiers, inputCapabilitiesRef.current.snapshot().releasesHeldInput)) {
-      pressedKeysRef.current.delete(m);
+      if (pressedKeysRef.current.has(m)) maybeReleasedRef.current.add(m);
     }
+  }, []);
+
+  // A key that must not reach the remote: only the fullscreen shortcut works.
+  const keepKeyLocal = useCallback((e: React.KeyboardEvent) => {
+    e.preventDefault();
+    if (viewerShortcut(e.nativeEvent, VIEWER_OS) === 'fullscreen') toggleDocumentFullscreen();
   }, []);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     const ne = e.nativeEvent;
+    if (inputBlocked()) {
+      unsentKeysRef.current.add(ne);
+      return keepKeyLocal(e);
+    }
+    if (unsentKeysRef.current.blocks(ne)) return keepKeyLocal(e);
     // IME / dead-key keystrokes are left to the browser (not prevented, not
     // forwarded): their text is sent once, as type_text, by the capture.
     if (!viewOnlyRef.current && composition.keyDown(ne) === 'capture') return;
@@ -2462,8 +2912,19 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         else if (modKey === 'meta') modKey = 'ctrl';
       }
       if (e.repeat) return;
-      if (pressedKeysRef.current.has(modKey)) return;
+      // Down already, unless a key_press may have released it: then press it again.
+      if (pressedKeysRef.current.has(modKey) && !maybeReleasedRef.current.has(modKey)) return;
+      // Nothing to wait for under a shortcut or during a drag: that is Alt.
+      if (modKey === 'alt' && captureEnabledRef.current && optionTypesRef.current
+        && !ne.ctrlKey && !ne.metaKey && pressedButtonsRef.current.size === 0) {
+        optionHold.hold({ type: 'key_down', key: 'alt', capsLock, ...keyFields });
+        return;
+      }
+      // Shift may still make a character with Option; Ctrl and Cmd make a shortcut.
+      if (modKey === 'shift') optionHold.shiftDown();
+      else pressAlt(optionHold.take());
       pressedKeysRef.current.add(modKey);
+      maybeReleasedRef.current.delete(modKey);
       const modFields = extendedKeyFields(ne, keyCodes, { omitCode: remapped || !sendKeyCodes });
       if (modFields.code) heldCodeByKeyRef.current.set(modKey, modFields.code);
       sendInputFn({ type: 'key_down', key: modKey, capsLock, ...modFields });
@@ -2523,7 +2984,9 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
           m === 'ctrl' ? 'meta' : m === 'meta' ? 'ctrl' : m
         );
       }
+      const closures = inputClosuresRef.current;
       const dispatchPaste = () => {
+        if (closures !== inputClosuresRef.current) return;
         // capsLock is captured from the original event: this dispatches after
         // an await, by which point the live modifier state may have moved on.
         if (!pasteKey) return;
@@ -2531,7 +2994,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         // inside key_press would release it on the remote.
         const routing = chordRouting({
           modifiers: pasteModifiers,
-          heldKeys: pressedKeysRef.current,
+          heldKeys: keysDownForRouting(pressedKeysRef.current, maybeReleasedRef.current),
           remoteOs,
           viewerOs: VIEWER_OS,
           physicalMeta: ne.metaKey,
@@ -2542,7 +3005,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
           sendInputFn({ type: 'key_up', key: pasteKey, capsLock, ...keyFields });
         } else {
           sendInputFn({ type: 'key_press', key: pasteKey, modifiers: pasteModifiers, capsLock, ...keyFields });
-          forgetModifiersReleasedByKeyPress(pasteModifiers);
+          noteModifiersReleasedByKeyPress(pasteModifiers);
         }
       };
       const sync = clipboardSyncRef.current;
@@ -2551,6 +3014,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         return;
       }
       void sync.pasteTransaction(dispatchPaste).then((outcome) => {
+        if (tornDownRef.current) return;
         if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'paste'));
       });
       return;
@@ -2558,6 +3022,8 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
     const key = mapKey(ne, keyNameMode);
     if (!key) return;
+    // Not a character (the capture took those): a held-back Option is Alt.
+    pressAlt(optionHold.take());
 
     let modifiers = getModifiers(ne);
     // Swap ctrl↔meta so Mac Cmd+C → Ctrl+C on Windows and vice versa
@@ -2572,14 +3038,14 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     // chordRouting for when re-pressing them would release them early.
     if (modifiers.length > 0 && chordRouting({
       modifiers,
-      heldKeys: pressedKeysRef.current,
+      heldKeys: keysDownForRouting(pressedKeysRef.current, maybeReleasedRef.current),
       remoteOs,
       viewerOs: VIEWER_OS,
       physicalMeta: ne.metaKey,
       remapActive: remapCmdCtrl,
     }) === 'key_press') {
       sendInputFn({ type: 'key_press', key, modifiers, capsLock, ...keyFields });
-      forgetModifiersReleasedByKeyPress(modifiers);
+      noteModifiersReleasedByKeyPress(modifiers);
       return;
     }
 
@@ -2597,11 +3063,13 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     if (ne.code) heldKeyNameByCodeRef.current.set(ne.code, key);
     if (keyFields.code) heldCodeByKeyRef.current.set(key, keyFields.code);
     sendInputFn({ type: 'key_down', key, capsLock, ...keyFields });
-  }, [sendInputFn, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, forgetModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput]);
+  }, [sendInputFn, pressAlt, optionHold, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
+    if (unsentKeysRef.current.release(e.nativeEvent)) return;
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
 
     const ne = e.nativeEvent;
     // The release of a key the composition capture kept from the remote.
@@ -2629,11 +3097,16 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
       else if (key === 'meta') key = 'ctrl';
     }
 
+    // An Option still held back: nothing to release, unless it was pressed for its own sake.
+    if (key === 'alt') pressAlt(optionHold.release());
+    else if (key === 'shift') pressAlt(optionHold.shiftUp());
+
     if (!pressedKeysRef.current.has(key)) return;
     pressedKeysRef.current.delete(key);
+    maybeReleasedRef.current.delete(key);
     heldCodeByKeyRef.current.delete(key);
     sendInputFn({ type: 'key_up', key, capsLock, ...extendedKeyFields(ne, keyCodes, { omitCode: remapped || !sendKeyCodes }) });
-  }, [sendInputFn, remapCmdCtrl, keyNameMode, reliableInput]);
+  }, [sendInputFn, pressAlt, optionHold, remapCmdCtrl, keyNameMode, reliableInput, inputBlocked]);
 
   // ── Toolbar: config changes ────────────────────────────────────────
 
@@ -2666,7 +3139,6 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   }, []);
 
   const handleSwitchMonitor = useCallback((index: number) => {
-    if (!multiMonitorAvailableRef.current) return;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
@@ -2691,6 +3163,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
     // Tear down current WebRTC session
     releaseAllKeys();
+    mediaGate.detach();
 
     if (webrtcMouseMoveRafRef.current !== null) {
       cancelAnimationFrame(webrtcMouseMoveRafRef.current);
@@ -2779,30 +3252,40 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     }
   }, [audioEnabled, rememberDevicePrefs]);
 
+  // For a toolbar action: says why nothing is sent.
+  const refuseBlockedInput = useCallback((): boolean => {
+    if (!inputBlocked()) return false;
+    setInputNotice(INPUT_WAITS_FOR_PICTURE);
+    return true;
+  }, [inputBlocked]);
+
   const handleSendKeys = useCallback((key: string, modifiers: string[]) => {
     if (viewOnlyRef.current) return;
+    if (refuseBlockedInput()) return;
     sendInputFn({ type: 'key_press', key, modifiers });
-  }, [sendInputFn]);
+  }, [sendInputFn, refuseBlockedInput]);
 
   const handleSendSAS = useCallback(() => {
     if (viewOnlyRef.current) return;
+    if (refuseBlockedInput()) return;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'send_sas' }));
     } else {
       console.warn('Ctrl+Alt+Del (SAS) requires WebRTC transport');
     }
-  }, []);
+  }, [refuseBlockedInput]);
 
   const handleLockWorkstation = useCallback(() => {
     if (viewOnlyRef.current) return;
+    if (refuseBlockedInput()) return;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'lock_workstation' }));
     } else {
       console.warn('Lock workstation requires WebRTC transport');
     }
-  }, []);
+  }, [refuseBlockedInput]);
 
   // View-only (#8241). Releases go out before the gate closes: once it is
   // closed only releases could pass anyway, but a held key must not depend on
@@ -2853,12 +3336,15 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
 
   const handleCopyScreenshot = useCallback(async () => {
     const blob = await captureScreenshot();
+    if (tornDownRef.current) return;
     if (!blob) {
       setPasteNotice(screenshotFailureMessage('no-frame'));
       return;
     }
     try {
-      await host.clipboard.writeImage(new Uint8Array(await blob.arrayBuffer()), 'png');
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (tornDownRef.current) return;
+      await host.clipboard.writeImage(bytes, 'png');
       setStatusNotice('Screenshot copied to the clipboard.');
     } catch (err) {
       console.warn('Screenshot copy failed:', err);
@@ -2870,12 +3356,14 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // name) and says where that was. Nothing leaves this machine.
   const handleSaveScreenshot = useCallback(async () => {
     const blob = await captureScreenshot();
+    if (tornDownRef.current) return;
     if (!blob) {
       setPasteNotice(screenshotFailureMessage('no-frame'));
       return;
     }
     try {
       const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (tornDownRef.current) return;
       const path = await host.saveScreenshot(bytes, 'breeze-screenshot.png');
       setStatusNotice(`Screenshot saved to ${path}`);
     } catch (err) {
@@ -2970,21 +3458,59 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   useEffect(() => {
     return host.onWindowClosing(async () => {
       userDisconnectRef.current = true;
+      cancelSwitch();
       stopReconnect();
+      if (ownsTeardown) tearDownRef.current('ended');
     });
-  }, [host, stopReconnect]);
+  }, [host, ownsTeardown, cancelSwitch, stopReconnect]);
 
-  const handleDisconnect = useCallback(() => {
+  // The part of a teardown that only a host with lifecycle hooks needs: its
+  // page stays, so nothing local may keep running or stay on screen. Runs
+  // after the releases, while the transports are still installed.
+  const stopLocalSession = useCallback(() => {
+    tornDownRef.current = true;
+    mediaGate.detach();
+    pasteCancelRef.current = true;
+    composition.reset();
+    clipboardSyncRef.current?.close();
+    clipboardSyncRef.current = null;
+    clipboardChannelRef.current?.close();
+    clipboardChannelRef.current = null;
+    // videoRef is already empty when this runs from an unmount.
+    stopMedia(webrtcRef.current?.videoElement ?? videoRef.current);
+    stopMedia(audioElRef.current);
+    // Attempts still being negotiated close themselves when they arrive.
+    wsAttemptRef.current += 1;
+    vncAttemptRef.current += 1;
+    clearInterval(fpsIntervalRef.current);
+    setClipboardState(null);
+    setPasteNotice(null);
+    setInputNotice(null);
+    setStatusNotice(null);
+    setSwitchNotice(null);
+    setCredentialsPrompt(null);
+    setErrorMessage(null);
+    setTransportState(null);
+    setConnectedAt(null);
+    setStatus('disconnected');
+  }, [composition, mediaGate, setTransportState]);
+
+  // Ends the session, once per session whatever asks first: the operator's
+  // Disconnect and, for a host with lifecycle hooks, an event from the host, a
+  // closing window or an unmount.
+  const tearDown = useCallback((during: 'disconnect' | 'unmount' | 'ended') => {
     if (hangingUpRef.current) return;
     hangingUpRef.current = true;
     userDisconnectRef.current = true;
+    cancelSwitch();
     stopReconnect();
     reconnectInFlightRef.current = false;
     if (sessionRegisteredRef.current) {
       sessionRegisteredRef.current = false;
-      host.unregisterSession('disconnect');
+      host.unregisterSession(during === 'ended' ? undefined : during);
     }
     releaseAllKeys();
+    if (ownsTeardown) stopLocalSession();
 
     if (webrtcMouseMoveRafRef.current !== null) {
       cancelAnimationFrame(webrtcMouseMoveRafRef.current);
@@ -3027,20 +3553,49 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         void closeTunnel(vncTunnelId, { apiUrl: auth.apiUrl, accessToken: auth.accessToken });
       }]);
     }
+    // An unmount that is followed by a mount for the same session (StrictMode, a
+    // changed callback) is a reconnect, not the end of it.
+    const resumed = async () => {
+      await Promise.resolve();
+      return sessionGenerationRef.current !== generation && authRef.current?.sessionId === auth?.sessionId;
+    };
     void hangUpThenClose({
       // End sent here; tell Rust not to send it again on the close that
       // onDisconnect ends with. Disarmed even when End failed: the closers
       // tear the peer down before that close, so a second End could not
       // change the record and would only delay the close by up to 2 s.
       hangUp: async () => {
+        if (during === 'unmount' && await resumed()) return;
         await hangUpRef.current(auth);
         await host.sessionEnd.disarm(auth?.sessionId);
       },
       closers,
-      isCurrent: () => sessionGenerationRef.current === generation,
-      onDone: onDisconnect,
+      isCurrent: () => sessionGenerationRef.current === generation
+        // A page that unmounted the component meanwhile may already show the next session.
+        && !(ownsTeardown && cancelledRef.current),
+      onDone: during === 'disconnect' ? onDisconnect : () => {},
     });
-  }, [host, onDisconnect, releaseAllKeys, stopReconnect]);
+  }, [host, ownsTeardown, onDisconnect, releaseAllKeys, stopLocalSession, cancelSwitch, stopReconnect]);
+  tearDownRef.current = tearDown;
+
+  const handleDisconnect = useCallback(() => tearDown('disconnect'), [tearDown]);
+
+  /** Ends the session for a reason the operator did not choose, and says which. */
+  const endFor = useCallback((reason: EndedReason) => {
+    if (hangingUpRef.current) return;
+    tearDownRef.current('ended');
+    setEndedReason(reason);
+    onEndedRef.current?.(reason);
+  }, []);
+
+  endForRef.current = endFor;
+
+  useEffect(() => host.lifecycle?.subscribe(endFor), [host, endFor]);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (host.dropUntrustedInput && rootRef.current) return dropUntrustedEvents(rootRef.current);
+  }, [host]);
 
   // ── Render ─────────────────────────────────────────────────────────
 
@@ -3059,10 +3614,13 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
   // click on the toolbar silently goes nowhere.
   const focusRing = inputFocused ? 'ring-1 ring-inset ring-accent-soft/60' : '';
 
-  const errorCard = errorCardFor(errorKind);
+  // A viewer opened by a link holds only a viewer token. With it Retry can
+  // reconnect a desktop session, but not open a new VNC tunnel (#14393).
+  const errorCard = errorCardFor(errorKind, isAuthorized || !!authRef.current?.sessionId);
+  const errorCardText = errorKind === 'error' && !errorCard.showRetry ? startAgainMessage(errorMessage) : errorMessage;
 
   return (
-    <div className="flex flex-col h-screen bg-gray-900">
+    <div ref={rootRef} className="flex flex-col h-screen bg-gray-900">
       <ViewerToolbar
         clipboardChip={{
           input: clipboardChipInput,
@@ -3114,9 +3672,9 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         webrtcSupported={webrtcUsable}
         remoteUserName={remoteUserName}
         desktopState={desktopState}
+        vncSwitchAllowed={host.transports.vncSwitch}
         onSwitchTransport={(target) => switchTransport(target, 'user')}
         capabilities={capabilities}
-        multiMonitorAvailable={multiMonitorAvailable}
         viewOnly={viewOnly}
         onViewOnlyChange={handleViewOnlyChange}
         viewScaling={viewScaling}
@@ -3130,6 +3688,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         onKeyboardModeChange={handleKeyboardModeChange}
         onCopyScreenshot={() => { void handleCopyScreenshot(); }}
         onSaveScreenshot={() => { void handleSaveScreenshot(); }}
+        onReturnFocus={returnFocusToRemote}
       />
       <div className="flex-1 overflow-hidden flex items-center justify-center bg-black relative">
         {/* Holds the video/canvas; scrolls them at 100% (view scaling, #8241).
@@ -3155,6 +3714,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
             <ImeCaptureInput
               ref={imeInputRef}
               capture={composition}
+              blocked={inputBlocked}
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               onFocus={handleInputFocus}
@@ -3226,6 +3786,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         {credentialsPrompt && (
           <CredentialsPromptModal
             requiresUsername={credentialsPrompt.requiresUsername}
+            rejected={credentialsPrompt.rejected}
             onSubmit={(creds) => {
               credentialsPrompt.submit(creds);
               setCredentialsPrompt(null);
@@ -3247,7 +3808,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
             mid-session on the macOS websocket→VNC auto-handoff. Suppressed while
             a full-screen overlay owns the view — the fatal error card and the
             "Session Ended" card. */}
-        {!webrtcUsable && status !== 'error' && status !== 'disconnected' && !webrtcNoticeDismissed && (
+        {!webrtcUsable && host.transports.websocketFallback && status !== 'error' && status !== 'disconnected' && !webrtcNoticeDismissed && (
           <div
             role="status"
             aria-live="polite"
@@ -3256,10 +3817,32 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
             <span className="flex-1">{WEBRTC_UNSUPPORTED_MESSAGE}</span>
             <button
               type="button"
-              onClick={() => setWebrtcNoticeDismissed(true)}
+              onClick={(e) => {
+                setWebrtcNoticeDismissed(true);
+                if (e.detail > 0) returnFocusToRemote();
+              }}
               className="shrink-0 text-amber-400 hover:text-amber-100"
               title="Dismiss"
               aria-label="Dismiss WebRTC compatibility notice"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* A refused switch. Not the error card: the current session goes on. */}
+        {switchNotice && status !== 'disconnected' && (
+          <div
+            role="alert"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-xl flex items-start gap-2 px-3 py-2 rounded bg-amber-900/90 border border-amber-700 text-amber-100 text-xs shadow-lg"
+          >
+            <span className="flex-1">{switchNotice}</span>
+            <button
+              type="button"
+              onClick={() => setSwitchNotice(null)}
+              className="shrink-0 text-amber-400 hover:text-amber-100"
+              title="Dismiss"
+              aria-label="Dismiss switch notice"
             >
               ✕
             </button>
@@ -3310,8 +3893,8 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
         {status === 'error' && (
           <div className="absolute inset-0 flex items-center justify-center bg-gray-900/80">
             <div className="text-center">
-              <p className={errorCard.showRetry ? 'text-red-400 mb-2' : 'text-gray-200 font-medium mb-2'}>{errorCard.title}</p>
-              {errorMessage && <p className="text-gray-400 text-sm mb-4 max-w-md">{errorMessage}</p>}
+              <p className={errorKind === 'error' ? 'text-red-400 mb-2' : 'text-gray-200 font-medium mb-2'}>{errorCard.title}</p>
+              {errorCardText && <p className="text-gray-400 text-sm mb-4 max-w-md">{errorCardText}</p>}
               <div className="flex items-center justify-center gap-2">
                 {/* A refused handshake is recoverable: retrying re-enters the
                     connect path, which always mints a brand new one-time
@@ -3351,7 +3934,9 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
           <div className="absolute inset-0 flex items-center justify-center bg-gray-900/50 backdrop-blur-xs">
             <div className="text-center bg-gray-900/70 rounded-xl px-8 py-6 shadow-2xl border border-gray-700/50">
               <p className="text-gray-200 font-medium mb-1">Session Ended</p>
-              <p className="text-gray-400 text-sm mb-4">The remote desktop connection was closed</p>
+              <p className="text-gray-400 text-sm mb-4">{endedReason
+                ? endedText(endedReason)
+                : errorMessage === RECONNECT_TIMED_OUT_MESSAGE ? errorMessage : 'The remote desktop connection was closed'}</p>
               <button
                 onClick={onDisconnect}
                 className="px-4 py-2 bg-accent hover:bg-accent-hover rounded text-white text-sm"

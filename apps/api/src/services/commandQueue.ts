@@ -24,6 +24,7 @@ import {
   claimPendingCommandForDelivery,
   releaseClaimedCommandDelivery,
 } from './commandDispatch';
+import { mustStillWaitBehindOlder, mustWaitBehindOlder } from './commandOrderCheck';
 import { refreshClaimedPayloadForPush } from './commandDelivery';
 import { cancelledCommandError } from './commandCancelMessage';
 import { BACKUP_WRITE_CREDENTIAL_COMMAND_TYPES } from './backupCommandCredentials';
@@ -1132,9 +1133,11 @@ export type ObservedCommand = QueuedCommand & { provenance: 'agent_result' | 'se
 export async function waitForCommandResult(
   commandId: string,
   timeoutMs: number = 30000,
-  pollIntervalMs: number = 500
+  pollIntervalMs: number = 500,
+  /** Awaited after each look that finds the row still `pending`. */
+  whilePending?: () => Promise<void>,
 ): Promise<ObservedCommand> {
-  const observed = await observeCommandResult(commandId, timeoutMs, pollIntervalMs);
+  const observed = await observeCommandResult(commandId, timeoutMs, pollIntervalMs, whilePending);
   const agentStatus = observed.provenance === 'agent_result' ? terminalCommandAgentStatus(observed) : null;
   reportDeviceCommand({
     provenance: observed.provenance,
@@ -1151,6 +1154,7 @@ async function observeCommandResult(
   commandId: string,
   timeoutMs: number,
   pollIntervalMs: number,
+  whilePending?: () => Promise<void>,
 ): Promise<ObservedCommand> {
   const startTime = Date.now();
   let lastObservedCommand: QueuedCommand | null = null;
@@ -1175,6 +1179,8 @@ async function observeCommandResult(
     if (command.status === 'completed' || command.status === 'failed' || command.status === 'cancelled') {
       return { ...(command as QueuedCommand), provenance: terminalCommandProvenance(command) };
     }
+
+    if (command.status === 'pending') await whilePending?.();
 
     // Wait before next poll
     await new Promise(resolve => setTimeout(resolve, pollIntervalMs));
@@ -1924,6 +1930,158 @@ async function insertPreparedCommand(
 }
 
 /**
+ * The one push of a command that `dispatchPreparedCommand` has queued: claim,
+ * prepare, send over the WebSocket, and give the claim back when nothing was
+ * delivered. Retries briefly on send failure: a transient WS hiccup (e.g.
+ * mid-reconnect) can fail a single send even when the connection comes back
+ * ~hundreds of ms later. Retrying gives the pool a chance to recover before we
+ * fall through to the multi-second timeout.
+ *
+ * Returns the caller's answer when the command can get no other, or null when the
+ * row is to be polled.
+ */
+async function claimAndPushCommand(
+  command: { id: string },
+  deviceId: string,
+  type: CommandType | string,
+  payload: CommandPayload,
+): Promise<CommandResult | null> {
+  const claimed = await claimPendingCommandForDelivery(command.id);
+  if (claimed.status === 'cancelled') {
+    // Claim-time eligibility refused and terminalised the row: it will
+    // never reach the agent, so fail now with the reason instead of
+    // polling a terminal row until `timeoutMs`.
+    return {
+      status: 'failed' as const,
+      error: cancelledCommandError(claimed.reason),
+      commandId: command.id,
+      // This call's own claim refused the row it just inserted, before any push.
+      provenance: 'refused_before_send' as const,
+    };
+  }
+  if (claimed.status === 'claimed') {
+    // Same late-binding preparation as the heartbeat claim and the
+    // enqueue-time push: the registered refresher runs FIRST (it resolves
+    // anything the row stores only by reference, e.g. a storage
+    // destination), then decryption. The refresher sees the stored
+    // payload — the reference, never an inline credential.
+    const refreshed = await refreshClaimedPayloadForPush(
+      type,
+      payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)
+        : {},
+      { commandId: command.id, deviceId, type, claimedAt: claimed.executedAt },
+    );
+    if (!refreshed.ok && refreshed.refusal !== null) {
+      // Refused: the row is already expired (the reaper reports it), and
+      // no retry can succeed — fail now instead of burning `timeoutMs`.
+      // We hold the claim and have not pushed: no frame left.
+      return { status: 'failed' as const, error: refreshed.refusal, commandId: command.id, provenance: 'refused_before_send' as const };
+    }
+    // Decrypt once up-front; null means the payload can't be refreshed or
+    // decrypted, so there's nothing deliverable to retry — skip the send
+    // loop and release.
+    const delivered = refreshed.ok
+      ? decryptCommandForDelivery({ id: command.id, type, deviceId, payload: refreshed.payload })
+      : null;
+    // #8318 §6.4: every attempt goes to the agent_id read IN the claim,
+    // never to `device.agentId`, read before it: a reattach or re-enroll
+    // that committed in between hands the row to a different install.
+    const claimedAgentId = claimed.agentId;
+    // #4142: through the relay facade, so an agent on another instance is
+    // reached. Same command id on every attempt. Only `offline` is retried
+    // (a WS hiccup mid-reconnect); `uncertain` keeps the claim and falls
+    // through to polling (a re-push could run the command twice); any other
+    // not-delivered answer is final and releases once.
+    let disposition: DispatchDisposition = 'not_delivered';
+    let lastStatus: DispatchOutcome['status'] | 'rejected' | 'undeliverable' = 'undeliverable';
+    for (let attempt = 0; delivered && attempt < SEND_RETRY_ATTEMPTS; attempt++) {
+      const sent = await dispatchToAgent(claimedAgentId, toAgentCommandFrame(delivered), claimed.recordUnder);
+      disposition = sent.disposition;
+      lastStatus = sent.outcome?.status ?? 'rejected';
+      if (disposition !== 'not_delivered') {
+        if (attempt > 0) {
+          console.warn('[commandQueue] dispatch recovered after retry', {
+            commandId: command.id,
+            deviceId,
+            agentId: claimedAgentId,
+            type,
+            attempt: attempt + 1,
+            status: lastStatus,
+          });
+        }
+        break;
+      }
+      if (lastStatus !== 'offline') break;
+      console.warn('[commandQueue] dispatch found the agent offline, will retry', {
+        commandId: command.id,
+        deviceId,
+        agentId: claimedAgentId,
+        type,
+        attempt: attempt + 1,
+        maxAttempts: SEND_RETRY_ATTEMPTS,
+      });
+      if (attempt < SEND_RETRY_ATTEMPTS - 1) {
+        await new Promise((resolve) => setTimeout(resolve, SEND_RETRY_DELAY_MS));
+      }
+    }
+    if (disposition === 'not_delivered') {
+      await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
+      console.warn('[commandQueue] dispatch did not deliver; claim released', {
+        commandId: command.id,
+        deviceId,
+        agentId: claimedAgentId,
+        type,
+        status: lastStatus,
+      });
+      // Nothing was delivered. For interactive commands the user is
+      // staring at a spinner — short-circuit with the unreachable error
+      // rather than burning the full poll timeout. (An `uncertain` push
+      // never lands here: it polls, claim kept.)
+      // For non-interactive commands, fall through to polling: the agent
+      // may still pick the command up via the heartbeat path before the
+      // timeout fires, in which case the user gets a real result.
+      if (INTERACTIVE_COMMAND_TYPES.has(type)) {
+        // Row already exists at this point — attach its id so the
+        // "commandId present ⇔ row exists" contract holds on this path too.
+        // A push was attempted and the claim released; the heartbeat claim
+        // can still deliver the row. Not evidence that nothing was sent.
+        return { status: 'failed' as const, error: DEVICE_UNREACHABLE_ERROR, commandId: command.id, provenance: 'server_outcome' as const };
+      }
+    }
+  }
+  return null;
+}
+
+/** How often a command that waits behind an older one looks whether that one has ended. */
+export const OLDER_COMMAND_RECHECK_MS = 2_000;
+
+/**
+ * For the poll of a command that had to wait behind an older one: runs `push`
+ * once, when the older one has ended. Asked only while the row is `pending`, so
+ * one that a heartbeat took is left alone, and `push` claims the row like any
+ * other sender. A claim that is refused ends the row, which the poll then reads.
+ * Not near the end of the wait, also when the look itself took long: the caller
+ * would be told of a timeout for a command that then ran.
+ */
+function onceOlderHasEnded(
+  command: { id: string; type: string; agentId: string },
+  timeoutMs: number,
+  push: () => Promise<void>,
+): () => Promise<void> {
+  const lastLookAt = Date.now() + timeoutMs - OLDER_COMMAND_RECHECK_MS;
+  let nextLookAt = Date.now() + OLDER_COMMAND_RECHECK_MS;
+  return async () => {
+    const now = Date.now();
+    if (now < nextLookAt || now > lastLookAt) return;
+    nextLookAt = now + OLDER_COMMAND_RECHECK_MS;
+    if (await mustStillWaitBehindOlder(command) || Date.now() > lastLookAt) return;
+    nextLookAt = Infinity;
+    await push();
+  };
+}
+
+/**
  * Phase 2 of `executeCommand` — queue, dispatch, and poll. Runs entirely
  * OUTSIDE the caller's DB context so the INSERT commits immediately and is
  * visible to the WebSocket handler that processes the agent's response
@@ -1954,121 +2112,24 @@ async function dispatchPreparedCommand(
       return { status: 'failed' as const, error: 'Failed to create command', provenance: 'no_row' as const };
     }
 
-    // Dispatch via WebSocket. Retry briefly on send failure: a transient WS
-    // hiccup (e.g. mid-reconnect) can fail a single send even when the
-    // connection comes back ~hundreds of ms later. Retrying gives the pool a
-    // chance to recover before we fall through to the multi-second timeout.
-    // Watchdog-targeted commands skip this entirely — the watchdog has no WS
-    // and is picked up by the heartbeat claim query in heartbeat.ts.
+    // Dispatch via WebSocket. Watchdog-targeted commands skip this entirely —
+    // the watchdog has no WS and is picked up by the heartbeat claim query in
+    // heartbeat.ts. Behind an older one of its type (a log level: #14978) the
+    // command waits for the heartbeat, or until the older one has ended, and its
+    // answer is polled for like any other.
+    let whilePending: (() => Promise<void>) | undefined;
     if (device.agentId && dispatchViaWs) {
-      const claimed = await claimPendingCommandForDelivery(command.id);
-      if (claimed.status === 'cancelled') {
-        // Claim-time eligibility refused and terminalised the row: it will
-        // never reach the agent, so fail now with the reason instead of
-        // polling a terminal row until `timeoutMs`.
-        return {
-          status: 'failed' as const,
-          error: cancelledCommandError(claimed.reason),
-          commandId: command.id,
-          // This call's own claim refused the row it just inserted, before any push.
-          provenance: 'refused_before_send' as const,
-        };
-      }
-      if (claimed.status === 'claimed') {
-        // Same late-binding preparation as the heartbeat claim and the
-        // enqueue-time push: the registered refresher runs FIRST (it resolves
-        // anything the row stores only by reference, e.g. a storage
-        // destination), then decryption. The refresher sees the stored
-        // payload — the reference, never an inline credential.
-        const refreshed = await refreshClaimedPayloadForPush(
-          type,
-          payload && typeof payload === 'object' && !Array.isArray(payload)
-            ? (payload as Record<string, unknown>)
-            : {},
-          { commandId: command.id, deviceId, type, claimedAt: claimed.executedAt },
-        );
-        if (!refreshed.ok && refreshed.refusal !== null) {
-          // Refused: the row is already expired (the reaper reports it), and
-          // no retry can succeed — fail now instead of burning `timeoutMs`.
-          // We hold the claim and have not pushed: no frame left.
-          return { status: 'failed' as const, error: refreshed.refusal, commandId: command.id, provenance: 'refused_before_send' as const };
-        }
-        // Decrypt once up-front; null means the payload can't be refreshed or
-        // decrypted, so there's nothing deliverable to retry — skip the send
-        // loop and release.
-        const delivered = refreshed.ok
-          ? decryptCommandForDelivery({ id: command.id, type, deviceId, payload: refreshed.payload })
-          : null;
-        // #8318 §6.4: every attempt goes to the agent_id read IN the claim,
-        // never to `device.agentId`, read before it: a reattach or re-enroll
-        // that committed in between hands the row to a different install.
-        const claimedAgentId = claimed.agentId;
-        // #4142: through the relay facade, so an agent on another instance is
-        // reached. Same command id on every attempt. Only `offline` is retried
-        // (a WS hiccup mid-reconnect); `uncertain` keeps the claim and falls
-        // through to polling (a re-push could run the command twice); any other
-        // not-delivered answer is final and releases once.
-        let disposition: DispatchDisposition = 'not_delivered';
-        let lastStatus: DispatchOutcome['status'] | 'rejected' | 'undeliverable' = 'undeliverable';
-        for (let attempt = 0; delivered && attempt < SEND_RETRY_ATTEMPTS; attempt++) {
-          const sent = await dispatchToAgent(claimedAgentId, toAgentCommandFrame(delivered), claimed.recordUnder);
-          disposition = sent.disposition;
-          lastStatus = sent.outcome?.status ?? 'rejected';
-          if (disposition !== 'not_delivered') {
-            if (attempt > 0) {
-              console.warn('[commandQueue] dispatch recovered after retry', {
-                commandId: command.id,
-                deviceId,
-                agentId: claimedAgentId,
-                type,
-                attempt: attempt + 1,
-                status: lastStatus,
-              });
-            }
-            break;
-          }
-          if (lastStatus !== 'offline') break;
-          console.warn('[commandQueue] dispatch found the agent offline, will retry', {
-            commandId: command.id,
-            deviceId,
-            agentId: claimedAgentId,
-            type,
-            attempt: attempt + 1,
-            maxAttempts: SEND_RETRY_ATTEMPTS,
-          });
-          if (attempt < SEND_RETRY_ATTEMPTS - 1) {
-            await new Promise((resolve) => setTimeout(resolve, SEND_RETRY_DELAY_MS));
-          }
-        }
-        if (disposition === 'not_delivered') {
-          await releaseClaimedCommandDelivery(command.id, claimed.executedAt);
-          console.warn('[commandQueue] dispatch did not deliver; claim released', {
-            commandId: command.id,
-            deviceId,
-            agentId: claimedAgentId,
-            type,
-            status: lastStatus,
-          });
-          // Nothing was delivered. For interactive commands the user is
-          // staring at a spinner — short-circuit with the unreachable error
-          // rather than burning the full poll timeout. (An `uncertain` push
-          // never lands here: it polls, claim kept.)
-          // For non-interactive commands, fall through to polling: the agent
-          // may still pick the command up via the heartbeat path before the
-          // timeout fires, in which case the user gets a real result.
-          if (INTERACTIVE_COMMAND_TYPES.has(type)) {
-            // Row already exists at this point — attach its id so the
-            // "commandId present ⇔ row exists" contract holds on this path too.
-            // A push was attempted and the claim released; the heartbeat claim
-            // can still deliver the row. Not evidence that nothing was sent.
-            return { status: 'failed' as const, error: DEVICE_UNREACHABLE_ERROR, commandId: command.id, provenance: 'server_outcome' as const };
-          }
-        }
+      const ordered = { id: command.id, type, agentId: device.agentId };
+      if (await mustWaitBehindOlder(ordered)) {
+        whilePending = onceOlderHasEnded(ordered, timeoutMs, async () => { await claimAndPushCommand(command, deviceId, type, payload); });
+      } else {
+        const pushAnswer = await claimAndPushCommand(command, deviceId, type, payload);
+        if (pushAnswer) return pushAnswer;
       }
     }
 
     // Poll for result
-    const result = await waitForCommandResult(command.id, timeoutMs);
+    const result = await waitForCommandResult(command.id, timeoutMs, undefined, whilePending);
 
     if (result.status === 'cancelled') {
       // Cancelled while we waited (e.g. by the heartbeat claim's eligibility

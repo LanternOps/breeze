@@ -14,7 +14,10 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/i18n', () => ({ default: {} }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { owner?: string }) => (options?.owner ? `${key}[${options.owner}]` : key),
+    t: (key: string, options?: { owner?: string; name?: string; principal?: string; keys?: string }) => {
+      const values = [options?.owner, options?.name, options?.principal, options?.keys].filter(Boolean);
+      return values.length ? `${key}[${values.join('|')}]` : key;
+    },
   }),
 }));
 
@@ -39,6 +42,8 @@ function principalListResponse() {
     keys: [{ id: KEY_ID, name: 'Production', keyPrefix: 'brz_sp_abc123', status: 'active', expiresAt: null, rateLimit: 600 }],
   }] });
 }
+
+const confirmQuestion = () => fireEvent.click(screen.getByTestId('confirm-principal-action'));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -106,14 +111,63 @@ describe('PartnerServicePrincipalsPage', () => {
 
     mocks.runAction.mockResolvedValue({ key: 'brz_sp_ROTATED', keyId: KEY_ID, keyPrefix: 'brz_sp_ROT' });
     fireEvent.click(screen.getByTestId(`rotate-key-${KEY_ID}`));
+    confirmQuestion();
     await waitFor(() => expect(mocks.runAction).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('brz_sp_ROTATED')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('close-key-reveal'));
 
-    fireEvent.click(screen.getByTestId(`revoke-key-${KEY_ID}`));
+    fireEvent.click(await screen.findByTestId(`revoke-key-${KEY_ID}`));
+    confirmQuestion();
     await waitFor(() => expect(mocks.runAction).toHaveBeenCalledTimes(3));
-    fireEvent.click(screen.getByTestId(`disable-principal-${PRINCIPAL_ID}`));
+    fireEvent.click(await screen.findByTestId(`disable-principal-${PRINCIPAL_ID}`));
+    confirmQuestion();
     await waitFor(() => expect(mocks.runAction).toHaveBeenCalledTimes(4));
+  });
+
+  it.each([
+    [`rotate-key-${KEY_ID}`, 'rotateConfirm', 'Production|Weavestream'],
+    [`revoke-key-${KEY_ID}`, 'revokeConfirm', 'Production|Weavestream'],
+    [`disable-principal-${PRINCIPAL_ID}`, 'disableConfirm', 'Weavestream|Production'],
+  ])('%s asks first, naming the key and the principal, and Cancel sends nothing', async (button, message, names) => {
+    render(<PartnerServicePrincipalsPage />);
+    await screen.findByText('Weavestream');
+    fireEvent.click(screen.getByTestId(button));
+    const dialog = screen.getByTestId('principal-action-dialog');
+    expect(dialog.textContent).toContain(`partnerServicePrincipals.${message}[${names}]`);
+    fireEvent.click(screen.getByText('actions.cancel'));
+    expect(screen.queryByTestId('principal-action-dialog')).not.toBeInTheDocument();
+    expect(mocks.runAction).not.toHaveBeenCalled();
+  });
+
+  describe('a disabled principal', () => {
+    beforeEach(() => {
+      mocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method) return response({});
+        const body = await principalListResponse().json();
+        body.data[0].status = 'disabled';
+        return response(body);
+      });
+      mocks.runAction.mockImplementation(async (options: { request: () => Promise<Response> }) => (await options.request()).json());
+    });
+
+    it('can be enabled again by its owner', async () => {
+      render(<PartnerServicePrincipalsPage />);
+      const enable = await screen.findByTestId(`enable-principal-${PRINCIPAL_ID}`);
+      expect(screen.queryByTestId(`disable-principal-${PRINCIPAL_ID}`)).not.toBeInTheDocument();
+      fireEvent.click(enable);
+      await waitFor(() => expect(mocks.fetchWithAuth).toHaveBeenCalledWith(
+        `/partner-service-principals/${PRINCIPAL_ID}`,
+        { method: 'PATCH', body: JSON.stringify({ status: 'active' }) },
+      ));
+    });
+
+    it('says to anyone else who can enable it', async () => {
+      mocks.currentUserId = OTHER_USER_ID;
+      render(<PartnerServicePrincipalsPage />);
+      const enable = await screen.findByTestId(`enable-principal-${PRINCIPAL_ID}`);
+      expect(enable).toBeDisabled();
+      expect(enable.closest('[title]')).toHaveAttribute('title', 'partnerServicePrincipals.ownerOnlyEnableTooltip[Pat Owner]');
+    });
   });
 
   it('reveals an issued plaintext key immediately while list refresh is pending', async () => {
@@ -169,6 +223,7 @@ describe('PartnerServicePrincipalsPage', () => {
     render(<PartnerServicePrincipalsPage />);
     await screen.findByText('Weavestream');
     fireEvent.click(screen.getByTestId(`rotate-key-${KEY_ID}`));
+    confirmQuestion();
 
     expect(await screen.findByText('brz_sp_ROTATED_ONCE')).toBeInTheDocument();
     await waitFor(() => expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(2));
@@ -408,7 +463,9 @@ describe('PartnerServicePrincipalsPage', () => {
       await screen.findByText('Weavestream');
 
       fireEvent.click(screen.getByTestId(`rotate-key-${KEY_ID}`));
-      fireEvent.click(screen.getByTestId(`rotate-key-${KEY_ID}`));
+      const confirm = screen.getByTestId('confirm-principal-action');
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
       expect(mocks.runAction).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId(`rotate-key-${KEY_ID}`)).toBeDisabled();
 

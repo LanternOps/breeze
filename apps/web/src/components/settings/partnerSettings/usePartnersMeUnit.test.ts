@@ -128,3 +128,17 @@ describe('partners/me unit', () => {
     expect(allValidationErrorsShownOnFields(body({ 'settings.security.minLength': ['Too small'] }), sent, { minLength: 9 })).toBe(false);
   });
 });
+
+describe('company name', () => {
+  it('an emptied name makes the company tab invalid, since the save would leave it out', () => {
+    const base = fixtureState();
+    expect(partnersMeValidity({ ...base, companyName: '  ' }, {}, base).company).toEqual({
+      isValid: false, invalidCount: 1, firstInvalidFieldId: 'company-name',
+    });
+  });
+
+  it('a partner stored without a name can still save its other settings', () => {
+    const base = { ...fixtureState(), companyName: '' };
+    expect(partnersMeValidity(base, {}, base).company?.isValid).toBe(true);
+  });
+});

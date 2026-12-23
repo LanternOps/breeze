@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
+import { ErrorState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
 import ProgressBar from "../shared/ProgressBar";
 import { ERROR_CODES, type DeploymentTargetConfig } from "@breeze/shared";
 import { DeviceTargetSelector } from "../filters/DeviceTargetSelector";
@@ -23,6 +24,7 @@ import { ScopeBadge } from "../shared/ScopeBadge";
 import { useOrgScope } from "../../hooks/useOrgScope";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/dateTimeFormat";
 import { randomUuid } from "../../lib/randomUuid";
 import {
   createFleetRequest,
@@ -37,6 +39,10 @@ import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode
 import FleetDeploymentReview, { type FleetPreviewState } from "./fleetDeployment/FleetDeploymentReview";
 import FleetDeploymentOutcome from "./fleetDeployment/FleetDeploymentOutcome";
 import { fleetErrorMessage, MAX_FLEET_DEPLOYMENT_DEVICES } from "./fleetDeployment/fleetErrorMessage";
+import { useTargetDeviceCount } from "./deploymentWizard/useTargetDeviceCount";
+import { useDeploymentWindows, windowIsOver } from "./deploymentWizard/useDeploymentWindows";
+import { MaintenanceWindowSelect, MaintenanceWindowStatus } from "./deploymentWizard/MaintenanceWindowPicker";
+import { TargetDeviceCountLine } from "./deploymentWizard/TargetDeviceCountLine";
 type WizardStep = "software" | "targets" | "configure" | "review";
 type SoftwareVersionOption = {
   id: string;
@@ -61,6 +67,11 @@ type SoftwareOption = {
   category: string;
   /** Null for a partner-owned package; a fleet deployment takes only those (#13183). */
   orgId: string | null;
+  /**
+   * The versions, or the install methods of a package without versions, could
+   * not be read: what can be deployed is unknown, so nothing is offered.
+   */
+  readFailed?: boolean;
 };
 /** Platform buckets the API can serve an install method for. */
 type MethodPlatform = "windows" | "macos";
@@ -97,7 +108,7 @@ const enabledMethodsOf = (item: SoftwareOption | undefined) =>
  * enabled package-manager method (winget/Homebrew items ship zero versions).
  */
 export function isDeployableSoftware(item: SoftwareOption): boolean {
-  return item.versions.length > 0 || enabledMethodsOf(item).length > 0;
+  return !item.readFailed && (item.versions.length > 0 || enabledMethodsOf(item).length > 0);
 }
 /**
  * Manager path = the item has no uploaded version to deploy, so the install is
@@ -105,7 +116,7 @@ export function isDeployableSoftware(item: SoftwareOption): boolean {
  * (the API accepts exactly one of softwareVersionId / catalogId).
  */
 export function usesManagerPath(item: SoftwareOption | undefined): boolean {
-  if (!item) return false;
+  if (!item || item.readFailed) return false;
   return item.versions.length === 0 && enabledMethodsOf(item).length > 0;
 }
 /**
@@ -153,12 +164,14 @@ const createSteps = (): {
     icon: CheckCircle,
   },
 ];
+/** Position of "configure" in createSteps(). */
+const CONFIGURE_STEP_INDEX = 2;
 const createScheduleOptions = () => [
   {
     id: "immediate",
     label: i18n.t("policies:software.deploymentWizard.deployImmediately"),
     description: i18n.t(
-      "policies:software.deploymentWizard.startRolloutAsSoonAsApproved",
+      "policies:software.deploymentWizard.startsWhenCreated",
     ),
   },
   {
@@ -170,9 +183,9 @@ const createScheduleOptions = () => [
   },
   {
     id: "maintenance",
-    label: i18n.t("policies:software.deploymentWizard.nextMaintenanceWindow"),
+    label: i18n.t("policies:software.deploymentWizard.maintenanceWindow"),
     description: i18n.t(
-      "policies:software.deploymentWizard.queueForTheNextMaintenanceWindow",
+      "policies:software.deploymentWizard.startsWhenWindowOpens",
     ),
   },
 ];
@@ -240,14 +253,14 @@ function getSelectedTargetSummary(
     return {
       headline: i18n.t("policies:software.deploymentWizard.allDevices"),
       detail: i18n.t(
-        "policies:software.deploymentWizard.targetsTheFullOrganizationScope",
+        "policies:software.deploymentWizard.deviceMembershipIsResolvedWhenTheDeployment",
       ),
     };
   }
   if (targetConfig.type === "groups") {
     const count = targetConfig.groupIds?.length ?? 0;
     return {
-      headline: `${count} group${count === 1 ? "" : "s"}`,
+      headline: i18n.t("policies:software.deploymentWizard.groupCount", { count }),
       detail: i18n.t(
         "policies:software.deploymentWizard.deviceMembershipIsResolvedWhenTheDeployment",
       ),
@@ -257,13 +270,13 @@ function getSelectedTargetSummary(
     return {
       headline: i18n.t("policies:software.deploymentWizard.dynamicFilter"),
       detail: i18n.t(
-        "policies:software.deploymentWizard.targetsDevicesMatchingTheSelectedFilter",
+        "policies:software.deploymentWizard.deviceMembershipIsResolvedWhenTheDeployment",
       ),
     };
   }
   const count = targetConfig.deviceIds?.length ?? 0;
   return {
-    headline: `${count} device${count === 1 ? "" : "s"}`,
+    headline: i18n.t("policies:software.deploymentWizard.deviceCount", { count }),
     detail: i18n.t(
       "policies:software.deploymentWizard.selectedDirectlyInAdvancedTargeting",
     ),
@@ -332,6 +345,8 @@ export default function DeploymentWizard({
   const fleetRequestRef = useRef<{ id: string; key: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // Why the catalog could not be read; `error` is a refused deployment.
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [deploying, setDeploying] = useState(false);
   const [deploymentComplete, setDeploymentComplete] = useState(false);
   const [deploymentId, setDeploymentId] = useState<string>("");
@@ -343,6 +358,8 @@ export default function DeploymentWizard({
   const [softwareOptions, setSoftwareOptions] = useState<SoftwareOption[]>([]);
   const [deviceSearch, setDeviceSearch] = useState("");
   const [selectedSoftwareId, setSelectedSoftwareId] = useState<string>("");
+  const selectedSoftwareIdRef = useRef(selectedSoftwareId);
+  selectedSoftwareIdRef.current = selectedSoftwareId;
   const [selectedVersionId, setSelectedVersionId] = useState<string>("");
   // Package-manager deploys pin either the manager's latest, or an exact
   // version (winget only — Homebrew cannot install a specific version).
@@ -359,6 +376,7 @@ export default function DeploymentWizard({
     "immediate" | "scheduled" | "maintenance"
   >("immediate");
   const [scheduledAt, setScheduledAt] = useState("");
+  const [maintenanceWindowId, setMaintenanceWindowId] = useState("");
   // When true, the agent installs even if the package's detection rule already
   // matches (i.e. bypasses skip-if-already-installed). Default off (#2022).
   const [forceReinstall, setForceReinstall] = useState(false);
@@ -417,13 +435,26 @@ export default function DeploymentWizard({
     () => new Map(deviceOptions.options.map((device) => [device.id, device.osType])),
     [deviceOptions.options],
   );
+  // Only the newest read counts: an older one that answers late changes nothing.
+  const catalogReadRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const read = ++catalogReadRef.current;
+    const outdated = () => read !== catalogReadRef.current;
+    let redirecting = false;
     try {
       setLoading(true);
       setError(undefined);
+      setLoadError(null);
       const catalogResponse = await fetchWithAuth("/software/catalog");
       let normalizedCatalog: SoftwareOption[] = [];
-      if (catalogResponse.ok) {
+      if (!catalogResponse.ok) {
+        const failure = loadErrorFromStatus(catalogResponse.status, await catalogResponse.json().catch(() => null));
+        if (outdated()) return;
+        setLoadError(failure);
+        // An ended session: the auth redirect takes over, so keep the spinner.
+        if (!failure) redirecting = true;
+        return;
+      } else {
         const catalogPayload = await catalogResponse.json();
         const rawCatalog =
           asList(catalogPayload, 'catalog');
@@ -440,7 +471,7 @@ export default function DeploymentWizard({
               const response = await fetchWithAuth(
                 `/software/catalog/${catalogId}/versions`,
               );
-              if (!response.ok) return [] as SoftwareVersionOption[];
+              if (!response.ok) throw new Error(`versions: ${response.status}`);
               const payload = await response.json();
               const rawVersions =
                 asList(payload, 'versions');
@@ -462,7 +493,7 @@ export default function DeploymentWizard({
               const response = await fetchWithAuth(
                 `/software/catalog/${catalogId}/install-methods`,
               );
-              if (!response.ok) return [] as InstallMethodOption[];
+              if (!response.ok) throw new Error(`install methods: ${response.status}`);
               const payload = await response.json();
               const rawMethods = asList(payload, 'installMethods');
               if (!Array.isArray(rawMethods)) return [] as InstallMethodOption[];
@@ -474,30 +505,41 @@ export default function DeploymentWizard({
             }),
           ),
         ]);
-        normalizedCatalog = catalogRows.map((row, index) =>
-          normalizeSoftware(
+        if (outdated()) return;
+        normalizedCatalog = catalogRows.map((row, index) => {
+          const versions = versionResults[index];
+          const methods = methodResults[index];
+          const item = normalizeSoftware(
             row as Record<string, unknown>,
-            versionResults[index]?.status === "fulfilled"
-              ? versionResults[index].value
-              : [],
-            methodResults[index]?.status === "fulfilled"
-              ? methodResults[index].value
-              : [],
+            versions?.status === "fulfilled" ? versions.value : [],
+            methods?.status === "fulfilled" ? methods.value : [],
             index,
-          ),
-        );
+          );
+          const readFailed =
+            versions?.status === "rejected" ||
+            (item.versions.length === 0 && methods?.status === "rejected");
+          return readFailed ? { ...item, readFailed } : item;
+        });
         setSoftwareOptions(normalizedCatalog);
       }
-      if (normalizedCatalog.length > 0 && !selectedSoftwareId) {
+      // A repeated read keeps the package the user chose, unless it is gone.
+      const chosenId = selectedSoftwareIdRef.current;
+      if (chosenId && !normalizedCatalog.some((item) => item.id === chosenId)) {
+        setSelectedSoftwareId("");
+        setSelectedVersionId("");
+      } else if (normalizedCatalog.length > 0 && !chosenId) {
         // Preselect the package the user launched from (per-card Deploy), falling
         // back to the first deployable one when none was passed or it has no version.
-        const preferred = initialCatalogId
-          ? normalizedCatalog.find(
-              (item) => item.id === initialCatalogId && isDeployableSoftware(item),
-            )
+        // When its versions could not be read, choose nothing: another package
+        // must not take its place unnoticed.
+        const launchedFrom = initialCatalogId
+          ? normalizedCatalog.find((item) => item.id === initialCatalogId)
           : undefined;
-        const firstDeployable =
-          preferred ?? normalizedCatalog.find(isDeployableSoftware);
+        const firstDeployable = launchedFrom?.readFailed
+          ? undefined
+          : launchedFrom && isDeployableSoftware(launchedFrom)
+            ? launchedFrom
+            : normalizedCatalog.find(isDeployableSoftware);
         if (firstDeployable) {
           setSelectedSoftwareId(firstDeployable.id);
           setSelectedVersionId(
@@ -508,11 +550,12 @@ export default function DeploymentWizard({
         }
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load deployment data",
-      );
+      if (outdated()) return;
+      const failure = loadErrorFromThrown(err);
+      setLoadError(failure);
+      if (!failure) redirecting = true;
     } finally {
-      setLoading(false);
+      if (!redirecting && !outdated()) setLoading(false);
     }
   }, [initialCatalogId, fleetActive]);
   useEffect(() => {
@@ -538,10 +581,23 @@ export default function DeploymentWizard({
     setFleetOutcome(null);
     fleetRequestRef.current = null;
   }, [fleetActive]);
-  // Fleet mode offers immediate and scheduled only.
+  // A maintenance window belongs to one organization, so a fleet deployment and
+  // "All organizations" cannot use one.
+  const maintenanceWindows = useDeploymentWindows(
+    !fleetActive && orgScope.scope === "org" ? orgScope.orgId : null,
+    activeStep === "configure" || activeStep === "review",
+  );
+  const selectedWindow =
+    maintenanceWindows.state.status === "ready"
+      ? (maintenanceWindows.state.windows.find((item) => item.id === maintenanceWindowId) ?? null)
+      : null;
+  // The organization changed under the review step and took the window with it:
+  // back to the schedule. Never fall back to an immediate start on our own.
   useEffect(() => {
-    if (fleetActive && scheduleType === "maintenance") setScheduleType("immediate");
-  }, [fleetActive, scheduleType]);
+    if (activeStep === "review" && scheduleType === "maintenance" && !selectedWindow && !deploying && !deploymentComplete) {
+      setActiveStepIndex(CONFIGURE_STEP_INDEX);
+    }
+  }, [activeStep, deploying, deploymentComplete, scheduleType, selectedWindow]);
   const selectedSoftware = useMemo(
     () => softwareOptions.find((item) => item.id === selectedSoftwareId),
     [selectedSoftwareId, softwareOptions],
@@ -603,6 +659,13 @@ export default function DeploymentWizard({
   const targetSummary = useMemo(
     () => getSelectedTargetSummary(targetMode, selectedDevices, targetConfig),
     [targetMode, selectedDevices, targetConfig],
+  );
+  // The review step counts what a group, filter or all-devices target covers now.
+  const deviceCount = useTargetDeviceCount(
+    activeStep === "review" && !fleetActive && targetMode === "advanced" && targetConfig.type !== "devices"
+      ? targetConfig
+      : null,
+    orgScope.scope === "org" ? orgScope.orgId : null,
   );
   /**
    * Devices in the current selection whose OS has no enabled install method —
@@ -698,8 +761,11 @@ export default function DeploymentWizard({
       }
       return deviceOptions.canSubmit && selectedDevices.size > 0;
     }
-    if (activeStep === "configure")
-      return scheduleType !== "scheduled" || Boolean(scheduledAt);
+    if (activeStep === "configure") {
+      if (scheduleType === "scheduled") return Boolean(scheduledAt);
+      if (scheduleType === "maintenance") return selectedWindow !== null;
+      return true;
+    }
     return true;
   }, [
     activeStep,
@@ -714,6 +780,7 @@ export default function DeploymentWizard({
     selectedDevices.size,
     selectedSoftwareId,
     selectedVersionId,
+    selectedWindow,
     targetConfig,
     targetMode,
     versionMode,
@@ -733,6 +800,7 @@ export default function DeploymentWizard({
   const fleetBody = useMemo<FleetRequestBody | null>(() => {
     if (!fleetActive || !selectedSoftware || fleetGroupIds.length === 0) return null;
     if (!isManagerDeploy && !selectedVersionId) return null;
+    if (scheduleType === "maintenance") return null;
     let scheduledIso: string | undefined;
     if (scheduleType === "scheduled") {
       const when = new Date(scheduledAt);
@@ -819,10 +887,12 @@ export default function DeploymentWizard({
         friendly: (code, _message, body) =>
           code === ERROR_CODES.FLEET_DEPLOYMENT_TOO_MANY_DEVICES ? fleetErrorMessage(code, body, "") || undefined : undefined,
         parseSuccess: parseFleetResult,
-        successMessage: (created) =>
-          i18n.t("policies:software.fleetDeployment.submit.started", {
-            count: created.organizations.filter((org) => org.outcome !== "not_created").length,
-          }),
+        successMessage: (created) => {
+          const count = created.organizations.filter((org) => org.outcome !== "not_created").length;
+          return scheduleType === "scheduled"
+            ? i18n.t("policies:software.fleetDeployment.submit.scheduled", { count, time: formatDateTime(new Date(scheduledAt)) })
+            : i18n.t("policies:software.fleetDeployment.submit.started", { count });
+        },
       });
       setFleetOutcome({ organizations: result.organizations, warnings: result.warnings, requestId });
       if (result.warnings.length) {
@@ -862,6 +932,28 @@ export default function DeploymentWizard({
       setDeploying(false);
     }
   };
+  /** "Started" is true of an immediate deployment alone; the others wait for their time or window. */
+  const createdMessage = (count: number) => {
+    if (scheduleType === "scheduled") {
+      const time = formatDateTime(new Date(scheduledAt));
+      return count > 1
+        ? i18n.t("policies:software.deploymentWizard.deploymentsCreatedScheduled", { count, time })
+        : i18n.t("policies:software.deploymentWizard.deploymentCreatedScheduled", { time });
+    }
+    if (scheduleType === "maintenance" && selectedWindow) {
+      const window = i18n.t("policies:software.deploymentWizard.windowOption", {
+        name: selectedWindow.name,
+        start: formatDateTime(selectedWindow.startTime),
+        end: formatDateTime(selectedWindow.endTime),
+      });
+      return count > 1
+        ? i18n.t("policies:software.deploymentWizard.deploymentsCreatedWindow", { count, window })
+        : i18n.t("policies:software.deploymentWizard.deploymentCreatedWindow", { window });
+    }
+    return count > 1
+      ? i18n.t("policies:software.deploymentWizard.deploymentsStartedSplit", { count })
+      : i18n.t("policies:software.deploymentWizard.deploymentStarted");
+  };
   const handleDeploy = async () => {
     // Never send an incomplete filter, whichever way the review step was reached.
     const targetMessage = advancedTargetFilterError("save");
@@ -876,6 +968,12 @@ export default function DeploymentWizard({
             "policies:software.deploymentWizard.selectASoftwareVersionBeforeDeploying",
           ),
         );
+      }
+      if (scheduleType === "maintenance" && (!selectedWindow || windowIsOver(selectedWindow))) {
+        // Back to the schedule (see the effect above) with the windows read again.
+        setMaintenanceWindowId("");
+        maintenanceWindows.retry();
+        throw new Error(i18n.t("policies:software.deploymentWizard.windowEnded"));
       }
       setDeploying(true);
       setError(undefined);
@@ -916,6 +1014,8 @@ export default function DeploymentWizard({
                 scheduleType === "scheduled"
                   ? new Date(scheduledAt).toISOString()
                   : undefined,
+              maintenanceWindowId:
+                scheduleType === "maintenance" ? selectedWindow?.id : undefined,
               options: forceReinstall ? { forceReinstall: true } : undefined,
             }
           : {
@@ -929,6 +1029,8 @@ export default function DeploymentWizard({
                 scheduleType === "scheduled"
                   ? new Date(scheduledAt).toISOString()
                   : undefined,
+              maintenanceWindowId:
+                scheduleType === "maintenance" ? selectedWindow?.id : undefined,
               options: forceReinstall ? { forceReinstall: true } : undefined,
             };
       const result = await runAction<{
@@ -975,13 +1077,7 @@ export default function DeploymentWizard({
       setDeploymentId(result?.id ?? "deployment-created");
       setDeploymentComplete(true);
       showToast({
-        message:
-          splitCount > 1
-            ? i18n.t(
-                "policies:software.deploymentWizard.deploymentsStartedSplit",
-                { count: splitCount },
-              )
-            : i18n.t("policies:software.deploymentWizard.deploymentStarted"),
+        message: createdMessage(splitCount),
         type: "success",
       });
       if (result?.warnings.length) {
@@ -998,6 +1094,12 @@ export default function DeploymentWizard({
       if (err instanceof ActionError && err.status === 401) return;
       const msg = err instanceof Error ? err.message : "Deployment failed";
       setError(msg);
+      // A refusal can be about the window, so read them again: one that is gone is
+      // no longer offered, and the effect above goes back to the schedule. A lost
+      // request or a server fault says nothing about the window.
+      if (scheduleType === "maintenance" && err instanceof ActionError && err.status >= 400 && err.status < 500) {
+        maintenanceWindows.reload();
+      }
       if (!(err instanceof ActionError))
         showToast({ message: msg, type: "error" });
     } finally {
@@ -1023,6 +1125,7 @@ export default function DeploymentWizard({
     setRequestedVersion("");
     setScheduleType("immediate");
     setScheduledAt("");
+    setMaintenanceWindowId("");
     setTargetMode("tree");
     setTargetConfig({ type: "devices", deviceIds: [] });
     // The next deployment starts with no preselection, so nothing was left out of it.
@@ -1042,18 +1145,15 @@ export default function DeploymentWizard({
       </div>
     );
   }
-  if (error && softwareOptions.length === 0) {
+  if (loadError) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchData}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {i18n.t("policies:software.deploymentWizard.tryAgain")}
-        </button>
-      </div>
+      <ErrorState
+        kind={loadError.kind === "timeout" ? "timeout" : "error"}
+        title={i18n.t("policies:software.deploymentWizard.catalogFailed")}
+        message={loadError.message}
+        onRetry={() => void fetchData()}
+        testId="deployment-catalog-error"
+      />
     );
   }
   if (fleetOutcome) {
@@ -1161,6 +1261,15 @@ export default function DeploymentWizard({
                 className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
             </div>
+            {softwareOptions.some((item) => item.readFailed && !(fleetActive && item.orgId !== null)) && (
+              <ErrorState
+                size="sm"
+                title={i18n.t("policies:software.deploymentWizard.packageReadFailed")}
+                onRetry={() => void fetchData()}
+                testId="deployment-package-read-error"
+                retryTestId="deployment-package-read-retry"
+              />
+            )}
             <div className="space-y-3">
               {filteredSoftware.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
@@ -1208,9 +1317,11 @@ export default function DeploymentWizard({
                             )
                           : isDeployable
                             ? defaultVersion?.version
-                            : i18n.t(
-                                "policies:software.deploymentWizard.noVersions",
-                              )}
+                            : item.readFailed
+                              ? i18n.t("policies:software.deploymentWizard.versionsFailed")
+                              : i18n.t(
+                                  "policies:software.deploymentWizard.noVersions",
+                                )}
                       </span>
                     </button>
                   );
@@ -1344,9 +1455,11 @@ export default function DeploymentWizard({
                   </>
                 ) : (
                   <div className="rounded-md border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-700">
-                    {i18n.t(
-                      "policies:software.deploymentWizard.thisPackageCannotBeDeployedUntilAt",
-                    )}
+                    {selectedSoftware.readFailed
+                      ? i18n.t("policies:software.deploymentWizard.versionsFailed")
+                      : i18n.t(
+                          "policies:software.deploymentWizard.thisPackageCannotBeDeployedUntilAt",
+                        )}
                   </div>
                 )}
               </div>
@@ -1511,30 +1624,41 @@ export default function DeploymentWizard({
             </h3>
           </div>
           <div className="mt-4 space-y-4">
-            {scheduleOptions
-              .filter((option) => !(fleetActive && option.id === "maintenance"))
-              .map((option) => (
-              <label
-                key={option.id}
-                className="flex items-start gap-3 rounded-md border p-4 text-sm"
-              >
-                <input
-                  type="radio"
-                  name="schedule"
-                  value={option.id}
-                  checked={scheduleType === option.id}
-                  onChange={() =>
-                    setScheduleType(option.id as typeof scheduleType)
-                  }
-                  className="mt-1 h-4 w-4"
-                />
-                <div>
-                  <p className="font-medium">{option.label}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {option.description}
-                  </p>
-                </div>
-              </label>
+            {scheduleOptions.map((option) => (
+              <div key={option.id} className="rounded-md border p-4 text-sm">
+                <label className="flex items-start gap-3">
+                  <input
+                    type="radio"
+                    name="schedule"
+                    value={option.id}
+                    checked={scheduleType === option.id}
+                    disabled={option.id === "maintenance" && maintenanceWindows.state.status !== "ready"}
+                    aria-describedby={option.id === "maintenance" ? "deployment-window-status" : undefined}
+                    onChange={() => {
+                      // An error about the earlier schedule or window no longer applies.
+                      setError(undefined);
+                      setScheduleType(option.id as typeof scheduleType);
+                    }}
+                    className="mt-1 h-4 w-4"
+                  />
+                  <div>
+                    <p className="font-medium">{option.label}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {option.description}
+                    </p>
+                  </div>
+                </label>
+                {/* Outside the label: its Retry button is not part of the option's name. */}
+                {option.id === "maintenance" && (
+                  <div className="pl-7">
+                    <MaintenanceWindowStatus
+                      id="deployment-window-status"
+                      state={maintenanceWindows.state}
+                      onRetry={maintenanceWindows.retry}
+                    />
+                  </div>
+                )}
+              </div>
             ))}
           </div>
           {scheduleType === "scheduled" && (
@@ -1550,12 +1674,15 @@ export default function DeploymentWizard({
               />
             </div>
           )}
-          {scheduleType === "maintenance" && (
-            <div className="mt-4 rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
-              {i18n.t(
-                "policies:software.deploymentWizard.devicesWillBeQueuedForTheNext",
-              )}
-            </div>
+          {scheduleType === "maintenance" && maintenanceWindows.state.status === "ready" && (
+            <MaintenanceWindowSelect
+              windows={maintenanceWindows.state.windows}
+              value={selectedWindow?.id ?? ""}
+              onChange={(id) => {
+                setError(undefined);
+                setMaintenanceWindowId(id);
+              }}
+            />
           )}
           <label
             className="mt-4 flex items-start gap-2 text-sm"
@@ -1630,19 +1757,20 @@ export default function DeploymentWizard({
             {fleetActive ? (
               <FleetDeploymentReview state={fleetPreview} />
             ) : (
-              <div className="rounded-md border bg-muted/30 p-4">
+              <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-review-targets">
                 <p className="text-xs uppercase text-muted-foreground">
                   {i18n.t("policies:software.deploymentWizard.targets")}
                 </p>
                 <p className="mt-2 text-sm font-semibold">
                   {targetSummary.headline}
                 </p>
+                <TargetDeviceCountLine state={deviceCount.state} onRetry={deviceCount.retry} />
                 <p className="text-xs text-muted-foreground">
                   {targetSummary.detail}
                 </p>
               </div>
             )}
-            <div className="rounded-md border bg-muted/30 p-4">
+            <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-review-schedule">
               <p className="text-xs uppercase text-muted-foreground">
                 {i18n.t("policies:software.deploymentWizard.schedule")}
               </p>
@@ -1657,30 +1785,21 @@ export default function DeploymentWizard({
                   )}
               </p>
               <p className="text-xs text-muted-foreground">
-                {scheduleType === "scheduled" && scheduledAt ? scheduledAt : ""}
-                {scheduleType === "maintenance"
-                  ? i18n.t(
-                      "policies:software.deploymentWizard.nextAvailableMaintenanceWindow",
-                    )
+                {scheduleType === "scheduled" && scheduledAt
+                  ? i18n.t("policies:software.deploymentWizard.startsAt", {
+                      time: formatDateTime(new Date(scheduledAt)),
+                    })
+                  : ""}
+                {scheduleType === "maintenance" && selectedWindow
+                  ? i18n.t("policies:software.deploymentWizard.windowOption", {
+                      name: selectedWindow.name,
+                      start: formatDateTime(selectedWindow.startTime),
+                      end: formatDateTime(selectedWindow.endTime),
+                    })
                   : ""}
                 {scheduleType === "immediate"
-                  ? i18n.t(
-                      "policies:software.deploymentWizard.startsAfterApproval",
-                    )
+                  ? i18n.t("policies:software.deploymentWizard.startsWhenCreated")
                   : ""}
-              </p>
-            </div>
-            <div className="rounded-md border bg-muted/30 p-4">
-              <p className="text-xs uppercase text-muted-foreground">
-                {i18n.t("policies:software.deploymentWizard.changeWindow")}
-              </p>
-              <p className="mt-2 text-sm font-semibold">
-                {i18n.t("policies:software.deploymentWizard.standard")}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {i18n.t(
-                  "policies:software.deploymentWizard.notificationsEnabled",
-                )}
               </p>
             </div>
           </div>

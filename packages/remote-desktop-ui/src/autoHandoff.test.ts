@@ -80,6 +80,12 @@ describe('shouldAutoHandoffToWebRTC', () => {
     expect(shouldAutoHandoffToWebRTC({ ...base, previousMode: null })).toBe(true);
   });
 
+  it('after an automatic change to VNC needs a mode it has seen before user_session', () => {
+    expect(shouldAutoHandoffToWebRTC({ ...base, cameToVncByItself: true, previousMode: null })).toBe(false);
+    expect(shouldAutoHandoffToWebRTC({ ...base, cameToVncByItself: true, previousMode: 'user_session' })).toBe(false);
+    expect(shouldAutoHandoffToWebRTC({ ...base, cameToVncByItself: true })).toBe(true);
+  });
+
   it('returns true on transition unavailable → user_session', () => {
     expect(shouldAutoHandoffToWebRTC({ ...base, previousMode: 'unavailable' })).toBe(true);
   });

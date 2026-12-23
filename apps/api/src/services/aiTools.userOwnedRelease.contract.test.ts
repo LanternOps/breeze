@@ -113,8 +113,8 @@ const ACTION_GUARD_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
   // `apply_cis_remediation:` this file's own allowlist entry covers. Both
   // values (and the omitted/default case) reach the identical unguarded
   // `approvedBy`/`requestedBy` insert, so all three keys are required.
-  ['services/aiToolsCisBenchmark.ts:509', ['', 'apply', 'rollback']],
-  ['services/aiToolsCisBenchmark.ts:512', ['', 'apply', 'rollback']],
+  ['services/aiToolsCisBenchmark.ts:510', ['', 'apply', 'rollback']],
+  ['services/aiToolsCisBenchmark.ts:513', ['', 'apply', 'rollback']],
   // aiToolsEdr.ts (#8167 W03): edr_endpoint_action has ONE write site — the
   // `requestedBy: auth.user.id` handed to dispatchEdrAction, which writes
   // edr_actions.requested_by for EVERY action. There is no `if (action === …)`
@@ -159,7 +159,7 @@ const SAFE_WRITE_SITES: ReadonlyMap<string, string> = new Map([
   // the FK raw.
   ['services/aiToolsAgentLogs.ts:405', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   // (c) — get_vss_status (W17, #6788): the same aiExecuteCommand -> resolveCommandCreatedBy path.
-  ['services/aiToolsBackupVerification.ts:375', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
+  ['services/aiToolsBackupVerification.ts:386', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   ['services/aiToolsAgentLogs.ts:470', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   // (c) — trigger_agent_upgrade / trigger_agent_restart: same aiExecuteCommand
   // -> resolveCommandCreatedBy path.

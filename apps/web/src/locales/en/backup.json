@@ -120,7 +120,8 @@
     "loadingBackupOverview": "Loading backup overview...",
     "tryAgain": "Try again",
     "activeInstantBoots": "Active instant boots",
-    "monitorInstantBootSessionsThatAreStillPending": "Monitor instant boot sessions that are still pending or running."
+    "monitorInstantBootSessionsThatAreStillPending": "Monitor instant boot sessions that are still pending or running.",
+    "tabsNeedOrganization": "The table above covers all organizations. Snapshots, restores, SQL Server, Hyper-V, vaults, SLA and the other backup tabs work for one organization at a time. Choose one to open them."
   },
   "backupJobList": {
     "loadingBackupJobs": "Loading backup jobs...",
@@ -233,16 +234,51 @@
     "offlineSkipped_one": "{{count}} offline device will be skipped.",
     "offlineSkipped_other": "{{count}} offline devices will be skipped.",
     "cancel": "Cancel",
-    "runBackups": "Run backups"
+    "runBackups": "Run backups",
+    "overdueShown": "Showing {{shown}} of {{total}} overdue devices.",
+    "attentionShown": "Showing {{shown}} of {{total}} alerts.",
+    "attentionShownAtLeast": "Showing {{shown}} of at least {{total}} alerts.",
+    "runOverdueTitle": "Run overdue backups?",
+    "runOverdueMessage": "Breeze tries to start a backup now on {{count}} devices. Devices that are offline or already running a backup are skipped.",
+    "runOverdueMessage_one": "Breeze tries to start a backup now on {{count}} device. It is skipped if it is offline or already running a backup.",
+    "runOverdueMessage_other": "Breeze tries to start a backup now on {{count}} devices. Devices that are offline or already running a backup are skipped.",
+    "runOverdueCut": "{{total}} devices are overdue. Only the ones listed on this page are started.",
+    "overdueUnknown": "Breeze could not check which devices are overdue. This does not mean that nothing is overdue.",
+    "attentionUnknown": "Breeze could not check for backup problems. This does not mean that there are none.",
+    "attentionPartial": "Some checks could not be made. There may be more problems than this list shows.",
+    "run": {
+      "startFailed": "Could not start the backups. Please try again.",
+      "started": "{{count}} backup jobs started.",
+      "started_one": "{{count}} backup job started.",
+      "started_other": "{{count}} backup jobs started.",
+      "noneStarted": "No backup job was started.",
+      "notStartedHeading": "Not started:",
+      "group": "{{reason}} ({{count}})",
+      "more": "and {{count}} more",
+      "reason": {
+        "offline": "Device offline",
+        "already_running": "A backup is already running",
+        "broken_profile": "The backup profile has no usable data source",
+        "no_config": "No backup destination is set",
+        "create_failed": "Breeze could not create the job",
+        "dispatch_failed": "The job could not be sent to the device",
+        "request_failed": "The request failed",
+        "seed_not_due": "The next part of the first backup is not due yet"
+      },
+      "leftOutHeading": "Left out:",
+      "overdueNotStarted": "{{count}} overdue devices were not started.",
+      "overdueNotStarted_one": "{{count}} overdue device was not started.",
+      "overdueNotStarted_other": "{{count}} overdue devices were not started.",
+      "overdueNotListed": "{{count}} of them are not in the list on this page. You can start their backup from the device page."
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Loading verification overview...",
-    "tryAgain": "Try again",
     "avgReadiness": "Avg Readiness",
     "highReadiness": "High Readiness",
     "lowReadiness": "Low Readiness",
     "recentFailures": "Recent Failures",
-    "failedVerificationChecksAcrossAllDevices": "Failed verification checks across all devices.",
+    "failedVerificationChecksAcrossAllDevices": "Failed checks that no later passed check of the same backup, or of a newer backup of the same data, has replaced.",
     "noFailedVerificationsAllChecksPassing": "No failed verifications. All checks passing.",
     "device": "Device",
     "type": "Type",
@@ -257,11 +293,13 @@
     "estRpo": "Est. RPO",
     "riskFactors": "Risk Factors",
     "reason": "Reason",
-    "noDevicesScoredYet": "No devices have a readiness score yet."
+    "noDevicesScoredYet": "No devices have a readiness score yet.",
+    "neverVerified": "No backup has been verified yet, so it is not known whether these backups can be restored.",
+    "healthUnknown": "Breeze could not work out the verification state. The figures here may be too low.",
+    "failuresShown": "Showing {{shown}} of {{total}} failed checks, newest first."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Loading verification data...",
-    "tryAgain": "Try again",
     "recoveryReadiness": "Recovery Readiness",
     "score0100": "Score (0-100)",
     "estRtoMin": "Est. RTO (min)",
@@ -283,7 +321,9 @@
     "filesOk": "Files OK",
     "filesFailed": "Files Failed",
     "size": "Size",
-    "simulated": "simulated"
+    "simulated": "simulated",
+    "historyNotRead": "The verification history could not be read",
+    "readinessNotRead": "The recovery readiness could not be read"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Loading backup data...",
@@ -460,7 +500,15 @@
     "passThrough": "Pass-through",
     "manage": "Manage",
     "checkpoints": "Checkpoints",
-    "noCheckpointsForThisVm": "No checkpoints for this VM."
+    "noCheckpointsForThisVm": "No checkpoints for this VM.",
+    "stateIsFromDiscovery": "States and checkpoints are from the last discovery of each host. They are not live, and a machine that was removed from its host stays listed with its last state.",
+    "stateFrom": "As of {{time}}",
+    "stateTimeUnknown": "Time not known",
+    "refreshingState": "Asking the host for the new state...",
+    "stateNotRefreshed": "After an action, the new state could not be read from the host. The table still shows the state from the time given beside it. Run a discovery to refresh it.",
+    "discoveryUnreadable": "The host answered, but its list of virtual machines could not be read. The table was not updated.",
+    "discoveryFailed": "The discovery failed. Please try again.",
+    "discoveryNoAnswer": "The host did not answer in time. The table was not updated."
   },
   "hypervVMActions": {
     "powerControls": "Power Controls",
@@ -471,9 +519,40 @@
     "create": "Create",
     "apply": "Apply",
     "delete": "Delete",
-    "confirmAction": "Confirm Action",
-    "cancel": "Cancel",
-    "confirm": "Confirm"
+    "stopTitle": "Stop {{vm}}?",
+    "stopMessage": "This shuts down the virtual machine {{vm}}. Its services are not available until it is started again.",
+    "stopConfirm": "Stop virtual machine",
+    "forceStopTitle": "Force stop {{vm}}?",
+    "forceStopMessage": "This turns {{vm}} off without shutting it down. Unsaved data on it can be lost.",
+    "forceStopConfirm": "Turn off now",
+    "applyTitle": "Take {{vm}} back to a checkpoint?",
+    "applyMessage": "This takes {{vm}} back to the checkpoint \"{{checkpoint}}\" from {{time}}. Everything that changed on it since then is lost.",
+    "applyMessageTimeUnknown": "This takes {{vm}} back to the checkpoint \"{{checkpoint}}\". Everything that changed on it since then is lost. The time of this checkpoint is not known: the last discovery lists no checkpoint, or more than one, with this name.",
+    "applyConfirm": "Apply checkpoint",
+    "deleteTitle": "Delete a checkpoint of {{vm}}?",
+    "deleteMessage": "This deletes the checkpoint \"{{checkpoint}}\". {{vm}} can then no longer be taken back to it.",
+    "deleteConfirm": "Delete checkpoint",
+    "actionDone": "The action on {{vm}} was carried out.",
+    "actionFailed": "The action on {{vm}} failed. Please try again.",
+    "actionNoAnswer": "No answer came back, so it is not known whether the action on {{vm}} ran. It may still be running or already be done.",
+    "outcomeUnknown": "No answer came back for \"{{action}}\" on {{vm}}, so it is not known whether it ran. It stays off until a new discovery shows its effect or you run it again.",
+    "askHostAgain": "Run discovery",
+    "waitingFor": "Waiting for \"{{action}}\"...",
+    "runAgain": "Run \"{{action}}\" again",
+    "runAgainTitle": "Run \"{{action}}\" on {{vm}} again?",
+    "runAgainMessage": "No answer came back the last time. The action may already have run, or may still be running.",
+    "createConfirm": "Create checkpoint",
+    "outcomeUnknownApply": "No answer came back for \"{{action}}\" on {{vm}}, so it is not known whether it ran. A discovery cannot show it: look at the virtual machine itself. The action stays off until you run it again.",
+    "runAgainStart": "A virtual machine that was shut down since then starts once more.",
+    "runAgainStop": "A virtual machine that was started again since then is shut down once more.",
+    "runAgainForceStop": "A virtual machine that was started again since then is powered off once more.",
+    "runAgainPause": "A virtual machine that was resumed since then is paused once more.",
+    "runAgainResume": "A virtual machine that was paused since then runs once more.",
+    "runAgainSave": "A virtual machine that was started again since then is saved and stops running once more.",
+    "runAgainCreate": "If it did run, the virtual machine then has two checkpoints named \"{{checkpoint}}\".",
+    "runAgainDelete": "If it did run, a checkpoint created since then with the same name is deleted as well.",
+    "runAgainApply": "If it did run, a second run sets the virtual machine back once more, and everything written to it since then is lost.",
+    "forceStopStillStopping": "No answer came back for \"{{action}}\", so the guest may still be shutting down. Force stop cuts that off."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Loading instant boot status...",
@@ -511,7 +590,15 @@
     "tde": "TDE",
     "enabled": "Enabled",
     "off": "Off",
-    "backupNow": "Backup Now"
+    "backupNow": "Backup Now",
+    "discoveryFailed": "SQL Server discovery failed. Please try again.",
+    "discoveryUnreadable": "Discovery ran, but Breeze could not read the result from the device. The list was not updated.",
+    "discoveryNotStored": "Discovery ran, but Breeze could not save the result. The list was not updated.",
+    "discoveryNothingFound": "Discovery finished and found no SQL Server instances on this device.",
+    "discoveryFound": "Discovery finished: {{count}} SQL Server instances found.",
+    "discoveryFound_one": "Discovery finished: {{count}} SQL Server instance found.",
+    "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found.",
+    "discoveryNoAnswer": "The device did not answer in time. The list was not updated."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Loading recovery bootstrap tools...",
@@ -616,7 +703,6 @@
     "failedToLoadBootableRecoveryMedia": "Failed to load bootable recovery media",
     "failedToLoadSnapshots": "Failed to load snapshots",
     "failedToLoadRecoveryTokens": "Failed to load recovery tokens",
-    "failedToRefreshRecoveryArtifacts": "Failed to refresh recovery artifacts",
     "failedToCreateRecoveryToken": "Failed to create recovery token",
     "failedToLoadToken": "Failed to load token",
     "failedToRefreshToken": "Failed to refresh token",
@@ -633,7 +719,11 @@
     "copyCommand": "Copy command",
     "noRecoveryTokensFound": "No recovery tokens found",
     "tokensLoadedCount_one": "{{count}} token loaded",
-    "tokensLoadedCount_other": "{{count}} tokens loaded"
+    "tokensLoadedCount_other": "{{count}} tokens loaded",
+    "tokensShownOfTotal": "{{shown}} of {{total}} tokens loaded",
+    "listIsCut": "This list is not complete. Search and filters only cover the tokens loaded so far.",
+    "loadMoreTokens": "Load more tokens",
+    "failedToLoadMoreTokens": "Failed to load more recovery tokens"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Loading restore options...",
@@ -731,7 +821,12 @@
     "cancelRestore": "Cancel restore",
     "cancellingRestore": "Cancelling...",
     "restoreCancelled": "Restore cancelled.",
-    "cancelRestoreFailed": "Failed to cancel the restore."
+    "cancelRestoreFailed": "Failed to cancel the restore.",
+    "cancelRestoreTitle": "Cancel the restore on {{device}}?",
+    "cancelRestoreMessage": "The restore stops. Files that were already written stay on the device, so what was restored can be incomplete.",
+    "keepRestoreRunning": "Keep it running",
+    "historyLoadFailed": "The restore history could not be read, so Breeze cannot say which restores ran.",
+    "filesLoadFailed": "The files in this folder could not be read."
   },
   "sLAConfigDialog": {
     "seedGrace": "Seeding grace period (days)",
@@ -752,7 +847,9 @@
     "active": "Active",
     "enableSlaMonitoring": "Enable SLA monitoring",
     "cancel": "Cancel",
-    "scopeRequired": "Choose at least one device or device group."
+    "scopeRequired": "Choose at least one device or device group.",
+    "deviceGroupsFailed": "The device groups could not be loaded.",
+    "deviceGroupsLoading": "Loading device groups..."
   },
   "sLADashboard": {
     "rpoBreach": "RPO Breach",
@@ -786,7 +883,11 @@
     "noSlaConfiguredPrompt": "No SLA configured. Add an SLA config to start measuring backup compliance.",
     "noTargetedConfigsPrompt": "No active SLA config targets a device or group, so nothing is being measured.",
     "unscopedConfigsWarning": "{{count}} SLA config(s) target no devices or groups. They are not measured and do not count toward compliance. Edit them to choose a scope.",
-    "noTargets": "No targets"
+    "noTargets": "No targets",
+    "figuresFailed": "The SLA figures could not be loaded.",
+    "configsFailed": "The SLA configurations could not be loaded.",
+    "eventsFailed": "The breach events could not be loaded.",
+    "updateFailed": "Could not change the SLA configuration. Please try again."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
@@ -847,7 +948,16 @@
     "name": "Name",
     "size2": "Size",
     "modified": "Modified",
-    "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes."
+    "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes.",
+    "applyImmutabilityTitle": "Make this snapshot immutable?",
+    "applyImmutabilityMessage": "{{snapshot}} cannot be deleted before {{date}}.",
+    "applyImmutabilityConfirm": "Make immutable",
+    "releaseHoldTitle": "Release the legal hold?",
+    "releaseImmutabilityTitle": "Release the immutability?",
+    "releaseProtectionMessage": "{{snapshot}} loses this protection now. If nothing else protects it, retention can delete it.",
+    "protectionChangeFailed": "The protection of the snapshot could not be changed. Please try again.",
+    "applyImmutabilityReleasableMessage": "{{snapshot}} cannot be deleted before {{date}}, unless the immutability is released here first.",
+    "filesLoadFailed": "The files in this folder could not be read."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Review & confirm",
@@ -871,7 +981,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Configure resources for the virtual machine. Pre-filled from the backup hardware profile.",
     "memoryMb": "Memory (MB)",
     "cpuCount": "CPU Count",
-    "diskGb": "Disk (GB)"
+    "diskGb": "Disk (GB)",
+    "configureResourcesForTheVirtualMachine": "Configure resources for the virtual machine.",
+    "readingHardware": "Reading the hardware of the backed-up machine…",
+    "suggestedNotMeasured": "Memory, CPU and disk are only a suggestion, not the measured values of the backed-up machine. Check them before you start."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Loading VM restore options...",
@@ -928,7 +1041,9 @@
     "rebuildErrorHostNotFound": "The selected rebuild host no longer exists. Pick another host.",
     "enterAVmNameToContinue": "Enter a VM name to continue.",
     "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
-    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those."
+    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those.",
+    "snapshotsLoadFailed": "The snapshots could not be loaded.",
+    "waitingForEstimate": "The restore can start once the size of the backed-up machine was read."
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -957,7 +1072,6 @@
     "type": "Type",
     "status": "Status",
     "lastSync": "Last Sync",
-    "snapshots": "Snapshots",
     "size": "Size",
     "actions": "Actions",
     "sync": "Sync",
@@ -967,7 +1081,14 @@
     "syncStarted": "Vault sync started",
     "failedToSync": "Couldn't start the vault sync. Please try again.",
     "failedToDeactivate": "Couldn't deactivate the vault. Please try again.",
-    "deviceConfigNotSent": "Vault saved, but its configuration could not be sent to the device: {{error}}"
+    "deviceConfigNotSent": "Vault saved, but its configuration could not be sent to the device: {{error}}",
+    "deactivateTitle": "Deactivate the vault on {{device}}?",
+    "deactivateMessage": "Breeze tells the device to stop copying backups to {{path}}. Copies that are already there are not deleted. If the device has another active vault, it copies to that one instead. You can activate the vault again on this page.",
+    "deactivateConfirm": "Deactivate vault",
+    "deactivated": "Vault deactivated. The device stops copying to it when it receives the change.",
+    "activate": "Activate",
+    "activated": "Vault activated. A device uses one vault at a time: its most recently added active one.",
+    "failedToActivate": "Couldn't activate the vault. Please try again."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Loading disaster recovery...",
@@ -1240,7 +1361,9 @@
       "rebooted": "Rebooted",
       "checked_in": "Checked in",
       "completed": "Completed"
-    }
+    },
+    "fileIndexFailed": "The file index for this snapshot could not be made. Files kept in earlier backups cannot be restored without it.",
+    "fileIndexNotMade": "No verified file index has been made for this snapshot yet. Breeze asks for it when the machine starts from the recovery media."
   },
   "backupHealth": {
     "title": "Backup health",
@@ -1528,5 +1651,17 @@
     "immutable": "Retention cleanup is blocked by this snapshot's immutability window.",
     "lastRestorePoint": "Retention keeps this snapshot past its expiry because it is the last restore point for this device and configuration.",
     "unknown": "Retention cleanup is currently blocked for this snapshot."
+  },
+  "restoreStartUnknown": {
+    "files": "No answer came for the restore from {{device}} that was started on {{time}}, so it is not known whether it started. Look at the restore history below before you start another one.",
+    "vm": "No answer came for the restore from {{device}} that was started on {{time}}, so it is not known whether it started. Look at the restore history on the Restore tab before you start another one.",
+    "toast": "No answer came back, so it is not known whether the restore started.",
+    "showHistory": "Show restore history",
+    "allow": "Start again...",
+    "confirmTitle": "Allow another restore?",
+    "confirmFiles": "The first restore may already have run, or may still be running. A second one in place overwrites what was changed since the first.",
+    "confirmVm": "The first restore may already have run, or may still be running. A second one creates the virtual machine or its disk file once more, and can overwrite what the first one wrote.",
+    "confirm": "Allow another restore",
+    "waiting": "Waiting for the answer to the restore from {{device}} that was started on {{time}}. Until then no other restore can be started here."
   }
 }

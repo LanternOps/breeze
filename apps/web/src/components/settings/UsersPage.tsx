@@ -46,6 +46,11 @@ export default function UsersPage() {
     jwt.status === 'resolved' && jwt.claims.scope === 'organization'
       ? '/settings/organization#security'
       : '/settings/partner#security';
+  // GET /users lists by the session's scope, never by the selected customer.
+  const listOwner =
+    jwt.status === 'resolved' && (jwt.claims.scope === 'partner' || jwt.claims.scope === 'organization')
+      ? jwt.claims.scope
+      : undefined;
   const currentUser = useAuthStore((s) => s.user);
   const organizations = useOrgStore((s) => s.organizations);
   const [users, setUsers] = useState<User[]>([]);
@@ -464,6 +469,7 @@ export default function UsersPage() {
 
       <UserList
         users={users}
+        owner={listOwner}
         highlightedUserId={linkedUserId}
         scrolledToUserIdRef={scrolledToUserIdRef}
         currentUserId={currentUser?.id}

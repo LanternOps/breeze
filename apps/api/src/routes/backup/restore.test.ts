@@ -1324,6 +1324,8 @@ describe('restore routes', () => {
     });
 
     expect(res.status).toBe(502);
+    // With a code: a 502 without one can also come from a proxy, and then says nothing.
+    expect(await res.json()).toEqual({ error: 'Command bus unavailable', code: 'dispatch_refused' });
     expect(updateMock).toHaveBeenCalled();
   });
 

@@ -990,3 +990,24 @@ describe('ProfilePage — SSO re-authentication enrollment (#4018)', () => {
     });
   });
 });
+
+describe('ProfilePage when the account cannot be read', () => {
+  it('says so with Retry and says nothing about the sign-in factors', async () => {
+    let fail = true;
+    fetchWithAuthMock.mockImplementation(async (url) => {
+      if (String(url) !== '/users/me') return makeJsonResponse({ passkeys: [] });
+      return fail
+        ? makeJsonResponse({ error: 'x' }, false, 500)
+        : makeJsonResponse({ id: 'user-1', name: 'Casey', email: 'casey@example.com', mfaEnabled: true, mfaMethod: 'sms', phoneLast4: '4567' });
+    });
+    render(<ProfilePage />);
+    expect(await screen.findByTestId('profile-load-error')).toBeTruthy();
+    expect(screen.queryByTestId('mfa-setup-start')).toBeNull();
+    expect(screen.queryByText('Disabled')).toBeNull();
+
+    fail = false;
+    fireEvent.click(screen.getByTestId('profile-load-error-retry'));
+    expect(await screen.findByText(/4567/)).toBeTruthy();
+    expect(screen.queryByTestId('profile-load-error')).toBeNull();
+  });
+});

@@ -157,6 +157,8 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // administer the partner".
   'routes/auth/cfAccessRedirectLogin.ts': 'writes the authenticating user\'s own session/login columns',
   'routes/auth/invite.ts': 'user invitation lifecycle; org/partner membership is gated by USERS_INVITE',
+  'routes/userMembers/invite.ts': 'member invite and resend, moved out of routes/users.ts (#12683): writes the invitee\'s users row and one partner_users or organization_users membership, never partner-wide config. Callers gate it: routes/users.ts (USERS_INVITE + requireMfa + the full-partner router gate at partner scope) and routes/orgUsers.ts (requireScope(partner) + requireFullPartnerMembership + USERS_INVITE + requireMfa, re-checked under lock)',
+  'routes/userMembers/manage.ts': 'member role change, removal and MFA reset, moved out of routes/users.ts (#12683): writes ONE target\'s membership row and account lifecycle state, never partner-wide config. Callers gate it as for routes/userMembers/invite.ts with USERS_WRITE/USERS_DELETE; every write also runs assertNoMembershipOutsideScope',
   'routes/auth/login.ts': 'writes last-login/lockout columns for the authenticating user',
   'routes/auth/mfa.ts': 'writes the acting user\'s own MFA enrolment',
   'routes/auth/passkeys.ts': 'writes the acting user\'s own passkey credentials',
@@ -176,6 +178,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'routes/agents/mtls.ts': 'agent enrolment touches organizations for cert/tenant bookkeeping, not partner config',
   'routes/partnerApi/provisioning.ts': 'service-principal org provisioning; authority comes from the principal\'s scopes',
   'services/aiToolsOrgs.ts': 'org CRUD tool; org-axis authority, no partner-owned row written',
+  'routes/orgSettingsSections.ts': 'writes the settings of the one organization named in the path, under the scope, permission, MFA and caller organization scope of the organization PATCH in orgs.ts; no partner-owned row written',
 
   // --- integrations / connections owned by the partner but gated elsewhere ---
   'routes/accounting/index.ts': 'QBO/Xero connection lifecycle is gated by its own admin permission set',
