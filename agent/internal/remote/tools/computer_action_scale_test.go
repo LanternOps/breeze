@@ -164,6 +164,14 @@ func TestComputerActionWithoutPositionReadsNoSize(t *testing.T) {
 // pictureSize must predict the encoder's picture for every width, including
 // those where 1920/width rounds the picture to 1919.
 func TestPictureSizeMatchesTheEncodedPicture(t *testing.T) {
+	for _, tc := range [][4]int{
+		{1920, 1200, 1920, 1200}, {2560, 1440, 1920, 1080}, {3840, 2160, 1920, 1080},
+		{3440, 1440, 1920, 803}, {2148, 1440, 1919, 1287},
+	} {
+		if w, h, _ := pictureSize(tc[0], tc[1]); w != tc[2] || h != tc[3] {
+			t.Errorf("%dx%d: picture %dx%d, want %dx%d", tc[0], tc[1], w, h, tc[2], tc[3])
+		}
+	}
 	for w := 1900; w <= 5200; w++ {
 		img := image.NewRGBA(image.Rect(0, 0, w, 2))
 		picW, picH, factor := pictureSize(w, 2)

@@ -151,7 +151,8 @@ func TestComputerActionOnWindowsSecureDesktopKeepsThePosition(t *testing.T) {
 	}
 }
 
-// macOS keeps the coordinates it was given and never asks for an origin.
+// On a display that is not wider than the picture, macOS keeps the coordinates
+// it was given. It never asks for an origin.
 func TestComputerActionOnDarwinIsUnchanged(t *testing.T) {
 	origin := func(int) (int, int, error) {
 		t.Error("origin looked up on darwin")

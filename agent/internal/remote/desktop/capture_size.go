@@ -5,7 +5,9 @@ import "fmt"
 // CaptureSize and PrimaryCaptureSize (capture_size_<os>.go) give the size, in
 // pixels, of the frame a screenshot of a display is made from, without opening
 // a capturer. They return an error where that size is not known; the caller
-// must then not guess one.
+// must then not guess one. They describe the capturer a one-shot screenshot
+// opens: a capturer that had to fall back to another display (Windows GDI after
+// a failed duplication), or the macOS login-window one, can differ.
 
 // windowsCaptureSize is CaptureSize for Windows, on the result of
 // ListMonitors. DXGI frames are the display's desktop size (rotation already
