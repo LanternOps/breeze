@@ -245,7 +245,7 @@ describe('BackupHealthOverview', () => {
   });
 
   it('shows no row of the organization before when the read of the next one fails', async () => {
-    respond({ nextCursor: 'c1' });
+    respond({ nextCursor: 'c1', stale: true, unmappedDevices: 12 });
     const { rerender } = render(<BackupHealthOverview orgId="org-1" />);
     await screen.findAllByText('SRV01');
     fetchMock.mockResolvedValue(res({}, false));
@@ -253,5 +253,7 @@ describe('BackupHealthOverview', () => {
     await screen.findByTestId('backup-health-error');
     expect(screen.queryByText('SRV01')).toBeNull();
     expect(screen.queryByTestId('backup-health-load-more')).toBeNull();
+    expect(screen.queryByTestId('backup-health-stale')).toBeNull();
+    expect(screen.queryByText(/12/)).toBeNull();
   });
 });

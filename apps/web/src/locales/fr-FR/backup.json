@@ -272,7 +272,7 @@
       "partly_one": "{{count}} appareil n’a été lancé qu’en partie :",
       "partly_other": "{{count}} appareils n’ont été lancés qu’en partie :",
       "progress": "Lancement des sauvegardes : {{done}} appareils sur {{total}}.",
-      "keepOpen": "Gardez cet onglet du navigateur ouvert jusqu’à la fin de l’exécution.",
+      "keepOpen": "Gardez cet onglet du navigateur ouvert et visible jusqu’à la fin de l’exécution.",
       "stop": "Arrêter",
       "stopping": "Arrêt en cours…",
       "ended": {

@@ -272,7 +272,7 @@
       "partly_one": "{{count}} dispositivo se inició solo en parte:",
       "partly_other": "{{count}} dispositivos se iniciaron solo en parte:",
       "progress": "Iniciando respaldos: {{done}} de {{total}} dispositivos.",
-      "keepOpen": "Mantenga abierta esta pestaña del navegador hasta que termine la ejecución.",
+      "keepOpen": "Mantenga abierta y visible esta pestaña del navegador hasta que termine la ejecución.",
       "stop": "Detener",
       "stopping": "Deteniendo…",
       "ended": {

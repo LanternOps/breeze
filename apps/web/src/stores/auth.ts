@@ -1666,6 +1666,8 @@ export interface FetchWithAuthOptions extends RequestInit {
    * is sent. For work that can be stopped while it waits.
    */
   beforeSend?: () => void;
+  /** The status of each answer, also of one that is replayed and that the caller never sees. */
+  onAnswer?: (status: number) => void;
 }
 
 /**
@@ -1724,7 +1726,7 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
   // real RequestInit and is what every `fetch` below spreads. An unknown key in
   // a RequestInit is silently ignored by the platform, so leaking these would
   // fail invisibly rather than loudly.
-  const { skipOrgIdInjection, skipUnauthorizedRetry, orgIdOverride, beforeSend, ...init } = options;
+  const { skipOrgIdInjection, skipUnauthorizedRetry, orgIdOverride, beforeSend, onAnswer, ...init } = options;
 
   // Auto-inject orgId from the org store so partner/system users always scope API calls.
   // Astro islands hydrate independently: a page island can reach this before the
@@ -1833,9 +1835,11 @@ export async function fetchWithAuth(rawUrl: string, options: FetchWithAuthOption
     : null;
   const signal = externalSignal ?? controller!.signal;
 
-  const send = (request: RequestInit): Promise<Response> => {
+  const send = async (request: RequestInit): Promise<Response> => {
     beforeSend?.();
-    return fetch(buildApiUrl(url), request);
+    const answer = await fetch(buildApiUrl(url), request);
+    onAnswer?.(answer.status);
+    return answer;
   };
   let response: Response;
   try {

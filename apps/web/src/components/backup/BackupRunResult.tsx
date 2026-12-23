@@ -128,6 +128,15 @@ export function overdueText(outcome: BackupRunOutcome, t: TFunction): string {
   ].filter(Boolean).join(' ');
 }
 
+/** The devices that started only some of their jobs, by name. */
+export function partlyText({ overdue }: BackupRunOutcome, t: TFunction): string {
+  const names = overdue?.partly ?? [];
+  if (names.length === 0) return '';
+  const more = names.length - NAMES_SHOWN;
+  return `${t('backup:backupOverviewContent.run.partly', { count: names.length })} ${names.slice(0, NAMES_SHOWN).join(', ')}`
+    + (more > 0 ? ` ${t('backup:backupOverviewContent.run.more', { count: more })}` : '');
+}
+
 /** What a run started and what it did not, with the reason. Green only when nothing was left out. */
 export default function BackupRunResult({ outcome, testId }: { outcome: BackupRunOutcome; testId: string }) {
   const { t } = useTranslation('backup');
@@ -161,9 +170,7 @@ export default function BackupRunResult({ outcome, testId }: { outcome: BackupRu
       {overdue && !none && <p className="mt-1">{overdueText(outcome, t)}</p>}
       {overdue && overdue.partly.length > 0 && (
         <p className="mt-1" data-testid="backup-run-partly">
-          {t('backupOverviewContent.run.partly', { count: overdue.partly.length })}
-          {` ${overdue.partly.slice(0, NAMES_SHOWN).join(', ')}`}
-          {overdue.partly.length > NAMES_SHOWN && ` ${t('backupOverviewContent.run.more', { count: overdue.partly.length - NAMES_SHOWN })}`}
+          {partlyText(outcome, t)}
         </p>
       )}
       {overdue && overdue.unknown.length > 0 && (

@@ -97,7 +97,8 @@ vi.mock('../../services/featureConfigResolver', () => ({
 // The devices with an active job, by the rule of the manual run.
 const activeSelections = new Set<string>();
 const loadActiveBackupSelectionsMock = vi.fn(async (..._args: unknown[]) =>
-  (selection: { deviceId: string }) => activeSelections.has(selection.deviceId));
+  (selection: { deviceId: string; backupMode?: string }) =>
+    activeSelections.has(selection.deviceId) || activeSelections.has(`${selection.deviceId}/${selection.backupMode}`));
 vi.mock('../../services/backupJobCreation', () => ({
   loadActiveBackupSelections: (...args: unknown[]) => loadActiveBackupSelectionsMock(...args),
 }));
@@ -1771,6 +1772,7 @@ describe('backup dashboard routes', () => {
         const list = [
           // id, status, last backup, has an active job
           ['a-running', 'online', null, true],
+          ['a-running-in-part', 'online', null, true],
           ['b-offline-old', 'offline', '2026-01-01T00:00:00.000Z', false],
           ['c-ready-new', 'online', '2026-03-01T00:00:00.000Z', false],
           ['d-ready-never', 'online', null, false],
@@ -1782,27 +1784,31 @@ describe('backup dashboard routes', () => {
         ] as const;
         activeSelections.clear();
         activeSelections.add('a-running');
+        // Its image backup runs, its file backup does not.
+        activeSelections.add('a-running-in-part/system_image');
         loadActiveBackupSelectionsMock.mockClear();
         selectMock.mockClear();
         resolveAllBackupAssignedDevicesMock.mockResolvedValue(list.map(([deviceId]) => ({
           deviceId, configId: deviceId === 'h-no-config' ? null : 'config-1', featureLinkId: 'feature-1',
           ...(deviceId === 'i-broken-profile' ? { selectionError: 'x' } : {}),
+          selectionSpecs: ['file', 'system_image'].map((backupMode) => ({ backupMode, targets: {} })),
         })));
         getFirstPartyCoverageMock.mockResolvedValue(new Map(list.map(([id, , lastSuccessAt]) => [id, { covered: false, lastSuccessAt }])));
         selectMock.mockImplementation(((fields: Record<string, unknown>) => chainMock('backupVersion' in fields
           ? list.map(([id, status]) => ({ id, status, displayName: null, hostname: id, backupVersion: '1.0.0' }))
           : [])) as never);
         const { body } = await read('');
-        const order = ['d-ready-never', 'e-ready-old', 'f-ready-old', 'c-ready-new', 'g-offline-never', 'b-offline-old', 'a-running', 'h-no-config', 'i-broken-profile'];
+        const order = ['d-ready-never', 'e-ready-old', 'f-ready-old', 'c-ready-new', 'g-offline-never', 'b-offline-old', 'a-running', 'a-running-in-part', 'h-no-config', 'i-broken-profile'];
         expect(ids(body.data)).toEqual(order);
         expect(body.data[0]).toMatchObject({ online: true, running: false, canStart: true });
         expect(body.data[4]).toMatchObject({ online: false, running: false, canStart: false });
         expect(body.data[6]).toMatchObject({ online: true, running: true, canStart: false });
-        expect(body.data[7]).toMatchObject({ online: true, running: false, canStart: false });
+        expect(body.data[7]).toMatchObject({ online: true, running: true, canStart: false });
+        expect(body.data[8]).toMatchObject({ online: true, running: false, canStart: false });
         // Of the whole set, whatever the page.
         const page = await read('?limit=2&offset=3');
         expect(ids(page.body.data)).toEqual(order.slice(3, 5));
-        expect(page.body.counts).toEqual({ ready: 4, offline: 2, running: 1, blocked: 2 });
+        expect(page.body.counts).toEqual({ ready: 4, offline: 2, running: 2, blocked: 2 });
         // One read of the devices and one of the active jobs for each request.
         expect(selectMock).toHaveBeenCalledTimes(2);
         expect(loadActiveBackupSelectionsMock).toHaveBeenCalledTimes(2);

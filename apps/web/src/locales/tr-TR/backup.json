@@ -272,7 +272,7 @@
       "partly_one": "{{count}} cihaz yalnızca kısmen başlatıldı:",
       "partly_other": "{{count}} cihaz yalnızca kısmen başlatıldı:",
       "progress": "Yedeklemeler başlatılıyor: {{done}} / {{total}} cihaz.",
-      "keepOpen": "Çalıştırma bitene kadar bu tarayıcı sekmesini açık tutun.",
+      "keepOpen": "Çalıştırma bitene kadar bu tarayıcı sekmesini açık ve görünür tutun.",
       "stop": "Durdur",
       "stopping": "Durduruluyor…",
       "ended": {

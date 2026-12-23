@@ -5,7 +5,7 @@ import { i18n } from '../../lib/i18n';
 import { sessionMayReturn, wasNeverSent } from '../../lib/neverSent';
 import { registerLogoutHook, registerSignOutPressedHook } from '../../stores/logoutHooks';
 import { showToast } from '../shared/Toast';
-import { type BackupRunOutcome, groupNotStarted, isRunReason, overdueText, startedAll } from './BackupRunResult';
+import { type BackupRunOutcome, groupNotStarted, isRunReason, overdueText, partlyText, startedAll } from './BackupRunResult';
 import { fetchOverduePage, type OverdueCounts, type OverdueRow } from './overdueDevices';
 
 /**
@@ -167,6 +167,7 @@ type Answer = { ok: boolean; status: number; headers: Headers | undefined; body:
 /** One request, with its body, within `START_LIMIT_MS`. `unsent`: it never left. `silent`: nobody knows what became of it. */
 async function askToStart(run: Run, id: string): Promise<Answer | 'unsent' | 'silent'> {
   const limit = new AbortController();
+  // The server has it, or may have it.
   let left = false;
   let held = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -184,6 +185,8 @@ async function askToStart(run: Run, id: string): Promise<Answer | 'unsent' | 'si
         if (held) throw new Error('The run has ended');
         left = true;
       },
+      // Turned away, and it waits for a new token to leave again.
+      onAnswer: (status) => { if (status === 401) left = false; },
     });
     return { ok: response.ok, status: response.status, headers: response.headers, body: await response.json().catch(() => null) };
   };
@@ -294,7 +297,7 @@ async function startRun(orgId: string, { rows, total }: OverdueRead, until: numb
 function finish(orgId: string, result: BackupRunOutcome): void {
   patch(orgId, { phase: 'idle', question: null, progress: null, ended: of(orgId).ended + 1, result });
   if (isWatched(orgId)) return;
-  showToast({ type: startedAll(result) ? 'success' : 'warning', message: overdueText(result, i18n.t) });
+  showToast({ type: startedAll(result) ? 'success' : 'warning', message: [overdueText(result, i18n.t), partlyText(result, i18n.t)].filter(Boolean).join(' ') });
 }
 
 /** Reads which devices to start; null when that failed, and the state then says so. */

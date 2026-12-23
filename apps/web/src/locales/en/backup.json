@@ -272,7 +272,7 @@
       "partly_one": "{{count}} device started only in part:",
       "partly_other": "{{count}} devices started only in part:",
       "progress": "Starting backups: {{done}} of {{total}} devices.",
-      "keepOpen": "Keep this browser tab open until the run has ended.",
+      "keepOpen": "Keep this browser tab open and in view until the run has ended.",
       "stop": "Stop",
       "stopping": "Stopping…",
       "ended": {

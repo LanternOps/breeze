@@ -438,20 +438,22 @@ export function resolveScopedOrgId(
 
 /**
  * Why a manual run would start no backup on this device now, or null when it
- * would. The order of the checks is the one the run itself uses.
+ * would. The order of the checks is the one the run itself uses. `busyWhen`: the
+ * run still starts the parts of a backup that have no job yet, so for it only
+ * `every` part under way is in the way; `some` holds back the whole device.
  */
 export function manualRunBlocker(
   assignment: BackupAssignedDevice | undefined,
   device: { status: string; backupVersion: string | null },
   isActive: Awaited<ReturnType<typeof loadActiveBackupSelections>>,
+  busyWhen: 'every' | 'some' = 'every',
 ): 'no_config' | 'offline' | 'broken_profile' | 'already_running' | null {
   if (!assignment?.configId) return 'no_config';
   if (device.status !== 'online') return 'offline';
   if (assignment.selectionError) return 'broken_profile';
-  // Left out only when every selection already has its job: the run starts the others.
   const { deviceId, configId, featureLinkId } = assignment;
   const helperQueues = backupHelperSupportsQueue(device.backupVersion);
-  const busy = (assignment.selectionSpecs ?? [undefined]).every((spec) =>
+  const busy = (assignment.selectionSpecs ?? [undefined])[busyWhen]((spec) =>
     isActive({ deviceId, configId, featureLinkId: featureLinkId ?? null, backupMode: spec?.backupMode }, helperQueues));
   return busy ? 'already_running' : null;
 }

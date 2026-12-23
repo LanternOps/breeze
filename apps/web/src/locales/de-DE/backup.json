@@ -272,7 +272,7 @@
       "partly_one": "{{count}} Gerät startete nur teilweise:",
       "partly_other": "{{count}} Geräte starteten nur teilweise:",
       "progress": "Backups werden gestartet: {{done}} von {{total}} Geräten.",
-      "keepOpen": "Lassen Sie diesen Browser-Tab offen, bis der Durchlauf beendet ist.",
+      "keepOpen": "Lassen Sie diesen Browser-Tab offen und sichtbar, bis der Durchlauf beendet ist.",
       "stop": "Anhalten",
       "stopping": "Wird angehalten…",
       "ended": {

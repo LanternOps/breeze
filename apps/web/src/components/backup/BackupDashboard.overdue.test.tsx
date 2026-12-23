@@ -777,7 +777,7 @@ describe('Run overdue', () => {
       ['refused', 2, () => json({ code: 'already_running' }, 409), '1 started, 1 refused'],
       ['not known', 2, () => Promise.reject(new Error('gone')), '1 not known'],
       ['left over', 501, null, 'Overdue devices: 500 started, 0 refused, 0 not known. 1 more overdue device was not part of this run.'],
-      ['started in part', 2, () => json({ error: 'x', jobIds: ['j'] }, 502), '2 started'],
+      ['started in part', 2, () => json({ error: 'x', jobIds: ['j'] }, 502), '1 device started only in part: PC-2'],
     ])('with a message that is not green when something was %s', async (_what, n, answer, text) => {
       run = (id) => (id === 'd002' && answer ? answer() : json({}, 201));
       (await start(n)).unmount();
@@ -829,7 +829,7 @@ describe('Run overdue', () => {
   it('says that this browser tab must stay open while it runs', async () => {
     await start(20);
     await wait(500);
-    expect(progress()).toHaveTextContent('Keep this browser tab open until the run has ended.');
+    expect(progress()).toHaveTextContent('Keep this browser tab open and in view until the run has ended.');
   });
 
   it('gives a device up after six times "too many requests"', async () => {

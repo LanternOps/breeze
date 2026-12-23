@@ -272,7 +272,7 @@
       "partly_one": "{{count}} dispositivo foi iniciado apenas em parte:",
       "partly_other": "{{count}} dispositivos foram iniciados apenas em parte:",
       "progress": "Iniciando backups: {{done}} de {{total}} dispositivos.",
-      "keepOpen": "Mantenha esta guia do navegador aberta até a execução terminar.",
+      "keepOpen": "Mantenha esta guia do navegador aberta e visível até a execução terminar.",
       "stop": "Parar",
       "stopping": "Parando…",
       "ended": {

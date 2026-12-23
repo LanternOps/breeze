@@ -272,7 +272,7 @@
       "partly_one": "{{count}} dispositivo è stato avviato solo in parte:",
       "partly_other": "{{count}} dispositivi sono stati avviati solo in parte:",
       "progress": "Avvio dei backup: {{done}} dispositivi su {{total}}.",
-      "keepOpen": "Tenga aperta questa scheda del browser fino alla fine dell’esecuzione.",
+      "keepOpen": "Tenga aperta e visibile questa scheda del browser fino alla fine dell’esecuzione.",
       "stop": "Interrompi",
       "stopping": "Interruzione in corso…",
       "ended": {

@@ -18,6 +18,7 @@ const rows = Array.from({ length: 50 }, (_, n) => ({ id: `d${n}`, name: `PC-${n}
 
 let sent: string[];
 let refresh: () => Promise<Response>;
+let answer: () => Response;
 
 beforeEach(async () => {
   vi.useFakeTimers();
@@ -25,13 +26,14 @@ beforeEach(async () => {
   localStorage.clear();
   sent = [];
   refresh = async () => json({}, 401);
+  answer = () => json({ jobCount: 1 }, 201);
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     init?.signal?.throwIfAborted();
     const path = new URL(String(input), 'http://x').pathname;
     if (path.endsWith('/overdue-devices')) {
       return json({ data: rows, pagination: { limit: 500, offset: 0, total: 50 }, counts: { ready: 50, offline: 0, running: 0, blocked: 0 } });
     }
-    if (path.includes('/jobs/run/')) { sent.push(path); return json({ jobCount: 1 }, 201); }
+    if (path.includes('/jobs/run/')) { sent.push(path); return answer(); }
     if (path.endsWith('/auth/refresh')) return refresh();
     // The sign-out itself: no answer yet.
     return new Promise<Response>(() => {});
@@ -57,6 +59,19 @@ describe('a sign-out', () => {
     expect(sent).toHaveLength(before);
   });
 
+  it('lets no start leave a second time after a refused token', async () => {
+    let renewed!: (response: Response) => void;
+    refresh = () => new Promise((resolve) => { renewed = resolve; });
+    answer = () => json({}, 401);
+    void confirmOverdueRun('org-1');
+    await wait(100);
+    expect(sent).toHaveLength(1);
+    void apiLogout('t');
+    renewed(json({ tokens: { accessToken: 'new', expiresInSeconds: 900 } }));
+    await wait(1_000);
+    expect(sent).toHaveLength(1);
+  });
+
   it('lets no start leave that waited for a token', async () => {
     let renewed!: (response: Response) => void;
     refresh = () => new Promise((resolve) => { renewed = resolve; });
@@ -69,4 +84,13 @@ describe('a sign-out', () => {
     await wait(1_000);
     expect(sent).toEqual([]);
   });
+});
+
+it('counts a start that the server turned away for its token as not sent when no new one comes', async () => {
+  refresh = () => new Promise(() => {});
+  answer = () => json({}, 401);
+  void confirmOverdueRun('org-1');
+  await wait(32_000);
+  const { result } = useOverdueRuns.getState().runs['org-1']!;
+  expect(result!.overdue).toMatchObject({ started: 0, refused: 0, unknown: [], notSent: 50, ended: 'sessionPending' });
 });

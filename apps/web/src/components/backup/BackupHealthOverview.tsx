@@ -121,6 +121,8 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
           setRows([]);
           setSummary(null);
           setNextCursor(null);
+          setStale(false);
+          setUnmappedDevices(0);
         }
         // An empty table under a failed fetch reads as "nothing needs
         // attention". Say what actually happened instead.

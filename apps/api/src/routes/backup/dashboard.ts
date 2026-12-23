@@ -466,7 +466,7 @@ const overdueDevicesQuerySchema = z.object({
 type OverdueDevice = {
   id: string; name: string; lastBackup: string | null; seeding?: boolean;
   online: boolean;
-  /** Every part of its backup already has a job that is pending or running. */
+  /** A job for a part of its backup is pending or running. */
   running: boolean;
   /** A manual run would start a backup on it now. */
   canStart: boolean;
@@ -503,7 +503,7 @@ async function resolveOverdueDevices(
   const sorted = overdue.map((assignment) => {
     const id = assignment.deviceId;
     const device = deviceById.get(id);
-    const blocker = manualRunBlocker(assignment, device ?? { status: 'offline', backupVersion: null }, isActive);
+    const blocker = manualRunBlocker(assignment, device ?? { status: 'offline', backupVersion: null }, isActive, 'some');
     const group: keyof OverdueCounts = blocker === null ? 'ready'
       : blocker === 'offline' ? 'offline'
         : blocker === 'already_running' ? 'running' : 'blocked';
