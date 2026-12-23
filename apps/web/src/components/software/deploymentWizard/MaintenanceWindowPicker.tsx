@@ -71,7 +71,7 @@ export function MaintenanceWindowSelect({ windows, value, onChange }: {
         id="deployment-window"
         data-testid="deployment-window-select"
         value={value}
-        aria-describedby="deployment-window-time-zone"
+        aria-describedby="deployment-window-target-note deployment-window-time-zone"
         onChange={(event) => onChange(event.target.value)}
         className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
       >
@@ -89,6 +89,9 @@ export function MaintenanceWindowSelect({ windows, value, onChange }: {
           </option>
         ))}
       </select>
+      <p id="deployment-window-target-note" className="mt-2 text-xs text-muted-foreground">
+        {t('software.deploymentWizard.windowTargetNote')}
+      </p>
       <p id="deployment-window-time-zone" className="mt-2 text-xs text-muted-foreground">
         {t('software.deploymentWizard.windowTimeZone', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}
       </p>

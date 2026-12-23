@@ -48,6 +48,8 @@ type FeatureTabShellProps = {
   error?: string;
   /** May be async; the shell reveals any validation error once it settles. */
   onSave: () => void | Promise<unknown>;
+  /** Called at every edit the shell sees (the ones that make the tab unsaved). */
+  onEdit?: () => void;
   onRemove?: () => void;
   /** True when this tab is showing inherited settings from a parent policy */
   isInherited?: boolean;
@@ -75,6 +77,7 @@ export default function FeatureTabShell({
   saveTestId,
   error,
   onSave,
+  onEdit,
   onRemove,
   isInherited,
   unlocked,
@@ -149,9 +152,12 @@ export default function FeatureTabShell({
   const reportDirty = useContext(FeatureDirtyReporterContext);
   const [dirty, setDirty] = useState(false);
   const editSeq = useRef(0);
+  const onEditRef = useRef(onEdit);
+  onEditRef.current = onEdit;
   const noteEdit = useCallback(() => {
     editSeq.current += 1;
     setDirty(true);
+    onEditRef.current?.();
   }, []);
   const saveRun = useRef({ editSeqAtClick: 0, sentRequest: false, threw: false });
   const markDirty = noteEdit;

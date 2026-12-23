@@ -252,6 +252,35 @@ describe('CisBaselinesTab org scoping', () => {
     );
   });
 
+  // `POST /cis/scan` answers 202 "CIS scan queued" also when no device was
+  // eligible; only `jobId` tells the two apart.
+  it.each([
+    ['without a reason', {}, undefined],
+    ['with the reason the server gives', { reason: 'All devices are offline' }, 'All devices are offline'],
+  ])('says that no device was eligible, not "queued", %s', async (_name, extra, detail) => {
+    mockScanFlow({ ok: true, status: 202, body: { message: 'CIS scan queued', jobId: null, baselineId: 'baseline-1', deviceCount: 0, ...extra } });
+    render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await screen.findByText('CIS Windows L1');
+    fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toast = showToast.mock.calls[0]![0];
+    expect(toast.type).toBe('warning');
+    expect(toast.message).toMatch(/no scan was started for CIS Windows L1.*eligible/i);
+    expect(toast.message).not.toMatch(/queued/i);
+    expect(toast.detail).toBe(detail);
+  });
+
+  it('claims neither when the answer does not say whether a job was made', async () => {
+    mockScanFlow({ ok: true, status: 202, body: null });
+    render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await screen.findByText('CIS Windows L1');
+    fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast.mock.calls[0]![0]).toMatchObject({ type: 'warning', message: expect.stringMatching(/does not say whether a scan was queued/i) });
+  });
+
   // Negative control: the confirmation must be tied to the response, not fired
   // optimistically on click.
   it('does not claim success when the scan request fails', async () => {

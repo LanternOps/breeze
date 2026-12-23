@@ -397,6 +397,12 @@
       "allRingsMessage": "Their approvals for the whole partner and in every update ring are cleared. They are not installed until they are approved again.",
       "ringMessage": "Declined in the ring {{ring}}. Approvals in other rings are not cleared, but installing by hand is blocked in every ring until the patch is approved again.",
       "partnerMessage": "Declined for the partner as a whole. Earlier approvals in single rings are not cleared, but this newer decision overrides them until a ring approves again."
+    },
+    "bulkApprove": {
+      "title_one": "Approve {{count}} patch?",
+      "title_other": "Approve {{count}} patches?",
+      "ringMessage": "The approval counts for the devices in the ring {{ring}}, across all organizations. It also allows installing by hand on every device under your partner, even where another ring declined the patch.",
+      "partnerMessage": "The approval counts for all organizations under your partner. It also replaces an earlier decline in a single ring."
     }
   },
   "patchesPage": {
@@ -446,13 +452,19 @@
       "approveUnknown": "Approval status unknown — the server response could not be read. Refresh to confirm which patches were approved.",
       "approveAbortedWithFailures": "{{message}} ({{count}} patches were also rejected by the server before this.)",
       "checkRingLinks": "Failed to check which policies use this ring — nothing was deleted",
-      "declineResult": "Declined: {{declined}}. Failed: {{failed}}."
+      "declineResult": "Declined: {{declined}}. Failed: {{failed}}.",
+      "declineStopped": "Not sent: {{notSent}}. Stopped because the server did not answer several times in a row.",
+      "declineNotKnown": "No answer, so not known: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Update ring saved",
       "ringCreated": "Update ring created",
       "ringDeleted": "Update ring deleted",
-      "chooseDevicesForInstall": "Choose the devices for this installation."
+      "chooseDevicesForInstall": "Choose the devices for this installation.",
+      "bulkApproved_one": "{{count}} patch approved",
+      "bulkApproved_other": "{{count}} patches approved",
+      "bulkDeclined_one": "{{count}} patch declined",
+      "bulkDeclined_other": "{{count}} patches declined"
     },
     "scan": {
       "confirmTitle": "Confirm patch scan",

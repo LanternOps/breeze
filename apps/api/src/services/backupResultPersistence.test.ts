@@ -3738,9 +3738,9 @@ describe('automatic incremental results', () => {
         dispatch.dispatchedAt, job.id, 'snap', job.orgId, job.deviceId, job.storageIdentity]));
       expect(query.sql).toContain("a.status = 'verified'");
       expect(query.sql).toContain('r.current_job_id =');
-      expect(query.sql).toContain('b.seed_dropped_at IS NULL');
+      expect(query.sql).toContain('"b".seed_dropped_at is null');
       expect(query.sql).toContain('NOT EXISTS (SELECT 1 FROM backup_snapshot_retirements');
-      expect(query.sql).toContain('b.seed_promoted_at IS NOT NULL');
+      expect(query.sql).toContain('"b".seed_promoted_at is not null');
       expect(new PgDialect().sqlToQuery(txExecute.mock.calls[0]![0]).sql).toContain('pg_advisory_xact_lock');
       expect(query.sql).toContain("r.state IN ('reserved', 'sealing', 'abandoned')");
       expect(query.sql).toContain('newer.completed_at >=');

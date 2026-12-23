@@ -75,6 +75,24 @@ async function save() {
   await waitFor(() => expect(saved).not.toBeNull());
 }
 
+describe('what a failed action does', () => {
+  it('says that "notify" stops the remaining actions on that device, like "stop"', async () => {
+    await open();
+    const choice = (name: RegExp) => screen.getByRole('button', { name }).textContent;
+    expect(choice(/^Stop Execution/)).toMatch(/remaining actions do not run on that device/i);
+    expect(choice(/^Continue/)).toMatch(/remaining actions still run on that device/i);
+    expect(choice(/notify/i)).toMatch(/^Stop & Notify/);
+    expect(choice(/notify/i)).toMatch(/remaining actions do not run on that device/i);
+    expect(choice(/notify/i)).not.toMatch(/continue/i);
+    const meaning = screen.getByTestId('automation-failed-step-meaning');
+    expect(meaning).toHaveTextContent(/only an action that cannot be started or sent counts as failed/i);
+    expect(meaning).toHaveTextContent(/skipped for a maintenance window, an unsupported system or an already current version does not/i);
+    // "Skip" for an offline device is a failure on the server: no general word about skipping.
+    expect(meaning).not.toHaveTextContent(/a skipped action/i);
+    expect(meaning).toHaveTextContent(/afterwards stops nothing and notifies nobody/i);
+  });
+});
+
 describe('Automation editor channels (#14908)', () => {
   it('names a stored channel of the second page in both selects', async () => {
     stored = LAST;
