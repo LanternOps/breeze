@@ -162,18 +162,20 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const siteStatus = siteFromHash.scope.status;
   // Inbound review queue: only admins can read it, so the tab is hidden unless a
   // probe of the queue endpoint returns 200 (non-admins / org-scoped users 403).
-  // null until the probe has answered. `reviewTotal` drives the tab's pending-count badge.
+  // null until the probe has ended; 'unknown' when it got no answer: the tab is not
+  // offered then, but a link to it opens and the queue says itself what is wrong. `reviewTotal` drives the tab's pending-count badge.
   const orgScope = useIsOrganizationScope();
-  const [reviewAvailable, setReviewAvailable] = useState<boolean | null>(null);
+  const [reviewAvailable, setReviewAvailable] = useState<boolean | 'unknown' | null>(null);
   const [reviewTotal, setReviewTotal] = useState(0);
   // Only once the hash is known to name no site: under one (#14528) the queue is
   // the site's devices' tickets, which the inbound review queue is not.
   const reviewOffered = siteStatus === 'none';
-  const { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, bar } = useTicketQueueHash({
+  const { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, closeTicket, bar } = useTicketQueueHash({
     routeTicketId,
     access: {
-      review: orgScope ? false : reviewOffered ? reviewAvailable : siteStatus === 'reading' ? null : false,
-      archived: permissions ? canManage : null,
+      review: orgScope ? false : reviewOffered ? reviewAvailable && true : siteStatus === 'reading' ? null : false,
+      // Not known: the server decides, and a refusal is shown with Retry.
+      archived: permissions ? canManage : true,
     },
   });
   const { sort, filter, search, showMerged } = queueHash;
@@ -483,13 +485,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     if (orgScope || !reviewOffered) return;
     try {
       const res = await fetchWithAuth('/ticket-config/email-inbound?page=1&limit=1');
-      setReviewAvailable(res.ok);
+      setReviewAvailable(res.ok || (![401, 403, 404].includes(res.status) && 'unknown'));
       if (!res.ok) return;
       const body = (await res.json()) as { pagination?: { total?: number } };
       setReviewTotal(body.pagination?.total ?? 0);
     } catch {
       // Network error — leave the tab hidden rather than risk a broken surface.
-      setReviewAvailable((known) => known ?? false);
+      setReviewAvailable((known) => known ?? 'unknown');
     }
   }, [orgScope, reviewOffered]);
   useEffect(() => { void refreshReviewBadge(); }, [refreshReviewBadge]);
@@ -653,8 +655,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       window.history.back();
       return;
     }
-    writeHash({ selection: null });
-  }, [focusTicketId, writeHash]);
+    closeTicket();
+  }, [focusTicketId, closeTicket]);
 
   // Back on the board (Esc, the back button, browser Back): put the scroll
   // offset and the keyboard focus back on the row the tech left from.
@@ -976,12 +978,12 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 const count = tabCount(tabItem.id);
                 return { id: tabItem.id, label: count !== null ? `${label} ${count}` : label, icon: null };
               }),
-              ...(reviewAvailable && reviewOffered
+              ...((reviewAvailable === true || tab === 'review') && reviewOffered
                 ? [{ id: 'review', label: t('ticketsPage.reviewQueue'), icon: null, count: tabCount('review') ?? undefined } satisfies OverflowTab]
                 : []),
               // Soft-deleted queue. tickets:manage only (server re-enforces via
               // deleted=only → 403 for non-managers), so the tab stays hidden otherwise.
-              ...(canManage
+              ...(canManage || tab === 'archived'
                 ? [{ id: 'archived', label: t('ticketsPage.archived'), icon: null } satisfies OverflowTab]
                 : []),
             ]}

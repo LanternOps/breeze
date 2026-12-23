@@ -22,7 +22,7 @@ const FOCUS_ENTRY_MARK = 'breezeTicketsFocus';
 export const onFocusEntryFromBoard = (): boolean =>
   (window.history.state as Record<string, unknown> | null)?.[FOCUS_ENTRY_MARK] === true;
 
-/** Whether the person has the tab; null while that is not known yet. */
+/** Whether the person has the tab; null while that is still being asked. */
 export type TabAccess = Record<'review' | 'archived', boolean | null>;
 export type HashPatch = Partial<QueueHash> & { push?: boolean };
 
@@ -50,6 +50,8 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
   // a tab the person does not have is the open queue.
   const wantedAccess = isLiveTab(wanted) ? true : focusKey !== null ? false : access[wanted];
   const tab: Tab = wantedAccess === false ? 'open' : wanted;
+  // Left for good, so the next link does not bring it back.
+  if (wantedAccess === false && !queueHash.queue && restTab !== 'open') setRestTab('open');
   const tabReady = routeReady && wantedAccess !== null;
 
   // Text typed and not yet searched for. It belongs to the hash it was typed
@@ -65,6 +67,29 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
   const pagePath = useRef<string | null>(null);
   useEffect(() => { pagePath.current = window.location.pathname + window.location.search; }, []);
 
+  // A link that names only a ticket (a notice, a mail) replaces the board's
+  // address: the board as it was left, to go back to. A site is not kept: it
+  // resolves from the address, by itself.
+  const leftBoard = useRef<HashPatch | null>(null);
+  const written = useRef<QueueHash>(queueHash);
+  const before = useRef(queueHash);
+  useIsomorphicLayoutEffect(() => {
+    const from = before.current;
+    before.current = queueHash;
+    if (from === queueHash || written.current === queueHash) return;
+    // The same ticket's address read again, now with the queue in it.
+    if (from.selection !== null && from.selection === queueHash.selection) return;
+    const { selection, siteId, queue, sort, filter, unreadableFilter, search, showMerged } = queueHash;
+    const onlyTicket = selection !== null && siteId === undefined && !queue && sort === 'triage' && !filter
+      && unreadableFilter === undefined && !search && !showMerged;
+    if (!onlyTicket) leftBoard.current = null;
+    else if (from.selection === null && from.siteId === undefined) {
+      leftBoard.current = {
+        sort: from.sort, filter: from.filter, unreadableFilter: from.unreadableFilter, search: from.search, showMerged: from.showMerged,
+      };
+    }
+  }, [queueHash]);
+
   // Single writer for the hash: state and URL always move together. Omitted
   // fields keep their current values; a comment anchors only one navigation.
   // `push` adds a history entry (opening a ticket from the board); every other
@@ -74,6 +99,8 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     const queue = changes.queue ?? (now.tab !== 'open' || now.hash.queue ? now.tab : undefined);
     const next: QueueHash = { ...now.hash, selection: now.focusKey, comment: null, search: now.searchText, ...changes, queue };
     live.current = { hash: next, focusKey: next.selection, tab: queue ?? 'open', searchText: next.search };
+    written.current = next;
+    if (next.selection === null || changes.queue) leftBoard.current = null;
     setRouteFocus(null);
     setRestTab(queue ?? 'open');
     setQueueHash(next);
@@ -87,6 +114,9 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     } else replaceUrl(urlOf(next));
     pagePath.current = window.location.pathname + window.location.search;
   }, [setQueueHash, routeTicketId]);
+
+  /** From the open ticket to its queue. */
+  const closeTicket = useCallback(() => writeHash({ ...leftBoard.current, selection: null }), [writeHash]);
 
   // Old filter keys leave the URL once they are read, and a queue other than
   // Open enters it, so the address always names what is on screen.
@@ -145,5 +175,5 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     () => ({ filter, setFilter, search: searchText, setSearch, clearFilters, unreadable: unreadableFilter !== undefined, unreadableFilter, listKey }),
     [filter, setFilter, searchText, setSearch, clearFilters, unreadableFilter, listKey],
   );
-  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, bar };
+  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, closeTicket, bar };
 }

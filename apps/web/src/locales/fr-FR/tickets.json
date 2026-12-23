@@ -457,7 +457,7 @@
     "reviewQueue": "File d’attente pour les révisions",
     "archived": "Archivé",
     "searchPlaceholder": "Rechercher des tickets",
-    "assigneeLockedTitle": "Tab filtre déjà par assigné",
+    "assigneeLockedTitle": "Cet onglet filtre déjà par assigné",
     "sortTickets": "Trier les tickets",
     "loadFailed": "Les tickets n’ont pas été chargés.",
     "selectAll": "Sélectionner les {{count}} affichés",

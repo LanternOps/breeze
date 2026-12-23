@@ -31,8 +31,10 @@ vi.mock('../../lib/authScope', () => {
   const claims = () => ({ scope: auth.scope, orgId: null, partnerId: 'p-1' });
   return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved', claims: claims() }), loginPathWithNext: () => '/login' };
 });
+type Workbench = { ticketId: string; focusCommentId?: string | null; onChanged?: () => void; onTicketPatched?: (id: string, patch: Partial<TicketSummary>) => void };
+let workbench: Workbench | null = null;
 vi.mock('./TicketWorkbench', () => ({
-  default: (p: { ticketId: string; focusCommentId?: string | null }) => <div data-testid="ticket-workbench-mock" data-comment={p.focusCommentId ?? ''}>{p.ticketId}</div>,
+  default: (p: Workbench) => { workbench = p; return <div data-testid="ticket-workbench-mock" data-comment={p.focusCommentId ?? ''}>{p.ticketId}</div>; },
 }));
 vi.mock('./InboundReviewQueue', () => ({ default: () => <div data-testid="inbound-review-queue-mock" /> }));
 
@@ -327,6 +329,44 @@ describe('the rows and numbers belong to the filter on screen', () => {
   });
 });
 
+describe('a ticket link that arrives over a filtered queue', () => {
+  const view = `#queue=mine&sort=due&${filtersParam({ priority: 'high' })}&q=vpn&merged=1`;
+
+  it('going back shows the queue as it was left', async () => {
+    open(`/tickets${view}`);
+    await board();
+    go('#T-2&comment=c1');
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-2'));
+    fireEvent.click(screen.getByTestId('ticket-focus-next'));
+    fireEvent.click(screen.getByTestId('ticket-focus-back'));
+    await waitFor(() => expect(hash()).toBe(view));
+    await waitFor(() => expect(lastQuery()).toBe('statusGroup=open&assignee=me&search=vpn&priority=high&sort=due&showMerged=true'));
+  });
+
+  it('a link that names a filter of its own goes back to that one', async () => {
+    open(`/tickets${view}`);
+    await board();
+    go(`#T-2&${filtersParam({ priority: 'low' })}`);
+    fireEvent.click(await screen.findByTestId('ticket-focus-back'));
+    await waitFor(() => expect(hash()).toBe(`#queue=mine&${filtersParam({ priority: 'low' })}`));
+  });
+
+  it('"View in Closed" shows Closed, and going back stays there', async () => {
+    open('/tickets#queue=unassigned');
+    fireEvent.click(await screen.findByTestId('ticket-row-tk-1'));
+    await screen.findByTestId('ticket-workbench-mock');
+    list = (url) => json({ data: url.includes('closed') ? [ticket(1, { status: 'closed' })] : [ticket(2)] });
+    act(() => workbench!.onTicketPatched!('tk-1', { status: 'closed' }));
+    act(() => workbench!.onChanged!());
+    fireEvent.click(await screen.findByTestId('tickets-moved-to-closed-view'));
+    await waitFor(() => expect(lastQuery()).toContain('statusGroup=closed'));
+    fireEvent.click(screen.getByTestId('ticket-focus-back'));
+    await tick(20);
+    expect(hash()).toBe('#queue=closed');
+    expect(screen.queryByTestId('tickets-focus')).toBeNull();
+  });
+});
+
 describe('the queue tab is in the address', () => {
   it.each([
     ['mine', 'statusGroup=open&assignee=me'],
@@ -386,12 +426,28 @@ describe('the queue tab is in the address', () => {
     expect(listUrls().map((u) => u.includes('deleted'))).toEqual([false]);
   });
 
-  it('archived waits until the permissions are known', async () => {
+  it('archived without known permissions is asked for, and a refusal is shown with Retry', async () => {
     auth.permissions = undefined;
+    list = () => json({ error: 'no' }, 403);
     open('/tickets#queue=archived');
-    await tick(20);
+    expect(await screen.findByTestId('tickets-archived-error')).toBeInTheDocument();
+    expect(listUrls().map((u) => u.includes('deleted=only'))).toEqual([true]);
+  });
+
+  it('a review link whose probe got no answer opens the review queue, which says what is wrong itself', async () => {
+    probe = () => json({ error: 'x' }, 500);
+    open('/tickets#queue=review');
+    expect(await screen.findByTestId('tickets-review-pane')).toBeInTheDocument();
     expect(listUrls()).toEqual([]);
-    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+  });
+
+  it('a tab the page left for a ticket link does not come back with the next link', async () => {
+    open('/tickets#queue=archived');
+    await screen.findByTestId('tickets-archived-pane');
+    go('#T-1');
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-1'));
+    go('#type=incident');
+    await waitFor(() => expect(lastQuery()).toBe('statusGroup=open&ticketType=incident'));
   });
 
   it.each(['review', 'archived'])('a link to a ticket opens it, also from the %s tab', async (queue) => {
