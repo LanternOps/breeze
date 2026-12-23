@@ -23,7 +23,6 @@ import { asList } from "@/lib/asList";
 import { runAction, ActionError } from "@/lib/runAction";
 import { applyAssignments, parseApplyFailure } from "../configurationPolicies/appliesTo/appliesToApi";
 import { showToast } from "../shared/Toast";
-import type { ScriptAdmissionResult } from "@breeze/shared";
 import type { FilterConditionGroup } from "@breeze/shared";
 import { deviceGroupDevicesHref } from "./list/devicesHref";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
@@ -36,12 +35,14 @@ import {
 import { useTranslation } from "react-i18next";
 import { MAX_DASHBOARD_GROUPS } from "@breeze/shared";
 import { useDashboardGroups, type DashboardGroupsState } from "../../lib/dashboardGroups";
-import { admissionReasonsSummary } from "../scripts/admissionReason";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
 import { replaceUrl } from "../../lib/replaceUrl";
 import type { GroupExecutionSummary } from "@breeze/shared";
 import { GroupReviewCounts, readReviewSummary } from "./admissions/GroupReviewCounts";
+import { useGroupScriptRun } from "./GroupScriptRun";
+import { usePermissions } from "@/lib/permissions";
+import { useScopeChange } from "@/hooks/useScopeChange";
 
 type OSType = "windows" | "macos" | "linux";
 
@@ -95,17 +96,11 @@ type Policy = {
   name: string;
 };
 
-type Script = {
-  id: string;
-  name: string;
-};
-
 type ModalMode =
   | "closed"
   | "create"
   | "edit"
   | "delete"
-  | "bulk-script"
   | "bulk-policy"
   | "monitor";
 
@@ -117,14 +112,6 @@ type DragPayload = {
   deviceId: string;
   fromGroupId: string;
 };
-
-/**
- * Mirrors the `deviceIds` cap in the API's `executeScriptSchema`
- * (`apps/api/src/services/scriptRunRequest.ts`). Checked client-side so the
- * user gets a sentence naming the device count instead of a raw validation
- * error; the server still enforces it.
- */
-const MAX_SCRIPT_TARGETS = 500;
 
 const osLabels: Record<OSType, string> = {
   windows: "Windows",
@@ -260,7 +247,6 @@ export default function DeviceGroupsPage() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
-  const [scripts, setScripts] = useState<Script[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>("closed");
@@ -272,7 +258,6 @@ export default function DeviceGroupsPage() {
   const [selectedGroupIds, setSelectedGroupIds] = useState<Set<string>>(
     new Set(),
   );
-  const [bulkScriptId, setBulkScriptId] = useState("");
   const [bulkPolicyId, setBulkPolicyId] = useState("");
   const [deleteReassignGroupId, setDeleteReassignGroupId] = useState("");
   const [draggingDevice, setDraggingDevice] = useState<DragPayload | null>(
@@ -387,25 +372,12 @@ export default function DeviceGroupsPage() {
     }
   }, []);
 
-  const fetchScripts = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth("/scripts");
-      if (response.ok) {
-        const data = await response.json();
-        setScripts(asList<Script>(data, "scripts"));
-      }
-    } catch {
-      // Scripts are optional for this page.
-    }
-  }, []);
-
   useEffect(() => {
     fetchGroups();
     fetchDevices();
     fetchSites();
     fetchPolicies();
-    fetchScripts();
-  }, [fetchGroups, fetchDevices, fetchPolicies, fetchScripts, fetchSites]);
+  }, [fetchGroups, fetchDevices, fetchPolicies, fetchSites]);
 
   useEffect(() => {
     setSelectedGroupIds((prev) => {
@@ -457,9 +429,28 @@ export default function DeviceGroupsPage() {
     setModalMode("closed");
     setSelectedGroup(null);
     setFormError(undefined);
-    setBulkScriptId("");
     setBulkPolicyId("");
     setDeleteReassignGroupId("");
+  };
+
+  // The organization at the top changed: nothing asked or chosen for the old
+  // one stays open.
+  useScopeChange(() => {
+    handleCloseModal();
+    setSelectedGroupIds(new Set());
+  });
+
+  const { can } = usePermissions();
+  const scriptRun = useGroupScriptRun({
+    onRan: (groupIds) =>
+      setSelectedGroupIds((prev) => new Set([...prev].filter((id) => !groupIds.includes(id)))),
+    onNotKnown: () => void reloadGroupsQuietly(),
+  });
+
+  /** Whose group it is, for the view of all organizations. */
+  const ownerName = (group: DeviceGroup): string | undefined => {
+    if (group.ownerScope === "partner") return t("deviceGroupsPage.ownerFilterPartner");
+    return fleet.isFleetScope ? fleet.organizations.find((org) => org.id === group.orgId)?.name : undefined;
   };
 
   const getGroupDeviceIds = (group: DeviceGroup): string[] => {
@@ -574,125 +565,6 @@ export default function DeviceGroupsPage() {
         err instanceof Error
           ? err.message
           : t("deviceGroupsPage.failedToDeleteGroup"),
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  /**
-   * Run one script across every device in the selected groups (#3429).
-   *
-   * There is deliberately no `/device-groups/bulk` endpoint: this composes the
-   * two canonical, access-checked routes instead of adding a second script
-   * execution entrypoint to keep in sync.
-   *
-   *  1. `GET /device-groups/:id/devices` per group — authorizes each group
-   *     against the caller's org access and site restrictions, and returns only
-   *     members the caller may see.
-   *  2. ONE `POST /scripts/:id/execute` with the de-duplicated device set — the
-   *     server re-authorizes every device (org, site, script-org match, OS) and
-   *     batches per device org, so a selection spanning orgs fans out under
-   *     each device's own org and a device in two groups runs once.
-   *
-   * If any group's membership cannot be read, nothing runs: executing on the
-   * readable subset would silently skip a group the user explicitly chose.
-   */
-  const handleBulkScript = async () => {
-    if (!bulkScriptId || selectedGroupIds.size === 0) return;
-    setSubmitting(true);
-    setFormError(undefined);
-    const script = scripts.find((candidate) => candidate.id === bulkScriptId);
-    try {
-      const memberLists = await Promise.all(
-        Array.from(selectedGroupIds).map(async (groupId) => {
-          const res = await fetchWithAuth(`/device-groups/${groupId}/devices`);
-          const body = await res.json().catch(() => ({}));
-          // A 200 whose body is not the `{ data: [...] }` envelope is a
-          // failure, not an empty group: `asList` would fail closed to `[]`
-          // and the user would be told their groups have no devices.
-          if (!res.ok || !Array.isArray(body?.data)) {
-            const groupName = groups.find((group) => group.id === groupId)?.name ?? groupId;
-            const detail = typeof body?.error === "string" ? `: ${body.error}` : "";
-            throw new Error(
-              `${t("deviceGroupsPage.bulkScriptMembershipFailed", { group: groupName })}${detail}`,
-            );
-          }
-          return (body.data as Array<{ deviceId?: unknown }>)
-            .map((member) => member?.deviceId)
-            .filter((id): id is string => typeof id === "string");
-        }),
-      );
-
-      const deviceIds = Array.from(new Set(memberLists.flat()));
-      if (deviceIds.length === 0) {
-        setFormError(t("deviceGroupsPage.bulkScriptNoDevices"));
-        return;
-      }
-      if (deviceIds.length > MAX_SCRIPT_TARGETS) {
-        setFormError(
-          t("deviceGroupsPage.bulkScriptTooManyDevices", {
-            count: deviceIds.length,
-            max: MAX_SCRIPT_TARGETS,
-          }),
-        );
-        return;
-      }
-
-      const result = await runAction<ScriptAdmissionResult>({
-        request: () =>
-          fetchWithAuth(`/scripts/${bulkScriptId}/execute`, {
-            method: "POST",
-            body: JSON.stringify({ deviceIds }),
-          }),
-        errorFallback: t("deviceGroupsPage.failedToRunScriptOnGroups"),
-        friendly: (code) =>
-          code === "MFA_REQUIRED" ? t("devicesPage.toasts.mfaRequired") : undefined,
-      });
-
-      const targets = Array.isArray(result?.targets) ? result.targets : [];
-      const admitted = targets.filter((target) => target.admission === "admitted");
-      const refused = targets.filter((target) => target.admission !== "admitted");
-      const reasons = admissionReasonsSummary(t, refused);
-
-      if (admitted.length === 0) {
-        setFormError(
-          refused.length > 0
-            ? t("deviceGroupsPage.bulkScriptNoneQueued", { reasons })
-            : t("deviceGroupsPage.failedToRunScriptOnGroups"),
-        );
-        return;
-      }
-      if (refused.length > 0) {
-        showToast({
-          type: "warning",
-          message: t("deviceGroupsPage.bulkScriptPartiallyQueued", {
-            admitted: admitted.length,
-            total: targets.length,
-            refused: refused.length,
-            reasons,
-          }),
-        });
-      } else {
-        showToast({
-          type: "success",
-          message: t("deviceGroupsPage.bulkScriptQueued", {
-            script: script?.name ?? "",
-            count: admitted.length,
-          }),
-        });
-      }
-
-      setSelectedGroupIds(new Set());
-      handleCloseModal();
-    } catch (err) {
-      // runAction already toasted any HTTP failure (and a 401 goes to the
-      // auth redirect); only membership/network errors still need showing.
-      if (err instanceof ActionError) return;
-      setFormError(
-        err instanceof Error
-          ? err.message
-          : t("deviceGroupsPage.failedToRunScriptOnGroups"),
       );
     } finally {
       setSubmitting(false);
@@ -911,14 +783,25 @@ export default function DeviceGroupsPage() {
             {t("deviceGroupsPage.groupsSelected", { count: selectedGroupIds.size })}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setModalMode("bulk-script")}
-              className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted"
-            >
-              <Play className="h-4 w-4" />
-              {t("deviceGroupsPage.runScript")}{" "}
-            </button>
+            {can("scripts", "execute") && (
+              <button
+                type="button"
+                data-testid="groups-run-script"
+                onClick={() =>
+                  void scriptRun.start(
+                    groups
+                      .filter((group) => selectedGroupIds.has(group.id))
+                      .map((group) => ({ id: group.id, name: group.name, owner: ownerName(group) })),
+                  )
+                }
+                disabled={scriptRun.starting}
+                aria-busy={scriptRun.starting}
+                className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Play className="h-4 w-4" />
+                {t("deviceGroupsPage.runScript")}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setModalMode("bulk-policy")}
@@ -1286,67 +1169,7 @@ export default function DeviceGroupsPage() {
         </ConfirmDialog>
       )}
 
-      <Dialog
-        open={modalMode === "bulk-script"}
-        onClose={() => {
-          if (!submitting) handleCloseModal();
-        }}
-        title={t("deviceGroupsPage.runScriptOnGroups")}
-        labelledBy="bulk-script-title"
-        maxWidth="md"
-        className="p-6"
-      >
-        <div data-testid="bulk-script-dialog">
-          <h2 id="bulk-script-title" className="text-lg font-semibold">
-            {t("deviceGroupsPage.runScriptOnGroups")}
-          </h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {t("deviceGroupsPage.scriptOnGroupsPrompt", { count: selectedGroupIds.size })}
-          </p>
-          <div className="mt-4">
-            <label htmlFor="bulk-script-select" className="text-sm font-medium">
-              {t("deviceGroupsPage.script")}
-            </label>
-            <select
-              id="bulk-script-select"
-              value={bulkScriptId}
-              onChange={(event) => setBulkScriptId(event.target.value)}
-              className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="">{t("deviceGroupsPage.selectAScript")}</option>
-              {scripts.map((script) => (
-                <option key={script.id} value={script.id}>
-                  {script.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          {formError && (
-            <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {formError}
-            </div>
-          )}
-          <div className="mt-6 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={handleCloseModal}
-              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-            >
-              {t("deviceGroupsPage.cancel")}{" "}
-            </button>
-            <button
-              type="button"
-              onClick={handleBulkScript}
-              disabled={submitting || !bulkScriptId}
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting
-                ? t("deviceGroupsPage.running")
-                : t("deviceGroupsPage.runScript")}
-            </button>
-          </div>
-        </div>
-      </Dialog>
+      {scriptRun.dialogs}
 
       <Dialog
         open={modalMode === "bulk-policy"}
