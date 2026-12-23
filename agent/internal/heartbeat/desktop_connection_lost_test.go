@@ -143,6 +143,42 @@ func TestConnectionLostLeavesTheNewHoldsOfOtherSessions(t *testing.T) {
 	waitForCalls(t, other, 0, "key_down:shift", "key_up:shift", "key_down:alt")
 }
 
+// The second release of a session does not wait for another session that hangs.
+// Later than that, it would let go of a key pressed again after the reconnect.
+func TestSecondReleaseDoesNotWaitForAnotherSession(t *testing.T) {
+	h := &Heartbeat{wsDesktopMgr: newTestStreamManager()}
+	const hungID = "hung-stream"
+	rec := startHeldKeyStream(t, h.wsDesktopMgr, streamSessionID)
+	hung := startHeldKeyStream(t, h.wsDesktopMgr, hungID)
+	press := func(id, key string) {
+		_ = h.wsDesktopMgr.HandleInput(id, desktop.InputEvent{Type: "key_down", Key: key})
+	}
+	press(streamSessionID, "shift")
+	hung.mu.Lock() // its handler hangs from here on
+	hungThrough, through := make(chan struct{}), make(chan struct{})
+	go func() { defer close(hungThrough); press(hungID, "alt") }()
+
+	h.onCommandConnectionLost(map[string]<-chan struct{}{streamSessionID: through, hungID: hungThrough})
+	waitForCalls(t, rec, time.Second, "key_down:shift", "key_up:shift")
+	press(streamSessionID, "ctrl") // the input that was under way
+	close(through)
+	// Well before the hung session is given up.
+	for deadline := time.Now().Add(1500 * time.Millisecond); len(rec.snapshot()) < 4; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Error("the second release waits for the hung session")
+			break
+		}
+	}
+
+	press(streamSessionID, "shift") // over the next connection
+	hung.mu.Unlock()
+	waitForCalls(t, hung, 5*time.Second, "key_down:alt", "key_up:alt")
+	time.Sleep(50 * time.Millisecond)
+	if calls := rec.snapshot(); calls[len(calls)-1] != "key_down:shift" {
+		t.Fatalf("injected %q: Shift does not stay down", calls)
+	}
+}
+
 // The whole way with a real server and the real client: Shift goes down, the
 // server drops the connection, Shift comes up at once; the agent is back in
 // under 3 s, and the session takes input again.

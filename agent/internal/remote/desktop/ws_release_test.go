@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"sync"
@@ -189,5 +190,19 @@ func TestReleaseHeldInputRacesKeyDowns(t *testing.T) {
 		if slices.Contains(calls, "key_down:"+key) && calls[len(calls)-1] != "key_up:"+key {
 			t.Fatalf("turn %d: %q stays down", turn, key)
 		}
+	}
+}
+
+// A start that fails has already stopped the stream it was to replace.
+func TestHasLiveSessionAfterAFailedReplacement(t *testing.T) {
+	var boundsErr error
+	m := NewWsSessionManagerForTest(func() ScreenCapturer { return observerCapturer{boundsErr: boundsErr} })
+	startWsInput(t, m, "one", &workerRecorder{})
+	boundsErr = errors.New("no screen")
+	if _, _, _, err := m.StartSession("one", 0, DefaultStreamConfig(), observerLease(), noopSend); err == nil {
+		t.Fatal("the start did not fail")
+	}
+	if m.HasLiveSession() {
+		t.Fatal("HasLiveSession = true after a failed replacement")
 	}
 }

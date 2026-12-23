@@ -124,6 +124,9 @@ func (s *SafeInput) loop() {
 		select {
 		case <-s.done:
 			s.failQueued(errInputClosed)
+			// Input can still have run between the release in Close and the end.
+			// Nothing runs after this one: only this goroutine takes jobs.
+			s.releaseHeld("closed")
 			return
 		case j := <-s.urgent:
 			s.run(j)
@@ -587,7 +590,8 @@ func (s *SafeInput) InjectText(text string, done <-chan struct{}) error {
 // Close releases everything held and stops the worker. Idempotent, and
 // bounded by twice the close timeout (release, then worker exit) even if the
 // platform handler is wedged; a release that timed out still runs when the
-// handler returns.
+// handler returns. The worker releases once more as it exits, for input that
+// ran after the first release.
 func (s *SafeInput) Close() {
 	s.closeOnce.Do(func() {
 		s.reset("closed", false, false)
