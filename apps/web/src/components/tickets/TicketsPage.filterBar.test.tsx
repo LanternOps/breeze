@@ -405,3 +405,78 @@ describe('the queue tab is in the address', () => {
     expect(screen.queryByTestId(`tickets-${queue}-pane`)).toBeNull();
   });
 });
+
+describe('what could not be read', () => {
+  it('names are read by the page itself, and read again under another organization', async () => {
+    const { unmount } = open(`/tickets#${filtersParam({ category: HARDWARE })}`);
+    await waitFor(() => expect(chip('category')).toHaveTextContent('Category is Hardware'));
+    const reads = () => fetchMock.mock.calls.filter(([u]) => u === '/ticket-categories' || u === '/users').length;
+    expect(reads()).toBe(2);
+    // The header mounts the page again when the organization changes.
+    unmount();
+    render(<TicketsPage />);
+    await waitFor(() => expect(reads()).toBe(4));
+  });
+
+  it('text typed before the permissions arrive stays', async () => {
+    auth.permissions = undefined;
+    const { rerender } = open('/tickets#queue=archived');
+    const box = screen.getByTestId('tickets-search-input');
+    fireEvent.change(box, { target: { value: 'vpn' } });
+    auth.permissions = [{ resource: 'tickets', action: 'manage' }];
+    rerender(<TicketsPage />);
+    expect(screen.getByTestId('tickets-search-input')).toBe(box);
+    expect(box).toHaveValue('vpn');
+    await waitFor(() => expect(lastQuery()).toBe('deleted=only&search=vpn'));
+  });
+
+  it('a refusal hides the rows, never the bar, and goes when the same filter is read again', async () => {
+    list = (url) => (url.includes('priority=low') ? json({ error: 'no' }, 403) : json({ data: [ticket(1)] }));
+    open('/tickets');
+    await board();
+    addFilter('priority');
+    await screen.findByTestId('tickets-error');
+    expect(screen.queryByTestId('ticket-row-tk-1')).toBeNull();
+    expect(chip('priority')).toHaveTextContent('Priority is Low');
+    removeChip('priority');
+    await board();
+    expect(screen.queryByTestId('tickets-error')).toBeNull();
+    list = () => json({ data: [ticket(4)] });
+    addFilter('priority');
+    await screen.findByTestId('ticket-row-tk-4');
+    expect(screen.queryByTestId('tickets-error')).toBeNull();
+  });
+
+  it('a linked ticket opens when the list cannot be read and the permissions are not known', async () => {
+    auth.permissions = undefined;
+    list = (url) => (url.includes('search=T-7') ? json({ data: [ticket(7)] }) : json({ error: 'x' }, 500));
+    open('/tickets#T-7&queue=archived&comment=c2');
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-7'));
+    expect(screen.getByTestId('ticket-workbench-mock')).toHaveAttribute('data-comment', 'c2');
+  });
+
+  it('when neither the list nor the ticket can be read, that is an error, not a missing ticket', async () => {
+    list = () => json({ error: 'x' }, 500);
+    open('/tickets#T-7');
+    await screen.findByTestId('tickets-focus-error');
+    await tick(20);
+    expect(screen.getByTestId('tickets-focus-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('tickets-deeplink-absent')).toBeNull();
+    list = (url) => json({ data: url.includes('search=') ? [ticket(7)] : [] });
+    fireEvent.click(screen.getByTestId('tickets-focus-error-retry'));
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-7'));
+  });
+
+  it('a tab shows its count only while the press shows as many: not under a filter or a search', async () => {
+    open('/tickets');
+    await board();
+    const openTab = () => screen.getByTestId('tickets-tab-mine').textContent;
+    await waitFor(() => expect(openTab()).toMatch(/0$/));
+    fireEvent.click(quick('imported'));
+    expect(openTab()).not.toMatch(/\d/);
+    removeChip('imported');
+    expect(openTab()).toMatch(/0$/);
+    fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'vpn' } });
+    expect(openTab()).not.toMatch(/\d/);
+  });
+});

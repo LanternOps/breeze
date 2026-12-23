@@ -558,10 +558,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // or one that has since left it) is looked up directly, never swapped for
   // another ticket (sweep G10).
   const focusAbsent = inFocus && focusKey !== null && !focused;
-  // A held filter reads no list the ticket could be in.
-  const lookupReady = filterHeld || (!loading && listIsCurrent);
-  // null = nothing to look up; 'missing' = lookup finished, caller cannot see it.
-  const [absentLookup, setAbsentLookup] = useState<{ key: string; status: 'pending' | 'missing' } | null>(null);
+  // A held filter reads no list the ticket could be in, nor is there one after a failed read.
+  const lookupReady = filterHeld || (!loading && (listIsCurrent || error !== undefined));
+  // null = nothing to look up; 'missing' = lookup finished, caller cannot see it;
+  // 'failed' = no answer about the ticket.
+  const [absentLookup, setAbsentLookup] = useState<{ key: string; status: 'pending' | 'missing' | 'failed' } | null>(null);
   useEffect(() => {
     if (!lookupReady || !focusAbsent || focusKey === null) return;
     const key = focusKey;
@@ -569,6 +570,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     setAbsentLookup({ key, status: 'pending' });
     void (async () => {
       let found: TicketSummary | null = null;
+      let answered = true;
       try {
         if (isUuid(key)) {
           const res = await fetchWithAuth(`/tickets/${key}`);
@@ -583,24 +585,24 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           if (res.ok) {
             const rows = ((await res.json()) as { data?: TicketSummary[] }).data ?? [];
             found = rows.find((r) => r.internalNumber?.toLowerCase() === key.toLowerCase()) ?? null;
-          }
+          } else answered = false;
         }
       } catch {
-        found = null;
+        answered = false;
       }
       if (cancelled) return;
       if (found) {
         setHeldTicket(found);
         setAbsentLookup(null);
       } else {
-        setAbsentLookup({ key, status: 'missing' });
+        setAbsentLookup({ key, status: answered ? 'missing' : 'failed' });
       }
     })();
     return () => { cancelled = true; };
   }, [lookupReady, focusAbsent, focusKey, siteFilter]);
-  const absentNotice = focusAbsent && !focusTicketId && absentLookup?.key === focusKey && absentLookup.status === 'missing'
-    ? focusKey
-    : null;
+  // Beside a list that failed too, the error with its Retry says more than "not in this view".
+  const lookupEnded = absentLookup?.key === focusKey && (absentLookup.status === 'missing' || (absentLookup.status === 'failed' && !error));
+  const absentNotice = focusAbsent && !focusTicketId && lookupEnded ? focusKey : null;
 
   // Where the focused ticket sits in the list: "3 of 9" and the j/k anchor.
   const focusIndex = focusTicketId ? tickets.findIndex((t) => t.id === focusTicketId) : -1;
@@ -876,7 +878,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const tabCount = (id: Tab): number | null => {
     // The review badge is independent of /tickets/stats; show it only when non-empty.
     if (id === 'review') return reviewTotal > 0 ? reviewTotal : null;
-    if (!stats) return null;
+    // The counts are of the whole tab: under a filter a press would show fewer.
+    if (!stats || filter || queueHash.unreadableFilter !== undefined || searchText) return null;
     if (id === 'mine') return stats.mine;
     if (id === 'unassigned') return stats.unassigned;
     if (id === 'open') return stats.open;
@@ -1010,7 +1013,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         ) : filterHeld ? (
           <UnreadableFilterState onClear={bar.clearFilters} testId="tickets-filter-held" />
         ) : tab === 'archived' ? (
-          <div className="flex min-h-0 flex-1 flex-col rounded-lg border" data-testid="tickets-archived-pane">
+          <div className="flex min-h-0 max-sm:min-h-80 flex-1 flex-col rounded-lg border" data-testid="tickets-archived-pane">
             {error ? (
               <div className="flex h-full items-center justify-center" data-testid="tickets-archived-error">
                 <div className="text-center">
@@ -1052,7 +1055,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             </div>
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
+          // On a phone the filter bar takes most of the height: the page scrolls instead of the list getting none.
+          <div className="flex min-h-0 max-sm:min-h-80 flex-1 flex-col overflow-hidden rounded-lg border">
             <div className="flex items-center gap-2 border-b px-3 py-1.5">
               <button
                 type="button"
