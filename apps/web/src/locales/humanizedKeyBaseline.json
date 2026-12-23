@@ -164,7 +164,6 @@
   "alerts.alertDetails.unknownMetric",
   "alerts.alertDetails.unknownUser",
   "alerts.alertList.alertCorrelationIsDisabledForThisOrganization",
-  "alerts.alertList.allDevices",
   "alerts.alertList.allSeverity",
   "alerts.alertList.allStatus",
   "alerts.alertList.allTime",

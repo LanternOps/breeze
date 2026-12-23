@@ -142,19 +142,19 @@ export function alertFilterSupports(t: Translate, { canReadDevices }: { canReadD
         entry.conditions.forEach((c, i) => walk(c, [...path, i], true));
       } else if (isDeviceField(entry.field)) {
         const bare = strip(entry);
-        if (!canReadDevices) refuse(path, t('alertFilters.refused.devicesRead'));
-        else if (!filterConditionGroupSchema.safeParse({ operator: 'AND', conditions: [{ ...bare, value: 'x' }] }).success) refuse(path, t('alertFilters.refused.notHere'));
+        if (!canReadDevices) refuse(path, t('alerts:alertFilters.refused.devicesRead'));
+        else if (!filterConditionGroupSchema.safeParse({ operator: 'AND', conditions: [{ ...bare, value: 'x' }] }).success) refuse(path, t('alerts:alertFilters.refused.notHere'));
         else if (!conditionIsComplete(bare)) refuse(path, t('common:filterBar.noValue'));
       } else if (nested) {
         // The endpoint joins its parameters with AND only.
-        refuse(path, t('alertFilters.refused.nested'));
+        refuse(path, t('alerts:alertFilters.refused.nested'));
       } else if (entry.field === 'deviceId' && !canReadDevices) {
-        refuse(path, t('alertFilters.refused.devicesRead'));
+        refuse(path, t('alerts:alertFilters.refused.devicesRead'));
       } else if (seen.has(entry.field)) {
-        refuse(path, t('alertFilters.refused.twice'));
+        refuse(path, t('alerts:alertFilters.refused.twice'));
       } else {
         seen.add(entry.field);
-        if (!isSendable(entry)) refuse(path, t(entry.field === 'triggeredAt' ? 'alertFilters.refused.timeRange' : 'alertFilters.refused.notHere'));
+        if (!isSendable(entry)) refuse(path, t(entry.field === 'triggeredAt' ? 'alerts:alertFilters.refused.timeRange' : 'alerts:alertFilters.refused.notHere'));
       }
     };
     filter.conditions.forEach((entry, i) => walk(entry, [i], isAnyOf(filter)));
@@ -163,7 +163,7 @@ export function alertFilterSupports(t: Translate, { canReadDevices }: { canReadD
       const part = devicePartOf(filter);
       if (part && JSON.stringify(part).length > MAX_DEVICE_FILTER_LENGTH) {
         filter.conditions.forEach((entry, i) => {
-          if (isDeviceEntry(entry)) refuse([i], t('alertFilters.refused.tooLong'));
+          if (isDeviceEntry(entry)) refuse([i], t('alerts:alertFilters.refused.tooLong'));
         });
       }
     }

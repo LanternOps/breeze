@@ -441,4 +441,22 @@ describe('AlertsPage server-side filters (#12324)', () => {
     expect(screen.queryByText('Older')).toBeNull();
     expect(screen.getByTestId('alert-list-count')).toHaveAttribute('data-total', '1');
   });
+
+  it.each([
+    ['the filter', () => fireEvent.click(screen.getByTestId('alert-filter-quick-critical'))],
+    ['the page', () => fireEvent.click(screen.getByRole('button', { name: 'Next page' }))],
+  ])('a selection does not survive a change of %s, also when the alert is still listed', async (_what, change) => {
+    mockApi(() => ({ data: [TARGET, ...NOISE], total: 60 }));
+    render(<AlertsPage />);
+    await screen.findByText('Disk almost full');
+    const box = () => within(screen.getByTestId('alert-row-target')).getByRole('checkbox');
+    fireEvent.click(box());
+    expect(screen.getByRole('button', { name: /bulk actions/i })).toBeInTheDocument();
+    const before = alertsCalls().length;
+    change();
+    await waitFor(() => expect(alertsCalls().length).toBeGreaterThan(before));
+    await waitFor(() => expect(box()).toBeEnabled());
+    expect(box()).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: /bulk actions/i })).toBeNull();
+  });
 });

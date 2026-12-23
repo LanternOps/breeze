@@ -499,7 +499,6 @@
     "refreshFailed": "Aktualisierung fehlgeschlagen — ältere Daten werden angezeigt"
   },
   "filters": {
-    "advanced": "Erweiterter Filter",
     "collapse": "Einklappen",
     "computed": "Berechnet",
     "match": "Übereinstimmung",
@@ -512,9 +511,6 @@
     "conditionCount": "{{count}} Bedingungen",
     "conditionCount_one": "{{count}} Bedingung",
     "conditionCount_other": "{{count}} Bedingungen",
-    "activeConditionCount": "{{count}} Bedingungen aktiv",
-    "activeConditionCount_one": "{{count}} Bedingung aktiv",
-    "activeConditionCount_other": "{{count}} Bedingungen aktiv",
     "selectField": "Feld auswählen",
     "searchFields": "Felder suchen…",
     "noFields": "Keine Felder entsprechen der Suche",

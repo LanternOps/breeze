@@ -499,7 +499,6 @@
     "refreshFailed": "No se pudo actualizar — mostrando datos anteriores"
   },
   "filters": {
-    "advanced": "Filtro avanzado",
     "collapse": "Colapsar",
     "computed": "Calculado",
     "match": "Coincidencia",
@@ -512,9 +511,6 @@
     "conditionCount": "condiciones {{count}}",
     "conditionCount_one": "condición {{count}}",
     "conditionCount_other": "condiciones {{count}}",
-    "activeConditionCount": "condiciones {{count}} activas",
-    "activeConditionCount_one": "condición {{count}} activa",
-    "activeConditionCount_other": "condiciones {{count}} activas",
     "selectField": "Seleccionar campo",
     "searchFields": "Buscar campos…",
     "noFields": "Ningún campo coincide con su búsqueda",
