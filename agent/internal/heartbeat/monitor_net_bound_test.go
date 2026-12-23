@@ -240,6 +240,43 @@ func TestBoundHTTP_EveryHopIsHeldAndNothingStaysOpen(t *testing.T) {
 	}
 }
 
+// The end of the request closes them, before the end of the attempt does.
+func TestBoundHTTP_TheClientClosesItsConnections(t *testing.T) {
+	var open atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") }))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		switch s {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed:
+			open.Add(-1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	attempt, err := boundLease{newBoundRun(t)}.Attempt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer attempt.End()
+	client, _, done := newBoundNet(attempt).httpClient(nil, time.Minute)
+	resp, err := client.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	if open.Load() != 1 {
+		t.Fatal("the connection was not kept for a next hop", open.Load())
+	}
+	done()
+	for end := time.Now().Add(5 * time.Second); open.Load() != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) || attempt.Context().Err() != nil {
+			t.Fatal(open.Load(), attempt.Context().Err())
+		}
+	}
+}
+
 func TestBoundHTTP_AReportCutsTheRequest(t *testing.T) {
 	for method, attempts := range map[string]int{"GET": 2, "POST": 1} {
 		t.Run(method, func(t *testing.T) {
