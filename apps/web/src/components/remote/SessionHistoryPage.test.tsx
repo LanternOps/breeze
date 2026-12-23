@@ -277,6 +277,22 @@ describe('SessionHistoryPage export says what it did', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  it('adds the display name as a column of its own and leaves the others as they were', async () => {
+    fetchWithAuthMock.mockResolvedValue(page([
+      { ...row('a'), deviceHostname: 'host-1', deviceDisplayName: '=Front desk' },
+      { ...row('b'), deviceHostname: 'host-2', deviceDisplayName: null },
+    ], 2));
+    run();
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    const [head, first, second] = (await blobs[0].text()).trim().split(/\r?\n/).map((line) => line.split(','));
+    expect(head!.map((cell) => cell.replaceAll('"', ''))).toEqual([
+      'ID', 'Device', 'User', 'Type', 'Status', 'End Reason', 'Started', 'Ended', 'Duration (s)', 'Bytes Transferred', 'Device Display Name',
+    ]);
+    expect(first![1]).toContain('host-1');
+    expect(first!.at(-1)).toBe('"\'=Front desk"');
+    expect(second!.at(-1)!.replaceAll('"', '')).toBe('');
+  });
+
   it('says that the export failed, and writes no file', async () => {
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ error: 'Busy' }, false));
     run();

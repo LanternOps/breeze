@@ -92,7 +92,7 @@ export default function SessionHistoryPage() {
       const { sessions, total } = await readAllSessions(query);
 
       // Create CSV content
-      const csvHeaders = ['ID', 'Device', 'User', 'Type', 'Status', 'End Reason', 'Started', 'Ended', 'Duration (s)', 'Bytes Transferred'];
+      const csvHeaders = ['ID', 'Device', 'User', 'Type', 'Status', 'End Reason', 'Started', 'Ended', 'Duration (s)', 'Bytes Transferred', 'Device Display Name'];
       const rows = sessions.map((s: RemoteSession) => [
         s.id,
         s.deviceHostname,
@@ -103,7 +103,9 @@ export default function SessionHistoryPage() {
         s.startedAt || s.createdAt,
         s.endedAt || '',
         s.durationSeconds || '',
-        s.bytesTransferred || ''
+        s.bytesTransferred || '',
+        // Last, so that the columns people already read by position stay where they were.
+        s.deviceDisplayName ?? '',
       ]);
 
       // Neutralize spreadsheet-formula injection from agent-supplied fields
