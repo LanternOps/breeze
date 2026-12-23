@@ -502,10 +502,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   const [cursorStreamActive, setCursorStreamActive] = useState(false);
   const [monitors, setMonitors] = useState<Array<{ index: number; name: string; width: number; height: number; isPrimary: boolean }>>([]);
   const [activeMonitor, setActiveMonitor] = useState(0);
-  // Multi-display picker is a hidden feature (remote_multi_monitor): the server lists it in the connect
-  // exchange's previewFeatures. Absent (older API) means hidden, and the display list is never requested.
-  const [multiMonitorAvailable, setMultiMonitorAvailable] = useState(false);
-  const multiMonitorAvailableRef = useRef(false);
   const [sessions, setSessions] = useState<Array<{ sessionId: number; username: string; state: string; type: string; helperConnected: boolean }>>([]);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(
     params.mode === 'desktop' ? (params.targetSessionId ?? null) : null
@@ -1725,8 +1721,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
             setHostname(params.hostname);
             host.setTitle(params.hostname);
           }
-          multiMonitorAvailableRef.current = false;
-          setMultiMonitorAvailable(false);
           await connectDesktop(params.auth);
           return;
         }
@@ -1765,9 +1759,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         if (exchange.osType) {
           setRemoteOs(exchange.osType);
         }
-        const multiMonitor = exchange.previewFeatures?.includes('remote_multi_monitor') ?? false;
-        multiMonitorAvailableRef.current = multiMonitor;
-        setMultiMonitorAvailable(multiMonitor);
 
         await connectDesktop(authParams);
       } catch (err) {
@@ -2027,7 +2018,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 	    if (!ch) return;
 
 	    const onOpen = () => {
-	      if (multiMonitorAvailableRef.current) ch.send(JSON.stringify({ type: 'list_monitors' }));
+	      ch.send(JSON.stringify({ type: 'list_monitors' }));
 	      ch.send(JSON.stringify({ type: 'list_sessions' }));
 	      // Ask what this agent can do with pasted text. An agent that predates
 	      // type_text has no case for this and no default branch, so it simply
@@ -3146,7 +3137,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   }, []);
 
   const handleSwitchMonitor = useCallback((index: number) => {
-    if (!multiMonitorAvailableRef.current) return;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
@@ -3683,7 +3673,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         vncSwitchAllowed={host.transports.vncSwitch}
         onSwitchTransport={(target) => switchTransport(target, 'user')}
         capabilities={capabilities}
-        multiMonitorAvailable={multiMonitorAvailable}
         viewOnly={viewOnly}
         onViewOnlyChange={handleViewOnlyChange}
         viewScaling={viewScaling}
