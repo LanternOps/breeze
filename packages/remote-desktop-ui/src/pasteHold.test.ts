@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_HELD_KEY_EVENTS } from './pasteHold';
 import { sendPasteText } from './pasteText';
 import { connectWebSocket, type WebSocketSessionWrapper } from './transports/websocket';
+import { ENGLISH } from './strings/types';
 
 vi.mock('./api', () => ({
   createDesktopWsTicket: async (apiUrl: string) => ({ ticket: 't', apiUrl }),
@@ -31,7 +32,7 @@ async function open() {
   const pending = connectWebSocket(
     { sessionId: 's', apiUrl: 'https://api.example.test', accessToken: 'a', deviceId: 'd' },
     {
-      canvasElement: document.createElement('canvas'), onConnected: vi.fn(), onDisconnected: vi.fn(),
+      strings: ENGLISH, canvasElement: document.createElement('canvas'), onConnected: vi.fn(), onDisconnected: vi.fn(),
       onError: vi.fn(), onAgentMoved: vi.fn(), onFrame: vi.fn(),
     },
   );

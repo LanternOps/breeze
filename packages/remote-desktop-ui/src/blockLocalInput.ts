@@ -11,6 +11,8 @@
 // predates #966) may never answer at all. The agent auto-releases the block on
 // session end and on its own watchdog.
 
+import type { ViewerStrings } from './strings/types';
+
 export interface BlockLocalInputResult {
   supported: boolean;
   blocked: boolean;
@@ -61,21 +63,22 @@ export function blockLocalInputRequested(state: BlockLocalInputState): BlockLoca
 export function applyBlockLocalInputResult(
   state: BlockLocalInputState,
   result: BlockLocalInputResult,
+  strings: ViewerStrings,
 ): BlockLocalInputState {
   return {
     ...state,
     supported: result.supported,
     blocked: result.blocked,
     pending: false,
-    error: result.ok ? null : result.error ?? 'The remote device could not change local input blocking.',
+    error: result.ok ? null : result.error ?? strings.blockInputFailed,
   };
 }
 
-export function blockLocalInputTimedOut(state: BlockLocalInputState): BlockLocalInputState {
+export function blockLocalInputTimedOut(state: BlockLocalInputState, strings: ViewerStrings): BlockLocalInputState {
   if (!state.pending) return state;
   return {
     ...state,
     pending: false,
-    error: 'The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.',
+    error: strings.blockInputNoAnswer,
   };
 }

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { connectWebSocket, type WebSocketDeps } from './websocket';
 import { createDesktopWsTicket } from '../api';
 import type { AuthenticatedConnectionParams } from '../webrtc';
+import { ENGLISH } from '../strings/types';
 
 vi.mock('../api', () => ({
   createDesktopWsTicket: vi.fn(),
@@ -84,6 +85,7 @@ const auth: AuthenticatedConnectionParams = {
 
 function makeDeps() {
   return {
+    strings: ENGLISH,
     canvasElement: document.createElement('canvas'),
     onConnected: vi.fn<(info: { hostname: string; osType: string | null }) => void>(),
     onDisconnected: vi.fn<() => void>(),

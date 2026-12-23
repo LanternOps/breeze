@@ -37,6 +37,8 @@ export * from './sessionEnd';
 export * from './sessionHangUp';
 export * from './statsOverlay';
 export * from './statsReporter';
+export { en as englishViewerStrings } from './strings/en';
+export * from './strings/types';
 export * from './transportAvailability';
 export * from './transports/types';
 export * from './transports/webrtc';
