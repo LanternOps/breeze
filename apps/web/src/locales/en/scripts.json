@@ -536,7 +536,7 @@
     "relativeTime": {
       "yesterday": "Yesterday {{time}}"
     },
-    "searchPlaceholder": "Search...",
+    "searchPlaceholder": "Search this page…",
     "filters": {
       "allStatus": "All Status",
       "allTime": "All Time",
@@ -563,7 +563,6 @@
       "timeoutCancelTooLate": "Timed out — your stop request arrived too late",
       "cancelFailed": "Stop failed — the device could not stop the process"
     },
-    "summary": "{{shown}} of {{total}}",
     "headers": {
       "script": "Script",
       "started": "Started",
@@ -571,6 +570,10 @@
       "exitCode": "Exit Code"
     },
     "empty": "No executions found. Try adjusting your filters.",
+    "pageOnly": {
+      "note": "Search, period, sorting and “Stopping” look only at the {{count}} runs on this page: {{shown}} shown. The other statuses are looked for in all runs.",
+      "empty": "No run on this page matches. There can be one on the other pages."
+    },
     "errors": {
       "noLongerCancellable": "This execution already finished and can no longer be stopped.",
       "cancelFailed": "Failed to stop the execution."
@@ -581,10 +584,6 @@
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
       "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
-    },
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
     }
   },
   "scriptAiInput": {

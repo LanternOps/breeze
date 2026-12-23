@@ -536,7 +536,7 @@
     "relativeTime": {
       "yesterday": "Ontem {{time}}"
     },
-    "searchPlaceholder": "Pesquisar...",
+    "searchPlaceholder": "Buscar nesta página…",
     "filters": {
       "allStatus": "Todos os status",
       "allTime": "Todo o período",
@@ -563,7 +563,6 @@
       "queuedOffline": "Na fila — dispositivo offline",
       "queuedAwaitingPickup": "Na fila — aguardando retirada"
     },
-    "summary": "{{shown}} de {{total}}",
     "headers": {
       "script": "Script",
       "started": "Iniciado",
@@ -571,16 +570,16 @@
       "exitCode": "Código de saída"
     },
     "empty": "Nenhuma execução encontrada. Tente ajustar os filtros.",
+    "pageOnly": {
+      "note": "A busca, o período, a ordenação e “Interrompendo” consideram só as {{count}} execuções desta página: {{shown}} exibidas. Os demais status são procurados em todas as execuções.",
+      "empty": "Nenhuma execução desta página corresponde. Pode haver uma nas outras páginas."
+    },
     "actions": {
       "viewDetails": "Ver detalhes",
       "stop": "Interromper",
       "forceStop": "Interromper imediatamente",
       "confirmStopTitle": "Interromper esta execução?",
       "confirmStopMessage": "O Breeze pedirá ao dispositivo que interrompa {{script}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora."
-    },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "page": "Página {{page}} de {{total}}"
     },
     "errors": {
       "noLongerCancellable": "Esta execução já foi concluída e não pode mais ser interrompida.",

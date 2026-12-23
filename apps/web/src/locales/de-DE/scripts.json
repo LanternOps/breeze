@@ -536,7 +536,7 @@
     "relativeTime": {
       "yesterday": "Gestern {{time}}"
     },
-    "searchPlaceholder": "Suchen...",
+    "searchPlaceholder": "Diese Seite durchsuchen …",
     "filters": {
       "allStatus": "Alle Status",
       "allTime": "Alle Zeit",
@@ -563,7 +563,6 @@
       "queuedOffline": "In Warteschlange — Gerät offline",
       "queuedAwaitingPickup": "In Warteschlange — wartet auf Abholung"
     },
-    "summary": "{{shown}} von {{total}}",
     "headers": {
       "script": "Skript",
       "started": "Begonnen",
@@ -571,16 +570,16 @@
       "exitCode": "Exit-Code"
     },
     "empty": "Keine Hinrichtungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
+    "pageOnly": {
+      "note": "Suche, Zeitraum, Sortierung und „Wird gestoppt“ gelten nur für die {{count}} Ausführungen auf dieser Seite: {{shown}} angezeigt. Die übrigen Status werden in allen Ausführungen gesucht.",
+      "empty": "Keine Ausführung auf dieser Seite passt. Auf den anderen Seiten kann es eine geben."
+    },
     "actions": {
       "viewDetails": "Details anzeigen",
       "stop": "Stoppen",
       "forceStop": "Sofort stoppen",
       "confirmStopTitle": "Diese Ausführung stoppen?",
       "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort."
-    },
-    "pagination": {
-      "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
-      "page": "Seite {{page}} von {{total}}"
     },
     "errors": {
       "noLongerCancellable": "Diese Ausführung ist bereits abgeschlossen und kann nicht mehr gestoppt werden.",

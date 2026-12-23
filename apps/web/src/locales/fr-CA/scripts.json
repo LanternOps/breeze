@@ -536,7 +536,7 @@
     "relativeTime": {
       "yesterday": "Hier {{time}}"
     },
-    "searchPlaceholder": "Rechercher...",
+    "searchPlaceholder": "Rechercher dans cette page…",
     "filters": {
       "allStatus": "Tous les statuts",
       "allTime": "Toute la période",
@@ -563,7 +563,6 @@
       "queuedOffline": "En file d'attente — appareil hors ligne",
       "queuedAwaitingPickup": "En file d'attente — en attente de récupération"
     },
-    "summary": "{{shown}} sur {{total}}",
     "headers": {
       "script": "Script",
       "started": "Démarré",
@@ -571,16 +570,16 @@
       "exitCode": "Code de sortie"
     },
     "empty": "Aucune exécution trouvée. Essayez d’ajuster vos filtres.",
+    "pageOnly": {
+      "note": "La recherche, la période, le tri et « Arrêt en cours » ne portent que sur les {{count}} exécutions de cette page : {{shown}} affichées. Les autres états sont cherchés dans toutes les exécutions.",
+      "empty": "Aucune exécution de cette page ne correspond. Il peut y en avoir une dans les autres pages."
+    },
     "actions": {
       "viewDetails": "Voir les détails",
       "stop": "Arrêter",
       "forceStop": "Arrêter immédiatement",
       "confirmStopTitle": "Arrêter cette exécution ?",
       "confirmStopMessage": "Breeze demandera à l'appareil d'arrêter {{script}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ."
-    },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
     },
     "errors": {
       "noLongerCancellable": "Cette exécution est déjà terminée et ne peut plus être arrêtée.",

@@ -536,7 +536,7 @@
     "relativeTime": {
       "yesterday": "Ayer {{time}}"
     },
-    "searchPlaceholder": "Buscar...",
+    "searchPlaceholder": "Buscar en esta página…",
     "filters": {
       "allStatus": "Todo el estado",
       "allTime": "Todo el tiempo",
@@ -563,7 +563,6 @@
       "queuedOffline": "En cola — dispositivo sin conexión",
       "queuedAwaitingPickup": "En cola — esperando recogida"
     },
-    "summary": "{{shown}} de {{total}}",
     "headers": {
       "script": "Script",
       "started": "Iniciado",
@@ -571,16 +570,16 @@
       "exitCode": "Código de salida"
     },
     "empty": "No se encontraron ejecuciones. Intente ajustar sus filtros.",
+    "pageOnly": {
+      "note": "La búsqueda, el período, el orden y «Deteniendo» solo miran en las {{count}} ejecuciones de esta página: se muestran {{shown}}. Los demás estados se buscan en todas las ejecuciones.",
+      "empty": "Ninguna ejecución de esta página coincide. Puede haber alguna en las otras páginas."
+    },
     "actions": {
       "viewDetails": "Ver detalles",
       "stop": "Detener",
       "forceStop": "Detener inmediatamente",
       "confirmStopTitle": "¿Detener esta ejecución?",
       "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato."
-    },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "page": "Página {{page}} de {{total}}"
     },
     "errors": {
       "noLongerCancellable": "Esta ejecución ya terminó y ya no se puede detener.",

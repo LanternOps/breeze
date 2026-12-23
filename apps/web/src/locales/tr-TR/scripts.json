@@ -536,7 +536,7 @@
     "relativeTime": {
       "yesterday": "Dün {{time}}"
     },
-    "searchPlaceholder": "Ara...",
+    "searchPlaceholder": "Bu sayfada ara…",
     "filters": {
       "allStatus": "Tüm Durumlar",
       "allTime": "Tüm Zamanlar",
@@ -563,7 +563,6 @@
       "queuedOffline": "Sırada — cihaz çevrimdışı",
       "queuedAwaitingPickup": "Kuyrukta — alınmayı bekliyor"
     },
-    "summary": "{{shown}} / {{total}}",
     "headers": {
       "script": "Komut Dosyası",
       "started": "Başlatıldı",
@@ -571,16 +570,16 @@
       "exitCode": "Çıkış Kodu"
     },
     "empty": "Hiçbir yürütme bulunamadı. Filtrelerinizi ayarlamayı deneyin.",
+    "pageOnly": {
+      "note": "Arama, dönem, sıralama ve “Durduruluyor” yalnızca bu sayfadaki {{count}} çalıştırmaya bakar: {{shown}} gösteriliyor. Diğer durumlar tüm çalıştırmalarda aranır.",
+      "empty": "Bu sayfada eşleşen çalıştırma yok. Diğer sayfalarda olabilir."
+    },
     "actions": {
       "viewDetails": "Ayrıntıları görüntüle",
       "stop": "Durdur",
       "forceStop": "Hemen durdur",
       "confirmStopTitle": "Bu yürütme durdurulsun mu?",
       "confirmStopMessage": "Breeze, cihazdan {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır."
-    },
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "page": "Sayfa {{page}} / {{total}}"
     },
     "errors": {
       "noLongerCancellable": "Bu yürütme zaten tamamlandı ve artık durdurulamaz.",
