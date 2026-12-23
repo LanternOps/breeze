@@ -28,7 +28,7 @@ const TEN = Date.UTC(2027, 5, 1, 10, 0);
 const slotKey = (at: number) => new Date(at).toISOString().slice(0, 16).replace(/[-T:]/g, '');
 
 beforeAll(() => {
-  connections.list = [getTestRedis().duplicate(), getTestRedis().duplicate()];
+  connections.list = [getTestRedis().duplicate({ commandTimeout: 10_000 }), getTestRedis().duplicate({ commandTimeout: 10_000 })];
 });
 afterAll(async () => {
   for (const redis of connections.list as Redis[]) await redis.quit();
