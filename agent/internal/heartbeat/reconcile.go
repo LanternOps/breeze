@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/cmdstore"
+	"github.com/breeze-rmm/agent/internal/observability"
 	"github.com/breeze-rmm/agent/internal/offload"
 	"github.com/breeze-rmm/agent/internal/websocket"
 )
@@ -35,6 +36,11 @@ type reconcileAnswers struct {
 	hanging atomic.Bool
 	// waitFor overrides reconcileAnswerWait in tests.
 	waitFor time.Duration
+	// recovering: a try whether the store can write again has not returned. There
+	// is one at a time, however many connections come and go meanwhile.
+	recovering atomic.Bool
+	// lookEvery overrides storeLookEvery in tests.
+	lookEvery time.Duration
 }
 
 // sayHello offers reconcile on a connection whose server offers it. The read pump
@@ -53,10 +59,94 @@ func (h *Heartbeat) sayHello(conn *websocket.ReconcileConn) {
 		log.Info("not offering command reconcile: the agent session has just changed")
 		return
 	}
-	if err := conn.SendHello(websocket.ReconcileHello{StoreID: identity.StoreID, SessionID: identity.SessionID,
-		Lineage: identity.Lineage, Degraded: guard.store.Degraded()}); err != nil {
+	hello := helloOf(identity, guard.store.Degraded())
+	if err := conn.SendHello(hello); err != nil {
 		log.Warn("could not offer command reconcile", "error", err.Error())
+		return
 	}
+	if hello.Degraded {
+		log.Warn("the command store cannot write; the server asks nothing on this connection until it can")
+		go h.helloOnceRecovered(conn)
+	}
+}
+
+func helloOf(identity cmdstore.Identity, degraded bool) websocket.ReconcileHello {
+	return websocket.ReconcileHello{StoreID: identity.StoreID, SessionID: identity.SessionID,
+		Lineage: identity.Lineage, Degraded: degraded}
+}
+
+const (
+	// storeLookEvery is how often an agent that said a degraded hello looks whether
+	// its store can write by now.
+	storeLookEvery = 10 * time.Second
+	// storeRetryMax bounds the pause between two tries to write. The first comes
+	// with the first look, and the pause doubles.
+	storeRetryMax = 10 * time.Minute
+)
+
+// helloOnceRecovered says hello again on a connection whose hello was degraded,
+// once the store can write (#15086). The server asks nothing before that, and a
+// reconnect only to say so would cost far more. It returns when that is said, or
+// the connection is over.
+func (h *Heartbeat) helloOnceRecovered(conn *websocket.ReconcileConn) {
+	defer observability.Recoverer("heartbeat.helloOnceRecovered")
+	every := h.reconciles.lookEvery
+	if every == 0 {
+		every = storeLookEvery
+	}
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	guard := h.commandJournal.guard()
+	pause, nextTry := every, time.Now()
+	for {
+		select {
+		case <-conn.Ended():
+			return
+		case <-h.stopChan:
+			return
+		case <-ticker.C:
+		}
+		if guard.store.Degraded() {
+			if !time.Now().Before(nextTry) {
+				h.reconciles.tryStore(guard)
+				nextTry, pause = time.Now().Add(pause), min(2*pause, storeRetryMax)
+			}
+			continue
+		}
+		identity := guard.store.Identity()
+		if identity.SessionID != conn.Session() {
+			return // the reconnect that announces it says hello
+		}
+		if guard.Session() == "" {
+			continue // it can write, and is not trusted to go on doing so yet
+		}
+		switch err := conn.SendHello(helloOf(identity, false)); {
+		case err == nil:
+			log.Info("the command store can write again; offered command reconcile anew")
+			return
+		case errors.Is(err, websocket.ErrReconcileConnOver):
+			return
+		default:
+			log.Debug("could not offer command reconcile anew yet", "error", err.Error())
+		}
+	}
+}
+
+// tryStore has the store try to write, unless an earlier try still waits for the
+// disk. It does not wait itself.
+func (r *reconcileAnswers) tryStore(guard *storeGuard) {
+	if !r.recovering.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer r.recovering.Store(false)
+		defer observability.Recoverer("heartbeat.tryStore")
+		var err error
+		guard.call(func() { err = guard.store.Recover() })
+		if err != nil {
+			log.Debug("the command store still cannot write", "error", err.Error())
+		}
+	}()
 }
 
 // onReconcileRequest runs on the read pump.
@@ -66,9 +156,10 @@ func (h *Heartbeat) onReconcileRequest(conn *websocket.ReconcileConn, req websoc
 		wait = reconcileAnswerWait
 	}
 	deadline := time.Now().Add(wait)
-	// One connection brings at most this many. More of them wait only if the disk
+	// A server sends at most this many in a window, and each is answered or given
+	// up long before that is over. More of them wait only if the disk
 	// has held up those of earlier connections, which nobody waits for any more.
-	if h.reconciles.requests.Len() >= websocket.ReconcileRequestsPerConnection {
+	if h.reconciles.requests.Len() >= websocket.ReconcileRequestsPerWindow {
 		log.Warn("not answering a reconcile request: earlier ones still wait for the disk")
 		return
 	}

@@ -59,7 +59,8 @@ function open(second: number, provable = false): string {
 }
 const close = (...ids: string[]) => { db.open = db.open.filter(({ id }) => !ids.includes(id)); };
 
-beforeEach(async () => {
+beforeEach(async ({ task }) => {
+  vi.mocked(resendOnce).mockReset();
   Object.assign(db, { open: [], sameDevice: true, limits: [], provable: new Set(), mayAsk: true });
   asked = [];
   requests = [];
@@ -73,12 +74,114 @@ beforeEach(async () => {
       asked.push(...commands.map(({ id }: { id: string }) => id));
     },
   });
-  await connection.onFrame({
-    type: 'reconcile_hello', protocol: 1, storeId: STORE, sessionId: SESSION, lineage: [SESSION], degraded: false,
-  } as never);
+  if (!task.name.startsWith('[no hello yet]')) await hello();
 });
 
-afterEach(() => connection.closed());
+afterEach(() => {
+  connection.closed();
+  vi.restoreAllMocks();
+});
+
+const hello = (over: object = {}) => connection.onFrame({
+  type: 'reconcile_hello', protocol: 1, storeId: STORE, sessionId: SESSION, lineage: [SESSION], degraded: false, ...over,
+} as never);
+
+/** Holds the `performance` clock, in whole milliseconds. */
+function clock() {
+  let now = Math.ceil(performance.now());
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  return { pass: (ms: number) => { now += ms; } };
+}
+
+describe('the limit of requests on a connection is for a window, not for its life (#15086)', () => {
+  /** One more lost command, and the sweep that looks for it. */
+  async function sweepWithOneMore(second: number): Promise<string> {
+    const id = open(second, true);
+    await sweepReconcileConnections();
+    await new Promise((resolve) => { setImmediate(resolve); });
+    return id;
+  }
+
+  it('a command lost after the limit was reached is asked about once the window is over', async () => {
+    const time = clock();
+    for (let i = 0; i < RECONCILE_LIMITS.requestsPerWindow; i += 1) await sweepWithOneMore(i);
+    expect(requests).toHaveLength(RECONCILE_LIMITS.requestsPerWindow);
+    const late = await sweepWithOneMore(100);
+    time.pass(RECONCILE_LIMITS.requestWindowMs - 1);
+    await sweepReconcileConnections();
+    expect(asked).not.toContain(late);
+    time.pass(1);
+    await sweepReconcileConnections();
+    await vi.waitFor(() => expect(asked).toContain(late));
+    expect(requests).toHaveLength(RECONCILE_LIMITS.requestsPerWindow + 1);
+  });
+
+  it('no window holds more than the limit, however many commands an agent leaves open', async () => {
+    const time = clock();
+    const step = RECONCILE_LIMITS.requestWindowMs / 20;
+    const sentAt: number[] = [];
+    for (let i = 0; i < 200; i += 1) {
+      open(i, true);
+      const before = requests.length;
+      await connection.pass();
+      if (requests.length > before) sentAt.push(i * step);
+      time.pass(step);
+    }
+    expect(sentAt.length).toBeGreaterThan(RECONCILE_LIMITS.requestsPerWindow * 5);
+    for (const at of sentAt) {
+      const inWindow = sentAt.filter((other) => other >= at && other < at + RECONCILE_LIMITS.requestWindowMs);
+      expect(inWindow.length).toBeLessThanOrEqual(RECONCILE_LIMITS.requestsPerWindow);
+    }
+  });
+});
+
+describe('a second hello, after one whose store could not write (#15086)', () => {
+  const OTHER = '0e9d8c7b-6a5f-4e3d-8c2b-1a0f9e8d7c33';
+
+  it('[no hello yet] brings the questions the first one did not', async () => {
+    const id = open(0, true);
+    connection.noteOpenCommands();
+    await hello({ degraded: true });
+    await sweepReconcileConnections();
+    expect(requests).toEqual([]);
+    await hello();
+    await vi.waitFor(() => expect(asked).toEqual([id]));
+    const later = open(1, true);
+    await sweepReconcileConnections(); // which now counts it
+    await vi.waitFor(() => expect(asked).toEqual([id, later]));
+  });
+
+  it.each([
+    ['names another store', { storeId: OTHER }],
+    ['names another session', { sessionId: OTHER, lineage: [OTHER] }],
+    ['is malformed', { lineage: 'x' }],
+    ['says the same again', { degraded: true }],
+  ])('[no hello yet] counts for nothing if it %s, and does not stand in the way of a good one', async (_name, over) => {
+    const id = open(0, true);
+    connection.noteOpenCommands();
+    await hello({ degraded: true });
+    await hello(over);
+    await sweepReconcileConnections();
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    expect(requests).toEqual([]);
+    await hello();
+    await vi.waitFor(() => expect(asked).toEqual([id]));
+  });
+
+  it('after a good one is ignored: that stands for the connection', async () => {
+    connection.noteOpenCommands();
+    open(0, true);
+    for (const over of [{}, { degraded: true }, { storeId: OTHER }]) await hello(over);
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    expect(requests).toEqual([]); // no new questions by saying hello
+    await sweepReconcileConnections();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await connection.onFrame({
+      type: 'reconcile_answer', requestId: requests[0], storeId: STORE, answers: [{ id: asked[0], state: 'never_accepted' }],
+    } as never);
+    expect(resendOnce).toHaveBeenCalled(); // the first store id is the one that counts
+  });
+});
 
 describe('the commands a connection was asked about', () => {
   it('are forgotten once they are no longer open, so a long connection does not read ever more', async () => {
@@ -142,7 +245,7 @@ describe('the commands a connection was asked about', () => {
     for (let i = 0; i < 1_500; i += 1) open(i);
     for (let i = 0; i < 20; i += 1) await connection.pass();
     await sweepReconcileConnections();
-    expect(Math.max(...db.limits)).toBe(RECONCILE_LIMITS.commandsPerRequest * (RECONCILE_LIMITS.requestsPerConnection + 1));
+    expect(Math.max(...db.limits)).toBe(RECONCILE_LIMITS.commandsPerRequest * (RECONCILE_LIMITS.requestsPerWindow + 1));
   });
 });
 
@@ -185,7 +288,7 @@ describe('a command that waits for another try, because whether it may be sent c
 
   it('is tried under the answer it has, without a request or a place in the budget for asks', async () => {
     const id = await waiting();
-    for (let i = 1; requests.length < RECONCILE_LIMITS.requestsPerConnection; i += 1) {
+    for (let i = 1; requests.length < RECONCILE_LIMITS.requestsPerWindow; i += 1) {
       open(i, true);
       await connection.pass();
     }
@@ -197,7 +300,7 @@ describe('a command that waits for another try, because whether it may be sent c
     expect(resend).toHaveBeenCalledTimes(2);
     expect(resend.mock.calls[1]![0].id).toBe(id);
     expect(resend.mock.calls[1]![2]).toMatchObject({ requestId: requests[0], storeId: STORE });
-    expect(requests).toHaveLength(RECONCILE_LIMITS.requestsPerConnection);
+    expect(requests).toHaveLength(RECONCILE_LIMITS.requestsPerWindow);
   });
 
   it('is tried also when more older ones are open than one read takes', async () => {

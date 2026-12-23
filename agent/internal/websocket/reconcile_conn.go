@@ -3,6 +3,9 @@ package websocket
 import (
 	"encoding/json"
 	"errors"
+	"slices"
+	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -18,10 +21,38 @@ type ReconcileConn struct {
 	conn    *websocket.Conn
 	session string
 	ended   chan struct{}
-	// Both belong to the read pump. storeID is set before the first request is
-	// handed on, and never again.
-	storeID  string
-	requests int
+	// storeID is set on the read pump before the first request is handed on, and
+	// never again.
+	storeID string
+	// owesHello: the hello said that the store cannot write, so one more may say
+	// that it can.
+	owesHello atomic.Bool
+	// These belong to the read pump: when the requests of the last window arrived,
+	// oldest first, and whether the last one was refused.
+	arrivals []time.Time
+	refusing bool
+}
+
+// reconcileRequestsTaken is how many requests the agent takes in a window: all
+// that a server can send in two. The network can hold a window's requests back
+// and deliver them with the next ones, and those of a server that keeps to its
+// limit must not be refused: it asks about a command once.
+const reconcileRequestsTaken = 2 * ReconcileRequestsPerWindow
+
+// takes notes the arrival of a request, and reports whether it is within the
+// limit. One that is not does not count towards it.
+func (r *ReconcileConn) takes(now time.Time) bool {
+	r.arrivals = slices.DeleteFunc(r.arrivals, func(at time.Time) bool { return now.Sub(at) >= ReconcileRequestWindow })
+	if len(r.arrivals) >= reconcileRequestsTaken {
+		if !r.refusing {
+			log.Warn("ignoring reconcile requests over the limit", "limit", reconcileRequestsTaken, "window", ReconcileRequestWindow.String())
+		}
+		r.refusing = true
+		return false
+	}
+	r.refusing = false
+	r.arrivals = append(r.arrivals, now)
+	return true
 }
 
 var (
@@ -39,17 +70,26 @@ func (r *ReconcileConn) StoreID() string { return r.storeID }
 // Ended closes when nothing is read from the connection any more.
 func (r *ReconcileConn) Ended() <-chan struct{} { return r.ended }
 
-// SendHello offers reconcile. The server takes one hello for a connection, so a
-// second one is not sent. Call it from OnReconcileOffered only. It never waits.
+// SendHello offers reconcile. The first hello of a connection is sent from
+// OnReconcileOffered. The server takes no second one, except after one that said
+// that the store cannot write: then the same store may say, from any goroutine,
+// that it can (#15086). It never waits.
 func (r *ReconcileConn) SendHello(hello ReconcileHello) error {
-	if r.storeID != "" {
+	again := r.storeID != ""
+	if again && (hello.Degraded || hello.StoreID != r.storeID || !r.owesHello.CompareAndSwap(true, false)) {
 		return errors.New("this connection has had its hello")
 	}
 	hello.Type, hello.Protocol = ReconcileHelloType, ReconcileProtocol
 	if err := r.send(hello); err != nil {
+		if again {
+			r.owesHello.Store(true)
+		}
 		return err
 	}
-	r.storeID = hello.StoreID
+	if !again {
+		r.storeID = hello.StoreID
+		r.owesHello.Store(hello.Degraded)
+	}
 	return nil
 }
 
@@ -88,15 +128,12 @@ func (r *ReconcileConn) send(frame any) error {
 // the hello, one too many, over the size it may have) gets no answer: an answer
 // gives commands up.
 func (c *Client) handleReconcileRequest(raw []byte, r *ReconcileConn) {
-	r.requests++
+	took := r.takes(time.Now())
 	switch {
 	case r.storeID == "" || c.OnReconcileRequest == nil:
 		log.Debug("ignoring a reconcile request: this connection has sent no hello")
 		return
-	case r.requests > ReconcileRequestsPerConnection:
-		if r.requests == ReconcileRequestsPerConnection+1 {
-			log.Warn("ignoring reconcile requests over the limit of a connection", "limit", ReconcileRequestsPerConnection)
-		}
+	case !took:
 		return
 	}
 	var req ReconcileRequest
