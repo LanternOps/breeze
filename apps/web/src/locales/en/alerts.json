@@ -169,6 +169,7 @@
     "defaultStatus": "Dismissed alerts are hidden. Filter by Status to see them.",
     "saveAsGroup": "Save device conditions as group",
     "saveAsGroupTitle": "Saves the device conditions of this filter as a device group",
+    "sitesFailed": "Sites could not be loaded",
     "devicePicker": {
       "search": "Search devices",
       "none": "No devices match",

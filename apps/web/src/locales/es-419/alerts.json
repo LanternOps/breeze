@@ -169,6 +169,7 @@
     "defaultStatus": "Las alertas descartadas están ocultas. Filtra por Estado para verlas.",
     "saveAsGroup": "Guardar condiciones de dispositivo como grupo",
     "saveAsGroupTitle": "Guarda las condiciones de dispositivo de este filtro como un grupo de dispositivos",
+    "sitesFailed": "No se pudieron cargar los sitios",
     "devicePicker": {
       "search": "Buscar dispositivos",
       "none": "Ningún dispositivo coincide",

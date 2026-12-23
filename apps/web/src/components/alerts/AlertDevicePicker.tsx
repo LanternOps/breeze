@@ -9,10 +9,12 @@ export interface AlertDevicePickerProps {
   /** Where the list's alerts are from; its devices are offered. */
   orgId?: string;
   siteId?: string;
+  /** The organization to name beside a device, by its site; undefined names none. */
+  orgNameOf?(siteId: string | null): string | undefined;
 }
 
 /** Chooses the one device of an "alerts of this device" condition by name. */
-export function AlertDevicePicker({ value, onChange, orgId, siteId }: AlertDevicePickerProps) {
+export function AlertDevicePicker({ value, onChange, orgId, siteId, orgNameOf }: AlertDevicePickerProps) {
   const { t } = useTranslation('alerts');
   const name = useId();
   const [search, setSearch] = useState('');
@@ -43,7 +45,9 @@ export function AlertDevicePicker({ value, onChange, orgId, siteId }: AlertDevic
               {loading ? t('common:states.loading') : t('alertFilters.devicePicker.none')}
             </p>
           )}
-          {options.map((device) => (
+          {options.map((device) => {
+            const org = orgNameOf?.(device.siteId);
+            return (
             <label key={device.id} className="flex cursor-pointer items-center gap-2 px-2 py-1 text-xs hover:bg-muted max-sm:min-h-10">
               <input
                 type="radio"
@@ -53,8 +57,10 @@ export function AlertDevicePicker({ value, onChange, orgId, siteId }: AlertDevic
                 data-testid={`alert-device-picker-option-${device.id}`}
               />
               <span className="truncate" title={device.hostname}>{device.displayName || device.hostname}</span>
+              {org && <span className="ml-auto shrink-0 text-muted-foreground">{org}</span>}
             </label>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

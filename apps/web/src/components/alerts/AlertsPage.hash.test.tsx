@@ -187,7 +187,10 @@ describe('AlertsPage — legacy /alerts?severity= (RF4, Gate B #5)', () => {
     const trigger = screen.getAllByText(/critical/i).map((el) => el.closest('button')).find(Boolean);
     expect(trigger).toBeTruthy();
     fireEvent.click(trigger!);
-    await waitFor(() => expect(filterNow()).toEqual(parseAlertsHash('#severity=critical')));
+    await waitFor(() => expect(filterNow().filter!.conditions).toEqual([
+      { field: 'severity', operator: 'equals', value: 'critical' },
+      { field: 'status', operator: 'in', value: ['active', 'acknowledged'] },
+    ]));
     expect(navigateTo).not.toHaveBeenCalledWith(expect.stringContaining('?severity='));
   });
 });

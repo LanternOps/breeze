@@ -25,7 +25,8 @@ function readInScope(path: string, orgId: string | null): Promise<Response> {
 
 export type MenuGroupsStatus = 'loading' | 'ready' | 'error';
 
-export function useMenuGroups(reloadKey = 0, scopeKey = '', orgId: string | null = null) {
+/** `enabled` false reads nothing yet: the menu stays at loading. */
+export function useMenuGroups(reloadKey = 0, scopeKey = '', orgId: string | null = null, enabled = true) {
   const [groups, setGroups] = useState<MenuGroup[]>([]);
   const [status, setStatus] = useState<MenuGroupsStatus>('loading');
   const [legacyFilters, setLegacyFilters] = useState<LegacySavedFilter[]>([]);
@@ -82,14 +83,22 @@ export function useMenuGroups(reloadKey = 0, scopeKey = '', orgId: string | null
     const scopeChanged = loadedScopeKey.current !== scopeKey;
     loadedScopeKey.current = scopeKey;
     if (scopeChanged) setGroups([]);
+    if (!enabled) {
+      // An answer on its way is for a caller who may no longer read it.
+      loadSeq.current += 1;
+      setGroups([]);
+      setStatus('loading');
+      return;
+    }
     // A new scope is a new list: show loading, not the old organization's groups.
     void loadGroups(reloadKey > 0 && !scopeChanged);
-  }, [loadGroups, reloadKey, scopeKey]);
+  }, [loadGroups, reloadKey, scopeKey, enabled]);
 
   useEffect(() => {
     setLegacyFilters([]);
-    void loadLegacyFilters();
-  }, [loadLegacyFilters, scopeKey]);
+    if (enabled) void loadLegacyFilters();
+    else legacySeq.current += 1;
+  }, [loadLegacyFilters, scopeKey, enabled]);
 
   return { groups, status, legacyFilters, reload: loadGroups };
 }

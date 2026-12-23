@@ -7,7 +7,7 @@
 // side they are one AND, so they need no group of their own.
 import { filterConditionGroupSchema, type FilterCondition, type FilterConditionGroup } from '@breeze/shared';
 import { conditionIsComplete } from '@/lib/filterConditionCompleteness';
-import { isAnyOf, isGroup } from '../shared/filter/filterGroup';
+import { holds, isAnyOf, isGroup, withCondition } from '../shared/filter/filterGroup';
 import type { FilterSupports } from '../shared/filter/types';
 import { severityOrder, statusOrder } from './alertConfig';
 
@@ -75,6 +75,26 @@ export function withDevicePart(filter: FilterConditionGroup | null, part: Filter
 }
 
 const isDeviceGroup = (entry: unknown): boolean => Array.isArray((entry as Partial<FilterConditionGroup> | null)?.conditions);
+
+// ---- severity strip ----
+
+const HOLDS_ONE = () => true;
+/** The strip counts the open alerts of a severity: these are the conditions that show exactly them. */
+const countedBy = (severity: string): FilterCondition[] => [
+  { field: 'severity', operator: 'equals', value: severity },
+  { field: 'status', operator: 'in', value: ['active', 'acknowledged'] },
+];
+
+/** Whether the filter's severity and status are those of the strip's number for `severity`. */
+export const showsCounted = (filter: FilterConditionGroup | null, severity: string): boolean =>
+  // As a list, so that one severity among several is not taken for it.
+  countedBy(severity).every((c) => holds(filter, { ...c, operator: 'in', value: Array.isArray(c.value) ? c.value : [c.value] } as FilterCondition, HOLDS_ONE));
+
+/** The filter after a press on the strip: the severity and the status its number counts, or neither when they were set. */
+export const toggleCounted = (filter: FilterConditionGroup | null, severity: string): FilterConditionGroup | null => {
+  const on = !showsCounted(filter, severity);
+  return countedBy(severity).reduce((next, condition) => withCondition(next, condition, HOLDS_ONE, on), filter);
+};
 
 /** `aiNoise` is held as `false`; a picker of fixed values writes the text. */
 export function normalizeAlertFilter(filter: FilterConditionGroup | null): FilterConditionGroup | null {

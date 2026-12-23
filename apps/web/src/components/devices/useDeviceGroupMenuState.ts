@@ -44,9 +44,11 @@ export interface DeviceGroupMenuStateOptions {
   reloadKey?: number;
   /** False on a list of other objects: the default group is what the Devices list opens with. */
   usesDefaultGroup?: boolean;
+  /** False while it is not known that the groups may be read, or they may not: nothing is requested. */
+  enabled?: boolean;
 }
 
-export function useDeviceGroupMenuState({ value, onApply, unreadable = false, reloadKey = 0, usesDefaultGroup = true }: DeviceGroupMenuStateOptions) {
+export function useDeviceGroupMenuState({ value, onApply, unreadable = false, reloadKey = 0, usesDefaultGroup = true, enabled = true }: DeviceGroupMenuStateOptions) {
   const orgScope = useOrgScope();
   // The organization of the list the menu is in, when the list is scoped to one
   // (#14214): a list pinned to an organization lists that organization's groups
@@ -55,7 +57,7 @@ export function useDeviceGroupMenuState({ value, onApply, unreadable = false, re
   // Keyed on the list's organization scope, as the list's rows are: the menu
   // re-reads its groups when the list does.
   const scopeKey = listOrgId ? `org:${listOrgId}` : orgScopeKey(orgScope);
-  const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey, scopeKey, listOrgId);
+  const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey, scopeKey, listOrgId, enabled);
   const [defaultId, setDefaultId] = useState<string | null>(() => readDefaultGroupId());
   const autoAppliedRef = useRef(false);
   const rereadForIdRef = useRef<string | null>(null);

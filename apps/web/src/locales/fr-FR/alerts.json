@@ -169,6 +169,7 @@
     "defaultStatus": "Les alertes ignorées sont masquées. Filtrez par statut pour les afficher.",
     "saveAsGroup": "Enregistrer les conditions d’appareil comme groupe",
     "saveAsGroupTitle": "Enregistre les conditions d’appareil de ce filtre en tant que groupe d’appareils",
+    "sitesFailed": "Impossible de charger les sites",
     "devicePicker": {
       "search": "Rechercher des appareils",
       "none": "Aucun appareil ne correspond",

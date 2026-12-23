@@ -1,6 +1,6 @@
 // What the Alerts page brings to the shared filter bar (#14888): its editors and the device fields.
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceOption, FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import { AlertDevicePicker } from './AlertDevicePicker';
 import { AlertFilterBar } from './AlertFilterBar';
 import { alertFilterSupports } from './alertFilterQuery';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '../../stores/customFieldDefinitions';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -23,7 +24,7 @@ const fetchMock = vi.mocked(fetchWithAuth);
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
 
 const setFilter = vi.fn();
-function Host({ conditions }: { conditions: FilterCondition[] }) {
+function Host({ conditions, siteId }: { conditions: FilterCondition[]; siteId?: string }) {
   const { t } = useTranslation('alerts');
   const filter: FilterConditionGroup | null = conditions.length ? { operator: 'AND', conditions } : null;
   return (
@@ -35,6 +36,7 @@ function Host({ conditions }: { conditions: FilterCondition[] }) {
       rowsCurrent
       devices={OPTIONS}
       orgId="org-1"
+      site={siteId ? { id: siteId, name: 'North Office' } : undefined}
     />
   );
 }
@@ -43,6 +45,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
   useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle' });
+  useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme' }], error: null } as never);
   fetchMock.mockImplementation(async (url) => {
     const path = String(url);
     if (path.startsWith('/devices/options')) {
@@ -79,6 +82,37 @@ describe('AlertFilterBar', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/custom-fields'))).toBe(true));
     expect(setFilter).not.toHaveBeenCalled();
+  });
+
+  it('counts the devices of a condition by the catalog’s own key', async () => {
+    render(<Host conditions={[{ field: 'device.hostname', operator: 'contains', value: 'web' }]} />);
+    fireEvent.click(screen.getByTestId('alert-filter-chip-device.hostname'));
+    const preview = () => fetchMock.mock.calls.find(([u]) => String(u) === '/filters/preview');
+    await waitFor(() => expect(preview()).toBeDefined());
+    expect(JSON.parse(String(preview()![1]!.body)).conditions).toEqual({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] });
+  });
+
+  it('chooses an organization by name, and edits the condition under its own key', async () => {
+    render(<Host conditions={[{ field: 'device.orgId', operator: 'in', value: ['org-9'] }]} />);
+    fireEvent.click(screen.getByTestId('alert-filter-chip-device.orgId'));
+    const editor = within(await screen.findByRole('dialog'));
+    const acme = editor.getByTestId('filter-org-picker-option-org-1');
+    expect(acme).toHaveTextContent('Acme');
+    fireEvent.click(acme);
+    fireEvent.click(editor.getByRole('button', { name: 'Apply' }));
+    expect(setFilter.mock.calls.at(-1)![0]).toEqual({ operator: 'AND', conditions: [{ field: 'device.orgId', operator: 'in', value: ['org-9', 'org-1'] }] });
+  });
+
+  it('offers only the devices of the organization and the site in view', async () => {
+    render(<Host conditions={[{ field: 'deviceId', operator: 'equals', value: DEVICE }]} siteId="site-7" />);
+    fireEvent.click(screen.getByTestId('alert-filter-chip-deviceId'));
+    await screen.findByTestId(`alert-device-picker-option-${DEVICE}`);
+    const asked = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/devices/options')).map((u) => new URLSearchParams(u.split('?')[1]));
+    expect(asked.length).toBeGreaterThan(0);
+    for (const params of asked) {
+      expect(params.get('orgId')).toBe('org-1');
+      expect(params.get('siteId')).toBe('site-7');
+    }
   });
 
   it('offers a custom field once its definition is there', async () => {

@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 
 import AlertsPage from './AlertsPage';
-import type { FilterConditionGroup } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { parseAlertsHash } from './alertsHash';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch, orgSwitchKeptHash } from '@/lib/orgSwitch';
 
@@ -259,6 +259,53 @@ describe('AlertsPage — a site in the hash (#14520)', () => {
       expect(screen.queryByText('Alert at another site')).not.toBeInTheDocument();
       expect(parseAlertsHash(window.location.hash)).toEqual(OPEN_AT_SITE);
       expect(window.location.hash).toContain(`site=${SITE}`);
+    });
+  });
+
+  describe('a refused list and the filter bar (#14888)', () => {
+    const at = (...conditions: FilterCondition[]) => `#filters=${encodeListFilter({ operator: 'AND', conditions })}&site=${SITE}`;
+    const HOST: FilterCondition = { field: 'device.hostname', operator: 'contains', value: 'web' };
+    const HIGH: FilterCondition = { field: 'severity', operator: 'equals', value: 'high' };
+    const refuse = (when: (params: URLSearchParams) => boolean) =>
+      routeFetch(respond(siteBody), (url) => (url.startsWith('/alerts?') && when(query(url)) ? respond({ error: 'x' }, 403) : undefined));
+    beforeEach(() => useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never }));
+    afterEach(() => useAuthStore.setState({ user: null }));
+
+    it.each([
+      ['a device rule', HOST, 'alert-device-filter-error'],
+      ['a device', { field: 'deviceId', operator: 'equals', value: SITE_B } as FilterCondition, 'alert-list-fetch-error'],
+    ])('a refusal of a request that names %s is not about the site', async (_name, condition, shown) => {
+      setUrl(`/alerts${at(condition)}`);
+      refuse(() => true);
+      render(<AlertsPage />);
+      expect(await screen.findByTestId(shown)).toBeInTheDocument();
+      expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved');
+      expect(screen.getByTestId('alert-filter')).toBeInTheDocument();
+    });
+
+    it('the bar stays when the site is refused, and a changed filter is read again', async () => {
+      setUrl(`/alerts${at(HIGH)}`);
+      refuse((params) => params.has('severity'));
+      render(<AlertsPage />);
+      await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'forbidden'));
+      expect(screen.queryByText('Disk full on site device')).toBeNull();
+      fireEvent.click(screen.getByTestId('alert-filter-chip-severity-remove'));
+      expect(await screen.findByText('Disk full on site device')).toBeInTheDocument();
+      expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved');
+    });
+
+    it('what is typed stays while the site is read', async () => {
+      let answer!: (r: Response) => void;
+      setUrl(`/alerts${at(HIGH)}`);
+      routeFetch(() => new Promise((resolve) => { answer = resolve; }));
+      render(<AlertsPage />);
+      const box = await screen.findByTestId('alert-filter-search');
+      fireEvent.change(box, { target: { value: 'dis' } });
+      expect(listRequests()).toEqual([]);
+      await act(async () => answer(respond(siteBody)));
+      expect(await screen.findByText('Disk full on site device')).toBeInTheDocument();
+      expect(screen.getByTestId('alert-filter-search')).toBe(box);
+      expect(box).toHaveValue('dis');
     });
   });
 

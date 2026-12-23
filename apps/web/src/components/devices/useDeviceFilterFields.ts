@@ -13,8 +13,7 @@ const withCategory = (t: TFunction<'devices'>, field: FilterFieldDefinition): Fi
     t(/* i18n-dynamic */ `filterAddDropdown.categories.${field.category}`, { defaultValue: fieldCategoryLabel(field.category) }),
 });
 
-/** The device catalog, translated; without the custom fields, which take a request. */
-export const deviceCatalogFields = (t: TFunction<'devices'>): FilterFieldDefinition[] =>
+const deviceCatalogFields = (t: TFunction<'devices'>): FilterFieldDefinition[] =>
   V2_FILTER_FIELDS.map((field) =>
     withCategory(t, { ...field, label: t(/* i18n-dynamic */ `filterAddDropdown.fields.${field.key}`, { defaultValue: field.label }) }),
   );
@@ -24,11 +23,12 @@ export const deviceCatalogFields = (t: TFunction<'devices'>): FilterFieldDefinit
  * own fields, the device catalog and the custom fields of the list's
  * organization. The catalog's labels are translated here; a page's field and a
  * custom one carry the label to show. The page's definition of a key wins.
+ * The custom fields take a request; `customFields` false leaves them out.
  */
-export function useDeviceFilterFields(): FilterFieldDefinition[] {
+export function useDeviceFilterFields({ customFields = true }: { customFields?: boolean } = {}): FilterFieldDefinition[] {
   const { t } = useTranslation('devices');
   const pageFields = useContext(PageFilterFieldsContext);
-  const definitions = useListCustomFieldDefinitions();
+  const definitions = useListCustomFieldDefinitions(customFields);
   return useMemo(() => {
     const own = new Set(pageFields.map((field) => field.key));
     return [

@@ -169,6 +169,7 @@
     "defaultStatus": "Gli avvisi ignorati sono nascosti. Filtra per Stato per vederli.",
     "saveAsGroup": "Salva le condizioni dei dispositivi come gruppo",
     "saveAsGroupTitle": "Salva le condizioni dei dispositivi di questo filtro come gruppo di dispositivi",
+    "sitesFailed": "Impossibile caricare i siti",
     "devicePicker": {
       "search": "Cerca dispositivi",
       "none": "Nessun dispositivo corrisponde",

@@ -1,5 +1,6 @@
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition, FilterOperator, FilterValue } from '@breeze/shared';
 import { defaultFilterValue } from '../../filters/defaultFilterValue';
+import { holdsOneValue } from '../../filters/oneValueFields';
 import { mayOffer, replaceAt, withCondition } from './filterGroup';
 import type { FilterSupports } from './types';
 
@@ -7,6 +8,8 @@ import type { FilterSupports } from './types';
 export interface FieldLookup {
   get(key: string): FilterFieldDefinition | undefined;
   offered: readonly FilterFieldDefinition[];
+  /** Whether a row has at most one value for the field; a key the bar does not know is taken to have one. */
+  holdsOne(key: string): boolean;
 }
 
 export function fieldLookup(
@@ -17,7 +20,14 @@ export function fieldLookup(
   const all = [...fields, ...deviceFields];
   const byKey = new Map(all.map((f) => [f.key, f]));
   const hidden = new Set(hiddenFields);
-  return { get: (key) => byKey.get(key), offered: [...byKey.values()].filter((f) => !hidden.has(f.key)) };
+  return {
+    get: (key) => byKey.get(key),
+    offered: [...byKey.values()].filter((f) => !hidden.has(f.key)),
+    holdsOne: (key) => {
+      const field = byKey.get(key);
+      return field === undefined || holdsOneValue(field);
+    },
+  };
 }
 
 const LIST_OPERATORS: readonly FilterOperator[] = ['in', 'notIn', 'hasAny', 'hasAll'];
@@ -81,18 +91,19 @@ export function fieldsToAdd(
   supports: FilterSupports | undefined,
 ): readonly FilterFieldDefinition[] {
   if (!supports) return lookup.offered;
-  return lookup.offered.flatMap((field) => narrowed(field, filter, (c) => withCondition(filter, c), supports) ?? []);
+  return lookup.offered.flatMap((field) => narrowed(field, filter, (c) => withCondition(filter, c, lookup.holdsOne), supports) ?? []);
 }
 
 /** The field a new condition is edited with. */
 export function fieldForNew(
+  lookup: FieldLookup,
   field: FilterFieldDefinition,
   condition: FilterCondition,
   filter: FilterConditionGroup | null,
   supports: FilterSupports | undefined,
 ): FilterFieldDefinition {
   if (!supports) return field;
-  return narrowed(field, filter, (c) => withCondition(filter, c), supports, condition) ?? field;
+  return narrowed(field, filter, (c) => withCondition(filter, c, lookup.holdsOne), supports, condition) ?? field;
 }
 
 /** The field the condition at `path` is edited with. */

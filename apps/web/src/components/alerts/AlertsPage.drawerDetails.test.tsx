@@ -39,7 +39,7 @@ function route(detail: unknown, tickets: Response | unknown = { data: [] }, list
     if (url.startsWith('/alerts?')) return Promise.resolve(json({ data: [listRow] }));
     if (url === `/alerts/${ID}`) return Promise.resolve(json(detail));
     if (url === `/alerts/${ID}/tickets`) return Promise.resolve(tickets instanceof Object && 'ok' in (tickets as object) ? (tickets as Response) : json(tickets));
-    if (url.startsWith('/devices/options?')) return Promise.resolve(json({ data: [] }));
+    if (url.startsWith('/devices/options?')) return Promise.resolve(json({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '2026-08-24T16:00:00Z' } }));
     if (url === '/config/ml-feature-flags') return Promise.resolve(json({}));
     return Promise.resolve(json({ data: [] }));
   });
@@ -103,7 +103,7 @@ it('renders workload list and drawer subjects without device links or filters', 
   fireEvent.click((await screen.findByText(`${workload.subjectName} failed`)).closest('tr')!);
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup');
-  expect(screen.queryByTestId('device-group-menu-button')).toBeNull();
+  await waitFor(() => expect(screen.queryByTestId('device-group-menu-button')).toBeNull());
   fireEvent.click(screen.getByTestId('alert-filter-add'));
   expect(screen.getByTestId('alert-filter-field-status')).toBeInTheDocument();
   expect(document.querySelector('[data-testid^="alert-filter-field-device"]')).toBeNull();

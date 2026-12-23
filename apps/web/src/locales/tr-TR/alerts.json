@@ -169,6 +169,7 @@
     "defaultStatus": "Kapatılan uyarılar gizlidir. Görmek için Duruma göre filtreleyin.",
     "saveAsGroup": "Cihaz koşullarını grup olarak kaydet",
     "saveAsGroupTitle": "Bu filtrenin cihaz koşullarını bir cihaz grubu olarak kaydeder",
+    "sitesFailed": "Siteler yüklenemedi",
     "devicePicker": {
       "search": "Cihaz ara",
       "none": "Eşleşen cihaz yok",

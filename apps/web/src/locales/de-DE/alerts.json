@@ -169,6 +169,7 @@
     "defaultStatus": "Verworfene Warnungen sind ausgeblendet. Filtern Sie nach Status, um sie anzuzeigen.",
     "saveAsGroup": "Gerätebedingungen als Gruppe speichern",
     "saveAsGroupTitle": "Speichert die Gerätebedingungen dieses Filters als Gerätegruppe",
+    "sitesFailed": "Standorte konnten nicht geladen werden",
     "devicePicker": {
       "search": "Geräte suchen",
       "none": "Keine passenden Geräte",

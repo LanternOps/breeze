@@ -91,6 +91,34 @@ describe('a group condition in Advanced', () => {
   });
 });
 
+describe('a rule with two groups', () => {
+  const A = { field: 'groupId', operator: 'equals', value: 'g-ok' } as const;
+  const B = { field: 'groupId', operator: 'in', value: ['g-bad'] } as const;
+
+  it('stays as it is, in value and in order, when a quick filter is pressed and pressed again', () => {
+    render(<Host initial={and(A, windows, B)} />);
+    const chip = within(screen.getByTestId('quick-add-chips')).getAllByRole('button')[0]!;
+    fireEvent.click(chip);
+    expect(seen.filter!.conditions.slice(0, 3)).toEqual([A, windows, B]);
+    expect(seen.filter!.conditions).toHaveLength(4);
+    fireEvent.click(chip);
+    expect(seen.filter).toEqual(and(A, windows, B));
+  });
+
+  it('stays when another condition is added, edited or removed', () => {
+    render(<Host initial={and(A, windows, B)} />);
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    fireEvent.click(screen.getByTestId('filter-add-field-isHeadless'));
+    expect(seen.filter!.conditions.slice(0, 3)).toEqual([A, windows, B]);
+    fireEvent.click(screen.getByTestId('filter-chip-osType'));
+    fireEvent.change(within(screen.getByRole('dialog')).getAllByRole('combobox')[0]!, { target: { value: 'notEquals' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply' }));
+    expect(seen.filter!.conditions.filter((c) => 'field' in c && c.field === 'groupId')).toEqual([A, B]);
+    fireEvent.click(screen.getByTestId('filter-chip-remove-osType'));
+    expect(seen.filter!.conditions.slice(0, 2)).toEqual([A, B]);
+  });
+});
+
 describe('the fields offered', () => {
   it('offers the device catalog, the page’s own fields and custom fields', async () => {
     const firewall = securityFilterField('firewallEnabled', 'Firewall', 'boolean');

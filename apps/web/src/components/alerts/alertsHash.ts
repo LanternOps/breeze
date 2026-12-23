@@ -98,7 +98,7 @@ export function foldSeverityParam(param: string, hash: string): string {
     // Without the readable part, which would win over the old key.
     return translateLegacyFilterKeys(writeHashKeys(current, { filters: null, severity: values }, NO_TABS), LIST_HASH);
   }
-  return writeHashKeys(current, { filters: [encodeListFilter(withCondition(filter, severity))] }, NO_TABS);
+  return writeHashKeys(current, { filters: [encodeListFilter(withCondition(filter, severity, () => true))] }, NO_TABS);
 }
 
 // `#<alert id>` opens that alert (the ticket workbench's linked alerts, #9625),

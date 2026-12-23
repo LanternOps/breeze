@@ -1,6 +1,6 @@
 // Save the device conditions of the Alerts filter as a device group (#14888).
 import '@/lib/i18n';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 
@@ -119,6 +119,56 @@ describe('Save device conditions as group (#14888)', () => {
     expect(screen.getByTestId('group-dialog-save')).toBeInTheDocument();
     go(link(SEVERITY));
     expect(screen.queryByTestId('group-dialog-save')).toBeNull();
+  });
+});
+
+describe('a rule with two groups (#14888)', () => {
+  const inGroup = (id: string) => ({ field: 'groupId', operator: 'equals', value: id });
+  const [A, B] = ['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002'];
+  const RULE = { operator: 'AND', conditions: [inGroup(A), OS, inGroup(B)] };
+  const asked = () => JSON.parse(listCalls().at(-1)!.get('deviceFilter')!);
+
+  beforeEach(() => {
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('/device-groups')) {
+        return json({ data: [{ id: 'g-both', name: 'In both', type: 'dynamic', orgId: 'org-1', ownerScope: 'organization', deviceCount: 3, filterConditions: RULE, updatedAt: '2026-12-01T09:00:00Z' }] });
+      }
+      if (url.startsWith('/alerts/summary')) return json({ total: 9, openBySeverity: { critical: 2, high: 1, medium: 0, low: 0, info: 0 } });
+      return before(input, init);
+    });
+  });
+
+  it.each([
+    ['a quick filter', () => screen.getByTestId('alert-filter-quick-critical')],
+    ['the severity strip', () => screen.getByTitle('View critical alerts')],
+  ])('stays as it is when %s is pressed, and is not offered as an update', async (_name, target) => {
+    await open('');
+    fireEvent.click(await screen.findByTestId('device-group-menu-edit-rule-g-both'));
+    await waitFor(() => expect(asked()).toEqual(RULE));
+    fireEvent.click(target());
+    await waitFor(() => expect(listCalls().at(-1)!.get('severity')).toBe('critical'));
+    expect(asked()).toEqual(RULE);
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    expect(await screen.findByTestId('device-group-menu-editing')).toHaveTextContent('In both');
+    expect(screen.queryByTestId('device-group-menu-update-group')).toBeNull();
+  });
+
+  it('"Update group" says what the list is narrowed by and the group does not store', async () => {
+    const { id: site } = { id: 'bbbbbbbb-0000-4000-8000-000000000001' };
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith(`/orgs/sites/${site}`) ? json({ id: site, name: 'North Office', orgId: 'org-1' }) : before(input, init)));
+    await open('');
+    fireEvent.click(await screen.findByTestId('device-group-menu-edit-rule-g-both'));
+    const status = { field: 'status', operator: 'equals', value: 'active' };
+    go(`${link(...RULE.conditions.slice(1).map((c) => onDevice(c)), SEVERITY, status)}&q=disk&site=${site}`);
+    await waitFor(() => expect(asked()).toEqual({ operator: 'AND', conditions: RULE.conditions.slice(1) }));
+    await screen.findByText('Disk full');
+    if (!screen.queryByTestId('device-group-menu')) fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    fireEvent.click(await screen.findByTestId('device-group-menu-update-group'));
+    const left = within(await screen.findByTestId('update-group-confirm-not-saved'));
+    expect(left.getAllByRole('listitem').map((el) => el.textContent)).toEqual(['Severity is any of Critical, High', 'Status is Active', 'Search: disk', 'Site: North Office']);
   });
 });
 

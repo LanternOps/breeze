@@ -41,6 +41,8 @@ export interface DeviceGroupMenuProps {
   onSaveAsGroup?(): void;
   /** What Save as group says on a list where `value` is only the device part of the filter. */
   saveAsGroupText?: { label: string; title: string };
+  /** What narrows the list and is no part of `value`: Update group says that it is left out. */
+  notSaved?: readonly string[];
   /** Why the list's filter cannot be a group's rule (it uses fields only this list reads). */
   ruleBlockedReason?: string;
   /** The list's filter cannot be read: `value` is null, which is not "no filter". */
@@ -90,7 +92,7 @@ function StandaloneGroupMenu(props: Omit<DeviceGroupMenuProps, 'state'>) {
   return <GroupMenu {...props} state={useDeviceGroupMenuState(props)} />;
 }
 
-function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, ruleBlockedReason, state }: DeviceGroupMenuProps & { state: DeviceGroupMenuState }) {
+function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, notSaved, ruleBlockedReason, state }: DeviceGroupMenuProps & { state: DeviceGroupMenuState }) {
   const { t } = useTranslation('devices');
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   // The group routes' write check (devices.write): create, update, Refresh and
@@ -451,6 +453,7 @@ function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, ruleBlocked
 
       <DeviceGroupMenuConfirm
         confirmation={confirmation}
+        notSaved={notSaved}
         onClose={() => setConfirmation(null)}
         onGone={() => {
           setConfirmation(null);

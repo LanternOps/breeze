@@ -5,7 +5,7 @@ import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
 import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { type Alert } from './AlertList';
 import { AlertFilterBar } from './AlertFilterBar';
-import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter } from './alertFilterQuery';
+import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf, namesDevice, normalizeAlertFilter, showsCounted, toggleCounted } from './alertFilterQuery';
 import AlertDetails, { type NotificationHistory, type LinkedAlertTicket } from './AlertDetails';
 import BulkActionDialog from './BulkActionDialog';
 import { PageHeader } from '../shared/PageHeader';
@@ -21,7 +21,6 @@ import { useOrgIdParamSwitch } from '@/hooks/useOrgIdParamSwitch';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { fillDevicePlaceholders, type FilterConditionGroup } from '@breeze/shared';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
-import { withCondition } from '../shared/filter/filterGroup';
 import type { SetListFilter } from '../shared/filter/types';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -292,6 +291,12 @@ export default function AlertsPage() {
   const view = `${page}:${filterKey}`;
   const rowsCurrent = loadedView === view && !held;
   const listFailed = failedView === view;
+  // A refusal was of the filter it was asked with; this one is asked for itself.
+  const [refusedKey, setRefusedKey] = useState(filterKey);
+  if (refusedKey !== filterKey) {
+    setRefusedKey(filterKey);
+    setSiteRefused(null);
+  }
   // A question about rows of the view before is not about these.
   const [askedView, setAskedView] = useState(view);
   if (askedView !== view) {
@@ -307,7 +312,6 @@ export default function AlertsPage() {
     setAlerts([]);
     setListTotal(0);
     setLoading(true);
-    setSiteRefused(null);
     setOpenSeverityCounts(null);
     setScopeAlertTotal(null);
     // An open drawer holds an alert of the old scope.
@@ -330,6 +334,8 @@ export default function AlertsPage() {
   // A read for a new scope, filter or page has not landed yet. A later read that
   // replaces it (one after an action) takes over that duty when it fails.
   const rowsOutdated = useRef(false);
+  const latestLoadedView = useRef(loadedView);
+  latestLoadedView.current = loadedView;
 
   // `background` refetches leave `loading` alone so the list and any open
   // drawer stay mounted (#9625); only first loads and scope changes show the
@@ -338,7 +344,9 @@ export default function AlertsPage() {
   const fetchAlerts = useCallback(async (opts?: { background?: boolean; newView?: boolean }) => {
     if (!listAllowed) return;
     const fetchId = ++alertsFetchId.current;
-    if (!opts?.background || opts.newView) rowsOutdated.current = true;
+    if (!opts?.background || opts.newView || latestLoadedView.current !== view) rowsOutdated.current = true;
+    // It is read again: its last failure says nothing any more.
+    setFailedView((failed) => (failed === view ? null : failed));
     try {
       if (!opts?.background) setLoading(true);
       setError(undefined);
@@ -346,7 +354,8 @@ export default function AlertsPage() {
         `/alerts?${alertsListParams(filter, search, page, siteId)}`
       );
       if (fetchId !== alertsFetchId.current) return; // superseded by a newer fetch; drop
-      const refusal = response.ok ? null : siteRefusal(response.status, siteId);
+      // About the site only when the request names nothing else that can be refused.
+      const refusal = response.ok || (filter !== null && namesDevice(filter)) ? null : siteRefusal(response.status, siteId);
       if (refusal) {
         // Shown as the site's state with no rows; never retried without the site.
         setSiteRefused(refusal);
@@ -549,7 +558,9 @@ export default function AlertsPage() {
   // or filtered out) is loaded by id. One the caller cannot read (other org,
   // already purged) just leaves the page on the plain list.
   useEffect(() => {
-    if (!hashAlertId || !scopeSettled || (loading && !held && !searchTooLong) || openedHashAlertRef.current === hashAlertId) return;
+    // A list that is not read, because its filter is held or the permissions are not known, is not waited for.
+    const listComes = !held && !searchTooLong && !(waitsForPermissions && permissionsFailed);
+    if (!hashAlertId || !scopeSettled || (loading && listComes) || openedHashAlertRef.current === hashAlertId) return;
     openedHashAlertRef.current = hashAlertId;
     const target = alerts.find((a) => a.id === hashAlertId);
     if (target) {
@@ -590,7 +601,7 @@ export default function AlertsPage() {
       }
     })();
     // handleSelect is recreated every render; the ref guard makes this one-shot per id.
-  }, [hashAlertId, alerts, loading, held, searchTooLong, scopeSettled]);
+  }, [hashAlertId, alerts, loading, held, searchTooLong, waitsForPermissions, permissionsFailed, scopeSettled]);
 
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts(prev => prev.map(a => (a.id === id ? ({ ...a, ...patch } as Alert) : a)));
@@ -695,8 +706,7 @@ export default function AlertsPage() {
     }
   };
 
-  const handleFilterBySeverity = (severity: AlertSeverity) =>
-    setFilter(withCondition(filter, { field: 'severity', operator: 'equals', value: severity }));
+  const handleFilterBySeverity = (severity: AlertSeverity) => setFilter(toggleCounted(filter, severity));
 
   const pageHeading = (
     <>
@@ -722,18 +732,13 @@ export default function AlertsPage() {
     <SiteScopeChip scope={siteRefused ?? siteFromHash.scope} onRemove={siteFromHash.remove} onRetry={siteFromHash.retry} />
   );
 
-  // A site that is resolving, unreadable, refused or under another
-  // organization: its state, and no rows, no counts, no filters.
-  if (!readsAllowed || siteRefused) {
-    return (
-      <div className="space-y-5">
-        {pageHeading}
-        {siteChip}
-      </div>
-    );
-  }
-
-  const noDevices = showEmptyState && deviceStatus === 'success' && deviceCount === 0;
+  // A site that is resolving, unreadable, refused or under another organization:
+  // its state, and no rows and no counts. The filter bar stays: it is the way out.
+  const siteHeld = !readsAllowed || siteRefused !== null;
+  const noDevicesKnown = readsAllowed && deviceStatus === 'success' && deviceCount === 0;
+  const noDevices = showEmptyState && noDevicesKnown;
+  // Nothing to show yet for this filter: not an empty list, and not the failure of the read before.
+  const waitsForRows = loading || waitsForPermissions || (alerts.length === 0 && !rowsCurrent && !listFailed);
   const retryList = () => void fetchAlerts({ background: true, newView: true });
 
   return (
@@ -741,22 +746,21 @@ export default function AlertsPage() {
       {pageHeading}
       {siteChip}
 
-      {!held && error && !listFailed && (
+      {!siteHeld && !held && error && !listFailed && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      {!held && openSeverityCounts && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} />}
+      {!siteHeld && !held && openSeverityCounts && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} />}
 
       {/* Mounted through loading and errors, so what is being typed or edited is not lost. */}
       {!noDevices && (
         <AlertFilterBar
           state={{ ...filterHash, setFilter, listKey: scopeKey }}
           supports={supports}
-          // Taken as given until they are known, so the bar and what is typed in it stay when they arrive.
-          canReadDevices={canReadDevices || !permissionsKnown}
-          offersDevices={permissionsKnown && (deviceCount > 0 || alerts.some(isDeviceAlert) || (filter !== null && namesDevice(filter)))}
+          canReadDevices={canReadDevices && scopeSettled}
+          offersDevices={!noDevicesKnown || alerts.some(isDeviceAlert) || (filter !== null && namesDevice(filter))}
           rowsCurrent={rowsCurrent}
           devices={fleetDeviceOptions.options}
           orgId={currentOrgId ?? undefined}
@@ -764,7 +768,7 @@ export default function AlertsPage() {
         />
       )}
 
-      <StateRegion label={t('alertsPage.alerts')}>
+      {!siteHeld && <StateRegion label={t('alertsPage.alerts')}>
         {held ? (
           <UnreadableFilterState onClear={clearFilters} testId="alerts-filter-unreadable" />
         ) : searchTooLong ? (
@@ -778,7 +782,7 @@ export default function AlertsPage() {
               {t('alertsPage.tryAgain')}
             </button>
           </div>
-        ) : loading || waitsForPermissions ? (
+        ) : waitsForRows ? (
           <div className="flex items-center justify-center py-12">
             <div className="text-center">
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
@@ -889,9 +893,9 @@ export default function AlertsPage() {
             onClearFilters={filter !== null || search !== '' ? clearFilters : undefined}
           />
         )}
-      </StateRegion>
+      </StateRegion>}
 
-      {detailOpen && selectedAlert && (
+      {!siteHeld && detailOpen && selectedAlert && (
         <AlertDetails
           alert={selectedAlert}
           notificationHistory={selectedAlertNotifications}
@@ -916,9 +920,9 @@ export default function AlertsPage() {
         />
       )}
 
-      <AlertActionDialogs actions={actions} />
+      {!siteHeld && <AlertActionDialogs actions={actions} />}
 
-      {pendingBulk && (
+      {!siteHeld && pendingBulk && (
         <BulkActionDialog
           action={pendingBulk.action}
           asked={pendingBulk.alerts}
