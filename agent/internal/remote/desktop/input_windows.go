@@ -163,13 +163,18 @@ func (h *WindowsInputHandler) SendMouseMove(x, y int) error {
 	return nil
 }
 
+// rawSystemMetric returns the GetSystemMetrics result register as is. A var so
+// a test can report a display left of or above the primary one.
+var rawSystemMetric = func(index uintptr) uintptr {
+	r, _, _ := getSystemMetrics.Call(index)
+	return r
+}
+
 // refreshScreenMetrics refreshes the cached virtual screen metrics.
 // Caller must hold h.mu.
 func (h *WindowsInputHandler) refreshScreenMetrics() {
-	vx, _, _ := getSystemMetrics.Call(SM_XVIRTUALSCREEN)
-	vy, _, _ := getSystemMetrics.Call(SM_YVIRTUALSCREEN)
-	cw, _, _ := getSystemMetrics.Call(SM_CXVIRTUALSCREEN)
-	ch, _, _ := getSystemMetrics.Call(SM_CYVIRTUALSCREEN)
+	vx, vy := rawSystemMetric(SM_XVIRTUALSCREEN), rawSystemMetric(SM_YVIRTUALSCREEN)
+	cw, ch := rawSystemMetric(SM_CXVIRTUALSCREEN), rawSystemMetric(SM_CYVIRTUALSCREEN)
 	h.cachedVX, h.cachedVY = winSignedMetric(vx), winSignedMetric(vy)
 	h.cachedCW, h.cachedCH = int(cw), int(ch)
 	h.metricsValid = h.cachedCW > 0 && h.cachedCH > 0

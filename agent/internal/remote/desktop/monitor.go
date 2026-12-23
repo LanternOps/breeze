@@ -46,6 +46,14 @@ func FindScreenOrigin(displayIndex int) (int, int, error) {
 	return monitorOrigin(monitors, displayIndex)
 }
 
+// OnSecureInputDesktop reports whether a secure desktop (UAC, lock screen,
+// screen saver) has the input now. That desktop is captured from the primary
+// display's origin whatever display is asked for. A desktop whose name cannot
+// be read counts as the normal one.
+func OnSecureInputDesktop() bool {
+	return isSecureDesktop(getCurrentInputDesktopName())
+}
+
 func monitorOrigin(monitors []MonitorInfo, displayIndex int) (int, int, error) {
 	for _, m := range monitors {
 		if m.Index == displayIndex {

@@ -145,6 +145,7 @@ var (
 	newInputHandler  = desktop.NewInputHandler
 	screenOrigin     = desktop.GetScreenOrigin
 	findScreenOrigin = desktop.FindScreenOrigin
+	onSecureDesktop  = desktop.OnSecureInputDesktop
 	inputOS          = runtime.GOOS
 )
 
@@ -162,7 +163,13 @@ func isPointerAction(action string) bool {
 // applies SetDisplayOffset only to viewer events (HandleEvent), not to the
 // Send* calls used here (#15100). Without an origin a display other than 0 is
 // refused: the input would land on the wrong display.
+//
+// On a secure desktop x and y already are the position: the picture is taken
+// from the primary display's origin whatever display was asked for.
 func windowsPointerTarget(monitor, x, y int) (int, int, error) {
+	if onSecureDesktop() {
+		return x, y, nil
+	}
 	originX, originY, err := findScreenOrigin(monitor)
 	if err != nil {
 		if monitor != 0 {
