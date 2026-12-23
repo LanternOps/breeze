@@ -283,6 +283,7 @@
       "delete": "Fehler beim Löschen",
       "download": "Download fehlgeschlagen",
       "downloadTooLarge": "Zu groß für den Download ({{size}}). Der Dateibrowser überträgt Dateien bis {{max}}.",
+      "folderExists": "Nicht verschoben: Im Zielordner gibt es bereits einen Ordner mit demselben Namen.",
       "intoItself": "Ein Ordner kann nicht in sich selbst kopiert oder verschoben werden.",
       "loadDirectory": "Das Verzeichnis konnte nicht geladen werden",
       "move": "Fehler beim Verschieben",
@@ -998,7 +999,9 @@
   "replaceNamesDialog": {
     "heading_one": "{{count}} Name ist im Zielordner bereits vorhanden",
     "heading_other": "{{count}} Namen sind im Zielordner bereits vorhanden",
-    "explanation": "Ersetzte Dateien lassen sich nicht wiederherstellen. Ordner können zusammengeführt werden; gleichnamige Dateien darin werden dann ebenfalls ersetzt.",
+    "explanationCopy": "Ersetzte Dateien lassen sich nicht wiederherstellen. Ordner können zusammengeführt werden; gleichnamige Dateien darin werden dann ebenfalls ersetzt.",
+    "explanationMove": "Ersetzte Dateien lassen sich nicht wiederherstellen. Ein Ordner wird nicht auf einen vorhandenen Ordner mit demselben Namen verschoben.",
+    "explanationUpload": "Ersetzte Dateien lassen sich nicht wiederherstellen.",
     "replace": "Ersetzen",
     "skip": "Diese überspringen"
   }

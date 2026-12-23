@@ -283,6 +283,7 @@
       "delete": "Falha ao excluir",
       "download": "Falha ao baixar",
       "downloadTooLarge": "Muito grande para baixar ({{size}}). O navegador de arquivos transfere arquivos de até {{max}}.",
+      "folderExists": "Não movido: a pasta de destino já tem uma pasta com o mesmo nome.",
       "intoItself": "Uma pasta não pode ser copiada nem movida para dentro dela mesma.",
       "loadDirectory": "Falha ao carregar a pasta",
       "move": "Falha ao mover",
@@ -998,7 +999,9 @@
   "replaceNamesDialog": {
     "heading_one": "{{count}} nome já existe na pasta de destino",
     "heading_other": "{{count}} nomes já existem na pasta de destino",
-    "explanation": "Os arquivos substituídos não podem ser recuperados. As pastas podem ser mescladas e, nesse caso, os arquivos de mesmo nome dentro delas também são substituídos.",
+    "explanationCopy": "Os arquivos substituídos não podem ser recuperados. As pastas podem ser mescladas e, nesse caso, os arquivos de mesmo nome dentro delas também são substituídos.",
+    "explanationMove": "Os arquivos substituídos não podem ser recuperados. Uma pasta não é movida para cima de uma pasta existente com o mesmo nome.",
+    "explanationUpload": "Os arquivos substituídos não podem ser recuperados.",
     "replace": "Substituir",
     "skip": "Ignorar estes"
   }

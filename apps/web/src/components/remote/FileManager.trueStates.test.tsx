@@ -505,6 +505,122 @@ describe('FileManager and a device that could not be reached', () => {
   });
 });
 
+describe('FileManager and an agent that stopped while it worked', () => {
+  // What the API answers for "agent restarted while command was running".
+  const stopped = { error: "The device didn't respond in time. The operation may have completed — refresh to verify before retrying.", code: 'AGENT_TIMEOUT', unverified: true };
+  const listings = () => mockFetchWithAuth.mock.calls.filter(([url]) => /\/files\?/.test(String(url)) && !String(url).includes('limit=5000')).length;
+
+  it.each(['Copy to', 'Move to', 'Delete'] as const)('%s: is not called failed, the folder is read again, and nothing stays picked', async (label) => {
+    open('/srv', { path: '/srv', data: [file('/srv/a.txt')] }, () => answer({ results: [{ sourcePath: '/srv/a.txt', path: '/srv/a.txt', status: 'failure', ...stopped }] }));
+    await pick('a.txt');
+    let before = 0;
+    if (label === 'Delete') {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      before = listings();
+      fireEvent.click(await screen.findByRole('button', { name: 'Move To Trash' }));
+    } else {
+      await run(label);
+      before = listings();
+    }
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(errorToasts()[0].message).toMatch(/not known.*Check the folder/);
+    expect(errorToasts()[0].message).not.toMatch(/fail|could not/i);
+    await waitFor(() => expect(listings()).toBeGreaterThan(before));
+    // The same click must not run it twice.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /move to|copy to/i })).toBeNull());
+  });
+});
+
+describe('FileManager and a folder of the same name in the target', () => {
+  const folder = (path: string, name = path.split(/[\\/]/).pop()!, more = {}) => ({ name, path, type: 'directory', ...more });
+  const done = () => answer({ results: [{ status: 'success' }] });
+  const pickAll = async (...names: string[]) => {
+    await screen.findByText(names[0]!);
+    // The box of the row: a click on the name of a folder opens it.
+    names.forEach((name) => fireEvent.click(screen.getByText(name).closest('tr')!.querySelector('td div.cursor-pointer')!));
+  };
+  const run = async (action: 'Copy to' | 'Move to') => {
+    const picker = await openPicker(action);
+    fireEvent.click(await picker.findByText('Target'));
+    await waitFor(() => expect(selectFolder()).toBeEnabled());
+    fireEvent.click(selectFolder());
+  };
+  const sent = () => posted().body.items.map((item: { sourcePath: string }) => item.sourcePath);
+
+  it('Move to: leaves it out, names it, and moves the rest', async () => {
+    target = () => answer({ data: [folder('/srv/Target/docs')] });
+    open('/srv', { path: '/srv', data: [folder('/srv/docs'), file('/srv/a.txt')] }, done);
+    await pickAll('docs', 'a.txt');
+    await run('Move to');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(sent()).toEqual(['/srv/a.txt']);
+    expect(errorToasts()).toEqual([expect.objectContaining({ message: expect.stringMatching(/^Not moved.*folder of the same name/), detail: 'docs' })]);
+    expect(screen.queryByTestId('replace-names-list')).toBeNull();
+  });
+
+  it('Move to: sends nothing when nothing else was chosen', async () => {
+    target = () => answer({ data: [folder('C:\\Data\\Target\\Docs')] });
+    open('C:\\Data', { path: 'C:\\Data', data: [folder('C:\\Data\\docs')] }, done);
+    await pickAll('docs');
+    await run('Move to');
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(errorToasts()[0].detail).toBe('docs');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(posts()).toHaveLength(0);
+    expect(screen.queryByTestId('replace-names-list')).toBeNull();
+  });
+
+  it('Move to: asks about the files only, and says what is true for a move', async () => {
+    target = () => answer({ data: [folder('/srv/Target/docs'), file('/srv/Target/a.txt')] });
+    open('/srv', { path: '/srv', data: [folder('/srv/docs'), file('/srv/a.txt')] }, done);
+    await pickAll('docs', 'a.txt');
+    await run('Move to');
+    expect(await screen.findByTestId('replace-names-list')).toHaveTextContent(/^a\.txt$/);
+    const dialog = screen.getByTestId('replace-names-list').closest('[role="dialog"]')!;
+    expect(dialog).toHaveTextContent(/A folder is not moved onto an existing folder of the same name/);
+    expect(dialog).not.toHaveTextContent(/merged/);
+    fireEvent.click(screen.getByTestId('replace-names-replace'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(sent()).toEqual(['/srv/a.txt']);
+  });
+
+  it('Copy to: asks, says that folders are merged, and sends the folder', async () => {
+    target = () => answer({ data: [folder('/srv/Target/docs')] });
+    open('/srv', { path: '/srv', data: [folder('/srv/docs')] }, done);
+    await pickAll('docs');
+    await run('Copy to');
+    expect(await screen.findByTestId('replace-names-list')).toHaveTextContent(/^docs$/);
+    expect(screen.getByText(/Folders can be merged/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('replace-names-replace'));
+    await waitFor(() => expect(sent()).toEqual(['/srv/docs']));
+  });
+
+  it('an upload says nothing about folders', async () => {
+    open('/srv', { path: '/srv', data: [file('/srv/a.txt')] }, done);
+    await screen.findByText('a.txt');
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.txt')] } });
+    const dialog = (await screen.findByTestId('replace-names-list')).closest('[role="dialog"]')!;
+    expect(dialog).toHaveTextContent(/cannot be brought back/);
+    expect(dialog).not.toHaveTextContent(/folders/i);
+  });
+
+  it.each([
+    ['another case on Linux', '/srv', [folder('/srv/docs')], [folder('/srv/Target/Docs')], 0],
+    ['a Finder alias in the target, which is a file', '/Users/ann', [folder('/Users/ann/docs')], [folder('/Users/ann/Target/docs', 'docs', { isAlias: true })], 1],
+    ['a chosen Finder alias, which is a file', '/Users/ann', [folder('/Users/ann/docs', 'docs', { isAlias: true })], [folder('/Users/ann/Target/docs')], 1],
+    ['a file in the target', '/srv', [folder('/srv/docs')], [file('/srv/Target/docs')], 1],
+    ['a name that Windows may tell apart', 'C:\\Data', [folder('C:\\Data\\Straße', 'Straße')], [folder('C:\\Data\\Target\\strasse')], 1],
+  ])('Move to: is not left out for %s', async (_label, path, data, there, questions) => {
+    target = () => answer({ data: there });
+    open(path, { path, data }, done, path.startsWith('/Users') ? 'macos' : undefined);
+    await pickAll(data[0]!.name);
+    await run('Move to');
+    if (questions) fireEvent.click(await screen.findByTestId('replace-names-replace'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(sent()).toEqual([data[0]!.path]);
+  });
+});
+
 describe('FileManager and links in a folder', () => {
   it('says how many links a copy left out, in a message and in the Activity list', async () => {
     open('/srv', { path: '/srv', data: [file('/srv/a.txt'), file('/srv/b.txt')] }, () => answer({ results: [

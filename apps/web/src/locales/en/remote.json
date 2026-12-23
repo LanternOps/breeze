@@ -283,6 +283,7 @@
       "delete": "Failed to delete",
       "download": "Failed to download",
       "downloadTooLarge": "Too large to download ({{size}}). The file browser transfers files up to {{max}}.",
+      "folderExists": "Not moved: the target folder has a folder of the same name already.",
       "intoItself": "A folder cannot be copied or moved into itself.",
       "loadDirectory": "Failed to load directory",
       "move": "Failed to move",
@@ -998,7 +999,9 @@
   "replaceNamesDialog": {
     "heading_one": "{{count}} name exists in the target folder already",
     "heading_other": "{{count}} names exist in the target folder already",
-    "explanation": "Files that are replaced cannot be brought back. Folders can be merged, and files of the same name in them are then replaced too.",
+    "explanationCopy": "Files that are replaced cannot be brought back. Folders can be merged, and files of the same name in them are then replaced too.",
+    "explanationMove": "Files that are replaced cannot be brought back. A folder is not moved onto an existing folder of the same name.",
+    "explanationUpload": "Files that are replaced cannot be brought back.",
     "replace": "Replace",
     "skip": "Skip These"
   }

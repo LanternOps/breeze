@@ -283,6 +283,7 @@
       "delete": "Impossible de supprimer",
       "download": "Impossible de télécharger",
       "downloadTooLarge": "Trop volumineux pour être téléchargé ({{size}}). L’explorateur de fichiers transfère des fichiers jusqu’à {{max}}.",
+      "folderExists": "Non déplacé : le dossier cible contient déjà un dossier du même nom.",
       "intoItself": "Un dossier ne peut pas être copié ni déplacé dans lui-même.",
       "loadDirectory": "Impossible de charger le répertoire",
       "move": "Impossible de déplacer l’élément",
@@ -998,7 +999,9 @@
   "replaceNamesDialog": {
     "heading_one": "{{count}} nom existe déjà dans le dossier de destination",
     "heading_other": "{{count}} noms existent déjà dans le dossier de destination",
-    "explanation": "Les fichiers remplacés ne peuvent pas être récupérés. Les dossiers peuvent être fusionnés, et les fichiers du même nom qu'ils contiennent sont alors remplacés aussi.",
+    "explanationCopy": "Les fichiers remplacés ne peuvent pas être récupérés. Les dossiers peuvent être fusionnés, et les fichiers du même nom qu'ils contiennent sont alors remplacés aussi.",
+    "explanationMove": "Les fichiers remplacés ne peuvent pas être récupérés. Un dossier n'est pas déplacé sur un dossier existant du même nom.",
+    "explanationUpload": "Les fichiers remplacés ne peuvent pas être récupérés.",
     "replace": "Remplacer",
     "skip": "Ignorer ceux-ci"
   }

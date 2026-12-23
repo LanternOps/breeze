@@ -283,6 +283,7 @@
       "delete": "Impossibile eliminare",
       "download": "Impossibile scaricare",
       "downloadTooLarge": "Troppo grande per il download ({{size}}). Il browser file trasferisce file fino a {{max}}.",
+      "folderExists": "Non spostato: la cartella di destinazione contiene già una cartella con lo stesso nome.",
       "intoItself": "Una cartella non può essere copiata o spostata in se stessa.",
       "loadDirectory": "Impossibile caricare la directory",
       "move": "Impossibile spostare",
@@ -998,7 +999,9 @@
   "replaceNamesDialog": {
     "heading_one": "{{count}} nome esiste già nella cartella di destinazione",
     "heading_other": "{{count}} nomi esistono già nella cartella di destinazione",
-    "explanation": "I file sostituiti non possono essere recuperati. Le cartelle possono essere unite, e in tal caso vengono sostituiti anche i file con lo stesso nome al loro interno.",
+    "explanationCopy": "I file sostituiti non possono essere recuperati. Le cartelle possono essere unite, e in tal caso vengono sostituiti anche i file con lo stesso nome al loro interno.",
+    "explanationMove": "I file sostituiti non possono essere recuperati. Una cartella non viene spostata su una cartella esistente con lo stesso nome.",
+    "explanationUpload": "I file sostituiti non possono essere recuperati.",
     "replace": "Sostituisci",
     "skip": "Ignora questi"
   }

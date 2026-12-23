@@ -283,6 +283,7 @@
       "delete": "No se pudo eliminar",
       "download": "No se pudo descargar",
       "downloadTooLarge": "Demasiado grande para descargar ({{size}}). El explorador de archivos transfiere archivos de hasta {{max}}.",
+      "folderExists": "No se movió: la carpeta de destino ya tiene una carpeta con el mismo nombre.",
       "intoItself": "Una carpeta no se puede copiar ni mover dentro de sí misma.",
       "loadDirectory": "No se pudo cargar el directorio",
       "move": "No se pudo mover",
@@ -998,7 +999,9 @@
   "replaceNamesDialog": {
     "heading_one": "{{count}} nombre ya existe en la carpeta de destino",
     "heading_other": "{{count}} nombres ya existen en la carpeta de destino",
-    "explanation": "Los archivos reemplazados no se pueden recuperar. Las carpetas pueden combinarse, y entonces también se reemplazan los archivos del mismo nombre que contienen.",
+    "explanationCopy": "Los archivos reemplazados no se pueden recuperar. Las carpetas pueden combinarse, y entonces también se reemplazan los archivos del mismo nombre que contienen.",
+    "explanationMove": "Los archivos reemplazados no se pueden recuperar. Una carpeta no se mueve sobre una carpeta existente con el mismo nombre.",
+    "explanationUpload": "Los archivos reemplazados no se pueden recuperar.",
     "replace": "Reemplazar",
     "skip": "Omitir estos"
   }

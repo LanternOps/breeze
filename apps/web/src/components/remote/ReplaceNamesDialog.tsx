@@ -4,6 +4,7 @@ import { Dialog } from '../shared/Dialog';
 import '@/lib/i18n';
 
 type ReplaceNamesDialogProps = {
+  action: 'copy' | 'move' | 'upload';
   /** Names of chosen items that exist in the target folder already. */
   names: string[];
   folder: string;
@@ -13,9 +14,15 @@ type ReplaceNamesDialogProps = {
 };
 
 /** Asked before a copy, a move or an upload that would write over what is in the target folder. */
-export default function ReplaceNamesDialog({ names, folder, onReplace, onSkip, onClose }: ReplaceNamesDialogProps) {
+export default function ReplaceNamesDialog({ action, names, folder, onReplace, onSkip, onClose }: ReplaceNamesDialogProps) {
   const { t } = useTranslation('remote');
   const heading = t('replaceNamesDialog.heading', { count: names.length });
+  // Only a copy merges folders; the device refuses to move one onto another.
+  const explanation = {
+    copy: t('replaceNamesDialog.explanationCopy'),
+    move: t('replaceNamesDialog.explanationMove'),
+    upload: t('replaceNamesDialog.explanationUpload'),
+  }[action];
 
   return (
     <Dialog open={true} onClose={onClose} title={heading} maxWidth="md" className="p-6">
@@ -29,7 +36,7 @@ export default function ReplaceNamesDialog({ names, folder, onReplace, onSkip, o
           <li key={index} className="truncate px-3 py-2 text-sm" title={name}>{name}</li>
         ))}
       </ul>
-      <p className="mt-3 text-sm">{t('replaceNamesDialog.explanation')}</p>
+      <p className="mt-3 text-sm">{explanation}</p>
       <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
         <button
           type="button"

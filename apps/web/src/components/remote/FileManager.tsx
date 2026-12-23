@@ -35,7 +35,7 @@ import { navigateTo as navigateToPage } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isInsideRemoteFolder, wouldReplaceParent,
-  isSameRemoteFolder, isWindowsPath, joinRemotePath, nameComparer } from './filePathUtils';
+  isSameRemoteFolder, isWindowsPath, joinRemotePath, nameComparer, surelyOneName } from './filePathUtils';
 import {
   isUnverifiedWrite,
   uploadFile,
@@ -125,6 +125,9 @@ const outcomeUnknown = (err: unknown): err is ActionError =>
 
 /** The most entries the agent lists. A copy or a move needs all names of its target. */
 const FULL_LISTING_LIMIT = 5000;
+
+/** A Finder alias that leads to a folder is listed as one, and is a file. */
+const isRealFolder = (entry: FileEntry) => entry.type === 'directory' && !entry.isAlias;
 
 function isUnverifiedBody(body: unknown): boolean {
   return typeof body === 'object' && body !== null
@@ -218,7 +221,7 @@ export default function FileManager({
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   /** A copy or a move that waits for an answer: `taken` are the items whose name exists in the folder. */
   const [replaceQuestion, setReplaceQuestion] = useState<{
-    folder: string; names: string[]; answer: (choice: 'replace' | 'skip') => void;
+    action: 'copy' | 'move' | 'upload'; folder: string; names: string[]; answer: (choice: 'replace' | 'skip') => void;
   } | null>(null);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [folderPickerMode, setFolderPickerMode] = useState<'copy' | 'move'>('copy');
@@ -787,17 +790,19 @@ export default function FileManager({
   const sendTo = async <T,>(
     action: 'copy' | 'move' | 'upload',
     chosenFolder: string,
-    items: T[],
-    { nameOf, labelOf = nameOf, problem, send }: {
+    chosen: T[],
+    { nameOf, labelOf = nameOf, problem, isFolder, send }: {
       /** The name the item gets in the folder. */
       nameOf: (item: T) => string;
       /** What the Activity list calls it. */
       labelOf?: (item: T) => string;
       problem?: (folder: string) => string | null;
+      /** For a move: the device does not move a folder onto a folder, so those are left out. */
+      isFolder?: (item: T) => boolean;
       send: (items: T[], folder: string) => void;
     },
   ) => {
-    const refuse = (message: string, detail?: string) => {
+    const refuse = (message: string, detail?: string, items = chosen) => {
       showToast({ type: 'error', message, detail });
       addActivity(action, items.map(labelOf), 'failure', detail ? `${message}\n${detail}` : message);
       setShowActivity(true);
@@ -807,7 +812,7 @@ export default function FileManager({
     // nor the uploads that are left afterwards.
     const uploadsBefore = [...pendingUploads.current.values()];
     let folder = chosenFolder;
-    let present: string[];
+    let present: FileEntry[];
     try {
       const params = new URLSearchParams({ path: chosenFolder, limit: String(FULL_LISTING_LIMIT) });
       const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${params}`);
@@ -820,7 +825,7 @@ export default function FileManager({
       }
       // The device may have followed an alias to the real folder.
       if (typeof json.path === 'string' && json.path) folder = json.path;
-      present = (json.data as FileEntry[]).map((entry) => entry.name);
+      present = json.data as FileEntry[];
     } catch (err) {
       console.error('[FileManager] Failed to read the target folder:', err);
       refuse(t('fileManager.errors.readTarget'), err instanceof Error ? err.message : undefined);
@@ -833,11 +838,18 @@ export default function FileManager({
       refuse(found);
       return;
     }
+    const surely = surelyOneName(folder, osType);
+    const folders = new Set(present.filter(isRealFolder).map((entry) => surely(entry.name)));
+    const stays = (item: T) => isFolder?.(item) === true && folders.has(surely(nameOf(item)));
+    const left = chosen.filter(stays);
+    const items = chosen.filter((item) => !stays(item));
+    if (left.length > 0) refuse(t('fileManager.errors.folderExists'), left.map(nameOf).join('\n'), left);
+    if (items.length === 0) return;
     const comparable = nameComparer(folder, osType);
     const onTheirWay = [...uploadsBefore, ...pendingUploads.current.values()]
       .filter((upload) => isSameRemoteFolder(upload.folder, folder, osType))
       .map((upload) => upload.name);
-    const names = new Set([...present, ...onTheirWay].map(comparable));
+    const names = new Set([...present.map((entry) => entry.name), ...onTheirWay].map(comparable));
     const free: T[] = [];
     const taken: T[] = [];
     for (const item of items) {
@@ -851,6 +863,7 @@ export default function FileManager({
       return;
     }
     setReplaceQuestion({
+      action,
       folder,
       names: taken.map(nameOf),
       answer: (choice) => {
@@ -864,10 +877,12 @@ export default function FileManager({
   const sendInto = (action: 'copy' | 'move', chosenFolder: string) => {
     setShowFolderPicker(false);
     const paths = dialogItems.map((item) => item.path);
+    const folders = new Set(dialogItems.filter(isRealFolder).map((item) => item.path));
     void sendTo(action, chosenFolder, paths, {
       nameOf: getPathBaseName,
       labelOf: (path) => path,
       problem: (folder) => targetProblem(folder, paths),
+      isFolder: action === 'move' ? (path) => folders.has(path) : undefined,
       send: (wanted, folder) => void runBulk(action, wanted, intoFolder(wanted, folder)),
     });
   };
@@ -1606,6 +1621,7 @@ export default function FileManager({
       />
       {replaceQuestion && (
         <ReplaceNamesDialog
+          action={replaceQuestion.action}
           names={replaceQuestion.names}
           folder={replaceQuestion.folder}
           onReplace={() => replaceQuestion.answer('replace')}

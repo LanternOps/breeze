@@ -168,8 +168,7 @@ export function validateFolderName(
   if (name === '.' || name === '..' || /[\u0000-\u001f/\\]/.test(name)) return 'invalid';
   if (windows && (/[<>:"|?*]|[. ]$/.test(name) || isReservedWindowsName(name))) return 'invalid';
 
-  // Windows tells `Straße` and `strasse` apart, so only the case counts there.
-  const comparable = windows ? (value: string) => value.toLowerCase() : nameComparer(parentPath, osType);
+  const comparable = surelyOneName(parentPath, osType);
   const taken = existingNames.some((existing) => comparable(existing) === comparable(name));
   return taken ? 'exists' : null;
 }
@@ -231,6 +230,14 @@ export function nameComparer(path: string, osType?: string): (value: string) => 
   // Windows drops dots and spaces at the end of a name when it opens the file.
   if (isWindowsPath(path)) return (value) => foldDeviceFileName(trimWindowsNames(value));
   return osType === 'macos' || osType === 'darwin' ? foldDeviceFileName : (value) => value;
+}
+
+/**
+ * Like `nameComparer`, for a refusal: Windows tells `Straße` and `strasse`
+ * apart, so only the case counts there.
+ */
+export function surelyOneName(path: string, osType?: string): (value: string) => string {
+  return isWindowsPath(path) ? (value) => value.toLowerCase() : nameComparer(path, osType);
 }
 
 /** A path in the form of `nameComparer`, without a separator at its end but for a POSIX root. */

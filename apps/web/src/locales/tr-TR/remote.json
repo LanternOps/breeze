@@ -283,6 +283,7 @@
       "delete": "Silinemedi",
       "download": "İndirilemedi",
       "downloadTooLarge": "İndirilemeyecek kadar büyük ({{size}}). Dosya tarayıcısı en fazla {{max}} boyutunda dosya aktarır.",
+      "folderExists": "Taşınmadı: hedef klasörde aynı adlı bir klasör zaten var.",
       "intoItself": "Bir klasör kendi içine kopyalanamaz veya taşınamaz.",
       "loadDirectory": "Dizin yüklenemedi",
       "move": "Taşınamadı",
@@ -998,7 +999,9 @@
   "replaceNamesDialog": {
     "heading_one": "Hedef klasörde {{count}} ad zaten var",
     "heading_other": "Hedef klasörde {{count}} ad zaten var",
-    "explanation": "Değiştirilen dosyalar geri getirilemez. Klasörler birleştirilebilir; bu durumda içlerindeki aynı adlı dosyalar da değiştirilir.",
+    "explanationCopy": "Değiştirilen dosyalar geri getirilemez. Klasörler birleştirilebilir; bu durumda içlerindeki aynı adlı dosyalar da değiştirilir.",
+    "explanationMove": "Değiştirilen dosyalar geri getirilemez. Bir klasör, aynı adlı mevcut bir klasörün üzerine taşınmaz.",
+    "explanationUpload": "Değiştirilen dosyalar geri getirilemez.",
     "replace": "Değiştir",
     "skip": "Bunları Atla"
   }
