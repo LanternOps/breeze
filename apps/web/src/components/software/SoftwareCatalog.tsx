@@ -1203,6 +1203,7 @@ export default function SoftwareCatalog() {
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <DeploymentWizard
               initialCatalogId={deployCatalogId}
+              initialCatalogName={catalogItems.find((item) => item.id === deployCatalogId)?.name}
               initialDeviceIds={deployDeviceIds}
               onViewDeployment={handleViewDeployment}
               onViewFleetRequest={handleViewFleetRequest}

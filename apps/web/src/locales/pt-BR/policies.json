@@ -2254,6 +2254,16 @@
         "someSites": "para sites selecionados",
         "someGroups": "para grupos selecionados",
         "someDevices": "para dispositivos selecionados"
+      },
+      "askedPackage": {
+        "title": "“{{name}}” não foi selecionado",
+        "titleNoName": "O pacote que você escolheu não foi selecionado",
+        "notFound": "Ele não está no catálogo de software.",
+        "unread": "Não foi possível carregá-lo, portanto não se sabe se ele pode ser instalado.",
+        "versionsUnread": "Não foi possível carregar as versões, portanto não se sabe se ele pode ser instalado.",
+        "noVersion": "Ele não tem nenhuma versão que possa ser instalada.",
+        "oneOrganization": "Ele pertence a uma única organização, e uma implantação de frota instala apenas pacotes da sua conta de parceiro.",
+        "pickOne": "Escolha na lista o pacote a ser implantado."
       }
     },
     "detectionRulesEditor": {

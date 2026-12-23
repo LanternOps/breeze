@@ -2254,6 +2254,16 @@
         "someSites": "for selected sites",
         "someGroups": "for selected groups",
         "someDevices": "for selected devices"
+      },
+      "askedPackage": {
+        "title": "“{{name}}” was not selected",
+        "titleNoName": "The package you chose was not selected",
+        "notFound": "It is not in the software catalog.",
+        "unread": "It could not be loaded, so it is not known whether it can be installed.",
+        "versionsUnread": "Its versions could not be loaded, so it is not known whether it can be installed.",
+        "noVersion": "It has no version that can be installed.",
+        "oneOrganization": "It belongs to one organization, and a fleet deployment installs only packages of your partner account.",
+        "pickOne": "Pick the package to deploy from the list."
       }
     },
     "detectionRulesEditor": {

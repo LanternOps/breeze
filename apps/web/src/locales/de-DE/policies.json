@@ -2254,6 +2254,16 @@
         "someSites": "für ausgewählte Standorte",
         "someGroups": "für ausgewählte Gruppen",
         "someDevices": "für ausgewählte Geräte"
+      },
+      "askedPackage": {
+        "title": "„{{name}}“ wurde nicht ausgewählt",
+        "titleNoName": "Das gewünschte Paket wurde nicht ausgewählt",
+        "notFound": "Es ist nicht im Softwarekatalog enthalten.",
+        "unread": "Es konnte nicht geladen werden. Ob es installiert werden kann, ist daher nicht bekannt.",
+        "versionsUnread": "Die Versionen konnten nicht geladen werden. Ob es installiert werden kann, ist daher nicht bekannt.",
+        "noVersion": "Es hat keine Version, die installiert werden kann.",
+        "oneOrganization": "Es gehört zu einer einzelnen Organisation, und eine Flottenbereitstellung installiert nur Pakete Ihres Partnerkontos.",
+        "pickOne": "Wählen Sie das bereitzustellende Paket in der Liste aus."
       }
     },
     "detectionRulesEditor": {

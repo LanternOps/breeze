@@ -43,6 +43,8 @@ import { useTargetDeviceCount } from "./deploymentWizard/useTargetDeviceCount";
 import { useDeploymentWindows, windowIsOver } from "./deploymentWizard/useDeploymentWindows";
 import { MaintenanceWindowSelect, MaintenanceWindowStatus } from "./deploymentWizard/MaintenanceWindowPicker";
 import { TargetDeviceCountLine } from "./deploymentWizard/TargetDeviceCountLine";
+import { AskedPackageNotice, type AskedPackageProblem } from "./deploymentWizard/AskedPackageNotice";
+import { readAskedPackage } from "./deploymentWizard/readAskedPackage";
 type WizardStep = "software" | "targets" | "configure" | "review";
 type SoftwareVersionOption = {
   id: string;
@@ -73,6 +75,25 @@ type SoftwareOption = {
    */
   readFailed?: boolean;
 };
+const defaultVersionIdOf = (item: SoftwareOption | undefined) =>
+  (item?.versions.find((version) => version.isLatest) ?? item?.versions[0])?.id ?? "";
+/** A fleet deployment takes only the packages of the partner itself (#13183). */
+const canBeChosen = (item: SoftwareOption, fleetActive: boolean) =>
+  isDeployableSoftware(item) && !(fleetActive && item.orgId !== null);
+/**
+ * The package the wizard starts with. Opened from a package it is that one or
+ * none: another package never takes its place. Opened from none it is the first
+ * one that can be deployed.
+ */
+function startingPackage(
+  options: SoftwareOption[],
+  askedForId: string | undefined,
+  fleetActive: boolean,
+): SoftwareOption | undefined {
+  return options.find(
+    (item) => (!askedForId || item.id === askedForId) && canBeChosen(item, fleetActive),
+  );
+}
 /** Platform buckets the API can serve an install method for. */
 type MethodPlatform = "windows" | "macos";
 /** Map a device's `osType` onto the install-method platform axis. */
@@ -286,6 +307,8 @@ function getSelectedTargetSummary(
 interface DeploymentWizardProps {
   /** When launched from a specific package's Deploy button, preselect it. */
   initialCatalogId?: string;
+  /** Its name, to say which package was asked for when it cannot be read. */
+  initialCatalogName?: string;
   /**
    * Devices to pre-check on the targets step (#2866) — carried over from a
    * device-list bulk selection via the `/software#deploy=<id>,...` hash. The
@@ -317,6 +340,7 @@ function parseFleetResult(data: unknown): FleetCreateResult {
 }
 export default function DeploymentWizard({
   initialCatalogId,
+  initialCatalogName,
   initialDeviceIds,
   onViewDeployment,
   onViewFleetRequest,
@@ -360,6 +384,10 @@ export default function DeploymentWizard({
   const [selectedSoftwareId, setSelectedSoftwareId] = useState<string>("");
   const selectedSoftwareIdRef = useRef(selectedSoftwareId);
   selectedSoftwareIdRef.current = selectedSoftwareId;
+  // The person picked a package: from then on none is chosen for them.
+  const pickedByPersonRef = useRef(false);
+  // Why the package the wizard was opened from is not among the rows that were read.
+  const [askedPackageMissing, setAskedPackageMissing] = useState<"notFound" | "unread" | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string>("");
   // Package-manager deploys pin either the manager's latest, or an exact
   // version (winget only — Homebrew cannot install a specific version).
@@ -458,7 +486,23 @@ export default function DeploymentWizard({
         const catalogPayload = await catalogResponse.json();
         const rawCatalog =
           asList(catalogPayload, 'catalog');
-        const catalogRows = Array.isArray(rawCatalog) ? rawCatalog : [];
+        const catalogRows: unknown[] = Array.isArray(rawCatalog) ? [...rawCatalog] : [];
+        // The list is one page, so the package the wizard was opened from can be
+        // missing from it: read that one by its own id.
+        let missing: "notFound" | "unread" | null = null;
+        if (
+          initialCatalogId &&
+          !catalogRows.some((row) => (row as Record<string, unknown>).id === initialCatalogId)
+        ) {
+          const asked = await readAskedPackage(initialCatalogId);
+          if (outdated()) return;
+          if (asked.status === "sessionEnded") {
+            redirecting = true;
+            return;
+          }
+          if (asked.status === "found") catalogRows.unshift(asked.row);
+          else missing = asked.status;
+        }
         // Versions and package-manager install methods are fetched in parallel:
         // a manager-linked item has zero versions but is still deployable.
         const [versionResults, methodResults] = await Promise.all([
@@ -521,32 +565,18 @@ export default function DeploymentWizard({
           return readFailed ? { ...item, readFailed } : item;
         });
         setSoftwareOptions(normalizedCatalog);
+        setAskedPackageMissing(missing);
       }
       // A repeated read keeps the package the user chose, unless it is gone.
       const chosenId = selectedSoftwareIdRef.current;
       if (chosenId && !normalizedCatalog.some((item) => item.id === chosenId)) {
         setSelectedSoftwareId("");
         setSelectedVersionId("");
-      } else if (normalizedCatalog.length > 0 && !chosenId) {
-        // Preselect the package the user launched from (per-card Deploy), falling
-        // back to the first deployable one when none was passed or it has no version.
-        // When its versions could not be read, choose nothing: another package
-        // must not take its place unnoticed.
-        const launchedFrom = initialCatalogId
-          ? normalizedCatalog.find((item) => item.id === initialCatalogId)
-          : undefined;
-        const firstDeployable = launchedFrom?.readFailed
-          ? undefined
-          : launchedFrom && isDeployableSoftware(launchedFrom)
-            ? launchedFrom
-            : normalizedCatalog.find(isDeployableSoftware);
-        if (firstDeployable) {
-          setSelectedSoftwareId(firstDeployable.id);
-          setSelectedVersionId(
-            firstDeployable.versions.find((version) => version.isLatest)?.id ??
-              firstDeployable.versions[0]?.id ??
-              "",
-          );
+      } else if (!chosenId && !pickedByPersonRef.current) {
+        const start = startingPackage(normalizedCatalog, initialCatalogId, fleetActive);
+        if (start) {
+          setSelectedSoftwareId(start.id);
+          setSelectedVersionId(defaultVersionIdOf(start));
         }
       }
     } catch (err) {
@@ -604,11 +634,25 @@ export default function DeploymentWizard({
   );
   useEffect(() => {
     if (!fleetActive || !selectedSoftware || selectedSoftware.orgId === null) return;
-    const firstPartnerOwned = softwareOptions.find(
-      (item) => item.orgId === null && isDeployableSoftware(item),
-    );
-    setSelectedSoftwareId(firstPartnerOwned?.id ?? "");
-  }, [fleetActive, selectedSoftware, softwareOptions]);
+    // Only a package the wizard chose itself gives way to another one.
+    const replacement = pickedByPersonRef.current
+      ? undefined
+      : startingPackage(softwareOptions, initialCatalogId, true);
+    setSelectedSoftwareId(replacement?.id ?? "");
+    setSelectedVersionId(defaultVersionIdOf(replacement));
+  }, [fleetActive, initialCatalogId, selectedSoftware, softwareOptions]);
+  const askedPackage = initialCatalogId
+    ? softwareOptions.find((item) => item.id === initialCatalogId)
+    : undefined;
+  const askedPackageProblem: AskedPackageProblem | null = !askedPackage
+    ? askedPackageMissing
+    : askedPackage.readFailed
+      ? "versionsUnread"
+      : !isDeployableSoftware(askedPackage)
+        ? "noVersion"
+        : fleetActive && askedPackage.orgId !== null
+          ? "oneOrganization"
+          : null;
   const selectedVersion = useMemo(
     () =>
       selectedSoftware?.versions.find(
@@ -1107,16 +1151,13 @@ export default function DeploymentWizard({
     }
   };
   const resetWizard = () => {
-    const firstDeployable = softwareOptions.find(isDeployableSoftware);
+    pickedByPersonRef.current = false;
+    const start = startingPackage(softwareOptions, initialCatalogId, fleetActive);
     setDeploymentComplete(false);
     setDeploymentCount(1);
     setActiveStepIndex(0);
-    setSelectedSoftwareId(firstDeployable?.id ?? "");
-    setSelectedVersionId(
-      firstDeployable?.versions.find((version) => version.isLatest)?.id ??
-        firstDeployable?.versions[0]?.id ??
-        "",
-    );
+    setSelectedSoftwareId(start?.id ?? "");
+    setSelectedVersionId(defaultVersionIdOf(start));
     setSelectedDevices(new Set());
     setFleetGroupIds([]);
     setFleetOutcome(null);
@@ -1249,6 +1290,13 @@ export default function DeploymentWizard({
                 {i18n.t("policies:software.fleetDeployment.packageNote")}
               </p>
             )}
+            {askedPackageProblem && !selectedSoftware && (
+              <AskedPackageNotice
+                name={askedPackage?.name ?? initialCatalogName}
+                problem={askedPackageProblem}
+                onRetry={() => void fetchData()}
+              />
+            )}
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -1291,6 +1339,7 @@ export default function DeploymentWizard({
                       disabled={!isDeployable}
                       onClick={() => {
                         if (!isDeployable) return;
+                        pickedByPersonRef.current = true;
                         setSelectedSoftwareId(item.id);
                         setSelectedVersionId(defaultVersion?.id ?? "");
                       }}

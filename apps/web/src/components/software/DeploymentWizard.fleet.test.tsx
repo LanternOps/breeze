@@ -106,6 +106,32 @@ describe('DeploymentWizard fleet mode', () => {
     expect(screen.queryByTestId('deployment-fleet-package-note')).not.toBeInTheDocument();
   });
 
+  it('opened from a package of one organization it chooses nothing and says why; the picked one is sent', async () => {
+    h.create.mockResolvedValue({ requestId: REQUEST_ID, warnings: [], organizations: [] });
+    render(<DeploymentWizard initialCatalogId="cat-org" />);
+    const notice = await screen.findByTestId('deployment-asked-package-notice');
+    expect(notice).toHaveTextContent('Org Pkg');
+    expect(notice).toHaveTextContent(/belongs to one organization/i);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Partner Pkg/ }));
+    await toReview();
+    await screen.findByTestId('deployment-fleet-preview-org-o1');
+    fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
+    await waitFor(() => expect(h.create).toHaveBeenCalled());
+    expect(h.create.mock.calls[0][1]).toMatchObject({ softwareVersionId: 'v1' });
+  });
+
+  it('a package the person picked is taken out in fleet mode, not swapped for another', async () => {
+    h.fleet = { eligible: true, active: false };
+    const view = render(<DeploymentWizard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Org Pkg/ }));
+    h.fleet = { eligible: true, active: true };
+    view.rerender(<DeploymentWizard />);
+    await waitFor(() => expect(screen.queryByText('Org Pkg')).not.toBeInTheDocument());
+    await screen.findByRole('button', { name: /Partner Pkg/ });
+    expect(screen.getByText('Select a software package to continue.')).toBeInTheDocument();
+  });
+
   it('the targets step mounts the selector with partner groups only', async () => {
     render(<DeploymentWizard />);
     await toTargets();

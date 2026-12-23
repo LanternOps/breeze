@@ -2254,6 +2254,16 @@
         "someSites": "pour des sites sélectionnés",
         "someGroups": "pour des groupes sélectionnés",
         "someDevices": "pour des appareils sélectionnés"
+      },
+      "askedPackage": {
+        "title": "« {{name}} » n’a pas été sélectionné",
+        "titleNoName": "Le logiciel que vous avez choisi n’a pas été sélectionné",
+        "notFound": "Il ne figure pas dans le catalogue de logiciels.",
+        "unread": "Il n’a pas pu être chargé, et on ne sait donc pas s’il peut être installé.",
+        "versionsUnread": "Ses versions n’ont pas pu être chargées, et on ne sait donc pas s’il peut être installé.",
+        "noVersion": "Il n’a aucune version pouvant être installée.",
+        "oneOrganization": "Il appartient à une seule organisation, et un déploiement de flotte n’installe que les paquets de votre compte partenaire.",
+        "pickOne": "Choisissez dans la liste le logiciel à déployer."
       }
     },
     "detectionRulesEditor": {

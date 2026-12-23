@@ -2254,6 +2254,16 @@
         "someSites": "seçili siteler için",
         "someGroups": "seçili gruplar için",
         "someDevices": "seçili cihazlar için"
+      },
+      "askedPackage": {
+        "title": "“{{name}}” seçilmedi",
+        "titleNoName": "Seçtiğiniz paket seçilmedi",
+        "notFound": "Yazılım kataloğunda yok.",
+        "unread": "Yüklenemediği için kurulup kurulamayacağı bilinmiyor.",
+        "versionsUnread": "Sürümleri yüklenemediği için kurulup kurulamayacağı bilinmiyor.",
+        "noVersion": "Kurulabilecek bir sürümü yok.",
+        "oneOrganization": "Tek bir kuruluşa ait; filo dağıtımı ise yalnızca iş ortağı hesabınızdaki paketleri kurar.",
+        "pickOne": "Dağıtılacak paketi listeden seçin."
       }
     },
     "detectionRulesEditor": {
