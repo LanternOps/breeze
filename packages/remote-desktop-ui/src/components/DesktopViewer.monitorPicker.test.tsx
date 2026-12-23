@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConnectionParams } from '../protocol';
+import type { ConnectionInput } from '../connectionInput';
 import type { RemoteDesktopHost } from '../host';
 import { capabilitiesFor } from '../transports/types';
 
@@ -81,8 +81,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Connects a session whose server answers the exchange with `extra` beside the token. */
-async function connect(extra: Record<string, unknown>) {
+/**
+ * Connects a session whose server answers the exchange with `extra` beside the token.
+ * `authorized`: the page already exchanged the code, so there is no exchange answer to read.
+ */
+async function connect(extra: Record<string, unknown>, kind: ConnectionInput['kind'] = 'deepLink') {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     // A reconnect announces itself here and waits for the answer.
     if (String(url).endsWith('/viewer/ice-servers')) return new Response('{}', { status: 200 });
@@ -109,11 +112,12 @@ async function connect(extra: Record<string, unknown>) {
     };
   });
   // The exchange is deduped per session, so every case has its own.
-  const params: ConnectionParams = {
-    mode: 'desktop', sessionId: `picker-${nextSession++}`, connectCode: 'code', apiUrl: 'https://api.example.test', deviceId: 'd1',
-  };
+  const session = { sessionId: `picker-${nextSession++}`, apiUrl: 'https://api.example.test' };
+  const connection: ConnectionInput = kind === 'deepLink'
+    ? { kind, params: { mode: 'desktop', ...session, connectCode: 'code', deviceId: 'd1' } }
+    : { kind, auth: { ...session, accessToken: 'tok' }, deviceId: 'd1', osType: 'windows' };
   await act(async () => {
-    root.render(<DesktopViewer connection={{ kind: 'deepLink', params }} host={fakeHost()} onDisconnect={() => {}} onError={() => {}} />);
+    root.render(<DesktopViewer connection={connection} host={fakeHost()} onDisconnect={() => {}} onError={() => {}} />);
   });
   return attached(0);
 }
@@ -158,6 +162,13 @@ describe('DesktopViewer display picker (#15033)', () => {
 
     act(() => pickerButtons()[1]!.click());
     expect(control.sent).toContainEqual({ type: 'switch_monitor', value: 1 });
+  });
+
+  it('shows the picker when the page already exchanged the code', async () => {
+    const control = await connect({}, 'authorized');
+    expect(types(control)).toContain('list_monitors');
+    act(() => control.receive({ type: 'monitors', monitors: DISPLAYS }));
+    expect(pickerButtons()).toHaveLength(2);
   });
 
   it('shows no picker when the device reports one display', async () => {
