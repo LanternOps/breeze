@@ -9,6 +9,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { currencyLabel, currencyOptions } from '../../lib/currencies';
 import { showToast } from '../shared/Toast';
 import { Drawer } from '../shared/Drawer';
+import { ErrorState } from '../shared/states/ErrorState';
 import WorkTypesCard, { type WorkTypesCardHandle } from '../settings/WorkTypesCard';
 import type { WorkTypeOption } from '../shared/WorkTypeSelect';
 import ArchiveBillingProfileDialog from './ArchiveBillingProfileDialog';
@@ -42,6 +43,7 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
   const canWrite = hasWriteGrant && canManagePartnerWide;
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
+  const [workTypesFailed, setWorkTypesFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -84,7 +86,8 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
     } catch { setFailed(true); } finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  const acceptWorkTypes = useCallback((types: WorkTypeOption[]) => setWorkTypes(types), []);
+  const acceptWorkTypes = useCallback((types: WorkTypeOption[]) => { setWorkTypes(types); setWorkTypesFailed(false); }, []);
+  const workTypesUnread = useCallback(() => setWorkTypesFailed(true), []);
   const edit = (p: Profile, clone = false) => {
     setOriginal(p); setDraft({ ...p, name: clone ? '' : p.name, rules: p.rules.map(rule => ({ ...rule })), aiRates: p.aiRates.map(rate => ({ ...rate })) });
     setCloneId(clone ? p.id : null);
@@ -169,6 +172,7 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
       <button className={buttonClass} data-testid="billing-profile-create" disabled={busy || !canWrite} onClick={create}>{t('rates.create')}</button></div>
     {!canWrite && <p className="mt-4 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="billing-rates-readonly">{hasWriteGrant ? t('rates.readOnlyNoPartnerWideNotice') : t('rates.readOnlyNotice')}</p>}
     {loading ? <p role="status" className="mt-4 text-sm">{t('common:states.loading')}</p> : failed ? <div role="alert" className="mt-4"><p>{t('rates.loadError')}</p><button className={buttonClass} data-testid="billing-rates-retry" onClick={() => void load()}>{t('common:actions.retry')}</button></div> : profiles.filter(p => p.isActive).length === 0 ? <p className="mt-4 text-sm text-muted-foreground">{t('rates.empty')}</p> : <div className="mt-5 overflow-x-auto">
+      {workTypesFailed && <div className="mb-3"><ErrorState size="sm" testId="billing-rates-work-types-missing" title={t('rates.workTypesMissing')} onRetry={() => void workTypeManager.current?.reload()} /></div>}
       <table className="w-full text-left text-sm"><thead className="border-b text-muted-foreground"><tr>
         <th scope="col" className="p-3">{t('rates.profile')}</th><th scope="col" className="p-3">{t('rates.allOtherWork')}</th>
         {activeTypes.map(type => <th key={type.id} scope="col" className="p-3">{!canWrite ? type.name : <details><summary className="cursor-pointer rounded py-2 focus-visible:ring-2 focus-visible:ring-ring" data-testid={`billing-work-type-menu-${type.id}`}>{type.name}</summary><div className="flex flex-col gap-2 py-2">
@@ -193,7 +197,7 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
     </div>}
     {archiving && <ArchiveBillingProfileDialog profile={archiving} onClose={() => setArchiving(null)}
       onConfirm={() => { setArchiving(null); void rowAction(archiving, true); }} />}
-    <WorkTypesCard ref={workTypeManager} onLoad={acceptWorkTypes} readOnly={!canWrite} />
+    <WorkTypesCard ref={workTypeManager} onLoad={acceptWorkTypes} onLoadFailed={workTypesUnread} readOnly={!canWrite} />
     <Drawer open={draft !== null} onClose={() => setDraft(null)} title={cloneId ? t('rates.clone') : draft?.id ? t('rates.edit') : t('rates.create')} closeDisabled={busy} dataTestId="billing-profile-drawer" width="max-w-xl">
       {draft && <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void save(); }}>
         <div className="flex-1 overflow-y-auto px-5 py-4" data-testid="billing-profile-drawer-body">

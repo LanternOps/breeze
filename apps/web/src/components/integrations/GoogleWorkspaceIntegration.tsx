@@ -20,6 +20,7 @@ import { StateRegion } from "../shared/states/StateRegion";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import MaturityBadge from "../shared/MaturityBadge";
+import { OrgRequiredGate } from "../shared/OrgRequiredGate";
 
 type Connection = {
   connected: boolean;
@@ -28,6 +29,9 @@ type Connection = {
   serviceAccountEmail?: string;
   status?: string;
   lastVerifiedAt?: string | null;
+  lastProbeStatus?: "ok" | "failed" | "unavailable" | null;
+  lastProbeError?: string | null;
+  lastProbeAt?: string | null;
 };
 
 type SaveState = {
@@ -35,13 +39,16 @@ type SaveState = {
   message?: string;
 };
 
+/** A Workspace belongs to one organization, so nothing is read or offered without one. */
 export default function GoogleWorkspaceIntegration() {
   const { t } = useTranslation("integrations");
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   return (
-    <StateRegion key={currentOrgId ?? "none"} label={t("googleWorkspaceIntegration.googleWorkspace")}>
-      <GoogleWorkspaceCard orgId={currentOrgId} />
-    </StateRegion>
+    <OrgRequiredGate description={t("googleWorkspaceIntegration.chooseOrganization")}>
+      <StateRegion key={currentOrgId ?? "none"} label={t("googleWorkspaceIntegration.googleWorkspace")}>
+        <GoogleWorkspaceCard orgId={currentOrgId} />
+      </StateRegion>
+    </OrgRequiredGate>
   );
 }
 
@@ -63,6 +70,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
 
   const isConnected = !!connection?.connected;
+  const needsAttention = isConnected && connection?.lastProbeStatus === "failed";
   // The stored key belongs to the domain and admin it was entered for: with
   // either one edited it has to be pasted again (the server refuses otherwise).
   const same = (value: string, stored?: string | null) =>
@@ -242,7 +250,14 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
           "googleWorkspaceIntegration.connectAWorkspaceDomainSoTheAIAssistant2",
         )}
         actions={
-          loadError ? undefined : isConnected ? (
+          loadError ? undefined : needsAttention ? (
+            <span
+              data-testid="google-workspace-needs-attention"
+              className="inline-flex items-center gap-1.5 rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1 text-xs text-destructive"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" /> {t("googleWorkspaceIntegration.needsAttention")}
+            </span>
+          ) : isConnected ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
@@ -265,6 +280,21 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
         />
       ) : (
       <>
+      {needsAttention && (
+        <div
+          role="alert"
+          data-testid="google-workspace-probe-failed"
+          className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+        >
+          <p>
+            {connection?.lastProbeAt
+              ? t("googleWorkspaceIntegration.checkFailedAt", { time: formatDateTime(connection.lastProbeAt) })
+              : t("googleWorkspaceIntegration.checkFailed")}
+          </p>
+          {connection?.lastProbeError && <p className="mt-1 break-words">{connection.lastProbeError}</p>}
+        </div>
+      )}
+
       {/* Connection card */}
       <div className="rounded-xl border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">

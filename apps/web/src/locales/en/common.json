@@ -1197,7 +1197,8 @@
           "companyLinksUnverified": "Confirm company links for this PSA instance.",
           "invalidConfig": "The saved alert ticket settings are not valid. Review and save them again.",
           "unsupportedProvider": "Alert tickets are not available for this PSA provider.",
-          "credentialsUnusable": "This connection's credentials are incomplete or unreadable. Edit the connection and re-enter them."
+          "credentialsUnusable": "This connection's credentials are incomplete or unreadable. Edit the connection and re-enter them.",
+          "connectionPaused": "This connection is paused, so no new alert tickets are created. Resume the connection to create them again."
         },
         "fields": {
           "enabled": "Enable alert tickets",
@@ -1373,7 +1374,9 @@
         "title": "PSA Connections",
         "allOrgs": "All orgs",
         "partnerWideTitle": "Partner-wide connection — shared by every organization",
-        "partnerWideLocked": "Partner-wide connection — requires full partner organization access to modify"
+        "partnerWideLocked": "Partner-wide connection — requires full partner organization access to modify",
+        "pauseHelp": "Pause stops new alert tickets. Tickets that already exist are still updated and closed, and testing and company import still work. After Resume, alerts from the pause get their tickets if they are still open and not older than the look-back window of the alert ticket settings.",
+        "pauseHelpNoTickets": "These connections create no alert tickets, so Pause stops nothing. Testing and company import still work."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1416,7 +1419,8 @@
           "successTitle": "Connection successful",
           "testing": "Testing {{name}}",
           "title": "Connection Test Result",
-          "verifyHelp": "Check this connection's server address, credentials and API permissions."
+          "verifyHelp": "Check this connection's server address, credentials and API permissions.",
+          "ticketsNotResumed": "The credentials work, but alert tickets are still paused. Test the connection again to resume them."
         },
         "title": "PSA Integrations"
       },
@@ -1438,7 +1442,8 @@
         "searchPlaceholder": "Search tickets",
         "ticketCount": "{{filtered}} of {{total}} tickets",
         "title": "Alert tickets",
-        "unlinked": "Unlinked"
+        "unlinked": "Unlinked",
+        "loadFailed": "The alert tickets could not be loaded"
       },
       "PsaAlertTicketingActivity": {
         "title": "Ticket activity",
