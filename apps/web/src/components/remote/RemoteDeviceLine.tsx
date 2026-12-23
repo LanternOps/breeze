@@ -1,7 +1,10 @@
 import type { JSX, ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { deviceDisplayLabel, deviceSecondaryHostname } from '@/lib/deviceDisplayLabel';
 import { EntityLink } from '../shared/EntityLink';
+import { useRemoteDevice } from './useRemoteDevice';
+import '@/lib/i18n';
 
 interface RemoteDeviceLineProps {
   deviceId: string;
@@ -44,5 +47,27 @@ export function RemoteDeviceLine({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The same line for a page that knows only the device's id. While the device is
+ * read it draws nothing. A device that cannot be read keeps its link, without
+ * its name: the page itself goes on.
+ */
+export function RemoteDeviceHeader({ deviceId, className }: { deviceId: string | null; className?: string }): JSX.Element | null {
+  const { t } = useTranslation('common');
+  const { data, error } = useRemoteDevice(deviceId);
+  if (!deviceId || (!data && !error)) return null;
+  return (
+    <RemoteDeviceLine
+      deviceId={deviceId}
+      displayName={data?.displayName}
+      hostname={data?.hostname}
+      fallback={t('labels.device')}
+      orgId={data?.orgId}
+      orgName={data?.orgName}
+      className={className}
+    />
   );
 }

@@ -4,6 +4,8 @@ import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '@/lib/apiError';
 import { AGENT_MOVED, runRestartSchedule, statusError, type RestartRun } from '@/lib/agentMoved';
+import { EntityLink } from '../shared/EntityLink';
+import { RemoteDeviceHeader } from './RemoteDeviceLine';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -428,7 +430,13 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           <Globe className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="text-sm font-medium">{t('proxyTunnelPage.title')}</span>
           <span className="text-muted-foreground">·</span>
-          <span className="truncate font-mono text-xs text-muted-foreground">{target || '—'}</span>
+          {assetId && target ? (
+            <EntityLink kind="networkDevice" id={assetId} name={target} tone="muted" className="font-mono text-xs" />
+          ) : (
+            <span className="truncate font-mono text-xs text-muted-foreground">{target || '—'}</span>
+          )}
+          {/* The device whose agent carries the connection. */}
+          <RemoteDeviceHeader deviceId={sessionFields?.deviceId ?? null} />
           {/* A badge left showing "Connected" here would be stale once the row is
               actually terminal or idle-expired — the overlay below is the source
               of truth in that case, so the badge steps aside for it. Likewise

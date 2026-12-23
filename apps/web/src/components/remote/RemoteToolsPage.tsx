@@ -29,6 +29,7 @@ import { isUnverifiedWrite, UnverifiedOperationError } from './fileOperations';
 import RegistryEditor, { type RegistryExpectedValue, type RegistryShownValue, type RegistryValue } from './RegistryEditor';
 import RemoteTerminal from './RemoteTerminal';
 import FileManager from './FileManager';
+import { RemoteDeviceLine } from './RemoteDeviceLine';
 import ConnectDesktopButton, { type RemoteToolOption } from './ConnectDesktopButton';
 import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
 import { showToast } from '@/components/shared/Toast';
@@ -68,6 +69,8 @@ type DeviceOs = 'windows' | 'macos' | 'linux';
 
 type DeviceApiResponse = {
   hostname: string;
+  orgId?: string | null;
+  orgName?: string | null;
   displayName?: string | null;
   osType?: string | null;
   isHeadless?: boolean;
@@ -385,7 +388,8 @@ export default function RemoteToolsPage({
   // placeholder (the terminal address knows only the id).
   const [deviceOsLabel, setDeviceOsLabel] = useState<string | null>(null);
   const [deviceError, setDeviceError] = useState<LoadError | null>(null);
-  const [deviceRead, setDeviceRead] = useState(false);
+  /** Who the device is, once it has been read. */
+  const [deviceRecord, setDeviceRecord] = useState<Pick<DeviceApiResponse, 'displayName' | 'hostname' | 'orgId' | 'orgName'> | null>(null);
   const [isHeadless, setIsHeadless] = useState(false);
   const [desktopAccess, setDesktopAccess] = useState<DesktopAccessState | null>(null);
   const [remoteAccessPolicy, setRemoteAccessPolicy] = useState<RemoteAccessPolicy | null>(null);
@@ -505,7 +509,7 @@ export default function RemoteToolsPage({
       setResolvedDeviceOs(normalizeDeviceOs(data.osType));
       setDeviceOsLabel(isKnownOs(data.osType) ? formatDeviceOs(normalizeDeviceOs(data.osType)) : null);
       setDeviceError(null);
-      setDeviceRead(true);
+      setDeviceRecord({ displayName: data.displayName, hostname: data.hostname, orgId: data.orgId, orgName: data.orgName });
       setIsHeadless(data.isHeadless === true);
       setDesktopAccess(data.desktopAccess ?? null);
       setRemoteAccessPolicy(data.remoteAccessPolicy ?? null);
@@ -1073,10 +1077,12 @@ export default function RemoteToolsPage({
           <Monitor className="h-5 w-5 text-primary" />
           <div>
             <h1 className="text-lg font-semibold">{t('remoteToolsPage.title')}</h1>
-            {(deviceRead || !deviceError) && (
-              <p className="text-sm text-muted-foreground">
-                {deviceOsLabel ? `${resolvedDeviceName} (${deviceOsLabel})` : resolvedDeviceName}
-              </p>
+            {deviceRecord ? (
+              <RemoteDeviceLine deviceId={deviceId} {...deviceRecord} fallback={resolvedDeviceName}>
+                {deviceOsLabel && <span>({deviceOsLabel})</span>}
+              </RemoteDeviceLine>
+            ) : !deviceError && (
+              <p className="text-sm text-muted-foreground">{resolvedDeviceName}</p>
             )}
           </div>
         </div>

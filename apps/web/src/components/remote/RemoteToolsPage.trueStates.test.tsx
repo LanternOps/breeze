@@ -493,6 +493,19 @@ describe('RemoteToolsPage actions whose outcome is not known', () => {
 });
 
 describe('RemoteToolsPage device', () => {
+  it('names the device and its organization as links', async () => {
+    on((url) => (url.pathname === '/devices/device-1'
+      ? answer({ hostname: 'pc-9', displayName: 'Front desk', osType: 'windows', orgId: 'org-1', orgName: 'Contoso' })
+      : undefined));
+    open('processes');
+    const org = await screen.findByRole('link', { name: 'Contoso' });
+    expect(org).toHaveAttribute('href', '/organizations/org-1');
+    const line = within(screen.getByTestId('remote-device-line'));
+    expect(line.getByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/device-1');
+    expect(line.getByText('pc-9')).toBeInTheDocument();
+    expect(line.getByText('(Windows)')).toBeInTheDocument();
+  });
+
   it('says that the device could not be read, and reads it again', async () => {
     let status = 500;
     on((url) => (url.pathname === '/devices/device-1' ? (status === 200 ? answer({ hostname: 'host-real', osType: 'linux' }) : answer({ error: 'Database is busy.' }, status)) : undefined));
@@ -502,7 +515,7 @@ describe('RemoteToolsPage device', () => {
     expect(error).toHaveTextContent('Database is busy.');
     status = 200;
     fireEvent.click(screen.getByTestId('remote-tools-device-error-retry'));
-    expect(await screen.findByText('host-real (Linux)')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'host-real' })).toBeInTheDocument();
     expect(screen.queryByTestId('remote-tools-device-error')).toBeNull();
   });
 });

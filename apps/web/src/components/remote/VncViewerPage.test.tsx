@@ -182,6 +182,44 @@ const waitForRfb = async (count: number) =>
  * (401/403/409/429). noVNC reports that as a non-clean `disconnect` with no
  * preceding `connect`; the HTTP status is never visible to the page.
  */
+const serveDevice = () => {
+  const before = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+    if (url === `/tunnels/${TUNNEL_ID}` && !opts?.method) return makeResponse({ deviceId: 'device-1' });
+    if (url === '/devices/device-1') {
+      return makeResponse({ id: 'device-1', hostname: 'mac-07', displayName: 'Reception', orgId: 'org-1', orgName: 'Contoso' });
+    }
+    return before(url, opts);
+  });
+};
+
+describe('VncViewerPage says which device it is', () => {
+  it('names the device and its organization as links, and leads back to the device', async () => {
+    serveDevice();
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Reception' })).toHaveAttribute('href', '/devices/device-1');
+    expect(screen.getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByText('mac-07')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back/i })).toHaveAttribute('href', '/devices/device-1');
+  });
+
+  it('Disconnect leads back to the device', async () => {
+    serveDevice();
+    renderPage();
+    await screen.findByRole('link', { name: 'Reception' });
+    await userEvent.click(screen.getAllByRole('button', { name: /disconnect/i })[0]!);
+    expect(navigations).toEqual(['/devices/device-1']);
+    expect(tunnelDeleteCount()).toBe(1);
+  });
+
+  it('Disconnect does not wait for a device that is not known', async () => {
+    renderPage();
+    await waitForRfb(1);
+    await userEvent.click(screen.getAllByRole('button', { name: /disconnect/i })[0]!);
+    expect(navigations).toEqual(['/remote']);
+  });
+});
+
 describe('VncViewerPage rejected handshake', () => {
   it('mints one ticket and opens exactly one tunnel socket on mount', async () => {
     renderPage();
@@ -403,6 +441,9 @@ describe('VncViewerPage ticket slot URL', () => {
     expect(MockRfb.instances[0]!.url).toBe(
       `ws://localhost:3000/api/v1/tunnel-ws/${TUNNEL_ID}/ws?ticket=VTKT-9`,
     );
-    expect(fetchMock.mock.calls).toEqual([[`/tunnels/${TUNNEL_ID}/ws-ticket`, { method: 'POST' }]]);
+    // Besides the page's read of its own tunnel.
+    expect(fetchMock.mock.calls.filter(([url]) => url !== `/tunnels/${TUNNEL_ID}`)).toEqual([
+      [`/tunnels/${TUNNEL_ID}/ws-ticket`, { method: 'POST' }],
+    ]);
   });
 });

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, RefreshCw, X } from 'lucide-react';
 import VncViewer, { type VncDisconnectInfo } from './VncViewer';
+import { entityHref } from '../shared/EntityLink';
 import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner, parseSlotUrl } from '@/lib/agentOwnerFetch';
 import { AGENT_MOVED_CLOSE_CODE, runRestartSchedule, statusError, type RestartRun } from '@/lib/agentMoved';
 import { extractApiError } from '@/lib/apiError';
-import { ErrorState, StateRegion } from '@/components/shared/states';
+import { ErrorState, StateRegion, readBody, useRead } from '@/components/shared/states';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
+import { RemoteDeviceHeader } from './RemoteDeviceLine';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -45,6 +47,15 @@ export default function VncViewerPage({ tunnelId }: Props) {
   const moveRunRef = useRef<RestartRun | null>(null);
   const moveTokenRef = useRef<{ cancelled: boolean } | null>(null);
   const moveDeviceIdRef = useRef<string | null>(null);
+
+  // Which device this is: the way back, and the header. The session does not
+  // wait for it; a device that is not known leaves the way back at /remote.
+  const tunnel = useRead(`/tunnels/${tunnelId}`, async (path, signal) =>
+    readBody<{ deviceId?: unknown }>(await fetchWithAuth(path, { signal })),
+  );
+  const deviceId = typeof tunnel.data?.deviceId === 'string' ? tunnel.data.deviceId : null;
+  if (deviceId) moveDeviceIdRef.current = deviceId;
+  const backHref = deviceId ? entityHref('device', deviceId) : '/remote';
 
   // `t` must NOT be an effect dependency. react-i18next hands back a NEW `t`
   // identity on `languageChanged`, and `scheduleStoredLocaleAfterHydration()`
@@ -119,8 +130,8 @@ export default function VncViewerPage({ tunnelId }: Props) {
     if (leftRef.current) return;
     leftRef.current = true;
     void release();
-    window.location.href = '/remote';
-  }, [release, cancelMove]);
+    window.location.href = backHref;
+  }, [release, cancelMove, backHref]);
 
   // Opens a NEW tunnel for the same device and goes to its page. Throws with the
   // server's reason; does nothing more once `token` was cancelled.
@@ -250,10 +261,11 @@ export default function VncViewerPage({ tunnelId }: Props) {
 
   return (
     <div className="flex h-full flex-col bg-black">
-      <div className="flex items-center justify-between border-b border-gray-800 bg-gray-950 px-4 py-2">
-        <div className="flex items-center gap-3">
+      {/* Always dark, so the shared parts in it take their dark colours. */}
+      <div className="dark flex items-center justify-between gap-4 border-b border-gray-800 bg-gray-950 px-4 py-2">
+        <div className="flex min-w-0 items-center gap-3">
           <a
-            href="/remote"
+            href={backHref}
             className="flex items-center gap-1.5 text-sm text-gray-400 hover:text-white transition"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -264,6 +276,7 @@ export default function VncViewerPage({ tunnelId }: Props) {
             {t('vncViewerPage.sessionTitle')}
           </span>
           <span className="text-xs text-gray-500">{tunnelId.slice(0, 8)}</span>
+          <RemoteDeviceHeader deviceId={deviceId} />
         </div>
         <div className="flex items-center gap-2">
           <button
