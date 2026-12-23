@@ -339,6 +339,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const inputClosuresRef = useRef(0);
   const unsentKeysRef = useRef(new UnsentKeys());
   const getInputSenderRef = useRef<() => unknown>(() => null);
+  /** Says that something did not arrive, also over a paste or clipboard line, which would hide it. */
+  const sayLost = useCallback((text: string) => {
+    setPasteNotice(null);
+    setInputNotice(text);
+  }, []);
   // What was already said in the current hold: one line per hold, not one per event.
   const saidInHoldRef = useRef(new Set<PlainStringKey>());
   /** Whether the operator expects input to arrive: not in view only, and not once the session is over. */
@@ -347,7 +352,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const sayHeld = useCallback((text: PlainStringKey) => {
     if (!expectsInput() || !webrtcRef.current || saidInHoldRef.current.has(text)) return;
     saidInHoldRef.current.add(text);
-    setInputNotice(stringsRef.current[text]);
+    sayLost(stringsRef.current[text]);
   }, []);
   const endForRef = useRef<(reason: EndedReason) => void>(() => {});
   /** Whether input must stay local: always false on the native viewer. */
@@ -402,6 +407,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // so an attempt whose handshake the server refused is dead the moment it is
   // refused — anything it reports afterwards must not touch the live attempt.
   const wsAttemptRef = useRef(0);
+  /** The WebSocket attempt that a switch to another transport replaced. */
+  const wsSwitchedAwayRef = useRef<number | null>(null);
   const vncAttemptRef = useRef(0);
 
   // VNC session + tunnel lifecycle
@@ -998,6 +1005,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     webrtcAttemptsRef.current.invalidate();
     vncAttemptRef.current += 1;
     vncLoginRef.current = null;
+    wsSwitchedAwayRef.current = wsAttemptRef.current;
     wsAttemptRef.current += 1;
     const prevVnc = vncSessionRef.current;
     vncSessionRef.current = null;
@@ -1247,8 +1255,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         enterSessionEndedRef.current(strings.endedAgentMoved);
       },
       onInputLost: () => {
-        // With view only on, the operator stopped it.
-        if (!isStale() && !viewOnlyRef.current) setInputNotice(strings.inputLost);
+        // Also when a switch to another transport cut a paste short: that session goes on.
+        if ((!isStale() || wsSwitchedAwayRef.current === attempt) && expectsInput()) sayLost(strings.inputLost);
       },
       onError: (rawMessage) => {
         if (isStale()) return;
@@ -1610,6 +1618,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // #11838: a new session, or this window reused for a new deep link.
     iceBudgetRef.current.newSession();
     cameToVncByItselfRef.current = false;
+    wsSwitchedAwayRef.current = null;
     saidInHoldRef.current.clear();
     userDisconnectRef.current = false;
     // #12129: a hang-up still in flight belongs to the previous session.
@@ -2058,7 +2067,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           case 'sas_result':
             if (!msg.ok) {
               console.warn('SAS failed:', msg.error);
-              setInputNotice(stringsRef.current.sasFailed);
+              sayLost(stringsRef.current.sasFailed);
             }
             if (msg.ok && msg.verificationSupported && !msg.verified) {
               console.warn('SAS request was sent but secure-desktop transition was not observed');
@@ -2067,7 +2076,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           case 'lock_result':
             if (!msg.ok) {
               console.warn('Lock workstation failed:', msg.error);
-              setInputNotice(stringsRef.current.lockFailed);
+              sayLost(stringsRef.current.lockFailed);
             }
             break;
           case 'block_local_input_result': {
@@ -2663,7 +2672,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // are dropped (they used to arrive as a left click).
     const button = mouseButtonName(e.button, { extraButtons: reliableInput.extended().extraButtons });
     if (!button) {
-      setInputNotice(strings.mouseButtonNotSent);
+      sayLost(strings.mouseButtonNotSent);
       return;
     }
     // #11754: a press mapped against the old size would land in the wrong
@@ -3310,7 +3319,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       return true;
     }
     console.warn('Ctrl+Alt+Del (SAS) requires WebRTC transport');
-    setInputNotice(strings.sasFailed);
+    sayLost(strings.sasFailed);
     return false;
   }, [strings, refuseBlockedInput]);
 
@@ -3322,7 +3331,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       ch.send(JSON.stringify({ type: 'lock_workstation' }));
     } else {
       console.warn('Lock workstation requires WebRTC transport');
-      setInputNotice(strings.lockFailed);
+      sayLost(strings.lockFailed);
     }
   }, [strings, refuseBlockedInput]);
 
@@ -3756,7 +3765,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
               ref={imeInputRef}
               capture={composition}
               blocked={inputBlocked}
-              onDropped={() => sayHeld('inputWaitsForPicture')}
+              onDropped={() => sayHeld(inputBlocked() ? 'inputWaitsForPicture' : 'textTypedTooEarly')}
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               onFocus={handleInputFocus}

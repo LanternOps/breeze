@@ -1228,6 +1228,14 @@ exports[`notices > some input was refused by the server 1`] = `
 ]
 `;
 
+exports[`notices > text begun before the picture 1`] = `
+[
+  "span[title]: Not sent. Type it again.",
+  "span: Not sent. Type it again.",
+  "textarea[aria-label]: Keyboard input to the remote computer",
+]
+`;
+
 exports[`notices > typed text dropped by a change of the mode 1`] = `
 [
   "span[title]: Typed text was not sent — the keyboard mode changed while you were composing.",

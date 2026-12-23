@@ -532,6 +532,15 @@ Object.assign(noticeScenarios, {
     await act(async () => { fireEvent.keyDown(s.video(), { key: 'F4', code: 'F4', altKey: true }); });
     return added(s.before);
   },
+  'text begun before the picture': async () => {
+    const s = await beforeThePicture();
+    await typesText(s.peers[0]);
+    const input = screen.getByTestId('ime-capture');
+    await act(async () => { fireEvent.compositionStart(input); });
+    await s.picture();
+    await act(async () => { fireEvent.compositionEnd(input, { data: 'é' }); });
+    return added(s.before);
+  },
   'paste: stopped by a new picture': async () => {
     let answer!: (text: string) => void;
     const s = await beforeThePicture({ readPasteText: () => new Promise((r) => { answer = r; }) });

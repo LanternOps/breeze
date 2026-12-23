@@ -197,6 +197,7 @@ export const en = {
   inputWaitsForPicture: 'Nothing is sent to the remote until the picture appears.',
   clickWaitsForPicture: 'One moment: the picture is changing. Click again.',
   keyHeldTooEarly: 'Not sent. Let go of all keys, then press them again.',
+  textTypedTooEarly: 'Not sent. Type it again.',
   mouseButtonNotSent: 'This mouse button does not work on the remote.',
   inputLost: 'Some input did not arrive. Check what was typed.',
   sasFailed: 'Ctrl+Alt+Del did not work on the remote.',

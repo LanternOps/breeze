@@ -46,6 +46,15 @@ afterEach(async () => {
 
 const NATIVE = { kind: 'tauri', transports: { websocketFallback: true, vncSwitch: true } } as const;
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const realSetTimeout = globalThis.setTimeout;
+/** For what no fake timer drives: the clipboard makes a hash before it goes on. */
+async function untilLine(text: string) {
+  for (let i = 0; i < 400 && line() !== text; i++) {
+    await act(async () => { await new Promise((r) => { realSetTimeout(r, 5); }); });
+    await advance(1);
+  }
+  expect(line()).toBe(text);
+}
 const click = (el: Element) => act(async () => { fireEvent.click(el); });
 /** The red line in the toolbar. */
 const line = () => document.querySelector('span.text-red-400')?.textContent ?? null;
@@ -58,16 +67,17 @@ const more = async (testId: string) => {
   await click(screen.getByTestId(testId));
 };
 
-async function webSocket(over: Partial<RemoteDesktopHost> = {}) {
+async function webSocket(over: Partial<RemoteDesktopHost> = {}, osType = 'windows') {
   mocks.connectWebRTC.mockResolvedValue(null);
-  const view = await renderViewer(DesktopViewer, { connection: deepLink(), host: fakeHost({ ...NATIVE, ...over }).host });
+  const { host, closeWindow } = fakeHost({ ...NATIVE, ...over });
+  const view = await renderViewer(DesktopViewer, { connection: deepLink(), host });
   await advance(0);
   const socket = FakeSocket.all[0];
   const message = (body: object) => act(async () => { socket.receive(JSON.stringify(body)); });
   await act(async () => { socket.open(); });
-  await message({ type: 'connected', device: { hostname: 'PC-1', osType: 'windows' } });
+  await message({ type: 'connected', device: { hostname: 'PC-1', osType } });
   const events = () => socket.sent.filter((m) => m.type === 'input').map((m) => (m.event as { type: string }).type);
-  return { ...view, socket, message, events, canvas: view.container.querySelector('canvas')! };
+  return { ...view, closeWindow, socket, message, events, canvas: view.container.querySelector('canvas')! };
 }
 
 async function webRTC(over: Partial<RemoteDesktopHost> = {}) {
@@ -137,8 +147,8 @@ describe('the server refused some input (WebSocket)', () => {
 });
 
 describe('a paste over the WebSocket', () => {
-  const pasting = async () => {
-    const s = await webSocket({ readPasteText: async () => 'x'.repeat(100) });
+  const pasting = async (osType?: string) => {
+    const s = await webSocket({ readPasteText: async () => 'x'.repeat(100) }, osType);
     await click(screen.getByText(en.pasteText));
     await advance(100);
     expect(s.events().length).toBeGreaterThan(2);
@@ -157,6 +167,25 @@ describe('a paste over the WebSocket', () => {
     s.socket.readyState = FakeSocket.CLOSED;
     await advance(200);
   };
+
+  it('says nothing when the operator closes the window in the middle', async () => {
+    const s = await pasting();
+    await s.closeWindow();
+    await act(async () => { s.socket.drop(); });
+    expect(line()).toBeNull();
+  });
+
+  it('says it when the operator switches to another transport in the middle', async () => {
+    const s = await pasting('macos');
+    const peers = stubWebRTC(mocks.connectWebRTC);
+    await click(screen.getByTitle(en.switchTransport));
+    const options = screen.getAllByText('WebRTC');
+    await click(options[options.length - 1]);
+    await advance(0);
+    expect(peers).toHaveLength(1);
+    expect(s.socket.close).toHaveBeenCalled();
+    expect(line()).toBe(en.inputLost);
+  });
 
   it('says it when keys typed meanwhile cannot be sent after it', async () => {
     const s = await pasting();
@@ -328,6 +357,16 @@ describe('input before the picture is there', () => {
       expect(line()).toBe(en.inputWaitsForPicture);
     });
 
+    it('a composition that ends only after the picture appeared', async () => {
+      const s = await typing();
+      await act(async () => { press(s.ime, 'x'); fireEvent.compositionStart(s.ime); });
+      expect(line()).toBe(en.inputWaitsForPicture);
+      await s.picture();
+      await act(async () => { fireEvent.compositionEnd(s.ime, { data: 'é' }); });
+      expect(line()).toBe(en.textTypedTooEarly);
+      expect(s.peer.control.sent.some((m) => m.type === 'type_text')).toBe(false);
+    });
+
     it('text without a composition', async () => {
       const { ime } = await typing();
       await insert(ime, null);
@@ -371,9 +410,23 @@ describe('a paste that the viewer stops itself', () => {
     await act(async () => { fireEvent.keyDown(s.video(), { key: 'v', code: 'KeyV', ctrlKey: true }); });
     await s.track();
     await act(async () => { read('copied here'); });
-    for (let i = 0; i < 20; i++) await advance(100);
+    await untilLine(en.pasteStopped);
     expect(inputTypes(s.peer)).toEqual([]);
+  });
+
+  it('its line does not hide the one for a click after it', async () => {
+    let answer!: (text: string) => void;
+    const s = await gated({ readPasteText: () => new Promise((r) => { answer = r; }) });
+    await s.picture();
+    await click(screen.getByText(en.pasteText));
+    await s.track();
+    await act(async () => { answer('secret'); });
+    await advance(600);
     expect(line()).toBe(en.pasteStopped);
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
+    expect(line()).toBe(en.inputWaitsForPicture);
+    await advance(4_100);
+    expect(line()).toBeNull();
   });
 
   it('a paste that the operator cancels gets no line', async () => {
