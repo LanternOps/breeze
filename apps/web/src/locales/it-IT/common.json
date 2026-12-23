@@ -1767,13 +1767,9 @@
         },
         "consentSuccess": "Connessione Microsoft 365 creata correttamente",
         "errors": {
-          "fetchConnections": "Impossibile recuperare le connessioni",
           "loadConnections": "Impossibile caricare le connessioni",
-          "fetchConfigs": "Impossibile recuperare le configurazioni",
           "loadConfigs": "Impossibile caricare le configurazioni",
-          "fetchJobs": "Impossibile recuperare i lavori",
           "loadJobs": "Impossibile caricare i lavori",
-          "fetchItems": "Impossibile recuperare gli elementi",
           "loadItems": "Impossibile caricare gli elementi"
         },
         "tabs": {
@@ -1786,7 +1782,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Caricamento dei dati di backup nel cloud...",
         "alphaDisclaimer": "Il backup da cloud a cloud è in accesso anticipato. La configurazione della connessione è disponibile per la valutazione, ma i processi di sincronizzazione e ripristino non sono ancora implementati.",
         "consentFailed": "Consenso M365 non riuscito: {{error}}",
         "title": "Backup da cloud a cloud",
@@ -1813,6 +1808,7 @@
           "jobs": "Nessun processo di sincronizzazione è stato ancora eseguito.",
           "items": "Nessun elemento trovato. Esegui una sincronizzazione per popolare gli elementi di backup."
         },
+        "jobsLimit": "Questo elenco mostra al massimo i {{limit}} processi più recenti. Possono essercene di meno recenti.",
         "syncNotImplemented": "I lavori di sincronizzazione non sono ancora implementati",
         "targetUsersCount": "{{count}} utente/i",
         "searchItemsPlaceholder": "Cerca elementi...",
@@ -1826,7 +1822,8 @@
           "contact": "Contatto",
           "chat": "Chat"
         },
-        "filterByUserEmail": "Filtra per email dell'utente",
+        "filterByUserEmail": "Indirizzo email completo dell'utente",
+        "userFilterHint": "Il filtro utente trova solo l'indirizzo completo, non una sua parte.",
         "restoreSelected": "Ripristina selezionato"
       },
       "C2CConnectionWizard": {
@@ -1891,10 +1888,6 @@
         "saveConnection": "Salva connessione"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
           "loadBackupItems": "Impossibile caricare gli elementi di backup",
           "loadRestoreTargets": "Impossibile caricare le destinazioni di ripristino",
@@ -1912,12 +1905,10 @@
           "contact": "Contatto",
           "chat_message": "Chat"
         },
-        "filterByUserEmail": "Filtra per email dell'utente",
         "reset": "Azzera",
         "selectItems": "Seleziona elementi",
-        "resultCount": "{{count}} risultati, {{selected}} selezionati",
-        "resultCount_one": "{{count}} risultato, {{selected}} selezionati",
-        "resultCount_other": "{{count}} risultati, {{selected}} selezionati",
+        "shownOfTotal": "{{shown}} elementi mostrati su {{total}}, {{selected}} selezionati",
+        "shownTotalUnknown": "{{shown}} elementi mostrati, {{selected}} selezionati. Possono essercene altri.",
         "restoreSetReady": "Set di ripristino pronto",
         "table": {
           "item": "Elemento",
@@ -1925,7 +1916,6 @@
           "size": "Dimensioni",
           "date": "Data"
         },
-        "loadingItems": "Caricamento elementi...",
         "emptySearch": "Nessun elemento di backup corrisponde alla ricerca corrente.",
         "untitledItem": "Elemento senza titolo",
         "restoreTarget": "Ripristina destinazione",

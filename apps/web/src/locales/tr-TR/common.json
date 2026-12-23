@@ -1767,13 +1767,9 @@
         },
         "consentSuccess": "Microsoft 365 bağlantısı başarıyla oluşturuldu",
         "errors": {
-          "fetchConnections": "Bağlantılar getirilemedi",
           "loadConnections": "Bağlantılar yüklenemedi",
-          "fetchConfigs": "Yapılandırmalar getirilemedi",
           "loadConfigs": "Yapılandırmalar yüklenemedi",
-          "fetchJobs": "İşler getirilemedi",
           "loadJobs": "İşler yüklenemedi",
-          "fetchItems": "Öğeler getirilemedi",
           "loadItems": "Öğeler yüklenemedi"
         },
         "tabs": {
@@ -1786,7 +1782,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Bulut yedekleme verileri yükleniyor...",
         "alphaDisclaimer": "Buluttan buluta yedekleme erken erişim aşamasındadır. Bağlantı kurulumu değerlendirme için kullanılabilir ancak senkronizasyon ve geri yükleme işleri henüz uygulanmamıştır.",
         "consentFailed": "M365 onayı başarısız oldu: {{error}}",
         "title": "Buluttan Buluta Yedekleme",
@@ -1813,6 +1808,7 @@
           "jobs": "Henüz hiçbir senkronizasyon işi çalıştırılmadı.",
           "items": "Hiçbir öğe bulunamadı. Yedekleme öğelerini doldurmak için bir senkronizasyon çalıştırın."
         },
+        "jobsLimit": "Bu liste en fazla en yeni {{limit}} işi gösterir. Daha eskileri olabilir.",
         "syncNotImplemented": "Senkronizasyon işleri henüz uygulanmadı",
         "targetUsersCount": "{{count}} kullanıcı(lar)",
         "searchItemsPlaceholder": "Öğeleri ara...",
@@ -1826,7 +1822,8 @@
           "contact": "İletişim",
           "chat": "Sohbet"
         },
-        "filterByUserEmail": "Kullanıcı e-postasına göre filtrele",
+        "filterByUserEmail": "Kullanıcının tam e-posta adresi",
+        "userFilterHint": "Kullanıcı filtresi yalnızca adresin tamamını bulur, bir bölümünü bulmaz.",
         "restoreSelected": "Seçileni Geri Yükle"
       },
       "C2CConnectionWizard": {
@@ -1891,10 +1888,6 @@
         "saveConnection": "Bağlantıyı Kaydet"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
           "loadBackupItems": "Yedekleme öğeleri yüklenemedi",
           "loadRestoreTargets": "Geri yükleme hedefleri yüklenemedi",
@@ -1912,12 +1905,10 @@
           "contact": "İletişim",
           "chat_message": "Sohbet"
         },
-        "filterByUserEmail": "Kullanıcı e-postasına göre filtrele",
         "reset": "Sıfırla",
         "selectItems": "Öğeleri seçin",
-        "resultCount": "{{count}} sonuçlar, {{selected}} seçildi",
-        "resultCount_one": "{{count}} sonuç, {{selected}} seçildi",
-        "resultCount_other": "{{count}} sonuçlar, {{selected}} seçildi",
+        "shownOfTotal": "{{total}} öğeden {{shown}} tanesi gösteriliyor, {{selected}} seçili",
+        "shownTotalUnknown": "{{shown}} öğe gösteriliyor, {{selected}} seçili. Daha fazlası olabilir.",
         "restoreSetReady": "Geri yükleme seti hazır",
         "table": {
           "item": "Öğe",
@@ -1925,7 +1916,6 @@
           "size": "Boyut",
           "date": "Tarih"
         },
-        "loadingItems": "Öğeler yükleniyor...",
         "emptySearch": "Mevcut aramayla eşleşen hiçbir yedek öğe yok.",
         "untitledItem": "Başlıksız öğe",
         "restoreTarget": "Hedefi geri yükle",

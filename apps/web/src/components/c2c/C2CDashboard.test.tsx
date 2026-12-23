@@ -40,7 +40,7 @@ describe('C2CDashboard', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
-      if (url === '/c2c/connections' || url === '/c2c/configs' || url === '/c2c/jobs' || url === '/c2c/items') {
+      if (url === '/c2c/connections' || url === '/c2c/configs' || url === '/c2c/jobs' || url.startsWith('/c2c/items')) {
         return makeJsonResponse({ data: [] });
       }
       return makeJsonResponse({}, false, 404);
@@ -137,7 +137,7 @@ describe('C2CDashboard', () => {
           ],
         });
       }
-      if (url === '/c2c/configs' || url === '/c2c/jobs' || url === '/c2c/items') {
+      if (url === '/c2c/configs' || url === '/c2c/jobs' || url.startsWith('/c2c/items')) {
         return makeJsonResponse({ data: [] });
       }
       return makeJsonResponse({}, false, 404);
@@ -155,7 +155,7 @@ describe('C2CDashboard', () => {
       if (url === '/c2c/connections') {
         return makeJsonResponse({}, false, 500);
       }
-      if (url === '/c2c/configs' || url === '/c2c/jobs' || url === '/c2c/items') {
+      if (url === '/c2c/configs' || url === '/c2c/jobs' || url.startsWith('/c2c/items')) {
         return makeJsonResponse({ data: [] });
       }
       return makeJsonResponse({}, false, 404);
@@ -163,7 +163,7 @@ describe('C2CDashboard', () => {
 
     render(<C2CDashboard />);
 
-    expect(await screen.findByText(/Failed to fetch connections/i)).toBeTruthy();
+    expect(await screen.findByText(/Failed to load connections/i)).toBeTruthy();
   });
 
   it('opens the add connection wizard when the button is clicked', async () => {

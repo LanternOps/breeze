@@ -1767,13 +1767,9 @@
         },
         "consentSuccess": "Microsoft 365-Verbindung erfolgreich erstellt",
         "errors": {
-          "fetchConnections": "Verbindungen konnten nicht abgerufen werden",
           "loadConnections": "Die Verbindungen konnten nicht geladen werden",
-          "fetchConfigs": "Konfigurationen konnten nicht abgerufen werden",
           "loadConfigs": "Konfigurationen konnten nicht geladen werden",
-          "fetchJobs": "Jobs konnten nicht abgerufen werden",
           "loadJobs": "Jobs konnten nicht geladen werden",
-          "fetchItems": "Elemente konnten nicht abgerufen werden",
           "loadItems": "Elemente konnten nicht geladen werden"
         },
         "tabs": {
@@ -1786,7 +1782,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Cloud-Backup-Daten werden geladen...",
         "alphaDisclaimer": "Cloud-to-Cloud-Backup befindet sich in der frühen Phase des Zugriffs. Der Verbindungsaufbau steht zur Evaluierung zur Verfügung, Synchronisierungs- und Wiederherstellungsjobs sind jedoch noch nicht implementiert.",
         "consentFailed": "M365 Einwilligung fehlgeschlagen: {{error}}",
         "title": "Cloud-to-Cloud-Backup",
@@ -1813,6 +1808,7 @@
           "jobs": "Es wurden noch keine Synchronisierungsjobs ausgeführt.",
           "items": "Keine Elemente gefunden. Synchronisierung ausführen, um Sicherungselemente zu laden."
         },
+        "jobsLimit": "Diese Liste zeigt höchstens die neuesten {{limit}} Jobs. Es kann ältere geben.",
         "syncNotImplemented": "Synchronisierungsjobs sind noch nicht implementiert",
         "targetUsersCount": "{{count}} Benutzer",
         "searchItemsPlaceholder": "Elemente suchen...",
@@ -1826,7 +1822,8 @@
           "contact": "Kontakt",
           "chat": "Chatten"
         },
-        "filterByUserEmail": "Nach Benutzer-E-Mail filtern",
+        "filterByUserEmail": "Vollständige E-Mail-Adresse des Benutzers",
+        "userFilterHint": "Der Benutzerfilter findet nur die vollständige Adresse, nicht einen Teil davon.",
         "restoreSelected": "Ausgewählte wiederherstellen"
       },
       "C2CConnectionWizard": {
@@ -1891,10 +1888,6 @@
         "saveConnection": "Verbindung speichern"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
           "loadBackupItems": "Backup-Elemente konnten nicht geladen werden",
           "loadRestoreTargets": "Wiederherstellungsziele konnten nicht geladen werden",
@@ -1912,12 +1905,10 @@
           "contact": "Kontakt",
           "chat_message": "Chatten"
         },
-        "filterByUserEmail": "Nach Benutzer-E-Mail filtern",
         "reset": "Zurücksetzen",
         "selectItems": "Elemente auswählen",
-        "resultCount": "{{count}} Ergebnisse, {{selected}} ausgewählt",
-        "resultCount_one": "{{count}} Ergebnis, {{selected}} ausgewählt",
-        "resultCount_other": "{{count}} Ergebnisse, {{selected}} ausgewählt",
+        "shownOfTotal": "{{shown}} von {{total}} Elementen angezeigt, {{selected}} ausgewählt",
+        "shownTotalUnknown": "{{shown}} Elemente angezeigt, {{selected}} ausgewählt. Es kann mehr geben.",
         "restoreSetReady": "Wiederherstellungsset bereit",
         "table": {
           "item": "Element",
@@ -1925,7 +1916,6 @@
           "size": "Größe",
           "date": "Datum"
         },
-        "loadingItems": "Elemente werden geladen...",
         "emptySearch": "Mit der aktuellen Suche stimmten keine Sicherungselemente überein.",
         "untitledItem": "Element ohne Titel",
         "restoreTarget": "Ziel wiederherstellen",

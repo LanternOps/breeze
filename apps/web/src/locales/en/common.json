@@ -1767,13 +1767,9 @@
         },
         "consentSuccess": "Microsoft 365 connection created successfully",
         "errors": {
-          "fetchConnections": "Failed to fetch connections",
           "loadConnections": "Failed to load connections",
-          "fetchConfigs": "Failed to fetch configs",
           "loadConfigs": "Failed to load configs",
-          "fetchJobs": "Failed to fetch jobs",
           "loadJobs": "Failed to load jobs",
-          "fetchItems": "Failed to fetch items",
           "loadItems": "Failed to load items"
         },
         "tabs": {
@@ -1786,7 +1782,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Loading cloud backup data...",
         "alphaDisclaimer": "Cloud-to-cloud backup is in early access. Connection setup is available for evaluation, but sync and restore jobs are not yet implemented.",
         "consentFailed": "M365 consent failed: {{error}}",
         "title": "Cloud-to-Cloud Backup",
@@ -1813,6 +1808,7 @@
           "jobs": "No sync jobs have run yet.",
           "items": "No items found. Run a sync to populate backup items."
         },
+        "jobsLimit": "This list shows at most the newest {{limit}} jobs. There can be older ones.",
         "syncNotImplemented": "Sync jobs are not yet implemented",
         "targetUsersCount": "{{count}} user(s)",
         "searchItemsPlaceholder": "Search items...",
@@ -1826,7 +1822,8 @@
           "contact": "Contact",
           "chat": "Chat"
         },
-        "filterByUserEmail": "Filter by user email",
+        "filterByUserEmail": "Whole email address of the user",
+        "userFilterHint": "The user filter finds only the whole address, not a part of it.",
         "restoreSelected": "Restore Selected"
       },
       "C2CConnectionWizard": {
@@ -1891,10 +1888,6 @@
         "saveConnection": "Save Connection"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
           "loadBackupItems": "Failed to load backup items",
           "loadRestoreTargets": "Failed to load restore targets",
@@ -1912,12 +1905,10 @@
           "contact": "Contact",
           "chat_message": "Chat"
         },
-        "filterByUserEmail": "Filter by user email",
         "reset": "Reset",
         "selectItems": "Select items",
-        "resultCount": "{{count}} results, {{selected}} selected",
-        "resultCount_one": "{{count}} result, {{selected}} selected",
-        "resultCount_other": "{{count}} results, {{selected}} selected",
+        "shownOfTotal": "{{shown}} of {{total}} items shown, {{selected}} selected",
+        "shownTotalUnknown": "{{shown}} items shown, {{selected}} selected. There can be more.",
         "restoreSetReady": "Restore set ready",
         "table": {
           "item": "Item",
@@ -1925,7 +1916,6 @@
           "size": "Size",
           "date": "Date"
         },
-        "loadingItems": "Loading items...",
         "emptySearch": "No backup items matched the current search.",
         "untitledItem": "Untitled item",
         "restoreTarget": "Restore target",

@@ -1767,13 +1767,9 @@
         },
         "consentSuccess": "Conexión Microsoft 365 creada exitosamente",
         "errors": {
-          "fetchConnections": "No se pudieron recuperar las conexiones",
           "loadConnections": "No se pudieron cargar las conexiones",
-          "fetchConfigs": "No se pudieron recuperar las configuraciones",
           "loadConfigs": "No se pudieron cargar las configuraciones",
-          "fetchJobs": "No se han podido recuperar los trabajos",
           "loadJobs": "No se pudieron cargar los trabajos",
-          "fetchItems": "No se pudieron recuperar los artículos",
           "loadItems": "No se pudieron cargar los elementos"
         },
         "tabs": {
@@ -1786,7 +1782,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Cargando datos de copia de seguridad en la nube...",
         "alphaDisclaimer": "La copia de seguridad de nube a nube está en acceso temprano. La configuración de la conexión está disponible para evaluación, pero las tareas de sincronización y restauración aún no se han implementado.",
         "consentFailed": "Error de consentimiento de M365: {{error}}",
         "title": "Copia de seguridad de nube a nube",
@@ -1813,6 +1808,7 @@
           "jobs": "Aún no se han ejecutado trabajos de sincronización.",
           "items": "No se encontraron artículos. Ejecute una sincronización para completar los elementos de la copia de seguridad."
         },
+        "jobsLimit": "Esta lista muestra como máximo los {{limit}} trabajos más recientes. Puede haber otros más antiguos.",
         "syncNotImplemented": "Los trabajos de sincronización aún no están implementados",
         "targetUsersCount": "Usuario(s) de {{count}}",
         "searchItemsPlaceholder": "Buscar elementos...",
@@ -1826,7 +1822,8 @@
           "contact": "Contacto",
           "chat": "Chat"
         },
-        "filterByUserEmail": "Filtrar por correo electrónico del usuario",
+        "filterByUserEmail": "Correo electrónico completo del usuario",
+        "userFilterHint": "El filtro de usuario solo encuentra la dirección completa, no una parte de ella.",
         "restoreSelected": "Restaurar seleccionado"
       },
       "C2CConnectionWizard": {
@@ -1891,10 +1888,6 @@
         "saveConnection": "Guardar conexión"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
           "loadBackupItems": "No se pudieron cargar los elementos de respaldo",
           "loadRestoreTargets": "No se pudieron cargar los objetivos de restauración",
@@ -1912,12 +1905,10 @@
           "contact": "Contacto",
           "chat_message": "Chat"
         },
-        "filterByUserEmail": "Filtrar por correo electrónico del usuario",
         "reset": "Reiniciar",
         "selectItems": "Seleccionar elementos",
-        "resultCount": "Resultados de {{count}}, {{selected}} seleccionado",
-        "resultCount_one": "Resultado {{count}}, {{selected}} seleccionado",
-        "resultCount_other": "Resultados de {{count}}, {{selected}} seleccionado",
+        "shownOfTotal": "{{shown}} de {{total}} elementos mostrados, {{selected}} seleccionados",
+        "shownTotalUnknown": "{{shown}} elementos mostrados, {{selected}} seleccionados. Puede haber más.",
         "restoreSetReady": "Conjunto de restauración listo",
         "table": {
           "item": "Artículo",
@@ -1925,7 +1916,6 @@
           "size": "Tamaño",
           "date": "Fecha"
         },
-        "loadingItems": "Cargando artículos...",
         "emptySearch": "Ningún elemento de respaldo coincidió con la búsqueda actual.",
         "untitledItem": "Artículo sin título",
         "restoreTarget": "Restaurar objetivo",
