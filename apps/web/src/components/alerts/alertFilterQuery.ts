@@ -154,7 +154,7 @@ export function alertFilterSupports(t: Translate, { canReadDevices }: { canReadD
         refuse(path, t('alerts:alertFilters.refused.twice'));
       } else {
         seen.add(entry.field);
-        if (!isSendable(entry)) refuse(path, t(entry.field === 'triggeredAt' ? 'alerts:alertFilters.refused.timeRange' : 'alerts:alertFilters.refused.notHere'));
+        if (!isSendable(entry)) refuse(path, entry.field === 'triggeredAt' ? t('alerts:alertFilters.refused.timeRange') : t('alerts:alertFilters.refused.notHere'));
       }
     };
     filter.conditions.forEach((entry, i) => walk(entry, [i], isAnyOf(filter)));

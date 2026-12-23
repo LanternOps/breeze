@@ -81,7 +81,7 @@ describe('alertFilterParams', () => {
 describe('alertFilterSupports', () => {
   it('refuses an OR that mixes alert and device conditions', () => {
     const mixed = or(is('severity', 'critical'), is('device.osType', 'windows'));
-    expect(reasons(supports(mixed))).toEqual(['alertFilters.refused.nested']);
+    expect(reasons(supports(mixed))).toEqual(['alerts:alertFilters.refused.nested']);
     expect(supports(mixed)).toMatchObject({ unsupported: [{ path: [0] }] });
     expect(supports(and(is('status', 'active'), mixed))).toMatchObject({ ok: false, unsupported: [{ path: [1, 0] }] });
   });
@@ -92,7 +92,7 @@ describe('alertFilterSupports', () => {
 
   it('refuses two conditions on one field', () => {
     const answer = supports(and(is('status', 'active'), is('severity', 'high'), is('status', 'resolved')));
-    expect(answer).toEqual({ ok: false, unsupported: [{ path: [2], reason: 'alertFilters.refused.twice' }] });
+    expect(answer).toEqual({ ok: false, unsupported: [{ path: [2], reason: 'alerts:alertFilters.refused.twice' }] });
   });
 
   it('refuses a device filter over 8,000 characters before sending', () => {
@@ -102,14 +102,14 @@ describe('alertFilterSupports', () => {
     expect(supports(long(MAX_DEVICE_FILTER_LENGTH))).toEqual({ ok: true });
     expect(supports(long(MAX_DEVICE_FILTER_LENGTH + 1))).toEqual({
       ok: false,
-      unsupported: [{ path: [0], reason: 'alertFilters.refused.tooLong' }],
+      unsupported: [{ path: [0], reason: 'alerts:alertFilters.refused.tooLong' }],
     });
     expect(MAX_DEVICE_FILTER_LENGTH).toBe(8000);
   });
 
   it('refuses device conditions without devices.read, the device itself included', () => {
-    expect(reasons(withoutDevices(and(is('device.osType', 'windows'))))).toEqual(['alertFilters.refused.devicesRead']);
-    expect(reasons(withoutDevices(and(is('deviceId', DEVICE))))).toEqual(['alertFilters.refused.devicesRead']);
+    expect(reasons(withoutDevices(and(is('device.osType', 'windows'))))).toEqual(['alerts:alertFilters.refused.devicesRead']);
+    expect(reasons(withoutDevices(and(is('deviceId', DEVICE))))).toEqual(['alerts:alertFilters.refused.devicesRead']);
     expect(withoutDevices(and(is('status', 'active')))).toEqual({ ok: true });
   });
 
@@ -127,7 +127,7 @@ describe('alertFilterSupports', () => {
   });
 
   it.each([[0, 'hours'], [-1, 'days'], [1, 'fortnights'], [1e9, 'months'], [Number.NaN, 'days']])('refuses a time range of %s %s', (amount, unit) => {
-    expect(reasons(supports(and(last(amount as number, unit as string))))).toEqual(['alertFilters.refused.timeRange']);
+    expect(reasons(supports(and(last(amount as number, unit as string))))).toEqual(['alerts:alertFilters.refused.timeRange']);
   });
 
   it('refuses a device condition with no value, wherever it is', () => {
