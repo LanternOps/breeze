@@ -598,6 +598,26 @@ Click the stop icon in the header widget to open the stop popover, where you can
 
 Click **Log time** in the ticket's Time & Billing rail to open the quick-add form. Enter the number of minutes, an optional description, and whether the entry is billable, then click **Save**. The entry is back-dated so the end time is now and the start time is now minus the minutes you entered.
 
+### Limits on time entries
+
+Invoices bill the minutes of time entries, so a mistyped year or date must not turn into thousands of billable hours. The same limits apply to every way of entering time -- the web app, the mobile app, the Outlook add-in, the AI assistant and the API:
+
+- An entry is **at most 24 hours** long. Log longer work as one entry per day.
+- The start **cannot be in the future** (up to five minutes are allowed for clocks that differ) and cannot be before **2000-01-01**.
+
+**Timers are not limited.** A timer that ran for more than 24 hours can always be stopped, also from a phone that was offline, and is recorded with the time it really ran. Starting a new timer still stops it.
+
+An entry that is **longer than 24 hours already** keeps all other edits: description, ticket, billing and approval. Its start and end can be corrected through the API (`PATCH /time-entries/:id`) or the AI assistant, but only to make the entry shorter. The result may still be longer than 24 hours.
+
+Over the API, a refusal is a `400` with one of these codes:
+
+| Code | Meaning |
+|---|---|
+| `TIME_ENTRY_TOO_LONG` | The entry would be longer than 24 hours |
+| `TIME_ENTRY_START_IN_FUTURE` | The start is in the future |
+| `TIME_ENTRY_START_TOO_EARLY` | The start is before 2000-01-01 |
+| `TIME_ENTRY_ONLY_SHORTER` | The entry is longer than 24 hours already, and the change would make it longer |
+
 ### Deleting a time entry
 
 Each entry in the ticket's Time & Billing rail and on the **/timesheet** row has a **Delete** action with a confirm dialog. Deleting is permanent. It is offered on any entry that has not been invoiced to users with time-entry write access; the server then decides per entry, so you can delete your own unapproved entries, while deleting someone else's entry or an approved one needs an administrator who manages all time entries. A refusal is explained in the dialog. Deleting the entry of a running timer also clears the timer in the header.

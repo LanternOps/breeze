@@ -5,6 +5,11 @@ import {
   updateTicketPartSchema, billablesExportQuerySchema, billingStatusSchema
 } from './timeEntries';
 
+/** What a refused body says: field, message and the code of the rule. */
+const problems = (r: { success: boolean; error?: { issues: readonly unknown[] } }) =>
+  ((r.error?.issues ?? []) as Array<{ path: PropertyKey[]; message: string; params?: { code?: string } }>)
+    .map((i) => ({ field: i.path.join('.'), message: i.message, code: i.params?.code }));
+
 describe('awaiting_approval (#4617 W02): readable, never client-writable', () => {
   const base = { startedAt: '2026-06-11T09:00:00Z', endedAt: '2026-06-11T09:30:00Z' };
   it('is a known billing status (list filter, response typing)', () => {
@@ -104,6 +109,30 @@ describe('createTimeEntrySchema', () => {
   });
 });
 
+describe('createTimeEntrySchema: the limits an invoice relies on', () => {
+  const startedAt = '2026-06-11T09:00:00+02:00';
+
+  it('takes 24 hours, also written with another time zone offset, and not one second more', () => {
+    expect(createTimeEntrySchema.safeParse({ startedAt, endedAt: '2026-06-12T09:00:00+02:00' }).success).toBe(true);
+    expect(createTimeEntrySchema.safeParse({ startedAt, endedAt: '2026-06-12T02:00:00-05:00' }).success).toBe(true);
+    expect(problems(createTimeEntrySchema.safeParse({ startedAt, endedAt: '2026-06-12T02:00:01-05:00' })))
+      .toEqual([{ field: 'endedAt', message: 'A time entry can be at most 24 hours long', code: 'TIME_ENTRY_TOO_LONG' }]);
+  });
+
+  it('refuses a mistyped year instead of billing thousands of hours', () => {
+    expect(problems(createTimeEntrySchema.safeParse({ startedAt: '2016-06-11T09:00:00Z', endedAt: '2026-06-11T10:00:00Z' }))[0]?.code)
+      .toBe('TIME_ENTRY_TOO_LONG');
+    expect(problems(createTimeEntrySchema.safeParse({ startedAt: '0206-06-11T09:00:00Z', endedAt: '0206-06-11T10:00:00Z' })))
+      .toEqual([{ field: 'startedAt', message: 'startedAt cannot be before 2000-01-01', code: 'TIME_ENTRY_START_TOO_EARLY' }]);
+  });
+
+  it('names the rule when the start is in the future', () => {
+    const start = new Date(Date.now() + 10 * 60_000);
+    expect(problems(createTimeEntrySchema.safeParse({ startedAt: start, endedAt: new Date(start.getTime() + 60_000) })))
+      .toEqual([{ field: 'startedAt', message: 'startedAt cannot be in the future', code: 'TIME_ENTRY_START_IN_FUTURE' }]);
+  });
+});
+
 describe('startTimerSchema', () => {
   it('accepts empty body and optional ticketId/description', () => {
     expect(startTimerSchema.safeParse({}).success).toBe(true);
@@ -163,6 +192,32 @@ describe('updateTimeEntrySchema', () => {
 
   it('accepts ticketId: null (nullable unlink)', () => {
     expect(updateTimeEntrySchema.safeParse({ ticketId: null }).success).toBe(true);
+  });
+
+  it.each(['startedAt', 'endedAt'] as const)('takes only a real date as %s and names the field otherwise', (field) => {
+    // `new Date(null)`, `new Date(0)` and `new Date(false)` are all 1970.
+    for (const bad of [null, 0, false, true, {}, 'soon']) {
+      expect(problems(updateTimeEntrySchema.safeParse({ [field]: bad })), JSON.stringify(bad))
+        .toEqual([{ field, message: `${field} must be a valid date`, code: undefined }]);
+    }
+    expect(updateTimeEntrySchema.parse({ [field]: '2026-06-11T09:00:00Z' })).toEqual({ [field]: new Date('2026-06-11T09:00:00Z') });
+  });
+
+  it('does not add times that were not sent', () => {
+    expect(updateTimeEntrySchema.parse({ description: 'x' })).toEqual({ description: 'x' });
+    expect(Object.keys(updateTimeEntrySchema.parse({ description: 'x' }))).toEqual(['description']);
+  });
+
+  it('refuses a start in the future or before 2000', () => {
+    expect(problems(updateTimeEntrySchema.safeParse({ startedAt: new Date(Date.now() + 10 * 60_000) }))[0]?.code)
+      .toBe('TIME_ENTRY_START_IN_FUTURE');
+    expect(problems(updateTimeEntrySchema.safeParse({ startedAt: '1999-12-31T23:59:59Z' }))[0]?.code)
+      .toBe('TIME_ENTRY_START_TOO_EARLY');
+  });
+
+  it('leaves the length to the service, which knows the entry', () => {
+    // The end of a timer that ran for 55 hours: a phone sends it as a PATCH.
+    expect(updateTimeEntrySchema.safeParse({ startedAt: '2026-06-11T09:00:00Z', endedAt: '2026-06-13T16:00:00Z' }).success).toBe(true);
   });
 });
 
@@ -360,5 +415,15 @@ describe('billing override input', () => {
   it('preserves resetBilling and rejects non-boolean values', () => {
     expect(updateTimeEntrySchema.parse({ resetBilling: true })).toEqual({ resetBilling: true });
     expect(updateTimeEntrySchema.safeParse({ resetBilling: 'true' }).success).toBe(false);
+  });
+});
+
+describe('confirmSuggestionSchema dates', () => {
+  const body = { signals: [{ kind: 'remote_session', id: UUID }], startedAt: '2026-06-11T09:00:00Z' };
+  it('takes only real dates and leaves out an end that was not sent', () => {
+    expect(confirmSuggestionSchema.parse(body)).not.toHaveProperty('endedAt');
+    expect(problems(confirmSuggestionSchema.safeParse({ ...body, endedAt: null })))
+      .toEqual([{ field: 'endedAt', message: 'endedAt must be a valid date', code: undefined }]);
+    expect(problems(confirmSuggestionSchema.safeParse({ ...body, startedAt: null }))[0]?.field).toBe('startedAt');
   });
 });
