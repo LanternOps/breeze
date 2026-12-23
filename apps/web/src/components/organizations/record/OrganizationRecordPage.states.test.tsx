@@ -152,6 +152,26 @@ describe('focus after an archive or a restore', () => {
     await waitFor(() => expect(oneHeading()).toHaveFocus());
   });
 
+  it('a restore to a suspended organization gives focus to the heading of its card, however late the card comes', async () => {
+    let restored = false;
+    let answerReports!: (res: Response) => void;
+    serve((path, init) => {
+      if (path === `${recordPath}/restore` && init?.method === 'POST') {
+        restored = true;
+        return json({ ok: true });
+      }
+      if (path === REPORTS) return new Promise<Response>((resolve) => { answerReports = resolve; });
+      return path === recordPath ? (restored ? json({}, 404) : json(ARCHIVED)) : undefined;
+    });
+    open();
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    // The check is still running: focus is on the heading that stands in for it.
+    await waitFor(() => expect(oneHeading()).toHaveFocus());
+    await act(async () => answerReports(json({ data: [] })));
+    expect(await screen.findByTestId('org-record-lifecycle')).toContainElement(oneHeading());
+    await waitFor(() => expect(oneHeading()).toHaveFocus());
+  });
+
   it('a restore that fails leaves focus on its button, which is never disabled and sends once', async () => {
     let answer!: (res: Response) => void;
     serve((path, init) => {
@@ -228,7 +248,7 @@ describe('a 404 whose check for readable reports fails', () => {
     await userEvent.click(screen.getByTestId('org-record-check-failed-retry'));
     expect(await screen.findByTestId('org-record-lifecycle')).toBeInTheDocument();
     expect(screen.queryByTestId('org-record-check-failed')).toBeNull();
-    oneHeading();
+    await waitFor(() => expect(oneHeading()).toHaveFocus());
   });
 
   it('a 403 has nothing to say: the organization was not found', async () => {
@@ -253,6 +273,7 @@ describe('a 404 whose check for readable reports fails', () => {
     await waitFor(() => expect(screen.queryByTestId('org-record-loading')).toBeNull());
     expect(screen.queryByTestId('org-record-check-failed')).toBeNull();
     expect(screen.queryByTestId('org-record-not-found')).toBeNull();
+    oneHeading();
   });
 });
 

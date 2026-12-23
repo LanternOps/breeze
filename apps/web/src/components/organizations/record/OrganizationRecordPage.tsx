@@ -114,6 +114,15 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   const rootRef = useRef<HTMLDivElement>(null);
   const keepFocus = useFocusAfterAction(rootRef);
   const [inactiveCardShown, setInactiveCardShown] = useState(false);
+  const standInRef = useRef<HTMLHeadingElement>(null);
+  const onInactiveCardShown = useCallback(
+    (shown: boolean) => {
+      // The card's heading takes the place of the stand-in, and focus with it.
+      if (standInRef.current && document.activeElement === standInRef.current) keepFocus();
+      setInactiveCardShown(shown);
+    },
+    [keepFocus],
+  );
 
   const [summary, setSummary] = useState<OrgSummary | null>(null);
   const [summaryFailed, setSummaryFailed] = useState(false);
@@ -199,7 +208,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
    */
   const notFoundDetail = async (): Promise<NotFoundAnswer | null> => {
     const known = () => inactiveOrgRow(useOrgStore.getState().organizations, orgId) !== null;
-    const card = { card: <InactiveOrgCard orgId={orgId} orgFetch={orgFetch} onShown={setInactiveCardShown} /> };
+    const card = { card: <InactiveOrgCard orgId={orgId} orgFetch={orgFetch} onShown={onInactiveCardShown} /> };
     if (known()) return card;
     const failure = await orgFetch('/reports?limit=1')
       .then(async (res) => (res.ok ? 'readable' : loadErrorFromStatus(res.status, await res.json().catch(() => undefined))))
@@ -349,7 +358,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
     <div ref={rootRef}>
       {/* The header and the inactive card have the page's first-level heading; the other states have none. */}
       {!(source.status === 'ready' && org) && !inactiveCardShown && (
-        <h1 className="sr-only">{t('pages:titles.organizationsDetail')}</h1>
+        <h1 ref={standInRef} className="sr-only">{t('pages:titles.organizationsDetail')}</h1>
       )}
       <RecordPage<OrgRecordOrg>
         {...source}

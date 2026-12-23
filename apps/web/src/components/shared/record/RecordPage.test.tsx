@@ -1,8 +1,10 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
+import type { JSX } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordPage } from './RecordPage';
+import { useRecordSource } from './useRecordSource';
 import type { RecordContext, RecordPageBase, RecordSource, RecordTabsContent } from './types';
 
 const perms = vi.hoisted(() => ({ current: [] as Array<{ resource: string; action: string }> | undefined }));
@@ -95,6 +97,33 @@ describe('RecordPage: states of its own read', () => {
     expect(screen.queryByTestId('thing-not-found')).toBeNull();
     await act(async () => detail.reject(new Error('down')));
     expect(screen.getByTestId('thing-not-found')).toHaveTextContent('It may have been deleted');
+  });
+
+  it('a card in place of not found goes with a reload, and is not drawn again before the page is asked again', async () => {
+    const drawn: string[] = [];
+    const Card = ({ name }: { name: string }) => {
+      drawn.push(name);
+      return <p data-testid={`card-${name}`} />;
+    };
+    let reload!: () => void;
+    const second = deferred<{ card: JSX.Element }>();
+    const notFoundDetail = vi.fn().mockResolvedValueOnce({ card: <Card name="first" /> }).mockReturnValueOnce(second.promise);
+    const Controlled = () => {
+      const source = useRecordSource<Thing>('a', async () => {
+        await new Promise((done) => setTimeout(done, 5));
+        throw { kind: 'notFound' };
+      });
+      reload = () => void source.reload();
+      return <RecordPage<Thing> {...base()} {...source} notFoundDetail={notFoundDetail} />;
+    };
+    render(<Controlled />);
+    await screen.findByTestId('card-first');
+    drawn.length = 0;
+    await act(async () => reload());
+    await waitFor(() => expect(notFoundDetail).toHaveBeenCalledTimes(2));
+    expect(drawn).toEqual([]);
+    await act(async () => second.resolve({ card: <Card name="second" /> }));
+    expect(screen.getByTestId('card-second')).toBeInTheDocument();
   });
 
   it('403 shows access denied, and Retry beside the way to the list reads again', async () => {

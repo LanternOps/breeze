@@ -23,9 +23,10 @@ function useNotFoundDetail(
   const readRef = useRef(read);
   readRef.current = read;
   useEffect(() => {
+    // Gone with the state it was about: the next "not found" never draws it, not even for one frame.
+    setAnswer(null);
     if (!notFound || !readRef.current) return;
     let current = true;
-    setAnswer(null);
     const settle = (detail: NotFoundAnswer | null) => {
       if (current) setAnswer({ id, detail });
     };
