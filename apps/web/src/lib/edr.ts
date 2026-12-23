@@ -1,6 +1,7 @@
 import { fetchWithAuth } from '../stores/auth';
 import { throwIfNotOk } from './httpError';
 import { runAction } from './runAction';
+import { showToast } from '../components/shared/Toast';
 
 export type S1ThreatActionType = 'kill' | 'quarantine' | 'rollback';
 
@@ -143,15 +144,26 @@ export async function isolateDevice(
   });
 }
 
-export async function runS1ThreatAction(orgId: string, threatId: string, action: S1ThreatActionType): Promise<void> {
-  await runAction({
+/** The route answers 200 with `warnings` when the request went out but something about it did not work. */
+export async function runS1ThreatAction(
+  orgId: string,
+  threatId: string,
+  action: S1ThreatActionType,
+  messages: { success: string; warning: string; error: string },
+): Promise<void> {
+  const answer = await runAction<{ warnings?: unknown } | null>({
     request: () =>
       fetchWithAuth('/s1/threat-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, action, threatIds: [threatId] }),
       }),
-    errorFallback: `Failed to ${action} threat`,
-    successMessage: `Threat ${action} requested`,
+    errorFallback: messages.error,
   });
+  const warnings = Array.isArray(answer?.warnings) ? answer.warnings.filter((w) => typeof w === 'string' && w) : [];
+  showToast(
+    warnings.length > 0
+      ? { type: 'warning', message: messages.warning, detail: warnings.join(' ') }
+      : { type: 'success', message: messages.success },
+  );
 }

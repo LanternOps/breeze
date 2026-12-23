@@ -214,6 +214,9 @@ export function typesDeliveredInOrder(type: string): readonly string[] {
   return type === 'schedule_reboot' ? [type] : typesSupersedingRedelivery(type);
 }
 
+/** Every type that has such an order. */
+export const TYPES_DELIVERED_IN_ORDER: readonly string[] = ['schedule_reboot', ...RESEND_UNLESS_SUPERSEDED];
+
 /**
  * Commands that only read. Which of them the agent gets first, or whether it
  * gets one before or after a command that changes something, makes no

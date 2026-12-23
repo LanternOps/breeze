@@ -1,6 +1,9 @@
 /** Statuses a gateway in front of the API answers with (and 0: the connection was lost). */
 const GATEWAY_STATUSES = new Set([0, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527]);
 
+/** True for a status that came from a gateway in place of the API, whatever the body. */
+export const isGatewayStatus = (status: number): boolean => GATEWAY_STATUSES.has(status);
+
 /**
  * True when the answer does not say whether the action ran: the host stayed
  * silent, or what came back is not from the API. "It failed, try again" would

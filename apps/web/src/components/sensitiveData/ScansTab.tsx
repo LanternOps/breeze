@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { SCAN_STATUS_COLORS } from './constants';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
+import { EntityLink } from '../shared/EntityLink';
 import CreateScanModal from './CreateScanModal';
 import SensitiveDataAccessDenied from './SensitiveDataAccessDenied';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -143,7 +144,9 @@ export default function ScansTab() {
             {!loading && scans.map((scan) => (
               <tr key={scan.id} className="text-sm hover:bg-muted/20">
                 <td className="px-4 py-3 font-mono text-xs">{scan.id.slice(0, 8)}</td>
-                <td className="px-4 py-3 text-xs">{scan.deviceName ?? scan.deviceId.slice(0, 8)}</td>
+                <td className="px-4 py-3 text-xs">
+                  <EntityLink kind="device" id={scan.deviceId} name={scan.deviceName || scan.deviceId.slice(0, 8)} />
+                </td>
                 <td className="px-4 py-3">
                   <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${SCAN_STATUS_COLORS[scan.status] ?? ''}`}>
                     {scanStatusLabel(scan.status)}

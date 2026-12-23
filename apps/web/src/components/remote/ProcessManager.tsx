@@ -17,6 +17,7 @@ import {
 import { cn, widthPercentClass } from '@/lib/utils';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { UnverifiedOperationError } from './fileOperations';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -45,6 +46,8 @@ export type ProcessManagerProps = {
    * (#4935: an offline device's 503 looked like an idle box).
    */
   loadError?: string | null;
+  /** How many processes the device has, when it listed only a part of them. */
+  totalOnDevice?: number | null;
   onRefresh?: () => void;
   onKillProcess?: (pid: number) => Promise<void>;
   onGetProcess?: (pid: number) => Promise<Process>;
@@ -61,10 +64,7 @@ function formatMemory(mb: number): string {
 
 function formatStartTime(dateString?: string): string {
   if (!dateString) return '-';
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-
-  return date.toLocaleDateString(undefined, {
+  return formatDateTime(dateString, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -78,6 +78,7 @@ export default function ProcessManager({
   processes: externalProcesses,
   loading: externalLoading,
   loadError,
+  totalOnDevice = null,
   onRefresh,
   onKillProcess,
   onGetProcess
@@ -139,6 +140,7 @@ export default function ProcessManager({
   }, [processes, query, sortField, sortOrder]);
 
   // Calculate resource summary
+  const cut = totalOnDevice !== null && totalOnDevice > processes.length;
   const resourceSummary = useMemo(() => {
     const totalCpu = processes.reduce((sum, p) => sum + p.cpuPercent, 0);
     const totalMemory = processes.reduce((sum, p) => sum + p.memoryMb, 0);
@@ -289,7 +291,7 @@ export default function ProcessManager({
       {/* Resource Summary — a failed fetch yields no counts, so the tiles must
           not print the zeroes they are initialised with: "Processes 0" next to
           an offline device is the exact misread #4935 is about. */}
-      <div className="grid grid-cols-3 gap-4 border-b px-4 py-3">
+      <div className="grid grid-cols-3 gap-4 border-b px-4 py-3" data-testid="processes-tiles">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-500/10">
             <Activity className="h-5 w-5 text-blue-500" />
@@ -297,7 +299,9 @@ export default function ProcessManager({
           <div>
             <p className="text-sm text-muted-foreground">{t('processManager.processes')}</p>
             <p className="text-lg font-semibold">
-              {loadError ? '-' : resourceSummary.totalProcesses}
+              {loadError ? '-' : cut
+                ? t('processManager.listedOf', { listed: resourceSummary.totalProcesses, total: totalOnDevice })
+                : resourceSummary.totalProcesses}
             </p>
           </div>
         </div>
@@ -306,7 +310,7 @@ export default function ProcessManager({
             <Cpu className="h-5 w-5 text-green-500" />
           </div>
           <div>
-            <p className="text-sm text-muted-foreground">{t('processManager.totalCpu')}</p>
+            <p className="text-sm text-muted-foreground">{cut ? t('processManager.listedCpu') : t('processManager.totalCpu')}</p>
             <p className="text-lg font-semibold">
               {loadError ? '-' : `${resourceSummary.totalCpu}%`}
             </p>
@@ -317,7 +321,7 @@ export default function ProcessManager({
             <HardDrive className="h-5 w-5 text-purple-500" />
           </div>
           <div>
-            <p className="text-sm text-muted-foreground">{t('processManager.processMemory')}</p>
+            <p className="text-sm text-muted-foreground">{cut ? t('processManager.listedMemory') : t('processManager.processMemory')}</p>
             <p className="text-lg font-semibold">
               {loadError ? '-' : resourceSummary.totalMemory}
             </p>
@@ -539,7 +543,11 @@ export default function ProcessManager({
       {!loadError && (
         <div className="border-t px-4 py-3">
           <p className="text-sm text-muted-foreground">
-            {t('processManager.showing', { shown: filteredProcesses.length, total: processes.length })}
+            {cut ? (
+              <span data-testid="processes-coverage">
+                {t('processManager.listCut', { shown: filteredProcesses.length, listed: processes.length, total: totalOnDevice })}
+              </span>
+            ) : t('processManager.showing', { shown: filteredProcesses.length, total: processes.length })}
           </p>
         </div>
       )}

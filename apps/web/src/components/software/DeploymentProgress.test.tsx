@@ -387,7 +387,7 @@ describe("DeploymentProgress", () => {
       detail: detailPayload("pending", { pending: 2, total: 2 }),
       onMutation: (url) => {
         mutations.push(url);
-        return { data: {}, cancelledQueuedCommands: 2 };
+        return { ...detailPayload("cancelled", { cancelled: 2, total: 2 }), cancelledQueuedCommands: 2 };
       },
     });
 
@@ -395,6 +395,12 @@ describe("DeploymentProgress", () => {
     await screen.findByText("Chrome Rollout");
 
     fireEvent.click(screen.getByTestId("deployment-cancel"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Cancel Chrome Rollout?");
+    expect(dialog).toHaveTextContent("2 devices have no result yet");
+    expect(dialog).toHaveTextContent(/already sent to a device .* is not stopped/i);
+    expect(mutations).toEqual([]);
+    fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));
     await waitFor(() =>
       expect(mutations).toContain(`/software/deployments/${DEP_ID}/cancel?orgId=org-1`),
     );
@@ -405,6 +411,50 @@ describe("DeploymentProgress", () => {
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),
     );
+  });
+
+  it.each<[string, unknown, Record<string, string>]>([
+    ["the deployment had ended", detailPayload("completed", { completed: 2, total: 2 }),
+      { type: "info", message: "Nothing was cancelled: the deployment had already ended." }],
+    ["there was no answer", null,
+      { type: "warning", message: "The server did not answer, so it is not known whether the deployment was cancelled. Its status is read again." }],
+  ])("does not say that it was cancelled when %s", async (_name, answer, toast) => {
+    routeFetch({
+      detail: detailPayload("pending", { pending: 2, total: 2 }),
+      onMutation: () => { if (!answer) throw new Error("offline"); return answer; },
+    });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel"));
+    const reads = fetchMock.mock.calls.length;
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(toast));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(reads + 1));
+  });
+
+  it("does not ask again by itself after the deployment ended under the open question", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let status = "pending";
+    routeFetch({
+      get detail() {
+        return status === "failed"
+          ? detailPayload("failed", { failed: 2, total: 2 })
+          : detailPayload("pending", { pending: 2, total: 2 });
+      },
+      onMutation: () => {
+        status = "pending";
+        return { data: {} };
+      },
+    });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel"));
+    await screen.findByRole("dialog");
+    status = "failed";
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEPLOYMENT_POLL_INTERVAL_MS); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("deployment-retry-failed"));
+    expect(await screen.findByTestId("deployment-cancel")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("hides Cancel once the deployment is terminal", async () => {

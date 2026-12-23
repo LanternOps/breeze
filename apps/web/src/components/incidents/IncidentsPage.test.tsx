@@ -159,3 +159,58 @@ describe('IncidentsPage disconnected-integration label (#12726)', () => {
     expect(badges[0]).toHaveAttribute('title', 'Synced from an integration that is no longer connected');
   });
 });
+
+describe('IncidentsPage names the device (F2)', () => {
+  const D1 = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const D2 = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const row = (over: Record<string, unknown>) => ({ ...findingRow, ...over });
+  const names = (data: unknown) => ({ ok: true, status: 200, json: async () => ({ data }) }) as Response;
+  function route(rows: unknown[], options: () => Response | Promise<Response>) {
+    fetchWithAuth.mockImplementation((url: string) =>
+      Promise.resolve(url.startsWith('/devices/options') ? options() : feed(rows)));
+  }
+  const cell = (id: string) => screen.findByTestId(`incident-device-${id}`);
+
+  it('links a finding to its device by name, with one lookup for the whole page', async () => {
+    route(
+      [row({ sourceId: 'f1', deviceId: D1 }), row({ sourceId: 'f2', deviceId: D2 }), row({ sourceId: 'f3', deviceId: D1 })],
+      () => names([
+        { id: D1, hostname: 'WS-1', displayName: 'Front desk' },
+        { id: D2, hostname: 'WS-2', displayName: null },
+      ]),
+    );
+    render(<IncidentsPage />);
+    expect(await screen.findAllByRole('link', { name: 'Front desk' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Front desk' })[0]).toHaveAttribute('href', `/devices/${D1}`);
+    expect(screen.getByRole('link', { name: 'WS-2' })).toHaveAttribute('href', `/devices/${D2}`);
+    const lookups = fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices/options'));
+    expect(lookups).toHaveLength(1);
+    expect(new URL(lookups[0], 'http://x').searchParams.get('includeIds')).toBe(`${D1},${D2}`);
+  });
+
+  it('opens the device, not the incident, from a tracked row, and says it is one of the affected ones', async () => {
+    route([{ ...trackedRow, deviceId: D1 }], () => names([{ id: D1, hostname: 'WS-1', displayName: null }]));
+    render(<IncidentsPage />);
+    const link = await screen.findByRole('link', { name: 'WS-1' });
+    expect(await cell('i1')).toHaveTextContent('An affected device');
+    fireEvent.click(link);
+    expect(navigateTo).toHaveBeenCalledTimes(1);
+    expect(navigateTo).toHaveBeenCalledWith(`/devices/${D1}`);
+  });
+
+  it('says when a finding has no device', async () => {
+    route([row({ sourceId: 'f1', deviceId: null })], () => names([]));
+    render(<IncidentsPage />);
+    expect(await cell('f1')).toHaveTextContent('Not reported');
+    expect(fetchWithAuth.mock.calls.some(([url]) => String(url).startsWith('/devices/options'))).toBe(false);
+  });
+
+  it.each([
+    ['the answer leaves the device out', () => names([])],
+    ['the lookup fails', () => ({ ok: false, status: 500, json: async () => ({}) }) as Response],
+  ])('keeps the link and says the name is not available when %s', async (_case, options) => {
+    route([row({ sourceId: 'f1', deviceId: D1 })], options);
+    render(<IncidentsPage />);
+    expect(await screen.findByRole('link', { name: 'Device aaaaaaaa (name not available)' })).toHaveAttribute('href', `/devices/${D1}`);
+  });
+});

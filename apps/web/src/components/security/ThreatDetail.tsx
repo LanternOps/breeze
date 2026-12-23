@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import {
   AlertTriangle,
@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
-import { friendlyFetchError } from "@/lib/utils";
+import { formatNumber, friendlyFetchError } from "@/lib/utils";
 import { errorKindOf, HttpError, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import { runAction, ActionError } from "@/lib/runAction";
 import type { YaraThreatRuleView } from "@breeze/shared";
@@ -22,12 +22,25 @@ import { showToast } from "../shared/Toast";
 import AccessDenied from "../shared/AccessDenied";
 import { deviceDisplayLabel, deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
 import ThreatRulePanel from "./ThreatRulePanel";
+import {
+  ThreatActionDialog,
+  threatActionLabel,
+  type ThreatActionRequest,
+} from "./ThreatActionDialog";
+import {
+  hasThreatRequest,
+  runThreatRequest,
+  threatRequestKey,
+  useThreatRequests,
+} from "./threatRequests";
 import { getThreatDetails } from "./detectionRules/ruleSetsApi";
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed";
+type BreezeThreatAction = "quarantine" | "restore" | "remove";
 type ThreatDetailData = {
   id: string;
   deviceId: string;
+  orgId?: string;
   deviceName: string;
   deviceDisplayName?: string | null;
   name: string;
@@ -50,6 +63,16 @@ type TimelineEvent = {
     className?: string;
   }>;
 };
+/**
+ * What the device can still do. Quarantining moves the file away and removing
+ * deletes it: after either, the file is no longer at its path.
+ */
+const OFFERED: Record<ThreatStatus, readonly BreezeThreatAction[]> = {
+  active: ["quarantine", "remove"],
+  quarantined: ["restore"],
+  removed: [],
+};
+const ACTION_ICON = { quarantine: Shield, restore: CheckCircle2, remove: Trash2 };
 const severityBadge: Record<ThreatSeverity, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
   medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
@@ -60,6 +83,44 @@ interface ThreatDetailProps {
   threatId?: string;
   timezone?: string;
 }
+const RELATED_SHOWN_MAX = 5;
+type RelatedThreats = {
+  /** The device's other threats that the answer held, not all of them shown. */
+  items: ThreatDetailData[];
+  /** How many other threats the device has; null when the answer does not say. */
+  total: number | null;
+};
+const NO_RELATED: RelatedThreats = { items: [], total: null };
+/** null: the read failed. */
+const readRelated = async (
+  threat: ThreatDetailData,
+): Promise<RelatedThreats | null> => {
+  try {
+    const res = await fetchWithAuth(
+      `/security/threats/${encodeURIComponent(threat.deviceId)}?limit=100`,
+      // Not the selected organization: that one can leave this device's threats out.
+      { orgIdOverride: threat.orgId },
+    );
+    throwIfNotOk(res);
+    const payload = await res.json();
+    if (!Array.isArray(payload.data)) return null;
+    const rows = payload.data as ThreatDetailData[];
+    const items = rows.filter((item) => item.id !== threat.id);
+    const total = payload.pagination?.total;
+    // This threat is one of the device's own, so the rest is one fewer. A list
+    // that does not count even this one says nothing about the others.
+    return {
+      items,
+      total:
+        typeof total === "number" && total > 0
+          ? Math.max(total - 1, items.length)
+          : null,
+    };
+  } catch (err) {
+    console.error("[ThreatDetail] related threats:", err);
+    return null;
+  }
+};
 export default function ThreatDetail({
   threatId,
   timezone,
@@ -67,14 +128,21 @@ export default function ThreatDetail({
   const { t } = useTranslation("security");
   const [threat, setThreat] = useState<ThreatDetailData | null>(null);
   // null = the related-threats read failed (shown as an error, not as "none").
-  const [relatedThreats, setRelatedThreats] = useState<ThreatDetailData[] | null>([]);
+  const [relatedThreats, setRelatedThreats] = useState<RelatedThreats | null>(NO_RELATED);
   const [rule, setRule] = useState<YaraThreatRuleView | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [acting, setActing] = useState(false);
+  const [request, setRequest] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
+  const acting = threat !== null && inFlight.has(threatRequestKey(threat.id));
+  const readSeq = useRef(0);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const fetchThreat = useCallback(async () => {
+    // Only the newest read may write: an answer for an earlier threat can come later.
+    const seq = ++readSeq.current;
+    const isCurrent = () => seq === readSeq.current;
+    setRequest(null);
     setLoading(true);
     setError(undefined);
     setErrorKind("none");
@@ -85,38 +153,24 @@ export default function ThreatDetail({
     if (!threatId) {
       setThreat(null);
       setRule(null);
-      setRelatedThreats([]);
+      setRelatedThreats(NO_RELATED);
       setLoading(false);
       return;
     }
-    // The selected threat comes from its own /details read (#6267 W04-5), so
-    // it no longer has to be among the first 100 list items; the list only
-    // feeds "related threats" and is read in parallel.
-    const relatedPromise = fetchWithAuth("/security/threats?limit=100")
-      .then(async (res) => {
-        throwIfNotOk(res);
-        const payload = await res.json();
-        return Array.isArray(payload.data) ? (payload.data as ThreatDetailData[]) : null;
-      })
-      .catch((err: unknown) => {
-        console.error("[ThreatDetail] related threats:", err);
-        return null;
-      });
+    // The selected threat comes from its own /details read (#6267 W04-5). The
+    // related ones are read by its device: a page of every device's threats
+    // could leave this device's out and still look like "none".
     try {
       const details = await getThreatDetails(threatId);
+      if (!isCurrent()) return;
       const selected = details.threat as unknown as ThreatDetailData;
       setThreat(selected);
       setRule(details.rule ?? null);
-      const list = await relatedPromise;
       // A failed related read is surfaced, never shown as "no related threats".
-      setRelatedThreats(
-        list === null
-          ? null
-          : list
-              .filter((item) => item.id !== selected.id && item.deviceId === selected.deviceId)
-              .slice(0, 5),
-      );
+      const related = await readRelated(selected);
+      if (isCurrent()) setRelatedThreats(related);
     } catch (err) {
+      if (!isCurrent()) return;
       // HttpError keeps the status, so a 403 renders AccessDenied and a 404
       // is "not found" — never another threat picked from the list (#2472).
       if (err instanceof HttpError && err.status === 404) {
@@ -130,34 +184,38 @@ export default function ThreatDetail({
       // 'denied' renders AccessDenied, which supplies its own copy.
       if (kind === "other") setError(friendlyFetchError(err));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [threatId]);
   useEffect(() => {
     fetchThreat();
   }, [fetchThreat]);
-  const threatActionSuccessMessage: Record<"quarantine" | "restore" | "remove", string> = {
+  const fetchThreatRef = useRef(fetchThreat);
+  fetchThreatRef.current = fetchThreat;
+  const threatActionSuccessMessage: Record<BreezeThreatAction, string> = {
     quarantine: t("securityThreatDetail.quarantineQueued"),
     restore: t("securityThreatDetail.restoreQueued"),
     remove: t("securityThreatDetail.removeQueued"),
   };
-  const performThreatAction = async (action: "quarantine" | "restore" | "remove") => {
-    if (!threat) return;
-    setActing(true);
+  const ask = (action: BreezeThreatAction) => {
+    if (!threat || hasThreatRequest(threatRequestKey(threat.id))) return;
+    setRequest({ action, targets: [{ ...threat, threatName: threat.name }] });
+  };
+  const performThreatAction = async (id: string, action: BreezeThreatAction) => {
     setError(undefined);
     try {
-      await runAction({
-        request: () =>
-          fetchWithAuth(`/security/threats/${threat.id}/${action}`, { method: "POST" }),
-        errorFallback: t("securityThreatDetail.actionFailed"),
-        successMessage: threatActionSuccessMessage[action],
+      await runThreatRequest(threatRequestKey(id), async () => {
+        await runAction({
+          request: () =>
+            fetchWithAuth(`/security/threats/${id}/${action}`, { method: "POST" }),
+          errorFallback: t("securityThreatDetail.actionFailed"),
+          successMessage: threatActionSuccessMessage[action],
+        });
       });
-      await fetchThreat();
+      await fetchThreatRef.current();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // let the auth redirect handle it
       if (!(err instanceof ActionError)) showToast({ message: String(err), type: "error" });
-    } finally {
-      setActing(false);
     }
   };
   const timeline = useMemo<TimelineEvent[]>(() => {
@@ -317,37 +375,27 @@ export default function ThreatDetail({
               </div>
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
-              <button
-                type="button"
-                disabled={acting}
-                onClick={() => performThreatAction("quarantine")}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
-              >
-                {acting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Shield className="h-4 w-4" />
-                )}
-                {t("securityThreatDetail.quarantine")}
-              </button>
-              <button
-                type="button"
-                disabled={acting}
-                onClick={() => performThreatAction("restore")}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                {t("securityThreatDetail.restore")}
-              </button>
-              <button
-                type="button"
-                disabled={acting}
-                onClick={() => performThreatAction("remove")}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
-              >
-                <Trash2 className="h-4 w-4" />
-                {t("securityThreatDetail.remove")}
-              </button>
+              {(OFFERED[threat.status] ?? []).map((action) => {
+                const Icon = ACTION_ICON[action];
+                return (
+                  <button
+                    key={action}
+                    type="button"
+                    // Not `disabled`: the question returns the focus here.
+                    aria-disabled={acting}
+                    title={acting ? t("threatActionDialog.threatInFlight") : undefined}
+                    onClick={() => ask(action)}
+                    className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                  >
+                    {acting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Icon className="h-4 w-4" />
+                    )}
+                    {threatActionLabel(t, action)}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -418,7 +466,7 @@ export default function ThreatDetail({
 
           {rule && <ThreatRulePanel rule={rule} />}
 
-          <div className="rounded-lg border bg-card p-6 shadow-xs">
+          <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="security-threat-related">
             <h2 className="text-lg font-semibold">
               {t("securityThreatDetail.relatedThreats")}
             </h2>
@@ -430,12 +478,14 @@ export default function ThreatDetail({
                 <p data-testid="security-threat-related-error" role="alert" className="text-sm text-destructive">
                   {t("securityThreatDetail.relatedLoadFailed")}
                 </p>
-              ) : relatedThreats.length === 0 ? (
+              ) : relatedThreats.items.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {t("securityThreatDetail.noRelatedThreats")}
+                  {relatedThreats.total === 0
+                    ? t("securityThreatDetail.noRelatedThreats")
+                    : t("securityThreatDetail.noneAmongThreatsRead")}
                 </p>
               ) : (
-                relatedThreats.map((item) => (
+                relatedThreats.items.slice(0, RELATED_SHOWN_MAX).map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center justify-between rounded-md border bg-muted/30 px-4 py-3"
@@ -454,10 +504,38 @@ export default function ThreatDetail({
                   </div>
                 ))
               )}
+              {relatedThreats !== null &&
+                relatedThreats.items.length > 0 &&
+                relatedThreats.total !==
+                  Math.min(relatedThreats.items.length, RELATED_SHOWN_MAX) && (
+                  <p className="text-xs text-muted-foreground">
+                    {relatedThreats.total === null
+                      ? t("securityThreatDetail.moreRelatedPossible")
+                      : t("securityThreatDetail.relatedShownOfTotal", {
+                          shown: formatNumber(
+                            Math.min(
+                              relatedThreats.items.length,
+                              RELATED_SHOWN_MAX,
+                            ),
+                          ),
+                          total: formatNumber(relatedThreats.total),
+                        })}
+                  </p>
+                )}
             </div>
           </div>
         </div>
       </div>
+      {request && (
+        <ThreatActionDialog
+          request={request}
+          onClose={() => setRequest(null)}
+          onConfirm={() => {
+            setRequest(null);
+            void performThreatAction(request.targets[0].id, request.action as BreezeThreatAction);
+          }}
+        />
+      )}
     </div>
   );
 }

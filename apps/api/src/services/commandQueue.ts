@@ -25,7 +25,7 @@ import {
   claimPendingCommandForDelivery,
   releaseClaimedCommandDelivery,
 } from './commandDispatch';
-import { mustStillWaitBehindOlder, mustWaitBehindOlder } from './commandOrderCheck';
+import { mustWaitBehindOlder } from './commandOrderCheck';
 import { refreshClaimedPayloadForPush } from './commandDelivery';
 import { cancelledCommandError } from './commandCancelMessage';
 import { BACKUP_WRITE_CREDENTIAL_COMMAND_TYPES } from './backupCommandCredentials';
@@ -1939,15 +1939,17 @@ async function insertPreparedCommand(
  * fall through to the multi-second timeout.
  *
  * Returns the caller's answer when the command can get no other, or null when the
- * row is to be polled.
+ * row is to be polled. `behind_older`: polled too, but nothing was sent, because the
+ * claim found an older command of its group ahead (services/commandOlderInFlight.ts).
  */
 async function claimAndPushCommand(
   command: { id: string },
   deviceId: string,
   type: CommandType | string,
   payload: CommandPayload,
-): Promise<CommandResult | null> {
+): Promise<CommandResult | 'behind_older' | null> {
   const claimed = await claimPendingCommandForDelivery(command.id);
+  if (claimed.status === 'held' && claimed.reason === 'behind_older_command') return 'behind_older';
   if (claimed.status === 'cancelled') {
     // Claim-time eligibility refused and terminalised the row: it will
     // never reach the agent, so fail now with the reason instead of
@@ -2059,7 +2061,8 @@ export const OLDER_COMMAND_RECHECK_MS = 2_000;
 
 /**
  * For the poll of a command that had to wait behind an older one: runs `push`
- * once, when the older one has ended. Asked only while the row is `pending`, so
+ * once, when the older one has ended. When its claim finds another one ahead, it
+ * goes on looking. Asked only while the row is `pending`, so
  * one that a heartbeat took is left alone, and `push` claims the row like any
  * other sender. A claim that is refused ends the row, which the poll then reads.
  * Not near the end of the wait, also when the look itself took long: the caller
@@ -2068,7 +2071,7 @@ export const OLDER_COMMAND_RECHECK_MS = 2_000;
 function onceOlderHasEnded(
   command: { id: string; type: string; agentId: string },
   timeoutMs: number,
-  push: () => Promise<void>,
+  push: () => ReturnType<typeof claimAndPushCommand>,
 ): () => Promise<void> {
   const lastLookAt = Date.now() + timeoutMs - OLDER_COMMAND_RECHECK_MS;
   let nextLookAt = Date.now() + OLDER_COMMAND_RECHECK_MS;
@@ -2076,9 +2079,8 @@ function onceOlderHasEnded(
     const now = Date.now();
     if (now < nextLookAt || now > lastLookAt) return;
     nextLookAt = now + OLDER_COMMAND_RECHECK_MS;
-    if (await mustStillWaitBehindOlder(command) || Date.now() > lastLookAt) return;
-    nextLookAt = Infinity;
-    await push();
+    if (await mustWaitBehindOlder(command) || Date.now() > lastLookAt) return;
+    if (await push() !== 'behind_older') nextLookAt = Infinity;
   };
 }
 
@@ -2121,12 +2123,10 @@ async function dispatchPreparedCommand(
     let whilePending: (() => Promise<void>) | undefined;
     if (device.agentId && dispatchViaWs) {
       const ordered = { id: command.id, type, agentId: device.agentId };
-      if (await mustWaitBehindOlder(ordered)) {
-        whilePending = onceOlderHasEnded(ordered, timeoutMs, async () => { await claimAndPushCommand(command, deviceId, type, payload); });
-      } else {
-        const pushAnswer = await claimAndPushCommand(command, deviceId, type, payload);
-        if (pushAnswer) return pushAnswer;
-      }
+      const push = () => claimAndPushCommand(command, deviceId, type, payload);
+      const pushAnswer = await mustWaitBehindOlder(ordered) ? 'behind_older' : await push();
+      if (pushAnswer === 'behind_older') whilePending = onceOlderHasEnded(ordered, timeoutMs, push);
+      else if (pushAnswer) return pushAnswer;
     }
 
     // Poll for result

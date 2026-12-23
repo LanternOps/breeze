@@ -1,5 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
+import { LOCALE_STORAGE_KEY } from '@/lib/appearance';
+import { i18n } from '@/lib/i18n';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EndpointMessageDelivery, EndpointMessageDetail } from '@/lib/endpointMessages';
 import EndpointMessageDetailView from './EndpointMessageDetailView';
 
@@ -47,5 +49,16 @@ describe('EndpointMessageDetailView delivery rows', () => {
     expect(within(screen.getByTestId('endpoint-delivery-row-d1')).getByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
     expect(within(screen.getByTestId('endpoint-delivery-row-d1')).getByText('host-1')).toHaveAttribute('title', 'host-1');
     expect(within(screen.getByTestId('endpoint-delivery-row-d2')).getByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-2');
+  });
+});
+
+describe('EndpointMessageDetailView dates', () => {
+  afterEach(async () => { window.localStorage.removeItem(LOCALE_STORAGE_KEY); await act(() => i18n.changeLanguage('en')); });
+
+  it('are written in the format of the console', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+    await act(() => i18n.changeLanguage('de-DE'));
+    renderView();
+    expect(screen.getByTestId('endpoint-message-detail')).toHaveTextContent('10.10.2026');
   });
 });
