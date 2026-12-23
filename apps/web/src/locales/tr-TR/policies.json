@@ -2153,10 +2153,8 @@
       "hierarchy": "Hiyerarşi",
       "advanced": "Gelişmiş",
       "organizationTargets": "Kuruluş hedefleri",
-      "selectGroupsOrDevicesForDeployment": "Dağıtım için grupları veya cihazları seçin.",
       "noTargetsAvailable": "Hedef yok.",
       "selectedTargets": "Seçilen hedefler",
-      "tipSelectingAGroupAutomaticallyIncludesAll": "İpucu: Bir grup seçildiğinde içindeki tüm cihazlar otomatik olarak dahil edilir.",
       "deploymentSchedule": "Dağıtım planı",
       "scheduledDateTime": "Planlanan tarih/saat",
       "reinstallEvenIfAlreadyPresent": "Zaten mevcut olsa bile yeniden yükleyin",
@@ -2212,9 +2210,6 @@
       "osLinux": "Linux",
       "osUnknown": "bilinmeyen işletim sistemi",
       "deployingTo": "Şuraya dağıtılıyor",
-      "customer": "Müşteri",
-      "allTargetsBelongToThisCustomer": "Seçilen tüm hedefler bu müşteriye aittir.",
-      "allOrgsSelectCustomer": "Tüm organizasyonları görüntülüyorsunuz. Bu dağıtımı hedeflemek için organizasyon değiştiriciden bir müşteri seçin.",
       "savedWithNotes": "Kaydedildi. Sunucudan notlar: {{notes}}",
       "startsWhenCreated": "Dağıtım oluşturulur oluşturulmaz başlar.",
       "startsAt": "Başlangıç: {{time}}.",
@@ -2265,7 +2260,12 @@
         "oneOrganization": "Tek bir kuruluşa ait; filo dağıtımı ise yalnızca iş ortağı hesabınızdaki paketleri kurar.",
         "pickOne": "Dağıtılacak paketi listeden seçin."
       },
-      "windowTargetNote": "Dağıtım, bu sihirbazda seçilen cihazlara gider; pencerenin yalnızca saatleri kullanılır."
+      "windowTargetNote": "Dağıtım, bu sihirbazda seçilen cihazlara gider; pencerenin yalnızca saatleri kullanılır.",
+      "organization": "Kuruluş",
+      "allTargetsBelongToThisOrganization": "Seçilen tüm hedefler bu kuruluşa aittir.",
+      "allOrgsSelectOrganization": "Tüm kuruluşları görüntülüyorsunuz. Bu dağıtımı hedeflemek için kuruluş değiştiriciden bir kuruluş seçin.",
+      "selectDevicesForDeployment": "Dağıtım için cihazları seçin.",
+      "tipGroupsInAdvanced": "İpucu: Bir gruba dağıtmak için Gelişmiş seçeneğini kullanın."
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",
@@ -2834,6 +2834,14 @@
       "summaryFailed": "Kaldırma ilerlemesi okunamadı.",
       "replacesWaiting_one": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez.",
       "replacesWaiting_other": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez."
+    },
+    "cancelDeployment": {
+      "title": "{{name}} iptal edilsin mi?",
+      "waiting_one": "{{count}} cihazın henüz sonucu yok. İptal edildi olarak gösterilir ve henüz gönderilmemiş kurulum gönderilmez.",
+      "waiting_other": "{{count}} cihazın henüz sonucu yok. İptal edildi olarak gösterilirler ve henüz gönderilmemiş kurulumlar gönderilmez.",
+      "started": "Bir cihazda zaten başlamış olan kurulum durdurulmaz: sonuna kadar çalışır ve sonucu burada kaydedilmez.",
+      "confirm": "Dağıtımı iptal et",
+      "keep": "Dağıtımı sürdür"
     }
   },
   "policyRecord": {

@@ -2155,10 +2155,8 @@
       "hierarchy": "Hierarchy",
       "advanced": "Advanced",
       "organizationTargets": "Organization targets",
-      "selectGroupsOrDevicesForDeployment": "Select groups or devices for deployment.",
       "noTargetsAvailable": "No targets available.",
       "selectedTargets": "Selected targets",
-      "tipSelectingAGroupAutomaticallyIncludesAll": "Tip: Selecting a group automatically includes all devices within it.",
       "deploymentSchedule": "Deployment schedule",
       "scheduledDateTime": "Scheduled date/time",
       "reinstallEvenIfAlreadyPresent": "Reinstall even if already present",
@@ -2212,9 +2210,6 @@
       "groupCount_other": "{{count}} groups",
       "viewDeployment": "View deployment",
       "deployingTo": "Deploying to",
-      "customer": "Customer",
-      "allTargetsBelongToThisCustomer": "All selected targets belong to this customer.",
-      "allOrgsSelectCustomer": "You're viewing all organizations. Pick a customer in the organization switcher to target this deployment.",
       "savedWithNotes": "Saved. Notes from the server: {{notes}}",
       "startsWhenCreated": "Starts as soon as the deployment is created.",
       "startsAt": "Starts at {{time}}.",
@@ -2265,7 +2260,12 @@
         "oneOrganization": "It belongs to one organization, and a fleet deployment installs only packages of your partner account.",
         "pickOne": "Pick the package to deploy from the list."
       },
-      "windowTargetNote": "The deployment goes to the devices chosen in this wizard; only the times of the window are used."
+      "windowTargetNote": "The deployment goes to the devices chosen in this wizard; only the times of the window are used.",
+      "organization": "Organization",
+      "allTargetsBelongToThisOrganization": "All selected targets belong to this organization.",
+      "allOrgsSelectOrganization": "You're viewing all organizations. Pick an organization in the organization switcher to target this deployment.",
+      "selectDevicesForDeployment": "Select devices for deployment.",
+      "tipGroupsInAdvanced": "Tip: To deploy to a group, choose Advanced."
     },
     "detectionRulesEditor": {
       "detectionRules": "Detection Rules",
@@ -2834,6 +2834,14 @@
       "summaryFailed": "Could not read the removal progress.",
       "replacesWaiting_one": "On {{count}} device an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.",
       "replacesWaiting_other": "On {{count}} devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait."
+    },
+    "cancelDeployment": {
+      "title": "Cancel {{name}}?",
+      "waiting_one": "{{count}} device has no result yet. It will be shown as cancelled, and an install that has not been sent to it is not sent.",
+      "waiting_other": "{{count}} devices have no result yet. They will be shown as cancelled, and installs that have not been sent to them are not sent.",
+      "started": "An install that already started on a device is not stopped: it runs to the end, and its result is not recorded here.",
+      "confirm": "Cancel deployment",
+      "keep": "Keep deployment"
     }
   },
   "policyRecord": {

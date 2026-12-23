@@ -1628,7 +1628,7 @@ export default function DeploymentWizard({
               </h3>
               <p className="text-xs text-muted-foreground">
                 {i18n.t(
-                  "policies:software.deploymentWizard.selectGroupsOrDevicesForDeployment",
+                  "policies:software.deploymentWizard.selectDevicesForDeployment",
                 )}
               </p>
               <DeviceOptionPicker
@@ -1655,7 +1655,7 @@ export default function DeploymentWizard({
               </div>
               <div className="rounded-lg border bg-muted/30 p-4 text-xs text-muted-foreground">
                 {i18n.t(
-                  "policies:software.deploymentWizard.tipSelectingAGroupAutomaticallyIncludesAll",
+                  "policies:software.deploymentWizard.tipGroupsInAdvanced",
                 )}
               </div>
             </div>
@@ -1770,17 +1770,17 @@ export default function DeploymentWizard({
             {orgScope.scope === "org" && (
               <div
                 className="rounded-md border bg-muted/30 p-4"
-                data-testid="deployment-review-customer"
+                data-testid="deployment-review-organization"
               >
                 <p className="text-xs uppercase text-muted-foreground">
-                  {i18n.t("policies:software.deploymentWizard.customer")}
+                  {i18n.t("policies:software.deploymentWizard.organization")}
                 </p>
                 <p className="mt-2 text-sm font-semibold">
                   {orgScope.org?.name ?? "—"}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {i18n.t(
-                    "policies:software.deploymentWizard.allTargetsBelongToThisCustomer",
+                    "policies:software.deploymentWizard.allTargetsBelongToThisOrganization",
                   )}
                 </p>
               </div>
@@ -1935,7 +1935,7 @@ export default function DeploymentWizard({
           className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400"
           data-testid="deployment-all-orgs-notice"
         >
-          {i18n.t("policies:software.deploymentWizard.allOrgsSelectCustomer")}
+          {i18n.t("policies:software.deploymentWizard.allOrgsSelectOrganization")}
         </div>
       )}
 

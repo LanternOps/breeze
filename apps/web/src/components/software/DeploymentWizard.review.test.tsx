@@ -29,7 +29,7 @@ import { showToast } from '../shared/Toast';
 import DeploymentWizard from './DeploymentWizard';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { next, openConfigure, ORG, reply, serveWizard } from './DeploymentWizard.trueSteps.testkit';
+import { DEVICE_A, next, openConfigure, ORG, reply, serveWizard } from './DeploymentWizard.trueSteps.testkit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -140,5 +140,32 @@ describe('DeploymentWizard review step', () => {
     next();
     fireEvent.click(screen.getByTestId('deployment-create-button'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Deployment started', type: 'success' }));
+  });
+});
+
+describe('words of the wizard', () => {
+  it('says organization, not customer, and offers groups only where they can be chosen', async () => {
+    serveWizard(fetchMock);
+    render(<DeploymentWizard initialCatalogId="cat-a" initialDeviceIds={[DEVICE_A]} />);
+    await waitFor(() => expect(screen.getAllByText('Alpha App').length).toBeGreaterThan(1));
+    next();
+    // The device list of this step has no groups; Advanced has.
+    expect(screen.getByText('Select devices for deployment.')).toBeInTheDocument();
+    expect(screen.getByText(/to deploy to a group, choose Advanced/i)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Selecting a group/);
+    next();
+    next();
+    expect(screen.getByTestId('deployment-review-organization')).toHaveTextContent('Acme');
+    expect(document.body).toHaveTextContent('All selected targets belong to this organization.');
+    expect(document.body).not.toHaveTextContent(/customer/i);
+  });
+
+  it('asks for an organization when all of them are in view', async () => {
+    h.scope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
+    serveWizard(fetchMock);
+    render(<DeploymentWizard />);
+    const notice = await screen.findByTestId('deployment-all-orgs-notice');
+    expect(notice).toHaveTextContent('Pick an organization');
+    expect(notice).not.toHaveTextContent(/customer/i);
   });
 });

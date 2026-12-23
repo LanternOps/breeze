@@ -2155,10 +2155,8 @@
       "hierarchy": "Hierarquia",
       "advanced": "Avançado",
       "organizationTargets": "Destinos da organização",
-      "selectGroupsOrDevicesForDeployment": "Selecione grupos ou dispositivos para implantação.",
       "noTargetsAvailable": "Nenhum destino disponível.",
       "selectedTargets": "Destinos selecionados",
-      "tipSelectingAGroupAutomaticallyIncludesAll": "Dica: selecionar um grupo inclui automaticamente todos os dispositivos contidos nele.",
       "deploymentSchedule": "Agendamento da implantação",
       "scheduledDateTime": "Data/hora agendada",
       "reinstallEvenIfAlreadyPresent": "Reinstalar mesmo que já esteja presente",
@@ -2212,9 +2210,6 @@
       "osLinux": "Linux",
       "osUnknown": "SO desconhecido",
       "deployingTo": "Implantando para",
-      "customer": "Cliente",
-      "allTargetsBelongToThisCustomer": "Todos os alvos selecionados pertencem a este cliente.",
-      "allOrgsSelectCustomer": "Você está vendo todas as organizações. Escolha um cliente no seletor de organizações para direcionar esta implantação.",
       "savedWithNotes": "Salvo. Observações do servidor: {{notes}}",
       "startsWhenCreated": "Começa assim que a implantação é criada.",
       "startsAt": "Começa em {{time}}.",
@@ -2265,7 +2260,12 @@
         "oneOrganization": "Ele pertence a uma única organização, e uma implantação de frota instala apenas pacotes da sua conta de parceiro.",
         "pickOne": "Escolha na lista o pacote a ser implantado."
       },
-      "windowTargetNote": "A implantação vai para os dispositivos escolhidos neste assistente; da janela são usados apenas os horários."
+      "windowTargetNote": "A implantação vai para os dispositivos escolhidos neste assistente; da janela são usados apenas os horários.",
+      "organization": "Organização",
+      "allTargetsBelongToThisOrganization": "Todos os alvos selecionados pertencem a esta organização.",
+      "allOrgsSelectOrganization": "Você está vendo todas as organizações. Escolha uma organização no seletor de organizações para direcionar esta implantação.",
+      "selectDevicesForDeployment": "Selecione dispositivos para a implantação.",
+      "tipGroupsInAdvanced": "Dica: para implantar em um grupo, escolha Avançado."
     },
     "detectionRulesEditor": {
       "detectionRules": "Regras de detecção",
@@ -2834,6 +2834,14 @@
       "summaryFailed": "Não foi possível ler o progresso da remoção.",
       "replacesWaiting_one": "Em {{count}} dispositivo, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
       "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda."
+    },
+    "cancelDeployment": {
+      "title": "Cancelar {{name}}?",
+      "waiting_one": "{{count}} dispositivo ainda não tem resultado. Ele será mostrado como cancelado, e uma instalação que ainda não foi enviada não será enviada.",
+      "waiting_other": "{{count}} dispositivos ainda não têm resultado. Eles serão mostrados como cancelados, e as instalações que ainda não foram enviadas não serão enviadas.",
+      "started": "Uma instalação que já começou em um dispositivo não é interrompida: ela vai até o fim, e o resultado não é registrado aqui.",
+      "confirm": "Cancelar implantação",
+      "keep": "Manter implantação"
     }
   },
   "policyRecord": {

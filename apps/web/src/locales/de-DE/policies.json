@@ -2155,10 +2155,8 @@
       "hierarchy": "Hierarchie",
       "advanced": "Erweitert",
       "organizationTargets": "Organisationsziele",
-      "selectGroupsOrDevicesForDeployment": "Wählen Sie Gruppen oder Geräte für die Bereitstellung aus.",
       "noTargetsAvailable": "Keine Ziele verfügbar.",
       "selectedTargets": "Ausgewählte Ziele",
-      "tipSelectingAGroupAutomaticallyIncludesAll": "Tipp: Durch die Auswahl einer Gruppe werden automatisch alle darin enthaltenen Geräte einbezogen.",
       "deploymentSchedule": "Bereitstellungsplan",
       "scheduledDateTime": "Geplantes Datum/Uhrzeit",
       "reinstallEvenIfAlreadyPresent": "Neu installieren, auch wenn es bereits vorhanden ist",
@@ -2212,9 +2210,6 @@
       "osLinux": "Linux",
       "osUnknown": "unbekanntes Betriebssystem",
       "deployingTo": "Bereitstellung für",
-      "customer": "Kunde",
-      "allTargetsBelongToThisCustomer": "Alle ausgewählten Ziele gehören zu diesem Kunden.",
-      "allOrgsSelectCustomer": "Sie sehen alle Organisationen. Wählen Sie im Organisations-Umschalter einen Kunden aus, um diese Bereitstellung zu adressieren.",
       "savedWithNotes": "Gespeichert. Hinweise vom Server: {{notes}}",
       "startsWhenCreated": "Beginnt, sobald die Bereitstellung erstellt ist.",
       "startsAt": "Beginnt am {{time}}.",
@@ -2265,7 +2260,12 @@
         "oneOrganization": "Es gehört zu einer einzelnen Organisation, und eine Flottenbereitstellung installiert nur Pakete Ihres Partnerkontos.",
         "pickOne": "Wählen Sie das bereitzustellende Paket in der Liste aus."
       },
-      "windowTargetNote": "Die Bereitstellung geht an die in diesem Assistenten ausgewählten Geräte; vom Wartungsfenster werden nur die Zeiten verwendet."
+      "windowTargetNote": "Die Bereitstellung geht an die in diesem Assistenten ausgewählten Geräte; vom Wartungsfenster werden nur die Zeiten verwendet.",
+      "organization": "Organisation",
+      "allTargetsBelongToThisOrganization": "Alle ausgewählten Ziele gehören zu dieser Organisation.",
+      "allOrgsSelectOrganization": "Sie sehen alle Organisationen. Wählen Sie im Organisations-Umschalter eine Organisation aus, um diese Bereitstellung zu adressieren.",
+      "selectDevicesForDeployment": "Wählen Sie Geräte für die Bereitstellung aus.",
+      "tipGroupsInAdvanced": "Tipp: Um an eine Gruppe bereitzustellen, wählen Sie „Erweitert“."
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",
@@ -2834,6 +2834,14 @@
       "summaryFailed": "Der Fortschritt der Entfernung konnte nicht gelesen werden.",
       "replacesWaiting_one": "Auf {{count}} Gerät wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht.",
       "replacesWaiting_other": "Auf {{count}} Geräten wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht."
+    },
+    "cancelDeployment": {
+      "title": "{{name}} abbrechen?",
+      "waiting_one": "{{count}} Gerät hat noch kein Ergebnis. Es wird als abgebrochen angezeigt, und eine noch nicht gesendete Installation wird nicht mehr gesendet.",
+      "waiting_other": "{{count}} Geräte haben noch kein Ergebnis. Sie werden als abgebrochen angezeigt, und noch nicht gesendete Installationen werden nicht mehr gesendet.",
+      "started": "Eine Installation, die auf einem Gerät bereits begonnen hat, wird nicht gestoppt: Sie läuft zu Ende, und ihr Ergebnis wird hier nicht erfasst.",
+      "confirm": "Bereitstellung abbrechen",
+      "keep": "Bereitstellung beibehalten"
     }
   },
   "policyRecord": {

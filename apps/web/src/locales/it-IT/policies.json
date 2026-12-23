@@ -2155,10 +2155,8 @@
       "hierarchy": "Gerarchia",
       "advanced": "Avanzate",
       "organizationTargets": "Destinazioni organizzazione",
-      "selectGroupsOrDevicesForDeployment": "Seleziona gruppi o dispositivi per la distribuzione.",
       "noTargetsAvailable": "Nessuna destinazione disponibile.",
       "selectedTargets": "Destinazioni selezionate",
-      "tipSelectingAGroupAutomaticallyIncludesAll": "Suggerimento: selezionando un gruppo vengono inclusi automaticamente tutti i dispositivi al suo interno.",
       "deploymentSchedule": "Pianificazione distribuzione",
       "scheduledDateTime": "Data/ora pianificata",
       "reinstallEvenIfAlreadyPresent": "Reinstalla anche se già presente",
@@ -2212,9 +2210,6 @@
       "osLinux": "Linux",
       "osUnknown": "SO sconosciuto",
       "deployingTo": "Distribuzione a",
-      "customer": "Cliente",
-      "allTargetsBelongToThisCustomer": "Tutti i target selezionati appartengono a questo cliente.",
-      "allOrgsSelectCustomer": "Stai visualizzando tutte le organizzazioni. Scegli un cliente nel selettore delle organizzazioni per indirizzare questa distribuzione.",
       "savedWithNotes": "Salvato. Note del server: {{notes}}",
       "startsWhenCreated": "Inizia non appena la distribuzione viene creata.",
       "startsAt": "Inizia il {{time}}.",
@@ -2265,7 +2260,12 @@
         "oneOrganization": "Appartiene a una sola organizzazione e una distribuzione di flotta installa solo pacchetti del tuo account partner.",
         "pickOne": "Scegli dall'elenco il pacchetto da distribuire."
       },
-      "windowTargetNote": "La distribuzione è destinata ai dispositivi scelti in questa procedura guidata; della finestra vengono usati solo gli orari."
+      "windowTargetNote": "La distribuzione è destinata ai dispositivi scelti in questa procedura guidata; della finestra vengono usati solo gli orari.",
+      "organization": "Organizzazione",
+      "allTargetsBelongToThisOrganization": "Tutti i target selezionati appartengono a questa organizzazione.",
+      "allOrgsSelectOrganization": "Stai visualizzando tutte le organizzazioni. Scegli un'organizzazione nel selettore delle organizzazioni per indirizzare questa distribuzione.",
+      "selectDevicesForDeployment": "Seleziona i dispositivi per la distribuzione.",
+      "tipGroupsInAdvanced": "Suggerimento: per distribuire a un gruppo, scegli Avanzate."
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",
@@ -2834,6 +2834,14 @@
       "summaryFailed": "Impossibile leggere l'avanzamento della rimozione.",
       "replacesWaiting_one": "Su {{count}} dispositivo una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende.",
       "replacesWaiting_other": "Su {{count}} dispositivi una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende."
+    },
+    "cancelDeployment": {
+      "title": "Annullare {{name}}?",
+      "waiting_one": "{{count}} dispositivo non ha ancora un risultato. Verrà mostrato come annullato e un'installazione non ancora inviata non verrà inviata.",
+      "waiting_other": "{{count}} dispositivi non hanno ancora un risultato. Verranno mostrati come annullati e le installazioni non ancora inviate non verranno inviate.",
+      "started": "Un'installazione già iniziata su un dispositivo non viene interrotta: prosegue fino alla fine e il suo risultato non viene registrato qui.",
+      "confirm": "Annulla distribuzione",
+      "keep": "Mantieni distribuzione"
     }
   },
   "policyRecord": {

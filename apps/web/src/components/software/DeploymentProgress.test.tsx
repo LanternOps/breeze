@@ -395,6 +395,12 @@ describe("DeploymentProgress", () => {
     await screen.findByText("Chrome Rollout");
 
     fireEvent.click(screen.getByTestId("deployment-cancel"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Cancel Chrome Rollout?");
+    expect(dialog).toHaveTextContent("2 devices have no result yet");
+    expect(dialog).toHaveTextContent(/already started .* is not stopped/i);
+    expect(mutations).toEqual([]);
+    fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));
     await waitFor(() =>
       expect(mutations).toContain(`/software/deployments/${DEP_ID}/cancel?orgId=org-1`),
     );

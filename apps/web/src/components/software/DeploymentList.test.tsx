@@ -154,6 +154,13 @@ describe("DeploymentList", () => {
     expect(screen.queryByTestId("deployment-cancel-dep-3")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("deployment-cancel-dep-2"));
+    // It asks first, and says what a cancellation does not stop.
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Cancel Zoom Update?");
+    expect(dialog).toHaveTextContent("4 devices have no result yet");
+    expect(dialog).toHaveTextContent(/already started .* is not stopped/i);
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/cancel"), expect.anything());
+    fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -166,6 +173,7 @@ describe("DeploymentList", () => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),
     );
     await waitFor(() => expect(listCalls).toBe(2));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("does not select the row when Cancel is clicked", async () => {
@@ -181,8 +189,38 @@ describe("DeploymentList", () => {
     await screen.findByText("Zoom Update");
 
     fireEvent.click(screen.getByTestId("deployment-cancel-dep-2"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     expect(onSelectDeployment).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the cancellation is not confirmed", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(listPayload([DEP_PENDING])));
+    render(<DeploymentList />);
+    await screen.findByText("Zoom Update");
+    fireEvent.click(screen.getByTestId("deployment-cancel-dep-2"));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep deployment" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("includes the whole of both chosen days, in the reader's own time", async () => {
+    const at = (day: number, hour: number, minute = 0) => new Date(2026, 6, day, hour, minute).toISOString();
+    const row = (id: string, name: string, createdAt: string) => ({ ...DEP_COMPLETED, id, name, createdAt });
+    fetchMock.mockResolvedValue(jsonResponse(listPayload([
+      row("a", "Evening before", at(19, 23, 59)),
+      row("b", "First minute", at(20, 0, 0)),
+      row("c", "Afternoon", at(20, 15)),
+      row("d", "Last minute", at(20, 23, 59)),
+      row("e", "Next day", at(21, 0, 0)),
+    ])));
+    const { container } = render(<DeploymentList />);
+    await screen.findByText("Afternoon");
+    const [from, to] = container.querySelectorAll('input[type="date"]');
+    fireEvent.change(from!, { target: { value: "2026-07-20" } });
+    fireEvent.change(to!, { target: { value: "2026-07-20" } });
+    for (const shown of ["First minute", "Afternoon", "Last minute"]) expect(screen.getByText(shown)).toBeInTheDocument();
+    for (const hidden of ["Evening before", "Next day"]) expect(screen.queryByText(hidden)).not.toBeInTheDocument();
   });
 
   it("fires onSelectDeployment with the deployment id on row click", async () => {

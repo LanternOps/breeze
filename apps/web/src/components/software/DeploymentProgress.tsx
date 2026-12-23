@@ -13,6 +13,7 @@ import ProgressBar from "../shared/ProgressBar";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
+import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
 import { runAction, handleActionError } from "../../lib/runAction";
 import type {
   SoftwareDeploymentAggregateStatus,
@@ -272,6 +273,7 @@ export default function DeploymentProgress({
     }
   }, [mutationUrl, fetchData]);
 
+  const [cancelOpen, setCancelOpen] = useState(false);
   const handleCancel = useCallback(async () => {
     try {
       setCancelling(true);
@@ -296,6 +298,7 @@ export default function DeploymentProgress({
       );
     } finally {
       setCancelling(false);
+      setCancelOpen(false);
     }
   }, [mutationUrl, fetchData]);
 
@@ -489,7 +492,7 @@ export default function DeploymentProgress({
               type="button"
               data-testid="deployment-cancel"
               disabled={cancelling}
-              onClick={() => void handleCancel()}
+              onClick={() => setCancelOpen(true)}
               className="inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
             >
               {i18n.t("common:actions.cancel")}
@@ -684,6 +687,16 @@ export default function DeploymentProgress({
           </table>
         </div>
       </div>
+
+      {cancelOpen && cancellable && (
+        <CancelDeploymentDialog
+          name={deployment.name}
+          pendingCount={counts.pending}
+          isLoading={cancelling}
+          onClose={() => setCancelOpen(false)}
+          onConfirm={() => void handleCancel()}
+        />
+      )}
     </div>
   );
 }

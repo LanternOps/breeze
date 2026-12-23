@@ -2155,10 +2155,8 @@
       "hierarchy": "Jerarquía",
       "advanced": "Avanzado",
       "organizationTargets": "Objetivos de la organización",
-      "selectGroupsOrDevicesForDeployment": "Seleccione grupos o dispositivos para la implementación.",
       "noTargetsAvailable": "No hay objetivos disponibles.",
       "selectedTargets": "Objetivos seleccionados",
-      "tipSelectingAGroupAutomaticallyIncludesAll": "Consejo: Al seleccionar un grupo, se incluyen automáticamente todos los dispositivos que contiene.",
       "deploymentSchedule": "Calendario de implementación",
       "scheduledDateTime": "Fecha/hora programada",
       "reinstallEvenIfAlreadyPresent": "Reinstale incluso si ya está presente",
@@ -2212,9 +2210,6 @@
       "osLinux": "Linux",
       "osUnknown": "SO desconocido",
       "deployingTo": "Implementando en",
-      "customer": "Cliente",
-      "allTargetsBelongToThisCustomer": "Todos los objetivos seleccionados pertenecen a este cliente.",
-      "allOrgsSelectCustomer": "Estás viendo todas las organizaciones. Elige un cliente en el selector de organizaciones para dirigir esta implementación.",
       "savedWithNotes": "Guardado. Notas del servidor: {{notes}}",
       "startsWhenCreated": "Comienza en cuanto se crea la implementación.",
       "startsAt": "Comienza el {{time}}.",
@@ -2265,7 +2260,12 @@
         "oneOrganization": "Pertenece a una sola organización, y una implementación de flota solo instala paquetes de su cuenta de socio.",
         "pickOne": "Elija en la lista el paquete que desea implementar."
       },
-      "windowTargetNote": "La implementación se dirige a los dispositivos elegidos en este asistente; de la ventana solo se usan los horarios."
+      "windowTargetNote": "La implementación se dirige a los dispositivos elegidos en este asistente; de la ventana solo se usan los horarios.",
+      "organization": "Organización",
+      "allTargetsBelongToThisOrganization": "Todos los objetivos seleccionados pertenecen a esta organización.",
+      "allOrgsSelectOrganization": "Está viendo todas las organizaciones. Elija una organización en el selector de organizaciones para dirigir esta implementación.",
+      "selectDevicesForDeployment": "Seleccione dispositivos para la implementación.",
+      "tipGroupsInAdvanced": "Consejo: para implementar en un grupo, elija Avanzado."
     },
     "detectionRulesEditor": {
       "detectionRules": "Reglas de detección",
@@ -2834,6 +2834,14 @@
       "summaryFailed": "No se pudo leer el progreso de la eliminación.",
       "replacesWaiting_one": "En {{count}} dispositivo, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera.",
       "replacesWaiting_other": "En {{count}} dispositivos, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera."
+    },
+    "cancelDeployment": {
+      "title": "¿Cancelar {{name}}?",
+      "waiting_one": "{{count}} dispositivo aún no tiene resultado. Se mostrará como cancelado, y la instalación que no se le haya enviado no se enviará.",
+      "waiting_other": "{{count}} dispositivos aún no tienen resultado. Se mostrarán como cancelados, y las instalaciones que no se les hayan enviado no se enviarán.",
+      "started": "Una instalación que ya comenzó en un dispositivo no se detiene: continúa hasta el final y su resultado no se registra aquí.",
+      "confirm": "Cancelar implementación",
+      "keep": "Mantener implementación"
     }
   },
   "policyRecord": {
