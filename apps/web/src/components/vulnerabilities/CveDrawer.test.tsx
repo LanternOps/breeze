@@ -222,3 +222,12 @@ describe('CveDrawer', () => {
     expect(api.fetchCveDevices).toHaveBeenCalledTimes(2); // initial + reload
   });
 });
+
+describe('CveDrawer device links (F1)', () => {
+  it('links the device of each finding to its record', async () => {
+    vi.mocked(api.fetchCveDevices).mockResolvedValue(PAYLOAD);
+    render(<CveDrawer cveId="CVE-2026-0001" onClose={() => {}} onActionComplete={() => {}} />);
+    expect(await screen.findByRole('link', { name: 'WS-01' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'WS-02' })).toHaveAttribute('href', '/devices/dev-2');
+  });
+});

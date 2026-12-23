@@ -305,6 +305,9 @@ describe('a failed read is never rendered as an all-clear (#2472)', () => {
     await act(async () => {
       quarantine.click();
     });
+    await act(async () => {
+      screen.getByTestId('threat-action-confirm').click();
+    });
     // Let the POST reject AND the follow-up refetch resolve.
     for (let i = 0; i < 5; i += 1) {
       await act(async () => {

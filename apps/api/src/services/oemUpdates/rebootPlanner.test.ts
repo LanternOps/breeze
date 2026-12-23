@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_HEARTBEAT_INTERVAL, RECONCILE_LIMITS } from '@breeze/shared';
 import { computeRebootDeadline, DEFERRAL_OFF, type RebootDeferralSettings } from '../patchRebootHandler';
 import {
   OEM_REBOOT_GRACE_MINUTES,
@@ -52,6 +53,23 @@ describe('planOvernightReboot', () => {
     expect(plan).toMatchObject({ action: 'dispatch', delayMinutes: 12 - OEM_REBOOT_WINDOW_MARGIN_MINUTES });
     if (plan.action !== 'dispatch') throw new Error('unreachable');
     expect(now.getTime() + plan.delayMinutes * MIN).toBeLessThanOrEqual(windowEnd.getTime());
+  });
+
+  // The agent counts the delay from the schedule's arrival, and drops a restart that would begin after the close. Behind
+  // an older schedule that never arrives this one is held for the in-flight window (#15086) and then goes with a heartbeat.
+  it('a schedule that is held behind an older one still begins inside the window, however little is left of it', () => {
+    const heldMs = RECONCILE_LIMITS.inFlightWindowMs + DEFAULT_HEARTBEAT_INTERVAL * 1_000;
+    let dispatched = 0;
+    for (let left = 0; left <= 240; left += 1) {
+      for (const patchDelayMinutes of [1, 15, 60, 1440]) {
+        const now = new Date(windowEnd.getTime() - left * MIN);
+        const plan = planOvernightReboot(input({ now, patchDelayMinutes }));
+        if (plan.action !== 'dispatch') continue;
+        dispatched += 1;
+        expect(now.getTime() + heldMs + plan.delayMinutes * MIN).toBeLessThanOrEqual(windowEnd.getTime());
+      }
+    }
+    expect(dispatched).toBeGreaterThan(900);
   });
 
   it('inherited 1440 is clamped', () => {
