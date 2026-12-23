@@ -46,7 +46,7 @@ func winSignedMetric(r uintptr) int { return int(int32(uint32(r))) }
 
 // winAbsoluteCoord converts screen position v on one axis to the normalized
 // coordinate MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK takes, for a
-// virtual screen that starts at origin and is size pixels long (size > 0).
+// virtual screen that starts at origin and is size pixels long (1 to 65536).
 //
 // Windows turns the value back into a pixel with value*size/65536, rounded
 // down, so the value is rounded up here: rounded down, many pixels arrive one

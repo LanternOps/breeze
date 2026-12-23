@@ -3879,19 +3879,21 @@ jobs:
 
       # internal/remote/desktop is excluded from the package list above (#2523).
       # These tests cover the Windows half of the GDI fallback's display rule
-      # (#15082) with DXGI and the display list faked, so they need no display.
-      - name: Run Windows GDI fallback display tests
+      # (#15082) with DXGI and the display list faked, and the virtual-screen
+      # metrics a click is converted with (#15100, #15188) with GetSystemMetrics
+      # faked, so they need no display.
+      - name: Run Windows GDI fallback and screen metrics tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/remote/desktop -run '^TestWindowsGDIFallback' -count=1 -v 2>&1
+          $out = go test ./internal/remote/desktop -run '^(TestWindowsGDIFallback|TestRefreshScreenMetricsReadsNegativeOrigin$)' -count=1 -v 2>&1
           $exit = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 4) { throw "expected exactly 4 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 5) { throw "expected exactly 5 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # -race requires cgo, which remote/desktop cannot satisfy on Windows, so
       # this covers only packages that do not import it (heartbeat, agentapp and
