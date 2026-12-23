@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/gosnmp/gosnmp"
 )
 
 // udpSink never answers; it records where datagrams came from.
@@ -147,4 +149,69 @@ func TestSNMPClient_CloseTwiceIsSafe(t *testing.T) {
 	go func() { defer wg.Done(); c.Close() }()
 	wg.Wait()
 	c.Close()
+}
+
+// Close detaches the client from the context: a session that outlives many
+// clients does not collect them.
+func TestSNMPClient_CloseReleasesTheContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c, err := NewClient(SNMPClientConfig{Target: "127.0.0.1", Port: newUDPSink(t).port(), Context: ctx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if c.release() {
+		t.Fatal("the hook on the context was still there")
+	}
+}
+
+// Every packet waits for BeforeSend, the repeats too, and an error keeps it back.
+func TestNewClient_BeforeSendGatesEveryPacket(t *testing.T) {
+	for name, version := range map[string]SNMPVersion{"v2c": Version2c, "v3": Version3} {
+		t.Run(name, func(t *testing.T) {
+			sink := newUDPSink(t)
+			asked := 0
+			var refuse error
+			c, err := NewClient(SNMPClientConfig{Target: "127.0.0.1", Port: sink.port(), Version: version, Auth: SNMPAuth{Community: "fixture", Username: "fixture", AuthProtocol: gosnmp.SHA, AuthPassphrase: "fixture-pass", PrivProtocol: gosnmp.NoPriv},
+				Timeout: 20 * time.Millisecond, Retries: 2, BeforeSend: func() error { asked++; return refuse }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			_, _ = c.Get("1.3.6.1.2.1.1.5.0")
+			if asked != 3 {
+				t.Fatalf("asked %d times for 3 packets", asked)
+			}
+			for range 3 {
+				sink.firstSource(t)
+			}
+			refuse = errors.New("no")
+			if _, err := c.Get("1.3.6.1.2.1.1.5.0"); err == nil {
+				t.Fatal("answered")
+			}
+			select {
+			case <-sink.sources:
+				t.Fatal("sent although it was refused")
+			case <-time.After(30 * time.Millisecond):
+			}
+		})
+	}
+}
+
+// The time BeforeSend takes is not taken from the answer.
+func TestNewClient_BeforeSendDoesNotShortenTheTimeout(t *testing.T) {
+	sink := newUDPSink(t)
+	var sentAt time.Time
+	c, err := NewClient(SNMPClientConfig{Target: "127.0.0.1", Port: sink.port(), Timeout: 100 * time.Millisecond, Retries: -1,
+		BeforeSend: func() error { time.Sleep(150 * time.Millisecond); sentAt = time.Now(); return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, _ = c.Get("1.3.6.1.2.1.1.5.0")
+	sink.firstSource(t)
+	if waited := time.Since(sentAt); waited < 90*time.Millisecond {
+		t.Fatalf("waited %s for the answer", waited)
+	}
 }

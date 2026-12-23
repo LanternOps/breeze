@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -73,6 +74,7 @@ type guardedRun struct {
 	targets  int
 	hosts    []discovery.DiscoveredHost
 	scanErr  error
+	passErr  error
 	expected []netguard.ExpectedGateway
 }
 
@@ -144,7 +146,7 @@ func newGuardedRun(t *testing.T) *guardedRun {
 		if ctx != r.ctx {
 			t.Error("the credentialed pass does not run in the session's context")
 		}
-		return h, nil
+		return h, r.passErr
 	}
 	collectDiscoveryPhysical = func(s *discovery.Scanner, ctx context.Context, _ []discovery.DiscoveredHost, _ []string, _ string) []discovery.TargetPhysical {
 		r.note("physical")
@@ -347,6 +349,38 @@ func TestGuardedDiscovery_ScanErrorWithALiveSessionIsAnOrdinaryFailure(t *testin
 	res := r.run(t)
 	r.wantRefused(t, res, "", "begin", "scan", "close")
 	if res.Error != "bad port range" {
+		t.Fatal(res.Error)
+	}
+}
+
+func TestGuardedDiscovery_CredentialedPassErrorIsAFailure(t *testing.T) {
+	r := newGuardedRun(t)
+	r.passErr = errors.New("no socket opens")
+	res := r.run(t)
+	r.wantRefused(t, res, "", "begin", "scan", "reprove", "credentialed", "close")
+	if res.Error != "no socket opens" {
+		t.Fatal(res.Error)
+	}
+}
+
+func TestGuardedDiscovery_TooManyAddressesFailBeforeAnythingIsSent(t *testing.T) {
+	r := newGuardedRun(t)
+	r.payload["subnets"], r.payload["deepScan"] = []any{"10.0.0.0/15"}, true
+	res := r.run(t)
+	r.wantRefused(t, res, "")
+	if !strings.Contains(res.Error, "65536") {
+		t.Fatal(res.Error)
+	}
+}
+
+// The server shows the text: a watcher that ended is no other network.
+func TestGuardedDiscovery_ResultSaysWhyTheGuardEnded(t *testing.T) {
+	r := newGuardedRun(t)
+	why := fmt.Errorf("the change watcher ended: %w", netguard.ErrNetworkChanged)
+	r.at["scan"] = func() { r.cancel(why) }
+	res := r.run(t)
+	r.wantRefused(t, res, wire.ErrCodeNetworkChanged, "begin", "scan", "close")
+	if res.Error != why.Error() {
 		t.Fatal(res.Error)
 	}
 }

@@ -2657,6 +2657,22 @@ jobs:
           go test -race -tags cmdstore_faults -count=1 -v ./internal/cmdstore 2>&1 | tee "$RUNNER_TEMP/cmdstore-faults.log"
           grep -q '^--- PASS: TestKillDuringCompactionLeavesOldOrNewLogNeverMixed' "$RUNNER_TEMP/cmdstore-faults.log"
 
+      # The guarded scan (#12374) on real virtual interfaces in a network
+      # namespace, and its bound ICMP socket. Both need root, so the step above
+      # skips them. The grep fails the step if one of them does not run.
+      - name: Run guarded scan tests that need root (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -o pipefail
+          go test -c -o "$RUNNER_TEMP/netguard.test" ./internal/netguard
+          go test -c -o "$RUNNER_TEMP/discovery.test" ./internal/discovery
+          sudo BREEZE_REQUIRE_NETNS=1 "$RUNNER_TEMP/netguard.test" -test.run '^TestNetns$' -test.v 2>&1 | tee "$RUNNER_TEMP/guard-root.log"
+          sudo "$RUNNER_TEMP/discovery.test" -test.run '^TestBoundOpeners_ListenICMPUsesBinding$' -test.v 2>&1 | tee -a "$RUNNER_TEMP/guard-root.log"
+          grep -q '^--- PASS: TestNetns' "$RUNNER_TEMP/guard-root.log"
+          grep -q '^--- PASS: TestBoundOpeners_ListenICMPUsesBinding' "$RUNNER_TEMP/guard-root.log"
+
       # Two users of the store need its fault points as well: the agent's intake
       # (a full disk, a hanging fsync, every step failing) and the simulator's
       # model, which is compared with the real store flush by flush.
