@@ -143,3 +143,12 @@ describe('FindingsTab quick actions (#9683)', () => {
     );
   });
 });
+
+describe('FindingsTab device link (F2)', () => {
+  it('links the device of a finding to its record', async () => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(res(page([makeFinding('f1', '/home/u/a.txt')])));
+    render(<FindingsTab />);
+    expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
+  });
+});
