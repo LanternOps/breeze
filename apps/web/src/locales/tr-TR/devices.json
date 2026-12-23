@@ -1324,13 +1324,7 @@
     "storageHistoryLink": "Depolama geçmişi"
   },
   "deviceFilterToolbar": {
-    "searchDevices": "Cihazları arayın",
-    "quickFilters": "Hızlı filtreler",
-    "scrollChipsLeft": "Filtreleri sola kaydır",
-    "scrollChipsRight": "Filtreleri sağa kaydır",
-    "addFilter": "Filtre ekle",
-    "advanced": "Gelişmiş",
-    "clear": "Temizle"
+    "searchDevices": "Cihazları arayın"
   },
   "deviceFilters": {
     "status": "Durum",
@@ -2513,10 +2507,8 @@
     "finished": "Bitti: {{date}}",
     "loadingScans": "Taramalar yükleniyor...",
     "loadingThreats": "Tehditler yükleniyor...",
-    "quarantine": "Karantina",
     "recentScans": "Son Taramalar",
     "recentThreats": "Son Tehditler",
-    "restore": "Geri Yükle",
     "runFullScan": "Tam taramayı çalıştır",
     "scanStatus": {
       "completed": "Tamamlandı",
@@ -2958,10 +2950,7 @@
     }
   },
   "filterAddDropdown": {
-    "addFilter": "Filtre ekle",
     "newGroup": "Yeni grup…",
-    "noMatchingFields": "Eşleşen alan yok",
-    "searchPlaceholder": "Arama alanları...",
     "categories": {
       "core": "Çekirdek",
       "os": "İşletim Sistemi",
@@ -3048,192 +3037,12 @@
       }
     }
   },
-  "filterChipBar": {
-    "advanced": "Gelişmiş",
-    "chip": "Çip",
-    "chipMode": "Çip modu",
-    "chipModeDisabled": "Devre Dışı — mevcut filtrede iç içe geçmiş gruplar var",
-    "clearAll": "Tümünü temizle",
-    "removeField": "Kaldır {{field}}",
-    "showShortcuts": "Filtre kısayollarını göster",
-    "unknownField": "bilinmiyor: {{field}}",
-    "notApplied": "{{field}}: bir değer seçin",
-    "notAppliedHint": "Bir değeri olana kadar listeye uygulanmaz.",
-    "fields": {
-      "hostname": "Ana Bilgisayar Adı",
-      "displayName": "Görünen Ad",
-      "status": "Durum",
-      "agentVersion": "Temsilci Sürümü",
-      "enrolledAt": "Kayıt Tarihi:",
-      "lastSeenAt": "Son Görülme Tarihi",
-      "tags": "Etiketler",
-      "deviceRole": "Cihaz Rolü",
-      "lastUser": "Son Kullanıcı",
-      "isHeadless": "Başsız",
-      "uptimeSeconds": "Çalışma süresi (saniye)",
-      "watchdogStatus": "Bekçi Durumu",
-      "quarantinedAt": "Karantinaya Alındı",
-      "osType": "İşletim Sistemi Türü",
-      "osVersion": "İşletim Sistemi Sürümü",
-      "osBuild": "İşletim Sistemi Derlemesi",
-      "architecture": "Mimarlık",
-      "lastSeenIp": "Son Görülme IP",
-      "orgId": "Organizasyon",
-      "siteId": "Sitesi",
-      "groupId": "Cihaz Grubu",
-      "daysSinceLastSeen": "Son Görüldüğünden Bu Yana Geçen Gün Sayısı",
-      "daysSinceEnrolled": "Kayıttan Bu Yana Geçen Gün Sayısı",
-      "patches": {
-        "pending": "Yamalara İhtiyaç Var"
-      },
-      "alerts": {
-        "critical": "Kritik Uyarı Etkin"
-      },
-      "system": {
-        "rebootRequired": "Yeniden Başlatma Gerekli"
-      },
-      "hardware": {
-        "manufacturer": "Üretici",
-        "model": "Modeli",
-        "serialNumber": "Seri Numarası",
-        "cpuModel": "CPU Modeli",
-        "cpuCores": "CPU Çekirdekleri",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Disk Boyutu (GB)",
-        "gpuModel": "GPU Modeli",
-        "health": "Donanım sağlığı"
-      },
-      "network": {
-        "ipAddress": "IP Adres",
-        "publicIp": "Herkese açık IP",
-        "macAddress": "MAC Adresi"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %'si",
-        "ramPercent": "RAM %",
-        "diskPercent": "Disk %"
-      },
-      "software": {
-        "installed": "Yazılım Yüklü",
-        "notInstalled": "Eksik Yazılım",
-        "version": "Yazılım sürümü",
-        "vendor": "Yazılım sağlayıcısı"
-      },
-      "logShippingFailing": "Günlük gönderimi başarısız",
-      "hasBrokenInstall": "Güncellemeden sonra uygulama eksik",
-      "networkIsolation": {
-        "active": "Yalıtılmış"
-      },
-      "helperVersion": "Assist sürümü",
-      "deviceFunction": "Cihaz İşlevi",
-      "hostsWorkloads": "İş Yüklerini Barındırır",
-      "workloadRuntimes": "İş Yükü Çalışma Zamanları",
-      "warranty": {
-        "status": "Garanti Durumu"
-      }
-    }
-  },
-  "filterHelpPopover": {
-    "ariaLabel": "Klavye kısayollarını filtreleyin",
-    "closeHelp": "Yardımı kapat",
-    "shortcuts": {
-      "close": "Kapat",
-      "focus": "Odaklan",
-      "help": "Yardım",
-      "navigate": "Gezin",
-      "save": "Kaydet"
-    },
-    "title": "Filtre kısayolları"
-  },
   "filterPreviewFooter": {
     "awaitingValue": "Eşleşen cihazları görmek için bir değer seçin",
     "counting": "…sayılıyor",
     "matches_one": "~{{count}} cihaz eşleşiyor",
     "matches_other": "~{{count}} cihaz eşleşiyor",
     "unavailable": "önizleme kullanılamıyor"
-  },
-  "filterSentenceBuilder": {
-    "addCondition": "Koşul ekle",
-    "addGroup": "Grup ekle",
-    "matchAllOf": "hepsiyle eşleşiyor",
-    "matchAnyOf": "aşağıdakilerden herhangi biriyle eşleşir",
-    "noConditions": "Henüz koşul yok.",
-    "removeCondition": "Koşulu kaldır",
-    "removeGroup": "Grubu kaldır",
-    "reset": "Sıfırla",
-    "fields": {
-      "hostname": "Ana Bilgisayar Adı",
-      "displayName": "Görünen Ad",
-      "status": "Durum",
-      "agentVersion": "Temsilci Sürümü",
-      "enrolledAt": "Kayıt Tarihi:",
-      "lastSeenAt": "Son Görülme Tarihi",
-      "tags": "Etiketler",
-      "deviceRole": "Cihaz Rolü",
-      "lastUser": "Son Kullanıcı",
-      "isHeadless": "Başsız",
-      "uptimeSeconds": "Çalışma süresi (saniye)",
-      "watchdogStatus": "Bekçi Durumu",
-      "quarantinedAt": "Karantinaya Alındı",
-      "osType": "İşletim Sistemi Türü",
-      "osVersion": "İşletim Sistemi Sürümü",
-      "osBuild": "İşletim Sistemi Derlemesi",
-      "architecture": "Mimarlık",
-      "lastSeenIp": "Son Görülme IP",
-      "orgId": "Organizasyon",
-      "siteId": "Sitesi",
-      "groupId": "Cihaz Grubu",
-      "daysSinceLastSeen": "Son Görüldüğünden Bu Yana Geçen Gün Sayısı",
-      "daysSinceEnrolled": "Kayıttan Bu Yana Geçen Gün Sayısı",
-      "patches": {
-        "pending": "Yamalara İhtiyaç Var"
-      },
-      "alerts": {
-        "critical": "Kritik Uyarı Etkin"
-      },
-      "system": {
-        "rebootRequired": "Yeniden Başlatma Gerekli"
-      },
-      "hardware": {
-        "manufacturer": "Üretici",
-        "model": "Modeli",
-        "serialNumber": "Seri Numarası",
-        "cpuModel": "CPU Modeli",
-        "cpuCores": "CPU Çekirdekleri",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Disk Boyutu (GB)",
-        "gpuModel": "GPU Modeli",
-        "health": "Donanım sağlığı"
-      },
-      "network": {
-        "ipAddress": "IP Adres",
-        "publicIp": "Herkese açık IP",
-        "macAddress": "MAC Adresi"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %'si",
-        "ramPercent": "RAM %",
-        "diskPercent": "Disk %"
-      },
-      "software": {
-        "installed": "Yazılım Yüklü",
-        "notInstalled": "Eksik Yazılım",
-        "version": "Yazılım sürümü",
-        "vendor": "Yazılım sağlayıcısı"
-      },
-      "logShippingFailing": "Günlük gönderimi başarısız",
-      "hasBrokenInstall": "Güncellemeden sonra uygulama eksik",
-      "networkIsolation": {
-        "active": "Yalıtılmış"
-      },
-      "helperVersion": "Assist sürümü",
-      "deviceFunction": "Cihaz İşlevi",
-      "hostsWorkloads": "İş Yüklerini Barındırır",
-      "workloadRuntimes": "İş Yükü Çalışma Zamanları",
-      "warranty": {
-        "status": "Garanti Durumu"
-      }
-    }
   },
   "filterValueEditor": {
     "deviceGroups": "Cihaz grupları",
@@ -3884,7 +3693,6 @@
     "title": "En iyi işlemler"
   },
   "quickAddChips": {
-    "ariaLabel": "Hızlı ekleme filtreleri",
     "chips": {
       "critical": "Kritik",
       "logShippingFailing": "Günlük gönderimi başarısız",
@@ -3896,8 +3704,7 @@
       "rebootNeeded": "Yeniden Başlatma Gerekiyor",
       "servers": "Sunucular",
       "untagged": "Etiketsiz"
-    },
-    "label": "Hızlı filtreler"
+    }
   },
   "scriptPickerModal": {
     "allCategories": "Tüm Kategoriler",
@@ -5674,6 +5481,7 @@
     "saveAsGroupTitle": "Geçerli filtreyi cihaz grubu olarak kaydet",
     "buildFilterFirst": "Önce bir filtre oluşturun",
     "listShowsGroup": "Liste bir grubu gösteriyor. Ondan yeni bir grup oluşturmak için önce grubun kuralını düzenleyin.",
+    "waitForList": "Liste bu filtreyi gösterene kadar bekleyin, ardından bir gruba kaydedin.",
     "notSaved": {
       "search": "Arama metni",
       "vpn": "VPN filtresi",

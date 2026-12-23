@@ -352,6 +352,169 @@ describe('BackupTab', () => {
     );
   });
 
+  describe('provider lock while the destinations are not known', () => {
+    const lockLink = (over: Record<string, unknown> = {}) => ({
+      ...baseLink,
+      inlineSettings: {
+        ...baseLink.inlineSettings,
+        ...over,
+        retention: { ...baseLink.inlineSettings.retention, immutabilityMode: 'provider', immutableDays: 30 },
+      },
+    });
+    const lockedConfig = {
+      ...baseConfig,
+      providerCapabilities: { objectLock: { supported: true, checkedAt: '2026-03-31T01:00:00Z', error: null } },
+    };
+    /** Answers the destination list with `answer`; everything else as before. */
+    const serveConfigs = (answer: () => Response | Promise<Response>) => {
+      const fallback = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) =>
+        String(input) === '/backup/configs' ? answer() : fallback(input, init));
+    };
+    const open = (link = lockLink(), orgId?: string | null) =>
+      render(<BackupTab policyId="policy-1" existingLink={link} linkedPolicyId={null} onLinkChanged={vi.fn()} orgId={orgId} />);
+    const expectNoClaim = () => {
+      expect(screen.queryByText(/Provider immutability is configured/i)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Save with application protection/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Retest config/i })).toBeNull();
+    };
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    const refused = /the backup destinations were not read when you pressed Save/i;
+
+    it('says that they are being read, and claims nothing about the provider', async () => {
+      let answer!: (r: Response) => void;
+      serveConfigs(() => new Promise<Response>((resolve) => { answer = resolve; }));
+      open();
+      expectNoClaim();
+      expect(screen.getByTestId('backup-lock-destinations-loading')).toHaveTextContent(/reading the backup destinations/i);
+
+      save();
+      expect((await screen.findAllByText(refused)).length).toBeGreaterThan(0);
+      expect(saveMock).not.toHaveBeenCalled();
+
+      await act(async () => answer(makeJsonResponse({ data: [lockedConfig] })));
+      await waitFor(() => expect(screen.queryByTestId('backup-lock-destinations-loading')).toBeNull());
+      expectNoClaim();
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(saveMock.mock.calls[0]![1].inlineSettings.retention.immutabilityMode).toBe('provider');
+    });
+
+    it('says that they could not be read, and Retry reads them again', async () => {
+      let failing = true;
+      serveConfigs(() => (failing ? makeJsonResponse({}, false, 500) : makeJsonResponse({ data: [baseConfig] })));
+      open();
+      const error = await screen.findByTestId('backup-lock-destinations-error');
+      expect(error).toHaveTextContent(/not known whether the provider supports the chosen lock/i);
+      expectNoClaim();
+
+      failing = false;
+      fireEvent.click(screen.getByTestId('backup-lock-destinations-error-retry'));
+      // Now known, and this destination really has no verified lock.
+      expect(await screen.findByText(/Provider immutability is configured/i)).toBeInTheDocument();
+      expect(screen.queryByTestId('backup-lock-destinations-error')).toBeNull();
+      expect(screen.getByRole('button', { name: /Save with application protection/i })).toBeInTheDocument();
+    });
+
+    // Its destinations are each organization's own default: the list read here
+    // (of the organization in the header, or none) says nothing about them.
+    it.each([
+      ['cannot be read', () => makeJsonResponse({ error: 'orgId is required for this scope' }, false, 400)],
+      ['is of one organization', () => makeJsonResponse({ data: [baseConfig] })],
+    ])('a partner-wide policy leaves it to each organization when the list %s, and keeps its lock', async (_why, answer) => {
+      serveConfigs(answer);
+      open(lockLink(), null);
+      await act(async () => {});
+      expect(screen.getByTestId('backup-lock-per-organization')).toHaveTextContent(/default destination of each organization/i);
+      expect(screen.queryByTestId('backup-lock-destinations-error')).toBeNull();
+      expectNoClaim();
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(saveMock.mock.calls[0]![1].inlineSettings.retention.immutabilityMode).toBe('provider');
+    });
+
+    it('keeps saying that nothing was saved after they are read, until an edit or a save', async () => {
+      let failing = true;
+      serveConfigs(() => (failing ? makeJsonResponse({}, false, 500) : makeJsonResponse({ data: [lockedConfig] })));
+      open();
+      const retry = await screen.findByTestId('backup-lock-destinations-error-retry');
+      save();
+      expect((await screen.findAllByText(refused)).length).toBeGreaterThan(0);
+      failing = false;
+      fireEvent.click(retry);
+      await waitFor(() => expect(screen.queryByTestId('backup-lock-destinations-error')).toBeNull());
+      expect(screen.getByTestId('feature-tab-error')).toHaveTextContent(refused);
+      expect(screen.getByTestId('save-blocked-hint')).toHaveTextContent(refused);
+      expect(saveMock).not.toHaveBeenCalled();
+
+      fireEvent.change(document.querySelector('option[value="provider"]')!.closest('select')!, { target: { value: 'application' } });
+      await waitFor(() => expect(screen.queryByText(refused)).toBeNull());
+    });
+
+    it('says "Not saved" once beside Save', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open();
+      await screen.findByTestId('backup-lock-destinations-error');
+      save();
+      const hint = await screen.findByTestId('save-blocked-hint');
+      expect(hint.textContent!.match(/not saved/gi)).toHaveLength(1);
+    });
+
+    it('refuses the organization default without a lock while they are not read, and saves nothing', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open({ ...baseLink, inlineSettings: { ...baseLink.inlineSettings, backupProfileId: 'profile-1' }, featurePolicyId: 'profile-1' } as never);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/backup/configs', expect.anything()));
+      await act(async () => {});
+      save();
+      expect((await screen.findAllByText(refused)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Pick a destination or set an org default/i)).toBeNull();
+      expect(saveMock).not.toHaveBeenCalled();
+    });
+
+    it('lets a stored provider lock be left and chosen back while they are not read', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open();
+      await screen.findByTestId('backup-lock-destinations-error');
+      const option = () => document.querySelector<HTMLOptionElement>('option[value="provider"]')!;
+      const select = option().closest('select')!;
+      expect(select).toHaveValue('provider');
+      fireEvent.change(select, { target: { value: 'application' } });
+      expect(option()).toBeEnabled();
+      fireEvent.change(select, { target: { value: 'provider' } });
+      expect(select).toHaveValue('provider');
+    });
+
+    it('offers no Retry when the user may not read them', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 403));
+      open();
+      expect(await screen.findByTestId('backup-lock-destinations-denied')).toHaveTextContent(/not known whether/i);
+      expect(screen.queryByTestId('backup-lock-destinations-error-retry')).toBeNull();
+      expectNoClaim();
+    });
+
+    it('does not call the organization default missing while the list is not read', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open({ ...lockLink({ backupProfileId: undefined }), featurePolicyId: null as never });
+      await screen.findByTestId('backup-lock-destinations-error');
+      save();
+      expect((await screen.findAllByText(refused)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Pick a destination or set an org default/i)).toBeNull();
+    });
+
+    it('says why the provider lock cannot be chosen yet', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open(baseLink as never);
+      expect(await screen.findByText(/known once the backup destinations are read/i)).toBeInTheDocument();
+    });
+
+    it('does not promise that to a user who may not read them', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 403));
+      open(baseLink as never);
+      await screen.findByTestId('backup-destinations-denied');
+      expect(screen.queryByText(/known once the backup destinations are read/i)).toBeNull();
+    });
+  });
+
   it('blocks file-mode save with no backup paths and shows a friendly error', async () => {
     render(
       <BackupTab

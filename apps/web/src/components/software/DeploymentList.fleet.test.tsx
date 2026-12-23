@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ fleet: { eligible: true, active: true }, list: vi.fn() }));
 
@@ -22,6 +22,12 @@ const counts = { pending: 0, inProgress: 0, completed: 1, failed: 0, cancelled: 
 beforeEach(() => {
   vi.clearAllMocks();
   h.fleet = { eligible: true, active: false };
+});
+
+const runnerZone = process.env.TZ;
+afterEach(() => {
+  if (runnerZone === undefined) delete process.env.TZ;
+  else process.env.TZ = runnerZone;
 });
 
 describe('DeploymentList fleet chip and fleet view', () => {
@@ -60,6 +66,24 @@ describe('DeploymentList fleet chip and fleet view', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(row);
     expect(onSelectFleetRequest).toHaveBeenCalledWith('r1');
+  });
+
+  it.each([
+    ['America/Los_Angeles', ['2026-07-20T06:59:59.999Z', '2026-07-20T07:00:00Z', '2026-07-21T06:59:59.999Z', '2026-07-21T07:00:00Z']],
+    ['Asia/Tokyo', ['2026-07-19T14:59:59.999Z', '2026-07-19T15:00:00Z', '2026-07-20T14:59:59.999Z', '2026-07-20T15:00:00Z']],
+  ])('includes the whole chosen day for the fleet requests too: %s', async (zone, times) => {
+    process.env.TZ = zone;
+    h.fleet = { eligible: true, active: true };
+    h.list.mockResolvedValue({
+      data: ['before', 'first', 'last', 'after'].map((id, i) => ({
+        requestId: id, name: id, createdAt: times[i], createdBy: null, organizationCount: 1, deviceCount: 1, status: 'completed',
+      })),
+      pagination: { page: 1, limit: 20, total: 4 },
+    });
+    const { container } = render(<DeploymentList />);
+    await screen.findByTestId('fleet-request-row-first');
+    for (const input of container.querySelectorAll('input[type="date"]')) fireEvent.change(input, { target: { value: '2026-07-20' } });
+    expect(screen.getAllByTestId(/^fleet-request-row-/).map((row) => row.dataset.testid)).toEqual(['fleet-request-row-first', 'fleet-request-row-last']);
   });
 
   it('a user without full access keeps the existing deployments list in the all-organizations view', async () => {

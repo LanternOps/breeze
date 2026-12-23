@@ -2495,7 +2495,8 @@
           "title": "Título",
           "source": "Fuente",
           "severity": "Gravedad",
-          "detected": "Detectado"
+          "detected": "Detectado",
+          "device": "Dispositivo"
         },
         "status": {
           "detected": "detectado",
@@ -2510,7 +2511,8 @@
         "promoteFromEdr": "Promocionar desde la vista EDR",
         "pagination": "Página {{page}} de {{totalPages}} ({{total}} total)",
         "previous": "Anterior",
-        "genericEdrProvider": "Proveedor de EDR"
+        "genericEdrProvider": "Proveedor de EDR",
+        "anAffectedDevice": "Un dispositivo afectado"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2556,8 +2558,15 @@
           "empty": "No se han recopilado pruebas.",
           "collectedBy": "Recogido por",
           "hash": "Hash"
+        },
+        "affectedDevices": {
+          "heading": "Dispositivos afectados que puede ver ({{total}})",
+          "none": "No hay ningún dispositivo afectado que pueda ver en este incidente.",
+          "shownOfTotal": "Se muestran {{shown}} de {{total}}",
+          "showMore": "Mostrar más"
         }
-      }
+      },
+      "deviceNameUnavailable": "Dispositivo {{id}} (nombre no disponible)"
     },
     "logs": {
       "LogSearch": {
@@ -3278,6 +3287,7 @@
     "openInAdvanced": "Abrir en Avanzado",
     "notApplied": "{{field}}: aún sin valor",
     "unknownField": "Campo desconocido: {{field}}",
+    "noValue": "Esta condición no tiene valor",
     "refused": "No disponible aquí:",
     "announce": {
       "added": "Filtro agregado: {{filter}}",
@@ -3287,7 +3297,11 @@
     "unreadable": {
       "title": "El filtro de este enlace no se puede aplicar aquí",
       "description": "No se cargó nada, para no mostrarle filas que el filtro excluye. Bórrelo para cargar la lista o defina un filtro nuevo.",
-      "chip": "No se puede leer el filtro"
+      "chip": "No se puede leer el filtro",
+      "notice": "Este filtro tiene partes que no se pueden leer. No se carga ni se guarda nada hasta que lo cambie o lo borre.",
+      "missing": "No se pudo leer:",
+      "condition": "Una condición",
+      "group": "Un grupo de condiciones"
     }
   },
   "recordPage": {

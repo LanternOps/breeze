@@ -48,10 +48,14 @@ function resolveLocal(from: string, specifier: string): string | null {
   return ['', '.ts', '.tsx', '/index.ts', '/index.tsx'].map((end) => base + end).find((path) => /\.tsx?$/.test(path) && existsSync(path)) ?? null;
 }
 
-/** Everything reached from the browser desktop's own modules, with how it is reached. */
-function reach(followDynamic: boolean) {
-  const own = resolve(WEB_SRC, 'lib/remoteDesktop');
-  const queue = sourceFiles(own).filter((path) => !path.includes('.test.'));
+/** The browser desktop's own modules and its page. */
+const desktopPage = () => ['lib/remoteDesktop', 'components/remote/desktop']
+  .flatMap((dir) => sourceFiles(resolve(WEB_SRC, dir)))
+  .filter((path) => !path.includes('.test.'));
+
+/** Everything reached from these files, with how it is reached. */
+function reach(followDynamic: boolean, from = desktopPage()) {
+  const queue = [...from];
   const files = new Set(queue);
   const external = new Set<string>();
   for (const path of queue) {
@@ -91,6 +95,12 @@ describe('browser desktop imports', () => {
     const { files, external } = reach(true);
     expect(files.length).toBeGreaterThan(40);
     expect(external.filter((name) => name.startsWith('@tauri-apps'))).toEqual([]);
+  });
+
+  it('Connect Desktop reaches the media check, but never the package', () => {
+    const { files, external } = reach(true, [resolve(WEB_SRC, 'components/remote/ConnectDesktopButton.tsx')]);
+    expect(files).toContain('apps/web/src/lib/remoteDesktop/mediaPreflight.ts');
+    expect([...files, ...external].filter((name) => name.includes('remote-desktop-ui'))).toEqual([]);
   });
 
   it('sees every form of import', () => {

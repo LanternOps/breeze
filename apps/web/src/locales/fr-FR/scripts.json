@@ -64,7 +64,7 @@
       "valueRequired": "La valeur est obligatoire",
       "nameRequired": "Le nom de l’automatisation est obligatoire",
       "actionRequired": "Au moins une action est obligatoire",
-      "failureChannelRequired": "« Notifier et continuer » nécessite un canal. Choisissez-en un ou sélectionnez une autre option ci-dessus."
+      "failureChannelRequired": "« Arrêter et notifier » nécessite un canal. Choisissez-en un ou sélectionnez une autre option ci-dessus."
     },
     "triggerTypes": {
       "schedule": {
@@ -129,19 +129,20 @@
     "failure": {
       "stop": {
         "label": "Arrêter l’exécution",
-        "description": "Arrêter toutes les actions restantes"
+        "description": "Si une action ne peut pas être lancée sur un appareil, les actions restantes ne s’exécutent pas sur cet appareil."
       },
       "continue": {
         "label": "Continuer",
-        "description": "Continuer avec les actions restantes"
+        "description": "Si une action ne peut pas être lancée sur un appareil, les actions restantes s’exécutent quand même sur cet appareil."
       },
       "notify": {
-        "label": "Notifier et continuer",
-        "description": "Envoyer une notification et continuer",
+        "label": "Arrêter et notifier",
+        "description": "Si une action ne peut pas être lancée sur un appareil, les actions restantes ne s’exécutent pas sur cet appareil et le canal ci-dessous est averti.",
         "alsoNotified": "Également notifiés :",
         "unknownChannel": "Canal inconnu ({{id}})",
         "removeChannel": "Ne plus notifier {{name}}"
-      }
+      },
+      "meaning": "Seule une action qui ne peut pas être lancée ou envoyée compte comme un échec ; une action ignorée à cause d’une fenêtre de maintenance, d’un système non pris en charge ou d’une version déjà à jour ne compte pas, et ce qu’une action fait ensuite sur l’appareil n’arrête rien et n’avertit personne."
     },
     "actions": {
       "saveAutomation": "Enregistrer l’automatisation",

@@ -2495,7 +2495,8 @@
           "title": "Titre",
           "source": "Source",
           "severity": "Gravité",
-          "detected": "Détecté"
+          "detected": "Détecté",
+          "device": "Appareil"
         },
         "status": {
           "detected": "détecté",
@@ -2510,7 +2511,8 @@
         "promoteFromEdr": "Promouvoir du point de vue EDR",
         "pagination": "Page {{page}} de {{totalPages}} ({{total}} total)",
         "previous": "Précédent",
-        "genericEdrProvider": "Fournisseur EDR"
+        "genericEdrProvider": "Fournisseur EDR",
+        "anAffectedDevice": "Un appareil concerné"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2556,8 +2558,15 @@
           "empty": "Aucune preuve recueillie.",
           "collectedBy": "Recueilli par",
           "hash": "Hachch"
+        },
+        "affectedDevices": {
+          "heading": "Appareils concernés que vous pouvez voir ({{total}})",
+          "none": "Aucun appareil concerné que vous puissiez voir pour cet incident.",
+          "shownOfTotal": "Affichage de {{shown}} sur {{total}}",
+          "showMore": "Afficher plus"
         }
-      }
+      },
+      "deviceNameUnavailable": "Appareil {{id}} (nom non disponible)"
     },
     "logs": {
       "LogSearch": {
@@ -3278,6 +3287,7 @@
     "openInAdvanced": "Ouvrir dans Avancé",
     "notApplied": "{{field}} : aucune valeur pour l'instant",
     "unknownField": "Champ inconnu : {{field}}",
+    "noValue": "Cette condition n'a pas de valeur",
     "refused": "Non disponible ici :",
     "announce": {
       "added": "Filtre ajouté : {{filter}}",
@@ -3287,7 +3297,11 @@
     "unreadable": {
       "title": "Le filtre de ce lien ne peut pas être appliqué ici",
       "description": "Rien n'a été chargé, afin de ne pas afficher des lignes que le filtre exclut. Effacez-le pour charger la liste, ou définissez un nouveau filtre.",
-      "chip": "Filtre illisible"
+      "chip": "Filtre illisible",
+      "notice": "Ce filtre contient des parties illisibles. Rien n'est chargé ni enregistré tant que vous ne le modifiez pas ou ne l'effacez pas.",
+      "missing": "Impossible à lire :",
+      "condition": "Une condition",
+      "group": "Un groupe de conditions"
     }
   },
   "recordPage": {

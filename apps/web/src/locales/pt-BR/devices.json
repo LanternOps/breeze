@@ -1324,13 +1324,7 @@
     "storageHistoryLink": "Histórico de armazenamento"
   },
   "deviceFilterToolbar": {
-    "searchDevices": "Pesquisar dispositivos",
-    "quickFilters": "Filtros rápidos",
-    "scrollChipsLeft": "Rolar filtros para a esquerda",
-    "scrollChipsRight": "Rolar filtros para a direita",
-    "addFilter": "Adicionar filtro",
-    "advanced": "Avançado",
-    "clear": "Limpar"
+    "searchDevices": "Pesquisar dispositivos"
   },
   "deviceFilters": {
     "status": "Status",
@@ -2513,10 +2507,8 @@
     "finished": "Concluída em: {{date}}",
     "loadingScans": "Carregando verificações...",
     "loadingThreats": "Carregando ameaças...",
-    "quarantine": "Colocar em quarentena",
     "recentScans": "Verificações recentes",
     "recentThreats": "Ameaças recentes",
-    "restore": "Restaurar",
     "runFullScan": "Executar verificação completa",
     "scanStatus": {
       "completed": "Concluída",
@@ -2958,10 +2950,7 @@
     }
   },
   "filterAddDropdown": {
-    "addFilter": "Adicionar filtro",
     "newGroup": "Novo grupo…",
-    "noMatchingFields": "Nenhum campo correspondente",
-    "searchPlaceholder": "Pesquisar campos...",
     "categories": {
       "core": "Principal",
       "os": "SO",
@@ -3048,192 +3037,12 @@
       }
     }
   },
-  "filterChipBar": {
-    "advanced": "Avançado",
-    "chip": "Marcador",
-    "chipMode": "Modo de marcadores",
-    "chipModeDisabled": "Desativado — o filtro atual contém grupos aninhados",
-    "clearAll": "Limpar tudo",
-    "removeField": "Remover {{field}}",
-    "showShortcuts": "Mostrar atalhos de filtro",
-    "unknownField": "desconhecido: {{field}}",
-    "notApplied": "{{field}}: escolha um valor",
-    "notAppliedHint": "Não é aplicado à lista até ter um valor.",
-    "fields": {
-      "hostname": "Hostname",
-      "displayName": "Nome de exibição",
-      "status": "Status",
-      "agentVersion": "Versão do agente",
-      "enrolledAt": "Registrado em",
-      "lastSeenAt": "Visto por último em",
-      "tags": "Tags",
-      "deviceRole": "Função do dispositivo",
-      "lastUser": "Último usuário",
-      "isHeadless": "Sem tela",
-      "uptimeSeconds": "Tempo ativo (segundos)",
-      "watchdogStatus": "Status do watchdog",
-      "quarantinedAt": "Colocado em quarentena em",
-      "osType": "Tipo de SO",
-      "osVersion": "Versão do SO",
-      "osBuild": "Build do SO",
-      "architecture": "Arquitetura",
-      "lastSeenIp": "Último IP visto",
-      "orgId": "Organização",
-      "siteId": "Site",
-      "groupId": "Grupo de dispositivos",
-      "daysSinceLastSeen": "Dias desde a última vez visto",
-      "daysSinceEnrolled": "Dias desde o registro",
-      "patches": {
-        "pending": "Precisa de patches"
-      },
-      "alerts": {
-        "critical": "Alerta crítico ativo"
-      },
-      "system": {
-        "rebootRequired": "Reinicialização necessária"
-      },
-      "hardware": {
-        "manufacturer": "Fabricante",
-        "model": "Modelo",
-        "serialNumber": "Número de série",
-        "cpuModel": "Modelo da CPU",
-        "cpuCores": "Núcleos da CPU",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Tamanho do disco (GB)",
-        "gpuModel": "Modelo da GPU",
-        "health": "Saúde do hardware"
-      },
-      "network": {
-        "ipAddress": "Endereço IP",
-        "publicIp": "IP público",
-        "macAddress": "Endereço MAC"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %",
-        "ramPercent": "RAM %",
-        "diskPercent": "Disco %"
-      },
-      "software": {
-        "installed": "Possui software instalado",
-        "notInstalled": "Software ausente",
-        "version": "Versão do software",
-        "vendor": "Fornecedor do software"
-      },
-      "logShippingFailing": "Envio de logs com falha",
-      "hasBrokenInstall": "App ausente após atualização",
-      "networkIsolation": {
-        "active": "Isolado"
-      },
-      "helperVersion": "Versão do Assist",
-      "deviceFunction": "Função do dispositivo",
-      "hostsWorkloads": "Hospeda cargas de trabalho",
-      "workloadRuntimes": "Runtimes de cargas de trabalho",
-      "warranty": {
-        "status": "Status da garantia"
-      }
-    }
-  },
-  "filterHelpPopover": {
-    "ariaLabel": "Atalhos de teclado para filtros",
-    "closeHelp": "Fechar ajuda",
-    "shortcuts": {
-      "close": "Fechar",
-      "focus": "Focar",
-      "help": "Ajuda",
-      "navigate": "Navegar",
-      "save": "Salvar"
-    },
-    "title": "Atalhos de filtro"
-  },
   "filterPreviewFooter": {
     "awaitingValue": "Escolha um valor para ver os dispositivos correspondentes",
     "counting": "…contando",
     "matches_one": "~{{count}} dispositivo corresponde",
     "matches_other": "~{{count}} dispositivos correspondem",
     "unavailable": "prévia indisponível"
-  },
-  "filterSentenceBuilder": {
-    "addCondition": "Adicionar condição",
-    "addGroup": "Adicionar grupo",
-    "matchAllOf": "corresponder a todas",
-    "matchAnyOf": "corresponder a qualquer uma",
-    "noConditions": "Ainda não há condições.",
-    "removeCondition": "Remover condição",
-    "removeGroup": "Remover grupo",
-    "reset": "Redefinir",
-    "fields": {
-      "hostname": "Hostname",
-      "displayName": "Nome de exibição",
-      "status": "Status",
-      "agentVersion": "Versão do agente",
-      "enrolledAt": "Registrado em",
-      "lastSeenAt": "Visto por último em",
-      "tags": "Tags",
-      "deviceRole": "Função do dispositivo",
-      "lastUser": "Último usuário",
-      "isHeadless": "Sem tela",
-      "uptimeSeconds": "Tempo ativo (segundos)",
-      "watchdogStatus": "Status do watchdog",
-      "quarantinedAt": "Colocado em quarentena em",
-      "osType": "Tipo de SO",
-      "osVersion": "Versão do SO",
-      "osBuild": "Build do SO",
-      "architecture": "Arquitetura",
-      "lastSeenIp": "Último IP visto",
-      "orgId": "Organização",
-      "siteId": "Site",
-      "groupId": "Grupo de dispositivos",
-      "daysSinceLastSeen": "Dias desde a última vez visto",
-      "daysSinceEnrolled": "Dias desde o registro",
-      "patches": {
-        "pending": "Precisa de patches"
-      },
-      "alerts": {
-        "critical": "Alerta crítico ativo"
-      },
-      "system": {
-        "rebootRequired": "Reinicialização necessária"
-      },
-      "hardware": {
-        "manufacturer": "Fabricante",
-        "model": "Modelo",
-        "serialNumber": "Número de série",
-        "cpuModel": "Modelo da CPU",
-        "cpuCores": "Núcleos da CPU",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Tamanho do disco (GB)",
-        "gpuModel": "Modelo da GPU",
-        "health": "Saúde do hardware"
-      },
-      "network": {
-        "ipAddress": "Endereço IP",
-        "publicIp": "IP público",
-        "macAddress": "Endereço MAC"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %",
-        "ramPercent": "RAM %",
-        "diskPercent": "Disco %"
-      },
-      "software": {
-        "installed": "Possui software instalado",
-        "notInstalled": "Software ausente",
-        "version": "Versão do software",
-        "vendor": "Fornecedor do software"
-      },
-      "logShippingFailing": "Envio de logs com falha",
-      "hasBrokenInstall": "App ausente após atualização",
-      "networkIsolation": {
-        "active": "Isolado"
-      },
-      "helperVersion": "Versão do Assist",
-      "deviceFunction": "Função do dispositivo",
-      "hostsWorkloads": "Hospeda cargas de trabalho",
-      "workloadRuntimes": "Runtimes de cargas de trabalho",
-      "warranty": {
-        "status": "Status da garantia"
-      }
-    }
   },
   "filterValueEditor": {
     "deviceGroups": "Grupos de dispositivos",
@@ -3884,7 +3693,6 @@
     "title": "Principais processos"
   },
   "quickAddChips": {
-    "ariaLabel": "Filtros de adição rápida",
     "chips": {
       "critical": "Crítico",
       "logShippingFailing": "Envio de logs com falha",
@@ -3896,8 +3704,7 @@
       "rebootNeeded": "Reinicialização necessária",
       "servers": "Servidores",
       "untagged": "Sem tags"
-    },
-    "label": "Filtros rápidos"
+    }
   },
   "scriptPickerModal": {
     "allCategories": "Todas as categorias",
@@ -5674,6 +5481,7 @@
     "saveAsGroupTitle": "Salvar o filtro atual como grupo de dispositivos",
     "buildFilterFirst": "Crie um filtro primeiro",
     "listShowsGroup": "A lista mostra um grupo. Para criar um novo grupo a partir dele, edite primeiro a regra do grupo.",
+    "waitForList": "Aguarde até que a lista mostre este filtro e então salve-o em um grupo.",
     "notSaved": {
       "search": "Texto de busca",
       "vpn": "Filtro de VPN",

@@ -240,13 +240,14 @@ describe('VncViewerPage: the agent moved (close 4043)', () => {
 
   it('a failed lookup of the device is a failed attempt and is asked again', async () => {
     let n = 0;
-    getResponder = () => (++n === 1 ? makeResponse({}, 500) : makeResponse({ deviceId: 'device-1' }));
+    getResponder = () => (++n <= 2 ? makeResponse({}, 500) : makeResponse({ deviceId: 'device-1' }));
     const { channel } = await mountOpened();
     await closeWith(channel, 4043);
     await advance(1000);
     expect(calls('POST', '/tunnels')).toHaveLength(0);
     await advance(2000);
-    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(2);
+    // The page's own read, the failed lookup and the one after it.
+    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(3);
     expect(replaces).toEqual(['/remote/vnc/tunnel-new']);
   });
 
@@ -257,7 +258,7 @@ describe('VncViewerPage: the agent moved (close 4043)', () => {
     await advance(1000);
 
     expect(screen.getByText('Not allowed')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /back/i })).toHaveAttribute('href', '/remote');
+    expect(screen.getByRole('link', { name: /back/i })).toHaveAttribute('href', '/devices/device-1');
     await advance(120_000);
     expect(calls('POST', '/tunnels')).toHaveLength(1);
     expect(replaces).toEqual([]);
@@ -288,10 +289,11 @@ describe('VncViewerPage: the agent moved (close 4043)', () => {
     await advance(120_000);
 
     expect(calls('POST', '/tunnels')).toHaveLength(0);
-    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(0);
+    // Only the page's own read, for the header and the way back.
+    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
     expect(calls('DELETE', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
     expect(fetchMock.mock.calls.filter(([, o]) => (o as RequestInit | undefined)?.method === 'DELETE')).toHaveLength(1);
-    expect(hrefs).toEqual(['/remote']);
+    expect(hrefs).toEqual(['/devices/device-1']);
     expect(replaces).toEqual([]);
   });
 
@@ -345,7 +347,8 @@ describe('VncViewerPage: the agent moved (close 4043)', () => {
     const { channel } = await mountOpened();
     await closeWith(channel, 4043);
     await advance(1000);
-    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
+    // The page's own read is still open as well.
+    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(2);
     await act(async () => {
       screen.getByRole('button', { name: /disconnect/i }).click();
       await vi.advanceTimersByTimeAsync(0);
@@ -370,7 +373,8 @@ describe('VncViewerPage: the agent moved (close 4043)', () => {
     await closeWith(channel, 4043);
     await advance(120_000);
 
-    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(0);
+    // Only the page's own read, for the header and the way back.
+    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
     expect(calls('POST', '/tunnels')).toHaveLength(0);
     expect(replaces).toEqual([]);
     expect(calls('DELETE', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
@@ -396,7 +400,8 @@ describe('VncViewerPage: every other ending opens nothing by itself', () => {
     expect(hrefs).toEqual([]);
     expect(screen.getByTestId('vnc-session-ended')).toBeInTheDocument();
     await advance(120_000);
-    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(0);
+    // Only the page's own read, for the header and the way back.
+    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
     expect(calls('POST', '/tunnels')).toHaveLength(0);
     expect(replaces).toEqual([]);
     expect(screen.queryByText('The connection to the device was interrupted. Opening a new session...')).not.toBeInTheDocument();
@@ -424,7 +429,8 @@ describe('VncViewerPage: every other ending opens nothing by itself', () => {
     expect(screen.getByRole('button', { name: /^retry$/i })).toBeInTheDocument();
     await advance(120_000);
     expect(calls('POST', '/tunnels')).toHaveLength(0);
-    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(0);
+    // Only the page's own read, for the header and the way back.
+    expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
     expect(calls('DELETE', `/tunnels/${TUNNEL_ID}`)).toHaveLength(0);
   });
 });

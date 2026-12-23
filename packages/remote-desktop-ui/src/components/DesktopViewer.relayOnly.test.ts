@@ -10,7 +10,7 @@ describe('session switching preserves relay refusal', () => {
   it('surfaces a relay refusal before attempting recovery', () => {
     const initialCatch = body.slice(body.indexOf('} catch (err) {'), body.indexOf('const prevId'));
     expect(initialCatch).toContain('err instanceof RelayRequiredError');
-    expect(initialCatch).toContain('setErrorMessage(err.message)');
+    expect(initialCatch).toContain('setErrorMessage(errorText(err, strings))');
     expect(initialCatch).toContain("setStatus('error')");
     expect(initialCatch).toContain('return;');
   });
@@ -19,7 +19,7 @@ describe('session switching preserves relay refusal', () => {
     const recovery = body.slice(body.indexOf('const prevId'));
     const catchBody = recovery.slice(recovery.indexOf('} catch'));
     expect(catchBody).toContain('err instanceof RelayRequiredError');
-    expect(catchBody).toContain('setErrorMessage(err.message)');
+    expect(catchBody).toContain('setErrorMessage(errorText(err, strings))');
     expect(catchBody).toContain("setStatus('error')");
     expect(catchBody.indexOf('return;')).toBeLessThan(catchBody.indexOf('startReconnectRef.current()'));
   });

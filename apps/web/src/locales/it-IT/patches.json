@@ -397,6 +397,12 @@
       "allRingsMessage": "Le loro approvazioni per l'intero partner e in ogni anello di aggiornamento vengono cancellate. Non vengono installate finché non sono approvate di nuovo.",
       "ringMessage": "Rifiuto nell'anello {{ring}}. Le approvazioni negli altri anelli non vengono cancellate, ma l'installazione manuale è bloccata in tutti gli anelli fino a una nuova approvazione.",
       "partnerMessage": "Rifiuto per il partner nel suo insieme. Le approvazioni precedenti nei singoli anelli non vengono cancellate, ma questa decisione più recente prevale finché un anello non approva di nuovo."
+    },
+    "bulkApprove": {
+      "title_one": "Approvare {{count}} patch?",
+      "title_other": "Approvare {{count}} patch?",
+      "ringMessage": "L'approvazione vale per i dispositivi nell'anello {{ring}}, in tutte le organizzazioni. Consente inoltre l'installazione manuale su ogni dispositivo del tuo partner, anche se un altro anello ha rifiutato la patch.",
+      "partnerMessage": "L'approvazione vale per tutte le organizzazioni del tuo partner. Sostituisce anche un rifiuto precedente in un singolo anello."
     }
   },
   "patchesPage": {
@@ -446,13 +452,19 @@
       "approveUnknown": "Stato di approvazione sconosciuto: non è stato possibile leggere la risposta del server. Aggiorna per verificare quali patch sono state approvate.",
       "approveAbortedWithFailures": "{{message}} (Il server aveva inoltre rifiutato {{count}} patch in precedenza.)",
       "checkRingLinks": "Impossibile verificare quali criteri usano questo anello; non è stato eliminato nulla",
-      "declineResult": "Rifiutate: {{declined}}. Non riuscite: {{failed}}."
+      "declineResult": "Rifiutate: {{declined}}. Non riuscite: {{failed}}.",
+      "declineStopped": "Non inviate: {{notSent}}. Operazione interrotta perché il server non ha risposto più volte di seguito.",
+      "declineNotKnown": "Senza risposta, quindi esito non noto: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anello di aggiornamento salvato",
       "ringCreated": "Anello di aggiornamento creato",
       "ringDeleted": "Anello di aggiornamento eliminato",
-      "chooseDevicesForInstall": "Scegli i dispositivi per questa installazione."
+      "chooseDevicesForInstall": "Scegli i dispositivi per questa installazione.",
+      "bulkApproved_one": "{{count}} patch approvata",
+      "bulkApproved_other": "{{count}} patch approvate",
+      "bulkDeclined_one": "{{count}} patch rifiutata",
+      "bulkDeclined_other": "{{count}} patch rifiutate"
     },
     "scan": {
       "confirmTitle": "Conferma scansione patch",

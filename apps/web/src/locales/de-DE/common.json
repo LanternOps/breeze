@@ -2495,7 +2495,8 @@
           "title": "Titel",
           "source": "Quelle",
           "severity": "Schweregrad",
-          "detected": "Erkannt"
+          "detected": "Erkannt",
+          "device": "Gerät"
         },
         "status": {
           "detected": "erkannt",
@@ -2510,7 +2511,8 @@
         "promoteFromEdr": "Aus EDR-Ansicht übernehmen",
         "pagination": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
         "previous": "Zurück",
-        "genericEdrProvider": "EDR-Anbieter"
+        "genericEdrProvider": "EDR-Anbieter",
+        "anAffectedDevice": "Ein betroffenes Gerät"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2556,8 +2558,15 @@
           "empty": "Keine Beweise gesammelt.",
           "collectedBy": "Gesammelt von",
           "hash": "Hash"
+        },
+        "affectedDevices": {
+          "heading": "Betroffene Geräte, die Sie sehen können ({{total}})",
+          "none": "Für diesen Vorfall gibt es kein betroffenes Gerät, das Sie sehen können.",
+          "shownOfTotal": "{{shown}} von {{total}} angezeigt",
+          "showMore": "Mehr anzeigen"
         }
-      }
+      },
+      "deviceNameUnavailable": "Gerät {{id}} (Name nicht verfügbar)"
     },
     "logs": {
       "LogSearch": {
@@ -3278,6 +3287,7 @@
     "openInAdvanced": "In „Erweitert“ öffnen",
     "notApplied": "{{field}}: noch kein Wert",
     "unknownField": "Unbekanntes Feld: {{field}}",
+    "noValue": "Diese Bedingung hat keinen Wert",
     "refused": "Hier nicht verfügbar:",
     "announce": {
       "added": "Filter hinzugefügt: {{filter}}",
@@ -3287,7 +3297,11 @@
     "unreadable": {
       "title": "Der Filter dieses Links kann hier nicht angewendet werden",
       "description": "Es wurde nichts geladen, damit Sie keine Zeilen sehen, die der Filter ausschließt. Setzen Sie ihn zurück, um die Liste zu laden, oder legen Sie einen neuen Filter fest.",
-      "chip": "Filter nicht lesbar"
+      "chip": "Filter nicht lesbar",
+      "notice": "Dieser Filter enthält Teile, die nicht gelesen werden können. Es wird nichts geladen oder gespeichert, bis Sie ihn ändern oder zurücksetzen.",
+      "missing": "Nicht lesbar:",
+      "condition": "Eine Bedingung",
+      "group": "Eine Gruppe von Bedingungen"
     }
   },
   "recordPage": {

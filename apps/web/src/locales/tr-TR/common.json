@@ -2495,7 +2495,8 @@
           "title": "Başlık",
           "source": "Kaynak",
           "severity": "Önem",
-          "detected": "Algılandı"
+          "detected": "Algılandı",
+          "device": "Cihaz"
         },
         "status": {
           "detected": "algılandı",
@@ -2510,7 +2511,8 @@
         "promoteFromEdr": "EDR görünümünden yükseltme",
         "pagination": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
         "previous": "Önceki",
-        "genericEdrProvider": "EDR sağlayıcısı"
+        "genericEdrProvider": "EDR sağlayıcısı",
+        "anAffectedDevice": "Etkilenen bir cihaz"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2556,8 +2558,15 @@
           "empty": "Kanıt toplanmadı.",
           "collectedBy": "Toplayan",
           "hash": "Karma"
+        },
+        "affectedDevices": {
+          "heading": "Görebildiğiniz etkilenen cihazlar ({{total}})",
+          "none": "Bu olay için görebildiğiniz etkilenen bir cihaz yok.",
+          "shownOfTotal": "{{total}} cihazdan {{shown}} tanesi gösteriliyor",
+          "showMore": "Daha fazla göster"
         }
-      }
+      },
+      "deviceNameUnavailable": "Cihaz {{id}} (ad kullanılamıyor)"
     },
     "logs": {
       "LogSearch": {
@@ -3278,6 +3287,7 @@
     "openInAdvanced": "Gelişmiş bölümünde aç",
     "notApplied": "{{field}}: henüz değer yok",
     "unknownField": "Bilinmeyen alan: {{field}}",
+    "noValue": "Bu koşulun değeri yok",
     "refused": "Burada kullanılamaz:",
     "announce": {
       "added": "Filtre eklendi: {{filter}}",
@@ -3287,7 +3297,11 @@
     "unreadable": {
       "title": "Bu bağlantının filtresi burada uygulanamıyor",
       "description": "Filtrenin dışarıda bıraktığı satırları görmemeniz için hiçbir şey yüklenmedi. Listeyi yüklemek için filtreyi temizleyin veya yeni bir filtre belirleyin.",
-      "chip": "Filtre okunamıyor"
+      "chip": "Filtre okunamıyor",
+      "notice": "Bu filtrenin okunamayan bölümleri var. Siz değiştirene veya temizleyene kadar hiçbir şey yüklenmez veya kaydedilmez.",
+      "missing": "Okunamadı:",
+      "condition": "Bir koşul",
+      "group": "Bir koşul grubu"
     }
   },
   "recordPage": {

@@ -6,6 +6,7 @@ import {
   sendPasteText,
   type PasteTextDeps,
 } from './pasteText';
+import { ENGLISH } from './strings/types';
 
 function makeDeps(overrides: Partial<PasteTextDeps> = {}): {
   deps: PasteTextDeps;
@@ -176,7 +177,7 @@ describe('sendPasteText — key-synthesis fallback', () => {
 
 describe('pasteFailureMessage', () => {
   it('explains an unavailable remote input path', () => {
-    const msg = pasteFailureMessage({ reason: 'input_unavailable' });
+    const msg = pasteFailureMessage({ reason: 'input_unavailable' }, ENGLISH);
     expect(msg).toContain('not accepting input');
     expect(msg).toContain('login window');
   });
@@ -185,17 +186,17 @@ describe('pasteFailureMessage', () => {
     const msg = pasteFailureMessage({
       reason: 'injection_failed',
       error: 'skipped 2 character(s) with no key mapping on this platform',
-    });
+    }, ENGLISH);
     expect(msg).toContain('incomplete');
     expect(msg).toContain('skipped 2 character(s)');
   });
 
   it('omits the parenthetical when the agent sent no detail', () => {
-    expect(pasteFailureMessage({ reason: 'injection_failed' })).not.toContain('(');
+    expect(pasteFailureMessage({ reason: 'injection_failed' }, ENGLISH)).not.toContain('(');
   });
 
   it('still says something useful for an unrecognised reason', () => {
-    const msg = pasteFailureMessage({ reason: 'something_new' });
+    const msg = pasteFailureMessage({ reason: 'something_new' }, ENGLISH);
     expect(msg).toContain('Paste failed');
   });
 });

@@ -108,6 +108,7 @@ export function FieldSelector({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
+        data-testid="condition-field-button"
         className="flex w-48 items-center justify-between rounded-md border bg-background px-3 py-2 text-sm hover:bg-muted"
       >
         <span className="truncate">{selectedField?.label || t('filters.selectField')}</span>
@@ -147,6 +148,7 @@ export function FieldSelector({
                         key={field.key}
                         type="button"
                         onClick={() => handleSelect(field.key)}
+                        data-testid={`condition-field-${field.key}`}
                         className={`flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted ${
                           field.key === value ? 'bg-muted' : ''
                         }`}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Drawer } from '../shared/Drawer';
+import { EntityLink } from '../shared/EntityLink';
 import '@/lib/i18n';
 import { SeverityBadge } from './SeverityBadge';
 import { KevBadge } from './KevBadge';
@@ -262,7 +263,9 @@ export function CveDrawer({
                       className="h-4 w-4 rounded border"
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{f.deviceName}</span>
+                      <span className="flex min-w-0 font-medium">
+                        <EntityLink kind="device" id={f.deviceId} name={f.deviceName} />
+                      </span>
                       <span className="block truncate text-xs text-muted-foreground">{f.orgName ?? ''}</span>
                     </span>
                     <FindingStatus status={f.status} acceptedUntil={f.acceptedUntil} />

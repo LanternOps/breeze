@@ -28,7 +28,8 @@
  * a process that does not hold the agent's socket (a result over HTTP, or the per-device patch task on a worker):
  * its turn is taken on that process, which orders that process's sends only. A heartbeat claims pending rows oldest
  * first, so it takes a follow-up before a later row; but one that comes while a push has claimed the follow-up and
- * not yet written it gets only the later row.
+ * not yet written it gets only the later row, unless its type is one whose order the claim itself keeps
+ * (services/commandOlderInFlight.ts).
  *
  * The WebSocket transport waits for the turn before it acknowledges the result. The REST route cannot: its
  * transaction belongs to the auth middleware and commits after the handler has answered.

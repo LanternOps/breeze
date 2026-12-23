@@ -52,7 +52,7 @@ describe('large backups in parts', () => {
     expect(screen.getByTestId('seed-coverage')).toHaveTextContent('recalculating');
   });
 
-  it.each([['not_converging', 'three runs'], ['no_promotion_72h', '72 hours']])(
+  it.each([['not_converging', 'some files could not be read'], ['no_promotion_72h', '72 hours']])(
     'keeps the reason for a later stall (%s)', (holdReason, reason) => {
       render(row({laterSeries: true, hold: 'stalled', holdReason}));
       expect(screen.getByTestId('seed-hold')).toHaveTextContent(reason);

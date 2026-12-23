@@ -11,6 +11,7 @@ import {
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { DeviceCell, ListPager } from '../shared/list';
+import { RowActions } from '../shared/list/RowActions';
 import {
   ErrorState,
   LoadingState,
@@ -27,7 +28,12 @@ import type { ListPageSize } from '@breeze/shared';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
+import { hasPermission, usePermissions } from '@/lib/permissions';
+import { navigateTo } from '@/lib/navigation';
+import type { PermissionAction, PermissionResource } from '@breeze/shared';
+import { ConnectAgainDialog, connectAgainPermission } from './ConnectAgainDialog';
 import { endReasonLabelKey } from './sessionEndReason';
+import { UserLink } from './UserLink';
 import '@/lib/i18n';
 
 const FALLBACK_LABEL = '-';
@@ -88,17 +94,20 @@ export type RemoteSessionApi = Omit<
 
 export type SessionHistoryProps = {
   onViewDetails?: (session: RemoteSession) => void;
-  onExport?: () => void;
+  /** Called with the filters on screen, as the server takes them. */
+  onExport?: (query: URLSearchParams) => void;
+  /** An export is running: the button takes no second press. */
+  exporting?: boolean;
   className?: string;
 };
 
-const sessionTypeConfig: Record<SessionType, { labelKey: string; icon: typeof Terminal; color: string }> = {
+export const sessionTypeConfig: Record<SessionType, { labelKey: string; icon: typeof Terminal; color: string }> = {
   terminal: { labelKey: 'sessionHistory.types.terminal', icon: Terminal, color: 'text-green-600 bg-green-500/10' },
   desktop: { labelKey: 'sessionHistory.types.desktop', icon: Monitor, color: 'text-blue-600 bg-blue-500/10' },
   file_transfer: { labelKey: 'sessionHistory.types.fileTransfer', icon: FolderSync, color: 'text-purple-600 bg-purple-500/10' }
 };
 
-const sessionStatusConfig: Record<SessionStatus, { labelKey: string; color: string }> = {
+export const sessionStatusConfig: Record<SessionStatus, { labelKey: string; color: string }> = {
   pending: { labelKey: 'sessionHistory.status.pending', color: 'bg-muted text-muted-foreground border-border' },
   connecting: { labelKey: 'sessionHistory.status.connecting', color: 'bg-warning/15 text-warning border-warning/30' },
   active: { labelKey: 'sessionHistory.status.active', color: 'bg-success/15 text-success border-success/30' },
@@ -224,8 +233,14 @@ export function normalizeRemoteSession(session: RemoteSessionApi): RemoteSession
   };
 }
 
-export default function SessionHistory({ onViewDetails, onExport, className }: SessionHistoryProps) {
+export default function SessionHistory({ onViewDetails, onExport, exporting = false, className }: SessionHistoryProps) {
   const { t } = useTranslation('remote');
+  const { permissions } = usePermissions();
+  const permits = (permission: string) => {
+    const [resource, action] = permission.split(':') as [PermissionResource, PermissionAction];
+    return hasPermission(permissions, resource, action);
+  };
+  const [again, setAgain] = useState<RemoteSession | null>(null);
   const jwt = useJwtClaims();
   // The server lists a caller's own sessions; only a platform account gets those of everyone.
   const ofAllUsers = jwt.status === 'resolved' && jwt.claims.scope === 'system';
@@ -315,8 +330,12 @@ export default function SessionHistory({ onViewDetails, onExport, className }: S
           {onExport && (
             <button
               type="button"
-              onClick={onExport}
-              className="flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+              // What is typed counts, also before the list has caught up with it.
+              onClick={() => {
+                if (!exporting) onExport(filterQuery({ ...filters, search: searchText.trim() }));
+              }}
+              aria-disabled={exporting || undefined}
+              className="flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               <Download className="h-4 w-4" />
               {t('common:actions.export')}
@@ -486,7 +505,7 @@ export default function SessionHistory({ onViewDetails, onExport, className }: S
                     </td>
                     <td className="px-4 py-3">
                       <div>
-                        <p className="text-sm font-medium">{session.userName}</p>
+                        <p className="text-sm font-medium"><UserLink id={session.userId} name={session.userName} /></p>
                         <p className="text-xs text-muted-foreground">{session.userEmail}</p>
                       </div>
                     </td>
@@ -525,6 +544,33 @@ export default function SessionHistory({ onViewDetails, onExport, className }: S
                         >
                           <Eye className="h-4 w-4" />
                         </button>
+                        <span role="presentation" onClick={(e) => e.stopPropagation()}>
+                          <RowActions
+                            row={session}
+                            rowId={session.id}
+                            rowLabel={deviceDisplayLabel(session.deviceDisplayName, session.deviceHostname, session.deviceId)}
+                            permits={permits}
+                            testId="session"
+                            actions={[
+                              {
+                                id: 'connect',
+                                label: t('sessionHistory.connectAgain.title'),
+                                permission: connectAgainPermission(session.type),
+                                appliesTo: () => true,
+                                surfaces: ['row'],
+                                run: async () => setAgain(session),
+                              },
+                              {
+                                id: 'device',
+                                label: t('sessionHistory.openDevice'),
+                                permission: 'devices:read',
+                                appliesTo: () => true,
+                                surfaces: ['row'],
+                                run: async () => void navigateTo(`/devices/${encodeURIComponent(session.deviceId)}`),
+                              },
+                            ]}
+                          />
+                        </span>
                       </div>
                     </td>
                   </tr>
@@ -551,6 +597,7 @@ export default function SessionHistory({ onViewDetails, onExport, className }: S
           testId="session-history-pager"
         />
       )}
+      {again && <ConnectAgainDialog session={again} onClose={() => setAgain(null)} />}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { Counter } from 'prom-client';
 import { metricsRegistry } from './metricsRegistry';
 import { seedSelectionLock } from './backupSeedBlock';
 import type { SeedJob } from './backupSeedPromotion';
+import { completeBackupSql } from './backupSeedProtection';
 import { pickSeedResult } from './backupSeedResultSchema';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -140,9 +141,7 @@ export async function autoPublicationRefusal(
         AND a.provider_snapshot_id = b.snapshot_id AND a.status = 'verified' AND a.manifest_sha256 = ${stamp.baseManifestSha256}
       WHERE b.id = ${stamp.baseSnapshotDbId} AND b.org_id = ${orgId} AND b.device_id = ${job.deviceId}
         AND b.config_id = ${job.configId} AND b.storage_identity = ${job.storageIdentity}
-        AND b.snapshot_id = ${job.baseSnapshotId} AND b.seed_dropped_at IS NULL
-        AND (b.coverage_kind IS NULL OR (b.coverage_kind = 'selection_complete' AND b.seed_promoted_at IS NOT NULL))
-        AND j.status IN ('completed', 'completed_with_errors')
+        AND b.snapshot_id = ${job.baseSnapshotId} AND ${completeBackupSql('b', 'j')}
         AND j.feature_link_id IS NOT DISTINCT FROM ${job.featureLinkId}
         AND j.backup_mode IS NOT DISTINCT FROM ${job.backupMode}
         AND NOT EXISTS (SELECT 1 FROM backup_snapshot_retirements t
@@ -164,8 +163,10 @@ export async function autoPublicationRefusal(
         WHERE newer.org_id = ${orgId} AND newer.device_id = ${job.deviceId} AND newer.config_id = ${job.configId}
           AND newer.feature_link_id IS NOT DISTINCT FROM ${job.featureLinkId}
           AND newer.backup_mode IS NOT DISTINCT FROM ${job.backupMode} AND newer.id <> base.base_job_id AND newer.id <> ${job.id}
-          AND newer.status IN ('completed', 'completed_with_errors')
-          AND newer.completed_at >= ${stamp.dispatchedAt}::timestamptz)
+          AND newer.completed_at >= ${stamp.dispatchedAt}::timestamptz
+          AND (newer.status IN ('completed', 'completed_with_errors') OR EXISTS (
+            SELECT 1 FROM backup_snapshots done WHERE done.job_id = newer.id AND done.org_id = newer.org_id
+              AND done.device_id = newer.device_id AND ${completeBackupSql('done', 'newer')})))
       THEN 'newer_backup'
       WHEN NOT (${job.seedSeriesId ? sql`EXISTS (SELECT 1 FROM active s WHERE s.id = ${job.seedSeriesId} AND s.closed_at IS NULL
         AND s.base_snapshot_db_id = base.id AND s.storage_identity = ${job.storageIdentity}

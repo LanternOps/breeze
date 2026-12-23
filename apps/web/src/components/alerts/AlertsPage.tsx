@@ -5,11 +5,13 @@ import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
 import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { DEFAULT_ALERT_LIST_QUERY, type Alert, type AlertListQuery, type AlertListServerMode } from './AlertList';
 import AlertDetails, { type NotificationHistory, type LinkedAlertTicket } from './AlertDetails';
-import SuppressAlertDialog from './SuppressAlertDialog';
+import BulkActionDialog from './BulkActionDialog';
+import { PageHeader } from '../shared/PageHeader';
+import AlertActionDialogs from './AlertActionDialogs';
 import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
-import { severityOrder, type AlertSeverity } from './alertConfig';
+import { CONFIRM_BULK_FROM, severityOrder, type AlertSeverity } from './alertConfig';
 import { EMPTY_ALERTS_HASH, encodeAlertsHash, mergeAlertsHash, parseAlertsHash, type AlertsHashState } from './alertsHash';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -173,6 +175,15 @@ function normalizeNotifications(raw: unknown): NotificationHistory[] {
   }));
 }
 
+/** The fields an action changes, from a GET /alerts/:id body: what the drawer re-reads after one. */
+const LIFECYCLE_FIELDS = [
+  'status', 'suppressedUntil', 'acknowledgedAt', 'acknowledgedBy', 'acknowledgedByName',
+  'resolvedAt', 'resolvedBy', 'resolvedByName', 'resolutionNote', 'resolutionReason',
+] as const;
+function pickLifecycle(data: Record<string, unknown>): Partial<Alert> {
+  return Object.fromEntries(LIFECYCLE_FIELDS.filter((f) => f in data).map((f) => [f, data[f]])) as Partial<Alert>;
+}
+
 export default function AlertsPage() {
   const { t } = useTranslation('alerts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -189,10 +200,12 @@ export default function AlertsPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
   const [selectedAlertNotifications, setSelectedAlertNotifications] = useState<NotificationHistory[]>([]);
+  const [notificationsState, setNotificationsState] = useState<'loading' | 'ready' | 'failed'>('ready');
   const [selectedAlertTickets, setSelectedAlertTickets] = useState<LinkedAlertTicket[]>([]);
   const [selectedAlertTicketsFailed, setSelectedAlertTicketsFailed] = useState(false);
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [bulkDone, setBulkDone] = useState<readonly string[]>([]);
   const [deviceFilter, setDeviceFilter] = useState<FilterConditionGroup | null>(null);
   // Filters and page of the list, all applied by GET /alerts (#12324).
   const [listQuery, setListQuery] = useState<AlertListQuery>(DEFAULT_ALERT_LIST_QUERY);
@@ -210,10 +223,8 @@ export default function AlertsPage() {
   const [scopeAlertTotal, setScopeAlertTotal] = useState<number | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
+  // The open question of a bulk action, with the alerts as they were when asked.
   const [pendingBulk, setPendingBulk] = useState<{ action: string; alerts: Alert[] } | null>(null);
-  // Bulk suppress needs a duration picker (the endpoint requires `until`), so it
-  // can't go through the simple Confirm bar like bulk ack/resolve.
-  const [bulkSuppressTarget, setBulkSuppressTarget] = useState<Alert[] | null>(null);
   // Phase 2 wave P2-1 (alert verdicts), Task 15. SSR-safe hash adoption +
   // hashchange subscription live in the hook (#2421); the write happens in
   // handleHideAiNoiseChange below, per CLAUDE.md's URL-state rule.
@@ -342,6 +353,9 @@ export default function AlertsPage() {
   // newer state (which would leak a previous org's device names into this scope
   // and mis-drive the empty state).
   const alertsFetchId = useRef(0);
+  // A read for a new scope, filter or page has not landed yet. A later read that
+  // replaces it (one after an action) takes over that duty when it fails.
+  const rowsOutdated = useRef(false);
 
   // `background` refetches leave `loading` alone so the list and any open
   // drawer stay mounted (#9625); only first loads and scope changes show the
@@ -350,7 +364,7 @@ export default function AlertsPage() {
   // which no longer match what the filters say.
   const fetchAlerts = useCallback(async (opts?: { background?: boolean; filterChange?: boolean }) => {
     const fetchId = ++alertsFetchId.current;
-    const replacesRows = !opts?.background || !!opts?.filterChange;
+    if (!opts?.background || opts.filterChange) rowsOutdated.current = true;
     try {
       if (!opts?.background) setLoading(true);
       if (opts?.filterChange) setListRefreshing(true);
@@ -384,13 +398,14 @@ export default function AlertsPage() {
       if (fetchId !== alertsFetchId.current) return;
       console.error('Failed to fetch alerts:', err);
       setError(err instanceof Error ? err.message : stableT('alertsPage.genericError'));
-      if (replacesRows) {
+      if (rowsOutdated.current) {
         setAlerts([]);
         setListTotal(0);
         setListFailed(true);
       }
     } finally {
       if (fetchId === alertsFetchId.current) {
+        rowsOutdated.current = false;
         setLoading(false);
         setListRefreshing(false);
       }
@@ -458,20 +473,28 @@ export default function AlertsPage() {
     }
   }, []);
 
+  // Only the newest read may draw: one sent before an action answers with the
+  // status from before it.
+  const newestDetailRead = useRef(0);
   const fetchAlertDetails = useCallback(async (alertId: string) => {
+    const read = ++newestDetailRead.current;
+    const isCurrent = () => read === newestDetailRead.current && activeDetailIdRef.current === alertId;
     try {
       const response = await fetchWithAuth(`/alerts/${alertId}`);
-      if (response.ok) {
-        const data = await response.json();
+      if (!response.ok) throw new Error(`alert details: ${response.status}`);
+      const data = await response.json();
+      if (isCurrent()) {
         // GET /alerts/:id returns delivery records under `notifications`
         // (#9623). There is no stored status-history source, so the drawer
         // has no Status History section.
-        if (activeDetailIdRef.current === alertId) {
-          setSelectedAlertNotifications(normalizeNotifications(data.notifications));
-        }
+        setSelectedAlertNotifications(normalizeNotifications(data.notifications));
+        setNotificationsState('ready');
+        setSelectedAlert(prev => (prev?.id === alertId ? { ...prev, ...pickLifecycle(data) } : prev));
       }
     } catch (err) {
       console.error('Failed to fetch alert details:', err);
+      // A history that was read before stays; one that never came says so.
+      if (isCurrent()) setNotificationsState(prev => (prev === 'ready' ? prev : 'failed'));
     }
     // Only native Service Management offers the ticket action, so only then
     // is the duplicate lookup worth a request.
@@ -525,7 +548,6 @@ export default function AlertsPage() {
   const listViewKey = JSON.stringify([listQuery, deviceFilterParam, hideAiNoise, scopeKey]);
   useEffect(() => {
     setPendingBulk(null);
-    setBulkSuppressTarget(null);
   }, [listViewKey]);
 
   const actionsBlocked = listRefreshing || listFailed;
@@ -558,14 +580,15 @@ export default function AlertsPage() {
     setListQuery((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
   };
 
-  const handleSelect = async (alert: Alert) => {
+  const handleSelect = (alert: Alert) => {
     activeDetailIdRef.current = alert.id;
+    setNotificationsState('loading');
     setSelectedAlertNotifications([]);
     setSelectedAlertTickets([]);
     setSelectedAlertTicketsFailed(false);
     setSelectedAlert(alert);
-    await fetchAlertDetails(alert.id);
-    if (activeDetailIdRef.current === alert.id) setDetailOpen(true);
+    setDetailOpen(true);
+    void fetchAlertDetails(alert.id);
   };
 
   const handleCloseDetail = () => {
@@ -592,7 +615,7 @@ export default function AlertsPage() {
     openedHashAlertRef.current = hashAlertId;
     const target = alerts.find((a) => a.id === hashAlertId);
     if (target) {
-      void handleSelect(target);
+      handleSelect(target);
       return;
     }
     const alertId = hashAlertId;
@@ -622,7 +645,7 @@ export default function AlertsPage() {
           [{ ...row, deviceHostname: row.device?.hostname }],
           stableT('alertsPage.unknownDevice'),
         );
-        if (alert) void handleSelect(alert);
+        if (alert) handleSelect(alert);
       } catch (err) {
         console.error('Failed to load linked alert:', err);
         if (openedHashAlertRef.current === alertId) openedHashAlertRef.current = null;
@@ -633,48 +656,49 @@ export default function AlertsPage() {
 
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts(prev => prev.map(a => (a.id === id ? ({ ...a, ...patch } as Alert) : a)));
+    setSelectedAlert(prev => (prev?.id === id ? ({ ...prev, ...patch } as Alert) : prev));
   }, []);
 
   const refreshInBackground = useCallback(async () => {
     await Promise.all([fetchAlerts({ background: true }), fetchSummary()]);
   }, [fetchAlerts, fetchSummary]);
+  // For a request that outlives its render: the filter may have changed since.
+  const refreshNow = useRef(refreshInBackground);
+  refreshNow.current = refreshInBackground;
 
-  const {
-    submitting: actionSubmitting,
-    submittingId,
-    suppressTarget,
-    acknowledge: handleAcknowledge,
-    resolve: handleResolve,
-    requestSuppress: handleSuppress,
-    cancelSuppress,
-    confirmSuppress: performSuppress,
-  } = useAlertActions<Alert>({
+  const actions = useAlertActions<Alert>({
     refresh: refreshInBackground,
     patchAlert,
-    onAcknowledged: async (alert) => {
-      if (detailOpen && selectedAlert?.id === alert.id) {
-        await fetchAlertDetails(alert.id);
-        setSelectedAlert(prev =>
-          prev ? { ...prev, status: 'acknowledged', acknowledgedAt: new Date().toISOString() } : null
-        );
-      }
+    onSettled: (action, alert) => {
+      // The drawer may show another alert by now; only that alert's own drawer reacts.
+      if (activeDetailIdRef.current !== alert.id) return;
+      if (action === 'acknowledge' || action === 'unsuppress') void fetchAlertDetails(alert.id);
+      else handleCloseDetail();
     },
-    onResolveSettled: handleCloseDetail,
-    onSuppressStarted: (alert) => {
-      if (detailOpen && selectedAlert?.id === alert.id) handleCloseDetail();
+    // The drawer stays open and shows what the server has now.
+    onConflict: (alert) => {
+      if (activeDetailIdRef.current === alert.id) void fetchAlertDetails(alert.id);
     },
   });
-  const submitting = actionSubmitting || bulkSubmitting;
 
+  // An open question named an alert of the previous scope.
+  const { cancelQuestions } = actions;
+  useEffect(() => cancelQuestions(), [cancelQuestions, scopeKey]);
+
+  const bulkInFlight = useRef(false);
   const executeBulkAction = async (action: string, selectedAlerts: Alert[], until?: Date | null) => {
-    if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
+    // The ref stops the second of two quick presses, which runs before a render.
+    if (actionsBlocked || selectedAlerts.length === 0 || bulkInFlight.current) return;
+    bulkInFlight.current = true;
+    // Answered. Until the request is, the Confirm of a next question waits.
+    setPendingBulk(null);
     setBulkSubmitting(true);
     try {
       // The bulk endpoint returns HTTP 200 with per-alert counts even when
       // nothing changed (e.g. every selected alert was already resolved, so
       // suppress skips them all). Toast from the real counts — never a blanket
       // "N suppressed" off the selection size — so a no-op isn't shown as success.
-      const result = await runAction<{ updated?: number; skipped?: number; failed?: number }>({
+      const result = await runAction<{ updated?: number; skipped?: number; failed?: number; failedIds?: string[] }>({
         request: () => fetchWithAuth('/alerts/bulk', {
           method: 'POST',
           body: JSON.stringify({
@@ -686,7 +710,10 @@ export default function AlertsPage() {
         errorFallback: t('alertsPage.failedBulkAction', { action }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await refreshInBackground();
+      // Done with these; the ones that failed stay selected for another try.
+      const failedIds = new Set(result?.failedIds ?? []);
+      setBulkDone(selectedAlerts.map(a => a.id).filter(id => !failedIds.has(id)));
+      await refreshNow.current();
 
       const past = BULK_PAST_TENSE_KEY[action] ? t(/* i18n-dynamic */ `alertsPage.bulkPast.${BULK_PAST_TENSE_KEY[action]}`) : action;
       const updated = result?.updated ?? 0;
@@ -713,30 +740,21 @@ export default function AlertsPage() {
         showToast({ message: t('alertsPage.failedBulkAction', { action }), type: 'error' });
       }
     } finally {
+      bulkInFlight.current = false;
       setBulkSubmitting(false);
-      setPendingBulk(null);
-      setBulkSuppressTarget(null);
     }
   };
 
   const handleBulkAction = async (action: string, selectedAlerts: Alert[]) => {
     if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
-    if (action === 'suppress') {
-      // Open the duration picker; executeBulkAction fires on confirm with `until`.
-      setBulkSuppressTarget(selectedAlerts);
-    } else if (action === 'dismiss' || selectedAlerts.length >= 3) {
+    if (action === 'suppress' || action === 'dismiss' || selectedAlerts.length >= CONFIRM_BULK_FROM) {
+      // Suppress always asks for how long.
       // Dismiss is permanent (there is no un-dismiss), so it ALWAYS confirms —
       // even for a single alert. Ack/resolve only confirm for larger batches.
       setPendingBulk({ action, alerts: selectedAlerts });
     } else {
       await executeBulkAction(action, selectedAlerts);
     }
-  };
-
-  // Single-alert dismiss routes through the same confirm bar + bulk endpoint:
-  // the permanence warning and outcome-count toast come for free.
-  const handleDismiss = (alert: Alert) => {
-    setPendingBulk({ action: 'dismiss', alerts: [alert] });
   };
 
   const handleFilterBySeverity = (severity: AlertSeverity) => {
@@ -748,19 +766,21 @@ export default function AlertsPage() {
   const pageHeading = (
     <>
       <AlertsTabStrip currentPath="/alerts" />
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">{t('alertsPage.alerts')}</h1>
-        <p className="text-sm text-muted-foreground mt-1" data-testid="alerts-subtitle">
-          <Trans
-            i18nKey="alertsPage.subtitle"
-            t={t}
-            components={{
-              monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
-              policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
-            }}
-          />
-        </p>
-      </div>
+      <PageHeader
+        title={t('alertsPage.alerts')}
+        description={(
+          <span data-testid="alerts-subtitle">
+            <Trans
+              i18nKey="alertsPage.subtitle"
+              t={t}
+              components={{
+                monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
+                policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
+              }}
+            />
+          </span>
+        )}
+      />
     </>
   );
   const siteChip = (
@@ -840,46 +860,6 @@ export default function AlertsPage() {
           </button>
         </div>
       )}
-      {/* Bulk action confirmation bar */}
-      {pendingBulk && (
-        <div className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3">
-          <span className="text-sm font-medium">
-            {t('alertsPage.bulkConfirmQuestion', {
-              action: pendingBulk.action === 'dismiss'
-                ? t('alertsPage.bulkAction.dismiss')
-                : pendingBulk.action === 'suppress'
-                  ? t('alertsPage.bulkAction.suppress')
-                  : pendingBulk.action === 'resolve'
-                    ? t('alertsPage.bulkAction.resolve')
-                    : t('alertsPage.bulkAction.update'),
-              count: pendingBulk.alerts.length,
-            })}
-            {pendingBulk.action === 'dismiss' && (
-              <span className="ml-1 font-normal text-muted-foreground">
-                {t('alertsPage.dismissedAlertsAreHiddenForGoodWarranty')}
-              </span>
-            )}
-          </span>
-          <div className="flex items-center gap-2 ml-auto">
-            <button
-              type="button"
-              onClick={() => setPendingBulk(null)}
-              className="h-8 rounded-md border px-3 text-sm font-medium hover:bg-muted"
-            >
-              {t('alertsPage.cancel')}
-            </button>
-            <button
-              type="button"
-              onClick={() => executeBulkAction(pendingBulk.action, pendingBulk.alerts)}
-              disabled={submitting}
-              className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-            >
-              {submitting ? t('common:states.processing') : t('common:actions.confirm')}
-            </button>
-          </div>
-        </div>
-      )}
-
       {showEmptyState && deviceStatus === 'success' && deviceCount === 0 ? (
         // No devices are enrolled yet, so "all clear" would be a false health
         // signal. Point the user at enrolling their first device instead.
@@ -932,20 +912,23 @@ export default function AlertsPage() {
             className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
           >
             <Settings2 className="h-4 w-4" />
-            {t('alertsPage.setUpAlertRules')}
+            {t('alertsPage.setUpMonitors')}
           </a>
         </div>
       ) : (
         <AlertList
           alerts={alerts}
           onSelect={handleSelect}
-          onAcknowledge={handleAcknowledge}
-          onResolve={alert => void handleSelect(alert)}
-          onSuppress={handleSuppress}
-          onDismiss={handleDismiss}
+          onAcknowledge={alert => void actions.acknowledge(alert)}
+          onResolve={actions.requestResolve}
+          onSuppress={actions.requestSuppress}
+          onUnsuppress={alert => void actions.unsuppress(alert)}
+          onDismiss={actions.requestDismiss}
           onBulkAction={handleBulkAction}
+          bulkSubmitting={bulkSubmitting}
+          bulkDone={bulkDone}
           actionsBlocked={actionsBlocked}
-          submittingId={submittingId}
+          submittingIds={actions.submittingIds}
           alertCorrelationDisabled={alertCorrelationDisabled}
           showOrgColumn={isFleetView}
           hideAiNoise={hideAiNoise}
@@ -960,37 +943,37 @@ export default function AlertsPage() {
         <AlertDetails
           alert={selectedAlert}
           notificationHistory={selectedAlertNotifications}
+          notificationHistoryState={notificationsState}
+          onRetryNotificationHistory={() => {
+            setNotificationsState('loading');
+            void fetchAlertDetails(selectedAlert.id);
+          }}
+          showOrg={isFleetView}
           serviceManagementMode={serviceManagementMode}
           linkedTickets={selectedAlertTickets}
           linkedTicketsFailed={selectedAlertTicketsFailed}
           onTicketCreated={() => void fetchLinkedTickets(selectedAlert.id)}
           isOpen={true}
           onClose={handleCloseDetail}
-          onAcknowledge={handleAcknowledge}
-          onResolve={handleResolve}
-          onSuppress={handleSuppress}
-          onDismiss={alert => {
-            handleCloseDetail();
-            handleDismiss(alert);
-          }}
-          submitting={submitting}
+          onAcknowledge={alert => void actions.acknowledge(alert)}
+          onResolve={actions.requestResolve}
+          onSuppress={actions.requestSuppress}
+          onUnsuppress={alert => void actions.unsuppress(alert)}
+          onDismiss={actions.requestDismiss}
+          submitting={bulkSubmitting || actions.submittingIds.has(selectedAlert.id)}
         />
       )}
 
-      {suppressTarget && (
-        <SuppressAlertDialog
-          alertTitle={suppressTarget.title}
-          onCancel={cancelSuppress}
-          onConfirm={(until) => void performSuppress(suppressTarget, until)}
-        />
-      )}
+      <AlertActionDialogs actions={actions} />
 
-      {bulkSuppressTarget && (
-        <SuppressAlertDialog
-          alertTitle={bulkSuppressTarget[0]?.title}
-          count={bulkSuppressTarget.length}
-          onCancel={() => setBulkSuppressTarget(null)}
-          onConfirm={(until) => void executeBulkAction('suppress', bulkSuppressTarget, until)}
+      {pendingBulk && (
+        <BulkActionDialog
+          action={pendingBulk.action}
+          asked={pendingBulk.alerts}
+          listed={alerts}
+          disabled={bulkSubmitting || actionsBlocked}
+          onCancel={() => setPendingBulk(null)}
+          onConfirm={(unchanged, until) => void executeBulkAction(pendingBulk.action, unchanged, until)}
         />
       )}
     </div>

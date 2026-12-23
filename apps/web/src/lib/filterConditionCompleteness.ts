@@ -13,6 +13,33 @@ const isBlank = (v: unknown): boolean =>
   v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ||
   (typeof v === 'number' && Number.isNaN(v));
 
+/** The yes/no fields the server reads by polarity (`POLARITY_FIELDS`, services/deviceListQuery/filter.ts). */
+export const POLARITY_FIELDS: ReadonlySet<string> = new Set([
+  'patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing', 'hasBrokenInstall',
+]);
+
+/**
+ * Whether a list says anything, as `buildConditionSQL` and `applyOperator`
+ * (services/filterEngine.ts) read it. A list of blanks never does. Beside
+ * other items a blank one narrows the match, is dropped (`groupId`) or is
+ * refused, except where:
+ * - the condition is "any of these": the blank adds the rows whose value is empty;
+ * - the server negates what the blank narrowed: `notContains` reads the list as
+ *   one text ("web,"), and a missing-software condition negates a text match or
+ *   "all of them", so both match more than the other items say;
+ * - a yes/no field reads a list of several as yes, the opposite of its "no".
+ * Those wait.
+ */
+function listIsComplete(c: FilterCondition, items: readonly unknown[]): boolean {
+  if (items.every(isBlank)) return false;
+  if (!items.some(isBlank)) return true;
+  if (c.field === 'groupId') return true;
+  if (POLARITY_FIELDS.has(c.field)) return !items.some((v) => v === false || v === 'no' || v === 'false');
+  // The missing-software condition is the negation: what narrows elsewhere widens here.
+  if (c.field === 'software.notInstalled') return !['contains', 'equals', 'hasAll'].includes(c.operator);
+  return !['in', 'hasAny', 'notContains'].includes(c.operator);
+}
+
 // Readable as the value input reads it (2026-02-30 is not March 2nd).
 const isReadableDate = (v: unknown): boolean => heldDateTimeInstant(v) !== null;
 
@@ -32,7 +59,7 @@ const isDateField = (field: FilterFieldDefinition | undefined): boolean =>
 
 /**
  * Whether a condition says anything yet. A value-less operator always does; a
- * blank text, an empty list, a software condition without a name or a range
+ * blank text, a list with nothing but blanks (`listIsComplete`), a software condition without a name or a range
  * with a blank end does not. Numbers and booleans, 0 and false included, are
  * values.
  *
@@ -40,12 +67,12 @@ const isDateField = (field: FilterFieldDefinition | undefined): boolean =>
  * and operator: a number field needs a number, a yes/no field true, false or
  * one of the yes/no texts, a date or date-time field a readable date, a range
  * both ends and a duration an amount and a unit. Without one (the device list's query), only the shape of
- * the value is read, so the list keeps sending what it always sent.
+ * the value is read, so the list keeps sending a value of another type than the field's.
  */
 export function conditionIsComplete(c: FilterCondition, field?: FilterFieldDefinition): boolean {
   if (NO_VALUE_OPERATORS.includes(c.operator)) return true;
   const v = c.value as unknown;
-  if (Array.isArray(v)) return v.length > 0;
+  if (Array.isArray(v)) return listIsComplete(c, v);
   if (field) {
     if (c.operator === 'between') {
       const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;

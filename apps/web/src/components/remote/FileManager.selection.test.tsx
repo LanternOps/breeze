@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FileManager from './FileManager';
 
@@ -48,7 +49,7 @@ const openB = async () => {
   fireEvent.click(screen.getByText('B'));
   await screen.findByText('b1.txt');
 };
-const selectAll = () => screen.getAllByRole('columnheader')[0]!.querySelector('div');
+const selectAll = () => screen.queryByRole('checkbox', { name: 'Select all' });
 const posts = () => mockFetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
 const namesIn = (dialog: HTMLElement) => ALL_NAMES.filter((name) => within(dialog).queryByText(name));
 
@@ -99,7 +100,7 @@ describe.each(ACTIONS)('%s sends what its dialog names', (action) => {
     arrives.resolve();
     await screen.findByText('b1.txt');
     expect(screen.queryByText(/ selected$/)).toBeNull();
-    expect(selectAll()!.querySelector('.text-blue-400')).toBeNull();
+    expect(selectAll()).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(screen.getByText('b3.txt'), { ctrlKey: true });
     expect(namesIn(await openDialog(action))).toEqual(['b3.txt']);
     expect(await confirm(action)).toEqual(['b3.txt']);
@@ -181,5 +182,49 @@ describe('FileManager selection', () => {
     fireEvent.submit(screen.getByLabelText('Folder path').closest('form')!);
     expect(menu()).toBe(0);
     await screen.findByText('b1.txt');
+  });
+});
+
+describe('the boxes that select files', () => {
+  const box = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
+  const gets = () => mockFetchWithAuth.mock.calls.filter(([url]) => String(url).includes('download'));
+
+  it('are checkboxes with a name and a state, for the keyboard too', async () => {
+    await openA();
+    expect(selectAll()).toHaveAttribute('aria-checked', 'false');
+    const user = userEvent.setup();
+    box('a1.txt').focus();
+    await user.keyboard(' ');
+    expect(box('a1.txt')).toHaveAttribute('aria-checked', 'true');
+    expect(selectAll()).toHaveAttribute('aria-checked', 'mixed');
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(box('a1.txt')).toHaveAttribute('aria-checked', 'false');
+    selectAll()!.focus();
+    await user.keyboard(' ');
+    expect(selectAll()).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('3 selected')).toBeInTheDocument();
+  });
+
+  it('select a folder without opening it', async () => {
+    await openA();
+    const user = userEvent.setup();
+    box('B').focus();
+    await user.keyboard('{Enter}');
+    expect(box('B')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('a1.txt')).toBeInTheDocument();
+  });
+
+  it('two quick clicks on a box do not download the file', async () => {
+    await openA();
+    await userEvent.dblClick(box('a1.txt'));
+    expect(box('a1.txt')).toHaveAttribute('aria-checked', 'false');
+    expect(gets()).toHaveLength(0);
+  });
+
+  it('two quick clicks on Download do not start a third download through the row', async () => {
+    await openA();
+    await userEvent.dblClick(within(screen.getByText('a1.txt').closest('tr')!).getByTitle('Download'));
+    expect(gets()).toHaveLength(2);
   });
 });

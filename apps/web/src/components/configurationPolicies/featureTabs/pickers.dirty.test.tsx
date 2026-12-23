@@ -86,3 +86,14 @@ describe('pickers and unsaved changes (#12469)', () => {
     expect(reporter).not.toHaveBeenCalledWith(true);
   });
 });
+
+describe('RemediationScriptPicker when not every script was read', () => {
+  it('says so', async () => {
+    m.fetchAllScripts.mockImplementation(async (options?: { onTruncated?: (info: unknown) => void }) => {
+      options?.onTruncated?.({ pagesWalked: 50, pageLimit: 100, actualCount: 5000 });
+      return { data: [{ id: 's1', name: 'Fix disk', language: 'bash', category: 'General', osTypes: ['linux'] }] };
+    });
+    render(<RemediationScriptPicker isOpen onClose={vi.fn()} onSelect={vi.fn()} />);
+    expect(await screen.findByTestId('remediation-script-picker-partial')).toHaveTextContent('5000');
+  });
+});

@@ -1,6 +1,5 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { and, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { deviceCommands, devices, organizations, peripheralPolicyDeviceStates } from '../db/schema';
 import {
@@ -13,6 +12,7 @@ import {
 } from './commandClaimEligibility';
 import { isTransientLockError, pgErrorCode } from '../utils/pgErrors';
 import { commandDeliveryRecordTtlMs, recordCommandDeliveries } from './commandDeliveryRecord';
+import { claimOrder, holdBehindOlder } from './commandOlderInFlight';
 import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
@@ -67,8 +67,9 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   record) exactly as the heartbeat claim would. Terminal: never deliver it,
  *   never wait for a result, and surface `reason` to the requester.
  * - `held`: left `pending` for the next heartbeat claim (an eligibility lookup
- *   failed, a per-type hold or the power-state barrier applies, or the claim
- *   lost a lock race to a concurrent writer — `claim_lock_conflict`).
+ *   failed, a per-type hold or the power-state barrier applies, an older
+ *   command of its group may still be on its way, or the claim lost a lock
+ *   race to a concurrent writer — `claim_lock_conflict`).
  * - `not_claimable`: nothing done here — the row is gone, no longer `pending`,
  *   past its deadline, invisible to this context, or locked by a concurrent
  *   claim (which then owns its delivery).
@@ -198,6 +199,7 @@ async function claimInSavepoint(
       inFlight = inFlightRow?.inFlight ?? 0;
     }
 
+    const behindOlder = holdBehindOlder(tx, [candidate], now);
     const { claimable, cancelled, held } = await partitionClaimable(
       tx,
       {
@@ -222,7 +224,7 @@ async function claimInSavepoint(
           authorizationSubject: candidate.authorizationSubject,
         },
       ],
-      { inFlight, prepared },
+      { inFlight, prepared, ...(behindOlder ? { holdBehindOlder: behindOlder } : {}) },
     );
     const cancel = cancelled.find((c) => c.id === candidate.id);
     if (cancel) return { status: 'cancelled', id: commandId, reason: cancel.reason };
@@ -292,44 +294,6 @@ export async function countInFlightCommandsForDevice(
       .limit(1),
   );
   return rows[0]?.inFlight ?? 0;
-}
-
-/**
- * Whether the device still has an older command of these types to be claimed: the rows, and the order,
- * of the heartbeat claim (`created_at`, inside the delivery deadline). `orUnanswered`: or one that was claimed
- * and has no result yet, so that it may still be on its way.
- */
-export async function hasOlderPendingCommand(
-  commandId: string,
-  types: readonly string[],
-  { orUnanswered = false }: { orUnanswered?: boolean } = {},
-): Promise<boolean> {
-  const own = alias(deviceCommands, 'own');
-  // #13913: never automatically prepared. `status` is bound, and only a custom
-  // plan can prove the pending-only partial index usable for it. A count, not a
-  // LIMIT 1: to find one row fast the planner may walk the whole fleet's open
-  // rows by age (idx_device_commands_pending_created) and find none.
-  const [row] = await withSystemDbAccessContext(() =>
-    neverAutoPrepare(db
-      .select({ older: sql<number>`count(*)::int` })
-      .from(own)
-      .innerJoin(deviceCommands, and(
-        eq(deviceCommands.deviceId, own.deviceId),
-        inArray(deviceCommands.type, [...types]),
-        eq(deviceCommands.targetRole, own.targetRole),
-        lt(deviceCommands.createdAt, own.createdAt),
-      ))
-      .where(and(
-        eq(own.id, commandId),
-        orUnanswered ? inArray(deviceCommands.status, ['pending', 'sent']) : eq(deviceCommands.status, 'pending'),
-        or(
-          isNull(deviceCommands.deliverBy),
-          gt(deviceCommands.deliverBy, new Date()),
-          orUnanswered ? eq(deviceCommands.status, 'sent') : undefined,
-        ),
-      ))),
-  );
-  return (row?.older ?? 0) > 0;
 }
 
 /**
@@ -613,7 +577,7 @@ export async function claimPendingCommandsForDevice(
             : []),
         ),
       )
-      .orderBy(deviceCommands.createdAt)
+      .orderBy(...claimOrder())
       .limit(limit)
       .for('update', { skipLocked: true }));
 
@@ -659,9 +623,11 @@ export async function claimPendingCommandsForDevice(
       // Every pending row goes through eligibility, so a row stamped for an
       // EARLIER incarnation is terminalised (superseded_by_reattach) by
       // whichever install's beat finds it — a device fact, not a caller fact.
+      const behindOlder = holdBehindOlder(tx, pendingCommands, now);
       const { claimable } = await partitionClaimable(tx, dev, pendingCommands, {
         inFlight: inFlightRow?.inFlight ?? 0,
         prepared,
+        ...(behindOlder ? { holdBehindOlder: behindOlder } : {}),
       });
       const claimableIds = new Set(claimable.map((c) => c.id));
       // #8318 §6.4: delivery is a CALLER fact. A row stamped for an

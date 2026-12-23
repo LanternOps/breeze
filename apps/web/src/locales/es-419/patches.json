@@ -397,6 +397,12 @@
       "allRingsMessage": "Se borran sus aprobaciones para todo el partner y en cada anillo de actualización. No se instalan hasta que se aprueben de nuevo.",
       "ringMessage": "Se rechazan en el anillo {{ring}}. Las aprobaciones de otros anillos no se borran, pero la instalación manual queda bloqueada en todos los anillos hasta una nueva aprobación.",
       "partnerMessage": "Se rechazan para el partner en general. Las aprobaciones anteriores en anillos individuales no se borran, pero esta decisión más reciente prevalece hasta que un anillo vuelva a aprobar."
+    },
+    "bulkApprove": {
+      "title_one": "¿Aprobar {{count}} parche?",
+      "title_other": "¿Aprobar {{count}} parches?",
+      "ringMessage": "La aprobación vale para los dispositivos del anillo {{ring}}, en todas las organizaciones. También permite la instalación manual en todos los dispositivos de su partner, aunque otro anillo haya rechazado el parche.",
+      "partnerMessage": "La aprobación vale para todas las organizaciones de su partner. También reemplaza un rechazo anterior en un anillo individual."
     }
   },
   "patchesPage": {
@@ -446,13 +452,19 @@
       "approveUnknown": "Estado de aprobación desconocido: no se pudo leer la respuesta del servidor. Actualiza para confirmar qué parches se aprobaron.",
       "approveAbortedWithFailures": "{{message}} (El servidor también rechazó {{count}} parches antes de esto.)",
       "checkRingLinks": "No se pudo comprobar qué políticas usan este anillo; no se eliminó nada",
-      "declineResult": "Rechazados: {{declined}}. Con error: {{failed}}."
+      "declineResult": "Rechazados: {{declined}}. Con error: {{failed}}.",
+      "declineStopped": "Sin enviar: {{notSent}}. Se detuvo porque el servidor no respondió varias veces seguidas.",
+      "declineNotKnown": "Sin respuesta, por lo que no se sabe: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anillo de actualización guardado",
       "ringCreated": "Anillo de actualización creado",
       "ringDeleted": "Anillo de actualización eliminado",
-      "chooseDevicesForInstall": "Elija los dispositivos para esta instalación."
+      "chooseDevicesForInstall": "Elija los dispositivos para esta instalación.",
+      "bulkApproved_one": "{{count}} parche aprobado",
+      "bulkApproved_other": "{{count}} parches aprobados",
+      "bulkDeclined_one": "{{count}} parche rechazado",
+      "bulkDeclined_other": "{{count}} parches rechazados"
     },
     "scan": {
       "confirmTitle": "Confirmar escaneo de parches",

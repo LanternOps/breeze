@@ -171,6 +171,7 @@ describe.each([
     expect(approve).toBeEnabled();
     expect(screen.getByTestId('patch-bulk-decline')).toBeEnabled();
     fireEvent.click(approve);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/patches/bulk-approve', expect.objectContaining({ method: 'POST' })),
     );

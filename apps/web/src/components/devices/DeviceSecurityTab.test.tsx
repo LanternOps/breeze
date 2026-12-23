@@ -20,7 +20,8 @@ vi.mock('./TpmKeyPanel', () => ({
   default: ({ deviceId }: { deviceId: string }) => <div data-testid="tpm-key-panel-stub">{deviceId}</div>
 }));
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn()
 }));
 
@@ -168,6 +169,11 @@ describe('DeviceSecurityTab', () => {
     await screen.findByText('Trojan:Win32/Emotet');
 
     fireEvent.click(screen.getByRole('button', { name: /quarantine/i }));
+    const dialog = screen.getByTestId('threat-action-dialog');
+    expect(dialog).toHaveTextContent('Trojan:Win32/Emotet');
+    expect(dialog).toHaveTextContent('moves the file into quarantine');
+    expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/security/threats/thr-1/quarantine', expect.anything());
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
 
     await waitFor(() => {
       expect(fetchWithAuthMock).toHaveBeenCalledWith('/security/threats/thr-1/quarantine', expect.objectContaining({ method: 'POST' }));
