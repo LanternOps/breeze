@@ -313,7 +313,7 @@ export default function TicketComposerZone({
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
-          <TicketQuickTimeEntry key={ticket.id} ticketId={ticket.id} testIdPrefix="ticket-log-time" onLogged={() => setLogTimeOpen(false)} />
+          <TicketQuickTimeEntry key={ticket.id} ticketId={ticket.id} testIdPrefix="ticket-log-time" onLogged={(_logged, stillOpen) => { if (stillOpen) setLogTimeOpen(false); }} />
         </section>
       )}
       {resolve.open && (

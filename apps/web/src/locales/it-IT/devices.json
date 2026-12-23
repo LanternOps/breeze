@@ -5722,6 +5722,10 @@
     "agent": "Agente",
     "forbidden": "Non hai accesso a questo dispositivo.",
     "errorTitle": "Impossibile caricare questo dispositivo",
-    "notFoundDetail": "Dispositivo non trovato. Potrebbe essere stato eliminato oppure il link non è aggiornato."
+    "notFoundDetail": "Dispositivo non trovato. Potrebbe essere stato eliminato oppure il link non è aggiornato.",
+    "remoteToolsPolicy": "Strumenti remoti disabilitati da un criterio",
+    "remoteToolsPolicyNamed": "Strumenti remoti disabilitati dal criterio \"{{name}}\"",
+    "actionBusy": "È ancora in corso l'invio di un'altra azione. Riprova tra un momento.",
+    "removalPending": "La rimozione di questo dispositivo è già in corso. Usa \"Annulla\" per interromperla."
   }
 }

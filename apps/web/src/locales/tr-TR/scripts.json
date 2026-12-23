@@ -155,7 +155,8 @@
       "title": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
       "partnerWide": "(iş ortağı çapında otomasyon)",
-      "organizationOnly": "Yalnızca bu kuruluş"
+      "organizationOnly": "Yalnızca bu kuruluş",
+      "orgUnset": "Kaydetmeden önce bu işin ait olduğu kuruluşu seçin."
     },
     "fields": {
       "name": "Otomasyon adı",
@@ -424,6 +425,13 @@
       "on-demand": "İsteğe bağlı",
       "webhooks": "Webhook'lar",
       "event-rules": "Uyarı iş akışları"
+    },
+    "run": {
+      "started": "“{{name}}” çalıştırması başlatıldı.",
+      "starting": "Başlatılıyor…",
+      "view": "Çalıştırmayı görüntüle",
+      "noAnswer": "“{{name}}” çalıştırması için yanıt gelmedi. Başlamış olabilir: yeniden çalıştırmadan önce çalıştırma geçmişine bakın.",
+      "viewHistory": "Çalıştırma geçmişini görüntüle"
     }
   },
   "executionDetails": {
@@ -1235,6 +1243,7 @@
       "description": "Komut dosyalarını kuruluşunuza aktarın",
       "searchPlaceholder": "Sistem komut dosyalarını arayın...",
       "empty": "Sistem komut dosyası yok",
+      "loadFailed": "Komut dosyası kitaplığı yüklenemedi",
       "noMatches": "Aramanızla eşleşen komut dosyası yok",
       "imported": "İçe aktarıldı",
       "import": "İçe Aktar",
@@ -1250,6 +1259,8 @@
     "clearSelection": "Seçimi temizle",
     "exportSelected": "Dışa aktarma {{count}} seçildi",
     "exportEmpty": "Dışa aktarılacak komut dosyası yok.",
+    "incomplete": "Bu liste eksik: {{shown}} komut dosyası gösteriyor ve daha fazlası var. “Tümünü seç” yalnızca gösterilen komut dosyalarını alır.",
+    "loadFailed": "Komut dosyaları yüklenemedi",
     "exportFailed": "Komut dosyaları dışa aktarılamadı",
     "importTitle": "Komut dosyası paketini içe aktar",
     "importDescription": "Bir paket (.json) veya gevşek komut dosyaları (.ps1, .sh, .py, .bat) yükleyin.",
@@ -1346,6 +1357,14 @@
     "statusLabel": "Durum",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
+    "noReview": "Bu komut dosyası için kayıtlı bir yapay zekâ incelemesi yok.",
+    "dangerousPatterns": "Komut dosyasında bulunan tehlikeli kalıplar",
+    "scanHits": "Güvenlik taraması komut dosyasını neden reddetti",
+    "runs": "Çalıştırmalar",
+    "noRuns": "Bu komut dosyası, görebildiğiniz hiçbir cihazda çalışmadı.",
+    "noDevices": "Görebildiğiniz hedef cihaz yok.",
+    "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
+    "deviceUnnamed": "Adı olmayan cihaz",
     "riskLow": "Düşük",
     "riskMedium": "Orta",
     "riskHigh": "Yüksek",

@@ -9,7 +9,9 @@ export type TFunction = ReturnType<typeof useTranslation>['t'];
 export interface BlockedCurrencyGroup { currencyCode: string; count: number; amount: string }
 /** Mirrors MissingRateEntry (invoiceService.ts, #3776 review #1): a billable time
  *  entry with no hourly rate. Never billed at zero — set a rate and assemble again. */
-export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string }
+export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string;
+  /** The timesheet day (`YYYY-MM-DD`) and technician of the entry; absent on an older API. */
+  day?: string; technicianId?: string }
 /** POST /tickets/:id/invoice success body. `blockedByCurrency` / `missingRate`
  *  are non-empty on a PARTIAL success: the draft exists but those rows were
  *  left out of it (review #3). */

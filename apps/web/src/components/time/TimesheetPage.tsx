@@ -3,15 +3,23 @@ import BillingOutcome, { type BillingOutcomeStamp } from './BillingOutcome';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { sourceBadgeLabelKey } from './timeEntrySource';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
+import { PageHeader } from '../shared/PageHeader';
+import TicketQuickTimeEntry, { type LoggedTime } from '../tickets/TicketQuickTimeEntry';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
+import { timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
 import { formatMinutes } from '../../lib/timeFormat';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import { onTimerChanged, deleteTimeEntryAction } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { EntityLink } from '../shared/EntityLink';
+import { formatDate } from '../../lib/dateTimeFormat';
+import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import WorkTypeSelect, { type WorkTypeOption } from '../shared/WorkTypeSelect';
 import { useHashState } from '@/lib/useHashState';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -54,7 +62,10 @@ interface TsEntry extends BillingOutcomeStamp {
   ticketId: string | null;
   /** Null for a standalone entry (the timesheet left-joins tickets). */
   ticketNumber: string | null;
-  ticketSubject: string;
+  ticketSubject: string | null;
+  /** Null for an entry without an organization; absent on an older API. */
+  orgId?: string | null;
+  orgName?: string | null;
   userName: string;
 }
 
@@ -110,10 +121,7 @@ interface EditForm {
 // ---------------------------------------------------------------------------
 
 function mondayUtc(d: Date): string {
-  const utc = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  const dow = (utc.getUTCDay() + 6) % 7; // Mon=0 … Sun=6
-  utc.setUTCDate(utc.getUTCDate() - dow);
-  return utc.toISOString().slice(0, 10);
+  return timesheetWeekOf(timesheetDayOf(d.toISOString()));
 }
 
 /** The date the approximate line asks rates for. A timesheet is HISTORICAL, so
@@ -178,6 +186,41 @@ const DELETE_FRIENDLY: Record<string, string> = {
   ENTRY_NOT_FOUND: 'friendly.entryNotFound',
 };
 
+// Why entries were left out of an approval; any other code is "could not be changed".
+const SKIP_REASONS: Record<string, string> = {
+  ENTRY_RUNNING: 'skipped.running',
+  ENTRY_NOT_FOUND: 'skipped.notFound',
+};
+
+/** The most entries the API approves in one request. */
+const MAX_APPROVE = 200;
+
+/** Select all: ticked when every entry it covers is, half when some are. */
+function SelectAll({ ids, selected, onChange, label, visibleLabel, testId }: {
+  ids: string[];
+  selected: ReadonlySet<string>;
+  onChange: (ids: string[], on: boolean) => void;
+  label: string;
+  visibleLabel?: boolean;
+  testId: string;
+}) {
+  const count = ids.filter((id) => selected.has(id)).length;
+  const all = count === ids.length;
+  return (
+    <label className="inline-flex items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        checked={all}
+        ref={(el) => { if (el) el.indeterminate = count > 0 && !all; }}
+        onChange={() => onChange(ids, !all)}
+        aria-label={visibleLabel ? undefined : label}
+        data-testid={testId}
+      />
+      {visibleLabel && label}
+    </label>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -190,6 +233,9 @@ export default function TimesheetPage() {
   // still decides per entry (own + unapproved, or a manage-all admin) and its
   // refusal is shown through FRIENDLY, exactly as for Edit.
   const canWriteTime = can('time_entries', 'write');
+  // The API lets only a manage-all role approve, or change an approved entry.
+  const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
+  const canApprove = can('*', '*') || isPlatformAdmin;
   // SSR-safe hash adoption lives in the hook (#2421). parseHash's week already
   // falls back to the current Monday; tech → undefined keeps the null default.
   const [week, setWeek] = useHashState<string>(mondayUtc(new Date()), (h) => parseHash(h).week);
@@ -209,6 +255,16 @@ export default function TimesheetPage() {
   // The view on screen NOW, read by requests and mutations when they settle.
   const viewRef = useRef({ week, tech });
   viewRef.current = { week, tech };
+  // Log time writes for the person signed in, so it is offered on their own
+  // sheet only. A link may name them (`tech=<own id>`).
+  const myId = useAuthStore((s) => s.user?.id);
+  const isMine = useCallback((who: string | null) => who === null || who === myId, [myId]);
+  const canLogTime = canWriteTime && isMine(tech);
+  const [logOpen, setLogOpen] = useState(false);
+  // The day an entry was just logged on: marked, and brought into view once its
+  // week has been read.
+  const [loggedDay, setLoggedDay] = useState<string | null>(null);
+  const dayToShow = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   // Monotonic id of the newest in-flight timesheet request (see loadSheet).
   const fetchSeq = useRef(0);
@@ -321,20 +377,55 @@ export default function TimesheetPage() {
     return onTimerChanged(() => void loadSheet(week, tech));
   }, [week, tech, loadSheet]);
 
+  useEffect(() => {
+    const day = dayToShow.current;
+    if (!day || !sheet?.days.some((d) => d.date === day)) return;
+    const el = document.getElementById(`timesheet-day-${day}`);
+    if (!el) return;
+    dayToShow.current = null;
+    el.focus({ preventScroll: true });
+    scrollWithinNearest(el, { block: 'center' });
+  }, [sheet]);
+
+  // Show the week and day an entry stands on. Not when the person has moved on
+  // to somebody else's sheet meanwhile.
+  // Not when the person has left the page either: the hash is another page's.
+  const onPage = useRef(true);
+  useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
+  // `saved` false: no answer came, so the day is shown but not marked.
+  const showEntryDay = useCallback((logged: LoggedTime, saved: boolean) => {
+    const now = viewRef.current;
+    if (!onPage.current || !isMine(now.tech)) return;
+    const day = timesheetDayOf(logged.startedAt);
+    const entryWeek = timesheetWeekOf(day);
+    setLoggedDay(saved ? day : null);
+    dayToShow.current = day;
+    if (entryWeek === now.week) {
+      void loadSheet(now.week, now.tech);
+    } else {
+      setWeek(entryWeek);
+      writeHash(entryWeek, now.tech);
+    }
+  }, [isMine, loadSheet]);
+
   // Navigation helpers
+  const leaveLoggedDay = () => { setLoggedDay(null); dayToShow.current = null; };
   const goToPrevWeek = useCallback(() => {
+    leaveLoggedDay();
     const newWeek = shiftWeek(week, -1);
     setWeek(newWeek);
     writeHash(newWeek, tech);
   }, [week, tech]);
 
   const goToNextWeek = useCallback(() => {
+    leaveLoggedDay();
     const newWeek = shiftWeek(week, 1);
     setWeek(newWeek);
     writeHash(newWeek, tech);
   }, [week, tech]);
 
   const goToThisWeek = useCallback(() => {
+    leaveLoggedDay();
     // mondayUtc(new Date()) buckets by UTC — late-Sunday users west of UTC may land on "next" week; matches the API's UTC day-bucketing.
     const newWeek = mondayUtc(new Date());
     setWeek(newWeek);
@@ -342,6 +433,8 @@ export default function TimesheetPage() {
   }, [tech]);
 
   const handleTechChange = useCallback((userId: string) => {
+    leaveLoggedDay();
+    setLogOpen(false);
     const newTech = userId || null;
     setTech(newTech);
     setAdminDenied(false);
@@ -358,10 +451,35 @@ export default function TimesheetPage() {
     });
   }, []);
 
-  // Bulk approve/unapprove
+  // What Select all covers: finished, not approved yet, and ticked by a box on
+  // the page (a row being edited shows none).
+  const approvable = (day: TsDay) => canApprove
+    ? day.entries.filter((e) => e.endedAt && !e.isApproved && e.id !== editingId).map((e) => e.id)
+    : [];
+  const weekApprovable = sheet?.days.flatMap(approvable) ?? [];
+  const selectAll = (ids: string[], on: boolean) => setSelected((prev) => {
+    const next = new Set(prev);
+    for (const id of ids) { if (on) next.add(id); else next.delete(id); }
+    return next;
+  });
+  const tooManySelected = selected.size > MAX_APPROVE
+    ? t('longTail.time.TimesheetPage.tooManySelected', { max: MAX_APPROVE })
+    : undefined;
+
+  /** What a control says about its entry: ticket, note and duration. */
+  const entryName = (entry: TsEntry) => [
+    entry.ticketNumber,
+    entry.description || entry.ticketSubject || t('longTail.time.TimesheetPage.noDescription'),
+    entry.endedAt ? formatMinutes(entry.durationMinutes) : t('longTail.time.TimesheetPage.running'),
+  ].filter(Boolean).join(', ');
+
+  // Bulk approve/unapprove. The ref makes two quick presses one request.
+  const approving = useRef(false);
   const bulkApprove = useCallback(async (approve: boolean) => {
     const ids = Array.from(selected);
-    if (ids.length === 0) return;
+    if (ids.length === 0 || ids.length > MAX_APPROVE || approving.current) return;
+    approving.current = true;
+    const outcome = watchOutcome();
     try {
       const result = await runAction<{ updated: number; skipped: number; skippedReasons: Record<string, number>; total: number }>({
         request: () => fetchWithAuth('/time-entries/bulk-approve', {
@@ -374,10 +492,11 @@ export default function TimesheetPage() {
           return d.data;
         },
         friendly,
+        suppressErrorToast: outcome.suppressErrorToast,
       });
       if (result.skipped > 0) {
         const reasons = Object.entries(result.skippedReasons ?? {})
-          .map(([code, count]) => `${count}× ${code.toLowerCase().replace(/_/g, ' ')}`)
+          .map(([code, count]) => t(/* i18n-dynamic */ `longTail.time.TimesheetPage.${SKIP_REASONS[code] ?? 'skipped.other'}`, { count }))
           .join(', ');
         showToast({ type: 'warning', message: t('longTail.time.TimesheetPage.toasts.bulkSkipped', { updated: result.updated, skipped: result.skipped, reasons }) });
       } else {
@@ -392,12 +511,17 @@ export default function TimesheetPage() {
       setSelected((prev) => new Set(Array.from(prev).filter((id) => !ids.includes(id))));
       void loadSheet(week, tech);
     } catch (err) {
+      if (outcome.saidNotKnown()) { void loadSheet(week, tech); return; }
       handleActionError(err, t('longTail.time.TimesheetPage.errors.bulkApprovalFailed'));
+    } finally {
+      approving.current = false;
     }
   }, [selected, week, tech, loadSheet]);
 
   // Inline edit
   const startEdit = useCallback((entry: TsEntry) => {
+    // Its box goes while it is edited; a tick nobody sees must not be approved.
+    setSelected((prev) => new Set([...prev].filter((id) => id !== entry.id)));
     setEditingId(entry.id);
     setEditForm({
       workTypeId: entry.workTypeId ?? null,
@@ -407,7 +531,13 @@ export default function TimesheetPage() {
     });
   }, []);
 
+  const savingEdit = useRef(false);
+  const [saving, setSaving] = useState(false);
   const saveEdit = useCallback(async (entry: TsEntry) => {
+    if (savingEdit.current) return;
+    savingEdit.current = true;
+    setSaving(true);
+    const outcome = watchOutcome();
     // Billed rows (#3776 review #5): the API rejects the PATCH when a locked
     // field is present at all, not just when it changed — send only the
     // description. The locked inputs are disabled in the form for the same reason.
@@ -428,10 +558,13 @@ export default function TimesheetPage() {
         errorFallback: t('longTail.time.TimesheetPage.errors.saveEntryFailed'),
         successMessage: t('longTail.time.TimesheetPage.toasts.entryUpdated'),
         friendly,
+        parseSuccess: requireApiAnswer,
+        suppressErrorToast: outcome.suppressErrorToast,
       });
       setEditingId((cur) => (cur === entry.id ? null : cur));
       void loadSheet(week, tech);
     } catch (err) {
+      if (outcome.saidNotKnown()) { void loadSheet(week, tech); return; }
       handleActionError(err, t('longTail.time.TimesheetPage.errors.saveEntryFailed'));
       // BQ-6: a 404 means the entry was deleted out from under the edit (e.g.
       // by another session) — leaving the form open just edits a ghost row.
@@ -440,6 +573,9 @@ export default function TimesheetPage() {
         setEditingId((cur) => (cur === entry.id ? null : cur));
         void loadSheet(week, tech);
       }
+    } finally {
+      savingEdit.current = false;
+      setSaving(false);
     }
   }, [editForm, week, tech, loadSheet, canManageBilling]);
 
@@ -487,18 +623,13 @@ export default function TimesheetPage() {
     }
   }, [pendingDelete, deleteFriendly, t, loadSheet, week, tech]);
 
-  // Formatted week label
-  const weekLabel = (() => {
-    const [y, mo, d] = week.split('-').map(Number);
-    return new Date(Date.UTC(y, mo - 1, d)).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
-  })();
+  // Timesheet days are UTC days, so their names are formatted in UTC.
+  const weekLabel = formatDate(`${week}T00:00:00Z`, { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+  const dayLabel = (date: string) => formatDate(`${date}T00:00:00Z`, { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
 
   return (
     <div className="flex flex-col gap-4" data-testid="timesheet-page">
-      {/* Header */}
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">{t('longTail.time.TimesheetPage.title')}</h1>
-
+      <PageHeader title={t('longTail.time.TimesheetPage.title')} testId="timesheet-header" actions={<>
         {users.length > 0 && (
           <select
             value={tech ?? ''}
@@ -514,7 +645,7 @@ export default function TimesheetPage() {
           </select>
         )}
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={goToPrevWeek}
@@ -543,7 +674,29 @@ export default function TimesheetPage() {
             {t('longTail.time.TimesheetPage.thisWeek')}
           </button>
         </div>
-      </div>
+        {canLogTime && (
+          <button
+            type="button"
+            onClick={() => setLogOpen((open) => !open)}
+            aria-expanded={logOpen}
+            data-testid="timesheet-log-time"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            {t('tickets:ticketTimeBilling.logTime')}
+          </button>
+        )}
+      </>} />
+
+      {canLogTime && logOpen && (
+        <section className="w-full max-w-md rounded-lg border bg-card p-4" aria-label={t('tickets:ticketTimeBilling.logTime')} data-testid="timesheet-log-panel">
+          <TicketQuickTimeEntry
+            chooseTicket
+            testIdPrefix="timesheet-log"
+            onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged, true); }}
+            onNotKnown={(logged) => showEntryDay(logged, false)}
+          />
+        </section>
+      )}
 
       {/* Admin notice */}
       {adminDenied && (
@@ -565,16 +718,20 @@ export default function TimesheetPage() {
           <button
             type="button"
             onClick={() => void bulkApprove(true)}
+            disabled={!!tooManySelected}
+            title={tooManySelected}
             data-testid="timesheet-approve-selected"
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary/90"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {t('longTail.time.TimesheetPage.approveSelected')}
           </button>
           <button
             type="button"
             onClick={() => void bulkApprove(false)}
+            disabled={!!tooManySelected}
+            title={tooManySelected}
             data-testid="timesheet-unapprove-selected"
-            className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+            className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
           >
             {t('longTail.time.TimesheetPage.unapprove')}
           </button>
@@ -621,20 +778,26 @@ export default function TimesheetPage() {
           <div className="px-4 text-sm font-medium" data-testid="timesheet-header-work-type">
             {t('tickets:timesheet.workTypeColumn')}
           </div>
+          {weekApprovable.length > 0 && (
+            <div className="px-4">
+              <SelectAll ids={weekApprovable} selected={selected} onChange={selectAll} label={t('longTail.time.TimesheetPage.selectWeek')} visibleLabel testId="timesheet-select-week" />
+            </div>
+          )}
           {sheet.days.map((day) => (
             <section
               key={day.date}
+              id={`timesheet-day-${day.date}`}
+              tabIndex={-1}
+              data-just-logged={loggedDay === day.date || undefined}
               data-testid={`timesheet-day-${day.date}`}
-              className="rounded-lg border"
+              className={`rounded-lg border focus:outline-none ${loggedDay === day.date ? 'ring-2 ring-ring' : ''}`}
             >
               <div className="flex items-center justify-between border-b bg-muted/30 px-4 py-2">
-                <span className="text-sm font-medium">
-                  {new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, {
-                    timeZone: 'UTC',
-                    weekday: 'short',
-                    month: 'short',
-                    day: 'numeric',
-                  })}
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  {approvable(day).length > 0 && (
+                    <SelectAll ids={approvable(day)} selected={selected} onChange={selectAll} label={t('longTail.time.TimesheetPage.selectDay', { day: dayLabel(day.date) })} testId={`timesheet-select-day-${day.date}`} />
+                  )}
+                  {dayLabel(day.date)}
                 </span>
                 <span className="text-sm text-muted-foreground">
                   {day.totalMinutes > 0 ? (
@@ -704,8 +867,9 @@ export default function TimesheetPage() {
                           <button
                             type="button"
                             onClick={() => void saveEdit(entry)}
+                            disabled={saving}
                             data-testid={`timesheet-edit-save-${entry.id}`}
-                            className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary/90"
+                            className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                           >
                             {t('common:actions.save')}
                           </button>
@@ -729,19 +893,18 @@ export default function TimesheetPage() {
                             checked={selected.has(entry.id)}
                             onChange={() => toggleSelect(entry.id)}
                             disabled={!entry.endedAt}
+                            title={entry.endedAt ? undefined : t('longTail.time.TimesheetPage.selectRunning')}
                             data-testid={`timesheet-select-${entry.id}`}
-                            aria-label={t('longTail.time.TimesheetPage.selectEntry', { id: entry.id })}
+                            aria-label={t('longTail.time.TimesheetPage.selectEntry', { entry: entryName(entry) })}
                             className="mt-0.5"
                           />
                           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <div className="flex flex-wrap items-center gap-2">
                               {entry.ticketId && (
-                                <a
-                                  href={`/tickets/${entry.ticketId}`}
-                                  className="text-sm font-medium text-primary hover:underline"
-                                >
-                                  {entry.ticketNumber}
-                                </a>
+                                <EntityLink kind="ticket" id={entry.ticketId} name={[entry.ticketNumber, entry.ticketSubject].filter(Boolean).join(' ')} className="text-sm font-medium" />
+                              )}
+                              {entry.orgId && entry.orgName && (
+                                <EntityLink kind="org" id={entry.orgId} name={entry.orgName} tone="muted" className="text-xs" />
                               )}
                               {entry.description ? (
                                 <span className="text-sm">{entry.description}</span>
@@ -791,9 +954,11 @@ export default function TimesheetPage() {
                             <button
                               type="button"
                               onClick={() => startEdit(entry)}
+                              disabled={entry.isApproved && !canApprove}
+                              title={entry.isApproved && !canApprove ? t('longTail.time.TimesheetPage.friendly.approvedImmutable') : undefined}
                               data-testid={`timesheet-edit-${entry.id}`}
-                              aria-label={t('longTail.time.TimesheetPage.editEntry', { id: entry.id })}
-                              className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
+                              aria-label={t('longTail.time.TimesheetPage.editEntry', { entry: entryName(entry) })}
+                              className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
                             >
                               {t('common:actions.edit')}
                             </button>
@@ -805,7 +970,7 @@ export default function TimesheetPage() {
                                 type="button"
                                 onClick={() => setPendingDelete(entry)}
                                 data-testid={`timesheet-delete-${entry.id}`}
-                                aria-label={t('longTail.time.TimesheetPage.deleteEntry', { id: entry.id })}
+                                aria-label={t('longTail.time.TimesheetPage.deleteEntry', { entry: entryName(entry) })}
                                 className="rounded-md border px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
                               >
                                 {t('common:actions.delete')}

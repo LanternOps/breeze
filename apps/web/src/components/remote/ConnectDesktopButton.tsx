@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect, useId, type MouseEvent } from 'react';
+import { useState, useCallback, useRef, useEffect, useId, type MouseEvent, type ReactNode } from 'react';
 import { Monitor, MonitorOff, ExternalLink, Download, X, Globe, ChevronDown } from 'lucide-react';
 import * as Sentry from '@sentry/astro';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
@@ -12,7 +12,7 @@ import { startSharedPreflight, useSharedPreflight } from '@/lib/remoteDesktop/sh
 import { useFeaturesStore } from '@/stores/featuresStore';
 import { extractApiError } from '@/lib/apiError';
 import { showToast } from '@/components/shared/Toast';
-import { ActionMenu } from '@/components/shared/ActionMenu';
+import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
 import { runAction, ActionError } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
 import { useTranslation } from 'react-i18next';
@@ -50,6 +50,17 @@ const TOOL_UNAVAILABLE_CODES = new Set([
   'empty_url_template',
 ]);
 
+/** Connect Desktop as an item of a menu that the host draws. */
+export interface ConnectDesktopItem {
+  label: string;
+  hint?: string;
+  /** Why it cannot start now; the item is disabled with it. */
+  reason?: string;
+  start: () => void;
+  /** What it offers beside that, to stand right after it (#12361). */
+  more: ActionMenuItem[];
+}
+
 interface Props {
   deviceId: string;
   className?: string;
@@ -82,6 +93,13 @@ interface Props {
   /** The compact button outside a menu. */
   standalone?: boolean;
   /**
+   * Draws a menu that holds Connect Desktop, in place of a button (the device
+   * record at phone width, #14902). That menu closes when the item is chosen,
+   * so the progress and a failure are shown beside it. The cards anchor to the
+   * nearest positioned ancestor of the host.
+   */
+  renderMenu?: (item: ConnectDesktopItem) => ReactNode;
+  /**
    * Tells an owner that shows this button in something a person can close when
    * a connect is being prepared: from the click until the viewer was asked to
    * open or the start was refused. It then cannot be taken back. An owner that
@@ -113,7 +131,7 @@ function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean 
   return typeof errorMessage === 'string' && errorMessage.includes(LOGIN_WINDOW_REFUSAL_CODE);
 }
 
-export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false, onPreparingChange }: Props) {
+export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false, renderMenu, onPreparingChange }: Props) {
   const { t } = useTranslation('remote');
   // #11621: every Connect entry point renders this component, so the
   // `remote:access` gate lives here. Grants still loading (undefined) are not
@@ -1174,6 +1192,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   ) : null;
 
   const menuItems = useConnectMenuItems(connectMenu, handleChoose);
+  const hostItems = useConnectMenuItems({ ...connectMenu, items: connectMenu.compactItems }, handleChoose);
   const browserTitle = primaryChoice === 'browser' ? t('connectDesktopButton.split.connectInBrowser') : undefined;
 
   const headlessTitle = t('connectDesktopButton.unavailable.headless');
@@ -1194,7 +1213,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     ? t('connectDesktopButton.connectDesktop')
     : t('connectDesktopButton.desktopUnavailable');
 
-  if (lacksRemoteAccess || policyDisabled || isHeadless || desktopAccessUnavailable) {
+  const unavailable = lacksRemoteAccess || policyDisabled || isHeadless || Boolean(desktopAccessUnavailable);
+  if (unavailable && !renderMenu) {
     if (iconOnly) {
       return (
         <div className={`relative ${className}`}>
@@ -1257,6 +1277,36 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       onClose={handlePickerClosed}
     />
   );
+
+  if (renderMenu) {
+    const progress = status === 'creating' ? t('connectDesktopButton.creatingSession')
+      : status === 'launching' ? t('connectDesktopButton.launchingViewer') : undefined;
+    return (
+      <div className="contents" {...(unavailable ? undefined : checkBrowser)}>
+        {renderMenu({
+          label: unavailable ? unavailableLabel : t('connectDesktopButton.connectDesktop'),
+          hint: browserTitle ?? t('connectDesktopButton.opensNewWindow'),
+          reason: unavailable ? unavailableTitle : disabled ? disabledTitle : progress,
+          start: () => handleChoose(primaryChoice === 'browser' ? { kind: 'browser' } : undefined),
+          more: unavailable ? [] : hostItems,
+        })}
+        {/* Always there, so that a screen reader hears the text arrive. */}
+        <p role="status" className={progress ? 'w-full text-xs text-muted-foreground' : 'sr-only'}>{progress}</p>
+        {error && (
+          <p role="alert" className="w-full text-xs text-destructive">
+            {t('connectDesktopButton.errors.connectionFailed')}: {error}
+          </p>
+        )}
+        {fallbackContent}
+        {deniedContent}
+        {endingContent}
+        {revokedContent}
+        {loginWindowContent}
+        {startFailedContent}
+        {pickerModal}
+      </div>
+    );
+  }
 
   if (iconOnly) {
     const PrimaryIcon = primaryChoice === 'browser' ? Globe : Monitor;

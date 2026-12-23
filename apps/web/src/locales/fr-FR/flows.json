@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} des {{total}} flux sélectionnés comportent une étape qui nécessite une approbation. Ils y attendront une personne à chaque exécution. Pour approuver des étapes à l'avance, activez chaque flux séparément.",
     "enableNoneWaiting": "Aucun des {{total}} flux sélectionnés ne comporte d'étape qui nécessite une approbation.",
     "webhookSecretCleared": "L'activation a effacé le secret du webhook des flux ci-dessous. Toutes leurs requêtes sont refusées jusqu'à ce que vous créiez un nouveau secret et le donniez à l'expéditeur.",
+    "webhookSecretUnread": "Les flux ci-dessous ont été activés, mais il n'a pas été possible de lire si cela a effacé leur secret du webhook. Si c'est le cas, leurs requêtes sont refusées jusqu'à ce que vous créiez un nouveau secret.",
     "alreadyEnabled": "Déjà activé",
     "notEnabled": "Non activé",
     "notDraft": "Seul un brouillon jamais publié peut être supprimé",
@@ -380,8 +381,13 @@
     "draftDeleted": "Brouillon supprimé"
   },
   "disable": {
-    "title": "Désactiver le flux",
-    "message": "La désactivation arrête les nouvelles exécutions et annule celles en cours. Vous pourrez réactiver le flux plus tard."
+    "title_one": "Désactiver le flux",
+    "title_other": "Désactiver {{count}} flux",
+    "message_one": "La désactivation arrête les nouvelles exécutions et annule celles en cours. Vous pourrez réactiver le flux plus tard.",
+    "message_other": "La désactivation arrête les nouvelles exécutions de ces flux et annule celles en cours. Vous pourrez réactiver les flux plus tard.",
+    "leftOut_one": "{{count}} des flux sélectionnés est laissé de côté, car il n’est pas activé.",
+    "leftOut_other": "{{count}} des flux sélectionnés sont laissés de côté, car ils ne sont pas activés.",
+    "none": "Aucun des flux sélectionnés n’est activé : il n’y a rien à désactiver."
   },
   "webhook": {
     "title": "Webhook",
@@ -839,7 +845,9 @@
     "owner": {
       "title": "Propriétaire",
       "organization": "Cette organisation uniquement",
-      "partner": "Toutes les organisations"
+      "oneOrganization": "Une organisation",
+      "partner": "Toutes les organisations",
+      "unset": "Avant d’enregistrer, choisissez si ce flux concerne une organisation ou toutes."
     },
     "enabledReadOnly": "Ce flux est activé, il ne peut donc pas être modifié. Désactivez-le pour apporter des changements, puis réactivez-le.",
     "disableAndEdit": "Désactiver et modifier",
@@ -983,6 +991,7 @@
     "shadowLine": "Ce flux est en mode fantôme pour une tâche. Il passe en production depuis la bascule de la tâche, pas d'ici.",
     "triggersInvalid": "Corrigez les déclencheurs signalés ci-dessus avant d'enregistrer.",
     "targetUnset": "Choisissez les appareils dans la section Appareils avant d’enregistrer.",
+    "orgUnset": "Choisissez l’organisation à laquelle appartient ce flux avant d’enregistrer.",
     "validation": {
       "name": "Donnez un nom au flux (120 caractères au plus).",
       "steps": "Un flux a besoin d'au moins une action, sans dépasser la limite.",

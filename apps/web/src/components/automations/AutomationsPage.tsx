@@ -7,9 +7,10 @@ import AutomationRunHistory from './AutomationRunHistory';
 export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
-import { useHashState, useHashTab } from '@/lib/useHashState';
+import { useHashState } from '@/lib/useHashState';
 import type { MoveToFlowsColumn, TriggerFilter } from './AutomationList';
 import type { FlowConversionDto, FlowConversionState } from '@breeze/shared';
 import { useFlowsGate } from '../../stores/featuresStore';
@@ -123,6 +124,26 @@ function toListAutomation(raw: unknown, t: ScriptsT): Automation {
 const CONVERSION_PAGE_SIZE = 100;
 const CONVERSION_PAGES_MAX = 20;
 
+/** Long enough to read which job it was and press the link. */
+const RUN_TOAST_MS = 10_000;
+
+/** `#runs-<automationId>[/<runId>]`: the run history of a job, opened on that run. */
+const RUNS_HASH_PREFIX = 'runs-';
+interface HistoryAddress { automationId: string; runId: string | null }
+const runsHash = ({ automationId, runId }: HistoryAddress) => `${RUNS_HASH_PREFIX}${automationId}${runId ? `/${runId}` : ''}`;
+function parseRunsHash(hash: string): HistoryAddress | undefined {
+  if (!hash.startsWith(RUNS_HASH_PREFIX)) return undefined;
+  const [automationId, runId] = hash.slice(RUNS_HASH_PREFIX.length).split('/');
+  return automationId ? { automationId, runId: runId || null } : undefined;
+}
+
+/** The session could not be renewed, so the request never left (errors of `stores/auth`). */
+const NEVER_SENT: readonly string[] = ['AuthSessionExpiredError', 'AuthThrottledError', 'AuthRefreshUnavailableError'];
+
+/** Nothing came back, or a gateway answered in place of the API: the run may have started. */
+const gaveNoAnswer = (status: number, body: unknown): boolean =>
+  status === 0 || (status >= 500 && !(isPlainRecord(body) && body.error));
+
 export default function AutomationsPage() {
   const { t } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -136,8 +157,17 @@ export default function AutomationsPage() {
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
+  const [history, setHistory] = useHashState<HistoryAddress | null>(null, parseRunsHash);
   const [submitting, setSubmitting] = useState(false);
-  const [tab, setTab] = useHashTab<JobTab>(JOB_TABS, 'all');
+  // The jobs whose "Run now" request is open.
+  const runningRef = useRef(new Set<string>());
+  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  // The address of a run history or of the "Move to Flows" panel names no tab: the one from before stays.
+  const lastTab = useRef<JobTab>('all');
+  const [tab, setTab] = useHashState<JobTab>('all', (hash) => (
+    parseRunsHash(hash) || parseConvertHash(hash) ? lastTab.current : JOB_TABS.find((id) => id === hash)
+  ));
+  lastTab.current = tab;
   const switchTab = (next: JobTab) => {
     window.location.hash = next;
     setTab(next);
@@ -247,22 +277,50 @@ export default function AutomationsPage() {
   // (#3531). The page-level `error` banner renders behind the delete modal's
   // fixed z-50 scrim, so a failed delete used to be invisible.
   const handleRun = async (automation: Automation) => {
-    setSubmitting(true);
+    // The ref, because a second click can come before the button is drawn as busy.
+    if (runningRef.current.has(automation.id)) return;
+    runningRef.current.add(automation.id);
+    setRunning(new Set(runningRef.current));
+    let neverSent = false;
+    // By address, not by state: the toast outlives this page when the person moves on.
+    const openRuns = (runId: string | null) => void navigateTo(`/jobs#${runsHash({ automationId: automation.id, runId })}`);
     try {
-      await runAction({
+      const answer = await runAction<{ run?: { id?: string } } | null>({
         request: () =>
           fetchWithAuth(`/automations/${automation.id}/trigger`, {
             method: 'POST'
+          }).catch((err: unknown) => {
+            neverSent = err instanceof Error && NEVER_SENT.includes(err.name);
+            throw err;
           }),
         errorFallback: t('automationsPage.errors.run'),
         onUnauthorized: handleSessionExpired,
-        friendly: conversionErrorMessage,
+        friendly: (code) => (code === 'automation_managed_by_agent'
+          ? t('automationEditPage.managed.description')
+          : conversionErrorMessage(code)),
+        suppressErrorToast: (status, _code, body) => !neverSent && gaveNoAnswer(status, body),
       });
-      await fetchAutomations();
+      showToast({
+        type: 'success',
+        message: t('automationsPage.run.started', { name: automation.name }),
+        action: { label: t('automationsPage.run.view'), onClick: () => openRuns(answer?.run?.id ?? null) },
+        duration: RUN_TOAST_MS,
+      });
+      void fetchAutomations(true);
     } catch (err) {
+      if (err instanceof ActionError && !neverSent && gaveNoAnswer(err.status, err.body)) {
+        showToast({
+          type: 'warning',
+          message: t('automationsPage.run.noAnswer', { name: automation.name }),
+          action: { label: t('automationsPage.run.viewHistory'), onClick: () => openRuns(null) },
+          duration: RUN_TOAST_MS,
+        });
+        return;
+      }
       handleActionError(err, t('automationsPage.errors.run'));
     } finally {
-      setSubmitting(false);
+      runningRef.current.delete(automation.id);
+      setRunning(new Set(runningRef.current));
     }
   };
 
@@ -288,8 +346,14 @@ export default function AutomationsPage() {
   };
 
   const handleViewHistory = (automation: Automation) => {
-    setSelectedAutomation(automation);
-    setModalMode('history');
+    const address = { automationId: automation.id, runId: null };
+    window.location.hash = runsHash(address);
+    setHistory(address);
+  };
+
+  const closeHistory = () => {
+    window.location.hash = tab;
+    setHistory(null);
   };
 
   const handleCloseModal = () => {
@@ -331,6 +395,8 @@ export default function AutomationsPage() {
       }
     : undefined;
   const panelAutomation = flowsOn && convertId ? automations.find((a) => a.id === convertId) ?? null : null;
+
+  const historyAutomation = history ? automations.find((a) => a.id === history.automationId) ?? null : null;
 
   if (loading) {
     return (
@@ -422,8 +488,9 @@ export default function AutomationsPage() {
         onEdit={handleEdit}
         onDelete={handleDelete}
         onRun={handleRun}
+        running={running}
         onToggle={handleToggle}
-        onViewHistory={handleViewHistory}
+        onViewHistory={(automation) => handleViewHistory(automation)}
         triggerFilter={triggerFilterForTab(tab)}
         onTriggerFilterChange={(value) => switchTab(FILTER_TO_TAB[value])}
         moveToFlows={moveToFlows}
@@ -475,15 +542,17 @@ export default function AutomationsPage() {
       )}
 
       {/* Run History Modal */}
-      {modalMode === 'history' && selectedAutomation && (
+      {history && historyAutomation && (
         <AutomationRunHistory
-          source={{ kind: 'automation', id: selectedAutomation.id }}
+          key={runsHash(history)}
+          source={{ kind: 'automation', id: historyAutomation.id }}
+          openRunId={history.runId}
           isOpen={true}
-          onClose={handleCloseModal}
-          automationName={selectedAutomation.name}
+          onClose={closeHistory}
+          automationName={historyAutomation.name}
           permissions={permissions}
           canManagePartnerWide={canManagePartnerWide}
-          reviewGroupIdForRun={() => targetGroupByAutomation.current.get(selectedAutomation.id) ?? null}
+          reviewGroupIdForRun={() => targetGroupByAutomation.current.get(historyAutomation.id) ?? null}
         />
       )}
     </div>

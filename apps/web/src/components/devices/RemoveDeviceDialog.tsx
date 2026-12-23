@@ -15,6 +15,8 @@ export interface RemoveDeviceDialogProps {
   onClose: () => void;
   onConfirm: (choice: { uninstallAgent: boolean }) => void;
   isLoading?: boolean;
+  /** Confirm waits for something other than this removal, see `ConfirmDialog`. */
+  confirmDisabled?: boolean;
   confirmTestId?: string;
 }
 
@@ -38,6 +40,7 @@ export default function RemoveDeviceDialog({
   onClose,
   onConfirm,
   isLoading = false,
+  confirmDisabled = false,
   confirmTestId,
 }: RemoveDeviceDialogProps) {
   const { t } = useTranslation('devices');
@@ -90,6 +93,7 @@ export default function RemoveDeviceDialog({
       confirmLabel={t('deviceActions.removeDialog.confirm')}
       variant="destructive"
       isLoading={isLoading}
+      confirmDisabled={confirmDisabled}
       confirmTestId={confirmTestId}
     >
       {many && !unknown && (

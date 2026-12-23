@@ -1527,10 +1527,13 @@ export function summarizeBlocked(blocked: Record<string, DraftLineSpec[]>): Bloc
 /** One time entry on an assembly response that is billable but has no hourly
  *  rate (review #1, #3776). Never materialized — it would bill at zero and be
  *  marked billed. Set a rate on the entry and assemble again. */
-export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string }
+export interface MissingRateEntry { timeEntryId: string; ticketId: string | null; description: string; hours: string;
+  /** Timesheet day (`YYYY-MM-DD`) and technician of the entry, when known. */
+  day?: string; technicianId?: string }
 
 export function summarizeMissingRate(missing: MissingRateSpec[]): MissingRateEntry[] {
-  return missing.map((m) => ({ timeEntryId: m.sourceId, ticketId: m.ticketId, description: m.description, hours: m.quantity }));
+  return missing.map((m) => ({ timeEntryId: m.sourceId, ticketId: m.ticketId, description: m.description, hours: m.quantity,
+    ...(m.day ? { day: m.day } : {}), ...(m.technicianId ? { technicianId: m.technicianId } : {}) }));
 }
 
 /** Shared tail of both assembly paths: materialize only the header-currency
