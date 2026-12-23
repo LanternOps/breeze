@@ -2232,7 +2232,10 @@
       "windowsFailed": "Bakım pencereleri yüklenemedi.",
       "noWindows": "Bu kuruluşun yaklaşan bir bakım penceresi yok.",
       "windowNeedsOneOrganization": "Bir bakım penceresi tek bir kuruluşa aittir. Kullanmak için bir kuruluş seçin.",
-      "windowEnded": "Bu bakım penceresi sona erdi. Geri dönüp başka bir pencere seçin."
+      "windowEnded": "Bu bakım penceresi sona erdi. Geri dönüp başka bir pencere seçin.",
+      "catalogFailed": "Yazılım kataloğu yüklenemedi",
+      "packageReadFailed": "Bazı paketlerin sürümleri yüklenemedi, bu nedenle bu paketler seçilemez",
+      "versionsFailed": "Sürümler yüklenemedi"
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",

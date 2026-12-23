@@ -2232,7 +2232,10 @@
       "windowsFailed": "No se pudieron cargar las ventanas de mantenimiento.",
       "noWindows": "Esta organización no tiene ninguna ventana de mantenimiento próxima.",
       "windowNeedsOneOrganization": "Una ventana de mantenimiento pertenece a una sola organización. Seleccione una organización para usarla.",
-      "windowEnded": "Esta ventana de mantenimiento ya terminó. Vuelva atrás y elija otra."
+      "windowEnded": "Esta ventana de mantenimiento ya terminó. Vuelva atrás y elija otra.",
+      "catalogFailed": "No se pudo cargar el catálogo de software",
+      "packageReadFailed": "No se pudieron cargar las versiones de algunos paquetes, por lo que no se pueden elegir",
+      "versionsFailed": "No se pudieron cargar las versiones"
     },
     "detectionRulesEditor": {
       "detectionRules": "Reglas de detección",

@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
+import { ErrorState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
 import ProgressBar from "../shared/ProgressBar";
 import { ERROR_CODES, type DeploymentTargetConfig } from "@breeze/shared";
 import { DeviceTargetSelector } from "../filters/DeviceTargetSelector";
@@ -66,6 +67,11 @@ type SoftwareOption = {
   category: string;
   /** Null for a partner-owned package; a fleet deployment takes only those (#13183). */
   orgId: string | null;
+  /**
+   * The versions, or the install methods of a package without versions, could
+   * not be read: what can be deployed is unknown, so nothing is offered.
+   */
+  readFailed?: boolean;
 };
 /** Platform buckets the API can serve an install method for. */
 type MethodPlatform = "windows" | "macos";
@@ -102,7 +108,7 @@ const enabledMethodsOf = (item: SoftwareOption | undefined) =>
  * enabled package-manager method (winget/Homebrew items ship zero versions).
  */
 export function isDeployableSoftware(item: SoftwareOption): boolean {
-  return item.versions.length > 0 || enabledMethodsOf(item).length > 0;
+  return !item.readFailed && (item.versions.length > 0 || enabledMethodsOf(item).length > 0);
 }
 /**
  * Manager path = the item has no uploaded version to deploy, so the install is
@@ -110,7 +116,7 @@ export function isDeployableSoftware(item: SoftwareOption): boolean {
  * (the API accepts exactly one of softwareVersionId / catalogId).
  */
 export function usesManagerPath(item: SoftwareOption | undefined): boolean {
-  if (!item) return false;
+  if (!item || item.readFailed) return false;
   return item.versions.length === 0 && enabledMethodsOf(item).length > 0;
 }
 /**
@@ -339,6 +345,8 @@ export default function DeploymentWizard({
   const fleetRequestRef = useRef<{ id: string; key: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // Why the catalog could not be read; `error` is a refused deployment.
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [deploying, setDeploying] = useState(false);
   const [deploymentComplete, setDeploymentComplete] = useState(false);
   const [deploymentId, setDeploymentId] = useState<string>("");
@@ -350,6 +358,8 @@ export default function DeploymentWizard({
   const [softwareOptions, setSoftwareOptions] = useState<SoftwareOption[]>([]);
   const [deviceSearch, setDeviceSearch] = useState("");
   const [selectedSoftwareId, setSelectedSoftwareId] = useState<string>("");
+  const selectedSoftwareIdRef = useRef(selectedSoftwareId);
+  selectedSoftwareIdRef.current = selectedSoftwareId;
   const [selectedVersionId, setSelectedVersionId] = useState<string>("");
   // Package-manager deploys pin either the manager's latest, or an exact
   // version (winget only — Homebrew cannot install a specific version).
@@ -426,12 +436,20 @@ export default function DeploymentWizard({
     [deviceOptions.options],
   );
   const fetchData = useCallback(async () => {
+    let redirecting = false;
     try {
       setLoading(true);
       setError(undefined);
+      setLoadError(null);
       const catalogResponse = await fetchWithAuth("/software/catalog");
       let normalizedCatalog: SoftwareOption[] = [];
-      if (catalogResponse.ok) {
+      if (!catalogResponse.ok) {
+        const failure = loadErrorFromStatus(catalogResponse.status, await catalogResponse.json().catch(() => null));
+        setLoadError(failure);
+        // An ended session: the auth redirect takes over, so keep the spinner.
+        if (!failure) redirecting = true;
+        return;
+      } else {
         const catalogPayload = await catalogResponse.json();
         const rawCatalog =
           asList(catalogPayload, 'catalog');
@@ -448,7 +466,7 @@ export default function DeploymentWizard({
               const response = await fetchWithAuth(
                 `/software/catalog/${catalogId}/versions`,
               );
-              if (!response.ok) return [] as SoftwareVersionOption[];
+              if (!response.ok) throw new Error(`versions: ${response.status}`);
               const payload = await response.json();
               const rawVersions =
                 asList(payload, 'versions');
@@ -470,7 +488,7 @@ export default function DeploymentWizard({
               const response = await fetchWithAuth(
                 `/software/catalog/${catalogId}/install-methods`,
               );
-              if (!response.ok) return [] as InstallMethodOption[];
+              if (!response.ok) throw new Error(`install methods: ${response.status}`);
               const payload = await response.json();
               const rawMethods = asList(payload, 'installMethods');
               if (!Array.isArray(rawMethods)) return [] as InstallMethodOption[];
@@ -482,30 +500,36 @@ export default function DeploymentWizard({
             }),
           ),
         ]);
-        normalizedCatalog = catalogRows.map((row, index) =>
-          normalizeSoftware(
+        normalizedCatalog = catalogRows.map((row, index) => {
+          const versions = versionResults[index];
+          const methods = methodResults[index];
+          const item = normalizeSoftware(
             row as Record<string, unknown>,
-            versionResults[index]?.status === "fulfilled"
-              ? versionResults[index].value
-              : [],
-            methodResults[index]?.status === "fulfilled"
-              ? methodResults[index].value
-              : [],
+            versions?.status === "fulfilled" ? versions.value : [],
+            methods?.status === "fulfilled" ? methods.value : [],
             index,
-          ),
-        );
+          );
+          const readFailed =
+            versions?.status === "rejected" ||
+            (item.versions.length === 0 && methods?.status === "rejected");
+          return readFailed ? { ...item, readFailed } : item;
+        });
         setSoftwareOptions(normalizedCatalog);
       }
-      if (normalizedCatalog.length > 0 && !selectedSoftwareId) {
+      // A repeated read keeps the package the user chose.
+      if (normalizedCatalog.length > 0 && !selectedSoftwareIdRef.current) {
         // Preselect the package the user launched from (per-card Deploy), falling
         // back to the first deployable one when none was passed or it has no version.
-        const preferred = initialCatalogId
-          ? normalizedCatalog.find(
-              (item) => item.id === initialCatalogId && isDeployableSoftware(item),
-            )
+        // When its versions could not be read, choose nothing: another package
+        // must not take its place unnoticed.
+        const launchedFrom = initialCatalogId
+          ? normalizedCatalog.find((item) => item.id === initialCatalogId)
           : undefined;
-        const firstDeployable =
-          preferred ?? normalizedCatalog.find(isDeployableSoftware);
+        const firstDeployable = launchedFrom?.readFailed
+          ? undefined
+          : launchedFrom && isDeployableSoftware(launchedFrom)
+            ? launchedFrom
+            : normalizedCatalog.find(isDeployableSoftware);
         if (firstDeployable) {
           setSelectedSoftwareId(firstDeployable.id);
           setSelectedVersionId(
@@ -516,11 +540,9 @@ export default function DeploymentWizard({
         }
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load deployment data",
-      );
+      setLoadError(loadErrorFromThrown(err));
     } finally {
-      setLoading(false);
+      if (!redirecting) setLoading(false);
     }
   }, [initialCatalogId, fleetActive]);
   useEffect(() => {
@@ -1083,18 +1105,15 @@ export default function DeploymentWizard({
       </div>
     );
   }
-  if (error && softwareOptions.length === 0) {
+  if (loadError) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchData}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {i18n.t("policies:software.deploymentWizard.tryAgain")}
-        </button>
-      </div>
+      <ErrorState
+        kind={loadError.kind === "timeout" ? "timeout" : "error"}
+        title={i18n.t("policies:software.deploymentWizard.catalogFailed")}
+        message={loadError.message}
+        onRetry={() => void fetchData()}
+        testId="deployment-catalog-error"
+      />
     );
   }
   if (fleetOutcome) {
@@ -1202,6 +1221,15 @@ export default function DeploymentWizard({
                 className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
             </div>
+            {softwareOptions.some((item) => item.readFailed && !(fleetActive && item.orgId !== null)) && (
+              <ErrorState
+                size="sm"
+                title={i18n.t("policies:software.deploymentWizard.packageReadFailed")}
+                onRetry={() => void fetchData()}
+                testId="deployment-package-read-error"
+                retryTestId="deployment-package-read-retry"
+              />
+            )}
             <div className="space-y-3">
               {filteredSoftware.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
@@ -1249,9 +1277,11 @@ export default function DeploymentWizard({
                             )
                           : isDeployable
                             ? defaultVersion?.version
-                            : i18n.t(
-                                "policies:software.deploymentWizard.noVersions",
-                              )}
+                            : item.readFailed
+                              ? i18n.t("policies:software.deploymentWizard.versionsFailed")
+                              : i18n.t(
+                                  "policies:software.deploymentWizard.noVersions",
+                                )}
                       </span>
                     </button>
                   );
@@ -1385,9 +1415,11 @@ export default function DeploymentWizard({
                   </>
                 ) : (
                   <div className="rounded-md border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-700">
-                    {i18n.t(
-                      "policies:software.deploymentWizard.thisPackageCannotBeDeployedUntilAt",
-                    )}
+                    {selectedSoftware.readFailed
+                      ? i18n.t("policies:software.deploymentWizard.versionsFailed")
+                      : i18n.t(
+                          "policies:software.deploymentWizard.thisPackageCannotBeDeployedUntilAt",
+                        )}
                   </div>
                 )}
               </div>

@@ -2232,7 +2232,10 @@
       "windowsFailed": "The maintenance windows could not be loaded.",
       "noWindows": "This organization has no upcoming maintenance window.",
       "windowNeedsOneOrganization": "A maintenance window belongs to one organization. Select one organization to use it.",
-      "windowEnded": "This maintenance window has ended. Go back and choose another one."
+      "windowEnded": "This maintenance window has ended. Go back and choose another one.",
+      "catalogFailed": "The software catalog could not be loaded",
+      "packageReadFailed": "The versions of some packages could not be loaded, so these packages cannot be chosen",
+      "versionsFailed": "Versions could not be loaded"
     },
     "detectionRulesEditor": {
       "detectionRules": "Detection Rules",

@@ -2232,7 +2232,10 @@
       "windowsFailed": "Não foi possível carregar as janelas de manutenção.",
       "noWindows": "Esta organização não tem nenhuma janela de manutenção futura.",
       "windowNeedsOneOrganization": "Uma janela de manutenção pertence a uma única organização. Selecione uma organização para usá-la.",
-      "windowEnded": "Esta janela de manutenção já terminou. Volte e escolha outra."
+      "windowEnded": "Esta janela de manutenção já terminou. Volte e escolha outra.",
+      "catalogFailed": "Não foi possível carregar o catálogo de software",
+      "packageReadFailed": "Não foi possível carregar as versões de alguns pacotes, por isso eles não podem ser escolhidos",
+      "versionsFailed": "Não foi possível carregar as versões"
     },
     "detectionRulesEditor": {
       "detectionRules": "Regras de detecção",

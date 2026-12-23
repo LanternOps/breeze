@@ -2232,7 +2232,10 @@
       "windowsFailed": "Die Wartungsfenster konnten nicht geladen werden.",
       "noWindows": "Diese Organisation hat kein bevorstehendes Wartungsfenster.",
       "windowNeedsOneOrganization": "Ein Wartungsfenster gehört zu einer Organisation. Wählen Sie eine einzelne Organisation aus, um es zu verwenden.",
-      "windowEnded": "Dieses Wartungsfenster ist beendet. Gehen Sie zurück und wählen Sie ein anderes aus."
+      "windowEnded": "Dieses Wartungsfenster ist beendet. Gehen Sie zurück und wählen Sie ein anderes aus.",
+      "catalogFailed": "Der Softwarekatalog konnte nicht geladen werden",
+      "packageReadFailed": "Die Versionen einiger Pakete konnten nicht geladen werden; diese Pakete sind daher nicht auswählbar",
+      "versionsFailed": "Versionen konnten nicht geladen werden"
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",

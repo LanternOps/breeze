@@ -2232,7 +2232,10 @@
       "windowsFailed": "Impossible de charger les fenêtres de maintenance.",
       "noWindows": "Cette organisation n’a aucune fenêtre de maintenance à venir.",
       "windowNeedsOneOrganization": "Une fenêtre de maintenance appartient à une seule organisation. Sélectionnez une organisation pour l’utiliser.",
-      "windowEnded": "Cette fenêtre de maintenance est terminée. Revenez en arrière et choisissez-en une autre."
+      "windowEnded": "Cette fenêtre de maintenance est terminée. Revenez en arrière et choisissez-en une autre.",
+      "catalogFailed": "Impossible de charger le catalogue de logiciels",
+      "packageReadFailed": "Les versions de certains paquets n’ont pas pu être chargées; ces paquets ne peuvent donc pas être choisis",
+      "versionsFailed": "Impossible de charger les versions"
     },
     "detectionRulesEditor": {
       "detectionRules": "Règles de détection",

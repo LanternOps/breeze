@@ -2232,7 +2232,10 @@
       "windowsFailed": "Impossibile caricare le finestre di manutenzione.",
       "noWindows": "Questa organizzazione non ha finestre di manutenzione in programma.",
       "windowNeedsOneOrganization": "Una finestra di manutenzione appartiene a una sola organizzazione. Seleziona un'organizzazione per usarla.",
-      "windowEnded": "Questa finestra di manutenzione è terminata. Torna indietro e scegline un'altra."
+      "windowEnded": "Questa finestra di manutenzione è terminata. Torna indietro e scegline un'altra.",
+      "catalogFailed": "Impossibile caricare il catalogo software",
+      "packageReadFailed": "Impossibile caricare le versioni di alcuni pacchetti, che quindi non possono essere scelti",
+      "versionsFailed": "Impossibile caricare le versioni"
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",
