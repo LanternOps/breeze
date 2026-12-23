@@ -16,7 +16,7 @@ import {
   IN_FLIGHT_BACKUP_JOB_STATUSES,
   STALE_BACKUP_REAP_MARKER,
 } from '../db/schema';
-import { reconcileMssqlBackupChain, withVerifiedMssqlPositions } from './mssqlBackupChain';
+import { reconcileMssqlBackupChain, withVerifiedMssqlMetadata } from './mssqlBackupChain';
 import { captureException, captureMessage } from './sentry';
 import {
   applyGfsTagsToSnapshot,
@@ -1613,7 +1613,7 @@ async function applyBackupCommandResult(params: {
   const bareMetalRestorable = result.bareMetal?.restorable ?? null;
   const bareMetalReasons = result.bareMetal?.reasons ?? null;
   const snapshotMetadata: Record<string, unknown> = {
-    ...withVerifiedMssqlPositions(metadata),
+    ...withVerifiedMssqlMetadata(metadata, { jobCreatedAt: updatedJob.createdAt, snapshotAt: timestamp }),
     hasIndexedFiles: Boolean(result.snapshot?.files?.length),
     fileIndexVersion: result.snapshot?.files?.length ? 1 : 0,
     ...(inlineDroppedEntries !== null ? { fileIndexInlineDroppedEntries: inlineDroppedEntries } : {}),

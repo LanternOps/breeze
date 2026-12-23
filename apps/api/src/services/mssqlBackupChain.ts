@@ -1,21 +1,27 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { db } from '../db';
-import { backupSnapshots } from '../db/schema';
+import { backupJobs, backupSnapshots } from '../db/schema';
 import { backupChains } from '../db/schema/applicationBackup';
 
 /**
  * Tracks which full backup the differential and log backups of a SQL Server
  * database build on.
  *
- * A differential or log backup carries, as `databaseBackupLsn`, the
- * `checkpointLsn` of the full backup it builds on. A full backup's own
- * `databaseBackupLsn` names the full backup BEFORE it, so it says nothing about
- * the chain that starts there.
+ * A differential or log backup reports, as `baseCheckpointLsn`, the
+ * `checkpointLsn` of the full backup it names as its base. Only a differential
+ * is judged by it: a log backup continues the log, whichever full backup came
+ * last, and can be restored on top of an earlier one.
+ *
+ * A chain holds its full backup back from retention (`chainHoldsSnapshot`)
+ * until the next full backup has taken its place, also when it is broken: the
+ * differentials and logs already stored still need it. Results can arrive in
+ * any order, so a full backup that is not the newest is held beside the one the
+ * chain points at (`heldFullSnapshotIds`) and released with it.
  */
 
 type Metadata = Record<string, unknown>;
 
-const LSN_KEYS = ['firstLsn', 'lastLsn', 'checkpointLsn', 'databaseBackupLsn'] as const;
+const LSN_KEYS = ['firstLsn', 'lastLsn', 'checkpointLsn', 'baseCheckpointLsn'] as const;
 
 /** A numeric(25,0) in canonical form, kept as text: it does not fit a JS number. */
 function parseLsn(value: unknown): string | null {
@@ -45,23 +51,45 @@ function firstString(metadata: Metadata, keys: string[]): string | null {
 const isMssql = (metadata: Metadata) =>
   metadata.backupKind === 'mssql_database' || metadata.backupKind === 'mssql_backup';
 
+/** When the server knows a backup to have been requested and stored. */
+interface BackupBounds {
+  jobCreatedAt: Date | null;
+  snapshotAt: Date | null;
+}
+
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
 /**
- * The metadata of a SQL Server backup without log positions that are not known
- * to be right. Agents that do not report `checkpointLsn` read other columns of
- * the backup header (a date, the sort order, the computer name) into the other
- * three keys, and some of those are digits only, so without a valid
- * `checkpointLsn` none of the four is kept. Other backups pass unchanged.
+ * SQL Server's own finish time, if it fits what the server knows. One before
+ * the job existed comes from a clock that was set back; one after the snapshot
+ * was not converted correctly.
  */
-export function withVerifiedMssqlPositions(metadata: Metadata): Metadata {
+function plausibleFinish(value: unknown, { jobCreatedAt, snapshotAt }: BackupBounds): Date | null {
+  const finished = parseDate(value);
+  if (!finished) return null;
+  if (snapshotAt && finished.getTime() > snapshotAt.getTime() + CLOCK_SKEW_MS) return null;
+  if (jobCreatedAt && finished.getTime() < jobCreatedAt.getTime() - CLOCK_SKEW_MS) return null;
+  return finished;
+}
+
+/**
+ * The metadata of a SQL Server backup without values that are not known to be
+ * right. Agents that do not report `checkpointLsn` read other columns of the
+ * backup header (a date, the sort order, the computer name) into the other
+ * position keys, and some of those are digits only, so without a valid
+ * `checkpointLsn` no position is kept. `databaseBackupLsn` is never kept: only
+ * those agents send it. Other backups pass unchanged.
+ */
+export function withVerifiedMssqlMetadata(metadata: Metadata, bounds: BackupBounds): Metadata {
   if (!isMssql(metadata)) return metadata;
   const verified = parseLsn(metadata.checkpointLsn) !== null;
-  const result = { ...metadata };
+  const { databaseBackupLsn: _unverified, ...result } = metadata;
   for (const key of LSN_KEYS) {
     const lsn = verified ? parseLsn(metadata[key]) : null;
     if (lsn === null) delete result[key];
     else result[key] = lsn;
   }
-  if (!parseDate(metadata.backupFinishDate)) delete result.backupFinishDate;
+  if (!plausibleFinish(metadata.backupFinishDate, bounds)) delete result.backupFinishDate;
   return result;
 }
 
@@ -75,15 +103,6 @@ interface BackupTime {
   snapshotAt: Date | null;
 }
 
-// A finish time after the snapshot it belongs to was not converted correctly.
-const FINISH_SKEW_MS = 5 * 60 * 1000;
-
-function backupTime(finishedAt: unknown, snapshotAt: Date | null): BackupTime {
-  const finished = parseDate(finishedAt);
-  const plausible = finished && (!snapshotAt || finished.getTime() <= snapshotAt.getTime() + FINISH_SKEW_MS);
-  return { finishedAt: plausible ? finished : null, snapshotAt };
-}
-
 /** Compares like with like; an unknown time is never "older". */
 function isOlder(a: BackupTime, b: BackupTime): boolean {
   if (a.finishedAt && b.finishedAt && a.finishedAt.getTime() !== b.finishedAt.getTime()) {
@@ -92,26 +111,96 @@ function isOlder(a: BackupTime, b: BackupTime): boolean {
   return a.snapshotAt !== null && b.snapshotAt !== null && a.snapshotAt < b.snapshotAt;
 }
 
-interface ChainHealth {
-  health: string;
-  continuity: string;
-  isActive: boolean;
+interface FullBackup {
+  id: string;
+  /** Its `checkpointLsn`; null when it is not known. */
+  position: string | null;
+  firstLsn: string | null;
+  lastLsn: string | null;
+  time: BackupTime;
 }
 
-const HEALTHY: ChainHealth = { health: 'active', continuity: 'ok', isActive: true };
-const broken = (continuity: string): ChainHealth => ({ health: 'broken', continuity, isActive: false });
+/** The base that a differential names, and when it was taken. */
+interface Differential {
+  base: string | null;
+  time: BackupTime;
+}
 
-const buildsOnAnotherFull = (base: string | null, databaseBackupLsn: string | null) =>
-  base !== null && databaseBackupLsn !== null && base !== databaseBackupLsn;
+const heldIds = (metadata: Metadata): string[] =>
+  Array.isArray(metadata.heldFullSnapshotIds)
+    ? metadata.heldFullSnapshotIds.filter((id): id is string => typeof id === 'string')
+    : [];
+
+/** True for a `backup_chains` row that holds the snapshot back from retention. */
+export function chainHoldsSnapshot(snapshotId: string | SQLWrapper, deviceId: string | null | SQLWrapper): SQL | undefined {
+  return and(
+    eq(backupChains.isActive, true),
+    or(
+      eq(backupChains.fullSnapshotId, snapshotId),
+      // By device, so that both halves can use an index.
+      deviceId === null ? undefined : and(
+        eq(backupChains.deviceId, deviceId),
+        sql`${backupChains.chainMetadata} -> 'heldFullSnapshotIds' ? (${snapshotId})::text`,
+      ),
+    ),
+  );
+}
+
+/** The stored full backups of a chain, its current one last. Deleted ones are left out. */
+async function loadFulls(orgId: string, deviceId: string, ids: string[]): Promise<FullBackup[]> {
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select({
+      id: backupSnapshots.id,
+      metadata: backupSnapshots.metadata,
+      snapshotAt: backupSnapshots.timestamp,
+      jobCreatedAt: backupJobs.createdAt,
+    })
+    .from(backupSnapshots)
+    .leftJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
+    .where(and(eq(backupSnapshots.orgId, orgId), eq(backupSnapshots.deviceId, deviceId), inArray(backupSnapshots.id, ids)));
+  return rows
+    .map((row) => {
+      const metadata = asMetadata(row.metadata);
+      // An earlier server stored positions as they came.
+      const verified = parseLsn(metadata.checkpointLsn) !== null;
+      return {
+        id: row.id,
+        position: parseBaseLsn(metadata.checkpointLsn),
+        firstLsn: verified ? parseLsn(metadata.firstLsn) : null,
+        lastLsn: verified ? parseLsn(metadata.lastLsn) : null,
+        time: { finishedAt: plausibleFinish(metadata.backupFinishDate, row), snapshotAt: row.snapshotAt },
+      };
+    })
+    .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+}
+
+const newestOf = (fulls: FullBackup[]): FullBackup | undefined =>
+  fulls.length === 0 ? undefined : fulls.reduce((a, b) => (isOlder(b.time, a.time) ? a : b));
 
 /**
- * Applies one persisted SQL Server backup to its chain. Run it in a
- * transaction: the lock below is held until that ends.
+ * The full backup the chain goes on from: `candidate`, unless a differential
+ * that is not older than it names another stored one. That is proof, whatever
+ * the order of arrival.
+ */
+function currentFull(fulls: FullBackup[], candidate: FullBackup | undefined, last: Differential): FullBackup | undefined {
+  if (!candidate || last.base === null || isOlder(last.time, candidate.time)) return candidate;
+  if (candidate.position === last.base) return candidate;
+  return fulls.findLast((full) => full.position === last.base) ?? candidate;
+}
+
+const MISMATCH = { health: 'broken', continuity: 'database_backup_lsn_mismatch' };
+const MISSING = { health: 'broken', continuity: 'missing_full_backup' };
+const HEALTHY = { health: 'active', continuity: 'ok' };
+
+/**
+ * Applies one persisted SQL Server backup to its chain. `metadata` must come
+ * from `withVerifiedMssqlMetadata`. Run it in a transaction: the lock below is
+ * held until that ends.
  *
  * There is deliberately no check for a gap between consecutive log backups.
  * Results can arrive late and out of order, so a gap can mean a log backup that
- * is still on its way, and calling the chain broken for it would release its
- * full backup to retention.
+ * is still on its way.
  */
 export async function reconcileMssqlBackupChain(params: {
   orgId: string;
@@ -121,10 +210,9 @@ export async function reconcileMssqlBackupChain(params: {
   timestamp: Date;
   metadata: Metadata;
 }): Promise<void> {
-  const { orgId, deviceId, configId, snapshotDbId, timestamp } = params;
-  if (!isMssql(params.metadata) || !configId) return;
+  const { orgId, deviceId, configId, snapshotDbId, timestamp, metadata } = params;
+  if (!isMssql(metadata) || !configId) return;
 
-  const metadata = withVerifiedMssqlPositions(params.metadata);
   const instance = firstString(metadata, ['instance', 'instanceName']);
   const database = firstString(metadata, ['database', 'databaseName']);
   const type = firstString(metadata, ['backupSubtype', 'mssqlBackupType']) ?? 'full';
@@ -145,11 +233,8 @@ export async function reconcileMssqlBackupChain(params: {
       isActive: backupChains.isActive,
       fullSnapshotId: backupChains.fullSnapshotId,
       chainMetadata: backupChains.chainMetadata,
-      fullTimestamp: backupSnapshots.timestamp,
-      fullMetadata: backupSnapshots.metadata,
     })
     .from(backupChains)
-    .leftJoin(backupSnapshots, eq(backupChains.fullSnapshotId, backupSnapshots.id))
     .where(
       and(
         eq(backupChains.orgId, orgId),
@@ -164,92 +249,78 @@ export async function reconcileMssqlBackupChain(params: {
 
   // Dropped: the base that earlier versions stored here was never a position.
   const { baseDatabaseBackupLsn: _dropped, ...previous } = asMetadata(existing?.chainMetadata);
-  const isSameFull = isFull && existing?.fullSnapshotId === snapshotDbId;
+  const time: BackupTime = { finishedAt: parseDate(metadata.backupFinishDate), snapshotAt: timestamp };
+  const finished = time.finishedAt?.toISOString() ?? null;
+  const lsn = (key: (typeof LSN_KEYS)[number]) => parseLsn(metadata[key]);
 
-  const time = backupTime(metadata.backupFinishDate, timestamp);
-  // The full backup's own row knows its time, also on chains stored before
-  // these fields existed. The copy on the chain outlives that row.
-  const fullTime = existing?.fullSnapshotId
-    ? backupTime(asMetadata(existing.fullMetadata).backupFinishDate, existing.fullTimestamp)
-    : backupTime(previous.fullBackupFinishedAt, parseDate(previous.fullBackupAt));
-  const lastTime = backupTime(previous.lastBackupFinishedAt, parseDate(previous.lastBackupAt));
+  // The last differential, by when it was taken and not by when it arrived.
+  let last: Differential = {
+    base: parseBaseLsn(previous.lastDifferentialBaseLsn),
+    time: { finishedAt: parseDate(previous.lastDifferentialFinishedAt), snapshotAt: parseDate(previous.lastDifferentialAt) },
+  };
+  const isLastDifferential = type === 'differential' && !isOlder(time, last.time);
+  if (isLastDifferential) last = { base: parseBaseLsn(metadata.baseCheckpointLsn), time };
 
-  // A late result never takes the chain back: not to an earlier full backup,
-  // and not to a state before the latest backup.
-  const isOlderThanLast = isOlder(time, lastTime);
-  if (!isSameFull && isOlder(time, fullTime)) return;
-  if (!isFull && isOlderThanLast) return;
+  const pointer = existing?.fullSnapshotId ?? null;
+  const known = [...heldIds(previous), ...(pointer ? [pointer] : [])];
+  const isNewFull = isFull && !known.includes(snapshotDbId);
+  const fulls = await loadFulls(orgId, deviceId, isNewFull ? [...known, snapshotDbId] : known);
+  const newest = newestOf(fulls);
+  const full = currentFull(fulls, isNewFull ? newest : fulls.find((f) => f.id === pointer) ?? newest, last);
 
-  const databaseBackupLsn = parseBaseLsn(metadata.databaseBackupLsn);
-  // Positions on the chain written by an earlier version came unverified.
-  const previousIsVerified = parseLsn(previous.lastCheckpointLsn) !== null;
-  const base = isFull
-    ? parseBaseLsn(metadata.checkpointLsn)
-    : previous.baseSnapshotId === existing?.fullSnapshotId
-      ? parseBaseLsn(previous.baseCheckpointLsn)
-      : null;
+  // The next full backup releases the ones before it, once it is in their place.
+  const releases = isNewFull && full?.id === snapshotDbId && newest?.id === snapshotDbId;
+  const held = releases ? [] : fulls.filter((f) => f.id !== full?.id).map((f) => f.id);
 
-  const unchanged: ChainHealth = {
+  const isMismatch = full !== undefined && full.position !== null && last.base !== null
+    && last.base !== full.position && !isOlder(last.time, full.time);
+  const unchanged = {
     health: typeof previous.health === 'string' ? previous.health : 'active',
     continuity: typeof previous.continuity === 'string' ? previous.continuity : 'ok',
-    isActive: existing?.isActive ?? true,
   };
-  let state: ChainHealth;
-  if (isSameFull) {
+  let state: { health: string; continuity: string };
+  if (existing && !isNewFull && type !== 'differential') {
+    // A log backup, or the result of a full backup that is applied again.
     state = unchanged;
-  } else if (isFull) {
-    // A new full backup repairs the chain, unless a backup taken after it has
-    // already shown that it builds on another one.
-    const last = isOlderThanLast && previousIsVerified && previous.lastBackupType !== 'full'
-      ? parseBaseLsn(previous.lastDatabaseBackupLsn)
-      : null;
-    state = buildsOnAnotherFull(base, last) ? broken('database_backup_lsn_mismatch') : HEALTHY;
-  } else if (!existing?.fullSnapshotId) {
-    state = broken('missing_full_backup');
-  } else if (buildsOnAnotherFull(base, databaseBackupLsn)) {
-    state = broken('database_backup_lsn_mismatch');
+  } else if (!full) {
+    state = MISSING;
+  } else if (isMismatch) {
+    state = MISMATCH;
   } else {
-    // A broken chain is never repaired from here: its full backup was open to
-    // retention, and what broke the chain is still in its history. One that was
-    // only closed is in use again, so its full backup has to be kept.
-    state = previous.health === 'broken' ? unchanged : HEALTHY;
+    // A differential that fits does not repair a broken chain: what broke it is
+    // still in its history. Another full backup under the chain does.
+    state = !isNewFull && previous.health === 'broken' && full.id === pointer ? unchanged : HEALTHY;
   }
 
-  const lsn = (key: (typeof LSN_KEYS)[number]) => parseLsn(metadata[key]);
+  // A late result does not replace what is known of the latest backup. What an
+  // earlier version stored of that one came unverified, and is dropped.
+  const isLatest = !isOlder(time, { finishedAt: parseDate(previous.lastBackupFinishedAt), snapshotAt: parseDate(previous.lastBackupAt) });
+  const lastPositionsVerified = parseLsn(previous.lastCheckpointLsn) !== null;
   const chainMetadata = {
     ...previous,
-    health: state.health,
-    continuity: state.continuity,
+    ...state,
     instance,
     database,
-    ...(isOlderThanLast
-      ? {}
-      : {
-          lastBackupAt: timestamp.toISOString(),
-          lastBackupFinishedAt: time.finishedAt?.toISOString() ?? null,
-          lastBackupType: type,
-        }),
-    // Kept only where they are still those of the last backup, and verified.
-    ...(isOlderThanLast && previousIsVerified
-      ? {}
-      : {
-          lastFirstLsn: isOlderThanLast ? null : lsn('firstLsn'),
-          lastLastLsn: isOlderThanLast ? null : lsn('lastLsn'),
-          lastCheckpointLsn: isOlderThanLast ? null : lsn('checkpointLsn'),
-          lastDatabaseBackupLsn: isOlderThanLast ? null : lsn('databaseBackupLsn'),
-        }),
-    baseCheckpointLsn: base,
-    ...(isFull
+    ...(isLatest
+      ? { lastBackupAt: timestamp.toISOString(), lastBackupFinishedAt: finished, lastBackupType: type }
+      : {}),
+    ...(isLatest || !lastPositionsVerified
       ? {
-          baseSnapshotId: snapshotDbId,
-          fullBackupAt: timestamp.toISOString(),
-          fullBackupFinishedAt: time.finishedAt?.toISOString() ?? null,
-          fullFirstLsn: lsn('firstLsn'),
-          fullLastLsn: lsn('lastLsn'),
+          lastFirstLsn: isLatest ? lsn('firstLsn') : null,
+          lastLastLsn: isLatest ? lsn('lastLsn') : null,
+          lastCheckpointLsn: isLatest ? lsn('checkpointLsn') : null,
+          lastDatabaseBackupLsn: isLatest ? lsn('baseCheckpointLsn') : null,
         }
-      : base === null
-        ? { fullFirstLsn: null, fullLastLsn: null }
-        : {}),
+      : {}),
+    ...(isLastDifferential
+      ? { lastDifferentialAt: timestamp.toISOString(), lastDifferentialFinishedAt: finished, lastDifferentialBaseLsn: last.base }
+      : {}),
+    baseCheckpointLsn: full?.position ?? null,
+    fullBackupAt: full?.time.snapshotAt?.toISOString() ?? null,
+    fullBackupFinishedAt: full?.time.finishedAt?.toISOString() ?? null,
+    fullFirstLsn: full?.firstLsn ?? null,
+    fullLastLsn: full?.lastLsn ?? null,
+    heldFullSnapshotIds: held,
   };
 
   const values = {
@@ -259,8 +330,9 @@ export async function reconcileMssqlBackupChain(params: {
     chainType: 'mssql',
     targetName: database,
     targetId: instance,
-    isActive: state.isActive,
-    fullSnapshotId: isFull ? snapshotDbId : existing?.fullSnapshotId ?? null,
+    // Only a chain without a full backup has nothing to hold.
+    isActive: full !== undefined || (state === unchanged && existing?.isActive === true),
+    fullSnapshotId: full?.id ?? null,
     chainMetadata,
     updatedAt: new Date(),
   };

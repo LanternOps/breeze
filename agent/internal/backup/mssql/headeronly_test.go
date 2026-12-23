@@ -2,6 +2,7 @@ package mssql
 
 import (
 	"errors"
+	"log/slog"
 	"maps"
 	"strings"
 	"testing"
@@ -79,9 +80,19 @@ func TestReadBackupHeader(t *testing.T) {
 		{"a new column in front", strings.Join(moved, "\r\n"), all, finish, false},
 		{"separator in name and description", headerOutput(59, headerRow(59, pipe)), all, finish, false},
 		{"line break in description", headerOutput(56, headerRow(56, map[string]string{"BackupDescription": "one\r\ntwo"})), all, finish, false},
+		// Lines are joined into one value, not into one more field: a row that is
+		// not shifted still reports its good positions beside a bad one.
+		{"line break in description, one bad position",
+			headerOutput(56, headerRow(56, map[string]string{"BackupDescription": "one\r\ntwo", "LastLSN": "NULL"})),
+			lsns{testFirstLSN, "", testCheckpointLSN, testDatabaseLSN}, finish, false},
 		{"line break and separators in description",
 			headerOutput(56, headerRow(56, map[string]string{"BackupDescription": "one|x\r\ntwo"})), all, finish, false},
 		{"separator after the positions cannot be placed", headerOutput(56, headerRow(56, map[string]string{"MachineName": "A|B"})), lsns{}, time.Time{}, false},
+		// Each of these leaves two of the three checks on a shifted row satisfied.
+		{"shifted row with a bad start date", headerOutput(56, headerRow(56, map[string]string{"BackupName": "a|b", "BackupStartDate": "NULL"})), lsns{}, time.Time{}, false},
+		{"shifted row with a bad finish date", headerOutput(56, headerRow(56, map[string]string{"BackupName": "a|b", "BackupFinishDate": "NULL"})), lsns{}, time.Time{}, false},
+		{"shifted row with a bad position", headerOutput(56, headerRow(56, map[string]string{"BackupName": "a|b", "LastLSN": "NULL"})), lsns{}, time.Time{}, false},
+		{"copy-only not said", headerOutput(56, headerRow(56, map[string]string{"IsCopyOnly": "NULL"})), all, finish, false},
 		{"copy-only", headerOutput(56, headerRow(56, map[string]string{"IsCopyOnly": "1"})), all, finish, true},
 		{"empty output", "", lsns{}, time.Time{}, false},
 		{"header without a row", headerOutput(56), lsns{}, time.Time{}, false},
@@ -156,6 +167,69 @@ func TestReadBackupHeaderAsksForColumnNames(t *testing.T) {
 	readBackupHeader(".", `C:\Backups\a.bak`, &BackupResult{})
 	if len(r.calls) != 1 || strings.Contains(r.calls[0], " -h ") || !strings.Contains(r.calls[0], " -W -w 65535 -s |") {
 		t.Fatalf("calls = %q", r.calls)
+	}
+}
+
+// SQL Server prints local time. CI machines run in UTC, where a mix-up of the
+// two would go unnoticed.
+func TestReadBackupHeaderReadsLocalTime(t *testing.T) {
+	saved := time.Local
+	time.Local = time.FixedZone("test", -5*60*60)
+	t.Cleanup(func() { time.Local = saved })
+	resetTrustCertProbe(t)
+	withRecordingRunner(t, &recordingRunner{responses: []fakeResponse{{out: []byte(headerOutput(56, headerRow(56, nil)))}}})
+	result := &BackupResult{}
+	readBackupHeader(".", `C:\Backups\a.bak`, result)
+	if want := time.Date(2026, 5, 6, 12, 9, 10, 0, time.UTC); !result.FinishedAt.Equal(want) {
+		t.Fatalf("finished = %v, want %v", result.FinishedAt.UTC(), want)
+	}
+}
+
+// sqlcmd exits with success when SQL Server reports an error, so the reason is
+// in the output and has to reach the log.
+func TestReadBackupHeaderLogsTheSQLError(t *testing.T) {
+	var logged strings.Builder
+	saved := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(saved) })
+	resetTrustCertProbe(t)
+	withRecordingRunner(t, &recordingRunner{responses: []fakeResponse{{out: []byte("Msg 3201, Level 16, State 2, Server X, Line 1\r\nCannot open backup device.\r\n")}}})
+	readBackupHeader(".", `C:\Backups\a.bak`, &BackupResult{})
+	if !strings.Contains(logged.String(), "Msg 3201") {
+		t.Fatalf("log = %q", logged.String())
+	}
+}
+
+// The header is read from the file the backup was just written to.
+func TestRunBackupReadsTheHeader(t *testing.T) {
+	resetTrustCertProbe(t)
+	withMkdirAllRecorder(t)
+	r := &recordingRunner{respond: func(args []string) ([]byte, error) {
+		query := strings.Join(args, " ")
+		switch {
+		case strings.Contains(query, "'Edition'"):
+			return []byte("Standard Edition (64-bit)\r\n"), nil
+		case strings.Contains(query, "InstanceDefaultBackupPath"):
+			return []byte(serverPathOutput(`D:\Backups`)), nil
+		case strings.Contains(query, "RESTORE HEADERONLY"):
+			return []byte(headerOutput(56, headerRow(56, nil))), nil
+		}
+		return []byte("BACKUP DATABASE successfully processed 10 pages.\r\n"), nil
+	}}
+	withRecordingRunner(t, r)
+	result, err := runBackup("MSSQLSERVER", "AppDB", "full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CheckpointLSN != testCheckpointLSN || result.DatabaseLSN != testDatabaseLSN || result.FinishedAt.IsZero() {
+		t.Fatalf("result = %+v", *result)
+	}
+	binding, err := bindBackupFile(result.BackupFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := r.calls[len(r.calls)-1]; !strings.Contains(last, binding+" RESTORE HEADERONLY") {
+		t.Fatalf("last call = %q", last)
 	}
 }
 

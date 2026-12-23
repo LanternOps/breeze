@@ -177,14 +177,23 @@ func execMSSQLBackup(payload json.RawMessage, mgr *backup.BackupManager) backupi
 // addMSSQLHeaderMetadata adds what the backup header said. A value that could
 // not be read is left out. The server takes checkpointLsn as the sign that the
 // positions were read by column name: helpers that predate it reported other
-// columns under the same keys.
+// columns as firstLsn, lastLsn and databaseBackupLsn.
+//
+// baseCheckpointLsn is the checkpointLsn of the full backup that a differential
+// or log backup names as its base (DatabaseBackupLSN). It has a key of its own,
+// and databaseBackupLsn is never sent: servers that predate baseCheckpointLsn
+// compare databaseBackupLsn with the full backup's own value, which names the
+// full backup before it.
 func addMSSQLHeaderMetadata(metadata map[string]any, result *mssql.BackupResult) {
-	for key, lsn := range map[string]string{
-		"firstLsn":          result.FirstLSN,
-		"lastLsn":           result.LastLSN,
-		"checkpointLsn":     result.CheckpointLSN,
-		"databaseBackupLsn": result.DatabaseLSN,
-	} {
+	positions := map[string]string{
+		"firstLsn":      result.FirstLSN,
+		"lastLsn":       result.LastLSN,
+		"checkpointLsn": result.CheckpointLSN,
+	}
+	if result.BackupType != "full" {
+		positions["baseCheckpointLsn"] = result.DatabaseLSN
+	}
+	for key, lsn := range positions {
 		if lsn != "" {
 			metadata[key] = lsn
 		}

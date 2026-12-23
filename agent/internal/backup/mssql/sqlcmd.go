@@ -461,3 +461,11 @@ func queryServerPath(serverName, property string) (string, error) {
 	}
 	return value, nil
 }
+
+// buildServerName constructs the -S parameter for sqlcmd.
+func buildServerName(instanceName string) string {
+	if strings.ToUpper(instanceName) == "MSSQLSERVER" {
+		return "."
+	}
+	return `.\` + instanceName
+}

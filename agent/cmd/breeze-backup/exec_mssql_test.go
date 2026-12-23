@@ -49,16 +49,17 @@ func TestExecMSSQLBackupEmitsStandardEnvelope(t *testing.T) {
 			t.Fatalf("write backup file: %v", err)
 		}
 		return &mssql.BackupResult{
-			InstanceName: "MSSQLSERVER",
-			DatabaseName: "ProductionDB",
-			BackupType:   "full",
-			BackupFile:   backupFile,
-			SizeBytes:    int64(len(backupBytes)),
-			Compressed:   true,
-			FirstLSN:     "100000000001200001",
-			LastLSN:      "100000000001300001",
-			DatabaseLSN:  "100000000001100001",
-			DurationMs:   1234,
+			InstanceName:  "MSSQLSERVER",
+			DatabaseName:  "ProductionDB",
+			BackupType:    "full",
+			BackupFile:    backupFile,
+			SizeBytes:     int64(len(backupBytes)),
+			Compressed:    true,
+			FirstLSN:      "100000000001200001",
+			LastLSN:       "100000000001300001",
+			DatabaseLSN:   "100000000001100001",
+			CheckpointLSN: "100000000001250001",
+			DurationMs:    1234,
 		}, nil
 	}
 
@@ -109,6 +110,9 @@ func TestExecMSSQLBackupEmitsStandardEnvelope(t *testing.T) {
 	if decoded.Snapshot.Files[0].BackupPath == "" {
 		t.Fatal("expected snapshot file backupPath")
 	}
+	if got := decoded.Metadata["checkpointLsn"]; got != "100000000001250001" {
+		t.Fatalf("metadata.checkpointLsn = %v: the header values are not in the result", got)
+	}
 	if got := decoded.Metadata["backupFile"]; got != decoded.Snapshot.Files[0].BackupPath {
 		t.Fatalf("metadata.backupFile = %v, want %s", got, decoded.Snapshot.Files[0].BackupPath)
 	}
@@ -137,22 +141,30 @@ func TestExecMSSQLBackupEmitsStandardEnvelope(t *testing.T) {
 }
 
 func TestMSSQLHeaderMetadata(t *testing.T) {
-	metadata := map[string]any{}
-	addMSSQLHeaderMetadata(metadata, &mssql.BackupResult{})
-	if len(metadata) != 0 {
-		t.Fatalf("unread values were reported: %v", metadata)
+	empty := map[string]any{}
+	addMSSQLHeaderMetadata(empty, &mssql.BackupResult{BackupType: "log"})
+	if len(empty) != 0 {
+		t.Fatalf("unread values were reported: %v", empty)
 	}
 
-	addMSSQLHeaderMetadata(metadata, &mssql.BackupResult{
-		FirstLSN: "1", LastLSN: "2", CheckpointLSN: "4611686018427387904000150", DatabaseLSN: "3", CopyOnly: true,
-		FinishedAt: time.Date(2026, 5, 6, 7, 9, 10, 0, time.FixedZone("", 2*60*60)),
-	})
-	want := map[string]any{
-		"firstLsn": "1", "lastLsn": "2", "checkpointLsn": "4611686018427387904000150", "databaseBackupLsn": "3",
-		"backupFinishDate": "2026-05-06T05:09:10Z", "isCopyOnly": true,
-	}
-	if !reflect.DeepEqual(metadata, want) {
-		t.Fatalf("metadata = %v, want %v", metadata, want)
+	for _, backupType := range []string{"full", "differential", "log"} {
+		metadata := map[string]any{}
+		addMSSQLHeaderMetadata(metadata, &mssql.BackupResult{
+			BackupType: backupType,
+			FirstLSN:   "1", LastLSN: "2", CheckpointLSN: "4611686018427387904000150", DatabaseLSN: "3", CopyOnly: true,
+			FinishedAt: time.Date(2026, 5, 6, 7, 9, 10, 0, time.FixedZone("", 2*60*60)),
+		})
+		want := map[string]any{
+			"firstLsn": "1", "lastLsn": "2", "checkpointLsn": "4611686018427387904000150",
+			"backupFinishDate": "2026-05-06T05:09:10Z", "isCopyOnly": true,
+		}
+		// A full backup's own value names the full backup before it.
+		if backupType != "full" {
+			want["baseCheckpointLsn"] = "3"
+		}
+		if !reflect.DeepEqual(metadata, want) {
+			t.Errorf("%s: metadata = %v, want %v", backupType, metadata, want)
+		}
 	}
 }
 
