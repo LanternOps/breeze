@@ -57,10 +57,12 @@ export async function withContractRecordNames<
       .from(organizations).where(eq(organizations.id, orgId)).limit(1)
     : [];
   const names = await readInvoiceNames((data.periods ?? []).map((p) => p.invoiceId), orgId, reader);
+  // `periods` is replaced, so the rest carries no second type for it.
+  const { periods, ...rest } = data;
   return {
-    ...data,
+    ...rest,
     organization: organization ?? null,
-    periods: data.periods?.map((p) => {
+    periods: periods?.map((p) => {
       const invoice = p.invoiceId ? names.get(p.invoiceId) : undefined;
       return { ...p, invoiceNumber: invoice?.invoiceNumber ?? null, invoiceStatus: invoice?.status ?? null };
     }) ?? null,
