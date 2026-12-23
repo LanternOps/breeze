@@ -192,7 +192,11 @@ async function isInboundPathConfigured(partnerId: string): Promise<boolean> {
       .select({ id: ticketMailboxConnections.id })
       .from(ticketMailboxConnections)
       .where(
-        and(eq(ticketMailboxConnections.partnerId, partnerId), eq(ticketMailboxConnections.status, 'connected'))
+        and(
+          eq(ticketMailboxConnections.partnerId, partnerId),
+          eq(ticketMailboxConnections.status, 'connected'),
+          inArray(ticketMailboxConnections.provider, ['m365', 'gmail']),
+        )
       )
       .limit(1),
     db

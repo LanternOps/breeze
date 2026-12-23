@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Soutien",
     "connect": "Connecter"
   },
+  "imapMailbox": {
+    "title": "Boîtes aux lettres IMAP",
+    "description": "Vérifiez et enregistrez une boîte aux lettres d’assistance auto-hébergée. Cette version n’importe pas les e-mails.",
+    "unavailable": "L’exploitant du serveur a désactivé la configuration IMAP.",
+    "loadFailed": "Impossible de charger les boîtes aux lettres IMAP.",
+    "verified": "Connexion vérifiée",
+    "add": "Ajouter une boîte aux lettres IMAP",
+    "edit": "Modifier la connexion",
+    "address": "Adresse de la boîte aux lettres",
+    "host": "Nom d’hôte IMAP",
+    "username": "Nom d’utilisateur IMAP",
+    "password": "Mot de passe d’application IMAP",
+    "folder": "Dossier IMAP",
+    "save": "Tester et enregistrer",
+    "cancel": "Annuler",
+    "saved": "Connexion IMAP vérifiée et enregistrée.",
+    "saveFailed": "Impossible d’enregistrer la connexion IMAP.",
+    "disable": "Désactiver la boîte aux lettres",
+    "disableDescription": "Le mot de passe d’application enregistré sera supprimé. Vous devrez le saisir à nouveau pour reconnecter la boîte aux lettres.",
+    "disabled": "Boîte aux lettres désactivée",
+    "disableFailed": "Impossible de désactiver la boîte aux lettres IMAP."
+  },
   "gmailMailbox": {
     "title": "Boîte aux lettres d'assistance Google Workspace",
     "description": "Connectez une boîte aux lettres Google Workspace pour que les courriels des clients deviennent des tickets. La délégation à l'échelle du domaine est utilisée : aucune modification MX ou de transfert, et aucune redirection OAuth.",

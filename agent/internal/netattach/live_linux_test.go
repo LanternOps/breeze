@@ -375,3 +375,21 @@ var (
 func redact(s string) string {
 	return hexColon.ReplaceAllString(ipv4Text.ReplaceAllString(s, "<addr>"), "<addr>")
 }
+
+func TestLinuxLinkDown(t *testing.T) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, iface := range ifaces {
+		if got, want := linuxLinkDown(uint32(iface.Index)), iface.Flags&net.FlagRunning == 0; got != want {
+			t.Errorf("interface %d: %v, want %v", iface.Index, got, want)
+		}
+	}
+	if linuxLinkDown(1 << 30) {
+		t.Error("an interface that does not exist is called down")
+	}
+	if osDeps().linkDown == nil {
+		t.Error("the link state is not read")
+	}
+}

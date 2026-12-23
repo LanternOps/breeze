@@ -188,6 +188,9 @@ const (
 
 	// Network discovery
 	CmdNetworkDiscovery = "network_discovery"
+	// The same scan, run only behind a gateway the payload's expectedNetwork
+	// names and only through the interface that gateway was proven on (#12369).
+	CmdNetworkDiscoveryGuarded = "network_discovery_guarded"
 
 	// SNMP polling
 	CmdSnmpPoll = "snmp_poll"
