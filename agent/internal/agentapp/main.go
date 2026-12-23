@@ -2358,16 +2358,20 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 	// stderr, flushes the logs and exits. It is reached from:
 	//   - this goroutine, through the defer below: startup, the reconnect
 	//     loop, shutdown;
-	//   - every callback pion runs on a goroutine of its own, through
-	//     rtcguard (data channels, connection and ICE state, candidates).
+	//   - every callback pion runs on a goroutine of its own, every goroutine
+	//     and timer of a desktop session, its banner and the log shipper,
+	//     through rtcguard.
 	//
 	// Some goroutines recover on their own and leave the helper running: IPC
 	// handlers (userhelper safeGo) and the capture, metrics, adaptive and
-	// cursor loops of a desktop session.
+	// cursor loops and the GDI capture thread of a desktop session.
 	//
-	// recover() works only in the goroutine that panics, so any other
-	// goroutine without a recover of its own, the RTCP reader of a desktop
-	// session for one, still ends the process with code 2.
+	// What still ends the process with code 2:
+	//   - a panic in any other goroutine without a recover of its own:
+	//     recover() works only in the goroutine that panics;
+	//   - what no recover() can catch, inside a session as well: a fatal error
+	//     of the Go runtime (a concurrent map write) and an access violation
+	//     inside a system library.
 	installHelperPanicExit(name, role)
 	defer func() {
 		if r := recover(); r != nil {

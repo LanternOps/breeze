@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/logging"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 var clipboardLog = logging.L("clipboard")
@@ -78,7 +79,7 @@ func (c *ClipboardSync) Watch() {
 	}
 
 	ticker := time.NewTicker(interval)
-	go func() {
+	go rtcguard.Func("clipboard watcher", func() {
 		defer ticker.Stop()
 		var st watchState
 		// The baseline is taken at once, so a copy chord in the first poll
@@ -101,7 +102,7 @@ func (c *ClipboardSync) Watch() {
 				return
 			}
 		}
-	}()
+	})()
 }
 
 // burstStep is one read of a copy chord's burst. It returns when to read

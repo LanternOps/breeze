@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf16"
@@ -151,6 +152,21 @@ func charToKeyPress(ch rune) (key string, modifiers []string, ok bool) {
 // themselves — a paste can carry a password, and this error reaches the agent's
 // log.
 func InjectText(handler InputHandler, text string) error {
+	return injectTextUntil(handler, text, nil)
+}
+
+// pastePieceUnits is the longest run of UTF-16 code units a stoppable paste
+// hands to the platform at once. It is a multiple of what the Windows (64) and
+// macOS (20) handlers post per event batch.
+const pastePieceUnits = 320
+
+// errTextSessionEnded is content-free, like every error of a paste.
+var errTextSessionEnded = errors.New("text injection stopped: the session ended")
+
+// injectTextUntil is InjectText that stops before the next piece of text once
+// done is closed. It leaves no key of its own down between two pieces. A nil
+// done never stops it.
+func injectTextUntil(handler InputHandler, text string, done <-chan struct{}) error {
 	if handler == nil {
 		return fmt.Errorf("no input handler available")
 	}
@@ -161,8 +177,20 @@ func InjectText(handler InputHandler, text string) error {
 	textTyper, canTypeText := handler.(TextTyper)
 	charTyper, canTypeChar := handler.(TypeCharHandler)
 
+	ended := func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return false // also for a nil done
+		}
+	}
+
 	skipped := 0
 	for _, segment := range splitTextSegments(text) {
+		if ended() {
+			return errTextSessionEnded
+		}
 		if segment.Key != "" {
 			if err := handler.SendKeyPress(segment.Key, nil); err != nil {
 				return fmt.Errorf("failed to press %q while injecting text: %w", segment.Key, err)
@@ -172,11 +200,23 @@ func InjectText(handler InputHandler, text string) error {
 
 		switch {
 		case canTypeText:
-			if err := textTyper.TypeText(segment.Literal); err != nil {
-				return fmt.Errorf("failed to inject text: %w", err)
+			pieces := []string{segment.Literal}
+			if done != nil {
+				pieces = splitPieces(segment.Literal, pastePieceUnits)
+			}
+			for _, piece := range pieces {
+				if ended() {
+					return errTextSessionEnded
+				}
+				if err := textTyper.TypeText(piece); err != nil {
+					return fmt.Errorf("failed to inject text: %w", err)
+				}
 			}
 		case canTypeChar:
 			for _, ch := range segment.Literal {
+				if ended() {
+					return errTextSessionEnded
+				}
 				if err := charTyper.TypeChar(ch); err != nil {
 					// The failing character is never named: it is clipboard
 					// content, and this error reaches the agent's log.
@@ -185,6 +225,9 @@ func InjectText(handler InputHandler, text string) error {
 			}
 		default:
 			for _, ch := range segment.Literal {
+				if ended() {
+					return errTextSessionEnded
+				}
 				key, modifiers, ok := charToKeyPress(ch)
 				if !ok {
 					skipped++
@@ -201,4 +244,20 @@ func InjectText(handler InputHandler, text string) error {
 		return fmt.Errorf("skipped %d character(s) with no key mapping on this platform", skipped)
 	}
 	return nil
+}
+
+// splitPieces cuts s into runs of at most maxUnits UTF-16 code units, always
+// between two characters. The pieces are substrings of s, byte for byte.
+func splitPieces(s string, maxUnits int) []string {
+	var pieces []string
+	start, units := 0, 0
+	for i, r := range s {
+		n := max(utf16.RuneLen(r), 1) // an invalid byte is typed as U+FFFD
+		if units > 0 && units+n > maxUnits {
+			pieces = append(pieces, s[start:i])
+			start, units = i, 0
+		}
+		units += n
+	}
+	return append(pieces, s[start:])
 }
