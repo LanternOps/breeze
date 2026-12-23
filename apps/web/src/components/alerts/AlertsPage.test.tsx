@@ -187,9 +187,9 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     render(<AlertsPage />);
 
-    // Open the slide-over by clicking the row (the title cell).
-    const titleCell = await screen.findByText('High CPU on SRV-01');
-    fireEvent.click(titleCell);
+    // Open the slide-over by clicking the row.
+    const row = (await screen.findByText('High CPU on SRV-01')).closest('tr')!;
+    fireEvent.click(row);
 
     // The detail panel's Acknowledge button (full word, distinct from the row "Ack").
     const dialog = await screen.findByRole('dialog');
@@ -235,7 +235,7 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     render(<AlertsPage />);
 
-    fireEvent.click(await screen.findByText('High CPU on SRV-01'));
+    fireEvent.click((await screen.findByText('High CPU on SRV-01')).closest('tr')!);
 
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText('Suggested Fixes');
@@ -308,7 +308,7 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
     render(<AlertsPage />);
 
     expect(await screen.findByText('Grouped incident: 3 related · 75% noise cut')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /SRV-01/i })).toHaveAttribute('href', '/devices/device-1');
+    expect(screen.getByRole('link', { name: 'SRV-01' })).toHaveAttribute('href', '/devices/device-1');
   });
 
   it('labels grouped incidents without linking when alert correlation is disabled', async () => {
@@ -386,7 +386,7 @@ describe('AlertsPage — acknowledge in-flight feedback', () => {
 
     expect(await screen.findByText('ML anomaly: cpu.usage · spike · 92%')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('High CPU on SRV-01'));
+    fireEvent.click(screen.getByText('High CPU on SRV-01').closest('tr')!);
     const dialog = await screen.findByRole('dialog');
 
     expect(within(dialog).getByText('ML Anomaly Evidence')).toBeInTheDocument();

@@ -154,3 +154,31 @@ describe('AlertDetailPage: the same actions as in the list', () => {
     expect(btn('Resolve')).toBeEnabled();
   });
 });
+
+describe('AlertDetailPage: whose alert, and its tickets', () => {
+  it('names the organization and the site as links', async () => {
+    stored = { ...ALERT, orgName: 'Acme', siteId: 'site-1', siteName: 'Main office' };
+    await open();
+    expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByRole('link', { name: 'Main office' })).toHaveAttribute('href', '/settings/sites/site-1');
+  });
+
+  it('shows neither line nor empty link when the server sent no names', async () => {
+    await open();
+    expect(screen.queryByTestId('alert-place')).toBeNull();
+  });
+
+  const withTickets = (tickets: unknown[]) =>
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url === '/alerts/a-1' ? json(stored) : json({ data: url.endsWith('/a-1/tickets') ? tickets : [] }));
+
+  it('a linked ticket without a number still opens that ticket', async () => {
+    withTickets([
+      { id: 't-1', internalNumber: null, subject: 'Disk full', status: 'open', priority: 'normal' },
+      { id: 't-2', internalNumber: 'T-7', subject: 'Slow', status: 'on_hold', priority: 'normal' },
+    ]);
+    await open();
+    expect(await screen.findByRole('link', { name: 'Disk full' })).toHaveAttribute('href', '/tickets/t-1');
+    expect(screen.getByRole('link', { name: 'T-7 — Slow' })).toHaveAttribute('href', '/tickets/t-2');
+  });
+});

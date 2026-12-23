@@ -132,6 +132,8 @@ type AlertListProps = {
   onUnsuppress?: (alert: Alert) => void;
   onDismiss?: (alert: Alert) => void;
   onBulkAction?: (action: string, alerts: Alert[]) => void;
+  /** Alerts a bulk action is done with; a new array takes them out of the selection. */
+  bulkDone?: readonly string[];
   actionsBlocked?: boolean;
   /** Alerts with a request in flight; their rows show a spinner in place of the actions. */
   submittingIds?: ReadonlySet<string>;
@@ -175,6 +177,7 @@ export default function AlertList({
   onUnsuppress,
   onDismiss,
   onBulkAction,
+  bulkDone,
   actionsBlocked = false,
   submittingIds,
   pageSize = 25,
@@ -293,6 +296,11 @@ export default function AlertList({
     if (actionsBlocked) setBulkMenuOpen(false);
   }, [actionsBlocked, filteredAlerts]);
 
+  useEffect(() => {
+    if (!bulkDone?.length) return;
+    setSelectedIds(previous => new Set([...previous].filter(id => !bulkDone.includes(id))));
+  }, [bulkDone]);
+
   const matchingCount = server ? server.total : filteredAlerts.length;
   const totalPages = Math.ceil(matchingCount / pageSize);
   const startIndex = (currentPage - 1) * pageSize;
@@ -322,8 +330,9 @@ export default function AlertList({
     if (actionsBlocked) return;
     const selected = filteredAlerts.filter(a => selectedIds.has(a.id));
     if (selected.length) onBulkAction?.(action, selected);
+    // The selection stays: the action may ask first, and Cancel or a refusal
+    // must not cost it. `bulkDone` ends it.
     setBulkMenuOpen(false);
-    setSelectedIds(new Set());
   };
 
   const clearFilters = () => {
@@ -700,7 +709,9 @@ export default function AlertList({
                     )}
                     <td className="max-w-[280px] px-4 py-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium" title={alert.title}>{alert.title}</p>
+                        <p className="flex min-w-0 text-sm font-medium" title={alert.title}>
+                          <EntityLink kind="alert" id={alert.id} name={alert.title} />
+                        </p>
                         <p className="text-xs text-muted-foreground truncate max-w-xs">
                           {alert.message}
                         </p>

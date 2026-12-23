@@ -100,6 +100,7 @@
   },
   "alertDetails": {
     "closePanel": "Panel schließen",
+    "openAlertPage": "Alarmseite öffnen",
     "mlAnomalyEvidence": "Hinweise auf ML-Anomalie",
     "metric": "Metrisch",
     "type": "Typ",
@@ -120,6 +121,8 @@
     "statusHistory": "Statusverlauf",
     "contextData": "Kontextdaten",
     "notificationsSent": "Benachrichtigungen gesendet",
+    "loadingHistory": "Benachrichtigungsverlauf wird geladen…",
+    "historyFailed": "Der Benachrichtigungsverlauf konnte nicht geladen werden",
     "close": "Schließen",
     "createALinkedTicketPreFilledFrom": "Erstellen Sie ein verknüpftes Ticket, das aus dieser Benachrichtigung vorab ausgefüllt ist",
     "createTicket": "Ticket erstellen",

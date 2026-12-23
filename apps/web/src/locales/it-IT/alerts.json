@@ -100,6 +100,7 @@
   },
   "alertDetails": {
     "closePanel": "Chiudi pannello",
+    "openAlertPage": "Apri la pagina dell'avviso",
     "mlAnomalyEvidence": "Evidenza anomalia ML",
     "metric": "Metrica",
     "type": "Tipo",
@@ -120,6 +121,8 @@
     "statusHistory": "Cronologia stato",
     "contextData": "Dati di contesto",
     "notificationsSent": "Notifiche inviate",
+    "loadingHistory": "Caricamento della cronologia delle notifiche…",
+    "historyFailed": "Impossibile caricare la cronologia delle notifiche",
     "close": "Chiudi",
     "createALinkedTicketPreFilledFrom": "Crea un ticket collegato precompilato da questo avviso",
     "createTicket": "Crea ticket",

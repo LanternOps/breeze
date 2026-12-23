@@ -56,7 +56,7 @@ describe('AlertsPage papercuts (#9625)', () => {
       return new Promise<Response>((res) => { release = res; });
     });
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByText('High CPU on SRV-01'));
+    fireEvent.click((await screen.findByText('High CPU on SRV-01')).closest('tr')!);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /^acknowledge$/i }));
     await waitFor(() => expect(calls).toBe(2));

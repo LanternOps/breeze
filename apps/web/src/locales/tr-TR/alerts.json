@@ -100,6 +100,7 @@
   },
   "alertDetails": {
     "closePanel": "Paneli kapat",
+    "openAlertPage": "Uyarı sayfasını aç",
     "mlAnomalyEvidence": "ML Anomali Kanıtı",
     "metric": "Metrik",
     "type": "Tür",
@@ -120,6 +121,8 @@
     "statusHistory": "Durum Geçmişi",
     "contextData": "Bağlam Verileri",
     "notificationsSent": "Bildirimler Gönderildi",
+    "loadingHistory": "Bildirim geçmişi yükleniyor…",
+    "historyFailed": "Bildirim geçmişi yüklenemedi",
     "close": "Kapat",
     "createALinkedTicketPreFilledFrom": "Bu uyarıdan önceden doldurulmuş bağlantılı bir bilet oluşturun",
     "createTicket": "Bilet oluştur",

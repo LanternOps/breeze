@@ -100,6 +100,7 @@
   },
   "alertDetails": {
     "closePanel": "Fechar painel",
+    "openAlertPage": "Abrir a página do alerta",
     "mlAnomalyEvidence": "Evidência de anomalia de ML",
     "metric": "Métrica",
     "type": "Tipo",
@@ -120,6 +121,8 @@
     "statusHistory": "Histórico de status",
     "contextData": "Dados de contexto",
     "notificationsSent": "Notificações enviadas",
+    "loadingHistory": "Carregando o histórico de notificações…",
+    "historyFailed": "Não foi possível carregar o histórico de notificações",
     "close": "Fechar",
     "createALinkedTicketPreFilledFrom": "Criar um chamado vinculado preenchido com os dados deste alerta",
     "createTicket": "Criar chamado",

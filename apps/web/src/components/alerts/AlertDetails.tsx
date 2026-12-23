@@ -22,6 +22,7 @@ import {
   statusConfig,
   formatRelativeTime,
   formatDateTime,
+  isOpenTicketStatus,
   type AlertSeverity,
 } from './alertConfig';
 import type { Alert } from './AlertList';
@@ -29,6 +30,10 @@ import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AlertDeviceInfo from './AlertDeviceInfo';
 import { isDeviceAlert } from './AlertSubjectChip';
+import { entityHref } from '../shared/EntityLink';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import AlertPlace from './AlertPlace';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
 import ResolveButton from './ResolveButton';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
@@ -54,12 +59,14 @@ export type LinkedAlertTicket = {
   status: string;
 };
 
-// Statuses that no longer count as "open" for the duplicate-ticket guard.
-const NON_OPEN_TICKET_STATUSES = ['resolved', 'closed'];
-
 type AlertDetailsProps = {
   alert: Alert;
   notificationHistory?: NotificationHistory[];
+  /** How the read of `notificationHistory` stands; an empty history is drawn only once it was read. */
+  notificationHistoryState?: 'loading' | 'ready' | 'failed';
+  onRetryNotificationHistory?: () => void;
+  /** With all organizations selected the drawer says whose alert it is. */
+  showOrg?: boolean;
   /** Org Service Management mode; the ticket action is offered only in 'native'. */
   serviceManagementMode?: string | null;
   linkedTickets?: LinkedAlertTicket[];
@@ -89,6 +96,9 @@ const channelIcons: Record<string, typeof Mail> = {
 export default function AlertDetails({
   alert,
   notificationHistory = [],
+  notificationHistoryState = 'ready',
+  onRetryNotificationHistory,
+  showOrg = false,
   serviceManagementMode,
   linkedTickets = [],
   linkedTicketsFailed = false,
@@ -112,7 +122,7 @@ export default function AlertDetails({
   // (409) and 'external' must not strand a Breeze-side ticket outside the
   // partner's system of record.
   const canCreateTicket = serviceManagementMode === 'native' && can('tickets', 'write');
-  const openLinkedTicket = linkedTickets.find((tk) => !NON_OPEN_TICKET_STATUSES.includes(tk.status));
+  const openLinkedTicket = linkedTickets.find((tk) => isOpenTicketStatus(tk.status));
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -189,6 +199,14 @@ export default function AlertDetails({
                   />
                 )}
               </div>
+              {showOrg && <AlertPlace orgId={alert.orgId} orgName={alert.orgName} />}
+              <a
+                href={entityHref('alert', alert.id)}
+                className="mt-1.5 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+              >
+                {t('alertDetails.openAlertPage')}
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
               <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1.5" />
               {alert.aiVerdict && (
                 <p className="mt-1.5 text-sm text-muted-foreground">{alert.aiVerdict.rationale}</p>
@@ -326,6 +344,17 @@ export default function AlertDetails({
           )}
 
           {/* Notification History */}
+          {notificationHistoryState === 'loading' && (
+            <LoadingState layout="rows" columns={2} rows={2} label={t('alertDetails.loadingHistory')} testId="alert-history-loading" />
+          )}
+          {notificationHistoryState === 'failed' && (
+            <ErrorState
+              size="sm"
+              title={t('alertDetails.historyFailed')}
+              onRetry={onRetryNotificationHistory}
+              testId="alert-history-failed"
+            />
+          )}
           {notificationHistory.length > 0 && (
             <div className="rounded-md border p-4">
               <h3 className="text-sm font-semibold mb-3">{t('alertDetails.notificationsSent')}</h3>
@@ -386,7 +415,7 @@ export default function AlertDetails({
           </button>
           {canCreateTicket && openLinkedTicket && (
             <a
-              href={`/tickets#${openLinkedTicket.internalNumber ?? openLinkedTicket.id}`}
+              href={entityHref('ticket', openLinkedTicket.id)}
               title={openLinkedTicket.subject}
               className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium leading-9 hover:bg-muted"
               data-testid="alert-view-ticket"
@@ -477,7 +506,8 @@ export default function AlertDetails({
           alertId={alert.id}
           alertTitle={alert.title}
           alertSeverity={alert.severity}
-          openTicketNumber={null}
+          hasOpenTicket={openLinkedTicket !== undefined}
+          openTicketNumber={openLinkedTicket?.internalNumber ?? null}
           duplicateCheckFailed={linkedTicketsFailed}
           onClose={() => setTicketDialogOpen(false)}
           onCreated={() => {

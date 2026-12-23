@@ -100,6 +100,7 @@
   },
   "alertDetails": {
     "closePanel": "Cerrar panel",
+    "openAlertPage": "Abrir la página de la alerta",
     "mlAnomalyEvidence": "ML Evidencia de anomalía",
     "metric": "Métrico",
     "type": "Tipo",
@@ -120,6 +121,8 @@
     "statusHistory": "Historial de estado",
     "contextData": "Datos de contexto",
     "notificationsSent": "Notificaciones enviadas",
+    "loadingHistory": "Cargando el historial de notificaciones…",
+    "historyFailed": "No se pudo cargar el historial de notificaciones",
     "close": "Cerrar",
     "createALinkedTicketPreFilledFrom": "Cree un ticket vinculado precargado a partir de esta alerta",
     "createTicket": "Crear ticket",

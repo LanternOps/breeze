@@ -199,10 +199,12 @@ export default function AlertsPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
   const [selectedAlertNotifications, setSelectedAlertNotifications] = useState<NotificationHistory[]>([]);
+  const [notificationsState, setNotificationsState] = useState<'loading' | 'ready' | 'failed'>('ready');
   const [selectedAlertTickets, setSelectedAlertTickets] = useState<LinkedAlertTicket[]>([]);
   const [selectedAlertTicketsFailed, setSelectedAlertTicketsFailed] = useState(false);
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [bulkDone, setBulkDone] = useState<readonly string[]>([]);
   const [deviceFilter, setDeviceFilter] = useState<FilterConditionGroup | null>(null);
   // Filters and page of the list, all applied by GET /alerts (#12324).
   const [listQuery, setListQuery] = useState<AlertListQuery>(DEFAULT_ALERT_LIST_QUERY);
@@ -468,21 +470,28 @@ export default function AlertsPage() {
     }
   }, []);
 
+  // Only the newest read may draw: one sent before an action answers with the
+  // status from before it.
+  const newestDetailRead = useRef(0);
   const fetchAlertDetails = useCallback(async (alertId: string) => {
+    const read = ++newestDetailRead.current;
+    const isCurrent = () => read === newestDetailRead.current && activeDetailIdRef.current === alertId;
     try {
       const response = await fetchWithAuth(`/alerts/${alertId}`);
-      if (response.ok) {
-        const data = await response.json();
+      if (!response.ok) throw new Error(`alert details: ${response.status}`);
+      const data = await response.json();
+      if (isCurrent()) {
         // GET /alerts/:id returns delivery records under `notifications`
         // (#9623). There is no stored status-history source, so the drawer
         // has no Status History section.
-        if (activeDetailIdRef.current === alertId) {
-          setSelectedAlertNotifications(normalizeNotifications(data.notifications));
-          setSelectedAlert(prev => (prev?.id === alertId ? { ...prev, ...pickLifecycle(data) } : prev));
-        }
+        setSelectedAlertNotifications(normalizeNotifications(data.notifications));
+        setNotificationsState('ready');
+        setSelectedAlert(prev => (prev?.id === alertId ? { ...prev, ...pickLifecycle(data) } : prev));
       }
     } catch (err) {
       console.error('Failed to fetch alert details:', err);
+      // A history that was read before stays; one that never came says so.
+      if (isCurrent()) setNotificationsState(prev => (prev === 'ready' ? prev : 'failed'));
     }
     // Only native Service Management offers the ticket action, so only then
     // is the duplicate lookup worth a request.
@@ -569,14 +578,15 @@ export default function AlertsPage() {
     setListQuery((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
   };
 
-  const handleSelect = async (alert: Alert) => {
+  const handleSelect = (alert: Alert) => {
     activeDetailIdRef.current = alert.id;
+    setNotificationsState('loading');
     setSelectedAlertNotifications([]);
     setSelectedAlertTickets([]);
     setSelectedAlertTicketsFailed(false);
     setSelectedAlert(alert);
-    await fetchAlertDetails(alert.id);
-    if (activeDetailIdRef.current === alert.id) setDetailOpen(true);
+    setDetailOpen(true);
+    void fetchAlertDetails(alert.id);
   };
 
   const handleCloseDetail = () => {
@@ -603,7 +613,7 @@ export default function AlertsPage() {
     openedHashAlertRef.current = hashAlertId;
     const target = alerts.find((a) => a.id === hashAlertId);
     if (target) {
-      void handleSelect(target);
+      handleSelect(target);
       return;
     }
     const alertId = hashAlertId;
@@ -633,7 +643,7 @@ export default function AlertsPage() {
           [{ ...row, deviceHostname: row.device?.hostname }],
           stableT('alertsPage.unknownDevice'),
         );
-        if (alert) void handleSelect(alert);
+        if (alert) handleSelect(alert);
       } catch (err) {
         console.error('Failed to load linked alert:', err);
         if (openedHashAlertRef.current === alertId) openedHashAlertRef.current = null;
@@ -657,8 +667,8 @@ export default function AlertsPage() {
     onSettled: (action, alert) => {
       // The drawer may show another alert by now; only that alert's own drawer reacts.
       if (activeDetailIdRef.current !== alert.id) return;
-      if (action === 'acknowledge') void fetchAlertDetails(alert.id);
-      else if (action !== 'unsuppress') handleCloseDetail();
+      if (action === 'acknowledge' || action === 'unsuppress') void fetchAlertDetails(alert.id);
+      else handleCloseDetail();
     },
     // The drawer stays open and shows what the server has now.
     onConflict: (alert) => {
@@ -666,15 +676,18 @@ export default function AlertsPage() {
     },
   });
 
+  const bulkInFlight = useRef(false);
   const executeBulkAction = async (action: string, selectedAlerts: Alert[], until?: Date | null) => {
-    if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
+    // The ref stops the second of two quick presses, which runs before a render.
+    if (actionsBlocked || selectedAlerts.length === 0 || bulkInFlight.current) return;
+    bulkInFlight.current = true;
     setBulkSubmitting(true);
     try {
       // The bulk endpoint returns HTTP 200 with per-alert counts even when
       // nothing changed (e.g. every selected alert was already resolved, so
       // suppress skips them all). Toast from the real counts — never a blanket
       // "N suppressed" off the selection size — so a no-op isn't shown as success.
-      const result = await runAction<{ updated?: number; skipped?: number; failed?: number }>({
+      const result = await runAction<{ updated?: number; skipped?: number; failed?: number; failedIds?: string[] }>({
         request: () => fetchWithAuth('/alerts/bulk', {
           method: 'POST',
           body: JSON.stringify({
@@ -686,6 +699,9 @@ export default function AlertsPage() {
         errorFallback: t('alertsPage.failedBulkAction', { action }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
+      // Done with these; the ones that failed stay selected for another try.
+      const failedIds = new Set(result?.failedIds ?? []);
+      setBulkDone(selectedAlerts.map(a => a.id).filter(id => !failedIds.has(id)));
       await refreshInBackground();
 
       const past = BULK_PAST_TENSE_KEY[action] ? t(/* i18n-dynamic */ `alertsPage.bulkPast.${BULK_PAST_TENSE_KEY[action]}`) : action;
@@ -713,6 +729,7 @@ export default function AlertsPage() {
         showToast({ message: t('alertsPage.failedBulkAction', { action }), type: 'error' });
       }
     } finally {
+      bulkInFlight.current = false;
       setBulkSubmitting(false);
       setPendingBulk(null);
       setBulkSuppressTarget(null);
@@ -866,7 +883,7 @@ export default function AlertsPage() {
             <button
               type="button"
               onClick={() => executeBulkAction(pendingBulk.action, pendingBulk.alerts)}
-              disabled={bulkSubmitting}
+              disabled={bulkSubmitting || actionsBlocked}
               className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               {bulkSubmitting ? t('common:states.processing') : t('common:actions.confirm')}
@@ -941,6 +958,7 @@ export default function AlertsPage() {
           onUnsuppress={alert => void actions.unsuppress(alert)}
           onDismiss={actions.requestDismiss}
           onBulkAction={handleBulkAction}
+          bulkDone={bulkDone}
           actionsBlocked={actionsBlocked}
           submittingIds={actions.submittingIds}
           alertCorrelationDisabled={alertCorrelationDisabled}
@@ -957,6 +975,12 @@ export default function AlertsPage() {
         <AlertDetails
           alert={selectedAlert}
           notificationHistory={selectedAlertNotifications}
+          notificationHistoryState={notificationsState}
+          onRetryNotificationHistory={() => {
+            setNotificationsState('loading');
+            void fetchAlertDetails(selectedAlert.id);
+          }}
+          showOrg={isFleetView}
           serviceManagementMode={serviceManagementMode}
           linkedTickets={selectedAlertTickets}
           linkedTicketsFailed={selectedAlertTicketsFailed}

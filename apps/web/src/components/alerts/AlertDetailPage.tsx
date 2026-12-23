@@ -19,6 +19,7 @@ import {
   isOpenTicketStatus,
 } from './alertConfig';
 import AlertActionDialogs from './AlertActionDialogs';
+import AlertPlace from './AlertPlace';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
 import ResolveButton from './ResolveButton';
 import { useAlertActions } from './useAlertActions';
@@ -28,6 +29,7 @@ import type { TicketStatus, TicketPriority } from '../tickets/ticketConfig';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AlertDeviceInfo from './AlertDeviceInfo';
 import { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
+import { EntityLink } from '../shared/EntityLink';
 import { DelegateToOperatorButton } from '../aiOperator/DelegateToOperatorButton';
 import { extractServiceNameFromAlert } from '../aiOperator/alertServiceName';
 import { secureExternalTicketUrl } from '../../lib/secureExternalTicketUrl';
@@ -61,6 +63,9 @@ type Alert = AlertSubjectFields & {
    * it simply was not declared here before.
    */
   orgId: string;
+  orgName?: string | null;
+  siteId?: string | null;
+  siteName?: string | null;
   ruleId?: string;
   ruleName?: string;
   // #5287 — the authored monitor behind a compiled rule, when this alert was
@@ -384,6 +389,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                   />
                 )}
               </div>
+              <AlertPlace orgId={alert.orgId} orgName={alert.orgName} siteId={alert.siteId} siteName={alert.siteName} />
               <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-2 text-sm" />
               {lifecycleLine && (
                 <p data-testid="alert-lifecycle-line" className="mt-2 text-sm text-muted-foreground">{lifecycleLine}</p>
@@ -593,13 +599,16 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
             </p>
           ) : (
             <ul className="space-y-2">
-              {linkedTickets.map((t) => (
-                <li key={t.id} className="flex items-center justify-between gap-3 text-sm">
-                  <a href={`/tickets#${t.internalNumber ?? ''}`} className="font-medium hover:underline">
-                    {t.internalNumber ?? t.id} — {t.subject}
-                  </a>
+              {linkedTickets.map((ticket) => (
+                <li key={ticket.id} className="flex items-center justify-between gap-3 text-sm">
+                  <EntityLink
+                    kind="ticket"
+                    id={ticket.id}
+                    name={ticket.internalNumber ? `${ticket.internalNumber} — ${ticket.subject}` : ticket.subject}
+                    className="font-medium"
+                  />
                   <span className="rounded-full border px-2 py-0.5 text-xs capitalize text-muted-foreground">
-                    {t.status.replace('_', ' ')}
+                    {ticket.status.replace('_', ' ')}
                   </span>
                 </li>
               ))}
