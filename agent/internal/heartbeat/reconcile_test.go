@@ -288,9 +288,9 @@ func TestOriginalThatArrivesWhileItIsGivenUp(t *testing.T) {
 		p.store.hook(func(call, _ string) error {
 			switch call {
 			case "Disown": // ... and it arrives while it is given up
-				go func() {
+				p.background(func() {
 					p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType}))
-				}()
+				})
 				<-asked
 			case "Intake":
 				close(asked)

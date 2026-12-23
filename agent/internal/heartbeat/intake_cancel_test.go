@@ -75,11 +75,13 @@ func TestCancelStopsAScriptThatWaitsForItsRecord(t *testing.T) {
 		results := make(chan websocket.CommandResult, 2)
 		if strings.HasSuffix(t.Name(), "websocket") {
 			for range 2 { // of any number of deliveries, none starts it
-				go func() { results <- p.HandleCommand(script) }()
+				p.background(func() { results <- p.HandleCommand(script) })
 			}
 			awaitCond(t, "both deliveries to wait", func() bool { return p.handled.waitingFor(script.ID) == 2 })
 		} else {
-			go p.takePolled([]Command{{ID: script.ID, Type: script.Type, Payload: script.Payload, session: script.AgentSession}})
+			p.background(func() {
+				p.takePolled([]Command{{ID: script.ID, Type: script.Type, Payload: script.Payload, session: script.AgentSession}})
+			})
 			awaitCond(t, "the delivery to wait", func() bool { return p.handled.waitingFor(script.ID) == 1 })
 		}
 
@@ -125,7 +127,7 @@ func TestCancelStopsAScriptQueuedInAFullPool(t *testing.T) {
 	p.pool.Submit(func() { close(busy); <-free })
 	<-busy
 	result := make(chan websocket.CommandResult, 1)
-	go func() { result <- p.HandleCommand(script) }()
+	p.background(func() { result <- p.HandleCommand(script) })
 	awaitCond(t, "the script to be queued", func() bool { cmd, ok := p.handled.get(script.ID); return ok && !cmd.over })
 
 	by, outcome := p.cancelScript(t, script.ID)
@@ -154,8 +156,10 @@ func TestCancelClaimsNoOtherStop(t *testing.T) {
 	p.commandJournal.store.wait, p.commandJournal.store.recordWait = 100*time.Millisecond, 10*time.Minute
 	p.stall(t)
 	other := uuid.NewString()
-	go p.HandleCommand(websocket.Command{ID: other, Type: deliveryTestType, AgentSession: p.commandJournal.Session(),
-		Reconcile: websocket.KnownReconcileOffer(true)})
+	p.background(func() {
+		p.HandleCommand(websocket.Command{ID: other, Type: deliveryTestType, AgentSession: p.commandJournal.Session(),
+			Reconcile: websocket.KnownReconcileOffer(true)})
+	})
 	awaitCond(t, "the other command to wait", func() bool { return p.handled.waitingFor(other) == 1 })
 	for what, id := range map[string]string{"unknown": uuid.NewString(), "over": script.ID, "no script": other} {
 		if _, outcome := p.cancelScript(t, id); outcome != "not_found" {
@@ -176,7 +180,7 @@ func TestCancelStopsAReSendThatWaitsForItsRecord(t *testing.T) {
 	release := p.stall(t)
 	script.RedeliveryOf = req.RequestID
 	result := make(chan websocket.CommandResult, 1)
-	go func() { result <- p.deliver(script) }()
+	p.background(func() { result <- p.deliver(script) })
 	awaitCond(t, "the re-send to wait", func() bool { return p.handled.waitingFor(script.ID) == 1 })
 	_, outcome := p.cancelScript(t, script.ID)
 	release()
@@ -196,7 +200,7 @@ func TestCancelOfASecondDeliveryDoesNotDenyTheRun(t *testing.T) {
 	p.commandJournal.store.patient()
 	release := p.stall(t)
 	result := make(chan websocket.CommandResult, 1)
-	go func() { result <- p.HandleCommand(script) }()
+	p.background(func() { result <- p.HandleCommand(script) })
 	awaitCond(t, "the second delivery to wait", func() bool { return p.handled.waitingFor(script.ID) == 1 })
 	_, outcome := p.cancelScript(t, script.ID)
 	release()
@@ -224,7 +228,7 @@ func TestCancelMeetsAScriptThatIsGivenUp(t *testing.T) {
 			return nil
 		}, nil)
 		result := make(chan websocket.CommandResult, 1)
-		go func() { result <- p.HandleCommand(script) }()
+		p.background(func() { result <- p.HandleCommand(script) })
 		<-waits
 		if _, err := p.store.Disown(script.ID, uuid.NewString()); err != nil {
 			t.Fatal(err)
@@ -252,7 +256,7 @@ func TestCancelKillsAScriptThatRuns(t *testing.T) {
 	script.Payload["content"] = "for _ in $(seq 1 3000); do sleep 0.1; done"
 	script.Payload["timeoutSeconds"] = 300
 	result := make(chan websocket.CommandResult, 1)
-	go func() { result <- p.HandleCommand(script) }()
+	p.background(func() { result <- p.HandleCommand(script) })
 	awaitCond(t, "the script to run", func() bool { return len(p.executor.ListRunning()) == 1 })
 	by, outcome := p.cancelScript(t, script.ID)
 	if outcome != "terminated" || len(p.executor.ListRunning()) != 0 {
@@ -266,7 +270,7 @@ func TestCancelledScriptWaitsForNothingElse(t *testing.T) {
 	answeredAtOnce := func(t *testing.T, p *intakeAgentProcess, script websocket.Command) {
 		t.Helper()
 		result := make(chan websocket.CommandResult, 1)
-		go func() { result <- p.HandleCommand(script) }()
+		p.background(func() { result <- p.HandleCommand(script) })
 		awaitCond(t, "the script to wait", func() bool { return p.handled.waitingFor(script.ID) == 1 })
 		time.Sleep(300 * time.Millisecond) // past its own record, or the lack of one
 		by, outcome := p.cancelScript(t, script.ID)
