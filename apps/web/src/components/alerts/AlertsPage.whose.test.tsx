@@ -143,10 +143,21 @@ describe('the selection of a bulk action', () => {
     expect(selected()).toEqual([1, 2, 3]);
 
     bulk = () => json({ updated: 3, skipped: 0, failed: 0 });
+    await waitFor(() => expect(screen.getByRole('button', { name: /bulk actions/i })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /bulk actions/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resolve' }));
     fireEvent.click(await screen.findByTestId('bulk-confirm'));
     await waitFor(() => expect(selected()).toEqual([]));
+  });
+
+  it('says that a bulk action is running, and offers no second one meanwhile', async () => {
+    let answer!: (r: Response) => void;
+    bulk = () => new Promise<Response>((r) => { answer = r; });
+    await pick('Resolve');
+    fireEvent.click(screen.getByTestId('bulk-confirm'));
+    expect(await screen.findByRole('button', { name: 'Processing…' })).toBeDisabled();
+    await act(async () => { answer(json({ error: 'No' }, 403)); });
+    await waitFor(() => expect(screen.getByRole('button', { name: /bulk actions/i })).toBeEnabled());
   });
 
   it('the alerts that failed stay selected', async () => {

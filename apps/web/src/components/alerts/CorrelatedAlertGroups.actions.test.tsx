@@ -59,7 +59,7 @@ beforeEach(() => {
   tickets = () => json({ data: [] });
   listReads = 0;
   useOrgStore.setState({
-    currentOrgId: null, allOrgs: true, organizationsLoaded: true,
+    currentOrgId: null, allOrgs: true, organizationsLoaded: true, error: null,
     organizations: [{ id: 'org-a', name: 'Acme' }, { id: 'org-b', name: 'Globex' }] as never,
   });
   fetchMock.mockImplementation((input, init) => {
@@ -248,6 +248,15 @@ describe('whose group, and the way to its devices', () => {
     render(<CorrelatedAlertGroups />);
     expect(await section('Alert b1')).toHaveTextContent('Unknown organization');
     expect(await section('Alert a1')).not.toHaveTextContent('Unknown organization');
+  });
+
+  it('does not call an organization unknown while the list of them is loading', async () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false, error: null });
+    render(<CorrelatedAlertGroups />);
+    expect(await section('Alert a1')).not.toHaveTextContent('Unknown organization');
+    press(await section('Alert a1'), /Resolve group/);
+    // The question must not stay silent about it.
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Unknown organization');
   });
 
   it.each([[true], [false]])('the question names the organization when the person can see more than one (%s)', async (several) => {

@@ -118,6 +118,7 @@ export default function CorrelatedAlertGroups() {
   const [refreshFailed, setRefreshFailed] = useState(false);
   const scope = useOrgScope();
   const organizations = useOrgStore((state) => state.organizations);
+  const organizationsPending = useOrgStore((state) => !state.organizationsLoaded && !state.error);
   const orgNames = useMemo(() => new Map(organizations.map((org) => [org.id, org.name])), [organizations]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -409,11 +410,13 @@ export default function CorrelatedAlertGroups() {
   // says, so a group names its organization unless that is the selected one.
   const orgNameOf = (group: AlertGroup) => {
     if (!group.orgId || group.orgId === scope.orgId) return null;
-    return orgNames.get(group.orgId) ?? t('correlatedAlertGroups.unknownOrganization');
+    return orgNames.get(group.orgId) ?? (organizationsPending ? null : t('correlatedAlertGroups.unknownOrganization'));
   };
-  // The question names it whenever there is more than one it could be.
+  // The question names it unless the person can only see this one.
   const resolveTargetOrg = resolveTarget && (orgNameOf(resolveTarget.group)
-    ?? (orgNames.size > 1 ? orgNames.get(resolveTarget.group.orgId ?? '') : null));
+    ?? (resolveTarget.group.orgId && orgNames.size !== 1
+      ? orgNames.get(resolveTarget.group.orgId) ?? t('correlatedAlertGroups.unknownOrganization')
+      : null));
   const atLimit = groups.length >= GROUP_LIMIT;
   const tileScope = atLimit && (
     <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.tileScope', { limit: GROUP_LIMIT })}</p>

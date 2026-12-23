@@ -303,6 +303,26 @@ describe('DeviceAlertHistory — suppressed until, and Dismiss', () => {
     expect(endReads()[0]).toContain('status=suppressed');
   });
 
+  it('an alert suppressed again does not show the end of the suppression before', async () => {
+    h.granted.add('alerts:read');
+    h.granted.add('alerts:write');
+    let reads = 0;
+    const base = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (!url.startsWith('/alerts?')) return base(url, init);
+      reads += 1;
+      // The later reads never answer: what is on screen then is what the page kept.
+      return reads === 1 ? Promise.resolve(json({ data: [{ id: 'a4', suppressedUntil: '2030-05-06T07:08:00Z' }] })) : new Promise(() => {});
+    });
+    actionResponse = () => json({ status: 'suppressed', suppressedUntil: null });
+    await renderIt();
+    const row = screen.getByTestId('device-alert-row-a4');
+    await within(row).findByText(/^Suppressed until .*2030/);
+    fireEvent.click(btn('unsuppress', 'a4')!);
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(within(screen.getByTestId('device-alert-row-a4')).getByTestId('alert-suppressed-until')).toHaveTextContent('Suppressed with no end date'));
+  });
+
   it('claims nothing when the end could not be read, and asks for none without a suppressed alert', async () => {
     h.granted.add('alerts:read');
     withEnds(() => json({ error: 'no' }, false, 500));

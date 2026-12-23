@@ -89,11 +89,11 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
         console.error(`[alerts] ${request.action} failed`, alert.id, err);
         showToast({ message: request.errorFallback, type: 'error' });
       }
-      // 409, or 400 for a status that no longer allows the action: someone else
-      // changed the alert first. Read the current state rather than keep offering
+      // 409, 404, or 400 for a status that no longer allows the action: someone
+      // else changed or removed the alert first. Read the current state rather than keep offering
       // a finished action.
       const status = err instanceof ActionError ? err.status : 0;
-      const changed = status === 409 || status === 400;
+      const changed = status === 409 || status === 400 || status === 404;
       if (changed && request.action === 'resolve') closeResolve(alert);
       if (changed || (request.rereadWhenRefused && status !== 401)) {
         host.current.onConflict?.(alert);

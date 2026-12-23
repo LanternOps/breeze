@@ -182,6 +182,15 @@ describe('useAlertActions: one press, one request', () => {
     expect(host.patchAlert).toHaveBeenLastCalledWith('b-1', expect.objectContaining({ status: 'resolved' }));
   });
 
+  it('an alert that is gone (404) is read again, and its question closes', async () => {
+    fetchWithAuth.mockResolvedValue(json({ error: 'Alert not found' }, 404));
+    const { host, hook } = setup();
+    act(() => hook.result.current.requestResolve(A));
+    await act(async () => { await hook.result.current.resolve(A, 'note'); });
+    expect(host.refresh).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.resolveTarget).toBeNull();
+  });
+
   it('another action that finishes does not close the Resolve question', async () => {
     const answer = deferred<unknown>();
     fetchWithAuth.mockReturnValue(answer.promise);

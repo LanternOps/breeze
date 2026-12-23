@@ -65,10 +65,14 @@ function ResolveDialog({ title, submitting, onCancel, onConfirm }: {
 }) {
   const { t } = useTranslation('alerts');
   const [note, setNote] = useState('');
+  // Once sent there is nothing left to cancel; the answer closes the dialog.
+  const cancel = () => {
+    if (!submitting) onCancel();
+  };
   return (
     <Dialog
       open
-      onClose={onCancel}
+      onClose={cancel}
       title={t('alertActions.resolveTitle')}
       labelledBy="resolve-alert-title"
       maxWidth="md"
@@ -94,10 +98,14 @@ function ResolveDialog({ title, submitting, onCancel, onConfirm }: {
           autoComplete="off"
           value={note}
           onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => {
+            // The key that opened the question, still held, is not an answer to it.
+            if (e.key === 'Enter' && e.repeat) e.preventDefault();
+          }}
           className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />
         <div className="mt-5 flex justify-end gap-3">
-          <button type="button" onClick={onCancel} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
+          <button type="button" onClick={cancel} disabled={submitting} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">
             {t('common:actions.cancel')}
           </button>
           <button

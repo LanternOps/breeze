@@ -512,7 +512,7 @@
     "bulkLeftOut_other": "{{count}} Alarme werden ausgelassen: Sie haben sich seit der Rückfrage geändert oder sind nicht mehr in der Liste.",
     "bulkNoneLeft": "Keiner dieser Alarme ist noch so wie bei der Rückfrage. Es gibt nichts zu bestätigen.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} Alarm?",
-    "bulkConfirmQuestion_other": "{{action}} {{count}} Warnungen?",
+    "bulkConfirmQuestion_other": "{{action}} {{count}} Alarme?",
     "subtitle": "Überwachen Sie Warnungen auf Ihren Geräten. Schwellenwerte werden unter <monitors>Monitore</monitors> festgelegt und über <policies>Konfigurationsrichtlinien</policies> an Kunden ausgerollt."
   },
   "alertsSummary": {

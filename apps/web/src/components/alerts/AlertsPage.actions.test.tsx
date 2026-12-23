@@ -121,6 +121,29 @@ describe('AlertsPage: one set of actions', () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it('a held Enter key does not answer the question it opened', async () => {
+    render(<AlertsPage />);
+    fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    const note = await screen.findByTestId('alert-resolve-note');
+    // `false` = the default, which submits the form, was prevented.
+    expect(fireEvent.keyDown(note, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(note, { key: 'Enter' })).toBe(true);
+  });
+
+  it('while a Resolve is running it cannot be cancelled as if nothing was sent', async () => {
+    let answer!: (r: Response) => void;
+    onPost = () => new Promise<Response>((r) => { answer = r; });
+    render(<AlertsPage />);
+    fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
+    const dialog = screen.getByRole('dialog', { name: 'Resolve this alert?' });
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled());
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(dialog).toBeInTheDocument();
+    await act(async () => { answer(json({})); });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
   it('a refused Resolve keeps the dialog and the note for another try', async () => {
     onPost = () => json({ error: 'Not now' }, 403);
     render(<AlertsPage />);

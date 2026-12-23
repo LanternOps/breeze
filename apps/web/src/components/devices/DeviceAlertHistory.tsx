@@ -148,6 +148,8 @@ export default function DeviceAlertHistory({
       try {
         const response = await fetchWithAuth(
           `/alerts?${new URLSearchParams({ deviceId, status: "suppressed", limit: "100" })}`,
+          // Like the rows: the device decides, not the organization in the header.
+          { skipOrgIdInjection: true },
         );
         if (!response.ok) throw new Error(`suppressed alerts: ${response.status}`);
         const rows: { id: string; suppressedUntil?: string | null }[] = (await response.json())?.data ?? [];
@@ -165,6 +167,10 @@ export default function DeviceAlertHistory({
 
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+    // The re-read that follows drops the end again, so it is kept here as well.
+    if ("suppressedUntil" in patch) {
+      setSuppressionEnds((prev) => new Map(prev).set(id, patch.suppressedUntil as string | null));
+    }
   }, []);
 
   const actions = useAlertActions<ActionableItem>({

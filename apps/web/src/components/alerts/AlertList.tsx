@@ -134,6 +134,8 @@ type AlertListProps = {
   /** Alerts a bulk action is done with; a new array takes them out of the selection. */
   bulkDone?: readonly string[];
   actionsBlocked?: boolean;
+  /** A bulk action is running; a second one would not be sent. */
+  bulkSubmitting?: boolean;
   /** Alerts with a request in flight; their rows show a spinner in place of the actions. */
   submittingIds?: ReadonlySet<string>;
   pageSize?: number;
@@ -177,6 +179,7 @@ export default function AlertList({
   onBulkAction,
   bulkDone,
   actionsBlocked = false,
+  bulkSubmitting = false,
   submittingIds,
   pageSize = 25,
   alertCorrelationDisabled = false,
@@ -554,13 +557,13 @@ export default function AlertList({
           <div className="relative">
             <button
               type="button"
-              disabled={actionsBlocked}
+              disabled={actionsBlocked || bulkSubmitting}
               onClick={() => setBulkMenuOpen(!bulkMenuOpen)}
               aria-expanded={bulkMenuOpen}
               aria-haspopup="menu"
-              className="flex items-center gap-1 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              className="flex items-center gap-1 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
-              {t('alertList.bulkActions')}
+              {bulkSubmitting ? t('common:states.processing') : t('alertList.bulkActions')}
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
             {bulkMenuOpen && !actionsBlocked && (

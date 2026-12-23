@@ -925,6 +925,7 @@ export default function AlertsPage() {
           onUnsuppress={alert => void actions.unsuppress(alert)}
           onDismiss={actions.requestDismiss}
           onBulkAction={handleBulkAction}
+          bulkSubmitting={bulkSubmitting}
           bulkDone={bulkDone}
           actionsBlocked={actionsBlocked}
           submittingIds={actions.submittingIds}
