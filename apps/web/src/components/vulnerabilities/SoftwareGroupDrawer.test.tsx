@@ -382,3 +382,12 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     expect(await screen.findByTestId('vuln-device-check-dev-1')).toBeInTheDocument();
   });
 });
+
+describe('SoftwareGroupDrawer device links (F1)', () => {
+  it('links each affected device to its record', async () => {
+    vi.mocked(api.fetchSoftwareGroupDetail).mockResolvedValue(DETAIL);
+    render(<SoftwareGroupDrawer groupKey={KEY} onClose={() => {}} onActionComplete={() => {}} />);
+    expect(await screen.findByRole('link', { name: 'WS-01' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'WS-03' })).toHaveAttribute('href', '/devices/dev-3');
+  });
+});
