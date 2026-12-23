@@ -632,9 +632,9 @@ export default function PatchesPage() {
     // so the user sees a permission gap rather than a generic failure count.
     let deniedReason: string | undefined;
     for (const id of patchIds) {
-      // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
       let response: Response;
       try {
+        // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
         response = await fetchWithAuth(`/patches/${id}/decline`, {
           method: 'POST',
           body: JSON.stringify(scope)
