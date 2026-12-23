@@ -60,6 +60,39 @@ describe('conditionIsComplete with the field definition (saving a rule, #14356)'
   });
 });
 
+describe('a list with a blank item, read as the server reads it (filterEngine.ts)', () => {
+  it.each<[FilterCondition, boolean]>([
+    // Nothing but blanks is no value, whatever the operator.
+    [c('hostname', 'contains', ['']), false],
+    [c('hostname', 'notIn', ['  ']), false],
+    [c('hostname', 'in', ['', ' ']), false],
+    [c('tags', 'hasAll', ['']), false],
+    [c('groupId', 'in', ['']), false],
+    // A text operator reads the list as one text ("web,"): excluding that excludes less than "web".
+    [c('hostname', 'notContains', ['web', '']), false],
+    [c('software.installed', 'notContains', ['Chrome', '']), false],
+    [c('software.notInstalled', 'contains', ['Chrome', '']), false],
+    [c('software.notInstalled', 'equals', ['Chrome', '']), false],
+    // "Not all of them": no device has a program without a name, so every device would match.
+    [c('software.notInstalled', 'hasAll', ['Chrome', '']), false],
+    // The other items keep their meaning: the blank one narrows, is dropped, or is a value of its own.
+    [c('hostname', 'contains', ['web', '']), true],
+    [c('hostname', 'startsWith', ['web', '']), true],
+    [c('hostname', 'in', ['web', '']), true],
+    [c('hostname', 'notIn', ['web', '']), true],
+    [c('tags', 'hasAny', ['a', '']), true],
+    [c('tags', 'hasAll', ['a', '']), true],
+    [c('groupId', 'notIn', ['g', '']), true],
+    [c('software.installed', 'hasAll', ['Chrome', '']), true],
+    [c('software.notInstalled', 'hasAny', ['Chrome', '']), true],
+    [c('hostname', 'notContains', ['web']), true],
+    [c('uptimeSeconds', 'in', [0]), true],
+  ])('%j → %s', (condition, expected) => {
+    expect(conditionIsComplete(condition)).toBe(expected);
+    expect(conditionIsComplete(condition, text)).toBe(expected);
+  });
+});
+
 describe('conditionIsComplete without a field definition (the device list query)', () => {
   it('reads the value shape only, as the list always has (#14308)', () => {
     expect(conditionIsComplete(c('hostname', 'contains', ''))).toBe(false);

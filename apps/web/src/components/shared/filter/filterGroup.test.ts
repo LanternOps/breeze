@@ -31,6 +31,13 @@ describe('a choice without a value', () => {
     expect(toggleQuickFilter(and(OPEN, BLANK), open, [open])).toEqual(and(BLANK));
   });
 
+  it('stays when a quick filter that requires its field is switched on', () => {
+    const on = toggleQuickFilter(and(BLANK), printer, [printer]);
+    expect(on?.conditions).toEqual(expect.arrayContaining([BLANK, PRINTER, OPEN]));
+    expect(on?.conditions).toHaveLength(3);
+    expect(toggleQuickFilter(on, printer, [printer])).toEqual(and(BLANK));
+  });
+
   it('stays when a quick filter that only requires its field is switched off', () => {
     expect(toggleQuickFilter(and(PRINTER, OPEN, BLANK), printer, [printer])).toEqual(and(BLANK));
   });

@@ -30,6 +30,9 @@ const and = (...conditions: FilterConditionGroup['conditions']): FilterCondition
 const ONLINE = { field: 'status', operator: 'equals', value: 'online' } as const;
 const BLANK = { field: 'hostname', operator: 'contains', value: '' } as const;
 const GROUP = 'aaaaaaaa-0000-4000-8000-000000000001';
+const SOFTWARE_GROUP = 'aaaaaaaa-0000-4000-8000-000000000002';
+const UNREAD = { field: 'hostname', operator: 'resembles', value: 'x' } as never;
+const NO_CHROME = { field: 'software.notInstalled', operator: 'hasAll', value: ['Chrome'] } as FilterConditionGroup['conditions'][number];
 
 const hashFilter = () => {
   const raw = new URLSearchParams(window.location.hash.slice(1)).get('filters');
@@ -50,7 +53,7 @@ beforeEach(() => {
   const list = fetchMock.getMockImplementation()!;
   fetchMock.mockImplementation(async (url, init) => {
     if (String(url).startsWith('/device-groups')) {
-      return json({ data: [{ id: GROUP, name: 'Odd rule', type: 'dynamic', ownerScope: 'organization', orgId: 'org-1', filterConditions: and(ONLINE, { field: 'hostname', operator: 'resembles', value: 'x' } as never), evaluation: null, createdByMe: true }] });
+      return json({ data: [{ id: SOFTWARE_GROUP, name: 'No Chrome', type: 'dynamic', ownerScope: 'organization', orgId: 'org-1', filterConditions: and(NO_CHROME, UNREAD), evaluation: null, createdByMe: true }, { id: GROUP, name: 'Odd rule', type: 'dynamic', ownerScope: 'organization', orgId: 'org-1', filterConditions: and(ONLINE, { field: 'hostname', operator: 'resembles', value: 'x' } as never), evaluation: null, createdByMe: true }] });
     }
     return list(url, init);
   });
@@ -61,6 +64,8 @@ describe('a filter from a link', () => {
     ['#filters=', and(ONLINE, BLANK)],
     ['#filtersV2=', and(ONLINE, BLANK)],
     ['#filters=', and(ONLINE, { operator: 'OR', conditions: [BLANK] })],
+    ['#filters=', and(ONLINE, { ...BLANK, value: [''] } as never)],
+    ['#filters=', and(ONLINE, { ...BLANK, operator: 'notIn', value: ['  '] } as never)],
   ])('with an empty value holds the list (%s)', async (key, filter) => {
     open(`${key}${encodeListFilter(filter)}`);
     expect(await screen.findByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
@@ -159,6 +164,50 @@ describe('a link with two conditions without a value', () => {
   });
 });
 
+describe('opening Advanced changes nothing', () => {
+  const settle = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 100); }));
+  const rawFilter = () => new URLSearchParams(window.location.hash.slice(1)).get('filters');
+  const openAdvanced = async (rows: number) => {
+    const before = window.location.hash;
+    if (!screen.queryByTestId('device-filter-advanced-panel')) fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
+    await settle();
+    expect(within(screen.getByTestId('device-filter-advanced-panel')).getAllByTitle('Remove condition')).toHaveLength(rows);
+    expect(window.location.hash).toBe(before);
+  };
+
+  it('for a group’s rule with an operator the field does not take and a part that cannot be read', async () => {
+    open('');
+    await screen.findAllByText('host-1');
+    const asked = queries.length;
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    fireEvent.click(await screen.findByTestId(`device-group-menu-edit-rule-${SOFTWARE_GROUP}`));
+    await openAdvanced(1);
+    expect(screen.getByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    expect(queries).toHaveLength(asked);
+    expect(rawFilter()).toBe(encodeListFilter(and(NO_CHROME, UNREAD)));
+  });
+
+  it('for a link with such an operator and a part that cannot be read', async () => {
+    const raw = encodeListFilter(and(ONLINE, { field: 'siteId', operator: 'contains', value: 'x' }, UNREAD));
+    open(`#filters=${raw}`);
+    await screen.findByTestId(`${LIST}-state-unreadable`);
+    await openAdvanced(2);
+    expect(screen.getByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    expect(queries).toHaveLength(0);
+    expect(rawFilter()).toBe(raw);
+  });
+
+  it('for a filter with such an operator alone', async () => {
+    const raw = encodeListFilter(and(NO_CHROME));
+    open(`#filters=${raw}`);
+    await screen.findAllByText('host-1');
+    const asked = queries.length;
+    await openAdvanced(1);
+    expect(queries).toHaveLength(asked);
+    expect(rawFilter()).toBe(raw);
+  });
+});
+
 describe('a draft in the bar', () => {
   const follow = (hash: string) => act(() => {
     window.history.replaceState(null, '', `/devices${hash}`);
@@ -181,6 +230,8 @@ describe('a draft in the bar', () => {
     draft();
     follow(hash);
     expect(screen.queryByRole('dialog')).toBeNull();
+    // Its chip goes with it.
+    expect(screen.queryByTestId('filter-chip-hostname')).toBeNull();
     fireEvent.mouseDown(document.body);
     expect(window.location.hash).toBe(hash);
   });

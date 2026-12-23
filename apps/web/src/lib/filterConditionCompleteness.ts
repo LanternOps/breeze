@@ -13,6 +13,24 @@ const isBlank = (v: unknown): boolean =>
   v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ||
   (typeof v === 'number' && Number.isNaN(v));
 
+/**
+ * Whether a list says anything, as `buildConditionSQL` and `applyOperator`
+ * (services/filterEngine.ts) read it. A list of blanks never does: one blank
+ * matches every row, or none. Beside other items a blank one is an exact value
+ * of its own ("web, or empty"), narrows the match or is dropped, except where
+ * the server negates what the blank narrowed: `notContains` reads the list as
+ * one text ("web,"), and a missing-software condition negates a text match or
+ * "all of them". Those match more than the other items say, so they wait.
+ */
+function listIsComplete(c: FilterCondition, items: readonly unknown[]): boolean {
+  if (items.every(isBlank)) return false;
+  if (!items.some(isBlank)) return true;
+  return !(
+    c.operator === 'notContains' ||
+    (c.field === 'software.notInstalled' && ['contains', 'equals', 'hasAll'].includes(c.operator))
+  );
+}
+
 // Readable as the value input reads it (2026-02-30 is not March 2nd).
 const isReadableDate = (v: unknown): boolean => heldDateTimeInstant(v) !== null;
 
@@ -32,7 +50,7 @@ const isDateField = (field: FilterFieldDefinition | undefined): boolean =>
 
 /**
  * Whether a condition says anything yet. A value-less operator always does; a
- * blank text, an empty list, a software condition without a name or a range
+ * blank text, a list with nothing but blanks (`listIsComplete`), a software condition without a name or a range
  * with a blank end does not. Numbers and booleans, 0 and false included, are
  * values.
  *
@@ -45,7 +63,7 @@ const isDateField = (field: FilterFieldDefinition | undefined): boolean =>
 export function conditionIsComplete(c: FilterCondition, field?: FilterFieldDefinition): boolean {
   if (NO_VALUE_OPERATORS.includes(c.operator)) return true;
   const v = c.value as unknown;
-  if (Array.isArray(v)) return v.length > 0;
+  if (Array.isArray(v)) return listIsComplete(c, v);
   if (field) {
     if (c.operator === 'between') {
       const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;

@@ -42,13 +42,14 @@ function chosenValues(group: FilterConditionGroup | null, field: string): unknow
  * Replaces the choice on `field` with `values`, in the place of the first one
  * it replaces. One value keeps the operator it was chosen with: a field may take only a list.
  * With no values the choice goes, but one without a value stays: it holds the list, and only an
- * edit of it may let it go.
+ * edit of it may let it go. `keepBlank` keeps it beside new values too: they are not chosen for it.
  */
 function setChosenValues(
   group: FilterConditionGroup | null,
   field: string,
   values: unknown[],
   operatorForOne: 'equals' | 'in' = 'equals',
+  keepBlank = values.length === 0,
 ): FilterConditionGroup | null {
   const merged =
     values.length === 0
@@ -57,8 +58,8 @@ function setChosenValues(
   let placed = false;
   const next = andEntries(group).flatMap((entry): Entry[] => {
     if (!isChoiceOf(entry, field)) return [entry];
-    if (!merged) return conditionIsComplete(entry) ? [] : [entry];
-    if (placed) return [];
+    if (keepBlank && !conditionIsComplete(entry)) return [entry];
+    if (!merged || placed) return [];
     placed = true;
     return [merged];
   });
@@ -77,11 +78,14 @@ export function holds(group: FilterConditionGroup | null, condition: FilterCondi
   return andEntries(group).some((entry) => !isGroup(entry) && sameCondition(entry, condition));
 }
 
-/** Sets `condition`, or takes it out. A choice (`equals`, `in`) replaces the field's earlier one. */
-export function withCondition(group: FilterConditionGroup | null, condition: FilterCondition, on = true): FilterConditionGroup | null {
+/**
+ * Sets `condition`, or takes it out. A choice (`equals`, `in`) replaces the field's earlier one,
+ * except, with `keepBlank`, one that has no value yet.
+ */
+export function withCondition(group: FilterConditionGroup | null, condition: FilterCondition, on = true, keepBlank = !on): FilterConditionGroup | null {
   if (condition.operator === 'equals' || condition.operator === 'in') {
     const values = condition.operator === 'in' && Array.isArray(condition.value) ? condition.value : [condition.value];
-    return setChosenValues(group, condition.field, on ? values : [], condition.operator);
+    return setChosenValues(group, condition.field, on ? values : [], condition.operator, keepBlank);
   }
   const rest = andEntries(group).filter((entry) => isGroup(entry) || !sameCondition(entry, condition));
   return orNull('AND', on ? [...rest, condition] : rest);
@@ -161,7 +165,9 @@ export function toggleQuickFilter(
         (!chip.requires?.length && !other.requires?.length && other.condition.field === chip.condition.field)),
   );
   const cleared = rivals.reduce((g, other) => without(g, conditionsOf(other)), group);
-  return dropOrphans(group, conditionsOf(chip).reduce((g, c) => withCondition(g, c), cleared), chips);
+  // The click chooses a value for the chip's own field. One it only requires keeps a condition that waits for a value.
+  const next = conditionsOf(chip).reduce((g, c) => withCondition(g, c, true, c.field !== chip.condition.field), cleared);
+  return dropOrphans(group, next, chips);
 }
 
 /**
