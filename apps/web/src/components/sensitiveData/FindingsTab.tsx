@@ -13,6 +13,7 @@ import {
   DATA_TYPE_COLORS,
   STATUS_COLORS,
 } from './constants';
+import { EntityLink } from '../shared/EntityLink';
 import RemediationModal from './RemediationModal';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 import { formatPercent } from '@/lib/i18n/format';
@@ -302,7 +303,9 @@ export default function FindingsTab() {
                       {findingStatusLabel(f.status)}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-xs text-muted-foreground">{f.deviceName}</td>
+                  <td className="px-4 py-3 text-xs text-muted-foreground">
+                    <EntityLink kind="device" id={f.deviceId} name={f.deviceName || f.deviceId.slice(0, 8)} tone="muted" />
+                  </td>
                   <td className="px-4 py-3 text-xs text-muted-foreground">
                     {f.lastSeenAt ? new Date(f.lastSeenAt).toLocaleDateString() : '-'}
                   </td>

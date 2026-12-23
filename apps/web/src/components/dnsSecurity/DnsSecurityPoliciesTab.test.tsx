@@ -177,3 +177,49 @@ describe('DnsSecurityPoliciesTab', () => {
     );
   });
 });
+
+describe('DnsSecurityPoliciesTab says whether a policy reached the provider (F2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  const show = async (over: Record<string, unknown>) => {
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [{ ...samplePolicy, ...over }] }));
+    render(<DnsSecurityPoliciesTab />);
+    return screen.findByTestId('dns-policy-sync-pol-1');
+  };
+
+  it('a synced policy says when, quietly', async () => {
+    const el = await show({});
+    expect(el).toHaveAttribute('data-sync-state', 'synced');
+    expect(el).toHaveTextContent(/^Synced .*2026/);
+    expect(screen.queryByTestId('dns-policy-sync-chip-pol-1')).toBeNull();
+  });
+
+  it('a failed sync looks different, says why, and when it last worked', async () => {
+    const el = await show({ syncStatus: 'error', syncError: 'HTTP 403 Forbidden' });
+    expect(el).toHaveAttribute('data-sync-state', 'error');
+    expect(screen.getByTestId('dns-policy-sync-chip-pol-1')).toHaveTextContent('Sync failed');
+    expect(el).toHaveTextContent('Reason: HTTP 403 Forbidden');
+    expect(el).toHaveTextContent(/Last synced .*2026/);
+  });
+
+  it('a failed sync with no reason and no earlier success claims neither', async () => {
+    const el = await show({ syncStatus: 'error', syncError: null, lastSynced: null });
+    expect(el).toHaveTextContent('Sync failed');
+    expect(el).toHaveTextContent('Never synced');
+    expect(el).not.toHaveTextContent('Reason');
+  });
+
+  it('a policy that was not sent yet says so', async () => {
+    const el = await show({ syncStatus: 'pending', lastSynced: null });
+    expect(el).toHaveAttribute('data-sync-state', 'pending');
+    expect(screen.getByTestId('dns-policy-sync-chip-pol-1')).toHaveTextContent('Waiting to sync');
+    expect(el).toHaveTextContent('Never synced');
+  });
+
+  it('an unknown state is not shown as synced', async () => {
+    const el = await show({ syncStatus: null, lastSynced: null });
+    expect(el).toHaveAttribute('data-sync-state', 'unknown');
+    expect(el).toHaveTextContent('Sync state not known');
+  });
+});

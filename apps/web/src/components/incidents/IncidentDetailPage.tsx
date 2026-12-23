@@ -10,6 +10,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
+import { IncidentAffectedDevices } from './IncidentAffectedDevices';
 import IncidentIsolation from '../devices/networkIsolation/IncidentIsolation';
 
 type IncidentSeverity = 'p1' | 'p2' | 'p3' | 'p4';
@@ -18,6 +19,7 @@ type DetailTab = 'timeline' | 'actions' | 'evidence';
 
 interface Incident {
   id: string;
+  orgId?: string;
   title: string;
   severity: IncidentSeverity;
   status: IncidentStatus;
@@ -27,6 +29,7 @@ interface Incident {
   containedAt: string | null;
   resolvedAt: string | null;
   closedAt: string | null;
+  /** Device ids only; the answer does not carry their names. */
   affectedDevices?: string[];
 }
 
@@ -216,6 +219,14 @@ export default function IncidentDetailPage({ incidentId }: IncidentDetailProps) 
           )}
         </div>
       </div>
+
+      {incident.affectedDevices && (
+        <IncidentAffectedDevices
+          deviceIds={incident.affectedDevices}
+          orgId={incident.orgId ?? null}
+          read={incident}
+        />
+      )}
 
       {Boolean(incident.affectedDevices?.length) && <IncidentIsolation incidentId={incidentId} deviceIds={incident.affectedDevices!} />}
 

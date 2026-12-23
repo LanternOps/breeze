@@ -596,13 +596,10 @@
     "adminAccountAudit": "Admin Account Audit",
     "antivirusCoverage": "Antivirus Coverage",
     "bitlockerEnabled": "BitLocker enabled",
-    "complianceRate": "Compliance rate",
-    "compliant": "compliant",
     "critical": "Critical",
     "dataUnavailable": "Data unavailable",
     "defaultAdmins": "Default admins",
     "devicesAudited": "{{count}} devices audited",
-    "devicesFlagged": "{{count}} devices flagged",
     "devicesReviewed_one": "{{countLabel}} device reviewed",
     "devicesReviewed_other": "{{countLabel}} devices reviewed",
     "devicesTracked": "{{count}} devices tracked",
@@ -656,7 +653,18 @@
     "unknown": "Unknown",
     "bitlockerPartial": "BitLocker partial",
     "filevaultPartial": "FileVault partial",
-    "refreshTooltip": "Reloads the latest security snapshot. Scores are recomputed on a schedule, not on click."
+    "refreshTooltip": "Reloads the latest security snapshot. Scores are recomputed on a schedule, not on click.",
+    "averageScore": "Average score",
+    "outOf100": "out of 100",
+    "devicesFlagged_one": "{{countLabel}} device flagged",
+    "devicesFlagged_other": "{{countLabel}} devices flagged",
+    "devicesFlaggedAtLeast_one": "At least {{countLabel}} device flagged",
+    "devicesFlaggedAtLeast_other": "At least {{countLabel}} devices flagged",
+    "viewAllFlagged": "View all flagged devices",
+    "adminReportingUnknown": "It is not known how many devices have reported their admin accounts.",
+    "adminNotReported_one": "{{countLabel}} device has not reported its admin accounts.",
+    "adminNotReported_other": "{{countLabel}} devices have not reported their admin accounts.",
+    "adminNoDevices": "There are no devices."
   },
   "securitySecurityPageHeader": {
     "refresh": "Refresh",
@@ -760,6 +768,56 @@
     "status2": "Status",
     "type": "Type"
   },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Kill",
+      "title": "Kill the threat on {{device}}?",
+      "message": "SentinelOne stops the running process of the threat. Unsaved work in that process is lost."
+    },
+    "rollback": {
+      "label": "Roll back",
+      "title": "Roll back the threat's changes on {{device}}?",
+      "message": "SentinelOne restores earlier copies of the files that the threat changed. Changes made to those files since then can be lost."
+    },
+    "s1Quarantine": {
+      "message": "SentinelOne moves the file into quarantine. Nobody can open it there, and a program that needs the file stops working."
+    },
+    "quarantine": {
+      "label": "Quarantine",
+      "title": "Quarantine the threat on {{device}}?",
+      "titleMany_one": "Quarantine {{count}} threat?",
+      "titleMany_other": "Quarantine {{count}} threats?",
+      "message_one": "When the device receives the request, it moves the file into quarantine. Nobody can open it there, and a program that needs the file stops working.",
+      "message_other": "When a device receives its request, it moves the file into quarantine. Nobody can open the files there, and programs that need them stop working."
+    },
+    "remove": {
+      "label": "Remove",
+      "title": "Remove the threat on {{device}}?",
+      "titleMany_one": "Remove {{count}} threat?",
+      "titleMany_other": "Remove {{count}} threats?",
+      "message_one": "When the device receives the request, it deletes the file from its disk. Breeze cannot bring it back.",
+      "message_other": "When a device receives its request, it deletes the file from its disk. Breeze cannot bring the files back."
+    },
+    "restore": {
+      "label": "Restore",
+      "title": "Restore the file on {{device}}?",
+      "message": "Breeze asks the device to put the file back where it was found. If the device can do that, the file can be opened and run there again, also when it is harmful. If it cannot, the file stays in quarantine."
+    },
+    "target": "“{{threat}}” on {{device}}",
+    "targetInOrganization": "“{{threat}}” on {{device}}, organization {{organization}}",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "devices_one": "On {{count}} device.",
+    "devices_other": "On {{count}} devices.",
+    "unknownDevice": "Unknown device",
+    "unknownThreat": "Unknown threat",
+    "deviceInFlight": "A request for this device is still being sent",
+    "threatInFlight": "A request for this threat is still being sent",
+    "s1Requested": "{{action}}: request sent to SentinelOne",
+    "s1RequestedWithWarning": "{{action}}: request sent to SentinelOne, with a warning",
+    "s1Failed": "{{action}}: the request failed",
+    "onlyActive": "Only an active threat can be quarantined or removed"
+  },
   "securityThreatDetail": {
     "actionFailed": "Action failed",
     "detected": "Detected",
@@ -773,12 +831,9 @@
     "otherDetectionsOnThisDevice": "Other detections on this device.",
     "provider": "Provider",
     "providerUnknown": "Unknown",
-    "quarantine": "Quarantine",
     "quarantineQueued": "Quarantine queued. The device will report back.",
     "relatedThreats": "Related Threats",
-    "remove": "Remove",
     "removeQueued": "Removal queued. The device will report back.",
-    "restore": "Restore",
     "restoreQueued": "Restore queued. The device will report back.",
     "severity": "Severity",
     "status": "Status",
@@ -810,7 +865,10 @@
       "copy": "Copy SHA-256",
       "quarantinedTo": "Quarantined to (at scan time)",
       "quarantineFailed": "Auto-quarantine failed"
-    }
+    },
+    "noneAmongThreatsRead": "No other threat was found among the threats of this device that were looked at. There may be more.",
+    "moreRelatedPossible": "This device may have more threats than the ones shown.",
+    "relatedShownOfTotal": "Showing {{shown}} of {{total}} other threats on this device."
   },
   "securityThreatList": {
     "active": "Active",
@@ -878,7 +936,7 @@
     "failedToLoadUserRiskEvaluation": "Failed to load user risk evaluation",
     "failedToLoadUserRiskScores": "Failed to load user risk scores",
     "falsePositive": "False positive",
-    "falsePositiveLabelSaved": "False positive label saved",
+    "falsePositiveLabelSaved": "False positive label saved for {{name}}",
     "labels": "Labels",
     "loadingEvidence": "Loading evidence",
     "noRecentEvidenceFoundForThisScore": "No recent evidence found for this score.",
@@ -896,7 +954,7 @@
     "topDrivers": "Top drivers",
     "trainingCompletion": "Training completion",
     "truePositive": "True positive",
-    "truePositiveLabelSaved": "True positive label saved",
+    "truePositiveLabelSaved": "True positive label saved for {{name}}",
     "userRisk": "User Risk",
     "userRiskScoringIsDisabledForThis": "User risk scoring is disabled for this organization.",
     "factors": {
@@ -955,10 +1013,8 @@
     "pageOfTotal": "Page {{page}} of {{totalPages}} ({{total}} total)",
     "previous": "Previous",
     "pup": "PUP",
-    "quarantine": "Quarantine",
     "quarantined": "Quarantined",
     "ransomware": "Ransomware",
-    "remove": "Remove",
     "removed": "Removed",
     "searchThreats": "Search threats...",
     "selectAllThreats": "Select all threats",
@@ -973,7 +1029,16 @@
     "vulnerabilities": "Threats",
     "severityFilterLabel": "Severity",
     "statusFilterLabel": "Status",
-    "categoryFilterLabel": "Category"
+    "categoryFilterLabel": "Category",
+    "quarantineSent": "Quarantine sent, not confirmed by the device yet",
+    "removalSent": "Removal sent, not confirmed by the device yet",
+    "quarantineSentCount_one": "Quarantine sent for {{count}} threat. It waits for the device.",
+    "quarantineSentCount_other": "Quarantine sent for {{count}} threats. Each waits for its device.",
+    "removalSentCount_one": "Removal sent for {{count}} threat. It waits for the device.",
+    "removalSentCount_other": "Removal sent for {{count}} threats. Each waits for its device.",
+    "requestFailed": "The request could not be sent",
+    "requestsFailed_one": "{{count}} request failed, and its threat stays selected. Reason: {{reason}}",
+    "requestsFailed_other": "{{count}} requests failed, and their threats stay selected. Last reason: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refused: device decision record unavailable",
@@ -1024,6 +1089,10 @@
     "pagination": {
       "previous": "Previous",
       "pageOf": "Page {{page}} of {{totalPages}}"
+    },
+    "export": {
+      "limit": "An export holds the newest {{limit}} of these {{total}} requests. Narrow the filters to export the rest.",
+      "partial": "Exported {{exported}} of {{total}} requests. The older ones are not in the file."
     }
   },
   "pamPamOverviewTab": {
@@ -1060,7 +1129,11 @@
     },
     "recent": {
       "title": "Recent decisions",
-      "empty": "No decided requests yet."
+      "empty": "No decided requests yet.",
+      "amongNewest_one": "In the newest request",
+      "amongNewest_other": "Among the {{count}} newest requests",
+      "noneAmongNewest_one": "The newest request is not decided yet.",
+      "noneAmongNewest_other": "None of the {{count}} newest requests is decided yet."
     },
     "expires": {
       "expired": "expired"
@@ -1897,6 +1970,16 @@
     "addDomainsHelp": "(one per line, comma-separated, or paste a list)",
     "placeholders": {
       "domains": "malware.example.com\nphish.example.com"
+    },
+    "sync": {
+      "synced": "Synced",
+      "syncedAt": "Synced {{time}}",
+      "pending": "Waiting to sync",
+      "failed": "Sync failed",
+      "unknown": "Sync state not known",
+      "lastSynced": "Last synced {{time}}",
+      "never": "Never synced",
+      "reason": "Reason: {{reason}}"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {
