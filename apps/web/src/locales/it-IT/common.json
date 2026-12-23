@@ -1197,7 +1197,8 @@
           "companyLinksUnverified": "Conferma i collegamenti delle aziende per questa istanza del PSA.",
           "invalidConfig": "Le impostazioni salvate dei ticket di avviso non sono valide. Verificale e salvale di nuovo.",
           "unsupportedProvider": "I ticket di avviso non sono disponibili per questo provider PSA.",
-          "credentialsUnusable": "Le credenziali di questa connessione sono incomplete o illeggibili. Modifica la connessione e inseriscile di nuovo."
+          "credentialsUnusable": "Le credenziali di questa connessione sono incomplete o illeggibili. Modifica la connessione e inseriscile di nuovo.",
+          "connectionPaused": "Questa connessione è in pausa, quindi non vengono creati nuovi ticket di avviso. Riprendi la connessione per crearli di nuovo."
         },
         "fields": {
           "enabled": "Abilita i ticket di avviso",
@@ -1373,7 +1374,9 @@
         "title": "Connessioni PSA",
         "allOrgs": "Tutte le org",
         "partnerWideTitle": "Connessione a livello di partner — condivisa da tutte le organizzazioni",
-        "partnerWideLocked": "Connessione a livello di partner — la modifica richiede accesso completo alle organizzazioni del partner"
+        "partnerWideLocked": "Connessione a livello di partner — la modifica richiede accesso completo alle organizzazioni del partner",
+        "pauseHelp": "La pausa blocca i nuovi ticket di avviso. I ticket già esistenti continuano a essere aggiornati e chiusi; il test e l'importazione delle aziende funzionano ancora. Alla ripresa, gli avvisi della pausa ricevono i loro ticket se sono ancora aperti e non superano l'intervallo retroattivo delle impostazioni dei ticket di avviso.",
+        "pauseHelpNoTickets": "Queste connessioni non creano ticket di avviso, quindi la pausa non blocca nulla. Il test e l'importazione delle aziende funzionano ancora."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1416,7 +1419,8 @@
           "successTitle": "Connessione riuscita",
           "testing": "Test {{name}}",
           "title": "Risultato del test di connessione",
-          "verifyHelp": "Verifica l'indirizzo del server, le credenziali e le autorizzazioni API di questa connessione."
+          "verifyHelp": "Verifica l'indirizzo del server, le credenziali e le autorizzazioni API di questa connessione.",
+          "ticketsNotResumed": "Le credenziali funzionano, ma i ticket di avviso sono ancora in pausa. Prova di nuovo la connessione per riprenderli."
         },
         "title": "Integrazioni PSA"
       },
@@ -1438,7 +1442,8 @@
         "searchPlaceholder": "Cerca ticket",
         "ticketCount": "{{filtered}} di {{total}} ticket",
         "title": "Ticket degli avvisi",
-        "unlinked": "Scollegato"
+        "unlinked": "Scollegato",
+        "loadFailed": "Impossibile caricare i ticket di avviso"
       },
       "PsaAlertTicketingActivity": {
         "title": "Attività dei ticket",

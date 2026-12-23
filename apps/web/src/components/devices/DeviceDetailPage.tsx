@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { useEventStream } from "../../hooks/useEventStream";
-import { ArrowLeft } from "lucide-react";
 import { showToast } from "../shared/Toast";
+import { RecordPage, RecordState, type RecordStatus } from "../shared/record";
+import { StateRegion, loadErrorFromStatus, loadErrorFromThrown } from "../shared/states";
 import DeviceDetails from "./DeviceDetails";
 import ActiveSessionsBanner from "../remote/ActiveSessionsBanner";
 import ChangeSiteModal from "./ChangeSiteModal";
@@ -70,28 +71,13 @@ export default function DeviceDetailPage(props: DeviceDetailPageProps) {
   );
 }
 
-// True when history.back() is known to stay inside Breeze: either Astro's
-// ClientRouter pushed an entry in this tab (history.state.index > 0 — the
-// referrer is frozen at the last hard load, so it can't see soft navigations),
-// or this document was hard-loaded from a same-origin page.
-function cameFromSameOrigin(): boolean {
-  const index = (window.history.state as { index?: unknown } | null)?.index;
-  if (typeof index === "number" && index > 0) return true;
-  try {
-    return !!document.referrer && new URL(document.referrer).origin === window.location.origin;
-  } catch {
-    return false;
-  }
-}
-
 function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   const { t } = useTranslation("devices");
   const [device, setDevice] = useState<Device | null>(null);
   // When the newest CPU/RAM sample was taken (null = none in the last 24h), so
   // the header shows "—" instead of a stale or defaulted 0.0% (#9026).
   const [metricsSampledAt, setMetricsSampledAt] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [status, setStatus] = useState<RecordStatus>("loading");
   const [actionInProgress, setActionInProgress] = useState(false);
   // #3987: Remove has to ask what happens to the agent before it runs.
   // DeviceActions asks in its own dialog and passes the answer down; any
@@ -133,29 +119,26 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   // Each fetch takes a number; only the newest may apply its result, so two
   // refreshes in a row cannot land out of order and put older data back.
   const fetchSeq = useRef(0);
+  const currentDeviceId = useRef(deviceId);
+  currentDeviceId.current = deviceId;
 
-  // `silent` refetches in place: no full-page spinner, and a failure keeps
-  // the device on screen (the edit itself was saved) with a warning that the
-  // page may be out of date. Used after an edit in the Details tab, so the
-  // header picks up the new display name without unmounting the tab.
+  // `silent` refetches in place: no loading state, and when it fails without an
+  // answer the device stays on screen (the edit itself was saved) with a warning
+  // that the page may be out of date. A 403 or 404 is an answer about this
+  // device, so it is shown either way. Used after an edit in the Details tab, so
+  // the header picks up the new display name without unmounting the tab.
   const fetchDevice = useCallback(async (opts?: { silent?: boolean }) => {
+    // A late callback of the device shown before this one.
+    if (currentDeviceId.current !== deviceId) return;
     const silent = opts?.silent === true;
     const seq = ++fetchSeq.current;
     const superseded = () => seq !== fetchSeq.current;
     try {
-      if (!silent) {
-        setLoading(true);
-        setError(undefined);
-      }
+      if (!silent) setStatus("loading");
 
       const response = await fetchWithAuth(`/devices/${deviceId}`);
       if (!response.ok) {
-        if (response.status === 404) {
-          // Gone for good — drop it from the sidebar's recent devices.
-          useRecentsStore.getState().forgetDevice(deviceId);
-          throw new Error("Device not found");
-        }
-        throw new Error("Failed to fetch device");
+        throw loadErrorFromStatus(response.status, await response.json().catch(() => undefined));
       }
 
       const data = await response.json();
@@ -175,15 +158,14 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       if (typeof data?.id !== "string" || data.id.length === 0) {
         // Log which shape we actually got: a list envelope (the #6501 route
         // collision) looks different from a genuinely malformed device row,
-        // and both would otherwise render an identical "Device not found"
+        // and both would otherwise render an identical not-found state
         // with nothing in the console to tell a future regression apart
         // from an expected reserved-path collision.
         console.error(
           `[DeviceDetailPage] GET /devices/${deviceId} returned 200 with no device id`,
           { looksLikeListEnvelope: Array.isArray(data?.data), keys: data && typeof data === "object" ? Object.keys(data) : typeof data },
         );
-        useRecentsStore.getState().forgetDevice(deviceId);
-        throw new Error("Device not found");
+        throw { kind: "notFound", retryable: false };
       }
 
       // Get latest metrics from recentMetrics array
@@ -303,20 +285,26 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         typeof latestMetrics?.timestamp === "string" ? latestMetrics.timestamp : null,
       );
       setDevice(transformedDevice);
+      setStatus("ready");
     } catch (err) {
       if (superseded()) return;
-      if (silent) {
+      const failure = loadErrorFromThrown(err);
+      // An ended session: the auth redirect is on its way.
+      if (!failure) return;
+      if (failure.kind === "notFound") {
+        // Gone for good — drop it from the sidebar's recent devices.
+        useRecentsStore.getState().forgetDevice(deviceId);
+      }
+      const answered = failure.kind === "notFound" || failure.kind === "forbidden";
+      if (silent && !answered) {
         console.error("[DeviceDetailPage] refresh after edit failed", err);
         showToast({ type: "warning", message: t("deviceDetailPage.refreshAfterEditFailed") });
+        // Unless this refresh took the place of a load that was still under way.
+        setStatus((prev) => (prev === "loading" ? failure : prev));
         return;
       }
-      setError(
-        err instanceof Error
-          ? err.message
-          : t("deviceDetailPage.failedToFetchDevice"),
-      );
-    } finally {
-      if (!silent) setLoading(false);
+      setDevice(null);
+      setStatus(failure);
     }
   }, [deviceId]);
 
@@ -420,7 +408,6 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   // the signed-in user (recordDevice no-ops until then), so re-run once it has.
   const recordRecentDevice = useRecentsStore((s) => s.recordDevice);
   const recentsUserId = useRecentsStore((s) => s.userId);
-  // Working org decides where the "Devices" crumb and Back land (A4).
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const recentName = device ? device.displayName || device.hostname : null;
   useEffect(() => {
@@ -428,7 +415,15 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     recordRecentDevice({ id: device.id, name: recentName, orgId: device.orgId });
   }, [device?.id, device?.orgId, recentName, recentsUserId, recordRecentDevice]);
 
+  // Working org decides where the "Devices" crumb lands (A4).
   const devicesHref = device ? deviceListCrumbHref(currentOrgId, device.orgId) : "/devices";
+  const home = { href: devicesHref, label: t("deviceDetailPage.backToDevices") };
+  // One region around the states and the record: it keeps keyboard focus over Retry.
+  const inRegion = (children: ReactNode) => (
+    <StateRegion label={recentName ?? t("deviceRecord.object")} className="space-y-6">
+      {children}
+    </StateRegion>
+  );
   // #9027: when the crumb leaves the working org (it opens the device org's
   // Devices tab), say so — the working org itself does not change.
   const workingOrgName = useOrgStore(
@@ -460,20 +455,6 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         switchingOrgRef.current = false;
       });
   };
-  // Used by the error-state Back buttons only; the Devices crumb no longer
-  // pops history (#10959). Back returns to wherever the tech came from (list filters, scroll, org);
-  // a fresh tab / deep link has no history to pop, so fall to the org-aware
-  // Devices crumb instead. history.length alone can't tell an in-app entry
-  // from about:blank / another site (#9259), so only pop when the page was
-  // reached from a same-origin document.
-  const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1 && cameFromSameOrigin()) {
-      window.history.back();
-      return;
-    }
-    void navigateTo(devicesHref);
-  };
-
   // `force` is only ever true when the operator chose "Delete anyway" in the
   // force dialog after the API refused with UNINSTALL_NOT_CONFIRMED.
   const runPermanentDelete = async (device: Device, force: boolean) => {
@@ -890,48 +871,23 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">
-            {t("deviceDetailPage.loadingDevice")}
-          </p>
-        </div>
-      </div>
+  if (!device || status !== "ready") {
+    return inRegion(
+      <RecordState
+        id={deviceId}
+        object={t("deviceRecord.object")}
+        home={home}
+        copy={{ forbidden: t("deviceRecord.forbidden"), errorTitle: t("deviceRecord.errorTitle") }}
+        notFoundDetail={async () => <p>{t("deviceRecord.notFoundDetail")}</p>}
+        status={status}
+        onRetry={() => void fetchDevice()}
+        testId="device-record"
+      />,
     );
   }
 
-  if (error || !device) {
-    return (
-      <div className="space-y-6">
-        <button
-          type="button"
-          onClick={handleBack}
-          className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          {t("deviceDetailPage.backToDevices")}{" "}
-        </button>
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">
-            {error || "Device not found"}
-          </p>
-          <button
-            type="button"
-            onClick={handleBack}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            {t("deviceDetailPage.goBack")}{" "}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-6">
+  return inRegion(
+    <>
       <Breadcrumbs
         items={[
           // #3839 (Discord ask): one-click jump to the device's Organization
@@ -966,6 +922,9 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         onSwitchToDeviceOrg={handleSwitchToDeviceOrg}
         onAction={handleAction}
         onDeviceUpdated={refreshDevice}
+        renderRecord={(layout) => (
+          <RecordPage<Device> {...layout} record={device} status={status} reload={fetchDevice} home={home} />
+        )}
       />
       {pendingRemove && (
         <RemoveDeviceDialog
@@ -1065,6 +1024,6 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         deviceId={device.id}
         helperLifecycleMode={device.helperLifecycleMode ?? null}
       />
-    </div>
+    </>,
   );
 }

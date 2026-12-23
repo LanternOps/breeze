@@ -1575,10 +1575,6 @@
       "hp_warranty_collection": {
         "name": "Raccolta garanzia HP",
         "description": "Raccoglie i dettagli della garanzia HP dal dispositivo."
-      },
-      "remote_multi_monitor": {
-        "name": "Selettore schermo (viewer)",
-        "description": "Scegli quale schermo visualizzare nel viewer del desktop remoto."
       }
     }
   },

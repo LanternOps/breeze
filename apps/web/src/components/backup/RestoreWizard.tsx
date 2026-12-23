@@ -31,8 +31,10 @@ import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import SnapshotIndexNotice from './SnapshotIndexNotice';
 import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from './snapshotIndexState';
+import { RestoreStartUnknown, useUnansweredRestore } from './useUnansweredRestore';
 import {
   isUnattestedRestoreStepUp,
   suppressUnattestedRestoreStepUpToast,
@@ -172,6 +174,7 @@ async function readApiError(response: Response, fallback: string): Promise<strin
 }
 
 type RestoreWizardProps = {
+  orgId: string;
   /**
    * Carried from `SnapshotBrowser` via the `#restore?snapshot=…&paths=…` hash
    * (#6456) — pre-populates the snapshot + selection instead of making the
@@ -181,7 +184,7 @@ type RestoreWizardProps = {
   initialSelectedPaths?: string[];
 };
 
-export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths }: RestoreWizardProps = {}) {
+export default function RestoreWizard({ orgId, initialSnapshotId, initialSelectedPaths }: RestoreWizardProps) {
   const { t } = useTranslation('backup');
   const [step, setStep] = useState(0);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
@@ -531,7 +534,10 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
   const secondFactorMissing = useAuthStore((state) => state.user?.mfaEnabled === false);
   const selectedNeedsConfirmation = isUnverifiedSnapshotStatus(selectedSnapshot?.integrityStatus);
 
+  const { unanswered, begin, end, lose } = useUnansweredRestore(orgId, 'files');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
+    const startedAt = begin(selectedSnapshot?.deviceName ?? null);
+    if (startedAt === null) return true; // an earlier one has no answer yet, and the page says so
     try {
       setRestoring(true);
       setRestoreError(undefined);
@@ -560,9 +566,13 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
           if (code === 'checkpoint_not_ready') return t('seedRestore.notReady');
           return undefined;
         },
-        parseSuccess: (data) => ((data as { data?: RestoreJob })?.data ?? data) as RestoreJob,
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
+        parseSuccess: (data) => {
+          const body = requireApiAnswer(data);
+          return ((body as { data?: RestoreJob }).data ?? body) as RestoreJob;
+        },
+        suppressErrorToast: (status, code, body) => suppressUnattestedRestoreStepUpToast(status, code) || isUnknownOutcome(status, code, body),
       });
+      end(startedAt);
       setRestoreJob(created);
       // Name the device, not the job UUID; the Latest restore job panel
       // below carries the details and the Cancel control.
@@ -580,6 +590,14 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
       await fetchRestoreHistory();
       return true;
     } catch (err) {
+      if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
+        // It may run: Start stays off, and an open confirmation prompt closes.
+        lose(startedAt);
+        showToast({ type: 'error', message: t('restoreStartUnknown.toast') });
+        void fetchRestoreHistory();
+        return true;
+      }
+      end(startedAt);
       // 401 is handled by the auth redirect; every other ActionError was
       // already toasted by runAction, and the inline banner keeps the detail
       // on screen next to the wizard controls.
@@ -595,7 +613,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     } finally {
       setRestoring(false);
     }
-  }, [alternateIsRoot, alternatePath, destination, fetchRestoreHistory, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t, removePrivatePoint]);
+  }, [alternateIsRoot, alternatePath, begin, destination, end, fetchRestoreHistory, lose, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t, removePrivatePoint]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {
@@ -603,6 +621,12 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     void runWithStepUp(submitRestore).catch(() => undefined);
   }, [runWithStepUp, submitRestore]);
 
+  // A new restore has no device name before the first poll; its snapshot has.
+  const restoreDevice = (job: RestoreJob | null): string => {
+    const snapshot = snapshots.find((item) => item.id === job?.snapshotId && (!job?.deviceId || !item.deviceId || item.deviceId === job.deviceId));
+    return job?.deviceName ?? snapshot?.deviceName ?? t('restoreWizard.unknownDevice');
+  };
+  const [cancelRequest, setCancelRequest] = useState<RestoreJob | null>(null);
   const handleCancelRestore = useCallback(async (restoreId: string) => {
     setCancellingRestoreId(restoreId);
     try {
@@ -672,6 +696,15 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
         <div role="alert" data-testid="restore-refusal" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
           {t('parts.private')}
         </div>
+      )}
+      {unanswered && !restoring && (
+        <RestoreStartUnknown
+          start={unanswered}
+          onShowHistory={() => {
+            void fetchRestoreHistory();
+            if (latestRestoreRef.current) scrollWithinNearest(latestRestoreRef.current, { block: 'start', behavior: 'smooth' });
+          }}
+        />
       )}
       {restoreError && (
         <div role="alert" data-testid="restore-refusal" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -1071,6 +1104,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                 onClick={handleRestore}
                 disabled={
                   restoring ||
+                  unanswered !== null ||
                   !selectedSnapshot ||
                   (restoreType === 'selective' && selectedFiles.size === 0) ||
                   (destination === 'alternate' && !alternatePath.trim()) ||
@@ -1086,6 +1120,22 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
         </div>
       </div>
 
+      <ConfirmDialog
+        open={cancelRequest !== null}
+        onClose={() => setCancelRequest(null)}
+        onConfirm={() => {
+          const job = cancelRequest;
+          setCancelRequest(null);
+          if (job) void handleCancelRestore(job.id);
+        }}
+        title={t('restoreWizard.cancelRestoreTitle', { device: restoreDevice(cancelRequest) })}
+        message={t('restoreWizard.cancelRestoreMessage')}
+        confirmLabel={t('restoreWizard.cancelRestore')}
+        cancelLabel={t('restoreWizard.keepRestoreRunning')}
+        confirmTestId="restore-cancel-confirm"
+        dialogTestId="restore-cancel-dialog"
+      />
+
       {restoreHistoryFailed && (
         <ErrorState
           testId="restore-history-error"
@@ -1093,7 +1143,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
           onRetry={() => void fetchRestoreHistory()}
         />
       )}
-      {(latestKnownRestore || (restoreHistoryLoading && !restoreHistoryFailed)) ? (
+      {(latestKnownRestore || ((restoreHistoryLoading || unanswered) && !restoreHistoryFailed)) ? (
         <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
           <div ref={latestRestoreRef} data-testid="restore-latest-job" className="scroll-mt-4 rounded-lg border bg-card p-5 shadow-xs">
             <div className="flex items-center justify-between gap-3">
@@ -1107,7 +1157,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                   {isCancellableFileRestore(latestKnownRestore) ? (
                     <button
                       type="button"
-                      onClick={() => void handleCancelRestore(latestKnownRestore.id)}
+                      onClick={() => setCancelRequest(latestKnownRestore)}
                       disabled={cancellingRestoreId === latestKnownRestore.id}
                       className="inline-flex items-center gap-2 rounded-md border border-destructive/40 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
                     >
@@ -1181,7 +1231,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                   <div className="rounded-md border border-dashed bg-muted/20 p-4">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('restoreWizard.commandTarget')}</p>
                     <p data-testid="restore-job-summary" className="mt-2 text-sm font-semibold text-foreground">
-                      {latestKnownRestore.deviceName ?? t('restoreWizard.unknownDevice')} · {restoreKindLabel(latestKnownRestore)}
+                      {restoreDevice(latestKnownRestore)} · {restoreKindLabel(latestKnownRestore)}
                     </p>
                     <p className="mt-1 text-xs text-foreground">{t('restoreWizard.targetPath')} {latestKnownRestore.targetPath ?? t('restoreWizard.stagingFolder')}</p>
                     {latestKnownRestore.restoredTo ? (
@@ -1208,8 +1258,10 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                   </div>
                 </div>
               </div>
-            ) : (
+            ) : restoreHistoryLoading ? (
               <Loader2 className="mt-4 h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
+            ) : (
+              <p className="mt-4 text-sm text-muted-foreground">{t('restoreWizard.noRestoreHistoryYet')}</p>
             )}
           </div>
 
@@ -1236,7 +1288,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-foreground">
-                            {job.deviceName ?? t('restoreWizard.unknownDevice')}
+                            {restoreDevice(job)}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {restoreKindLabel(job)} · {formatTimestamp(job.createdAt)}

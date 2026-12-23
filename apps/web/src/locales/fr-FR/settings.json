@@ -2616,7 +2616,6 @@
   "accessReviewForm": {
     "reviewNameIsRequired": "Le nom de la revue est obligatoire",
     "basics": "Informations de base",
-    "scopeReviewers": "Périmètre et réviseurs",
     "deadline": "Échéance",
     "createAccessReview": "Créer une revue d’accès",
     "startANewAccessReviewToAuditUserPermissionsThisWillGener": "Lancez une revue d’accès pour auditer les autorisations des utilisateurs. Des éléments de revue seront créés pour tous les utilisateurs du périmètre.",
@@ -2625,25 +2624,20 @@
     "q12024AccessReview": "Revue de l’accès au premier trimestre 2024",
     "descriptionOptional": "Description (optionnelle)",
     "describeThePurposeOfThisAccessReview": "Décrivez l’objectif de cette revue d’accès...",
-    "scope": "Portée",
-    "currentWorkspace": "Espace de travail actuel",
-    "organization": "Organisation",
-    "partner": "Partenaire",
-    "scopeIsDeterminedByYourCurrentOrganizationOrPartnerConte": "Le périmètre est déterminé par votre organisation actuelle ou le contexte de votre partenaire.",
-    "reviewers": "Réviseurs",
     "searchReviewers": "Rechercher des réviseurs",
     "noReviewersFound": "Aucun réviseur trouvé.",
-    "reviewer": "réviseur",
-    "selected": "sélectionné.",
+    "reviewer": "Réviseur",
     "setADeadlineToKeepReviewersOnSchedule": "Définissez une échéance pour respecter le calendrier de la revue.",
-    "emailReviewersWhenTheCampaignStarts": "Envoyer un e-mail aux réviseurs au démarrage de la campagne.",
     "cancel": "Annuler",
     "back": "Retour",
     "next": "Suivant",
     "creating": "Création…",
     "createReview": "Créer une revue",
-    "reviewersSelectedCount_one": "{{count}} réviseur sélectionné.",
-    "reviewersSelectedCount_other": "{{count}} réviseurs sélectionnés."
+    "oneReviewer": "Une révision a un seul réviseur. Si vous ne choisissez personne, c’est vous.",
+    "youDefault": "Vous (par défaut)",
+    "coversPartnerStaff": "Tout le personnel de votre partenaire est passé en revue. Les personnes des organisations clientes n’en font pas partie.",
+    "coversOrganization": "Toutes les personnes de votre organisation sont passées en revue.",
+    "emailReviewerWhenTheReviewStarts": "Envoyer un e-mail au réviseur au début de la révision."
   },
   "accessReviewList": {
     "noDeadline": "Aucune échéance",
@@ -2749,7 +2743,6 @@
     "noReviewerEmailsAvailableForNotifications": "Aucune adresse e-mail de réviseur n’est disponible pour les notifications",
     "unableToLaunchEmailNotification": "Impossible de lancer une notification par e-mail",
     "reviewersEmailed": "Relecteur assigné notifié par e-mail",
-    "assignedReviewerEmailedOnly": "Relecteur assigné notifié par e-mail. Les autres relecteurs sélectionnés n’ont pas reçu d’e-mail : une revue n’enregistre qu’un seul relecteur assigné.",
     "fallbackToMailClient": "{{reason}} Ouverture de votre client de messagerie à la place.",
     "fallbackEmailNotConfigured": "L’envoi d’e-mails n’est pas configuré sur ce serveur.",
     "fallbackNoReviewerEmail": "Le relecteur assigné n’a aucune adresse e-mail enregistrée.",
@@ -2774,7 +2767,11 @@
     "selfDecidedHint": "Décidé par l'utilisateur concerné, car aucun autre administrateur ne pouvait l'examiner (exception d'administrateur unique).",
     "ownItemBlocked": "Vous ne pouvez pas statuer sur votre propre accès. Un autre administrateur disposant des droits de gestion des utilisateurs doit examiner cet élément.",
     "ownItemBlockedShort": "Nécessite un autre réviseur",
-    "ownItemSelfDecisionWarning": "Vous êtes le seul administrateur à pouvoir examiner ceci : vous pouvez donc statuer sur votre propre accès. Ce sera enregistré comme une auto-décision."
+    "ownItemSelfDecisionWarning": "Vous êtes le seul administrateur à pouvoir examiner ceci : vous pouvez donc statuer sur votre propre accès. Ce sera enregistré comme une auto-décision.",
+    "reviewCreated": "Révision des accès créée",
+    "reviewCompleted": "Révision des accès terminée",
+    "createdButNotNotified": "La révision a été créée, mais le réviseur n’a pas été prévenu.",
+    "reviewerNotNotified": "Le réviseur n’a pas été prévenu de cette révision."
   },
   "aiUsagePage": {
     "aIUsageBudget": "Utilisation de l’IA",
@@ -5690,10 +5687,10 @@
     "close": "Fermer",
     "imported": "Importé « {{name}} » dans le catalogue",
     "importedWithoutCleanup": "Importé « {{name}} » — le nettoyage IA n’était pas disponible, j’ai gardé le titre original.",
-    "couldNotImportTheDistributorItem": "Impossible d’importer l’article distributeur."
+    "couldNotImportTheDistributorItem": "Impossible d’importer l’article distributeur.",
+    "markupNotRead": "La majoration par défaut n'a pas pu être lue. Le prix de départ est le prix catalogue."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Impossible de charger les composants et les prix de cet article. Rouvrez-le pour réessayer avant d’enregistrer.",
     "pickAnOrganization": "Choisissez une organisation.",
     "enterAValidOverridePrice": "Entrez un prix de dérogation valide.",
     "overrideSaved": "enregistrement de la dérogation",
@@ -5789,7 +5786,11 @@
     "frequencyAnnual": "Annuel",
     "commitmentTerm": "Durée d’engagement (mois)",
     "commitmentTermPlaceholder": "par exemple 12",
-    "commitmentTermRange": "Durée d’engagement : saisissez un nombre entier de 1 à 120 mois."
+    "commitmentTermRange": "Durée d’engagement : saisissez un nombre entier de 1 à 120 mois.",
+    "itemDetails": "Détails de l'article",
+    "detailNotRead": "Les prix par organisation et le contenu du lot de cet article n'ont pas pu être lus",
+    "orgPricesUnknown": "Inconnu : les prix par organisation n'ont pas pu être lus.",
+    "choicesNotRead": "Les articles que vous pouvez ajouter n'ont pas pu être lus"
   },
   "catalogItemsTab": {
     "viewActive": "Actifs",
@@ -5810,12 +5811,10 @@
     "importFromPax8": "Importation depuis Pax8",
     "addItem": "Ajouter un élément",
     "catalogFailedToLoad": "Le catalogue n’a pas réussi à se charger.",
-    "tryAgain": "Réessayer",
     "noArchivedItems": "Aucun élément archivé.",
     "buildYourCatalog": "Créez votre catalogue",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Ajoutez le matériel, les logiciels et les services que vous vendez. Les articles de catalogue fournissent des devis d’énergie, des contrats et des factures.",
     "addYourFirstItem": "Ajoutez votre premier élément",
-    "noItemsMatchTheseFilters": "Aucun article ne correspond à ces filtres.",
     "type": "Type",
     "sKU": "SKU",
     "cost": "Coût",
@@ -5827,7 +5826,6 @@
     "onInvoice": "Sur facture",
     "componentCost": "Coût des composants",
     "bundleMargin": "Marge de fibré",
-    "capNote": "Affichage des {{limit}} premiers éléments. Utilisez la recherche pour réduire la liste.",
     "archiveItem": "Élément d’archive",
     "rowActions": "Actions en rangée",
     "edit": "Modifier",
@@ -5849,7 +5847,8 @@
     "marginUnavailable": "Marge indisponible",
     "marginUnavailableCostIn": "Coût en {{currency}} — marge indisponible",
     "marginUnknownMissingCost_one": "Marge inconnue — {{count}} composant n’a pas de coût",
-    "marginUnknownMissingCost_other": "Marge inconnue — {{count}} composants n’ont pas de coût"
+    "marginUnknownMissingCost_other": "Marge inconnue — {{count}} composants n’ont pas de coût",
+    "listLabel": "Articles du catalogue"
   },
   "catalogSettingsPage": {
     "productCatalog": "Catalogue de produits",
@@ -6507,7 +6506,6 @@
     "description": "Description",
     "cancel": "Annuler",
     "imported": "Importé {{name}}",
-    "failed": "Échec",
     "tDSYNNEXSettingsFailedToSave": "Les paramètres TD SYNNEX n’ont pas pu enregistrer.",
     "tDSYNNEXConnectionTestFailed": "Test de connexion TD SYNNEX échoué.",
     "tDSYNNEXItemImportFailed": "Importation d’éléments TD SYNNEX échouée.",
@@ -7978,7 +7976,7 @@
   },
   "userList": {
     "title": "Utilisateurs",
-    "description": "Gérez l’accès, les rôles et les activités de votre organisation.",
+    "description": "Gérez les accès et les rôles.",
     "actions": {
       "invite": "Inviter l’utilisateur",
       "resendInvite": "Réenvoyer l’invitation",
@@ -8008,7 +8006,11 @@
       "suspended": "Suspendu",
       "pending": "En attente"
     },
-    "empty": "Aucun utilisateur ne correspond à votre recherche."
+    "empty": "Aucun utilisateur ne correspond à votre recherche.",
+    "partnerTitle": "Personnel du partenaire",
+    "partnerDescription": "Les personnes de votre propre équipe, quel que soit le client sélectionné. Les utilisateurs d'un client ne figurent pas ici.",
+    "organizationTitle": "Utilisateurs de l'organisation",
+    "organizationDescription": "Les personnes qui se connectent pour cette organisation, avec leur rôle et leur dernière connexion."
   },
   "usersPage": {
     "loading": "Chargement des utilisateurs...",
@@ -8144,8 +8146,7 @@
       "save": "Enregistrer",
       "cancel": "Annuler",
       "edit": "Modifier la variable",
-      "delete": "Supprimer la variable",
-      "confirmDelete": "Confirmer"
+      "delete": "Supprimer la variable"
     },
     "fields": {
       "key": "Clé",
@@ -8194,6 +8195,18 @@
       "saveFailed": "Impossible d'enregistrer la variable",
       "deleted": "Variable supprimée",
       "deleteFailed": "Impossible de supprimer la variable"
+    },
+    "delete": {
+      "title": "Supprimer {{name}} ?",
+      "message": "La valeur enregistrée est supprimée et ne peut pas être récupérée. Un script qui utilise la variable échoue, sauf si une autre valeur s'applique à l'organisation de l'appareil.",
+      "usageLoading": "Vérification des scripts qui l'utilisent…",
+      "usageUnknown": "Impossible de vérifier quels scripts utilisent cette variable.",
+      "usageNone": "Aucun script visible pour vous n'utilise cette variable.",
+      "usedBy_one": "{{count}} script utilise cette variable :",
+      "usedBy_other": "{{count}} scripts utilisent cette variable :",
+      "moreScripts_one": "et {{count}} autre",
+      "moreScripts_other": "et {{count}} autres",
+      "packagesNote": "Les paquets logiciels peuvent aussi utiliser des variables ; ils ne sont pas vérifiés ici."
     }
   },
   "officeAddinBindings": {

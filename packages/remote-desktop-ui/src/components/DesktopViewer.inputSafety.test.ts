@@ -54,8 +54,8 @@ describe('DesktopViewer input safety wiring', () => {
     expect(source).toMatch(/if \(isPasteChord\(ne\)\) \{/);
   });
 
-  it('forgets modifiers a key_press released (none, for an agent that keeps them held), at both key_press fallbacks', () => {
-    expect(source.match(/forgetModifiersReleasedByKeyPress\((modifiers|pasteModifiers)\);/g)).toHaveLength(2);
+  it('notes the modifiers a key_press may have released (none, for an agent that keeps them held), at both key_press fallbacks', () => {
+    expect(source.match(/noteModifiersReleasedByKeyPress\((modifiers|pasteModifiers)\);/g)).toHaveLength(2);
   });
 
   it('binds stranded releases to the device they were pressed on', () => {

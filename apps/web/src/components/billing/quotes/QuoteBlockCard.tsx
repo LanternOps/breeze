@@ -18,6 +18,7 @@ import RichTextEditor from '../../common/RichTextEditor';
 import CatalogItemPicker from '../../catalog/CatalogItemPicker';
 import CatalogEnrichButton from '../../catalog/CatalogEnrichButton';
 import PolishButton from '../../catalog/PolishButton';
+import { markupApplies } from '../../settings/marginMath';
 import DistributorLookup from './DistributorLookup';
 import Pax8ProductLookup from './Pax8ProductLookup';
 import {
@@ -47,7 +48,7 @@ type DeviceSetForm = {
 
 // ── A single block, with an inline line builder when it is a pricing table ──
 export function BlockCard({
-  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onRetryCatalog, isPending, canWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
+  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onRetryCatalog, isPending, canWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, markupFailed, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
   moveTargets, onMoveLineToBlock, revealRequest, hasDirtyLines, onDropLine,
   selectionActive, isLineSelected, onToggleLineSelected, onSetBlockSelection, contractAutoValues,
 }: {
@@ -78,6 +79,8 @@ export function BlockCard({
   pax8Active: boolean;
   /** Partner default markup % for pre-pricing AI auto-filled lines; null = unknown. */
   defaultMarkupPct: number | null;
+  /** The default markup could not be read, so the lookups start from the list price. */
+  markupFailed: boolean;
   onAddCatalog: (blockId: string, item: CatalogItem) => void;
   onImportAddDistributor: (blockId: string, product: EcProduct, sellPrice: number) => void;
   onImportAddPax8: (blockId: string, product: Pax8Product, term: Pax8PriceOption, sellPrice: number) => void;
@@ -739,11 +742,17 @@ export function BlockCard({
                 ))}
               </div>
 
+              {markupFailed && (mode === 'distributor' || mode === 'pax8') && (
+                <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid={`quote-lookup-markup-error-${block.id}`}>
+                  {t('settings:catalogDistributorDrawer.markupNotRead')}
+                </p>
+              )}
               {mode === 'distributor' ? (
                 <DistributorLookup
                   blockId={block.id}
                   busy={addLineBusy}
                   currencyCode={currency}
+                  defaultMarkupPct={defaultMarkupPct}
                   onImportAdd={(product, sellPrice) => onImportAddDistributor(block.id, product, sellPrice)}
                 />
               ) : mode === 'pax8' ? (
@@ -751,6 +760,7 @@ export function BlockCard({
                   blockId={block.id}
                   busy={addLineBusy}
                   currencyCode={currency}
+                  defaultMarkupPct={defaultMarkupPct}
                   onImportAdd={(product, term, sellPrice) => onImportAddPax8(block.id, product, term, sellPrice)}
                 />
               ) : mode === 'catalog' ? (
@@ -802,7 +812,7 @@ export function BlockCard({
                           const c = result.estimatedCost.toFixed(2);
                           setCost(c);
                           filled.push(t('quotes.editor.autoFill.filledEstimatedCost', { amount: formatMoney(Number(c), currency) }));
-                          if (defaultMarkupPct != null && (priceRef.current.trim() === '' || Number(priceRef.current) === 0)) {
+                          if (markupApplies(c, defaultMarkupPct) && (priceRef.current.trim() === '' || Number(priceRef.current) === 0)) {
                             const p = priceFromMarkup(c, defaultMarkupPct, currency);
                             setPrice(p);
                             setMarkup(String(Number(defaultMarkupPct)));

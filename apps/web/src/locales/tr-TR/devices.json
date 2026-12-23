@@ -5901,5 +5901,14 @@
     "presetLabel": "Site: {{name}}",
     "empty": "{{name}} için henüz cihaz yok",
     "addDevice": "Cihaz ekle"
+  },
+  "deviceRecord": {
+    "object": "cihaz",
+    "hostname": "Ana bilgisayar adı",
+    "os": "İşletim sistemi",
+    "agent": "Temsilci",
+    "forbidden": "Bu cihaza erişiminiz yok.",
+    "errorTitle": "Bu cihaz yüklenemedi",
+    "notFoundDetail": "Cihaz bulunamadı. Silinmiş olabilir veya bağlantı güncel olmayabilir."
   }
 }

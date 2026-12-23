@@ -431,7 +431,8 @@ restoreRoutes.post(
           result: 'failure',
         });
         if (isTenantInactiveRefusal({ refusal })) return tenantInactiveRefusalResponse(c);
-        return c.json({ error }, mapDispatchErrorStatus(error) as any);
+        // The code tells this answer from the page of a proxy: the restore did not start.
+        return c.json({ error, code: 'dispatch_refused' }, mapDispatchErrorStatus(error) as any);
       }
 
       if (!command?.id) {

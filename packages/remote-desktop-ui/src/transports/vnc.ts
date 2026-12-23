@@ -20,6 +20,12 @@ export interface VncDeps {
     requiresUsername: boolean,
     submit: (creds: { username?: string; password: string }) => void,
   ) => void;
+  /**
+   * #15022: the device refused the name or password that was submitted. The
+   * connection is over, but nothing was lost: ask again on a new tunnel.
+   * Reported instead of an error or a disconnect; fires at most once.
+   */
+  onCredentialsRejected: () => void;
   /** #14258: the agent moved to another API process (tunnel closed 4043). Terminal; fires at most once. */
   onAgentMoved: () => void;
   /** Local clipboard access; the policy comes from the tunnel info. Omitted → no clipboard. */
@@ -96,7 +102,12 @@ export async function connectVnc(
     ? attachVncClipboard(rfb, deps.container, { ...deps.clipboard, policy: info.clipboard })
     : null;
 
+  let credentialsSubmitted = false;
+  let credentialsRejected = false;
+
   rfb.addEventListener('disconnect', (e: CustomEvent) => {
+    // The end of a refused login, already reported as one.
+    if (credentialsRejected) return;
     if (agentMoved) {
       // Not a drop to recover from: no 'disconnected' (that starts the
       // reconnect loop) and no 'error'.
@@ -117,12 +128,19 @@ export async function connectVnc(
     const types = (e.detail?.types ?? ['password']) as string[];
     const requiresUsername = types.includes('username');
     deps.onCredentialsRequired(requiresUsername, (creds) => {
+      credentialsSubmitted = true;
       rfb.sendCredentials(creds);
     });
   });
 
   rfb.addEventListener('securityfailure', (e: CustomEvent) => {
     const status = e.detail?.status;
+    if (status === 1 && credentialsSubmitted) {
+      if (credentialsRejected) return;
+      credentialsRejected = true;
+      deps.onCredentialsRejected();
+      return;
+    }
     const reason = e.detail?.reason ?? 'connection refused by remote';
     const friendlyMsg = friendlyReason(reason);
     const msg =

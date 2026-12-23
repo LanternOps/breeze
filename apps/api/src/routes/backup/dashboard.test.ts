@@ -663,6 +663,18 @@ describe('backup dashboard routes', () => {
       expect(data.attentionItems).toHaveLength(20);
       expect(data.attentionItems[0]).toMatchObject({ configId: CONFIG_ID, failingDevices: 25 });
       expect(data.attentionItems[1]).toMatchObject({ configId: OTHER_CONFIG_ID, failingDevices: 2 });
+      // 27 failing devices and the two destinations.
+      expect(data).toMatchObject({ attentionTotal: 29, attentionTotalIsMinimum: false });
+    });
+
+    it('counts a large backup in parts once, also when its failed item is past the cap (#14633)', async () => {
+      const large = (deviceId: string) => ({ deviceId, name: deviceId, severity: 'warning', stalled: false });
+      getLargeBackupAttentionMock.mockResolvedValueOnce([large('m24'), large('no-failure')]);
+      const data = await dashboardWith(Array.from({ length: 25 }, (_, n) =>
+        row({ deviceId: `m${n}`, completedAt: new Date(Date.now() - 1000 * n), createdAt: new Date(Date.now() - 1000 * n) })));
+      expect(data.attentionItems).toHaveLength(20);
+      // 25 failing devices, their destination, and the one device without a failed backup.
+      expect(data).toMatchObject({ attentionTotal: 27, attentionTotalIsMinimum: false });
     });
 
     it('does not blame the destination for Breeze API refusals or ended sessions', async () => {
@@ -1713,6 +1725,23 @@ describe('backup dashboard routes', () => {
       const { data } = await (await app.request('/backup/dashboard')).json();
       expect(data.overdueDevices).toHaveLength(20);
       expect(data.overdueTotal).toBe(23);
+    });
+
+    it('does not call the alert total exact when a read behind it failed (F17)', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      getProviderAttentionItemsMock.mockRejectedValueOnce(new Error('down'));
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data).toMatchObject({ attentionError: true, attentionTotalIsMinimum: true });
+    });
+
+    it.each([[3, 3, false], [20, 20, true]])('says how many alerts there are with %i from the provider (F17)', async (found, total, atLeast) => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      getProviderAttentionItemsMock.mockResolvedValueOnce(
+        Array.from({ length: found }, (_, n) => ({ id: `provider:${n}`, title: 't', description: 'd', severity: 'critical' })),
+      );
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      // The provider read stops at its limit: with that many there may be more.
+      expect(data).toMatchObject({ attentionTotal: total, attentionTotalIsMinimum: atLeast });
     });
 
     it('lists an assigned device with no fresh backup under overdueDevices', async () => {

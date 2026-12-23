@@ -263,6 +263,7 @@ async function loadDestinationEvidence(
 // an empty list (genuinely no failing devices). Surfacing this lets the UI show
 // a degraded/error state instead of implying an all-clear — F11's whole purpose
 // is surfacing failures, so a swallowed error must never render as "healthy".
+/** All of them: the caller cuts the list once every source is in it. */
 type AttentionItemsResult = { items: Array<AttentionItem | DestinationAttentionItem | LargeBackupAttentionItem>; error: boolean };
 
 // Terminal job statuses that mean "this device did NOT get a good backup".
@@ -429,7 +430,6 @@ async function resolveAttentionItems(
     }
     return {
       items: [...destinationItems, ...items]
-        .slice(0, ATTENTION_MAX_ITEMS)
         .map(({ lastFailureAt: _lastFailureAt, ...item }) => item),
       error: destinationError,
     };
@@ -744,6 +744,8 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     if (coverage.covered) protectedDevices.add(deviceId);
   }
 
+  const attentionItems = [...withLargeBackupAttention(attention.items, largeBackups), ...providerAttention];
+
   const latestJobs = recentJobs.map((r) => ({
     id: r.job.id,
     type: r.job.type,
@@ -809,7 +811,12 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       // Additive: true when the overdue list could not be worked out. An empty
       // list then means "unknown", not "nothing overdue".
       overdueError: providerError || assignedError,
-      attentionItems: [...withLargeBackupAttention(attention.items, largeBackups), ...providerAttention].slice(0, ATTENTION_MAX_ITEMS),
+      attentionItems: attentionItems.slice(0, ATTENTION_MAX_ITEMS),
+      attentionTotal: attentionItems.length,
+      // The provider read stops at its limit, and a failed read counts as none:
+      // there can be more behind either.
+      attentionTotalIsMinimum: attention.error || providerError || assignedError
+        || providerAttention.length >= ATTENTION_MAX_ITEMS,
       // Additive, backward-compatible degraded signal: true when the
       // attention-items sub-query failed and the list could not be computed.
       // The UI must treat this as "unknown", not "all clear". A failed assigned-

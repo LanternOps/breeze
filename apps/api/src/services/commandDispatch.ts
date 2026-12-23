@@ -296,9 +296,14 @@ export async function countInFlightCommandsForDevice(
 
 /**
  * Whether the device still has an older command of these types to be claimed: the rows, and the order,
- * of the heartbeat claim (`created_at`, inside the delivery deadline).
+ * of the heartbeat claim (`created_at`, inside the delivery deadline). `orUnanswered`: or one that was claimed
+ * and has no result yet, so that it may still be on its way.
  */
-export async function hasOlderPendingCommand(commandId: string, types: readonly string[]): Promise<boolean> {
+export async function hasOlderPendingCommand(
+  commandId: string,
+  types: readonly string[],
+  { orUnanswered = false }: { orUnanswered?: boolean } = {},
+): Promise<boolean> {
   const own = alias(deviceCommands, 'own');
   // #13913: never automatically prepared. `status` is bound, and only a custom
   // plan can prove the pending-only partial index usable for it. A count, not a
@@ -316,8 +321,12 @@ export async function hasOlderPendingCommand(commandId: string, types: readonly 
       ))
       .where(and(
         eq(own.id, commandId),
-        eq(deviceCommands.status, 'pending'),
-        or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, new Date())),
+        orUnanswered ? inArray(deviceCommands.status, ['pending', 'sent']) : eq(deviceCommands.status, 'pending'),
+        or(
+          isNull(deviceCommands.deliverBy),
+          gt(deviceCommands.deliverBy, new Date()),
+          orUnanswered ? eq(deviceCommands.status, 'sent') : undefined,
+        ),
       ))),
   );
   return (row?.older ?? 0) > 0;

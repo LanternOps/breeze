@@ -3,6 +3,7 @@
 export const RUN_ACTION_ALLOWLIST: ReadonlyArray<{ file: string; reason: string }> = [
   { file: 'apps/web/src/services/deviceActions.ts', reason: 'typed Wake service (WakeCommandError) — the pattern runAction generalizes' },
   { file: 'apps/web/src/stores/auth.ts', reason: 'transport/auth store, not a UI action handler' },
+  { file: 'apps/web/src/lib/remoteDesktop/launchDeps.ts', reason: 'browser desktop launch steps: every failure is returned as a reason the page words; the exchange sends a single-use code, so it must not retry or toast generically' },
 ];
 
 // KNOWN UNMIGRATED — pre-existing components with mutating fetchWithAuth NOT yet

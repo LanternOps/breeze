@@ -1,10 +1,11 @@
 import { StrictMode } from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RestoreWizard from './RestoreWizard';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
+import { clearUnansweredActions } from '../../lib/unansweredActions';
 
 const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
@@ -31,6 +32,7 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 describe('RestoreWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearUnansweredActions();
     authState.user = { mfaEnabled: true };
   });
 
@@ -60,7 +62,7 @@ describe('RestoreWizard', () => {
     }
 
     it.each(['snapshot', 'device', 'submit'])('keeps the scope after a manual pick or deep link (%s)', async action => {
-      render(<RestoreWizard initialSnapshotId={action === 'device' ? 'part' : undefined} />);
+      render(<RestoreWizard orgId="org-1" initialSnapshotId={action === 'device' ? 'part' : undefined} />);
       const select = await screen.findByTestId('restore-device-select');
       if (action !== 'device') {
         fireEvent.change(select, { target: { value: 'a' } });
@@ -105,7 +107,7 @@ describe('RestoreWizard', () => {
         return makeJsonResponse({ data: [] });
       }).mockResolvedValueOnce(makeJsonResponse({ data: [partial, complete] }));
       // StrictMode runs the mount effect twice, giving us two real list reads.
-      render(<StrictMode><RestoreWizard /></StrictMode>);
+      render(<StrictMode><RestoreWizard orgId="org-1" /></StrictMode>);
       await screen.findByTestId('seed-restore-notice');
       await pickFile();
       click(/Review/i);
@@ -124,7 +126,7 @@ describe('RestoreWizard', () => {
       if (String(input).includes('seed-series')) return makeJsonResponse({}, false);
       return makeJsonResponse({ data: [] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     expect(await screen.findByTestId('seed-restore-notice')).toHaveTextContent('Incomplete backup');
     expect(screen.queryByTestId('seed-folders-toggle')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
@@ -146,7 +148,7 @@ describe('RestoreWizard', () => {
       ] });
       return makeJsonResponse({ data: [] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     const partial = await screen.findByRole('button', { name: /Earlier.*Incomplete backup/ });
     expect(screen.queryByTestId('seed-restore-notice')).toBeNull();
     fireEvent.click(partial);
@@ -174,7 +176,7 @@ describe('RestoreWizard', () => {
       if (input === '/backup/restore') return makeJsonResponse({ code, error: 'Server refusal' }, false, 409);
       return makeJsonResponse({ data: [] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Earlier');
     for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
     fireEvent.click(screen.getByRole('button', { name: /Start restore/i }));
@@ -271,7 +273,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
 
     await screen.findByText('Restore Wizard');
     expect(await screen.findByText('Recent restore history')).toBeTruthy();
@@ -323,7 +325,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
     for (let index = 0; index < 4; index += 1) {
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
@@ -370,7 +372,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
     for (let index = 0; index < 4; index += 1) {
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
@@ -419,7 +421,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
     for (let index = 0; index < 4; index += 1) {
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
@@ -449,7 +451,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({ data: [] });
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Server snapshot');
     const labels = screen.getAllByTestId('snapshot-integrity-badge').map((el) => el.textContent);
     expect(labels).toEqual(['Not verified', 'Verified']);
@@ -468,7 +470,7 @@ describe('RestoreWizard', () => {
       }
       return makeJsonResponse({ data: [] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Server snapshot');
     for (let index = 0; index < 4; index += 1) {
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
@@ -511,7 +513,7 @@ describe('RestoreWizard', () => {
       }
       return makeJsonResponse({ data: [] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Server snapshot');
     const hints = screen.getAllByTestId('snapshot-second-factor-hint');
     expect(hints).toHaveLength(1);
@@ -529,7 +531,7 @@ describe('RestoreWizard', () => {
       }
       return makeJsonResponse({ data: [{ id: 'snap-1', label: 'Server snapshot' }] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     expect(await screen.findAllByText('Restore detail')).toHaveLength(2);
   });
 
@@ -549,7 +551,7 @@ describe('RestoreWizard', () => {
       }
       return makeJsonResponse({ data: [] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Latest restore job');
     const summary = screen.getByTestId('restore-job-summary');
     expect(summary.textContent).toContain('DC01');
@@ -576,7 +578,7 @@ describe('RestoreWizard', () => {
       }
       return makeJsonResponse({ data: [] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Latest restore job');
     expect(screen.getByTestId('restore-job-restored-to').textContent).toBe(`Files written to: ${staging}`);
   });
@@ -594,7 +596,7 @@ describe('RestoreWizard', () => {
       }
       return makeJsonResponse({ data: [] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Latest restore job');
     expect(screen.queryByTestId('restore-job-restored-to')).toBeNull();
   });
@@ -613,7 +615,7 @@ describe('RestoreWizard', () => {
       }
       return makeJsonResponse({ data: [] });
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Latest restore job');
     fireEvent.click(screen.getByRole('button', { name: /copy command id/i }));
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({ type: 'error', message: 'Could not copy the command ID' }));
@@ -624,6 +626,27 @@ describe('RestoreWizard', () => {
     await goToReview('unattested');
     expect(screen.getByTestId('restore-review-second-factor-note').getAttribute('data-tone')).toBe('info');
     expect(screen.queryByTestId('snapshot-second-factor-hint')).toBeNull();
+  });
+
+  it('names the device of the snapshot when a restore is cancelled before the first poll', async () => {
+    const created = { id: 'restore-2', snapshotId: 'snap-1', deviceId: 'device-1', status: 'pending', restoreType: 'full' };
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'snap-1', deviceId: 'device-1', label: 'Server snapshot', deviceName: 'RECEPTION-PC' },
+        { id: 'snap-2', deviceId: 'device-2', label: 'Other snapshot', deviceName: 'ACCOUNTING-02' },
+      ] });
+      if (url === '/backup/restore?limit=6') return makeJsonResponse({ data: [] });
+      if (url === '/backup/restore' && init?.method === 'POST') return makeJsonResponse(created);
+      return makeJsonResponse({ data: [] });
+    });
+    render(<RestoreWizard orgId="org-1" />);
+    fireEvent.change(await screen.findByTestId('restore-device-select'), { target: { value: 'device-1' } });
+    for (let index = 0; index < 4; index += 1) fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Start restore/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Cancel restore/i }));
+    expect(screen.getByTestId('restore-cancel-dialog')).toHaveTextContent('RECEPTION-PC');
+    expect(screen.queryByText(/Unknown device/)).toBeNull();
   });
 
   it('cancels a queued restore from the Latest restore job panel', async () => {
@@ -658,10 +681,16 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
 
     const cancel = await screen.findByRole('button', { name: /Cancel restore/i });
     fireEvent.click(cancel);
+    // F28: it asks first, names the device and says what stays behind.
+    const dialog = screen.getByTestId('restore-cancel-dialog');
+    expect(dialog).toHaveTextContent('Cancel the restore on FRONT-DESK-01?');
+    expect(dialog).toHaveTextContent('Files that were already written stay on the device');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/cancel'))).toBe(false);
+    fireEvent.click(screen.getByTestId('restore-cancel-confirm'));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/backup/restore/restore-2/cancel', expect.objectContaining({ method: 'POST' }))
@@ -695,8 +724,9 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Cancel restore/i }));
+    fireEvent.click(screen.getByTestId('restore-cancel-confirm'));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
       type: 'warning',
@@ -721,7 +751,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     expect(await screen.findByText(new RegExp(`^${label} ·`))).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Cancel restore/i })).toBeNull();
   });
@@ -737,7 +767,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Latest restore job');
     expect(screen.queryByRole('button', { name: /Cancel restore/i })).toBeNull();
   });
@@ -777,7 +807,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
 
     await screen.findByText('Restore Wizard');
 
@@ -789,6 +819,125 @@ describe('RestoreWizard', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Device is offline, cannot execute command')).toBeTruthy();
+    });
+  });
+
+  describe('a start whose answer is lost', () => {
+    const page = (status: number): Response =>
+      ({ ok: status < 400, status, statusText: '', json: async () => { throw new SyntaxError('Unexpected token <'); } }) as unknown as Response;
+    const lost: Array<[string, () => Response | Promise<Response>]> = [
+      ['the connection was lost', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['a proxy sent its page with 502', () => page(502)],
+      ['a proxy sent its page with 200', () => page(200)],
+    ];
+    let answer: () => Response | Promise<Response>;
+    let history: object[];
+    const posts = () => fetchMock.mock.calls.filter(([url, init]) => url === '/backup/restore' && init?.method === 'POST');
+    beforeEach(() => {
+      HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
+      HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) { this.removeAttribute('open'); });
+      history = [];
+      fetchMock.mockImplementation(async (input, init) => {
+        if (input === '/backup/snapshots') return makeJsonResponse({ data: [{ id: 'snap-1', label: 'Nightly', deviceName: 'SRV01' }] });
+        if (input === '/backup/restore' && init?.method === 'POST') return answer();
+        return makeJsonResponse({ data: input === '/backup/restore?limit=6' ? history : [] });
+      });
+    });
+    const start = () => screen.getByRole('button', { name: /Start restore/i });
+    const review = async (orgId = 'org-1') => {
+      render(<RestoreWizard orgId={orgId} />);
+      await screen.findByText('Restore Wizard');
+      fireEvent.click(screen.getByRole('button', { name: /Review/i }));
+    };
+
+    it.each(lost)('is not called a failure when %s, and Start comes back only after a yes', async (_name, response) => {
+      answer = response;
+      await review();
+      fireEvent.click(start());
+      const notice = await screen.findByTestId('restore-start-unknown');
+      expect(notice).toHaveTextContent('it is not known whether it started');
+      expect(notice).toHaveTextContent('SRV01');
+      expect(screen.queryByTestId('restore-refusal')).toBeNull();
+      expect(showToastMock.mock.calls.map(([toast]) => toast.message)).toEqual([expect.stringContaining('not known whether the restore started')]);
+      expect(start()).toBeDisabled();
+      // The history is read again, and one click away.
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/backup/restore?limit=6').length).toBeGreaterThan(1);
+      fireEvent.click(screen.getByTestId('restore-start-unknown-history'));
+      expect(scrollWithinNearest).toHaveBeenCalled();
+      expect((await screen.findAllByText('No restore history yet.')).length).toBeGreaterThan(0);
+
+      fireEvent.click(screen.getByTestId('restore-start-unknown-allow'));
+      expect(screen.getByTestId('restore-start-unknown-dialog')).toHaveTextContent('overwrites what was changed since the first');
+      expect(start()).toBeDisabled();
+      fireEvent.click(screen.getByTestId('restore-start-unknown-confirm'));
+      expect(start()).toBeEnabled();
+      expect(screen.queryByTestId('restore-start-unknown')).toBeNull();
+      expect(posts()).toHaveLength(1);
+    });
+
+    it('stays off when the wizard is left and opened again, only in its organization', async () => {
+      answer = lost[0]![1];
+      await review();
+      fireEvent.click(start());
+      await screen.findByTestId('restore-start-unknown');
+      cleanup();
+      await review('org-2');
+      expect(screen.queryByTestId('restore-start-unknown')).toBeNull();
+      expect(start()).toBeEnabled();
+      cleanup();
+      await review();
+      expect(screen.getByTestId('restore-start-unknown')).toBeTruthy();
+      expect(start()).toBeDisabled();
+    });
+
+    it('is off while a start from before still waits, and on again when its answer comes', async () => {
+      let settle!: (r: Response) => void;
+      answer = () => new Promise<Response>((resolve) => { settle = resolve; });
+      await review();
+      fireEvent.click(start());
+      cleanup();
+      await review();
+      expect(start()).toBeDisabled();
+      // Nothing is lost yet, so there is nothing to release.
+      expect(screen.getByTestId('restore-start-unknown')).toHaveTextContent('Waiting for the answer');
+      expect(screen.queryByTestId('restore-start-unknown-allow')).toBeNull();
+      await act(async () => settle(makeJsonResponse({ error: 'Device is offline' }, false, 409)));
+      expect(start()).toBeEnabled();
+      expect(screen.queryByTestId('restore-start-unknown')).toBeNull();
+    });
+
+    it('drops an open confirmation prompt when another restore is started', async () => {
+      const stepUp = { operation: 'backup_unattested_restore', method: 'confirm', reason: 'unattested', resource: {} };
+      answer = () => makeJsonResponse({ error: 'x', code: 'STEP_UP_REQUIRED', stepUp }, false, 403);
+      await review();
+      fireEvent.click(start());
+      await screen.findByTestId('unattested-restore-stepup-confirm');
+      answer = lost[0]![1];
+      fireEvent.click(start());
+      await screen.findByTestId('restore-start-unknown');
+      expect(screen.queryByTestId('unattested-restore-stepup-confirm')).toBeNull();
+    });
+
+    it('stays a failure when the API itself refused it with 502', async () => {
+      answer = () => makeJsonResponse({ error: 'Command bus unavailable', code: 'dispatch_refused' }, false, 502);
+      await review();
+      fireEvent.click(start());
+      expect(await screen.findByTestId('restore-refusal')).toHaveTextContent('Command bus unavailable');
+      expect(start()).toBeEnabled();
+    });
+
+    it('closes the confirmation prompt, so that it cannot send the restore again', async () => {
+      const stepUp = { operation: 'backup_unattested_restore', method: 'confirm', reason: 'unattested', resource: {} };
+      answer = () => makeJsonResponse({ error: 'x', code: 'STEP_UP_REQUIRED', stepUp }, false, 403);
+      await review();
+      fireEvent.click(start());
+      const confirm = await screen.findByTestId('unattested-restore-stepup-confirm');
+      expect(screen.queryByTestId('restore-start-unknown')).toBeNull();
+      answer = lost[0]![1];
+      fireEvent.click(confirm);
+      await screen.findByTestId('restore-start-unknown');
+      await waitFor(() => expect(screen.queryByTestId('unattested-restore-stepup')).toBeNull());
+      expect(posts()).toHaveLength(2);
     });
   });
 
@@ -840,7 +989,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
 
     await screen.findByText('Latest restore job');
     expect(screen.getAllByText('running').length).toBeGreaterThan(0);
@@ -877,7 +1026,7 @@ describe('RestoreWizard', () => {
       }
       return makeJsonResponse({}, false, 404);
     });
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Latest restore job');
   };
 
@@ -924,7 +1073,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
 
     for (let index = 0; index < 3; index += 1) {
@@ -962,7 +1111,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
 
     for (let index = 0; index < 4; index += 1) {
@@ -1001,7 +1150,7 @@ describe('RestoreWizard', () => {
     });
 
     render(
-      <RestoreWizard
+      <RestoreWizard orgId="org-1"
         initialSnapshotId="snap-2"
         initialSelectedPaths={['/Documents/report.txt']}
       />
@@ -1038,7 +1187,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
 
     expect(await screen.findByText('1.10 GB')).toBeTruthy();
@@ -1061,7 +1210,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Server snapshot');
 
     expect(screen.queryByText('Ready')).toBeNull();
@@ -1081,7 +1230,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     const label = await screen.findByText('Server snapshot');
 
     const meta = label.previousElementSibling as HTMLElement;
@@ -1107,7 +1256,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
 
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
@@ -1132,7 +1281,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
     for (let index = 0; index < 3; index += 1) {
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
@@ -1168,7 +1317,7 @@ describe('RestoreWizard', () => {
     });
 
     async function chooseDestination(path: string) {
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       await screen.findByText('Restore Wizard');
       for (let index = 0; index < 3; index += 1) {
         fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
@@ -1251,7 +1400,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
 
     for (let index = 0; index < 3; index += 1) {
@@ -1282,7 +1431,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     await screen.findByText('Restore Wizard');
 
     for (let index = 0; index < 4; index += 1) {
@@ -1338,7 +1487,7 @@ describe('RestoreWizard', () => {
 
     it('names each device in the picker and on the chosen device\'s snapshot card', async () => {
       mockApi([]);
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       const select = await screen.findByTestId('restore-device-select');
       // #9627: devices are picked first; the cards list one device at a time.
       expect(screen.getByRole('option', { name: 'FRONT-DESK-01 (1 snapshot)' })).toBeTruthy();
@@ -1350,7 +1499,7 @@ describe('RestoreWizard', () => {
     it('titles history rows with the device, not the restore job UUID', async () => {
       const row = historyRow({});
       mockApi([row]);
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       await screen.findByText('Restore Wizard');
       await waitFor(() => expect(screen.getAllByText(/FRONT-DESK-01/).length).toBeGreaterThan(0));
       expect(screen.queryByText(row.id)).toBeNull();
@@ -1361,7 +1510,7 @@ describe('RestoreWizard', () => {
         historyRow({ id: 'r-vm', restoreMode: 'vm' }),
         historyRow({ id: 'r-ib', restoreMode: 'instant_boot' }),
       ]);
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       await screen.findByText('Restore Wizard');
       expect((await screen.findAllByText(/Restore as VM/i)).length).toBeGreaterThan(0);
       expect(screen.getAllByText(/Instant boot/i).length).toBeGreaterThan(0);
@@ -1369,7 +1518,7 @@ describe('RestoreWizard', () => {
 
     it('does not dump the raw result payload JSON', async () => {
       mockApi([historyRow({})]);
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       await screen.findByText('Restore Wizard');
       await waitFor(() => expect(screen.getAllByText(/FRONT-DESK-01/).length).toBeGreaterThan(0));
       expect(screen.queryByText('Result payload')).toBeNull();
@@ -1378,7 +1527,7 @@ describe('RestoreWizard', () => {
 
     it('uses the singular for a single selected file on Review', async () => {
       mockApi([], [{ name: 'a.txt', path: '/a.txt', type: 'file', sizeBytes: 1 }]);
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       fireEvent.change(await screen.findByTestId('restore-device-select'), { target: { value: 'device-1' } });
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
       fireEvent.click(screen.getByRole('button', { name: /Selective Restore/i }));
@@ -1411,7 +1560,7 @@ describe('RestoreWizard', () => {
       });
     };
     const openSelectStep = async () => {
-      render(<RestoreWizard initialSnapshotId="snap-1" />);
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="snap-1" />);
       await screen.findByText('Restore Wizard');
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
       fireEvent.click(screen.getByRole('button', { name: /Selective Restore/i }));
@@ -1484,7 +1633,7 @@ describe('RestoreWizard', () => {
     it('shows the history error with Retry in place of the history', async () => {
       let broken = true;
       answers(() => makeJsonResponse({ data: [] }), () => (broken ? makeJsonResponse({}, false) : makeJsonResponse({ data: [row('r1', 'completed')] })));
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       const failed = await screen.findByTestId('restore-history-error');
       expect(screen.queryByText(/No restore history yet/)).toBeNull();
       broken = false;
@@ -1499,7 +1648,7 @@ describe('RestoreWizard', () => {
         () => (broken ? makeJsonResponse({}, false) : makeJsonResponse({ data: [{ name: 'a.txt', path: '/a.txt', type: 'file' }] })),
         () => makeJsonResponse({ data: [] }),
       );
-      render(<RestoreWizard initialSnapshotId="snap-1" />);
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="snap-1" />);
       await screen.findByText('Restore Wizard');
       fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
       fireEvent.click(screen.getByRole('button', { name: /Selective Restore/i }));
@@ -1518,7 +1667,7 @@ describe('RestoreWizard', () => {
         failed: 'destructive', running: 'running', pending: 'running', something_new: 'warning',
       };
       answers(() => makeJsonResponse({ data: [] }), () => makeJsonResponse({ data: Object.keys(tones).map((status) => row(status, status)) }));
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       for (const [status, tone] of Object.entries(tones)) {
         expect(await screen.findByTestId(`restore-history-status-${status}`)).toHaveAttribute('data-tone', tone);
       }
@@ -1554,7 +1703,7 @@ describe('RestoreWizard', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<RestoreWizard initialSnapshotId="snap-1" initialSelectedPaths={['root.txt']} />);
+    render(<RestoreWizard orgId="org-1" initialSnapshotId="snap-1" initialSelectedPaths={['root.txt']} />);
     await screen.findByText('Restore Wizard');
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
@@ -1593,7 +1742,7 @@ describe('RestoreWizard', () => {
     });
 
     it('preselects no snapshot and lists none until a device is chosen', async () => {
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       const select = await screen.findByTestId('restore-device-select');
 
       expect((select as HTMLSelectElement).value).toBe('');
@@ -1605,7 +1754,7 @@ describe('RestoreWizard', () => {
     });
 
     it('lists only the chosen device\'s snapshots and names the device on Review', async () => {
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       fireEvent.change(await screen.findByTestId('restore-device-select'), { target: { value: 'dev-a' } });
 
       const dcCard = screen.getByRole('button', { name: /DC nightly/i });
@@ -1621,7 +1770,7 @@ describe('RestoreWizard', () => {
     });
 
     it('switching device drops the previous device\'s snapshot', async () => {
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       const select = await screen.findByTestId('restore-device-select');
       fireEvent.change(select, { target: { value: 'dev-a' } });
       expect(screen.getByRole('button', { name: /DC nightly/i }).className).toContain('border-primary');
@@ -1642,7 +1791,7 @@ describe('RestoreWizard', () => {
         if (url === '/backup/restore?limit=6') return makeJsonResponse({ data: [] });
         return makeJsonResponse({ data: [] });
       });
-      render(<RestoreWizard initialSnapshotId="snap-gone" initialSelectedPaths={['/a.txt']} />);
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="snap-gone" initialSelectedPaths={['/a.txt']} />);
       const select = await screen.findByTestId('restore-device-select');
 
       expect((select as HTMLSelectElement).value).toBe('');
@@ -1665,7 +1814,7 @@ describe('RestoreWizard', () => {
         }
         return makeJsonResponse({ data: [] });
       });
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       const select = await screen.findByTestId('restore-device-select');
       fireEvent.change(select, { target: { value: 'dev-b' } });
       fireEvent.click(screen.getByRole('button', { name: /FS older/i }));
@@ -1685,7 +1834,7 @@ describe('RestoreWizard', () => {
     });
 
     it('selects nothing for a carried snapshot no longer listed in a multi-device org', async () => {
-      render(<RestoreWizard initialSnapshotId="snap-gone" />);
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="snap-gone" />);
       const select = await screen.findByTestId('restore-device-select');
 
       expect((select as HTMLSelectElement).value).toBe('');
@@ -1700,7 +1849,7 @@ describe('RestoreWizard', () => {
         if (url === '/backup/restore?limit=6') return makeJsonResponse({ data: [] });
         return makeJsonResponse({ data: [] });
       });
-      render(<RestoreWizard />);
+      render(<RestoreWizard orgId="org-1" />);
       const select = await screen.findByTestId('restore-device-select');
 
       expect((select as HTMLSelectElement).value).toBe('dev-b');
@@ -1709,7 +1858,7 @@ describe('RestoreWizard', () => {
     });
 
     it('clears carried selective paths when the operator switches to another device', async () => {
-      render(<RestoreWizard initialSnapshotId="snap-b1" initialSelectedPaths={['/Documents/report.txt']} />);
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="snap-b1" initialSelectedPaths={['/Documents/report.txt']} />);
       const select = await screen.findByTestId('restore-device-select');
       fireEvent.change(select, { target: { value: 'dev-a' } });
 
@@ -1721,7 +1870,7 @@ describe('RestoreWizard', () => {
     });
 
     it('scopes to the device of a snapshot carried in from SnapshotBrowser', async () => {
-      render(<RestoreWizard initialSnapshotId="snap-b1" />);
+      render(<RestoreWizard orgId="org-1" initialSnapshotId="snap-b1" />);
       const select = await screen.findByTestId('restore-device-select');
 
       expect((select as HTMLSelectElement).value).toBe('dev-b');
@@ -1754,7 +1903,7 @@ describe('RestoreWizard folder selection (#9628)', () => {
   };
 
   const openSelectStep = async (initialSelectedPaths?: string[]) => {
-    render(<RestoreWizard initialSnapshotId="snap-1" initialSelectedPaths={initialSelectedPaths} />);
+    render(<RestoreWizard orgId="org-1" initialSnapshotId="snap-1" initialSelectedPaths={initialSelectedPaths} />);
     await screen.findByText('Restore Wizard');
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
     if (!initialSelectedPaths) fireEvent.click(screen.getByRole('button', { name: /Selective Restore/i }));
