@@ -3,6 +3,7 @@ package userhelper
 import (
 	"os"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
@@ -12,6 +13,10 @@ import (
 // The helper's own permission message, used while the agent does not show the
 // notice (tccLoopPolicy.remindPermissions): one first-run dialog per user,
 // then a notification at each check while anything is missing (#15070).
+
+// permissionDialogShown is set once this process has shown the dialog. The
+// marker file bounds it per user; this bounds it when that cannot be written.
+var permissionDialogShown atomic.Bool
 
 type guidanceKind int
 
@@ -75,19 +80,20 @@ func (l *tccCheckLoop) showGuidance(status *ipc.TCCStatus) {
 	missing := macperm.Missing(*status)
 	// `breeze-agent user-helper` and the login-window helper serve nobody who
 	// could be asked for the other two.
-	if !l.policy.needsScreenAndInput || normalizedDesktopContext(l.desktopContext) != ipc.DesktopContextUserSession {
+	if !l.policy.needsScreenAndInput || !l.inUserSession() {
 		missing = macperm.WithoutMacOSDialogs(missing)
 	}
 	_, err := os.Stat(l.markers.dialogShown)
-	kind, named := decideGuidance(missing, l.macOSDialogsHadTime(missing, now), !os.IsNotExist(err))
+	kind, named := decideGuidance(missing, l.macOSDialogsHadTime(missing, now), !os.IsNotExist(err) || permissionDialogShown.Load())
 	switch kind {
 	case guidanceDialog:
 		// Marked first: the dialog blocks this loop, and one started
 		// meanwhile (a reconnect) must not open a second.
 		if err := os.WriteFile(l.markers.dialogShown, []byte(now.UTC().Format(time.RFC3339)), 0600); err != nil {
-			log.Warn("failed to write TCC prompt marker — user may see repeated dialogs",
+			log.Warn("failed to write TCC prompt marker — the dialog returns when the helper restarts",
 				"path", l.markers.dialogShown, "error", err.Error())
 		}
+		permissionDialogShown.Store(true)
 		log.Info("showing the permission dialog", "missing", named)
 		showTCCDialogFn(named)
 	case guidanceReminder:

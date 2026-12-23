@@ -172,8 +172,9 @@ func (l *tccCheckLoop) check() {
 		return
 	}
 
-	// macOS's own Accessibility dialog, at a moment macOS can show it.
-	if l.policy.promptAccessibility && !status.Accessibility && !accessibilityDenialIsStale(diagnosis) {
+	// macOS's own Accessibility dialog, at a moment macOS can show it and
+	// where somebody can answer it.
+	if l.policy.promptAccessibility && l.inUserSession() && !status.Accessibility && !accessibilityDenialIsStale(diagnosis) {
 		l.askForAccessibility()
 	}
 	if l.accessibilityMissing && status.Accessibility {
@@ -194,6 +195,11 @@ func (l *tccCheckLoop) check() {
 	}
 	l.wasAllGranted = l.allGranted
 	l.firstCheck = false
+}
+
+// inUserSession is false for the login-window helper, which nobody can answer.
+func (l *tccCheckLoop) inUserSession() bool {
+	return normalizedDesktopContext(l.desktopContext) == ipc.DesktopContextUserSession
 }
 
 // askForAccessibility raises macOS's Accessibility dialog when it is due.

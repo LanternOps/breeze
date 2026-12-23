@@ -49,6 +49,11 @@ func newFakeMac(t *testing.T, st ipc.TCCStatus) *fakeMac {
 		return accessReport(m.st.ScreenRecording && m.st.ScreenRecordingState == "granted", m.st.ScreenRecordingState == "unknown")
 	}
 	origRead, origAX, origDialog, origNotify := readTCCStatusFn, requestAccessibilityFn, showTCCDialogFn, tccNotifyFn
+	origDiag := tccDiagnoseFn
+	// Otherwise every simulated check on a Mac would diagnose the real one.
+	tccDiagnoseFn = func([]tccdiag.Service) tccdiag.Diagnosis {
+		return tccdiag.Diagnosis{Verdict: tccdiag.VerdictNotGranted}
+	}
 	readTCCStatusFn = func(string, bool) *ipc.TCCStatus { cp := m.st; return &cp }
 	requestAccessibilityFn = func() bool { m.axAsked = append(m.axAsked, m.now); return m.st.Accessibility }
 	showTCCDialogFn = func(missing []string) { m.dialogs = append(m.dialogs, missing) }
@@ -56,7 +61,9 @@ func newFakeMac(t *testing.T, st ipc.TCCStatus) *fakeMac {
 	t.Cleanup(func() {
 		restore()
 		readTCCStatusFn, requestAccessibilityFn, showTCCDialogFn, tccNotifyFn = origRead, origAX, origDialog, origNotify
+		tccDiagnoseFn = origDiag
 		setAccessibilityPromptedForTest(false)
+		permissionDialogShown.Store(false)
 	})
 	return m
 }
@@ -71,6 +78,7 @@ func setAccessibilityPromptedForTest(v bool) {
 func (m *fakeMac) start(kind string, agentHandlesNotice bool) *tccCheckLoop {
 	m.t.Helper()
 	setAccessibilityPromptedForTest(false)
+	permissionDialogShown.Store(false)
 	helperEnd, agentEnd := net.Pipe()
 	m.t.Cleanup(func() { _ = helperEnd.Close(); _ = agentEnd.Close() })
 	agent := ipc.NewConn(agentEnd)
@@ -402,5 +410,30 @@ func TestAccessibilityNotAskedWhenTheDenialIsStale(t *testing.T) {
 	l.check()
 	if len(m.axAsked) != 1 {
 		t.Fatalf("asked %d times once it is really missing, want 1", len(m.axAsked))
+	}
+}
+
+// Without a usable marker the dialog must not open at every check: once per
+// process, then the reminders.
+func TestDialogOpensOncePerProcessWithoutAMarker(t *testing.T) {
+	m := newFakeMac(t, denied())
+	m.markers.dialogShown = filepath.Join(t.TempDir(), "gone", "marker")
+	m.run(m.startDesktop(), 3*time.Hour, tccFastCheckInterval)
+	if len(m.dialogs) != 1 {
+		t.Fatalf("the dialog opened %d times, want 1", len(m.dialogs))
+	}
+	if len(m.toasts) == 0 {
+		t.Fatal("no reminder after the dialog")
+	}
+}
+
+// Nobody can answer a permission dialog at the login window.
+func TestLoginWindowHelperDoesNotAskForAccessibility(t *testing.T) {
+	m := newFakeMac(t, denied())
+	l := m.startDesktop()
+	l.desktopContext = ipc.DesktopContextLoginWindow
+	m.run(l, 48*time.Hour, 10*time.Minute)
+	if len(m.axAsked) != 0 {
+		t.Fatalf("asked %d times at the login window", len(m.axAsked))
 	}
 }
