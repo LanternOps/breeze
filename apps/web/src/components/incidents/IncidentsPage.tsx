@@ -250,7 +250,7 @@ export default function IncidentsPage() {
                             <IncidentDeviceLink deviceId={row.deviceId} name={deviceNameOf(row.deviceId)} />
                             {isTracked && (
                               <span className="block text-xs text-muted-foreground">
-                                {t('longTail.incidents.IncidentsPage.firstAffectedDevice')}
+                                {t('longTail.incidents.IncidentsPage.anAffectedDevice')}
                               </span>
                             )}
                           </>

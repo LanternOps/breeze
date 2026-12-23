@@ -2512,7 +2512,7 @@
         "pagination": "Page {{page}} of {{totalPages}} ({{total}} total)",
         "previous": "Previous",
         "genericEdrProvider": "EDR provider",
-        "firstAffectedDevice": "First affected device"
+        "anAffectedDevice": "An affected device"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2560,8 +2560,8 @@
           "hash": "Hash"
         },
         "affectedDevices": {
-          "heading": "Affected devices ({{total}})",
-          "none": "No affected device is recorded for this incident.",
+          "heading": "Affected devices you can see ({{total}})",
+          "none": "There is no affected device that you can see for this incident.",
           "shownOfTotal": "Showing {{shown}} of {{total}}",
           "showMore": "Show more"
         }

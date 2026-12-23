@@ -28,6 +28,7 @@ type ThreatStatus = "active" | "quarantined" | "removed";
 type ThreatDetailData = {
   id: string;
   deviceId: string;
+  orgId?: string;
   deviceName: string;
   deviceDisplayName?: string | null;
   name: string;
@@ -75,6 +76,8 @@ const readRelated = async (
   try {
     const res = await fetchWithAuth(
       `/security/threats/${encodeURIComponent(threat.deviceId)}?limit=100`,
+      // Not the selected organization: that one can leave this device's threats out.
+      threat.orgId ? { orgIdOverride: threat.orgId } : {},
     );
     throwIfNotOk(res);
     const payload = await res.json();
@@ -82,10 +85,14 @@ const readRelated = async (
     const rows = payload.data as ThreatDetailData[];
     const items = rows.filter((item) => item.id !== threat.id);
     const total = payload.pagination?.total;
-    // This threat is one of the device's own, so the rest is one fewer.
+    // This threat is one of the device's own, so the rest is one fewer. A list
+    // that does not count even this one says nothing about the others.
     return {
       items,
-      total: typeof total === "number" ? Math.max(total - 1, items.length) : null,
+      total:
+        typeof total === "number" && total > 0
+          ? Math.max(total - 1, items.length)
+          : null,
     };
   } catch (err) {
     console.error("[ThreatDetail] related threats:", err);

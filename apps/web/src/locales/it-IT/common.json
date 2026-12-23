@@ -2512,7 +2512,7 @@
         "pagination": "Pagina {{page}} di {{totalPages}} ({{total}} totale)",
         "previous": "Precedente",
         "genericEdrProvider": "Provider EDR",
-        "firstAffectedDevice": "Primo dispositivo interessato"
+        "anAffectedDevice": "Un dispositivo interessato"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2560,8 +2560,8 @@
           "hash": "Hash"
         },
         "affectedDevices": {
-          "heading": "Dispositivi interessati ({{total}})",
-          "none": "Nessun dispositivo interessato è registrato per questo incidente.",
+          "heading": "Dispositivi interessati che può vedere ({{total}})",
+          "none": "Per questo incidente non c'è alcun dispositivo interessato che può vedere.",
           "shownOfTotal": "Mostrati {{shown}} di {{total}}",
           "showMore": "Mostra altri"
         }

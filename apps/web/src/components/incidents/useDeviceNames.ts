@@ -21,8 +21,9 @@ async function readNames(ids: string[]): Promise<Map<string, string>> {
 
 /**
  * The names of devices an incident answer knows only by id. An id is asked for
- * once. `undefined`: not answered yet. `null`: no name to be had (the lookup
- * failed, or it left the device out).
+ * once, and again with the next list when its lookup failed. `undefined`: not
+ * answered yet. `null`: no name to be had (the lookup failed, or it left the
+ * device out).
  */
 export function useDeviceNames(ids: readonly string[]): (id: string) => string | null | undefined {
   const [names, setNames] = useState<ReadonlyMap<string, string | null>>(new Map());
@@ -49,6 +50,7 @@ export function useDeviceNames(ids: readonly string[]): (id: string) => string |
         (found) => settle(batch, found),
         (err: unknown) => {
           console.warn('[useDeviceNames] device names could not be read:', err);
+          batch.forEach((id) => askedRef.current.delete(id));
           settle(batch, new Map());
         },
       );

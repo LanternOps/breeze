@@ -919,7 +919,7 @@
     "topDrivers": "Top-Fahrer",
     "trainingCompletion": "Abschluss der Ausbildung",
     "truePositive": "Wirklich positiv",
-    "truePositiveLabelSaved": "Label „Echt positiv“ für {{name}} gespeichert",
+    "truePositiveLabelSaved": "Label „Wirklich positiv“ für {{name}} gespeichert",
     "userRisk": "Benutzerrisiko",
     "userRiskScoringIsDisabledForThis": "Die Benutzerrisikobewertung ist für diese Organisation deaktiviert.",
     "factors": {
@@ -997,8 +997,8 @@
     "severityFilterLabel": "Schweregrad",
     "statusFilterLabel": "Bedrohungsstatus",
     "categoryFilterLabel": "Kategorie",
-    "quarantineSent": "Quarantäne angefordert, warten auf das Gerät",
-    "removalSent": "Entfernung angefordert, warten auf das Gerät",
+    "quarantineSent": "Quarantäne angefordert, vom Gerät noch nicht bestätigt",
+    "removalSent": "Entfernung angefordert, vom Gerät noch nicht bestätigt",
     "quarantineSentCount_one": "Quarantäne für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
     "quarantineSentCount_other": "Quarantäne für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
     "removalSentCount_one": "Entfernung für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
@@ -1058,8 +1058,8 @@
       "pageOf": "Seite {{page}} von {{totalPages}}"
     },
     "export": {
-      "limit": "Ein Export enthält die neuesten {{limit}} dieser {{total}} Anforderungen. Grenzen Sie die Filter ein, um den Rest zu exportieren.",
-      "partial": "{{exported}} von {{total}} Anforderungen exportiert. Die älteren sind nicht in der Datei."
+      "limit": "Ein Export enthält die neuesten {{limit}} dieser {{total}} Anfragen. Grenzen Sie die Filter ein, um den Rest zu exportieren.",
+      "partial": "{{exported}} von {{total}} Anfragen exportiert. Die älteren sind nicht in der Datei."
     }
   },
   "pamPamOverviewTab": {
@@ -1097,10 +1097,10 @@
     "recent": {
       "title": "Aktuelle Entscheidungen",
       "empty": "Noch keine entschiedenen Anträge.",
-      "amongNewest_one": "In der neuesten Anforderung",
-      "amongNewest_other": "Unter den {{count}} neuesten Anforderungen",
-      "noneAmongNewest_one": "Die neueste Anforderung ist noch nicht entschieden.",
-      "noneAmongNewest_other": "Keine der {{count}} neuesten Anforderungen ist bisher entschieden."
+      "amongNewest_one": "In der neuesten Anfrage",
+      "amongNewest_other": "Unter den {{count}} neuesten Anfragen",
+      "noneAmongNewest_one": "Die neueste Anfrage ist noch nicht entschieden.",
+      "noneAmongNewest_other": "Keine der {{count}} neuesten Anfragen ist bisher entschieden."
     },
     "expires": {
       "expired": "abgelaufen"

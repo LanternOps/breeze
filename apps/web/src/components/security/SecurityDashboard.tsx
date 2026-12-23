@@ -530,9 +530,15 @@ export default function SecurityDashboard({
   const [overview, setOverview] = useState<SecurityOverview | null>(null);
   const [vulnerabilities, setVulnerabilities] =
     useState<VulnerabilitySummary | null>(null);
-  const [adminReporting, setAdminReporting] = useState<AdminReporting | null>(
-    null,
-  );
+  // Each answer keeps the organization it is about: a failed overview read keeps
+  // the earlier one on screen, and the counts must not be another organization's.
+  const [overviewOrgId, setOverviewOrgId] = useState<string | null>(null);
+  const [adminAnswer, setAdminAnswer] = useState<{
+    orgId: string | null;
+    reporting: AdminReporting;
+  } | null>(null);
+  const adminReporting =
+    adminAnswer?.orgId === overviewOrgId ? (adminAnswer?.reporting ?? null) : null;
   const [loading, setLoading] = useState(true);
   // Per-axis load outcome. Was a pair of booleans, which collapsed a 403 into
   // the same "failed" bit as a 500 and offered a Retry that could never
@@ -551,6 +557,7 @@ export default function SecurityDashboard({
   const fetchSecurityData = useCallback(async () => {
     const seq = ++requestSeq.current;
     const isCurrent = () => seq === requestSeq.current;
+    const orgId = useOrgStore.getState().currentOrgId ?? null;
     setLoading(true);
     const failures: { overview: LoadErrorKind; vulnerabilities: LoadErrorKind } =
       { overview: "none", vulnerabilities: "none" };
@@ -558,7 +565,10 @@ export default function SecurityDashboard({
       (async () => {
         try {
           const overviewData = await fetchJson("/security/dashboard");
-          if (isCurrent()) setOverview(normalizeOverview(overviewData));
+          if (isCurrent()) {
+            setOverview(normalizeOverview(overviewData));
+            setOverviewOrgId(orgId);
+          }
         } catch (err) {
           // Keep any previously loaded data on refresh failure rather than
           // clobbering the dashboard with fabricated zeros.
@@ -586,7 +596,7 @@ export default function SecurityDashboard({
         } catch (err) {
           console.warn("[SecurityDashboard] admin audit counts failed:", err);
         }
-        if (isCurrent()) setAdminReporting(reporting);
+        if (isCurrent()) setAdminAnswer(reporting && { orgId, reporting });
       })(),
     ]);
     if (!isCurrent()) return;
@@ -1359,7 +1369,7 @@ export default function SecurityDashboard({
                   <p className="text-sm font-semibold">
                     {t("securitySecurityDashboard.adminAccountAudit")}
                   </p>
-                  {overview && !noDeviceReportedAdmins && (
+                  {overview && (flaggedDevices > 0 || Boolean(adminReporting?.reported)) && (
                     <p className="text-xs text-muted-foreground">
                       {flaggedCountIsMinimum
                         ? t("securitySecurityDashboard.devicesFlaggedAtLeast", {

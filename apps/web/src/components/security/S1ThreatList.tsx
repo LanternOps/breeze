@@ -239,15 +239,17 @@ export default function S1ThreatList() {
               data-testid={`s1-threat-${action}-${threat.id}`}
               onClick={(event) => {
                 event.stopPropagation();
+                if (inFlightRef.current.has(inFlightKey(threat))) return;
                 setPendingAction({ threat, action });
               }}
-              disabled={deviceBusy}
+              // Not `disabled`: the question returns the focus to this button.
+              aria-disabled={deviceBusy}
               title={
                 deviceBusy
                   ? t("securityS1ThreatList.deviceRequestInFlight")
                   : undefined
               }
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
+              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {deviceBusy && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

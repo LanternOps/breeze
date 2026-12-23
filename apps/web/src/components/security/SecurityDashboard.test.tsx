@@ -339,6 +339,26 @@ describe('SecurityDashboard', () => {
       expect(el).not.toHaveTextContent('No weak admin accounts detected.');
       expect(el).toHaveTextContent('It is not known how many devices have reported their admin accounts.');
       expect(within(el).queryByText('0')).toBeNull();
+      expect(el).not.toHaveTextContent('0 devices flagged');
+    });
+
+    it('never puts the counts of one organization beside the devices of another', async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      routeAdmin(CAPPED.slice(0, 1), { totalDevices: 43, devicesWithIssues: 1, notReported: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('1 device flagged');
+
+      fetchWithAuth.mockImplementation((url: string) => {
+        if (url === '/security/dashboard') return Promise.reject(new Error('network'));
+        if (url.startsWith('/security/admin-audit')) {
+          return Promise.resolve(ok({ data: [], summary: { totalDevices: 80, devicesWithIssues: 37, notReported: 22 } }));
+        }
+        return Promise.resolve(ok(threatsPayload));
+      });
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      await screen.findByText(/couldn't be (loaded|refreshed)/i);
+      expect(el).not.toHaveTextContent('37 devices flagged');
+      expect(el).not.toHaveTextContent('22');
     });
   });
 

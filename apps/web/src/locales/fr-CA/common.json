@@ -2512,7 +2512,7 @@
         "pagination": "Page {{page}} de {{totalPages}} ({{total}} total)",
         "previous": "Précédent",
         "genericEdrProvider": "Fournisseur EDR",
-        "firstAffectedDevice": "Premier appareil concerné"
+        "anAffectedDevice": "Un appareil concerné"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2560,8 +2560,8 @@
           "hash": "Hachch"
         },
         "affectedDevices": {
-          "heading": "Appareils concernés ({{total}})",
-          "none": "Aucun appareil concerné n'est enregistré pour cet incident.",
+          "heading": "Appareils concernés que vous pouvez voir ({{total}})",
+          "none": "Aucun appareil concerné que vous puissiez voir pour cet incident.",
           "shownOfTotal": "Affichage de {{shown}} sur {{total}}",
           "showMore": "Afficher plus"
         }

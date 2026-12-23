@@ -188,11 +188,11 @@ describe('IncidentsPage names the device (F2)', () => {
     expect(new URL(lookups[0], 'http://x').searchParams.get('includeIds')).toBe(`${D1},${D2}`);
   });
 
-  it('opens the device, not the incident, from a tracked row, and says it is the first one', async () => {
+  it('opens the device, not the incident, from a tracked row, and says it is one of the affected ones', async () => {
     route([{ ...trackedRow, deviceId: D1 }], () => names([{ id: D1, hostname: 'WS-1', displayName: null }]));
     render(<IncidentsPage />);
     const link = await screen.findByRole('link', { name: 'WS-1' });
-    expect(await cell('i1')).toHaveTextContent('First affected device');
+    expect(await cell('i1')).toHaveTextContent('An affected device');
     fireEvent.click(link);
     expect(navigateTo).toHaveBeenCalledTimes(1);
     expect(navigateTo).toHaveBeenCalledWith(`/devices/${D1}`);

@@ -102,10 +102,11 @@ export default function VulnerabilitiesPage() {
   const [category, setCategory] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [acting, setActing] = useState(false);
-  // Requests sent from this page that the device has not carried out yet, by
-  // threat id. The server's answer has no such state, so a reload loses it.
+  // Requests sent from this page that the device has not confirmed, by threat id.
+  // It may also have refused or failed one: the list does not say. The server's answer has no such state, so a reload loses it.
   const [sent, setSent] = useState<Record<string, ThreatAction>>({});
   const abortRef = useRef<AbortController | null>(null);
+  const requestedPageRef = useRef(1);
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(timer);
@@ -118,6 +119,7 @@ export default function VulnerabilitiesPage() {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
+      requestedPageRef.current = page;
       try {
         const params = new URLSearchParams({ page: String(page), limit: "50" });
         if (debouncedSearch) params.set("search", debouncedSearch);
@@ -171,6 +173,10 @@ export default function VulnerabilitiesPage() {
     fetchData();
     return () => abortRef.current?.abort();
   }, [fetchData]);
+  // The filters stay usable while a batch goes out, so the read after it must be
+  // the one for the filters and page of that moment.
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
   const handleBulkAction = async (action: ThreatAction) => {
     if (acting) return;
     setActionError(undefined);
@@ -226,7 +232,7 @@ export default function VulnerabilitiesPage() {
           }),
         );
       }
-      void fetchData(pagination.page);
+      void fetchDataRef.current(requestedPageRef.current);
     } finally {
       setActing(false);
     }
@@ -494,6 +500,7 @@ export default function VulnerabilitiesPage() {
                     type="checkbox"
                     aria-label={t("securityVulnerabilitiesPage.selectAllThreats")}
                     checked={allSelected}
+                    disabled={acting}
                     ref={(el) => {
                       if (el) el.indeterminate = someSelected && !allSelected;
                     }}
@@ -541,6 +548,7 @@ export default function VulnerabilitiesPage() {
                           name: threat.name,
                         })}
                         checked={selectedIds.has(threat.id)}
+                        disabled={acting}
                         onChange={(e) => toggleOne(threat.id, e.target.checked)}
                         className="h-4 w-4 rounded border-border"
                       />
@@ -587,6 +595,7 @@ export default function VulnerabilitiesPage() {
                       name: threat.name,
                     })}
                     checked={selectedIds.has(threat.id)}
+                    disabled={acting}
                     onChange={(e) => toggleOne(threat.id, e.target.checked)}
                     className="mt-1 h-4 w-4 shrink-0 rounded border-border"
                   />

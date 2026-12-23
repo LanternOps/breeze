@@ -115,7 +115,7 @@ describe('IncidentDetailPage lists the affected devices (F1)', () => {
     const el = within(await section());
     expect(await el.findByRole('link', { name: 'WS-1' })).toHaveAttribute('href', `/devices/${uuid(1)}`);
     expect(el.getByRole('link', { name: 'WS-2' })).toHaveAttribute('href', `/devices/${uuid(2)}`);
-    expect(await section()).toHaveTextContent('Affected devices (2)');
+    expect(await section()).toHaveTextContent('Affected devices you can see (2)');
     expect(el.queryByRole('button')).toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe('IncidentDetailPage lists the affected devices (F1)', () => {
     const el = within(await section());
     await el.findByRole('link', { name: 'WS-10' });
     expect(el.getAllByRole('link')).toHaveLength(10);
-    expect(await section()).toHaveTextContent('Affected devices (75)');
+    expect(await section()).toHaveTextContent('Affected devices you can see (75)');
     expect(await section()).toHaveTextContent('Showing 10 of 75');
     fireEvent.click(el.getByRole('button', { name: 'Show more' }));
     await el.findByRole('link', { name: 'WS-60' });
@@ -141,7 +141,7 @@ describe('IncidentDetailPage lists the affected devices (F1)', () => {
   it('says that none is recorded when the answer has an empty list, and nothing when it has no list', async () => {
     route([]);
     const { unmount } = render(<IncidentDetailPage incidentId="inc-1" />);
-    expect(await section()).toHaveTextContent('No affected device is recorded for this incident.');
+    expect(await section()).toHaveTextContent('There is no affected device that you can see for this incident.');
     unmount();
     route(undefined);
     render(<IncidentDetailPage incidentId="inc-1" />);

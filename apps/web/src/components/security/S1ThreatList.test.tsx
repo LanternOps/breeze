@@ -386,23 +386,27 @@ describe('S1ThreatList asks before it acts on a device', () => {
     await waitFor(() => expect(actionCalls()).toHaveLength(1));
 
     for (const id of ['s1-threat-kill-t1', 's1-threat-rollback-t1', 's1-threat-quarantine-t2']) {
-      expect(desktop.getByTestId(id)).toBeDisabled();
+      expect(desktop.getByTestId(id)).toHaveAttribute('aria-disabled', 'true');
       expect(desktop.getByTestId(id)).toHaveAttribute('title', 'A request for this device is still being sent');
+      // The button keeps its focus and says why; a click opens no question.
+      fireEvent.click(desktop.getByTestId(id));
+      expect(screen.queryByTestId('s1-threat-action-dialog')).toBeNull();
     }
+    expect(actionCalls()).toHaveLength(1);
 
     // Another device is independent, and its request does not free the first one.
-    expect(desktop.getByTestId('s1-threat-kill-t3')).toBeEnabled();
+    expect(desktop.getByTestId('s1-threat-kill-t3')).toHaveAttribute('aria-disabled', 'false');
     fireEvent.click(desktop.getByTestId('s1-threat-kill-t3'));
     fireEvent.click(screen.getByTestId('s1-threat-action-confirm'));
     await waitFor(() => expect(actionCalls()).toHaveLength(2));
-    expect(desktop.getByTestId('s1-threat-kill-t1')).toBeDisabled();
+    expect(desktop.getByTestId('s1-threat-kill-t1')).toHaveAttribute('aria-disabled', 'true');
     settle[1](ok({ success: true }));
-    await waitFor(() => expect(desktop.getByTestId('s1-threat-kill-t3')).toBeEnabled());
-    expect(desktop.getByTestId('s1-threat-kill-t1')).toBeDisabled();
+    await waitFor(() => expect(desktop.getByTestId('s1-threat-kill-t3')).toHaveAttribute('aria-disabled', 'false'));
+    expect(desktop.getByTestId('s1-threat-kill-t1')).toHaveAttribute('aria-disabled', 'true');
 
     settle[0](ok({ success: true }));
-    await waitFor(() => expect(desktop.getByTestId('s1-threat-kill-t1')).toBeEnabled());
-    expect(desktop.getByTestId('s1-threat-quarantine-t2')).toBeEnabled();
+    await waitFor(() => expect(desktop.getByTestId('s1-threat-kill-t1')).toHaveAttribute('aria-disabled', 'false'));
+    expect(desktop.getByTestId('s1-threat-quarantine-t2')).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('frees the device again when the request fails', async () => {

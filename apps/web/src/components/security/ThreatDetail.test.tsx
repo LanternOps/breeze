@@ -160,6 +160,20 @@ describe('ThreatDetail', () => {
       expect(el).toHaveTextContent('No other threat was found among the threats of this device that were looked at. There may be more.');
     });
 
+    it('does not say "none" when the list does not even count this threat', async () => {
+      const el = await show(listOf([], 0));
+      expect(el).not.toHaveTextContent('No related threats.');
+      expect(el).toHaveTextContent('There may be more.');
+    });
+
+    it('reads the list in the organization of the threat, not the selected one', async () => {
+      route({ details: ok({ data: { threat: { ...quarantinedThreat, orgId: 'org-t' }, rule: yaraRule } }), list: listOf([quarantinedThreat], 1) });
+      render(<ThreatDetail threatId="t1" />);
+      await settle();
+      const call = fetchWithAuth.mock.calls.find(([url]) => String(url).startsWith('/security/threats/dev-1?'));
+      expect(call?.[1]).toMatchObject({ orgIdOverride: 'org-t' });
+    });
+
     it('does not say "none" when the device has more threats than were read', async () => {
       const el = await show(listOf([quarantinedThreat], 101));
       expect(el).not.toHaveTextContent('No related threats.');

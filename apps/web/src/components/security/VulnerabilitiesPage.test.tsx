@@ -158,8 +158,8 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     select('1'); select('2');
     fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
 
-    expect(await table().findAllByText('Quarantine sent, waiting for the device')).toHaveLength(2);
-    expect(cards().getAllByText('Quarantine sent, waiting for the device')).toHaveLength(2);
+    expect(await table().findAllByText('Quarantine sent, not confirmed by the device yet')).toHaveLength(2);
+    expect(cards().getAllByText('Quarantine sent, not confirmed by the device yet')).toHaveLength(2);
     expect(posts()).toEqual(['/security/threats/1/quarantine', '/security/threats/2/quarantine']);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
@@ -172,7 +172,7 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     state.rows = [threat('1', 'quarantined'), threat('2'), threat('3')];
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     await table().findByText('quarantined');
-    expect(table().getAllByText('Quarantine sent, waiting for the device')).toHaveLength(1);
+    expect(table().getAllByText('Quarantine sent, not confirmed by the device yet')).toHaveLength(1);
   });
 
   it('words a removal as a removal, and a quarantined status does not settle it', async () => {
@@ -182,18 +182,18 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     await screen.findAllByText('Threat-1');
     select('1');
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    await table().findByText('Removal sent, waiting for the device');
+    await table().findByText('Removal sent, not confirmed by the device yet');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       message: 'Removal sent for 1 threat. It waits for the device.',
     }));
     state.rows = [threat('1', 'quarantined')];
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     await table().findByText('quarantined');
-    expect(table().getByText('Removal sent, waiting for the device')).toBeInTheDocument();
+    expect(table().getByText('Removal sent, not confirmed by the device yet')).toBeInTheDocument();
     state.rows = [threat('1', 'removed')];
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     await table().findByText('removed');
-    expect(table().queryByText('Removal sent, waiting for the device')).toBeNull();
+    expect(table().queryByText('Removal sent, not confirmed by the device yet')).toBeNull();
   });
 
   it('goes on after a failure, says how many failed and why, and keeps them selected', async () => {
@@ -207,7 +207,7 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     expect(error).toHaveTextContent('1 request failed');
     expect(error).toHaveTextContent('Threat already removed');
     expect(posts()).toHaveLength(2);
-    expect(table().getAllByText('Quarantine sent, waiting for the device')).toHaveLength(1);
+    expect(table().getAllByText('Quarantine sent, not confirmed by the device yet')).toHaveLength(1);
     expect(table().getByRole('checkbox', { name: 'Select threat Threat-1' })).toBeChecked();
     expect(table().getByRole('checkbox', { name: 'Select threat Threat-2' })).not.toBeChecked();
     expect(showToast).toHaveBeenCalledTimes(1);
@@ -224,7 +224,25 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Quarantine' })).toBeDisabled());
     expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
     settle(ok({ success: true }));
-    await table().findByText('Quarantine sent, waiting for the device');
+    await table().findByText('Quarantine sent, not confirmed by the device yet');
+  });
+
+  it('keeps the selection still while requests go out, and reads the list as it is filtered now', async () => {
+    let settle!: (r: Response) => void;
+    route({ rows: [threat('1'), threat('2')] }, () => new Promise<Response>((resolve) => { settle = resolve; }));
+    render(<VulnerabilitiesPage />);
+    await screen.findAllByText('Threat-1');
+    select('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Severity'), { target: { value: 'high' } });
+    await waitFor(() => expect(String(fetchWithAuth.mock.calls.at(-1)![0])).toContain('severity=high'));
+    const before = fetchWithAuth.mock.calls.length;
+    settle(ok({ success: true }));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.length).toBe(before + 1));
+    expect(String(fetchWithAuth.mock.calls.at(-1)![0])).toContain('severity=high');
   });
 
   it('stays quiet when the session ended', async () => {

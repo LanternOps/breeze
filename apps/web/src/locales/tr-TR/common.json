@@ -2512,7 +2512,7 @@
         "pagination": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
         "previous": "Önceki",
         "genericEdrProvider": "EDR sağlayıcısı",
-        "firstAffectedDevice": "Etkilenen ilk cihaz"
+        "anAffectedDevice": "Etkilenen bir cihaz"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2560,8 +2560,8 @@
           "hash": "Karma"
         },
         "affectedDevices": {
-          "heading": "Etkilenen cihazlar ({{total}})",
-          "none": "Bu olay için etkilenen bir cihaz kaydedilmemiş.",
+          "heading": "Görebildiğiniz etkilenen cihazlar ({{total}})",
+          "none": "Bu olay için görebildiğiniz etkilenen bir cihaz yok.",
           "shownOfTotal": "{{total}} cihazdan {{shown}} tanesi gösteriliyor",
           "showMore": "Daha fazla göster"
         }
