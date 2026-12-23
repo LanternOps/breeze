@@ -18,6 +18,7 @@ import (
 
 func init() {
 	handlerRegistry[tools.CmdNetworkDiscovery] = handleNetworkDiscovery
+	handlerRegistry[tools.CmdNetworkDiscoveryGuarded] = handleNetworkDiscoveryGuarded
 	handlerRegistry[tools.CmdSnmpPoll] = handleSnmpPoll
 }
 
@@ -35,42 +36,42 @@ const (
 	legacyAdjacencyMaxBytes      = 1 << 20
 )
 
-func handleNetworkDiscovery(h *Heartbeat, cmd Command) tools.CommandResult {
-	start := time.Now()
-	scanConfig := discovery.ScanConfig{
-		Subnets:          tools.GetPayloadStringSlice(cmd.Payload, "subnets"),
-		ExcludeIPs:       tools.GetPayloadStringSlice(cmd.Payload, "excludeIps"),
-		Methods:          tools.GetPayloadStringSlice(cmd.Payload, "methods"),
-		PortRanges:       tools.GetPayloadStringSlice(cmd.Payload, "portRanges"),
-		SNMPCommunities:  tools.GetPayloadStringSlice(cmd.Payload, "snmpCommunities"),
-		SNMPCredentials:  parseDiscoverySNMPCredentials(cmd.Payload),
-		Timeout:          time.Duration(tools.GetPayloadInt(cmd.Payload, "timeout", 2)) * time.Second,
-		Concurrency:      tools.GetPayloadInt(cmd.Payload, "concurrency", 128),
-		DeepScan:         tools.GetPayloadBool(cmd.Payload, "deepScan", false),
-		IdentifyOS:       tools.GetPayloadBool(cmd.Payload, "identifyOS", false),
-		ResolveHostnames: tools.GetPayloadBool(cmd.Payload, "resolveHostnames", false),
+// discoveryScanConfig reads the scan both discovery commands describe.
+func discoveryScanConfig(payload map[string]any) discovery.ScanConfig {
+	return discovery.ScanConfig{
+		Subnets:          tools.GetPayloadStringSlice(payload, "subnets"),
+		ExcludeIPs:       tools.GetPayloadStringSlice(payload, "excludeIps"),
+		Methods:          tools.GetPayloadStringSlice(payload, "methods"),
+		PortRanges:       tools.GetPayloadStringSlice(payload, "portRanges"),
+		SNMPCommunities:  tools.GetPayloadStringSlice(payload, "snmpCommunities"),
+		SNMPCredentials:  parseDiscoverySNMPCredentials(payload),
+		Timeout:          time.Duration(tools.GetPayloadInt(payload, "timeout", 2)) * time.Second,
+		Concurrency:      tools.GetPayloadInt(payload, "concurrency", 128),
+		DeepScan:         tools.GetPayloadBool(payload, "deepScan", false),
+		IdentifyOS:       tools.GetPayloadBool(payload, "identifyOS", false),
+		ResolveHostnames: tools.GetPayloadBool(payload, "resolveHostnames", false),
 	}
-	scanner := discovery.NewScanner(scanConfig)
-	targetCount, err := scanner.TargetCount()
-	if err != nil {
-		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
-	}
-	hosts, err := scanner.Scan()
-	if err != nil {
-		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
-	}
-	jobID := tools.GetPayloadString(cmd.Payload, "jobId", "")
+}
 
-	// Adjacency v2 only when the parent command advertises it; the collection
-	// is scoped to the dispatch's requested protocols/context.
-	dispatch, v2 := discovery.ParseAdjacencyDispatch(cmd.Payload["topology"])
-	protocols := []string{discovery.SectionLLDP, discovery.SectionCDP, discovery.SectionFDB, discovery.SectionInterfaces}
-	contextKey := "default"
+// adjacencyScope is what of the neighbour tables a command asks for.
+type adjacencyScope struct {
+	dispatch   discovery.AdjacencyDispatch
+	v2         bool
+	protocols  []string
+	contextKey string
+}
+
+// discoveryAdjacencyScope: adjacency v2 only when the parent command advertises
+// it; the collection is scoped to the dispatch's requested protocols/context.
+func discoveryAdjacencyScope(payload map[string]any) adjacencyScope {
+	dispatch, v2 := discovery.ParseAdjacencyDispatch(payload["topology"])
 	if v2 {
-		protocols, contextKey = dispatch.Protocols, dispatch.Contexts[0]
+		return adjacencyScope{dispatch: dispatch, v2: true, protocols: dispatch.Protocols, contextKey: dispatch.Contexts[0]}
 	}
-	physical := collectDiscoveryPhysical(scanner, context.Background(), hosts, protocols, contextKey)
+	return adjacencyScope{protocols: []string{discovery.SectionLLDP, discovery.SectionCDP, discovery.SectionFDB, discovery.SectionInterfaces}, contextKey: "default"}
+}
 
+func legacyAdjacencyOf(physical []discovery.TargetPhysical) []discovery.DeviceAdjacency {
 	legacy := make([]discovery.DeviceAdjacency, 0, len(physical))
 	for _, t := range physical {
 		adj := discovery.LegacyAdjacencyFromSections(t.Target, t.Sections)
@@ -78,9 +79,11 @@ func handleNetworkDiscovery(h *Heartbeat, cmd Command) tools.CommandResult {
 			legacy = append(legacy, adj)
 		}
 	}
-	if v2 && h != nil && jobID != "" && len(physical) > 0 {
-		postAdjacencyV2(h, dispatch, jobID, cmd.ID, physical, nil)
-	}
+	return legacy
+}
+
+// discoveryResult is the body both discovery commands complete with.
+func discoveryResult(jobID string, hosts []discovery.DiscoveredHost, targetCount int, legacy []discovery.DeviceAdjacency) map[string]any {
 	adjacency, truncated := boundLegacyAdjacency(legacy)
 	result := map[string]any{
 		"jobId":           jobID,
@@ -92,17 +95,41 @@ func handleNetworkDiscovery(h *Heartbeat, cmd Command) tools.CommandResult {
 	if truncated {
 		result["adjacencyTruncated"] = true
 	}
+	return result
+}
+
+func handleNetworkDiscovery(h *Heartbeat, cmd Command) tools.CommandResult {
+	start := time.Now()
+	scanner := discovery.NewScanner(discoveryScanConfig(cmd.Payload))
+	targetCount, err := scanner.TargetCount()
+	if err != nil {
+		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+	}
+	hosts, err := scanner.Scan()
+	if err != nil {
+		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+	}
+	jobID := tools.GetPayloadString(cmd.Payload, "jobId", "")
+
+	scope := discoveryAdjacencyScope(cmd.Payload)
+	physical := collectDiscoveryPhysical(scanner, context.Background(), hosts, scope.protocols, scope.contextKey)
+	legacy := legacyAdjacencyOf(physical)
+	if scope.v2 && h != nil && jobID != "" && len(physical) > 0 {
+		postAdjacencyV2(context.Background(), h, scope.dispatch, jobID, cmd.ID, physical, nil)
+	}
+	result := discoveryResult(jobID, hosts, targetCount, legacy)
 	return tools.NewSuccessResult(result, time.Since(start).Milliseconds())
 }
 
 // postAdjacencyV2 sends one report per target before the dispatch deadline.
-// verified is the proof of a guarded scan, and nil on any other.
-func postAdjacencyV2(h *Heartbeat, dispatch discovery.AdjacencyDispatch, jobID, commandID string, physical []discovery.TargetPhysical, verified map[string]any) {
+// verified is the proof of a guarded scan, and nil on any other; once ctx is
+// done nothing more is sent.
+func postAdjacencyV2(ctx context.Context, h *Heartbeat, dispatch discovery.AdjacencyDispatch, jobID, commandID string, physical []discovery.TargetPhysical, verified map[string]any) {
 	path := h.adjacencyStatePath
 	if path == "" {
 		path = filepath.Join(config.GetDataDir(), "topology-adjacency-state.json")
 	}
-	ctx, cancel := context.WithDeadline(context.Background(), dispatch.Deadline)
+	ctx, cancel := context.WithDeadline(ctx, dispatch.Deadline)
 	defer cancel()
 	transport := &discovery.AdjacencyTransport{
 		Dispatch: dispatch, ParentJobID: jobID, ParentCommandID: commandID, VerifiedNetwork: verified, State: discovery.OpenAdjacencyState(path),
