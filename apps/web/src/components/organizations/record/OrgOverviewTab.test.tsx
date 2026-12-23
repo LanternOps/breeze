@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { encodeAlertsHash, parseAlertsHash } from '@/components/alerts/alertsHash';
 import OrgOverviewTab from './OrgOverviewTab';
 import type { OrgFetch, OrgSummary } from './orgRecordFetch';
 import type { ServiceManagementMode } from './orgRecordTabs';
@@ -663,7 +664,7 @@ describe('OrgOverviewTab — the critical alerts are the ones the tile counts', 
   const row = (id: string, status: string) => ({
     id, title: `Alert ${id}`, severity: 'critical', status, deviceId: null, deviceHostname: null, createdAt: '2026-09-05T10:00:00.000Z',
   });
-  const HASH = '#status=active,acknowledged&severity=critical';
+  const HASH = encodeAlertsHash({ status: ['active', 'acknowledged'], severity: ['critical'] });
 
   it('asks for active and acknowledged alerts and shows the status of each row', async () => {
     const orgFetch = fetchFor({ alerts: () => json({ data: [row('a1', 'active'), row('a2', 'acknowledged')], pagination: { total: 2 } }) });
@@ -700,6 +701,13 @@ describe('OrgOverviewTab — the critical alerts are the ones the tile counts', 
     renderTab(BASE_SUMMARY, fetchFor({}));
     const link = within(await screen.findByTestId('org-overview-critical-alerts')).getByRole('link', { name: 'View all critical alerts' });
     expect(link.getAttribute('href')).toBe(`/alerts?orgId=${ORG_ID}${HASH}`);
+    expect(parseAlertsHash(new URL(link.getAttribute('href')!, 'http://x').hash)).toMatchObject({
+      unreadable: false,
+      filter: { conditions: [
+        { field: 'status', operator: 'in', value: ['active', 'acknowledged'] },
+        { field: 'severity', operator: 'equals', value: 'critical' },
+      ] },
+    });
     fireEvent.click(link);
     expect(applyOrgSwitch).toHaveBeenCalledWith(ORG_ID, expect.any(String), `/alerts${HASH}`);
   });

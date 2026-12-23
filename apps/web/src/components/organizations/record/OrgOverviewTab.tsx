@@ -7,7 +7,7 @@ import { formatCurrency, formatNumber } from '@/lib/i18n/format';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import type { AlertRow, AlertsFeedData, AuditLogEntry } from '@/components/dashboard/types';
 import { EntityLink } from '@/components/shared/EntityLink';
-import { encodeAlertsHash, type AlertsHashState } from '@/components/alerts/alertsHash';
+import { encodeAlertsHash, type AlertsLink } from '@/components/alerts/alertsHash';
 import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjectChip';
 import HashLink from '@/components/shared/HashLink';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
@@ -103,7 +103,7 @@ const TONE_CLASS: Record<NonNullable<Metric['tone']>, string> = {
 };
 
 /** The alerts that the summary counts as critical: the list and its link ask for the same ones. */
-const CRITICAL_ALERTS = { status: ['active', 'acknowledged'], severity: ['critical'] } satisfies Partial<AlertsHashState>;
+const CRITICAL_ALERTS = { status: ['active', 'acknowledged'], severity: ['critical'] } satisfies AlertsLink;
 const CRITICAL_ALERTS_PATH = `/alerts?status=${CRITICAL_ALERTS.status.join(',')}&severity=${CRITICAL_ALERTS.severity.join(',')}&limit=10`;
 /** Every device state but removed, in the order the strip shows them. */
 const DEVICE_STATES = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'] as const;
