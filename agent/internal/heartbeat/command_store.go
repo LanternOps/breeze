@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/cmdstore"
+	"github.com/breeze-rmm/agent/internal/observability"
 	"github.com/breeze-rmm/agent/internal/offload"
 )
 
@@ -47,11 +48,15 @@ const (
 	// record: refusing it is worse than running it late.
 	storeRecordWait = time.Minute
 	// storeResumeAfter is how long the store must have gone without a failure
-	// before the server is told its session again, which costs a reconnect. It
+	// before the server is told a session again, which costs a reconnect. It
 	// doubles with every relapse, up to storeResumeMax, for a disk that is full on
 	// and off, and starts over when the store has worked for storeResumeMax.
 	storeResumeAfter = time.Minute
 	storeResumeMax   = time.Hour
+	// storeRetryMax bounds the doubling pause between two tries to write (mend).
+	// The first comes with the first look. If the store has failed to record a
+	// command, each also waits for the pause of storeResumeAfter.
+	storeRetryMax = 10 * time.Minute
 	// storeCloseWait bounds Stop's wait. The process ends right after it, which
 	// frees the store too.
 	storeCloseWait = time.Second
@@ -68,6 +73,15 @@ var errStoreStalled = errors.New("the command store waits for a disk that does n
 // under a session. So a session is named only while the store can record what
 // arrives; a command handed over without one is never asked about, never sent
 // again, and may run without a record, as it did before there was a store.
+//
+// What was handed over under the session before the store failed can have run
+// without a record too: the store will never list it, and after a restart nothing
+// else knows of it. So this process never names the session again that it has
+// withdrawn. It trusts the store anew only under a new identity (try), which
+// answers for nothing that came before, whatever still arrives, runs or ends of
+// it. If the process ends first, the next one does answer for the old session. It
+// is the server that notes no session for a delivery that may run without a
+// record (#14985).
 type storeGuard struct {
 	store commandStore
 	// onSession runs when Session's answer may have changed. It must not block.
@@ -89,14 +103,21 @@ type storeGuard struct {
 	// unlanded holds the ids of the intakes given up on that are not decided.
 	unlanded map[string]struct{}
 	// failing: the store could not record a command, last at failedAt. It is
-	// trusted again once it records one pause later, last at trustedAt.
-	failing, renewing   bool
+	// trusted again once it has taken a new identity, a pause later at the earliest,
+	// last at trustedAt.
+	failing             bool
 	failedAt, trustedAt time.Time
 	pause               time.Duration
-	// unvouched is a session under which a command ran that the store will never
-	// list. It must not be named again, nor be in the store's lineage when it is.
-	unvouched string
-	session   string // the store's, as last seen
+	// renewFailed: a try to take the new identity has failed since.
+	renewFailed bool
+	// trying: a try to write has not returned. There is one at a time, however many
+	// connections come and go meanwhile. mend makes the next one after nextTry.
+	trying   bool
+	nextTry  time.Time
+	tryPause time.Duration
+	// session is the store's, as last seen, and sessionSince when it was new.
+	session      string
+	sessionSince time.Time
 }
 
 func newStoreGuard(store commandStore) *storeGuard {
@@ -266,12 +287,8 @@ func (g *storeGuard) noteIntake(decision cmdstore.IntakeDecision, err error) {
 		g.failing, g.failedAt = true, now
 	case decision != cmdstore.Run && decision != cmdstore.RunRedelivery:
 		// Nothing was written, so this says nothing about the disk.
-	case !g.failing || g.renewing || time.Since(g.failedAt) < g.pause:
-	case g.unvouched == g.store.Identity().SessionID:
-		g.renewing = true
-		go g.renew()
-	default:
-		g.failing, g.trustedAt = false, time.Now()
+	case g.failing:
+		g.tryLocked()
 	}
 	is := g.failing
 	g.mu.Unlock()
@@ -291,37 +308,74 @@ func (g *storeGuard) report(was, is bool, err error) {
 	g.changed()
 }
 
-// cannotVouchFor notes that a command delivered under session ran, and that the
-// store will never list it. Only the current session matters: an earlier one of
-// this process left the lineage with the identity it was part of.
-func (g *storeGuard) cannotVouchFor(session string) {
-	if g == nil || session == "" || session != g.store.Identity().SessionID {
+// mend has the store try to write if its last write failed or it is not trusted:
+// without a command nothing else shows that the disk works again. It is called
+// over and over, and never waits. every is the pause after the first try.
+func (g *storeGuard) mend(every time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := time.Now()
+	switch {
+	case !g.failing && !g.store.Degraded():
+		g.nextTry, g.tryPause = time.Time{}, 0
+	case now.Before(g.nextTry) || !g.tryLocked():
+	default:
+		g.tryPause = min(max(2*g.tryPause, every), storeRetryMax)
+		g.nextTry = now.Add(g.tryPause)
+	}
+}
+
+// tryLocked starts a try, unless one is under way or it is too soon to trust the
+// store again.
+func (g *storeGuard) tryLocked() bool {
+	if g.trying || g.failing && time.Since(g.failedAt) < g.pause {
+		return false
+	}
+	g.trying = true
+	go g.try(g.failing, g.failedAt)
+	return true
+}
+
+// try has the store write. One that is not trusted (failing, since failedAt) takes
+// a new identity, and is trusted again if nothing failed meanwhile.
+func (g *storeGuard) try(failing bool, failedAt time.Time) {
+	defer func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.trying = false
+	}()
+	defer observability.Recoverer("heartbeat.storeGuard.try")
+	write := g.store.Recover
+	if failing {
+		write = g.store.Renew
+	}
+	var err error
+	g.call(func() { err = write() })
+	if !failing {
+		if err != nil {
+			log.Debug("the command store still cannot write", "error", err.Error())
+		}
 		return
 	}
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.unvouched = session
-}
-
-// renew gives the store an identity that does not include the unvouched session,
-// and then trusts it again.
-func (g *storeGuard) renew() {
-	var err error
-	g.call(func() { err = g.store.Renew() })
-	g.mu.Lock()
-	was := g.failing
-	g.renewing = false
-	if err != nil {
+	again := g.renewFailed
+	g.renewFailed = err != nil
+	switch {
+	case err != nil:
 		g.failedAt = time.Now()
-	} else {
+	case g.failedAt.Equal(failedAt):
 		g.failing, g.trustedAt = false, time.Now()
 	}
 	is := g.failing
 	g.mu.Unlock()
 	if err != nil {
-		log.Warn("the command store could not take a new identity; trying again later", "error", err.Error())
+		report := log.Warn
+		if again {
+			report = log.Debug
+		}
+		report("the command store could not take a new identity; trying again later", "error", err.Error())
 	}
-	g.report(was, is, err)
+	g.report(true, is, err)
 }
 
 // noteSession notices that the store has rotated.
@@ -329,11 +383,21 @@ func (g *storeGuard) noteSession() {
 	current := g.store.Identity().SessionID
 	g.mu.Lock()
 	rotated := current != g.session
-	g.session = current
+	if rotated {
+		g.session, g.sessionSince = current, time.Now()
+	}
 	g.mu.Unlock()
 	if rotated {
 		g.changed()
 	}
+}
+
+// sessionAge is how long the store has had its session, if it took it in this
+// process.
+func (g *storeGuard) sessionAge() time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return time.Since(g.sessionSince)
 }
 
 func (g *storeGuard) changed() {
