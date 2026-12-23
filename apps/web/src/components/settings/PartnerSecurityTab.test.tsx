@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { InheritableSecuritySettings } from '@breeze/shared';
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
 import PartnerSecurityTab, { parseAllowlistInput, currentIpCovered, displayIp } from './PartnerSecurityTab';
@@ -133,5 +135,34 @@ describe('displayIp', () => {
     expect(displayIp('203.0.113.7')).toBe('203.0.113.7');
     expect(displayIp('2001:db8::1')).toBe('2001:db8::1');
     expect(displayIp('::ffff:cb00:7107')).toBe('::ffff:cb00:7107');
+  });
+});
+
+describe('PartnerSecurityTab allowlist typing', () => {
+  function Harness({ initial }: { initial: string[] }) {
+    const [data, setData] = useState<InheritableSecuritySettings>({ ipAllowlist: initial });
+    return (
+      <>
+        <PartnerSecurityTab data={data} onChange={setData} status={{ currentIp: '198.51.100.9', enforced: true, active: true } as never} />
+        <output>{JSON.stringify(data.ipAllowlist)}</output>
+      </>
+    );
+  }
+
+  it('Enter starts a new line, so a second address can be typed', () => {
+    const { container } = render(<Harness initial={['203.0.113.0/24']} />);
+    const textarea = container.querySelector('textarea')!;
+    fireEvent.change(textarea, { target: { value: '203.0.113.0/24\n' } });
+    expect(textarea.value).toBe('203.0.113.0/24\n');
+    fireEvent.change(textarea, { target: { value: '203.0.113.0/24\n198.51.100.7' } });
+    expect(container.querySelector('output')!.textContent).toBe('["203.0.113.0/24","198.51.100.7"]');
+  });
+
+  it('an address added with the button appears under what was typed', () => {
+    const { container, getByRole } = render(<Harness initial={[]} />);
+    const textarea = container.querySelector('textarea')!;
+    fireEvent.change(textarea, { target: { value: '203.0.113.0/24\n' } });
+    fireEvent.click(getByRole('button', { name: /198\.51\.100\.9/ }));
+    expect(textarea.value).toBe('203.0.113.0/24\n198.51.100.9');
   });
 });
