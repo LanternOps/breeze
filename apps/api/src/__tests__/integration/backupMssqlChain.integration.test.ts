@@ -250,6 +250,15 @@ describe.runIf(!!process.env.DATABASE_URL)('SQL Server backup chain', () => {
     expect(metadata.lastBackupType).toBe('differential');
   });
 
+  it('reopens a chain that was closed without being broken, so its full is protected again', async () => {
+    const full = await backup({ type: 'full', finished: 10, checkpoint: 500 });
+    // What the install boundary does to an active chain.
+    const { row } = await chain();
+    await withSystemDbAccessContext(() => db.update(backupChains).set({ isActive: false }).where(eq(backupChains.id, row.id)));
+    await backup({ type: 'differential', finished: 20, base: 500 });
+    expect((await chain()).state).toEqual(healthy(full.id));
+  });
+
   it('applies two results that arrive together as one chain', async () => {
     let applied!: () => void;
     let commit!: () => void;

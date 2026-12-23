@@ -120,6 +120,35 @@ func TestReadBackupHeader(t *testing.T) {
 	}
 }
 
+// SQL Server prints local time without an offset. A time that occurs twice, or
+// never, where the clocks change must not be reported an hour off.
+func TestParseHeaderDate(t *testing.T) {
+	for _, tc := range []struct{ zone, value, want string }{
+		{"America/New_York", "2026-11-01 00:59:59.000", "2026-11-01T04:59:59Z"},
+		{"America/New_York", "2026-11-01 01:15:00.000", ""},
+		{"America/New_York", "2026-11-01 02:00:00.000", "2026-11-01T07:00:00Z"},
+		{"America/New_York", "2026-03-08 02:30:00.000", ""},
+		{"America/New_York", "2026-03-08 03:30:00.000", "2026-03-08T07:30:00Z"},
+		{"Europe/Berlin", "2026-10-25 02:30:00.000", ""},
+		{"Europe/Berlin", "2026-10-25 03:00:00.000", "2026-10-25T02:00:00Z"},
+		{"Australia/Lord_Howe", "2026-04-05 01:45:00.000", ""},
+		{"UTC", "2026-11-01 01:15:00.000", "2026-11-01T01:15:00Z"},
+		{"UTC", "NULL", ""},
+	} {
+		loc, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if parsed, ok := parseHeaderDate(tc.value, loc); ok {
+			got = parsed.UTC().Format(time.RFC3339)
+		}
+		if got != tc.want {
+			t.Errorf("%s in %s = %q, want %q", tc.value, tc.zone, got, tc.want)
+		}
+	}
+}
+
 // Without the heading line there are no names to read the columns by.
 func TestReadBackupHeaderAsksForColumnNames(t *testing.T) {
 	resetTrustCertProbe(t)

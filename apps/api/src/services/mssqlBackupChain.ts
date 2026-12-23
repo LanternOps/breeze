@@ -209,9 +209,10 @@ export async function reconcileMssqlBackupChain(params: {
   } else if (buildsOnAnotherFull(base, databaseBackupLsn)) {
     state = broken('database_backup_lsn_mismatch');
   } else {
-    // Never repaired from here: the full backup of a broken chain was open to
-    // retention, and what broke the chain is still in its history.
-    state = unchanged;
+    // A broken chain is never repaired from here: its full backup was open to
+    // retention, and what broke the chain is still in its history. One that was
+    // only closed is in use again, so its full backup has to be kept.
+    state = previous.health === 'broken' ? unchanged : HEALTHY;
   }
 
   const lsn = (key: (typeof LSN_KEYS)[number]) => parseLsn(metadata[key]);

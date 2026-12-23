@@ -86,12 +86,6 @@ func parseHeaderOnly(output string, result *BackupResult) error {
 		}
 		return ""
 	}
-	date := func(name string) (time.Time, bool) {
-		// SQL Server prints the machine's local time without an offset, and
-		// it runs on the same machine as this helper.
-		t, err := time.ParseInLocation(headerDateLayout, value(name), time.Local)
-		return t, err == nil
-	}
 	positions := []struct {
 		name string
 		dest *string
@@ -106,9 +100,9 @@ func parseHeaderOnly(output string, result *BackupResult) error {
 	// the expected form. One surplus separator further right would otherwise
 	// pass a neighboring value off as another.
 	if shift > 0 {
-		_, startOK := date("BackupStartDate")
-		_, finishOK := date("BackupFinishDate")
-		ok := startOK && finishOK
+		_, startErr := time.Parse(headerDateLayout, value("BackupStartDate"))
+		_, finishErr := time.Parse(headerDateLayout, value("BackupFinishDate"))
+		ok := startErr == nil && finishErr == nil
 		for _, p := range positions {
 			ok = ok && lsnPattern.MatchString(value(p.name))
 		}
@@ -124,13 +118,40 @@ func parseHeaderOnly(output string, result *BackupResult) error {
 			slog.Warn("mssql: backup header value is not a log sequence number; leaving it out", "column", p.name)
 		}
 	}
-	if finished, ok := date("BackupFinishDate"); ok {
+	if finished, ok := parseHeaderDate(value("BackupFinishDate"), time.Local); ok {
 		result.FinishedAt = finished
 	} else {
-		slog.Warn("mssql: backup header has no readable finish date; leaving it out")
+		slog.Warn("mssql: backup header has no unambiguous finish date; leaving it out")
 	}
 	result.CopyOnly = value("IsCopyOnly") == "1"
 	return nil
+}
+
+// parseHeaderDate reads a datetime printed as local time without an offset. SQL
+// Server runs on the same machine as this helper, so loc is time.Local.
+func parseHeaderDate(value string, loc *time.Location) (time.Time, bool) {
+	t, err := time.ParseInLocation(headerDateLayout, value, loc)
+	if err != nil {
+		return time.Time{}, false
+	}
+	// Where the clocks change a local time can occur twice, or never. Read
+	// with each offset in use around it, exactly one may give this time back.
+	wall, _ := time.Parse(headerDateLayout, value)
+	matches := 0
+	_, before := t.Add(-24 * time.Hour).Zone()
+	_, after := t.Add(24 * time.Hour).Zone()
+	offsets := []int{before}
+	if after != before {
+		offsets = append(offsets, after)
+	}
+	for _, offset := range offsets {
+		candidate := wall.Add(-time.Duration(offset) * time.Second).In(loc)
+		if _, actual := candidate.Zone(); actual == offset {
+			t = candidate
+			matches++
+		}
+	}
+	return t, matches == 1
 }
 
 // splitHeadings returns the column names and the lines below them, without
