@@ -283,20 +283,26 @@ func TestGradeCancelOutcomeIsFailClosed(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		started   bool
+		kill      killState
 		killErr   error
 		contained bool
 		want      CancelOutcome
 	}{
-		{"never started", false, nil, false, CancelTerminated},
-		{"never started, stale kill error", false, boom, false, CancelTerminated},
-		{"contained and killed cleanly", true, nil, true, CancelTerminated},
-		{"contained but the kill errored", true, boom, true, CancelKillFailed},
-		{"kill succeeded but containment was denied", true, nil, false, CancelKillFailed},
-		{"uncontained and the kill errored", true, boom, false, CancelKillFailed},
+		{"never started", false, notKilled, nil, false, CancelTerminated},
+		{"never started, stale kill error", false, killedByCancel, boom, false, CancelTerminated},
+		{"contained and killed cleanly", true, killedByCancel, nil, true, CancelTerminated},
+		{"contained but the kill errored", true, killedByCancel, boom, true, CancelKillFailed},
+		{"kill succeeded but containment was denied", true, killedByCancel, nil, false, CancelKillFailed},
+		{"uncontained and the kill errored", true, killedByCancel, boom, false, CancelKillFailed},
+		{"ended by itself", true, notKilled, nil, true, CancelNotFound},
+		{"ended by itself, uncontained", true, notKilled, nil, false, CancelNotFound},
+		{"killed at its timeout", true, killedByTimeout, nil, true, CancelNotFound},
+		{"the kill at its timeout errored", true, killedByTimeout, boom, true, CancelKillFailed},
+		{"killed at its timeout, uncontained", true, killedByTimeout, nil, false, CancelKillFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := gradeCancelOutcome(tc.started, tc.killErr, tc.contained); got != tc.want {
-				t.Fatalf("gradeCancelOutcome(%v, %v, %v) = %q, want %q", tc.started, tc.killErr, tc.contained, got, tc.want)
+			if got := gradeCancelOutcome(tc.started, tc.kill, tc.killErr, tc.contained); got != tc.want {
+				t.Fatalf("gradeCancelOutcome(%v, %v, %v, %v) = %q, want %q", tc.started, tc.kill, tc.killErr, tc.contained, got, tc.want)
 			}
 		})
 	}
@@ -337,4 +343,45 @@ func TestReleaseContainmentIsANoOpWithoutAJob(t *testing.T) {
 	// The Unix path never attaches primitives; releaseContainment runs there
 	// on every execution.
 	releaseContainment(newRunningExecution(time.Now(), ScriptTypeBash))
+}
+
+// The marker on the result closes the execution as cancelled on the server, so it
+// has to agree with the answer to the cancel (gradeCancelOutcome).
+func TestOnlyAProvenStopIsMarkedOnTheResult(t *testing.T) {
+	boom := errors.New("kill failed")
+	for _, tc := range []struct {
+		name               string
+		requested, started bool
+		kill               killState
+		killErr            error
+		contained          bool
+		stopped, proven    bool
+	}{
+		{"no cancel, killed at its timeout", false, true, killedByTimeout, nil, true, false, false},
+		{"cancelled before it started", true, false, notKilled, nil, false, true, true},
+		{"killed by the cancel", true, true, killedByCancel, nil, true, true, true},
+		{"the kill failed", true, true, killedByCancel, boom, true, true, false},
+		{"killed, but its children may live on", true, true, killedByCancel, nil, false, true, false},
+		{"ended by itself as the cancel came", true, true, notKilled, nil, true, false, false},
+		{"killed at its timeout as the cancel came", true, true, killedByTimeout, nil, true, false, false},
+	} {
+		r := newRunningExecution(time.Now(), ScriptTypeBash)
+		if tc.requested {
+			r.markCancelRequested("cc", 0)
+		}
+		if tc.started {
+			r.markStarted()
+		}
+		if tc.contained {
+			r.attachProcessGroup(4242)
+		}
+		r.noteKill(tc.kill, tc.killErr)
+		stopped, proven, by := r.stopped()
+		if stopped != tc.stopped || proven != tc.proven || (by == "cc") != tc.stopped {
+			t.Errorf("%s: stopped %v, proven %v, by %q; want %v, %v", tc.name, stopped, proven, by, tc.stopped, tc.proven)
+		}
+		if outcome := gradeCancelOutcome(r.killOutcome()); tc.requested && (outcome == CancelTerminated) != proven {
+			t.Errorf("%s: marked %v, and the cancel answers %q", tc.name, proven, outcome)
+		}
+	}
 }
