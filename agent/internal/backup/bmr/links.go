@@ -49,6 +49,10 @@ type recoveryLinks struct {
 	seed      maphash.Seed
 	// lastParent is the folder realPlace was asked for last, and where it is.
 	lastParent, lastFolder string
+	// forContent holds the links left out for what stood at their place, with
+	// its kind. The rule learns of them for the notes only: the same link can
+	// be recorded again.
+	forContent []linkcontent.Entry
 	// fileLinks holds the links this recovery put in place that open no
 	// folder (Windows).
 	fileLinks []recordedLink
@@ -243,7 +247,8 @@ func (r *recoveryLinks) keepsContent(f manifestFile) bool {
 	if info.IsDir() {
 		kind = linkcontent.Folder
 	}
-	_ = r.found.GiveWay(e.Group, e.Path, kind) // The index is in memory: no error.
+	e.Kind = kind
+	r.forContent = append(r.forContent, e)
 	return true
 }
 
@@ -389,6 +394,9 @@ func (r *recoveryLinks) notes() []string {
 		return nil
 	}
 	// The index is in memory: no error.
+	for _, e := range r.forContent {
+		_ = r.found.GiveWay(e.Group, e.Path, e.Kind)
+	}
 	notes, _ := r.found.Notes(func(visit func(linkcontent.Noted) error) error {
 		return r.each(func(l recordedLink) error {
 			if c := r.carriers[r.key(l.dest)]; c != nil && c.state != gaveWay {

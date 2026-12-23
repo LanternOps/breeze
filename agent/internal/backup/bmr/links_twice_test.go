@@ -143,6 +143,24 @@ func TestRecoveryLinks_ANewLinkChangesPlaces(t *testing.T) {
 	}
 }
 
+// Overlapping selections record a link more than once. Each is left out, and
+// the recovery is complete.
+func TestRecoveryLinks_ALinkRecordedTwiceIsLeftOut(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "sys")
+	at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+	symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+	res := recoverLinks(t, false, nil, nil,
+		linkFile{path: at("srv/42/config"), content: "config"},
+		linkFile{path: at("current"), link: at("srv/42")},
+		linkFile{path: at("current/config"), link: at("shared")},
+		linkFile{path: at("current/config"), link: at("shared")},
+		linkFile{path: at("current/index"), content: "index"})
+	if res.Status != "completed" || res.FilesRestored != 3 || res.FailedFiles != 0 || !strings.HasPrefix(linkNotes(res), "2 link(s) not recreated") {
+		t.Fatalf("result = %+v", res)
+	}
+	wantFile(t, at("srv/42/config"), "config")
+}
+
 // Content can lead through a link without content of its own, under another
 // name. The link comes first then, and the content goes through it.
 func TestRecoveryLinks_ContentUnderAnotherNamePassesALink(t *testing.T) {
