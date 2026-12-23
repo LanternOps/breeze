@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // StreamConfig holds configuration for WebSocket-based desktop streaming
@@ -76,8 +78,8 @@ func (s *WsStreamSession) Start() {
 			slog.Warn("Failed to suppress wallpaper", "session", s.id, "error", err.Error())
 		}
 	}
-	go s.captureLoop()
-	go s.metricsLogger()
+	go rtcguard.Func("stream capture loop", s.captureLoop)()
+	go rtcguard.Func("stream metrics loop", s.metricsLogger)()
 }
 
 // captureLoop runs at the configured FPS and sends JPEG frames
