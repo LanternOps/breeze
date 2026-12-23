@@ -21,10 +21,11 @@ const selectionComplete = "selection_complete"
 // positive walk match protects even an upload that never got admitted.
 type seedReconcile struct {
 	names                      *autoSelection
-	emptyRoot, replacedRoot    string
+	emptyRoot                  string
+	replacedRoots, both        namedSample
 	keptSkipped                bool
 	keptSpellings              map[string]bool // spellings without an answer that still have entries
-	inner                      map[string]bool // labels of the folders selected inside another one
+	otherVolume                map[string]bool // labels of the folders with a changed volume in them
 	volumes                    seedinventory.VolumeLog
 	evidence, emission, folded *extsort.Sorter
 	remaining                  int64
@@ -70,15 +71,13 @@ const (
 	unansweredPath      // absent, but under a folder name without an answer
 	walkedPath
 	implicitDir
-	keptPath // only below a gap, and below no second one inside it
-	innerDir // a folder that the walk of an inner selected folder found
 	unknownExact
 	unknownPrefix
 	skippedExact
 	skippedPrefix
 	respelledPath // the slice holds it under the selected name of its folder
-	innerFile     // the names below a file found by such a walk
-	aboveKept     // an old file, with old content below it that stays
+	settledPath   // an old file or link, but this slice holds something below it
+	onlyFolders   // below a file that stays, there are only entries of folders
 )
 
 func (r *seedReconcile) mark(name string, kind byte) error {
@@ -131,12 +130,12 @@ func (r *seedReconcile) presence(ctx context.Context) (func(string) (byte, error
 		})
 	})
 	row, ok := next()
-	var exact, prefix, file string
+	var exact, prefix, file string // folder entries below file do not stay
 	var kind byte
 	return func(key string) (byte, error) {
 		for ok && string(walkKey(row)) <= key {
 			name := string(walkKey(row))
-			if row[len(row)-1] == innerFile {
+			if row[len(row)-1] == onlyFolders {
 				file = name
 				row, ok = next()
 				continue
@@ -157,7 +156,10 @@ func (r *seedReconcile) presence(ctx context.Context) (func(string) (byte, error
 		if prefix != "" && strings.HasPrefix(key, prefix) {
 			return unknownPrefix, readErr
 		}
-		if key == exact && (kind != keptPath || file == "" || !strings.HasPrefix(key, file)) {
+		if key == exact {
+			if file != "" && strings.HasPrefix(key, file) {
+				return settledPath, readErr
+			}
 			return kind, readErr
 		}
 		return absentPath, readErr
@@ -183,7 +185,7 @@ func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunc
 		if err != nil {
 			return nil, err
 		}
-		if kind == keptPath || kind == unknownExact || kind == unknownPrefix || kind == skippedExact || kind == unansweredPath || !complete && kind != respelledPath {
+		if kind == unknownExact || kind == unknownPrefix || kind == skippedExact || kind == unansweredPath || !complete && kind != respelledPath {
 			out = append(out, j)
 		}
 	}

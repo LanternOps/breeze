@@ -215,9 +215,7 @@ func (r replacedRoots) leaf(path string) bool {
 
 func (r *streamRun) keepReplacedRoot(i int) error {
 	root := cleanBackupRoot(r.seed.roots[i])
-	if r.seed.reconcile.replacedRoot == "" {
-		r.seed.reconcile.replacedRoot = root
-	}
+	r.seed.reconcile.replacedRoots.add(root)
 	r.recordScan(errors.New(replacedRootWarning(root)))
 	return r.seed.unknownPath(root)
 }
@@ -226,17 +224,45 @@ func replacedRootWarning(root string) string {
 	return fmt.Sprintf("The selected folder %s is no longer a folder. Breeze kept its files from the previous backup and did not back up what replaced it. Check that the folder is available before the next backup.", root)
 }
 
+// namedSample bounds what a result names, not what it counts.
+type namedSample struct {
+	names []string
+	count int
+}
+
+func (s *namedSample) add(name string) {
+	s.count++
+	if len(s.names) < 3 {
+		s.names = append(s.names, name)
+	}
+}
+
+func (s namedSample) more() int { return s.count - len(s.names) }
+
+func bothKindsWarning(name string) string {
+	return fmt.Sprintf("%s was backed up both as a file or link and as a folder. Breeze could not check which one is current and kept both. A restore cannot return both at once, so select the one you need. Check that the folder around it is available before the next backup.", name)
+}
+
 const keptSpellingWarning = "Breeze could not check whether a selected folder is the same folder as in the last complete backup. Breeze kept the earlier versions of files that it did not find. Check that the selected folders are available before the next backup."
 
 // The previous content that a closing backup kept without seeing it in the
-// source. One example each is enough, whatever the share of other files.
+// source. A few examples each are enough, whatever the share of other files.
 func (r *seedReconcile) keptWarnings() []string {
 	var kept []string
 	if r.emptyRoot != "" {
 		kept = append(kept, emptyRootWarning(r.emptyRoot))
 	}
-	if r.replacedRoot != "" {
-		kept = append(kept, replacedRootWarning(r.replacedRoot))
+	for _, root := range r.replacedRoots.names {
+		kept = append(kept, replacedRootWarning(root))
+	}
+	if n := r.replacedRoots.more(); n > 0 {
+		kept = append(kept, fmt.Sprintf("Breeze also kept the files of %d more selected folder(s) that are no longer folders.", n))
+	}
+	for _, name := range r.both.names {
+		kept = append(kept, bothKindsWarning(name))
+	}
+	if n := r.both.more(); n > 0 {
+		kept = append(kept, fmt.Sprintf("The same applies to %d more name(s).", n))
 	}
 	if len(r.keptSpellings) > 0 {
 		kept = append(kept, keptSpellingWarning)
@@ -301,48 +327,76 @@ func foldPath(path string) string {
 	}, path)
 }
 
-// A selected folder can lie inside another one that could not be compared and
-// keeps its old content. What the walk of the inner one finds is certain, as
-// if it were selected alone. Old content that is above or below a file from
-// there cannot be restored beside it and does not stay.
-//
-// Only a folder inside another one can be covered by a gap above it.
-func (c *seedCheckpoint) findInnerRoots() {
-	c.reconcile.inner = map[string]bool{}
-	for i, root := range c.roots {
-		if slices.ContainsFunc(c.roots, func(other string) bool {
-			rel, err := c.names.relative(other, c.names.liveKey(root))
-			return err == nil && rel != "." && filepath.IsLocal(rel)
-		}) {
-			c.reconcile.inner[fmt.Sprintf("path_%d", i)] = true
-		}
-	}
-}
-
 // Behind a changed volume the walk finds other files, not newer ones.
 func (c *seedCheckpoint) volumeGap(name string) error {
+	if c.reconcile.otherVolume == nil {
+		c.reconcile.otherVolume = map[string]bool{}
+	}
 	for i, root := range c.roots {
 		if rel, err := c.names.relative(root, c.names.liveKey(name)); err == nil && filepath.IsLocal(rel) {
-			delete(c.reconcile.inner, fmt.Sprintf("path_%d", i))
+			c.reconcile.otherVolume[fmt.Sprintf("path_%d", i)] = true
 		}
 	}
 	return c.unknownPath(name)
 }
 
-func (c *seedCheckpoint) markInnerFile(f backupFile) error {
-	r := c.reconcile
-	label, _, _ := strings.Cut(f.snapshotPath, "/")
-	if f.kind != "" || r.folded == nil || !r.inner[label] {
-		return nil
+func (c *seedCheckpoint) onOtherVolume(key, label string) bool {
+	if len(c.reconcile.otherVolume) == 0 || label != "" {
+		return c.reconcile.otherVolume[label]
 	}
-	key := c.names.liveKey(journalLookupKey(f))
-	return r.folded.Add(append(append(spoolKey(foldPath(key)), innerFile), key...))
+	for i, root := range c.roots {
+		if rel, err := c.names.relative(root, key); err == nil && filepath.IsLocal(rel) && c.reconcile.otherVolume[fmt.Sprintf("path_%d", i)] {
+			return true
+		}
+	}
+	return false
 }
 
-// Folded order differs from live order. Only when there are gaps, sort
-// queries alongside the gaps, then feed hits back into the raw-key join.
-// Stable ties put all markers ahead of queries for the same key.
-func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, junctions []SnapshotJunction) error {
+// Rows of matchProtected after the gaps, in the order for equal names.
+const (
+	sliceFolder byte = 0x80 + iota
+	sliceFile
+	sliceLink
+	sliceFailed // seen, but its content could not be read
+	baseFolder
+	baseFile
+	baseLink
+)
+
+// leafAt is a file or link that other names can lie below.
+type leafAt struct {
+	name, folded  string
+	link          bool
+	found         bool // by this walk, so the folder of that name is gone
+	content       bool // something below it stays
+	folders       bool // entries of folders below it stay
+	gap           string
+	selectedBelow []string
+}
+
+// below tells whether name is content of a former folder in place of the
+// leaf. A selected folder behind a link is not: an ordinary backup holds the
+// link and the files of that folder.
+func (l *leafAt) below(name string) bool {
+	return strings.HasPrefix(name, l.name+string(os.PathSeparator)) &&
+		!slices.ContainsFunc(l.selectedBelow, func(root string) bool { return startsAtRoot(name, root) && name[:len(root)] == root })
+}
+
+// matchProtected decides what stays of the previous part where a gap covers
+// it. A file and something below it cannot be restored together:
+//
+//   - What this slice holds is certain. An old file goes if there is
+//     something below its name now, and old content goes below a file or link,
+//     unless a gap at that name or below it covers the content.
+//   - Otherwise nothing tells which of the two is current. Not even the time
+//     of upload does, because an entry that is reused keeps its first one.
+//     Both stay, and the result names them. Entries of folders alone are no
+//     content and go.
+//
+// Folded order differs from live order. Only when there are gaps, sort the
+// slice and the previous part alongside them, then feed hits back into the
+// raw-key join. Stable ties put the gaps ahead of all rows for the same key.
+func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, old, current []SnapshotJunction) error {
 	r := c.reconcile
 	if r.folded == nil {
 		return nil
@@ -350,52 +404,79 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 	query := func(key string, kind byte) error {
 		return r.folded.Add(append(append(spoolKey(foldPath(key)), kind), key...))
 	}
-	for _, j := range junctions {
-		if err := query(c.names.liveKey(junctionKey(j)), walkedPath); err != nil {
+	for _, j := range current {
+		if key := c.names.liveKey(junctionKey(j)); !c.onOtherVolume(key, "") {
+			if err := query(key, sliceLink); err != nil {
+				return err
+			}
+		}
+	}
+	entries := func(from *extsort.Sorter, entryKey func(SnapshotFile) string, add func(string, SnapshotFile, bool) error) error {
+		return from.Drain(func(row []byte) error {
+			if ctx.Err() != nil {
+				return errBackupStopped
+			}
+			f, failed, err := decodeCheckpoint(row, entryKey)
+			if err != nil {
+				return err
+			}
+			return add(string(walkKey(row)), f, failed != 0)
+		})
+	}
+	kindOf := func(f SnapshotFile, folder, file, link byte) byte {
+		switch f.Kind {
+		case KindDir:
+			return folder
+		case "":
+			return file
+		}
+		return link
+	}
+	if err := entries(c.entries, c.names.entryKey, func(key string, f SnapshotFile, failed bool) error {
+		if c.onOtherVolume(key, f.SeedRoot) {
+			return nil
+		}
+		if failed {
+			return query(key, sliceFailed)
+		}
+		return query(key, kindOf(f, sliceFolder, sliceFile, sliceLink))
+	}); err != nil {
+		return err
+	}
+	for _, j := range old {
+		if err := query(c.names.liveKey(junctionKey(j)), baseLink); err != nil {
 			return err
 		}
 	}
 	if base != nil {
-		if err := base.entries.Drain(func(row []byte) error {
-			if ctx.Err() != nil {
-				return errBackupStopped
+		if err := entries(base.entries, base.names.entryKey, func(key string, f SnapshotFile, _ bool) error {
+			if c.changedRoots {
+				f.SeedRoot = "" // as in merge
 			}
-			f, _, err := decodeCheckpoint(row, base.names.entryKey)
-			if err != nil {
-				return err
+			if c.excluded(key, f.SeedRoot) {
+				return nil
 			}
-			kind := walkedPath
-			if f.Kind == "" {
-				kind = aboveKept
-			}
-			return query(string(walkKey(row)), kind)
+			return query(key, kindOf(f, baseFolder, baseFile, baseLink))
 		}); err != nil {
 			return err
 		}
 	}
-	// An unfinished part can hold an old file and content below it. If a gap
-	// covers both, the content stays, as below a folder that became a file.
-	// These are the files that stay so far and can have content further on.
-	var files []string
-	keep := func(name string, kind, by byte) error {
-		for len(files) > 0 {
-			last := files[len(files)-1] + string(os.PathSeparator)
-			if strings.HasPrefix(name, last) {
-				if err := r.mark(files[len(files)-1], aboveKept); err != nil {
-					return err
-				}
-			} else if foldPath(name) < foldPath(last) {
-				break
-			}
-			files = files[:len(files)-1]
-		}
-		if kind == aboveKept {
-			files = append(files, name)
-		}
-		return r.mark(name, by)
+	selected := make([]string, len(c.roots))
+	for i, root := range c.roots {
+		selected[i] = c.names.liveKey(root)
 	}
-	var prefix, second, exact, skipped, skippedTree string // second is a gap inside prefix
-	return r.folded.Drain(func(row []byte) error {
+	var leaves []*leafAt
+	passed := func(l *leafAt) error {
+		if l.content {
+			r.both.add(l.name)
+		} else if l.folders {
+			// Not through mark, which would clean the separator away.
+			return r.evidence.Add(append(spoolKey(l.name+string(os.PathSeparator)), onlyFolders))
+		}
+		return nil
+	}
+	var prefix, exact, skipped, skippedTree, unread string
+	err := r.folded.Drain(func(row []byte) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}
@@ -403,15 +484,44 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 		if key == nil || len(row) < 5+len(key) {
 			return errInvalidWalkRecord
 		}
-		name := string(key)
-		switch row[4+len(key)] {
+		name, kind, found := string(key), row[4+len(key)], string(row[5+len(key):])
+		var err error
+		leaves = slices.DeleteFunc(leaves, func(l *leafAt) bool {
+			end := l.folded + string(os.PathSeparator)
+			if name < end || strings.HasPrefix(name, end) {
+				return false
+			}
+			err = errors.Join(err, passed(l))
+			return true
+		})
+		if err != nil {
+			return err
+		}
+		push := func(link, seen bool) {
+			if slices.ContainsFunc(leaves, func(l *leafAt) bool { return l.name == found }) {
+				return // overlapping folders name it more than once
+			}
+			l := &leafAt{name: found, folded: name, link: link, found: seen}
+			if link {
+				for _, root := range selected {
+					if strings.HasPrefix(root, found+string(os.PathSeparator)) {
+						l.selectedBelow = append(l.selectedBelow, root)
+					}
+				}
+			}
+			leaves = append(leaves, l)
+		}
+		switch kind {
 		case unknownExact:
 			exact = name
 		case unknownPrefix:
 			if prefix == "" || !strings.HasPrefix(name, prefix) {
-				prefix, second = name, ""
-			} else if name != prefix && (second == "" || !strings.HasPrefix(name, second)) {
-				second = name
+				prefix = name
+			}
+			for _, l := range leaves {
+				if strings.HasPrefix(name, l.folded+string(os.PathSeparator)) && (l.gap == "" || !strings.HasPrefix(name, l.gap)) {
+					l.gap = name
+				}
 			}
 		case skippedExact:
 			skipped = name
@@ -419,27 +529,59 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 			if skippedTree == "" || !strings.HasPrefix(name, skippedTree) {
 				skippedTree = name
 			}
-		case walkedPath, aboveKept:
-			found, kind := string(row[5+len(key):]), row[4+len(key)]
+		case sliceFailed:
+			unread = found
+		case sliceFolder, sliceFile, sliceLink:
+			leaves = slices.DeleteFunc(leaves, func(l *leafAt) bool {
+				if l.found || !l.below(found) {
+					return false
+				}
+				err = errors.Join(err, r.mark(l.name, settledPath))
+				return true
+			})
+			if kind != sliceFolder {
+				push(kind == sliceLink, true)
+			}
+			return err
+		case baseFolder, baseFile, baseLink:
+			by := unknownExact
+			gap := name == exact || prefix != "" && strings.HasPrefix(name, prefix)
 			if name == skipped || skippedTree != "" && strings.HasPrefix(name, skippedTree) {
-				return keep(found, kind, skippedExact)
+				by, gap = skippedExact, true
 			}
-			if name == exact || second != "" && strings.HasPrefix(name, second) {
-				return keep(found, kind, unknownExact)
+			if !gap && found != unread {
+				return nil
 			}
-			if prefix != "" && strings.HasPrefix(name, prefix) {
-				return keep(found, kind, keptPath)
+			for _, l := range leaves {
+				if l.name == found && l.found {
+					return nil // replaced by its own name
+				}
+				if l.found && l.below(found) && name != exact && (l.gap == "" || !strings.HasPrefix(name, l.gap)) {
+					return nil
+				}
 			}
-		case innerFile:
-			if prefix != "" && strings.HasPrefix(name, prefix) {
-				// Not through mark, which would clean the separator away.
-				return r.evidence.Add(append(spoolKey(string(row[5+len(key):])+string(os.PathSeparator)), innerFile))
+			for _, l := range leaves {
+				if l.below(found) {
+					l.content = l.content || kind != baseFolder
+					l.folders = l.folders || kind == baseFolder
+				}
+			}
+			if kind != baseFolder {
+				// The walk saw a file whose old version stays.
+				push(kind == baseLink && found != unread, found == unread)
+			}
+			if gap {
+				return r.mark(found, by)
 			}
 		default:
 			return errInvalidWalkRecord
 		}
 		return nil
 	})
+	for _, l := range leaves {
+		err = errors.Join(err, passed(l))
+	}
+	return err
 }
 
 // A folder of the base whose lookup gave no answer may be a selected folder
@@ -506,7 +648,7 @@ func (c *seedCheckpoint) matchUnanswered(ctx context.Context, base *baseSpool, o
 			return errBackupStopped
 		}
 		name := string(walkKey(row))
-		if kind := row[len(row)-1]; kind == implicitDir || kind == innerDir {
+		if row[len(row)-1] == implicitDir {
 			return hold(name, true)
 		}
 		return add(name, walked)

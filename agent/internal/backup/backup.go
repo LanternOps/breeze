@@ -1461,6 +1461,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 		fileCount = len(files)
 	} else {
 		stream.walk = newWalkSink(stream.workspace.Dir, stream.budget)
+		stream.walk.options.read = stream.readDir
 		stream.walk.scanned = phases.countFiles("scanning")
 		if vssSession != nil {
 			stream.shadows = vssSession.ShadowPaths
@@ -1519,7 +1520,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 					if f.kind != KindDir {
 						reconcileFiles++
 					}
-					if err := errors.Join(c.reconcile.mark(journalLookupKey(f), walkedPath), c.markInnerFile(f)); err != nil {
+					if err := c.reconcile.mark(journalLookupKey(f), walkedPath); err != nil {
 						return err
 					}
 				}
@@ -2832,7 +2833,6 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				}
 			}()
 			trial = r.seed.autoSlice()
-			r.seed.findInnerRoots()
 			if !trial {
 				var err error
 				checks, err = r.reconcileRoots(ctx, paths)
@@ -3237,11 +3237,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				if len(streaming) > 0 {
 					r := streaming[0]
 					if r.seed != nil && r.seed.reconcile != nil {
-						kind := implicitDir
-						if r.seed.reconcile.inner[rootLabel] {
-							kind = innerDir
-						}
-						return r.seed.reconcile.mark(livePathForVSS(path, r.shadows), kind)
+						return r.seed.reconcile.mark(livePathForVSS(path, r.shadows), implicitDir)
 					}
 				}
 				return nil
@@ -3260,14 +3256,6 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			// Filesystem errors are handled by the callback. A spool failure
 			// cannot be downgraded to a partial scan.
 			return skips, err
-		}
-		if rec != nil && !directoryLink && rec.seed.reconcile.inner[rootLabel] {
-			if _, none := empty[idx]; !none {
-				// The walk reports what a selected folder holds, not the folder.
-				if err := rec.seed.reconcile.mark(livePathForVSS(cleanRoot, rec.shadows), innerDir); err != nil {
-					return skips, err
-				}
-			}
 		}
 	}
 	if emptyDirs != nil {

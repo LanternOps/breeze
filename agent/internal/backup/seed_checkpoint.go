@@ -303,7 +303,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			return err
 		}
 		if complete {
-			if err := c.matchProtected(ctx, base, prior.Junctions); err != nil {
+			if err := c.matchProtected(ctx, base, prior.Junctions, s.Junctions); err != nil {
 				return err
 			}
 		}
@@ -493,7 +493,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		switch {
 		case key == replaced && replaced != "" && c.reconcile != nil && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, merged):
 			c.outcomes.Carried++
-		case key == replaced && replaced != "" || kind == implicitDir || kind == innerDir || kind == respelledPath || kind == aboveKept:
+		case key == replaced && replaced != "" || kind == implicitDir || kind == respelledPath || kind == settledPath:
 			c.outcomes.Replaced++
 		case kind == absentPath:
 			c.outcomes.DroppedDeleted++

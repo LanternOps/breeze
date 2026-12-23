@@ -1,0 +1,435 @@
+//go:build unix
+
+package backup
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// bothKinds lists the files and links that stand above another entry.
+func bothKinds(s *Snapshot) []string {
+	leaves := map[string]bool{}
+	for _, f := range s.Files {
+		if f.Kind != KindDir {
+			leaves[journalEntryKey(f)] = true
+		}
+	}
+	found := map[string]bool{}
+	for _, f := range s.Files {
+		name := journalEntryKey(f)
+		if f.Kind == KindDir && leaves[name] {
+			found[name] = true
+		}
+		for dir := filepath.Dir(name); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+			if leaves[dir] {
+				found[dir] = true
+			}
+		}
+	}
+	var names []string
+	for name := range found {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func notListed(t *testing.T, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		mustKind(t, os.Chmod(dir, 0300))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0755) })
+	}
+	if _, err := os.ReadDir(dirs[0]); err == nil {
+		t.Skip("requires unprivileged listing")
+	}
+}
+
+// partWithBoth makes a part that holds what replace puts in place beside the
+// old content. In a later series that takes a selected folder below it.
+func (s *seriesServer) partWithBoth(t *testing.T, auto bool, item string, replace func()) {
+	t.Helper()
+	var part *Snapshot
+	if auto {
+		series := s.next.SeriesID
+		autoTrial(t, s)
+		replace()
+		settledFile(t, s.extraRoots[0], "zz-later", "waits for the next part")
+		part = s.slice(t, 1, "", "objects")
+		s.next.AutoSlice, s.next.SeriesID = false, series
+	} else {
+		s.slice(t, 24+int32(len(s.extraRoots)), "", "")
+		replace()
+		s.stage = privateStreamStage(t, t.TempDir())
+		part = s.slice(t, 100, "", "inventory_exhausted")
+		s.next.SliceKind = "reconcile"
+	}
+	if got := bothKinds(part); !slices.Equal(got, []string{item}) {
+		t.Fatalf("both kinds at %q, files %q", got, autoNames(part))
+	}
+}
+
+// closeKinds closes the series. Whatever the backup holds twice it names.
+func (s *seriesServer) closeKinds(t *testing.T, mode string, both ...string) (*BackupJob, *Snapshot) {
+	t.Helper()
+	var j *BackupJob
+	var closed *Snapshot
+	// A file that cannot be read holds the series open for a few parts.
+	for range 12 {
+		var err error
+		j, err = s.run(t, 100, mode)
+		mustKind(t, err)
+		if closed = s.promote(t, j); closed == nil || closed.CoverageKind == selectionComplete {
+			break
+		}
+	}
+	if closed == nil || closed.CoverageKind != selectionComplete {
+		t.Fatalf("closing %+v", j.SeedResult)
+	}
+	if got := bothKinds(closed); !slices.Equal(got, both) {
+		t.Errorf("both kinds at %q, want %q, files %q", got, both, autoNames(closed))
+	}
+	named := strings.Contains(j.Warning, "kept both")
+	if named != (len(both) > 0) || named && j.Status != jobStatusPartial {
+		t.Errorf("status %s warning %q", j.Status, j.Warning)
+	}
+	for _, name := range both {
+		if strings.Count(j.Warning, name+" ") == 0 {
+			t.Errorf("warning %q does not name %s", j.Warning, name)
+		}
+	}
+	return j, closed
+}
+
+func wantNames(t *testing.T, s *Snapshot, stay, gone []string) {
+	t.Helper()
+	names := autoNames(s)
+	for _, name := range stay {
+		if !slices.Contains(names, name) {
+			t.Errorf("lost %s, files %q", name, names)
+		}
+	}
+	for _, name := range gone {
+		if slices.Contains(names, name) {
+			t.Errorf("%s is still there, files %q", name, names)
+		}
+	}
+}
+
+// A part holds a file and content of the folder that had its name. The folder
+// around them cannot be listed, so nothing tells which one is current.
+func TestSeedBothKindsKept(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, mode := range []string{"", "adopt"} {
+			for _, kind := range []string{"file", "link"} {
+				t.Run(kind+"/mode="+mode, func(t *testing.T) {
+					s := kindSeries(t, "", auto, true)
+					outer := filepath.Join(t.TempDir(), "outer")
+					item := filepath.Join(outer, "item")
+					child := newFolder(t, filepath.Join(item, "sub"), "child", "old")
+					twin := newFolder(t, outer, "item-2", "twin")
+					s.extraRoots = []string{outer}
+					if auto {
+						s.extraRoots = append(s.extraRoots, filepath.Dir(child))
+						if kind == "link" {
+							t.Skip("a selected folder behind the link is a backup of its own")
+						}
+					}
+					s.partWithBoth(t, auto, item, func() {
+						mustKind(t, os.RemoveAll(item))
+						if kind == "link" {
+							linkKind(t, t.TempDir(), item)
+						} else {
+							settledFile(t, outer, "item", "current")
+						}
+					})
+					notListed(t, outer)
+					if mode != "" {
+						if _, err := s.run(t, 100, "manifest"); err == nil {
+							t.Fatal("not interrupted")
+						}
+					}
+					_, closed := s.closeKinds(t, mode, item)
+					prefix := map[string]string{"file": ":", "link": "symlink:"}[kind]
+					wantNames(t, closed, []string{prefix + item, ":" + child, ":" + twin}, nil)
+				})
+			}
+		}
+	})
+}
+
+// Both versions can be restored, one at a time.
+func TestSeedBothKindsRestore(t *testing.T) {
+	for _, newer := range []string{"file", "content"} {
+		t.Run(newer, func(t *testing.T) {
+			s := kindSeries(t, "", false, true)
+			outer := filepath.Join(t.TempDir(), "outer")
+			item := filepath.Join(outer, "item")
+			child := filepath.Join(item, "child")
+			first, second := child, item
+			if newer == "content" {
+				first, second = item, child
+			}
+			newFolder(t, filepath.Dir(first), filepath.Base(first), "old")
+			s.extraRoots = []string{outer}
+			s.partWithBoth(t, false, item, func() {
+				mustKind(t, os.RemoveAll(item))
+				newFolder(t, filepath.Dir(second), filepath.Base(second), "current")
+			})
+			notListed(t, outer)
+			_, closed := s.closeKinds(t, "", item)
+			for _, selected := range []string{"", child, item} {
+				dir := t.TempDir()
+				var paths []string
+				if selected != "" {
+					paths = []string{selected}
+				}
+				r, err := RestoreFromSnapshot(s.store, RestoreConfig{SnapshotID: closed.ID, TargetPath: dir, SelectedPaths: paths, WorkRoot: t.TempDir()}, nil)
+				if r == nil {
+					t.Fatal(err)
+				}
+				var got []string
+				mustKind(t, filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
+					if i := strings.Index(name, "/outer/"); err == nil && i > 0 && !d.IsDir() {
+						data, e := os.ReadFile(name)
+						got = append(got, name[i:]+"="+string(data))
+						return e
+					}
+					return err
+				}))
+				t.Logf("selected %q: %s, %d restored, failed %q, %q", strings.TrimPrefix(selected, outer), r.Status, r.FilesRestored, r.FailedFiles, got)
+			}
+		})
+	}
+}
+
+// The file was a folder for a while and is back. The part still holds it
+// under its first upload, although it is the newest thing any run saw.
+func TestSeedBothKindsFileIsBack(t *testing.T) {
+	s := kindSeries(t, "", false, true)
+	outer := filepath.Join(t.TempDir(), "outer")
+	item := filepath.Join(outer, "item")
+	newFolder(t, outer, "item", "first")
+	s.extraRoots = []string{outer}
+	s.slice(t, 25, "", "")
+	mustKind(t, os.Rename(item, outer+"-item"))
+	child := newFolder(t, item, "child", "for a while")
+	s.stage = privateStreamStage(t, t.TempDir())
+	s.slice(t, 100, "", "")
+	mustKind(t, os.RemoveAll(item), os.Rename(outer+"-item", item))
+	s.stage = privateStreamStage(t, t.TempDir())
+	part := s.slice(t, 100, "", "inventory_exhausted")
+	file, content := entryFor(t, part, item), entryFor(t, part, child)
+	if file.BackupPath >= content.BackupPath {
+		t.Fatalf("file %s content %s", file.BackupPath, content.BackupPath)
+	}
+	s.next.SliceKind = "reconcile"
+	notListed(t, outer)
+	_, closed := s.closeKinds(t, "", item)
+	wantNames(t, closed, []string{":" + item, ":" + child}, nil)
+}
+
+// Content that does not stay itself is no reason to give up the file.
+func TestSeedBothKindsNoContent(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, mode := range []string{"excluded", "empty folder", "folder of excluded files"} {
+			t.Run(mode, func(t *testing.T) {
+				s := kindSeries(t, "", auto, true)
+				outer := filepath.Join(t.TempDir(), "outer")
+				item := filepath.Join(outer, "item")
+				sub := filepath.Join(item, "sub")
+				mustKind(t, os.MkdirAll(sub, 0755))
+				if mode != "empty folder" {
+					settledFile(t, sub, "child.tmp", "old")
+				}
+				if mode != "excluded" {
+					mustKind(t, os.Chmod(sub, 0700))
+				}
+				s.extraRoots = []string{outer}
+				if auto {
+					if mode == "empty folder" {
+						t.Skip("its first part does not hold both")
+					}
+					s.extraRoots = append(s.extraRoots, sub)
+				}
+				s.partWithBoth(t, auto, item, func() {
+					mustKind(t, os.RemoveAll(item))
+					settledFile(t, outer, "item", "current")
+				})
+				notListed(t, outer)
+				if mode != "empty folder" {
+					s.excludes, s.next.FilterFingerprint = []string{"*.tmp"}, "tmp"
+				}
+				_, closed := s.closeKinds(t, "")
+				wantNames(t, closed, []string{":" + item}, []string{"dir:" + sub, ":" + filepath.Join(sub, "child.tmp")})
+			})
+		}
+	})
+}
+
+// The walk of the inner folder finds a file, but its new version cannot be
+// read. The last version stays, the content of the former folder does not.
+func TestSeedBothKindsUnreadableVersion(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		s := kindSeries(t, "", false, true)
+		outer := filepath.Join(t.TempDir(), "outer")
+		inner := filepath.Join(outer, "inner")
+		item := filepath.Join(inner, "item")
+		child := newFolder(t, item, "child", "old")
+		s.extraRoots = []string{outer, inner}
+		replace := func() {
+			mustKind(t, os.RemoveAll(item))
+			settledFile(t, inner, "item", "version 1")
+		}
+		if held {
+			s.partWithBoth(t, false, item, replace)
+		} else {
+			s.startKind(t, false)
+			replace()
+		}
+		settledFile(t, inner, "item", "version two")
+		mustKind(t, os.Chmod(item, 0))
+		notListed(t, outer)
+		j, closed := s.closeKinds(t, "")
+		stay, gone := []string{":" + item}, []string{":" + child}
+		if !held { // nothing else is left of it
+			stay, gone = gone, stay
+		}
+		wantNames(t, closed, stay, gone)
+		if j.ErrorCount == 0 || !strings.Contains(j.Warning, item) {
+			t.Errorf("held=%t: errors %d warning %q", held, j.ErrorCount, j.Warning)
+		}
+	}
+}
+
+// Two folders around the one that can be listed keep their old content.
+func TestSeedBothKindsTwoGapsAbove(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, newer := range []string{"file", "content", "link"} {
+			t.Run(newer, func(t *testing.T) {
+				s := kindSeries(t, "", auto, true)
+				a := filepath.Join(t.TempDir(), "a")
+				b := filepath.Join(a, "b")
+				c := filepath.Join(b, "c")
+				item := filepath.Join(c, "item")
+				child := filepath.Join(item, "child")
+				old, now := child, item
+				if newer == "content" {
+					old, now = item, child
+				}
+				newFolder(t, filepath.Dir(old), filepath.Base(old), "old")
+				gone := settledFile(t, c, "gone", "gone")
+				s.extraRoots = []string{a, b, c}
+				s.startKind(t, auto)
+				mustKind(t, os.RemoveAll(item), os.Remove(gone))
+				prefix := ":"
+				if newer == "link" {
+					prefix = "symlink:"
+					linkKind(t, t.TempDir(), item)
+				} else {
+					newFolder(t, filepath.Dir(now), filepath.Base(now), "current")
+				}
+				notListed(t, b, a)
+				_, closed := s.closeKinds(t, "")
+				wantNames(t, closed, []string{prefix + now, ":" + gone}, []string{":" + old})
+			})
+		}
+	})
+}
+
+// A listing can break off after some entries. What the walk got is certain.
+func TestSeedBothKindsListingBreaksOff(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, newer := range []string{"file", "content", "content, item breaks off"} {
+			t.Run(newer, func(t *testing.T) {
+				s := kindSeries(t, "", auto, true)
+				outer := filepath.Join(t.TempDir(), "outer")
+				dir := filepath.Join(outer, "dir")
+				item := filepath.Join(dir, "item")
+				child := filepath.Join(item, "child")
+				old, now := child, item
+				if newer != "file" {
+					old, now = item, child
+				}
+				newFolder(t, filepath.Dir(old), filepath.Base(old), "old")
+				s.extraRoots = []string{outer}
+				s.startKind(t, auto)
+				mustKind(t, os.RemoveAll(item))
+				newFolder(t, filepath.Dir(now), filepath.Base(now), "current")
+				broken := dir
+				if strings.HasSuffix(newer, "item breaks off") {
+					broken = item
+				}
+				s.readDir = func(f *os.File, n int) ([]fs.DirEntry, error) {
+					entries, err := f.ReadDir(n)
+					if f.Name() == broken && err == nil {
+						err = errors.New("the network name is no longer available")
+					}
+					return entries, err
+				}
+				j, closed := s.closeKinds(t, "")
+				wantNames(t, closed, []string{":" + now}, []string{":" + old})
+				if j.ErrorCount != 1 {
+					t.Errorf("errors %d", j.ErrorCount)
+				}
+			})
+		}
+	})
+}
+
+// A selected folder behind a link holds files of its own. An ordinary backup
+// has the link and those files, so that is nothing to report.
+func TestSeedBothKindsBehindLink(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		s := kindSeries(t, "", auto, true)
+		outer, target := filepath.Join(t.TempDir(), "outer"), t.TempDir()
+		child := newFolder(t, filepath.Join(target, "sub"), "child", "data")
+		newFolder(t, outer, "other", "data")
+		link := filepath.Join(outer, "link")
+		linkKind(t, target, link)
+		s.behindLink = true
+		s.extraRoots = []string{outer, filepath.Join(link, "sub")}
+		s.startKind(t, auto)
+		notListed(t, outer)
+		mustKind(t, os.Remove(child))
+		settledFile(t, filepath.Dir(child), "new", "new")
+		j, err := s.run(t, 100, "")
+		closed := autoManifest(t, s, j, err)
+		sub := filepath.Join(link, "sub")
+		wantNames(t, closed, []string{"symlink:" + link, ":" + filepath.Join(sub, "child"), ":" + filepath.Join(sub, "new")}, nil)
+		if j.ErrorCount != 1 || strings.Contains(j.Warning, "kept both") {
+			t.Errorf("errors %d warning %q", j.ErrorCount, j.Warning)
+		}
+	})
+}
+
+// The result names a few of the items and counts the others.
+func TestSeedBothKindsSample(t *testing.T) {
+	s := kindSeries(t, "", false, true)
+	outer := filepath.Join(t.TempDir(), "outer")
+	s.extraRoots = []string{outer}
+	var items []string
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		items = append(items, filepath.Join(outer, name))
+		newFolder(t, items[len(items)-1], "child", "old")
+	}
+	s.slice(t, 29, "", "")
+	for _, item := range items {
+		mustKind(t, os.RemoveAll(item))
+		settledFile(t, outer, filepath.Base(item), "current")
+	}
+	s.stage = privateStreamStage(t, t.TempDir())
+	s.slice(t, 100, "", "inventory_exhausted")
+	s.next.SliceKind = "reconcile"
+	notListed(t, outer)
+	j, err := s.run(t, 100, "")
+	if got := bothKinds(autoManifest(t, s, j, err)); !slices.Equal(got, items) || strings.Count(j.Warning, "kept both") != 3 || !strings.Contains(j.Warning, "2 more name(s)") {
+		t.Errorf("both kinds at %q, warning %q", got, j.Warning)
+	}
+}
