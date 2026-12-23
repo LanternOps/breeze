@@ -12,6 +12,7 @@ import i18n from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
 
+import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
@@ -43,6 +44,7 @@ type Factory = (t: never) => FilterFieldDefinition[];
  * A new page's factory is added here (the scan below fails until it is).
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
+  alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },

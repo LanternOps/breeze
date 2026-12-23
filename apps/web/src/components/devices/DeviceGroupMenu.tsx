@@ -39,6 +39,10 @@ export interface DeviceGroupMenuProps {
   onApply: SetListFilter;
   /** Save as group: opens the shared group dialog with the current filter. */
   onSaveAsGroup?(): void;
+  /** What Save as group says on a list where `value` is only the device part of the filter. */
+  saveAsGroupText?: { label: string; title: string };
+  /** What narrows the list and is no part of `value`: Update group says that it is left out. */
+  notSaved?: readonly string[];
   /** Why the list's filter cannot be a group's rule (it uses fields only this list reads). */
   ruleBlockedReason?: string;
   /** The list's filter cannot be read: `value` is null, which is not "no filter". */
@@ -88,7 +92,7 @@ function StandaloneGroupMenu(props: Omit<DeviceGroupMenuProps, 'state'>) {
   return <GroupMenu {...props} state={useDeviceGroupMenuState(props)} />;
 }
 
-function GroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, state }: DeviceGroupMenuProps & { state: DeviceGroupMenuState }) {
+function GroupMenu({ value, onApply, onSaveAsGroup, saveAsGroupText, notSaved, ruleBlockedReason, state }: DeviceGroupMenuProps & { state: DeviceGroupMenuState }) {
   const { t } = useTranslation('devices');
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   // The group routes' write check (devices.write): create, update, Refresh and
@@ -96,7 +100,7 @@ function GroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, state }: 
   const { can } = usePermissions();
   const canWriteDevices = can('devices', 'write');
   const saveAsGroup = canWriteDevices ? onSaveAsGroup : undefined;
-  const { orgScope, listOrgId, groups, status, legacyFilters, reload, defaultId, toggleDefault, activeId, activeGroup, editing, setEditing } = state;
+  const { orgScope, listOrgId, groups, status, legacyFilters, reload, usesDefaultGroup, defaultId, toggleDefault, activeId, activeGroup, editing, setEditing } = state;
   const [confirmation, setConfirmation] = useState<GroupMenuConfirmation | null>(null);
   const { refresh, refreshingIds, retryAfterSeconds } = useGroupRefresh(() => void reload(true));
   const [open, setOpen] = useState(false);
@@ -207,17 +211,19 @@ function GroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, state }: 
             <Pencil className="h-3.5 w-3.5" />
           </button>
         )}
-        <button
-          type="button"
-          data-testid={`device-group-menu-default-${group.id}`}
-          onClick={() => toggleDefault(group.id)}
-          title={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
-          aria-label={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
-          aria-pressed={isDefault}
-          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
-        >
-          <Star className={`h-3.5 w-3.5 ${isDefault ? 'fill-warning text-warning' : ''}`} />
-        </button>
+        {usesDefaultGroup && (
+          <button
+            type="button"
+            data-testid={`device-group-menu-default-${group.id}`}
+            onClick={() => toggleDefault(group.id)}
+            title={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
+            aria-label={isDefault ? t('deviceGroupMenu.defaultSetTitle') : t('deviceGroupMenu.setDefaultTitle')}
+            aria-pressed={isDefault}
+            className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+          >
+            <Star className={`h-3.5 w-3.5 ${isDefault ? 'fill-warning text-warning' : ''}`} />
+          </button>
+        )}
       </li>
     );
   };
@@ -426,12 +432,12 @@ function GroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, state }: 
                   ? t('deviceGroupMenu.buildFilterFirst')
                   : activeId !== null
                     ? t('deviceGroupMenu.listShowsGroup')
-                    : ruleBlockedReason ?? t('deviceGroupMenu.saveAsGroupTitle')
+                    : ruleBlockedReason ?? saveAsGroupText?.title ?? t('deviceGroupMenu.saveAsGroupTitle')
               }
               className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />
-              {t('deviceGroupMenu.saveAsGroup')}
+              {saveAsGroupText?.label ?? t('deviceGroupMenu.saveAsGroup')}
             </button>
           )}
           <a
@@ -447,6 +453,7 @@ function GroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, state }: 
 
       <DeviceGroupMenuConfirm
         confirmation={confirmation}
+        notSaved={notSaved}
         onClose={() => setConfirmation(null)}
         onGone={() => {
           setConfirmation(null);

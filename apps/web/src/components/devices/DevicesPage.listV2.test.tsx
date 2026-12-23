@@ -193,7 +193,6 @@ vi.mock('./ManualAssetModal', () => ({
   default: ({ isOpen, existing }: { isOpen: boolean; existing?: { notes?: string | null } | null }) =>
     isOpen ? <div data-testid="manual-asset-modal-stub" data-notes={existing?.notes ?? ''} /> : null,
 }));
-vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
     <div data-testid="device-filter-toolbar-stub" data-device-class={deviceClass ?? ''} />
