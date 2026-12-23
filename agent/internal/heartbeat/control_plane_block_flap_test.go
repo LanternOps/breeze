@@ -11,7 +11,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/ech"
 )
 
-func countLogLines(logs *syncBuf, level, msg string) int {
+func countLogLines(logs *syncBuffer, level, msg string) int {
 	n := 0
 	for _, line := range strings.Split(logs.String(), "\n") {
 		if strings.Contains(line, "level="+level) && strings.Contains(line, msg) {

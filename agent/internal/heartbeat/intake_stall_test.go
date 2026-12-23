@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/breeze-rmm/agent/internal/cmdstore"
+	"github.com/breeze-rmm/agent/internal/executor"
+	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/secmem"
 	"github.com/breeze-rmm/agent/internal/websocket"
 )
@@ -247,5 +249,17 @@ func TestStoreThatStallsAtTheEndOfACommand(t *testing.T) {
 			b, _ := p.store.Lookup(second)
 			return a.State == cmdstore.StateAcked && (b.State == cmdstore.StateAcked || b.State == cmdstore.StateFinished)
 		})
+	})
+}
+
+// The in-flight files are on the same disk as the store. A worker that hangs in
+// one of them must not keep a command waiting that is there to stop other work.
+func TestLifecycleCommandsDoNotWaitForTheInFlightFiles(t *testing.T) {
+	p, _ := startConnected(t)
+	p.executor = executor.New(nil)
+	p.commandJournal.disk.Lock() // held across the work on a file
+	defer p.commandJournal.disk.Unlock()
+	within(t, hangs, "script_list_running", func() {
+		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: tools.CmdScriptListRunning})
 	})
 }

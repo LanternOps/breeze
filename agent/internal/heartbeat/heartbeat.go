@@ -517,13 +517,16 @@ type Command struct {
 	// request that brought this delivery, "" for none.
 	session string
 	// reconcile is what the server offered on the connection that brought this
-	// delivery (websocket.Command.Reconcile). For one from a heartbeat response,
-	// polled, the last welcome counts.
+	// delivery (websocket.Command.Reconcile). One from a heartbeat response,
+	// polled, has none: see mustBeRecorded.
 	reconcile *websocket.ReconcileOffer
 	polled    bool
 	// admitted: intake (admit) has established that this delivery runs the
 	// command.
 	admitted bool
+	// turn is its place among the commands that arrive (intakeOrder), if it has
+	// one.
+	turn *turn
 }
 
 // helperLifecycleController is the subset of *sessionbroker.HelperLifecycleManager
@@ -993,9 +996,14 @@ type Heartbeat struct {
 	handled        handledCommands
 	// ignoredCommands counts the deliveries that were neither run nor answered.
 	ignoredCommands atomic.Uint64
-	// polled takes the commands of heartbeat responses, off the heartbeat's own
-	// goroutine and in order.
-	polled offload.Queue
+	// order has commands go to work in the order they arrived. polled takes those
+	// of heartbeat responses, off the heartbeat's own goroutine. polledMu makes one
+	// step of a place in both, or two beats could wait for each other.
+	order    intakeOrder
+	polled   offload.Queue
+	polledMu sync.Mutex
+	// reconciles answers what the server asks about commands (reconcile.go).
+	reconciles reconcileAnswers
 	// answers tracks what polled commands get answered beside their own results.
 	// Only tests wait for it.
 	answers sync.WaitGroup
@@ -1886,6 +1894,8 @@ func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
 	if ws != nil {
 		ws.SessionID = h.commandJournal.Session
 		ws.BeginBackupStartup = h.beginBackupStartup
+		ws.OnReconcileOffered = h.sayHello
+		ws.OnReconcileRequest = h.onReconcileRequest
 		ws.OnConnected = h.replayUnacknowledgedResults
 		// Re-persist any command result that writePump popped but failed to
 		// deliver (conn torn down mid-write, or a WriteMessage error) so it
@@ -6506,7 +6516,7 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 		"Content-Type":  {"application/json"},
 		"Authorization": {h.authHeader()},
 	}
-	session := h.commandJournal.Session()
+	session := h.heartbeatSession()
 	if session != "" {
 		headers.Set(websocket.AgentSessionHeader, session)
 	}
@@ -8530,6 +8540,8 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 		return h.refuseWhileStopping(cmd, identityRestartRefusal)
 	}
 
+	cmd.turn = h.takeTurn(cmd)
+	defer cmd.turn.leave()
 	switch h.admit(&cmd) {
 	case ignored:
 		return duplicateResult(cmd)
@@ -8614,7 +8626,7 @@ func (h *Heartbeat) refuseWhileStopping(cmd Command, reason string) websocket.Co
 		case cmdstore.RunRedelivery:
 			// Taken on and refused, not left bound: the next process would run a
 			// second copy.
-			if _, err := h.commandJournal.Intake(cmd, func() time.Duration { return storeCallWait }, func(decision cmdstore.IntakeDecision) {
+			if _, err := h.commandJournal.Intake(cmd, nil, func() time.Duration { return storeCallWait }, func(decision cmdstore.IntakeDecision) {
 				if decision == cmdstore.Run || decision == cmdstore.RunRedelivery {
 					h.adopt(cmd)
 				}
@@ -8624,8 +8636,12 @@ func (h *Heartbeat) refuseWhileStopping(cmd Command, reason string) websocket.Co
 			}
 		}
 		// From here on no other delivery of it runs either.
-		if !h.handled.add(cmd.ID) {
+		switch h.handled.take(cmd, handledCommand{}) {
+		case takenBefore:
 			return h.duplicateAnswer(cmd)
+		case takenBack:
+			h.ignore(cmd, "")
+			return duplicateResult(cmd)
 		}
 		defer h.commandRefused(cmd.ID, reason)
 		log.Warn("refusing a command", logging.KeyCommandID, cmd.ID, "type", cmd.Type, "reason", reason)
@@ -8676,6 +8692,7 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (tools.C
 	cmd = h.stampVerificationReceipt(cmd)
 	pool := h.commandPoolFor(cmd.Type)
 	if pool == nil {
+		cmd.turn.leave()
 		return h.executeCommand(cmd), fateRan
 	}
 
@@ -8683,12 +8700,14 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (tools.C
 	// claimed goes to whichever comes first: a worker starting the command, or
 	// a stop reporting that it never ran.
 	var claimed atomic.Bool
-	if !pool.Submit(func() {
+	taken := pool.Submit(func() {
 		if claimed.Swap(true) {
 			return
 		}
 		resultCh <- h.runTrackedCommand(cmd)
-	}) {
+	})
+	cmd.turn.leave()
+	if !taken {
 		return notRun(poolFullError), fateNeverRan
 	}
 
