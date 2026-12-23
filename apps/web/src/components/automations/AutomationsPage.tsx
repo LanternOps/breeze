@@ -24,6 +24,7 @@ import { conversionErrorMessage, listConversions } from './conversion/conversion
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { readWholeList } from '@/lib/readWholeList';
+import { wasNeverSent } from '@/lib/neverSent';
 import { ErrorState } from '../shared/states';
 
 type ModalMode = 'closed' | 'delete' | 'history' | 'run';
@@ -153,9 +154,6 @@ function parseRunsHash(hash: string): HistoryAddress | undefined {
   const [automationId, runId] = hash.slice(RUNS_HASH_PREFIX.length).split('/');
   return automationId ? { automationId, runId: runId || null } : undefined;
 }
-
-/** The session could not be renewed, so the request never left (errors of `stores/auth`). */
-const NEVER_SENT: readonly string[] = ['AuthSessionExpiredError', 'AuthThrottledError', 'AuthRefreshUnavailableError'];
 
 /** Nothing came back, or a gateway answered in place of the API: the run may have started. */
 const gaveNoAnswer = (status: number, body: unknown): boolean =>
@@ -337,7 +335,7 @@ export default function AutomationsPage() {
           fetchWithAuth(`/automations/${automation.id}/trigger`, {
             method: 'POST'
           }).catch((err: unknown) => {
-            neverSent = err instanceof Error && NEVER_SENT.includes(err.name);
+            neverSent = wasNeverSent(err);
             throw err;
           }),
         errorFallback: t('automationsPage.errors.run'),

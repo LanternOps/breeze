@@ -121,9 +121,14 @@ function BackupDashboardInner() {
   const [runAllResult, setRunAllResult] = useState<BackupRunOutcome>();
   const runAllDialogRef = useRef<HTMLDialogElement>(null);
 
+  // Once there is something to show, the overview is read again behind it.
+  const shown = useRef(false);
+  const [reads, setReads] = useState(0);
+  const latest = useRef(0);
   const fetchOverview = useCallback(async () => {
+    const mine = ++latest.current;
     try {
-      setLoading(true);
+      if (!shown.current) setLoading(true);
       setError(undefined);
       setUsageHistoryError(undefined);
       const response = await fetchWithAuth('/backup/dashboard');
@@ -131,6 +136,7 @@ function BackupDashboardInner() {
         throw new Error('Failed to fetch backup overview');
       }
       const payload = await response.json();
+      if (mine !== latest.current) return; // a newer read answers for this one
       const overview = payload?.data ?? payload ?? {};
 
       const attentionFailed = overview.attentionError === true;
@@ -214,21 +220,28 @@ function BackupDashboardInner() {
         }
 
         const usagePayload = await usageResponse.json();
+        if (mine !== latest.current) return;
         setUsageHistory(parseUsageHistory(usagePayload));
       } catch (usageErr) {
+        if (mine !== latest.current) return;
         setUsageHistory([]);
         setUsageHistoryError(
           usageErr instanceof Error ? usageErr.message : 'Usage history is currently unavailable'
         );
       }
+      shown.current = true;
     } catch (err) {
       console.error('[BackupDashboard] fetchOverview:', err);
+      if (mine !== latest.current) return;
       // What an earlier read found no longer says that all is well now.
       setAttentionUnknown(true);
       setOverdueUnknown(true);
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
-      setLoading(false);
+      if (mine === latest.current) {
+        setLoading(false);
+        setReads((n) => n + 1);
+      }
     }
   }, []);
 
@@ -278,7 +291,7 @@ function BackupDashboardInner() {
     setRunAllPreview(null);
   }, []);
 
-  const overdueRun = useOverdueRun(fetchOverview, orgId ?? undefined);
+  const overdueRun = useOverdueRun(fetchOverview, orgId);
 
   const hasData = useMemo(
     () =>
@@ -344,22 +357,20 @@ function BackupDashboardInner() {
     return Math.round((usedValue / totalValue) * 100);
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-16">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('backupDashboard.loadingBackupOverview')}</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
 
-      {activeTab === 'overview' && error && !hasData && (
+      {activeTab === 'overview' && loading && (
+        <div className="flex items-center justify-center py-16">
+          <div className="text-center">
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            <p className="mt-4 text-sm text-muted-foreground">{t('backupDashboard.loadingBackupOverview')}</p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'overview' && !loading && error && !hasData && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
           <p className="text-sm text-destructive">{error}</p>
           <button
@@ -371,7 +382,7 @@ function BackupDashboardInner() {
         </div>
       )}
 
-      {activeTab === 'overview' && !(error && !hasData) && (
+      {activeTab === 'overview' && !loading && !(error && !hasData) && (
         <BackupOverviewContent
           stats={stats}
           recentJobs={recentJobs}
@@ -401,6 +412,7 @@ function BackupDashboardInner() {
           resolveProviderPercent={resolveProviderPercent}
           fetchOverview={fetchOverview}
           healthOrgId={orgId}
+          readAgain={reads}
         />
       )}
 

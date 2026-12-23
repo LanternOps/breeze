@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -26,13 +26,17 @@ const many = (kind: string, n: number) => Array.from({ length: n }, (_, i) => ({
 let rows: Record<'/scripts' | '/software/catalog', { id: string; name: string }[]>;
 let single: Record<string, unknown>;
 let failing: string | null;
+/** Page 2 of the scripts waits for this. */
+let second: Promise<void> | null;
 let actions: Record<string, unknown>[];
-const reads = (path: string) => fetchMock.mock.calls.filter(([u]) => String(u).startsWith(`${path}?`)).map(([u]) => String(u));
+/** Without the reads of single rows (`limit=1`), by which a walk checks itself. */
+const reads = (path: string) => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith(`${path}?`) && u.endsWith('&limit=100'));
 
 beforeEach(() => {
   rows = { '/scripts': many('script', 130), '/software/catalog': many('package', 130) };
   single = {};
   failing = null;
+  second = null;
   actions = [{ type: 'run_script', scriptId: 'script-120' }, { type: 'deploy_software', catalogId: 'package-120' }];
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (input, init) => {
@@ -49,6 +53,7 @@ beforeEach(() => {
       const limit = Number(url.searchParams.get('limit') ?? 50);
       if (failing === url.pathname && page === 2) return json({ error: 'x' }, 500);
       const list = rows[url.pathname];
+      if (second && url.pathname === '/scripts' && page === 2) await second;
       return json({ data: list.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: list.length } });
     }
     if (url.pathname in single) return json(single[url.pathname]);
@@ -114,9 +119,32 @@ describe('AutomationEditPage script and software choices', () => {
     render(<AutomationEditPage automationId="a1" />);
     expect(await screen.findByTestId('automation-scripts-failed')).toBeInTheDocument();
     expect(chosen('Script')).toBe('script-120');
+    // What was read is offered, and is not called everything.
+    expect(within(screen.getByLabelText('Script')).getByText('script 100')).toBeInTheDocument();
+    expect(screen.getByTestId('automation-scripts-failed')).toHaveTextContent('100 of 130');
     failing = null;
     fireEvent.click(screen.getByTestId('automation-scripts-retry'));
     await waitFor(() => expect(chosen('Script')).toBe('script 120'));
     expect(screen.queryByTestId('automation-scripts-failed')).toBeNull();
   });
+
+  it('offers the scripts of each page as it arrives, and says that more are being read', async () => {
+    let open!: () => void;
+    second = new Promise((resolve) => { open = resolve; });
+    render(<AutomationEditPage automationId="a1" />);
+    expect(await screen.findByTestId('automation-scripts-reading')).toHaveTextContent('100 of 130');
+    expect(within(screen.getByLabelText('Script')).getByText('script 100')).toBeInTheDocument();
+    // Nothing is claimed about the stored one while its page is still to come.
+    expect(chosen('Script')).toBe('script-120');
+    await act(async () => { open(); });
+    await waitFor(() => expect(chosen('Script')).toBe('script 120'));
+    expect(screen.queryByTestId('automation-scripts-reading')).toBeNull();
+  });
+
+  it('says so when the list of scripts is cut', async () => {
+    rows['/scripts'] = many('script', 10_050);
+    actions = [{ type: 'run_script', scriptId: 'script-10040' }];
+    render(<AutomationEditPage automationId="a1" />);
+    expect(await screen.findByTestId('automation-scripts-truncated', {}, { timeout: 20_000 })).toHaveTextContent('10000');
+  }, 30_000);
 });

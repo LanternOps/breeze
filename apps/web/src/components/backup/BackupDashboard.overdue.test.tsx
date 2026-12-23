@@ -1,12 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BackupDashboard from './BackupDashboard';
+import { __resetOverdueRunsForTests } from './overdueRunStore';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth } from '../../stores/auth';
 
 const scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
 vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => scope, getOrgScope: () => scope }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
+vi.mock('./SnapshotBrowser', () => ({ default: () => <input aria-label="snapshot search" /> }));
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
 
 vi.mock('../shared/Toast', async (original) => ({ ...await original<object>(), showToast: vi.fn() }));
@@ -28,9 +30,26 @@ const runs = () => calls('/backup/jobs/run/').map(([url]) => String(url).split('
 const pressRun = async () => fireEvent.click(await screen.findByTestId('backup-run-overdue'));
 const dialog = () => screen.findByTestId('backup-run-overdue-dialog');
 const confirm = () => fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
+/** Lets the paced run go on. */
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const progress = () => screen.getByTestId('backup-run-overdue-progress');
+const answers = (body: unknown, status: number, headers?: Record<string, string>) => new Response(JSON.stringify(body), { status, headers });
 const result = () => screen.findByTestId('backup-run-overdue-result');
 
+/** Every text that was on screen, also for one moment. */
+const textsShown = () => {
+  let texts = '';
+  const observer = new MutationObserver((changes) => {
+    for (const change of changes) for (const node of change.addedNodes) texts += `${node.textContent}\n`;
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => { observer.disconnect(); return texts; };
+};
+
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  __resetOverdueRunsForTests();
+  scope.orgId = 'org-1';
   vi.clearAllMocks();
   window.location.hash = '';
   overdue = devices(164);
@@ -49,16 +68,17 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => { vi.useRealTimers(); });
+
 describe('Run overdue', () => {
   it('reads the whole set, asks with its number, and starts each device once', async () => {
     render(<BackupDashboard />);
     await pressRun();
     expect(await dialog()).toHaveTextContent('Start backups on 164 devices?');
-    expect(calls('/backup/overdue-devices').map(([url]) => url)).toEqual([
-      '/backup/overdue-devices?limit=100&offset=0', '/backup/overdue-devices?limit=100&offset=100',
-    ]);
+    expect(calls('/backup/overdue-devices')).toEqual([['/backup/overdue-devices?limit=500&offset=0', { orgIdOverride: 'org-1' }]]);
     expect(runs()).toEqual([]);
     confirm();
+    await wait(34_000);
     expect(await result()).toHaveTextContent('Overdue devices: 164 started, 0 refused, 0 not known.');
     expect(runs().sort()).toEqual(overdue.map((d) => d.id));
     // The request of each device is the one it always was, held to the organization it was asked for.
@@ -95,7 +115,7 @@ describe('Run overdue', () => {
     let most = 0;
     run = async () => {
       most = Math.max(most, ++open);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
       open -= 1;
       return json({}, 201);
     };
@@ -103,6 +123,7 @@ describe('Run overdue', () => {
     await pressRun();
     await dialog();
     confirm();
+    await wait(12_000);
     await result();
     expect(runs()).toHaveLength(12);
     expect(most).toBeGreaterThan(1);
@@ -123,6 +144,7 @@ describe('Run overdue', () => {
     await pressRun();
     await dialog();
     confirm();
+    await wait(2_000);
     const box = await result();
     expect(box).toHaveTextContent('5 backup jobs started.');
     expect(box).toHaveTextContent('Overdue devices: 2 started, 2 refused, 2 not known.');
@@ -135,7 +157,7 @@ describe('Run overdue', () => {
   });
 
   it('says that nothing was started when the set cannot be read, and tries again', async () => {
-    page = (offset, limit) => (offset === 0 ? servePage(offset, limit) : json({ error: 'x' }, 500));
+    page = () => json({ error: 'x' }, 500);
     render(<BackupDashboard />);
     await pressRun();
     const failed = await screen.findByTestId('backup-run-overdue-unread');
@@ -148,51 +170,236 @@ describe('Run overdue', () => {
     expect(screen.queryByTestId('backup-run-overdue-unread')).toBeNull();
   });
 
-  it('says in the question that the set is not complete, and in the result what was left out', async () => {
-    // The list grows with every read, so no walk sees one state.
-    let extra = 0;
-    page = (offset, limit) => json({
-      data: overdue.slice(offset, offset + limit), pagination: { limit, offset, total: overdue.length + ++extra },
-    });
+  it('starts at most 500, says so in the question, and says how many are left', async () => {
+    overdue = devices(1240);
     render(<BackupDashboard />);
     await pressRun();
-    expect(await dialog()).toHaveTextContent('Breeze could not read the complete list (164 of 168)');
+    expect(await dialog()).toHaveTextContent('Start backups on 500 devices?');
+    expect(await dialog()).toHaveTextContent('the first 500 of 1,240 overdue devices');
+    confirm();
+    await wait(101_000);
+    const box = await result();
+    expect(new Set(runs()).size).toBe(500);
+    expect(box).toHaveTextContent('Overdue devices: 500 started');
+    expect(box).toHaveTextContent('740 more overdue devices were not part of this run.');
+    expect(box).toHaveAttribute('data-tone', 'warning');
+  });
+
+  it('starts no more than 5 in a second, however fast the server is', async () => {
+    overdue = devices(40);
+    const at: number[] = [];
+    run = () => { at.push(Date.now()); return json({}, 201); };
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    await wait(9_000);
+    await result();
+    expect(at).toHaveLength(40);
+    for (const from of at) expect(at.filter((t) => t >= from && t < from + 1_000).length).toBeLessThanOrEqual(5);
+  });
+
+  it('shows how far it is, and Stop sends nothing further and says what was not sent', async () => {
+    overdue = devices(60);
+    run = (id) => (id === 'd002' ? json({ code: 'offline' }, 409) : id === 'd003' ? Promise.reject(new Error('gone')) : json({}, 201));
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    await wait(1_900);
+    expect(progress()).toHaveTextContent('10 of 60');
+    expect(screen.getByTestId('backup-run-overdue')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('backup-run-overdue-stop'));
+    const box = await result();
+    expect(box).toHaveTextContent('The run was stopped. Overdue devices: 8 started, 1 refused, 1 not known, 50 not sent.');
+    expect(box).toHaveAttribute('data-tone', 'warning');
+    await wait(5_000);
+    expect(runs()).toHaveLength(10);
+    expect(screen.queryByTestId('backup-run-overdue-progress')).toBeNull();
+    expect(screen.getByTestId('backup-run-overdue')).toBeEnabled();
+  });
+
+  it('goes on when the page is left; back on the page the progress is there and the button is not free', async () => {
+    overdue = devices(30);
+    const first = render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    await wait(1_000);
+    first.unmount();
+    await wait(2_000);
+    const second = render(<BackupDashboard />);
+    const button = await screen.findByTestId('backup-run-overdue');
+    expect(progress()).toHaveTextContent(/1\d of 30/);
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    second.unmount();
+    // Another organization has its own button.
+    scope.orgId = 'org-2';
+    const other = render(<BackupDashboard />);
+    expect(await screen.findByTestId('backup-run-overdue')).toBeEnabled();
+    expect(screen.queryByTestId('backup-run-overdue-progress')).toBeNull();
+    other.unmount();
+    scope.orgId = 'org-1';
+    await wait(6_000);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    render(<BackupDashboard />);
+    expect(await result()).toHaveTextContent('Overdue devices: 30 started');
+    expect(runs().sort()).toEqual(overdue.map((d) => d.id));
+    expect(calls('/backup/jobs/run/').every(([, init]) => init?.orgIdOverride === 'org-1')).toBe(true);
+  });
+
+  it('closes the question when the organization changes, and does not open it for the other one', async () => {
+    const { rerender } = render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    scope.orgId = 'org-2';
+    rerender(<BackupDashboard />);
+    await waitFor(() => expect(screen.queryByTestId('backup-run-overdue-dialog')).toBeNull());
+    scope.orgId = 'org-1';
+    rerender(<BackupDashboard />);
+    await wait(100);
+    expect(screen.queryByTestId('backup-run-overdue-dialog')).toBeNull();
+    expect(screen.getByTestId('backup-run-overdue')).toBeEnabled();
+    expect(runs()).toEqual([]);
+  });
+
+  it('opens no question for a list that arrives after the organization changed', async () => {
+    let late!: (response: Response) => void;
+    page = () => new Promise<Response>((resolve) => { late = resolve; });
+    const { rerender } = render(<BackupDashboard />);
+    await pressRun();
+    scope.orgId = 'org-2';
+    rerender(<BackupDashboard />);
+    await act(async () => { late(servePage(0, 500)); });
+    scope.orgId = 'org-1';
+    rerender(<BackupDashboard />);
+    await wait(100);
+    expect(screen.queryByTestId('backup-run-overdue-dialog')).toBeNull();
+  });
+
+  it('reads the list again before the first start when the question was open for more than a minute, and asks again about another number', async () => {
+    overdue = devices(3);
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    await wait(61_000);
+    overdue = devices(5);
+    confirm();
+    await waitFor(() => expect(calls('/backup/overdue-devices')).toHaveLength(2));
+    const again = await dialog();
+    expect(again).toHaveTextContent('Start backups on 5 devices?');
+    expect(again).toHaveTextContent('The number of overdue devices changed');
     expect(runs()).toEqual([]);
     confirm();
-    const box = await result();
-    expect(box).toHaveTextContent('4 more were not in the list and were not started.');
-    expect(box).toHaveAttribute('data-tone', 'warning');
+    await wait(2_000);
+    expect(await result()).toHaveTextContent('5 started');
+    expect(calls('/backup/overdue-devices')).toHaveLength(2);
   });
 
-  it('does not call the set complete when it changed under the read, also when the numbers agree', async () => {
-    // One device stops being overdue between the pages of each walk: another slips past the reader.
-    page = (offset, limit) => {
-      const answer = servePage(offset, limit);
-      if (offset === 0) overdue = overdue.slice(1);
-      return answer;
-    };
+  it('starts the devices of the newer list when their number is the same', async () => {
+    overdue = devices(2);
     render(<BackupDashboard />);
     await pressRun();
-    expect(await dialog()).toHaveTextContent('The list of overdue devices changed while it was read');
+    await dialog();
+    await wait(61_000);
+    overdue = [device(1), device(9)];
     confirm();
-    const box = await result();
-    expect(box).toHaveTextContent('so a device can be missing from it');
-    expect(box).toHaveAttribute('data-tone', 'warning');
+    await wait(1_000);
+    await result();
+    expect(runs().sort()).toEqual(['d001', 'd009']);
   });
 
-  it('waits when it is asked to slow down, and then starts the device', async () => {
+  it.each([
+    ['a 401', () => json({ error: 'x' }, 401), 'your session could not be confirmed'],
+    ['a session that cannot be renewed', () => Promise.reject(Object.assign(new Error('x'), { name: 'AuthSessionExpiredError' })), 'your session could not be confirmed'],
+    ['"MFA required"', () => json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403), 'multi-factor authentication'],
+  ])('ends at %s, and says once why and how many were started before it', async (_what, answer, why) => {
+    overdue = devices(20);
+    run = (id) => (id > 'd003' ? answer() : json({}, 201));
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    await wait(6_000);
+    const box = await result();
+    expect(runs()).toHaveLength(4);
+    expect(box.textContent!.split(why)).toHaveLength(2);
+    expect(box).toHaveTextContent('Overdue devices: 3 started, 0 refused, 0 not known, 17 not sent.');
+  });
+
+  it('is not green when a device gave no answer', async () => {
     overdue = devices(2);
+    run = (id) => (id === 'd002' ? Promise.reject(new Error('gone')) : json({}, 201));
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    expect(await result()).toHaveAttribute('data-tone', 'warning');
+  });
+
+  it('keeps the overview on screen while it is read again', async () => {
+    overdue = devices(1);
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    const normal = fetchMock.getMockImplementation()!;
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/backup/dashboard') await held;
+      return normal(input, init);
+    });
+    confirm();
+    await result();
+    await waitFor(() => expect(calls('/backup/dashboard')).toHaveLength(2));
+    expect(screen.getByText('PC-1')).toBeInTheDocument();
+    expect(screen.queryByText(/Loading backup overview/)).toBeNull();
+    await act(async () => { answer(); });
+  });
+
+  it('reads the overview again after the run, behind the tab that is open', async () => {
+    overdue = devices(1);
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    let answer!: (response: Response) => void;
+    run = () => new Promise<Response>((resolve) => { answer = resolve; });
+    confirm();
+    fireEvent.click(screen.getByRole('button', { name: /Snapshots/ }));
+    fireEvent.change(await screen.findByLabelText('snapshot search'), { target: { value: 'half a word' } });
+    const before = calls('/backup/dashboard').length;
+    overdue = [];
+    await act(async () => { answer(json({}, 201)); });
+    await waitFor(() => expect(calls('/backup/dashboard')).toHaveLength(before + 1));
+    expect(screen.getByLabelText('snapshot search')).toHaveValue('half a word');
+    await wait(100);
+    expect(screen.getByLabelText('snapshot search')).toHaveValue('half a word');
+    fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
+    expect(await screen.findByText('All devices are on schedule. Nothing overdue.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['as long as the answer says', { 'Retry-After': '7' }, 7_000],
+    ['a whole window of the limit when it does not say', undefined, 60_000],
+  ])('waits %s after "too many requests", with every start, and then starts the device', async (_what, headers, rest) => {
+    overdue = devices(4);
     let limited = true;
     run = (id) => {
       if (id !== 'd002' || !limited) return json({ jobCount: 1 }, 201);
       limited = false;
-      return new Response(JSON.stringify({ error: 'Too many requests' }), { status: 429, headers: { 'Retry-After': '0' } });
+      return answers({ error: 'Too many requests' }, 429, headers);
     };
     render(<BackupDashboard />);
     await pressRun();
     await dialog();
     confirm();
-    expect(await result()).toHaveTextContent('Overdue devices: 2 started, 0 refused, 0 not known.');
+    await wait(rest - 500);
+    const sent = runs().length;
+    expect(sent).toBeLessThanOrEqual(2);
+    expect(progress()).toBeInTheDocument();
+    await wait(2_000);
+    expect(await result()).toHaveTextContent('Overdue devices: 4 started, 0 refused, 0 not known.');
     expect(runs().filter((id) => id === 'd002')).toHaveLength(2);
   });
 
@@ -243,7 +450,7 @@ describe('the overdue devices', () => {
     fireEvent.click(screen.getByTestId('backup-overdue-pages-next'));
     expect(await within(list).findByText('PC-26')).toBeInTheDocument();
     expect(within(list).queryByText('PC-25')).toBeNull();
-    expect(calls('/backup/overdue-devices').at(-1)![0]).toBe('/backup/overdue-devices?limit=25&offset=25');
+    expect(calls('/backup/overdue-devices').at(-1)).toEqual(['/backup/overdue-devices?limit=25&offset=25', { orgIdOverride: 'org-1' }]);
   });
 
   it('never shows an earlier page that answers late', async () => {
@@ -259,6 +466,24 @@ describe('the overdue devices', () => {
     await act(async () => { late(servePage(25, 25)); });
     expect(within(list).queryByText('PC-26')).toBeNull();
     expect(within(list).getByText('PC-51')).toBeInTheDocument();
+  });
+
+  it('steps back from a page that is gone, and never says that nothing is overdue on the way', async () => {
+    overdue = devices(30);
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByTestId('backup-overdue-all'));
+    const list = await screen.findByTestId('backup-overdue-dialog');
+    await within(list).findByText('PC-1');
+    overdue = devices(20);
+    let back!: () => void;
+    const held = new Promise<void>((resolve) => { back = resolve; });
+    page = async (offset, limit) => { if (offset === 0) await held; return servePage(offset, limit); };
+    const shown = textsShown();
+    fireEvent.click(screen.getByTestId('backup-overdue-pages-next'));
+    await waitFor(() => expect(calls('/backup/overdue-devices').at(-1)![0]).toContain('offset=0'));
+    await act(async () => { back(); });
+    expect(await within(list).findByText('PC-20')).toBeInTheDocument();
+    expect(shown()).not.toContain('Nothing overdue');
   });
 
   it('says so when a page cannot be read, and reads it again', async () => {

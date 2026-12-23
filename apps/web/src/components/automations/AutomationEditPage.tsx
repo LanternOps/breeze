@@ -13,6 +13,7 @@ import {
 import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
 import { useListLoad, type ListLoadResult } from '../monitoring/useListLoad';
 import ListLoadNotice from '../monitoring/ListLoadNotice';
+import JobListNotice from './JobListNotice';
 import { fetchWithAuth } from '../../stores/auth';
 import { getJwtClaims } from '@/lib/authScope';
 import { nameWithOrg } from '@/lib/nameWithOrg';
@@ -501,15 +502,19 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
             scriptsLoaded: lists.paged.scripts.status === 'success' && !lists.paged.scripts.truncated,
             softwareLoaded: lists.paged.softwareCatalog.status === 'success' && !lists.paged.softwareCatalog.truncated,
             scriptsNotice: (
-              <ListLoadNotice
-                list={{ ...lists.paged.scripts, data: lists.scripts, reload: lists.reload }}
+              <JobListNotice
+                list={lists.paged.scripts}
+                shown={lists.scripts}
+                reload={lists.reload}
                 failedText={t('monitoring:editor.pickers.scriptsFailed')}
                 testId="automation-scripts"
               />
             ),
             softwareNotice: (
-              <ListLoadNotice
-                list={{ ...lists.paged.softwareCatalog, data: lists.softwareCatalog, reload: lists.reload }}
+              <JobListNotice
+                list={lists.paged.softwareCatalog}
+                shown={lists.softwareCatalog}
+                reload={lists.reload}
                 failedText={t('monitoring:editor.pickers.softwareFailed')}
                 testId="automation-software"
               />

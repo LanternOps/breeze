@@ -29,7 +29,8 @@ let list: ReturnType<typeof jobs>;
 /** What a page waits for, by page number; a status other than 200 fails it. */
 let gate: Record<number, Promise<unknown>>;
 let status: Record<number, number>;
-const listReads = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/automations?'));
+/** Without the reads of single rows (`limit=1`), by which a walk checks itself. */
+const listReads = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/automations?') && u.endsWith('&limit=100'));
 const deferred = () => { let open!: () => void; const wait = new Promise<void>((r) => { open = r; }); return { wait, open }; };
 
 beforeEach(() => {
@@ -117,6 +118,32 @@ describe('AutomationsPage reads every job', () => {
     await act(async () => second.open());
     expect(await screen.findByText('Renamed')).toBeInTheDocument();
     expect(screen.getByText('230 of 230 automations')).toBeInTheDocument();
+  });
+
+  it.each(['failed', 'changed'])('says so when the background read %s, and keeps the rows', async (how) => {
+    list = jobs(240);
+    render(<AutomationsPage />);
+    await screen.findByText('240 of 240 automations');
+    if (how === 'failed') status[2] = 500;
+    else {
+      const normal = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input).startsWith('/automations?')) list = list.slice(1);
+        return normal(input, init);
+      });
+    }
+    fireEvent.click(screen.getByTestId('automation-run-job-1'));
+    expect(await screen.findByTestId('automations-refresh-failed')).toBeInTheDocument();
+    expect(screen.getByText('Job 1')).toBeInTheDocument();
+    expect(screen.getByText('240 of 240 automations')).toBeInTheDocument();
+  });
+
+  it('does not open an automation that belongs to a monitor by its address', async () => {
+    list = [...jobs(2), job(3, { managedByMonitorId: 'mon-1' })];
+    window.location.hash = '#runs-job-3';
+    render(<AutomationsPage />);
+    expect(await screen.findByTestId('automations-link-missing')).toBeInTheDocument();
+    expect(screen.queryByTestId('history')).toBeNull();
   });
 
   it('never lets an older read replace a newer one', async () => {

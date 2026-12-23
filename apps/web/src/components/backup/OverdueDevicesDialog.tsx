@@ -12,20 +12,23 @@ import '../../lib/i18n';
 
 const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 
-/** Every overdue device, page by page. Mount it only while it is open. */
-export function OverdueDevicesDialog({ onClose }: { onClose: () => void }) {
+/** Every overdue device of the organization, page by page. Mount it only while it is open. */
+export function OverdueDevicesDialog({ orgId, onClose }: { orgId: string | undefined; onClose: () => void }) {
   const { t } = useTranslation('backup');
   const [view, setView] = useState<{ page: number; size: ListPageSize }>({ page: 1, size: 25 });
   const [rows, setRows] = useState<OverdueRow[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  // What `rows` and `state` are about: another page is loading until its read begins.
+  const [readView, setReadView] = useState(view);
   const latest = useRef(0);
 
   const read = useCallback(async () => {
     const mine = ++latest.current;
     setState('loading');
+    setReadView(view);
     try {
-      const body = await fetchOverduePage(view.page, view.size);
+      const body = await fetchOverduePage(view.page, view.size, orgId);
       if (mine !== latest.current) return;
       setRows(body.data);
       setTotal(body.pagination.total);
@@ -36,7 +39,7 @@ export function OverdueDevicesDialog({ onClose }: { onClose: () => void }) {
       console.error('[BackupDashboard] overdue devices:', err);
       setState('failed');
     }
-  }, [view]);
+  }, [orgId, view]);
 
   useEffect(() => {
     void read();
@@ -50,9 +53,9 @@ export function OverdueDevicesDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onClose={onClose} title={t('backupOverviewContent.overdueAllTitle')} maxWidth="2xl" className="p-6">
       <h2 className="text-lg font-semibold">{t('backupOverviewContent.overdueAllTitle')}</h2>
       <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto" data-testid="backup-overdue-dialog">
-        {state === 'failed' ? (
+        {state === 'failed' && readView === view ? (
           <ErrorState testId="backup-overdue-failed" title={t('backupOverviewContent.overdueUnknown')} onRetry={() => void read()} />
-        ) : state === 'loading' || pastEnd ? (
+        ) : state === 'loading' || readView !== view || pastEnd ? (
           <LoadingState layout="block" testId="backup-overdue-loading" />
         ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('backupOverviewContent.allDevicesAreOnScheduleNothingOverdue')}</p>

@@ -454,9 +454,11 @@ async function resolveAttentionItems(
  * posture report cannot disagree about the word "covered".
  */
 const OVERDUE_MAX_ITEMS = 20;
+/** One request of /overdue-devices gives up to this many: every page works out the whole organization again. */
+const OVERDUE_MAX_PAGE = 500;
 
 const overdueDevicesQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(OVERDUE_MAX_ITEMS),
+  limit: z.coerce.number().int().min(1).max(OVERDUE_MAX_PAGE).default(OVERDUE_MAX_ITEMS),
   offset: z.coerce.number().int().min(0).default(0),
 });
 

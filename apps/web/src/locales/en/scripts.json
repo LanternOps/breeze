@@ -225,6 +225,11 @@
     "channels": {
       "loadFailed": "The notification channels could not be loaded."
     },
+    "lists": {
+      "reading": "More entries are being read: {{shown}} of {{total}} so far.",
+      "failedPart": "Only {{shown}} of {{total}} entries could be read. The others are not offered here.",
+      "changed": "The list changed while it was read. An entry can be missing."
+    },
     "notInList": "{{name}} (not in the list)"
   },
   "automationList": {

@@ -16,6 +16,16 @@ import HuntressIncidentList from './HuntressIncidentList';
 const json = (body: unknown, status = 200) => ({ ok: status < 400, status, statusText: 'x', json: async () => body }) as Response;
 const deferred = () => { let open!: () => void; const wait = new Promise<void>((r) => { open = r; }); return { wait, open }; };
 
+/** Every text that was on screen, also for one moment. */
+const textsShown = () => {
+  let texts = '';
+  const observer = new MutationObserver((changes) => {
+    for (const change of changes) for (const node of change.addedNodes) texts += `${node.textContent}\n`;
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => { observer.disconnect(); return texts; };
+};
+
 const LISTS = [
   {
     name: 'S1ThreatList', List: S1ThreatList, path: '/s1/threats', id: 's1',
@@ -97,9 +107,12 @@ describe.each(LISTS)('$name pages', ({ List, path, id, row, answer, none }) => {
     fireEvent.click(await screen.findByTestId(`${id}-pages-last`));
     await desktop().findByText('Item 201');
     count = 150;
+    const shown = textsShown();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await desktop().findByText('Item 101')).toBeInTheDocument();
     expect(screen.getByTestId(`${id}-pages-range`)).toHaveTextContent('101–150 of 150');
+    // Between the empty answer and the page before it, nothing said "none".
+    expect(shown()).not.toContain(none);
   });
 
   it('claims no empty list after a failed read, and Retry reads the same page', async () => {

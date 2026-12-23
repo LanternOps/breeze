@@ -14,10 +14,17 @@ export type BackupRunOutcome = {
   notStarted: NotStartedGroup[];
   /**
    * "Run overdue" only, in devices: how many started and were refused, the names
-   * of those that gave no answer, and how many the list did not have. `changed`:
-   * the list was not one state, so a device can be missing from it.
+   * of those that gave no answer, how many were never asked because the run
+   * `ended` early, and how many more are overdue than one run takes.
    */
-  overdue?: { started: number; refused: number; unknown: string[]; notRead: number; changed: boolean };
+  overdue?: {
+    started: number;
+    refused: number;
+    unknown: string[];
+    notSent: number;
+    left: number;
+    ended?: 'stopped' | 'signedOut' | 'mfa';
+  };
 };
 /** `leftOut` is absent when the API only counts. */
 export type RunAllPreview = {
@@ -99,14 +106,14 @@ export function NotStartedList({ groups }: { groups: readonly NotStartedGroup[] 
 export default function BackupRunResult({ outcome, testId }: { outcome: BackupRunOutcome; testId: string }) {
   const { t } = useTranslation('backup');
   const { started, notStarted, overdue } = outcome;
-  const uncertain = Boolean(overdue && (overdue.changed || overdue.unknown.length > 0));
-  const asked = overdue ? overdue.started + overdue.refused + overdue.unknown.length : null;
+  const uncertain = Boolean(overdue && (overdue.left > 0 || overdue.notSent > 0 || overdue.unknown.length > 0));
+  const asked = overdue ? overdue.started + overdue.refused + overdue.unknown.length + overdue.notSent : null;
   const tone = notStarted.length === 0 && !uncertain
     ? started > 0 ? 'success' : 'neutral'
     // A backup that already runs is no failure of this one.
     : !uncertain && notStarted.every((group) => group.reason === 'already_running')
       ? started > 0 ? 'success' : 'neutral'
-      : started > 0 || overdue?.unknown.length ? 'warning' : 'destructive';
+      : started > 0 || overdue?.unknown.length || overdue?.ended === 'stopped' ? 'warning' : 'destructive';
 
   return (
     <div
@@ -128,11 +135,15 @@ export default function BackupRunResult({ outcome, testId }: { outcome: BackupRu
       </p>
       {overdue && asked !== 0 && (
         <p className="mt-1">
-          {t('backupOverviewContent.run.overdueDevices', {
-            started: overdue.started, refused: overdue.refused, unknown: overdue.unknown.length,
-          })}
-          {overdue.notRead > 0 && ` ${t('backupOverviewContent.run.overdueNotRead', { count: overdue.notRead })}`}
-          {overdue.changed && overdue.notRead === 0 && ` ${t('backupOverviewContent.overdueListChanged')}`}
+          {overdue.ended && `${t(/* i18n-dynamic */ `backupOverviewContent.run.ended.${overdue.ended}`)} `}
+          {overdue.ended
+            ? t('backupOverviewContent.run.overdueDevicesEnded', {
+              started: overdue.started, refused: overdue.refused, unknown: overdue.unknown.length, notSent: overdue.notSent,
+            })
+            : t('backupOverviewContent.run.overdueDevices', {
+              started: overdue.started, refused: overdue.refused, unknown: overdue.unknown.length,
+            })}
+          {overdue.left > 0 && ` ${t('backupOverviewContent.run.overdueLeft', { count: overdue.left })}`}
         </p>
       )}
       {overdue && overdue.unknown.length > 0 && (

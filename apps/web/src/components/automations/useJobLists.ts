@@ -20,9 +20,14 @@ interface Rows {
 }
 const NONE: Rows = { sites: [], groups: [], scripts: [], softwareCatalog: [] };
 
-/** The lists that come in pages. `truncated`: rows can be missing from it. */
+/**
+ * The lists that come in pages. Their rows are offered after each page, also
+ * while it is `loading` and after an `error`. `truncated`: rows can be missing
+ * from a finished one; `changed` when that is because the list changed while
+ * it was read. `total`: what the server counted, once it has said so.
+ */
 type Paged = 'scripts' | 'softwareCatalog';
-export type PagedState = { status: 'loading' | 'error' | 'success'; truncated: boolean };
+export type PagedState = { status: 'loading' | 'error' | 'success'; truncated: boolean; changed?: boolean; total?: number };
 const PAGED = {
   scripts: { path: '/scripts', aliasKey: 'scripts' },
   softwareCatalog: { path: '/software/catalog', aliasKey: 'catalog' },
@@ -39,13 +44,18 @@ async function readList(path: string, aliasKey: string, orgIdOverride: string | 
   return body.data ?? body[aliasKey] ?? [];
 }
 
-async function readPages<T extends { id: string }>(key: Paged, orgIdOverride: string | null | undefined, wanted: () => boolean) {
+async function readPages<T extends { id: string }>(
+  key: Paged,
+  orgIdOverride: string | null | undefined,
+  wanted: () => boolean,
+  onPage: (rows: T[], total: number | undefined) => void,
+) {
   const { path, aliasKey } = PAGED[key];
   return readWholeList<T>(async (page, limit) => {
     const response = await fetchWithAuth(`${path}?page=${page}&limit=${limit}`, { orgIdOverride });
     if (!response.ok) throw new Error(`${path} answered ${response.status}`);
     return response.json();
-  }, { id: (row) => row.id, aliasKeys: [aliasKey], wanted });
+  }, { id: (row) => row.id, aliasKeys: [aliasKey], wanted, onPage });
 }
 
 /**
@@ -116,16 +126,20 @@ export function useJobLists(orgId: string | null | undefined): Rows & {
     read('sites', fetchAllSites<Site>('/orgs/sites', { orgIdOverride: orgId }));
     read('groups', readList('/groups', 'groups', orgId));
     const readPaged = <K extends Paged>(key: K) => {
-      const now = (paged: PagedState) => {
-        if (active) setState((prev) => ({ ...prev, paged: { ...prev.paged, [key]: paged } }));
+      const now = (paged: Partial<PagedState>) => {
+        if (active) setState((prev) => ({ ...prev, paged: { ...prev.paged, [key]: { ...prev.paged[key], ...paged } } }));
       };
-      read(key, readPages<Rows[K][number]>(key, orgId, () => active).then(
+      read(key, readPages<Rows[K][number]>(key, orgId, () => active, (rows, total) => {
+        now({ total });
+        // Never fewer than are offered already (Retry).
+        setState((prev) => (rows.length < prev.rows[key].length ? prev : { ...prev, rows: { ...prev.rows, [key]: rows } }));
+      }).then(
         (answer) => {
-          now({ status: 'success', truncated: answer?.end !== 'complete' });
+          now({ status: 'success', truncated: answer?.end !== 'complete', changed: answer?.end === 'changed' });
           return (answer?.rows ?? []) as Rows[K];
         },
         (err: unknown) => {
-          now({ status: 'error', truncated: false });
+          now({ status: 'error' });
           throw err;
         },
       ));

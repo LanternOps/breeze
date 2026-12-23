@@ -10,6 +10,7 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
+import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BackupHealthOverview from './BackupHealthOverview';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -170,6 +171,8 @@ export type BackupOverviewContentProps = {
   fetchOverview: () => void;
   /** Org for the unified health view, or null in all-organizations mode. */
   healthOrgId: string | null;
+  /** Goes up with each read of the overview: the lists that read for themselves then read again too. */
+  readAgain: number;
 };
 
 export default function BackupOverviewContent(props: BackupOverviewContentProps) {
@@ -180,7 +183,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
     runAllResult, runAllLoading, runAllPreview, overdueRun, runAllDialogRef,
     handleRunAllClick, handleRunAllConfirm, handleRunAllCancel,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
-    fetchOverview, healthOrgId, overdueTotal, attentionTotal
+    fetchOverview, healthOrgId, readAgain, overdueTotal, attentionTotal
   } = props;
   const [showAllOverdue, setShowAllOverdue] = useState(false);
   const { question } = overdueRun;
@@ -212,6 +215,28 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
 
       {runAllResult && <BackupRunResult outcome={runAllResult} testId="backup-run-all-result" />}
 
+      {overdueRun.progress && (
+        <div
+          data-testid="backup-run-overdue-progress"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            {t('backupOverviewContent.run.progress', {
+              done: formatNumber(overdueRun.progress.done), total: formatNumber(overdueRun.progress.total),
+            })}
+          </span>
+          <button
+            type="button"
+            data-testid="backup-run-overdue-stop"
+            onClick={overdueRun.stop}
+            disabled={overdueRun.progress.stopping}
+            className="h-9 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {overdueRun.progress.stopping ? t('backupOverviewContent.run.stopping') : t('backupOverviewContent.run.stop')}
+          </button>
+        </div>
+      )}
       {overdueRun.result && <BackupRunResult outcome={overdueRun.result} testId="backup-run-overdue-result" />}
       {overdueRun.unread && (
         <ErrorState
@@ -227,7 +252,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         </div>
       )}
 
-      <BackupHealthOverview orgId={healthOrgId} />
+      <BackupHealthOverview orgId={healthOrgId} readAgain={readAgain} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.length === 0 ? (
@@ -284,7 +309,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           </div>
           {showAllJobs ? (
             <div className="mt-4">
-              <BackupJobList />
+              <BackupJobList readAgain={readAgain} />
             </div>
           ) : (
           <div className="mt-4 space-y-3">
@@ -572,15 +597,18 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         confirmTestId="backup-run-overdue-confirm"
         dialogTestId="backup-run-overdue-dialog"
       >
-        {question && question.end !== 'complete' && (
+        {question?.changed && (
+          <p className="text-sm font-medium">{t('backupOverviewContent.runOverdueChanged')}</p>
+        )}
+        {question && question.total > question.rows.length && (
           <p className="text-sm text-muted-foreground">
-            {question.total > question.rows.length
-              ? t('backupOverviewContent.runOverdueIncomplete', { read: question.rows.length, total: question.total })
-              : t('backupOverviewContent.overdueListChanged')}
+            {t('backupOverviewContent.runOverdueFirst', {
+              shown: formatNumber(question.rows.length), total: formatNumber(question.total),
+            })}
           </p>
         )}
       </ConfirmDialog>
-      {showAllOverdue && <OverdueDevicesDialog onClose={() => setShowAllOverdue(false)} />}
+      {showAllOverdue && <OverdueDevicesDialog orgId={healthOrgId ?? undefined} onClose={() => setShowAllOverdue(false)} />}
 
       <dialog
         ref={runAllDialogRef}

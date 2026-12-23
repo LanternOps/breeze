@@ -89,6 +89,7 @@ export default function S1ThreatList() {
     setTotal(null);
   };
   const [loading, setLoading] = useState(true);
+  const [readPage, setReadPage] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [pendingAction, setPendingAction] = useState<ThreatActionRequest | null>(null);
@@ -122,7 +123,10 @@ export default function S1ThreatList() {
       if (kind === "other") setError(friendlyFetchError(err));
       setThreats([]);
     } finally {
-      if (seq === readSeq.current) setLoading(false);
+      if (seq === readSeq.current) {
+        setLoading(false);
+        setReadPage(page);
+      }
     }
   }, [endDate, page, pageSize, query, severityFilter, startDate, statusFilter]);
   useEffect(() => {
@@ -235,8 +239,9 @@ export default function S1ThreatList() {
       </div>
     );
   };
-  // The page on screen is gone, and the pager steps back to the last one.
-  const waiting = loading || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
+  // The rows are of another page until its read begins; or the page on screen is
+  // gone, and the pager steps back to the last one.
+  const waiting = loading || readPage !== page || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
   // before the table: `threats` was reset to [] on failure, so falling through
   // would show a confident "no threats" all-clear to someone who simply is not

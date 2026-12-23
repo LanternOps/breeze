@@ -53,6 +53,8 @@ export const CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
   'Deprecation',
   'Sunset',
   'Link',
+  // How long to wait after a 429 or 503.
+  'Retry-After',
   // A report download that is CSV because the run is too large for a PDF.
   REPORT_NOTE_HEADER,
 ]);

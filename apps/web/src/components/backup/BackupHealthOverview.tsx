@@ -56,7 +56,11 @@ function BarGroup({
   );
 }
 
-export default function BackupHealthOverview({ orgId }: { orgId: string | null }) {
+export default function BackupHealthOverview({ orgId, readAgain }: {
+  orgId: string | null;
+  /** Another number reads the list again. */
+  readAgain?: number;
+}) {
   const { t } = useTranslation('backup');
   const [rows, setRows] = useState<BackupHealthRow[]>([]);
   const [summary, setSummary] = useState<BackupHealthSummary | null>(null);
@@ -102,7 +106,7 @@ export default function BackupHealthOverview({ orgId }: { orgId: string | null }
 
   useEffect(() => {
     void load(null, false);
-  }, [load]);
+  }, [load, readAgain]);
 
   const providerLabels = [...new Set(rows.flatMap((row) => row.providerKey ? [row.providerKey] : []))]
     .map((provider) => t(/* i18n-dynamic */ `integrations:backupProviders.${provider}`, { defaultValue: provider }));

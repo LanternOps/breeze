@@ -1748,6 +1748,15 @@ describe('backup dashboard routes', () => {
         expect([...ids(first.body.data), ...ids(second.body.data)]).toEqual(assigned(130).map((a) => a.deviceId));
       });
 
+      it('gives 500 of them for one request, and works them out once', async () => {
+        resolveAllBackupAssignedDevicesMock.mockClear();
+        resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce(assigned(620));
+        const { body } = await read('?limit=500');
+        expect(ids(body.data)).toEqual(assigned(500).map((a) => a.deviceId));
+        expect(body.pagination).toEqual({ limit: 500, offset: 0, total: 620 });
+        expect(resolveAllBackupAssignedDevicesMock).toHaveBeenCalledTimes(1);
+      });
+
       it('starts with the devices the overview lists', async () => {
         resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce(assigned(30).reverse()).mockResolvedValueOnce(assigned(30));
         const overview = await (await app.request('/backup/dashboard')).json();
@@ -1770,7 +1779,7 @@ describe('backup dashboard routes', () => {
         expect(body.pagination.total).toBe(1);
       });
 
-      it.each(['limit=0', 'limit=101', 'limit=x', 'offset=-1', 'offset=1.5'])('refuses %s', async (query) => {
+      it.each(['limit=0', 'limit=501', 'limit=x', 'offset=-1', 'offset=1.5'])('refuses %s', async (query) => {
         expect((await read(`?${query}`)).status).toBe(400);
       });
 

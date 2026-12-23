@@ -46,7 +46,7 @@ async function seedOrg(partnerId: string, perSite: number[]) {
   const [link] = await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'backup' }).returning();
   await db.insert(configPolicyBackupSettings).values({ orgId, featureLinkId: link!.id, destinationConfigId: config!.id, backupMode: 'file' });
   await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'organization', targetId: orgId });
-  return { orgId, configId: config!.id, linkId: link!.id, sites };
+  return { partnerId, orgId, configId: config!.id, linkId: link!.id, sites };
 }
 
 /** A backup of an hour ago: the device is not overdue any more. */
@@ -60,9 +60,9 @@ async function backUp(org: Awaited<ReturnType<typeof seedOrg>>, deviceId: string
   await getTestDb().insert(backupSnapshots).values({ ...key, jobId: job!.id, snapshotId, timestamp: at } as typeof backupSnapshots.$inferInsert);
 }
 
-async function reader(partnerId: string, orgId: string, siteIds: string[] | null): Promise<Read> {
+async function reader(partnerId: string, orgId: string, siteIds: string[] | null, more: { resource: string; action: string }[] = []): Promise<Read> {
   const role = await createRole({ scope: 'organization', orgId });
-  await grantRolePermissions(role.id, [{ resource: 'backup', action: 'read' }, { resource: 'devices', action: 'read' }]);
+  await grantRolePermissions(role.id, [{ resource: 'backup', action: 'read' }, { resource: 'devices', action: 'read' }, ...more]);
   const user = await createUser({ partnerId, orgId, email: `u-${randomUUID()}@example.com` });
   await assignUserToOrganization(user.id, orgId, role.id);
   if (siteIds) {
@@ -135,6 +135,23 @@ describe('GET /backup/overdue-devices', () => {
     expect(rows.map((row) => row.id)).toEqual([...a.sites[1]!.devices].sort());
     expect(total).toBe(SITE_2);
     expect((await oneSite('/backup/dashboard')).body.data.overdueTotal).toBe(SITE_2);
+  });
+
+  it('gives up to 500 devices for one request', async () => {
+    const { status, body } = await whole('/backup/overdue-devices?limit=500');
+    expect(status).toBe(200);
+    expect(body.data).toHaveLength(SITE_1 + SITE_2);
+    expect((await whole('/backup/overdue-devices?limit=501')).status).toBe(400);
+  });
+
+  it('refuses an organization that is not the one of the person, as the overview does', async () => {
+    const orgReader = await reader(a.partnerId, a.orgId, null, [{ resource: 'organizations', action: 'read' }]);
+    expect((await orgReader('/backup/overdue-devices')).status).toBe(200);
+    const overview = await orgReader(`/backup/dashboard?orgId=${b.orgId}`);
+    const devicesRead = await orgReader(`/backup/overdue-devices?orgId=${b.orgId}`);
+    expect(devicesRead.status).toBe(overview.status);
+    expect([400, 403]).toContain(devicesRead.status);
+    expect(devicesRead.body?.data).toBeUndefined();
   });
 
   it('never gives the devices of another organization', async () => {

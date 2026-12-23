@@ -225,6 +225,11 @@
     "channels": {
       "loadFailed": "Não foi possível carregar os canais de notificação."
     },
+    "lists": {
+      "reading": "Lendo mais itens: {{shown}} de {{total}} até agora.",
+      "failedPart": "Só foi possível ler {{shown}} de {{total}} itens. Os demais não são oferecidos aqui.",
+      "changed": "A lista mudou durante a leitura. Pode faltar um item."
+    },
     "notInList": "{{name}} (não está na lista)"
   },
   "automationList": {

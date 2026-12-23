@@ -225,6 +225,11 @@
     "channels": {
       "loadFailed": "Die Benachrichtigungskanäle konnten nicht geladen werden."
     },
+    "lists": {
+      "reading": "Weitere Einträge werden gelesen: bisher {{shown}} von {{total}}.",
+      "failedPart": "Nur {{shown}} von {{total}} Einträgen konnten gelesen werden. Die übrigen stehen hier nicht zur Auswahl.",
+      "changed": "Die Liste hat sich beim Lesen geändert. Ein Eintrag kann fehlen."
+    },
     "notInList": "{{name}} (nicht in der Liste)"
   },
   "automationList": {

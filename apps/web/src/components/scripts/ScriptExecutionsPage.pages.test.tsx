@@ -22,7 +22,18 @@ let runs: Record<string, Run[]>;
 let hold: ((url: string) => Promise<void> | undefined) | null;
 let failing: ((url: string) => boolean) | null;
 
-const listReads = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('/executions?'));
+/** The counting reads (`limit=1`) are no reads of the list. */
+const listReads = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('/executions?') && !u.includes('&limit=1&') && !u.endsWith('&limit=1'));
+const counts = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => /&limit=1(&|$)/.test(u));
+/** Every text that was on screen, also for one moment. */
+const textsShown = () => {
+  let texts = '';
+  const observer = new MutationObserver((changes) => {
+    for (const change of changes) for (const node of change.addedNodes) texts += `${node.textContent}\n`;
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => { observer.disconnect(); return texts; };
+};
 const deferred = () => { let open!: () => void; const wait = new Promise<void>((r) => { open = r; }); return { wait, open }; };
 
 beforeEach(() => {
@@ -106,6 +117,71 @@ describe('ScriptExecutionsPage pages', () => {
     expect(polled.length).toBeGreaterThanOrEqual(2);
     expect(new Set(polled)).toEqual(new Set(['/scripts/s1/executions?page=2&limit=50']));
     expect(screen.getByText('host-61')).toBeInTheDocument();
+  });
+
+  describe('with a finished status chosen', () => {
+    /** Without the first read of the page, from before it took the address over. */
+    const failedReads = () => listReads().filter((u) => u.endsWith('&status=failed'));
+    const start = async (open: string) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      runs.s1![60] = run(61, open);
+      window.location.hash = '#status=failed';
+      render(<ScriptExecutionsPage scriptId="s1" />);
+      await screen.findByText('host-6');
+    };
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    it.each(['pending', 'queued', 'running', 'cancelling'])('reads again every 30 s while a run is %s, and shows it once it failed', async (open) => {
+      await start(open);
+      await wait(29_000);
+      expect(failedReads()).toHaveLength(1);
+      await wait(2_000);
+      expect(failedReads()).toHaveLength(2);
+      runs.s1![60] = run(61, 'failed');
+      await wait(30_000);
+      expect(screen.getByText('host-61')).toBeInTheDocument();
+      expect(new Set(failedReads())).toEqual(new Set(['/scripts/s1/executions?page=1&limit=50&status=failed']));
+    });
+
+    it('stops once no run can change any more, and not before it has read the list after the last one', async () => {
+      await start('running');
+      runs.s1![60] = run(61, 'failed');
+      await wait(31_000);
+      expect(screen.getByText('host-61')).toBeInTheDocument();
+      const [lists, counted] = [failedReads().length, counts().length];
+      await wait(120_000);
+      expect(failedReads()).toHaveLength(lists);
+      expect(counts()).toHaveLength(counted);
+    });
+
+    it('goes on when it cannot learn whether runs are open', async () => {
+      await start('completed');
+      failing = (url) => /&limit=1(&|$)/.test(url);
+      await wait(31_000);
+      await wait(30_000);
+      expect(failedReads()).toHaveLength(3);
+    });
+  });
+
+  it('does not show the count of the old filter beside the new one', async () => {
+    render(<ScriptExecutionsPage scriptId="s1" />);
+    await screen.findByText('host-1');
+    const slow = deferred();
+    hold = (url) => (url.includes('status=failed') ? slow.wait : undefined);
+    pickStatus('failed');
+    await waitFor(() => expect(listReads()).toHaveLength(2));
+    expect(screen.queryByText(/of 120/)).toBeNull();
+    await act(async () => slow.open());
+    expect(await screen.findByText('host-6')).toBeInTheDocument();
+    expect(screen.getByTestId('script-runs-range')).toHaveTextContent('1–3 of 3');
+  });
+
+  it('steps back from a page past the end, and never calls it empty on the way', async () => {
+    window.location.hash = '#page=9';
+    const shown = textsShown();
+    render(<ScriptExecutionsPage scriptId="s1" />);
+    expect(await screen.findByText('host-101')).toBeInTheDocument();
+    expect(shown()).not.toMatch(/No executions found/i);
   });
 
   it('drops the answer for an earlier page or filter, also when it arrives last', async () => {

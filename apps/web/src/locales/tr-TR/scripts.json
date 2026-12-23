@@ -225,6 +225,11 @@
     "channels": {
       "loadFailed": "Bildirim kanalları yüklenemedi."
     },
+    "lists": {
+      "reading": "Diğer girişler okunuyor: şu ana kadar {{shown}} / {{total}}.",
+      "failedPart": "{{total}} girişten yalnızca {{shown}} tanesi okunabildi. Diğerleri burada sunulmuyor.",
+      "changed": "Liste okunurken değişti. Bir giriş eksik olabilir."
+    },
     "notInList": "{{name}} (listede yok)"
   },
   "automationList": {

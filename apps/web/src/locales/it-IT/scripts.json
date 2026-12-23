@@ -225,6 +225,11 @@
     "channels": {
       "loadFailed": "Impossibile caricare i canali di notifica."
     },
+    "lists": {
+      "reading": "Lettura di altre voci: finora {{shown}} di {{total}}.",
+      "failedPart": "È stato possibile leggere solo {{shown}} voci su {{total}}. Le altre non sono proposte qui.",
+      "changed": "L’elenco è cambiato durante la lettura. Può mancare una voce."
+    },
     "notInList": "{{name}} (non in elenco)"
   },
   "automationList": {

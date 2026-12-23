@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Play } from 'lucide-react';
 import ExecutionHistory, { EXECUTION_STATUS_FILTERS, type ExecutionStatusFilter, type ScriptExecution } from './ExecutionHistory';
 import ExecutionDetails, { type ExecutionOutputState } from './ExecutionDetails';
-import { isExecutionFinished } from './executionStatus';
+import { FINISHED_STATUSES, isExecutionFinished } from './executionStatus';
 import ScriptExecutionModal, { type Site } from './ScriptExecutionModal';
 import type { Script } from './ScriptList';
 import type { ScriptParameter } from './ScriptForm';
@@ -66,6 +66,28 @@ function runsPath(scriptId: string, { page, pageSize, status }: RunsView): strin
   return `/scripts/${scriptId}/executions?page=${page}&limit=${pageSize}${filter}`;
 }
 
+/**
+ * Can a run of the script still change? The route filters by every status but
+ * `cancelling`, so the open runs are all runs less the finished ones. "All" is
+ * counted last: a run that starts or ends in between then counts as open. A
+ * count that cannot be read says nothing, and the page goes on reading.
+ */
+async function hasOpenRuns(scriptId: string): Promise<boolean> {
+  const count = async (status?: string): Promise<number> => {
+    const response = await fetchWithAuth(`/scripts/${scriptId}/executions?page=1&limit=1${status ? `&status=${status}` : ''}`);
+    const total = response.ok ? (await response.json())?.pagination?.total : undefined;
+    if (typeof total !== 'number') throw new Error(`counting the runs answered ${response.status}`);
+    return total;
+  };
+  try {
+    const finished = await Promise.all(FINISHED_STATUSES.map(count));
+    return (await count()) > finished.reduce((sum, n) => sum + n, 0);
+  } catch (err) {
+    console.warn('[ScriptExecutionsPage] could not count the open runs', err);
+    return true;
+  }
+}
+
 /** Another script is another page: nothing of the one before stays. */
 export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageProps) {
   return <ScriptExecutions key={scriptId} scriptId={scriptId} />;
@@ -97,6 +119,8 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const executions = known ? runs.rows : NO_RUNS;
   // While another page of the same runs is read, their count stays.
   const total = runs && (known || (runs.status === view.status && runs.pageSize === view.pageSize)) ? runs.total : null;
+  // This page is gone, and the pager steps back to the last one.
+  const pastEnd = known && runs.total > 0 && view.page > Math.ceil(runs.total / view.pageSize);
   const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -220,16 +244,31 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
     () => executions.some((execution) => execution.status === 'queued' || execution.status === 'pending'),
     [executions],
   );
+  // With a status chosen the rows do not say whether other runs go on. Until it
+  // is known that none does, one can still end in the chosen status.
+  const byStatus = view.status !== 'all' && view.status !== 'cancelling';
+  const [othersOpen, setOthersOpen] = useState(true);
+  useEffect(() => { setOthersOpen(true); }, [path]);
   const pollInterval = hasActiveExecutions || (listBehind && !hasWaitingExecutions)
     ? POLL_INTERVAL_MS
-    : hasWaitingExecutions ? WAITING_POLL_INTERVAL_MS : null;
+    : hasWaitingExecutions || (byStatus && othersOpen) ? WAITING_POLL_INTERVAL_MS : null;
+  const poll = useCallback(async () => {
+    if (pollInterval !== WAITING_POLL_INTERVAL_MS || !byStatus) return fetchExecutions();
+    const asked = pathRef.current;
+    const open = await hasOpenRuns(scriptId);
+    // Another page or filter by now: it reads for itself.
+    if (asked !== pathRef.current) return;
+    // The list is read after the question, so it has the run that ended last.
+    await fetchExecutions();
+    if (asked === pathRef.current) setOthersOpen(open);
+  }, [byStatus, fetchExecutions, pollInterval, scriptId]);
   // Nobody reads a hidden tab: it asks nothing, and reads at once when it is back.
   useEffect(() => {
     if (pollInterval === null) return;
     let timer: ReturnType<typeof setInterval> | undefined;
     const start = () => {
       clearInterval(timer);
-      timer = document.hidden ? undefined : setInterval(() => void fetchExecutions(), pollInterval);
+      timer = document.hidden ? undefined : setInterval(() => void poll(), pollInterval);
     };
     const onVisibilityChange = () => {
       if (!document.hidden) void fetchExecutions();
@@ -241,7 +280,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [pollInterval, fetchExecutions]);
+  }, [pollInterval, poll, fetchExecutions]);
 
   const handleCancel = useCallback(async (execution: ScriptExecution, graceSeconds: number) => {
     try {
@@ -349,6 +388,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
     );
     const admittedTargets = admission.targets.filter(target => target.admission === 'admitted');
     if (admittedTargets.length > 0) {
+      setOthersOpen(true);
       await fetchExecutions();
       // #4886 mirror — same post-run navigation as ScriptsPage's library run:
       // a single-device run (which is what "Run again" always seeds) jumps to
@@ -488,7 +528,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
         onPageChange={(page) => changeView({ ...view, page })}
         onPageSizeChange={(pageSize) => changeView({ ...view, page: 1, pageSize })}
         onStatusChange={(status) => changeView({ ...view, page: 1, status })}
-        insteadOfRows={known ? undefined : listError ? (
+        insteadOfRows={known && !pastEnd ? undefined : listError ? (
           <ErrorState title={listError} onRetry={() => void fetchExecutions()} testId="script-runs-failed" />
         ) : (
           <LoadingState layout="rows" columns={6} label={t('scriptExecutionsPage.loading')} testId="script-runs-loading" />

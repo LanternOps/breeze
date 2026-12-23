@@ -16,7 +16,8 @@ describe('readWholeList', () => {
     const read = await readWholeList<Row>(fetchPage, { id, onPage });
     expect(read).toMatchObject({ end: 'complete', total: 250 });
     expect(read!.rows).toHaveLength(250);
-    expect(fetchPage.mock.calls).toEqual([[1, 100], [2, 100], [3, 100]]);
+    // The rows at positions 100 and 200 once more, to see that nothing slipped past.
+    expect(fetchPage.mock.calls).toEqual([[1, 100], [2, 100], [3, 100], [100, 1], [200, 1]]);
     expect(onPage.mock.calls.map(([got, total]) => [got.length, total])).toEqual([[100, 250], [200, 250], [250, 250]]);
   });
 
@@ -36,7 +37,7 @@ describe('readWholeList', () => {
     const read = await readWholeList<Row>(moving, { id });
     expect(read!.end).toBe('complete');
     expect(new Set(read!.rows.map(id)).size).toBe(150);
-    expect(moving).toHaveBeenCalledTimes(4);
+    expect(moving.mock.calls.filter(([, limit]) => limit === 100)).toHaveLength(4);
   });
 
   it('reads again when the total changed on the way: a row that left moves another one past the reader', async () => {
@@ -62,6 +63,30 @@ describe('readWholeList', () => {
     expect(fetchPage).toHaveBeenCalledTimes(4);
     expect(read).toMatchObject({ end: 'complete', total: 150 });
     expect(new Set(read!.rows.map(id)).size).toBe(150);
+  });
+
+  it('reads again when one row left and another came: the total is the same, but one slipped past the reader', async () => {
+    let list = rows(0, 150);
+    const fetchPage = server(() => list);
+    const read = await readWholeList<Row>(async (page, limit) => {
+      const answer = await fetchPage(page, limit);
+      if (fetchPage.mock.calls.length === 1) list = [...list.slice(1), { id: 'new' }];
+      return answer;
+    }, { id });
+    expect(read).toMatchObject({ end: 'complete', total: 150 });
+    expect(read!.rows.map(id)).toEqual(list.map(id));
+  });
+
+  it('does not call it complete when that happens in both walks', async () => {
+    let list = rows(0, 150);
+    let come = 0;
+    const fetchPage = server(() => list);
+    const read = await readWholeList<Row>(async (page, limit) => {
+      const answer = await fetchPage(page, limit);
+      if (page === 1 && limit === 100) list = [...list.slice(1), { id: `new-${come++}` }];
+      return answer;
+    }, { id });
+    expect(read!.end).toBe('changed');
   });
 
   it('says that the list kept changing instead of calling it complete', async () => {
