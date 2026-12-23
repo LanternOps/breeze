@@ -7,9 +7,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,6 +20,8 @@ const (
 	// maxResolverDomains is a limit of the report format, like the names that
 	// wireDomain accepts: the API refuses a whole report that breaks either.
 	maxResolverDomains = 64
+	// loopbackIndex is the interface index of lo in every network namespace.
+	loopbackIndex = 1
 	// Some servers could not be read: the list is not complete.
 	reasonResolverEntryUnreadable = "resolver_entry_unreadable"
 	// Every server is there, but not every domain that routes to it.
@@ -83,14 +87,21 @@ func (c *resolverRows) addDomain(domains []Domain, name string, routeOnly bool) 
 	return append(domains, domain)
 }
 func (c *resolverRows) addServer(ip netip.Addr, iface *string, domains []Domain) {
-	ip = ip.WithZone("")
+	named := ip.Zone()
+	// The API writes an IPv4-mapped address as IPv6 text of its own before it
+	// checks the digest, so the report has to carry the IPv4 address.
+	ip = ip.Unmap().WithZone("")
 	var zone *string
 	if ip.Is6() && ip.IsLinkLocalUnicast() {
-		if iface == nil {
+		switch {
+		case iface != nil:
+			zone = iface
+		case validKey(named):
+			zone = &named
+		default:
 			c.lostServer = true
 			return
 		}
-		zone = iface
 	}
 	r := ResolverRow{Address: ip.String(), Zone: zone, InterfaceKey: iface, IsLocalStub: ip.IsLoopback(), Port: 53, Transport: "udp_tcp", Domains: append([]Domain{}, domains...), Mechanism: c.mechanism}
 	r.RowKey = rowIdentity(r)
@@ -172,7 +183,11 @@ func parseResolvedDNS(value, domains any) (ResolverSection, error) {
 			c.lostServer = true
 			continue
 		}
-		// Index 0 is a server of the whole system, not of an interface.
+		// Index 0 is a server of the whole system, not of an interface. For a
+		// loopback server of the whole system resolved names lo instead.
+		if index == loopbackIndex {
+			index = 0
+		}
 		var iface *string
 		if index > 0 {
 			iface = new("linux-ifindex:" + strconv.Itoa(index))
@@ -185,6 +200,9 @@ func readResolved(ctx context.Context, runner CommandRunner) (ResolverSection, e
 	dns, e := busProperty(ctx, runner, "org.freedesktop.resolve1", "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", "DNS")
 	if e != nil {
 		return ResolverSection{}, e
+	}
+	if list, ok := dns.([]any); ok && len(list) == 0 {
+		return ResolverSection{}, nil // The domains would belong to no server.
 	}
 	domains, e := busProperty(ctx, runner, "org.freedesktop.resolve1", "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", "Domains")
 	if ctx.Err() != nil {
@@ -263,10 +281,13 @@ func readNetworkManagerDNS(ctx context.Context, runner CommandRunner) (ResolverS
 	}
 	return c.section()
 }
+
+// parseResolvConf reads the servers that the C library uses. The file does not
+// say which server is for which interface or domain, so it is always partial.
 func parseResolvConf(raw []byte) ResolverSection {
-	s := ResolverSection{Outcome: Partial, ReasonCode: reasonSplitDNSUnavailable, Rows: []ResolverRow{}}
+	c := resolverRows{mechanism: "resolv_conf"}
 	domains := []Domain{}
-	addresses := []string{}
+	addresses := []netip.Addr{}
 	scan := bufio.NewScanner(bytes.NewReader(raw))
 	scan.Buffer(make([]byte, 4096), 64*1024)
 	for scan.Scan() {
@@ -277,64 +298,119 @@ func parseResolvConf(raw []byte) ResolverSection {
 		}
 		switch fields[0] {
 		case "nameserver":
-			addresses = append(addresses, fields[1])
+			// Like the C library, pass over what is not an address.
+			if ip, e := netip.ParseAddr(fields[1]); e == nil {
+				addresses = append(addresses, ip)
+			}
 		case "search", "domain":
 			for _, name := range fields[1:] {
-				domains = append(domains, Domain{Name: name})
+				domains = c.addDomain(domains, name, false)
 			}
 		}
 	}
-	for _, address := range addresses {
-		ip, e := netip.ParseAddr(address)
-		if e != nil {
-			continue
-		}
-		var zone *string
-		if ip.Zone() != "" {
-			zone = ptr(ip.Zone())
-			ip = ip.WithZone("")
-		}
-		if ip.Is6() && ip.IsLinkLocalUnicast() && zone == nil {
-			continue
-		}
-		r := ResolverRow{Address: ip.String(), Zone: zone, IsLocalStub: ip.IsLoopback(), Port: 53, Transport: "udp_tcp", Domains: domains, Mechanism: "resolv_conf"}
-		r.RowKey = rowIdentity(r)
-		s.Rows = append(s.Rows, r)
+	for _, ip := range addresses {
+		c.addServer(ip, nil, domains)
 	}
-	s.RowCount = len(s.Rows)
+	s := ResolverSection{Outcome: Partial, ReasonCode: reasonSplitDNSUnavailable, Rows: c.rows}
+	if c.lostServer {
+		s.ReasonCode = reasonResolverEntryUnreadable
+	}
 	return s
 }
+
+// resolvedOwnFiles are the files that systemd-resolved writes or ships for
+// /etc/resolv.conf to lead to, as in its resolved-resolv-conf.c.
+var resolvedOwnFiles = []string{"/run/systemd/resolve/stub-resolv.conf", "/run/systemd/resolve/resolv.conf", "/usr/lib/systemd/resolv.conf"}
+
 func readLinuxDNS(ctx context.Context) (ResolverSection, error) {
-	return readLinuxDNSFrom(ctx, boundedRunner{}, "/etc/resolv.conf")
+	return readLinuxDNSFrom(ctx, boundedRunner{}, "/etc/resolv.conf", resolvedOwnFiles)
 }
 
-// readLinuxDNSFrom asks systemd-resolved, then NetworkManager, then reads
-// resolv.conf. A source that names no server is passed over like one that does
-// not answer: resolved may run without being used.
-func readLinuxDNSFrom(ctx context.Context, runner CommandRunner, resolvConf string) (ResolverSection, error) {
-	if s, e := readResolved(ctx, runner); e == nil && len(s.Rows) > 0 {
-		return s, nil
-	}
-	if ctx.Err() != nil {
-		return ResolverSection{}, ctx.Err()
-	}
-	if s, e := readNetworkManagerDNS(ctx, runner); e == nil && len(s.Rows) > 0 {
-		return s, nil
-	}
-	if ctx.Err() != nil {
-		return ResolverSection{}, ctx.Err()
-	}
-	f, e := os.Open(resolvConf)
+// readResolvConf returns what the file says and whether it is one of ownFiles.
+// Like resolved itself, it compares the files and not their names or text.
+func readResolvConf(path string, ownFiles []string) (ResolverSection, bool, error) {
+	f, e := os.Open(path)
 	if e != nil {
-		return ResolverSection{}, e
+		return ResolverSection{}, false, e
 	}
 	defer func() { _ = f.Close() }()
+	info, e := f.Stat()
+	if e != nil {
+		return ResolverSection{}, false, e
+	}
 	b, e := io.ReadAll(io.LimitReader(f, 1024*1024+1))
 	if e != nil {
-		return ResolverSection{}, e
+		return ResolverSection{}, false, e
 	}
 	if len(b) > 1024*1024 {
-		return ResolverSection{}, ErrLimit
+		return ResolverSection{}, false, ErrLimit
 	}
-	return parseResolvConf(b), nil
+	own := slices.ContainsFunc(ownFiles, func(name string) bool {
+		other, e := os.Stat(name)
+		return e == nil && os.SameFile(info, other)
+	})
+	return parseResolvConf(b), own, nil
+}
+
+// sameServer compares a server of resolv.conf with one of the bus, which names
+// the zone by its interface.
+func sameServer(file, bus ResolverRow) bool {
+	zone := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return strings.TrimPrefix(*s, "linux-ifname:")
+	}
+	return file.Address == bus.Address && zone(file.Zone) == zone(bus.Zone)
+}
+
+// namesOnly reports whether every server of resolv.conf is a loopback server or
+// one of rows. A loopback server passes the questions on to servers that the
+// file does not show.
+func namesOnly(file ResolverSection, rows []ResolverRow) bool {
+	if file.ReasonCode == reasonResolverEntryUnreadable {
+		return false
+	}
+	for _, named := range file.Rows {
+		if !named.IsLocalStub && !slices.ContainsFunc(rows, func(r ResolverRow) bool { return sameServer(named, r) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// readLinuxDNSFrom reports the servers that programs on the device use.
+// Programs read resolv.conf, so systemd-resolved, and after it NetworkManager,
+// is believed only as far as the file leads to it. Otherwise, or when neither
+// names a server, the file is the answer.
+func readLinuxDNSFrom(ctx context.Context, runner CommandRunner, resolvConf string, ownFiles []string) (ResolverSection, error) {
+	file, own, fileErr := readResolvConf(resolvConf, ownFiles)
+	if fileErr != nil && !errors.Is(fileErr, os.ErrNotExist) {
+		return ResolverSection{}, fileErr
+	}
+	if own || namesOnly(file, nil) {
+		if s, e := readResolved(ctx, runner); e == nil {
+			if !own {
+				// resolved takes over the loopback server of a file that is not
+				// its own, but only at its next query. Without it the list is
+				// the same before and after.
+				s.Rows = slices.DeleteFunc(s.Rows, func(r ResolverRow) bool {
+					return r.IsLocalStub && r.InterfaceKey == nil && slices.ContainsFunc(file.Rows, func(named ResolverRow) bool { return sameServer(named, r) })
+				})
+			}
+			if len(s.Rows) > 0 {
+				return s, nil
+			}
+		}
+		if ctx.Err() != nil {
+			return ResolverSection{}, ctx.Err()
+		}
+	}
+	if s, e := readNetworkManagerDNS(ctx, runner); e == nil && len(s.Rows) > 0 && namesOnly(file, s.Rows) {
+		return s, nil
+	}
+	if ctx.Err() != nil {
+		return ResolverSection{}, ctx.Err()
+	}
+	return file, fileErr
 }

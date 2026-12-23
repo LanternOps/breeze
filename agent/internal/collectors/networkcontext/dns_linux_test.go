@@ -160,6 +160,10 @@ func TestReadResolved(t *testing.T) {
 			"10.0.0.1 linux-ifindex:2 -", "10.0.0.1 linux-ifindex:3 -",
 		}},
 		{"loopback server", `{"type":"a(iiay)","data":[[0,2,[127,0,0,1]]]}`, recordedBusDomainsNone, Complete, "", []string{"127.0.0.1 - - stub"}},
+		// resolved names lo (index 1) for a loopback server of the whole system,
+		// as recorded in recordedLoopbackAfterQuery.
+		{"loopback server on lo is global", `{"type":"a(iiay)","data":[[1,2,[127,0,0,1]],[4,2,[192,0,2,53]]]}`, `{"type":"a(isb)","data":[[0,"global.example.test",false]]}`, Complete, "", []string{"127.0.0.1 - - global.example.test stub", "192.0.2.53 linux-ifindex:4 -"}},
+		{"IPv4-mapped server", `{"type":"a(iiay)","data":[[0,10,[0,0,0,0,0,0,0,0,0,0,255,255,10,0,0,9]],[0,2,[10,0,0,9]],[2,10,[0,0,0,0,0,0,0,0,0,0,255,255,10,0,0,9]]]}`, recordedBusDomainsNone, Complete, "", []string{"10.0.0.9 - -", "10.0.0.9 linux-ifindex:2 -"}},
 		{"wrong address length", `{"type":"a(iiay)","data":[[2,2,[10,0,0]],[2,2,[10,0,0,1]]]}`, recordedBusDomainsOne, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 linux-ifindex:2 - example.test"}},
 		{"unknown family", `{"type":"a(iiay)","data":[[2,2,[10,0,0,1]],[2,99,[10,0,0,2]]]}`, recordedBusDomainsNone, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 linux-ifindex:2 -"}},
 		{"octet out of range", `{"type":"a(iiay)","data":[[2,2,[10,0,0,256]],[2,2,[10,0,0,1]]]}`, recordedBusDomainsNone, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 linux-ifindex:2 -"}},
@@ -240,9 +244,17 @@ func TestBusPropertyReturnsTheValueAsItIs(t *testing.T) {
 // The API refuses a whole report for a domain that is not a host name, or for
 // more than 64 domains in one row.
 func TestReadResolvedKeepsDomainsWithinTheReportFormat(t *testing.T) {
-	entries := []string{`[2,"UPPER.Example.Test.",false]`, `[2,"",false]`, `[2,"-a.test",false]`, `[2,"a..test",false]`, `[2,"` + strings.Repeat("a", 64) + `.test",false]`, `[2,"` + strings.Repeat("a.", 127) + `test",false]`}
+	entries := []string{`[2,"UPPER.Example.Test.",false]`, `[2,"",false]`, `[2,"-a.test",false]`, `[2,"a..test",false]`, `[2,"` + strings.Repeat("a", 64) + `.test",false]`, `[2,"` + strings.Repeat("a.", 126) + `aa",false]`}
 	s, e := readResolved(context.Background(), fakeBus{"DNS": recordedBusDNSOne, "Domains": `{"type":"a(isb)","data":[` + strings.Join(entries, ",") + `]}`})
 	checkSection(t, s, e, "systemd_resolved", Partial, "split_dns_unavailable", []string{"10.0.0.1 linux-ifindex:2 - upper.example.test"})
+
+	// 253 characters are the longest name, with or without the final dot.
+	longest := strings.Repeat("a.", 126) + "a"
+	if len(longest) != 253 {
+		t.Fatal(len(longest))
+	}
+	s, e = readResolved(context.Background(), fakeBus{"DNS": recordedBusDNSOne, "Domains": `{"type":"a(isb)","data":[[2,"` + longest + `.",false]]}`})
+	checkSection(t, s, e, "systemd_resolved", Complete, "", []string{"10.0.0.1 linux-ifindex:2 - " + longest})
 
 	many := []string{}
 	for i := range 65 {
@@ -280,6 +292,9 @@ func TestReadNetworkManagerDNS(t *testing.T) {
 		}},
 		{"unreadable server", `{"type":"aa{sv}","data":[{"nameservers":{"type":"as","data":["dns+tls://192.0.2.9","10.0.0.1"]},"interface":{"type":"s","data":"eth0"}}]}`, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 linux-ifname:eth0 -"}},
 		{"link-local without an interface", `{"type":"aa{sv}","data":[{"nameservers":{"type":"as","data":["fe80::1","10.0.0.1"]}}]}`, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 - -"}},
+		{"zones and IPv4-mapped addresses", `{"type":"aa{sv}","data":[{"nameservers":{"type":"as","data":["fe80::1%eth0","2001:db8::53%eth0","::ffff:10.0.0.9","10.0.0.9"]},"interface":{"type":"s","data":"eth0"}},{"nameservers":{"type":"as","data":["fe80::2%eth1"]}}]}`, Complete, "", []string{
+			"fe80::1 linux-ifname:eth0 linux-ifname:eth0", "2001:db8::53 linux-ifname:eth0 -", "10.0.0.9 linux-ifname:eth0 -", "fe80::2 - eth1",
+		}},
 		{"entry of another shape", `{"type":"aa{sv}","data":["x",{"nameservers":{"type":"s","data":"x"}},{"nameservers":{"type":"as","data":["10.0.0.1"]}}]}`, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 - -"}},
 		{"unreadable domain", `{"type":"aa{sv}","data":[{"nameservers":{"type":"as","data":["10.0.0.1"]},"domains":{"type":"as","data":[7,"my_corp.test","~.","example.test"]},"interface":{"type":"s","data":"eth0"}}]}`, Partial, "split_dns_unavailable", []string{"10.0.0.1 linux-ifname:eth0 - ~.,example.test"}},
 		{"domains of another shape", `{"type":"aa{sv}","data":[{"nameservers":{"type":"as","data":["10.0.0.1"]},"domains":{"type":"s","data":"example.test"}}]}`, Partial, "split_dns_unavailable", []string{"10.0.0.1 - -"}},
@@ -320,13 +335,13 @@ func TestReadLinuxDNSOrderOfSources(t *testing.T) {
 		{"neither is on the bus", "resolv_conf", fakeBus{}, Partial, "split_dns_unavailable", file},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			s, e := readLinuxDNSFrom(context.Background(), test.bus, resolvConf)
+			s, e := readLinuxDNSFrom(context.Background(), test.bus, resolvConf, nil)
 			checkSection(t, s, e, test.mechanism, test.outcome, test.reason, test.want)
 		})
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if s, e := readLinuxDNSFrom(cancelled, fakeBus{}, resolvConf); !errors.Is(e, context.Canceled) {
+	if s, e := readLinuxDNSFrom(cancelled, fakeBus{}, resolvConf, nil); !errors.Is(e, context.Canceled) {
 		t.Fatal(describe(s.Rows), e)
 	}
 }
@@ -344,7 +359,9 @@ func TestLinuxResolversCarryTheInventoryInterfaceKey(t *testing.T) {
 					return []net.Interface{{Index: 4, Name: "v0"}, {Index: 6, Name: "v1"}}, nil
 				},
 				InterfaceAddrs: func(net.Interface) ([]net.Addr, error) { return nil, nil },
-				DNS:            func(ctx context.Context) (ResolverSection, error) { return readLinuxDNSFrom(ctx, bus, "/nonexistent") }}
+				DNS: func(ctx context.Context) (ResolverSection, error) {
+					return readLinuxDNSFrom(ctx, bus, "/nonexistent", nil)
+				}}
 			interfaces, e := r.Interfaces(context.Background(), Context{})
 			if e != nil || len(interfaces.Rows) != 2 {
 				t.Fatal(interfaces, e)
@@ -380,5 +397,149 @@ func TestLinuxResolversCarryTheInventoryInterfaceKey(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// With no server there is nothing the domains could belong to. The call would
+// cost its own time limit on a slow bus.
+func TestReadResolvedAsksForNoDomainsWithoutAServer(t *testing.T) {
+	calls := []string{}
+	s, e := readResolved(context.Background(), recordingBus{fakeBus{"DNS": recordedBusDNSNone, "Domains": recordedBusDomainsOne}, &calls})
+	checkSection(t, s, e, "systemd_resolved", Complete, "", []string{})
+	if !reflect.DeepEqual(calls, []string{"DNS"}) {
+		t.Fatalf("asked for %q", calls)
+	}
+}
+
+type recordingBus struct {
+	fakeBus
+	calls *[]string
+}
+
+func (b recordingBus) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
+	*b.calls = append(*b.calls, args[len(args)-1])
+	return b.fakeBus.Output(ctx, name, args...)
+}
+
+// The API refuses a whole report for any of these in one row or section.
+func TestResolvConfStaysWithinTheReportFormat(t *testing.T) {
+	many := []string{}
+	for i := range 65 {
+		many = append(many, "d"+strconv.Itoa(i)+".test")
+	}
+	for _, test := range []struct {
+		name, file, reason string
+		want               []string
+	}{
+		{"domains", "nameserver 10.0.0.1\nsearch my_corp.test Corp.test. .\n", "split_dns_unavailable", []string{"10.0.0.1 - - corp.test,."}},
+		{"same server twice", "nameserver 10.0.0.1\nnameserver 10.0.0.2\nnameserver 10.0.0.1\n", "split_dns_unavailable", []string{"10.0.0.1 - -", "10.0.0.2 - -"}},
+		{"same server as an IPv4-mapped address", "nameserver ::ffff:10.0.0.9\nnameserver 10.0.0.9\nnameserver ::ffff:127.0.0.1\n", "split_dns_unavailable", []string{"10.0.0.9 - -", "127.0.0.1 - - stub"}},
+		{"65 domains", "nameserver 10.0.0.1\nsearch " + strings.Join(many, " ") + "\n", "split_dns_unavailable", []string{"10.0.0.1 - - " + strings.Join(many[:64], ",")}},
+		{"zones", "nameserver fe80::1%eth0\nnameserver 2001:db8::53%eth0\n", "split_dns_unavailable", []string{"fe80::1 - eth0", "2001:db8::53 - -"}},
+		{"zone longer than a key", "nameserver 10.0.0.1\nnameserver fe80::1%" + strings.Repeat("z", 256) + "\n", "resolver_entry_unreadable", []string{"10.0.0.1 - -"}},
+		{"link-local without a zone", "nameserver fe80::1\nnameserver 10.0.0.1\n", "resolver_entry_unreadable", []string{"10.0.0.1 - -"}},
+		// The C library passes over a line that is not an address.
+		{"no address", "nameserver router\nnameserver 10.0.0.1\n", "split_dns_unavailable", []string{"10.0.0.1 - -"}},
+		{"no server", "search example.test\n", "split_dns_unavailable", []string{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			checkSection(t, parseResolvConf([]byte(test.file)), nil, "resolv_conf", Partial, test.reason, test.want)
+		})
+	}
+}
+
+// Recorded from systemd-resolved 255 while /etc/resolv.conf was replaced; the
+// link server 192.0.2.53 stayed the same. resolved reads a file that is not its
+// own only at its next query, so its list changes some time after the file. It
+// keeps the servers of a file that was then removed, and goes on asking them.
+const (
+	recordedLinkOnly           = `{"type":"a(iiay)","data":[[4,2,[192,0,2,53]]]}` + "\n"
+	recordedFileSeven          = `{"type":"a(iiay)","data":[[0,2,[198,51,100,7]],[4,2,[192,0,2,53]]]}` + "\n"
+	recordedFileEight          = `{"type":"a(iiay)","data":[[0,2,[198,51,100,8]],[4,2,[192,0,2,53]]]}` + "\n"
+	recordedLoopbackAfterQuery = `{"type":"a(iiay)","data":[[1,2,[127,0,0,1]],[4,2,[192,0,2,53]]]}` + "\n"
+)
+
+func TestReadLinuxDNSReportsTheServersInUse(t *testing.T) {
+	link := []string{"192.0.2.53 linux-ifindex:4 -"}
+	seven := []string{"198.51.100.7 - - vpn.test"}
+	manager := []string{"198.51.100.53 linux-ifname:v0 - example.test", "198.51.100.54 linux-ifname:v0 - example.test", "fe80::1 linux-ifname:v0 linux-ifname:v0", "203.0.113.53 linux-ifname:v1 - ~corp.test"}
+	const stub, uplink, sevenFile = "nameserver 127.0.0.53\n", "nameserver 192.0.2.53\n", "nameserver 198.51.100.7\nsearch vpn.test\n"
+	const own, foreign, missing = "own", "foreign", "missing"
+	resolved := func(dns string) fakeBus {
+		return fakeBus{"DNS": dns, "Domains": recordedBusDomainsNone}
+	}
+	onlyNM := fakeBus{"Configuration": recordedRealNM}
+	for _, test := range []struct {
+		name, kind, file string
+		// The answers of the bus that were seen while the file stayed the same.
+		// All of them must give one list.
+		buses     []fakeBus
+		mechanism string
+		outcome   Outcome
+		reason    string
+		want      []string
+	}{
+		{"resolved: stub file", own, stub, []fakeBus{resolved(recordedLinkOnly)}, "systemd_resolved", Complete, "", link},
+		{"resolved: uplink file", own, uplink, []fakeBus{resolved(recordedLinkOnly)}, "systemd_resolved", Complete, "", link},
+		{"resolved: uplink file with a server resolved does not list", own, sevenFile, []fakeBus{resolved(recordedLinkOnly)}, "systemd_resolved", Complete, "", link},
+		{"resolved: copy of the uplink file", foreign, uplink, []fakeBus{resolved(recordedLinkOnly)}, "resolv_conf", Partial, "split_dns_unavailable", []string{"192.0.2.53 - -"}},
+		{"resolved: copy of the stub file", foreign, stub, []fakeBus{resolved(recordedLinkOnly)}, "systemd_resolved", Complete, "", link},
+		{"resolved: replaced file", foreign, sevenFile, []fakeBus{resolved(recordedLinkOnly), resolved(recordedFileSeven)}, "resolv_conf", Partial, "split_dns_unavailable", seven},
+		{"resolved: file replaced twice", foreign, "nameserver 198.51.100.8\n", []fakeBus{resolved(recordedFileSeven), resolved(recordedFileEight)}, "resolv_conf", Partial, "split_dns_unavailable", []string{"198.51.100.8 - -"}},
+		{"resolved: loopback server and another", foreign, "nameserver 127.0.0.1\nnameserver 198.51.100.8\n", []fakeBus{resolved(recordedFileEight)}, "resolv_conf", Partial, "split_dns_unavailable", []string{"127.0.0.1 - - stub", "198.51.100.8 - -"}},
+		{"resolved: file with a loopback server", foreign, "nameserver 127.0.0.1\n", []fakeBus{resolved(recordedLinkOnly), resolved(recordedLoopbackAfterQuery)}, "systemd_resolved", Complete, "", link},
+		{"resolved: file with a loopback server, nothing else known", foreign, "nameserver 127.0.0.1\n", []fakeBus{resolved(recordedBusDNSNone), resolved(`{"type":"a(iiay)","data":[[1,2,[127,0,0,1]]]}`)}, "resolv_conf", Partial, "split_dns_unavailable", []string{"127.0.0.1 - - stub"}},
+		{"resolved: file with a loopback server, others that the file does not name", foreign, "nameserver 127.0.0.1\n", []fakeBus{resolved(`{"type":"a(iiay)","data":[[1,2,[127,0,0,2]],[4,2,[127,0,0,1]]]}`)}, "systemd_resolved", Complete, "", []string{"127.0.0.2 - - stub", "127.0.0.1 linux-ifindex:4 - stub"}},
+		{"resolved: loopback server of its own settings", own, stub, []fakeBus{resolved(recordedLoopbackAfterQuery)}, "systemd_resolved", Complete, "", append([]string{"127.0.0.1 - - stub"}, link...)},
+		{"resolved: own file that names the loopback server too", own, "nameserver 127.0.0.1\n", []fakeBus{resolved(recordedLoopbackAfterQuery)}, "systemd_resolved", Complete, "", append([]string{"127.0.0.1 - - stub"}, link...)},
+		{"resolved: no file", missing, "", []fakeBus{resolved(recordedLinkOnly)}, "systemd_resolved", Complete, "", link},
+		{"resolved: no file, server of the removed file still in use", missing, "", []fakeBus{resolved(recordedFileSeven)}, "systemd_resolved", Complete, "", append([]string{"198.51.100.7 - -"}, link...)},
+		{"resolved: file without a server", foreign, "search example.test\n", []fakeBus{resolved(recordedLinkOnly)}, "systemd_resolved", Complete, "", link},
+		{"resolved: file with a server that cannot be read", foreign, "nameserver fe80::1\n", []fakeBus{resolved(recordedLinkOnly)}, "resolv_conf", Partial, "resolver_entry_unreadable", []string{}},
+
+		{"NetworkManager: file it wrote", foreign, "search example.test corp.test\nnameserver 198.51.100.53\nnameserver 198.51.100.54\nnameserver 203.0.113.53\nnameserver fe80::1%v0\n", []fakeBus{onlyNM}, "network_manager", Complete, "", manager},
+		{"NetworkManager: file with one of its servers", foreign, "nameserver 198.51.100.54\n", []fakeBus{onlyNM}, "network_manager", Complete, "", manager},
+		{"NetworkManager: file with a loopback server and one of its own", foreign, "nameserver 127.0.0.1\nnameserver 198.51.100.54\n", []fakeBus{onlyNM}, "network_manager", Complete, "", manager},
+		{"NetworkManager: replaced file", foreign, sevenFile, []fakeBus{onlyNM}, "resolv_conf", Partial, "split_dns_unavailable", seven},
+		{"NetworkManager: one server is not in its list", foreign, "nameserver 198.51.100.54\nnameserver 198.51.100.7\n", []fakeBus{onlyNM}, "resolv_conf", Partial, "split_dns_unavailable", []string{"198.51.100.54 - -", "198.51.100.7 - -"}},
+		{"NetworkManager: link-local server on another interface", foreign, "nameserver fe80::1%v1\n", []fakeBus{onlyNM}, "resolv_conf", Partial, "split_dns_unavailable", []string{"fe80::1 - v1"}},
+		{"NetworkManager: no file", missing, "", []fakeBus{onlyNM}, "network_manager", Complete, "", manager},
+		{"NetworkManager: its own file while resolved runs", foreign, "nameserver 198.51.100.53\nnameserver 198.51.100.54\n", []fakeBus{{"DNS": recordedLinkOnly, "Domains": recordedBusDomainsNone, "Configuration": recordedRealNM}}, "network_manager", Complete, "", manager},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			ownFile, resolvConf := filepath.Join(dir, "own.conf"), filepath.Join(dir, "resolv.conf")
+			var e error
+			switch test.kind {
+			case own:
+				if e = os.WriteFile(ownFile, []byte(test.file), 0o600); e == nil {
+					e = os.Symlink(ownFile, resolvConf)
+				}
+			case foreign:
+				if e = os.WriteFile(ownFile, []byte(test.file), 0o600); e == nil {
+					e = os.WriteFile(resolvConf, []byte(test.file), 0o600)
+				}
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			for _, bus := range test.buses {
+				s, e := readLinuxDNSFrom(context.Background(), bus, resolvConf, []string{filepath.Join(dir, "absent.conf"), ownFile})
+				checkSection(t, s, e, test.mechanism, test.outcome, test.reason, test.want)
+			}
+		})
+	}
+}
+
+// Without the file nobody can tell whose servers are in use.
+func TestReadLinuxDNSDoesNotGuessWhenTheFileCannotBeRead(t *testing.T) {
+	calls := []string{}
+	s, e := readLinuxDNSFrom(context.Background(), recordingBus{fakeBus{"DNS": recordedBusDNSOne, "Domains": recordedBusDomainsNone, "Configuration": recordedBusNMOne}, &calls}, t.TempDir(), nil)
+	if e == nil || len(s.Rows) != 0 || len(calls) != 0 {
+		t.Fatal(describe(s.Rows), e, calls)
+	}
+	// No file and no source: the DNS servers are unknown.
+	if s, e = readLinuxDNSFrom(context.Background(), fakeBus{}, filepath.Join(t.TempDir(), "absent"), nil); !errors.Is(e, os.ErrNotExist) {
+		t.Fatal(describe(s.Rows), e)
 	}
 }
