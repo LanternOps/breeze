@@ -3,7 +3,7 @@ import { mergeChoices, toggleQuickFilter } from './filterGroup';
 import { CLOSED, OPEN, PRINTER, and } from './testHost';
 import type { QuickFilter } from './types';
 
-// A condition without a value holds the list. Only an edit of its own field may take it away.
+// A condition without a value holds the list. Only a click that chooses a value for its field may take it away.
 
 const BLANK = { ...OPEN, value: '' };
 const open: QuickFilter = { id: 'open', label: 'Open', condition: OPEN };
@@ -25,6 +25,10 @@ describe('a choice without a value', () => {
 
   it('a click on a quick filter of the same field replaces it', () => {
     expect(toggleQuickFilter(and(PRINTER, BLANK), open, [open])).toEqual(and(PRINTER, OPEN));
+  });
+
+  it('stays when a quick filter of the same field is switched off', () => {
+    expect(toggleQuickFilter(and(OPEN, BLANK), open, [open])).toEqual(and(BLANK));
   });
 
   it('stays when a quick filter that only requires its field is switched off', () => {

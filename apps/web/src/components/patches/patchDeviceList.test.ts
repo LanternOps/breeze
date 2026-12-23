@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { deviceListQuerySchema, isDeviceListSortKey } from '@breeze/shared';
+import { deviceListQuerySchema, isDeviceListSortKey, type FilterConditionGroup } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 import {
   COMPLIANCE_STATUS_CONDITIONS,
@@ -69,8 +69,11 @@ describe('adoptStatusLink', () => {
     expect(adoptStatusLink('#rings&status=bogus')).toBeNull();
   });
 
-  it('keeps a filter held for a condition without a value', () => {
-    const held = encodeListFilter({ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] });
+  it.each([
+    ['at the top', { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }],
+    ['in a nested group', { operator: 'AND', conditions: [{ operator: 'OR', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }] }],
+  ] as Array<[string, FilterConditionGroup]>)('keeps a filter held for a condition without a value %s', (_name, filter) => {
+    const held = encodeListFilter(filter);
     expect(adoptStatusLink(`#compliance&status=failed&devices.filters=${held}`)).toBe(`#compliance&devices.filters=${held}`);
   });
 

@@ -44,7 +44,7 @@ export interface AdvancedFilterProps {
   normalize(group: FilterConditionGroup): FilterConditionGroup | null;
   onChange(next: FilterConditionGroup | null): void;
   conditionEditor?: ConditionEditorSlot;
-  /** Drawn under the rows for the applied filter; null while it is held, so nothing is counted for a filter the list does not show. */
+  /** Drawn under the rows for the applied filter; null while the list holds it or a condition has no usable value, so nothing is counted for rows that are not shown. */
   footer?(filter: FilterConditionGroup | null): ReactNode;
   stacked?: boolean;
   testId: string;
@@ -82,7 +82,8 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
     // The key stands in for the filter, which is a new object on each read of the URL.
   }, [filterKey]);
 
-  const held = damaged !== null || (filter !== null && (hasHalfBuilt(filter, lookup) || refusals(supports, filter).length > 0));
+  // Not counted: a filter the list refuses, or one with a value that does not suit its field.
+  const uncounted = damaged !== null || (filter !== null && (hasHalfBuilt(filter, lookup) || refusals(supports, filter).length > 0));
   const apply = (next: FilterConditionGroup | null) => {
     sent.current = JSON.stringify(next);
     own.current = true;
@@ -97,7 +98,12 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
         onChange={(next) => {
           const shown = normalize(next) ?? next;
           setRows(shown);
-          const complete = completeOnly(shown, lookup);
+          // Merged again without the rows still being built: those keep two choices on their field apart.
+          const applicable = (group: FilterConditionGroup) => {
+            const complete = completeOnly(group, lookup);
+            return complete && normalize(complete);
+          };
+          const complete = applicable(shown);
           const text = JSON.stringify(complete);
           if (text === sent.current) return;
           if (start) {
@@ -106,8 +112,7 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
             const waiting = hasHalfBuilt(start, lookup);
             if (waiting && hasHalfBuilt(shown, lookup)) return;
             // A new row alone changes nothing, also when the rows now show two choices on a field as one.
-            const same = normalize(start);
-            if (!waiting && text === JSON.stringify(same && completeOnly(same, lookup))) return;
+            if (!waiting && text === JSON.stringify(applicable(start))) return;
           }
           apply(complete);
         }}
@@ -123,7 +128,7 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
         conditionEditor={conditionEditor}
         stacked={stacked}
       />
-      {footer && <div className="text-xs text-muted-foreground">{footer(held ? null : filter)}</div>}
+      {footer && <div className="text-xs text-muted-foreground">{footer(uncounted ? null : filter)}</div>}
     </div>
   );
 }

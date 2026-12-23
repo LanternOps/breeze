@@ -29,10 +29,10 @@ function andEntries(group: FilterConditionGroup | null): Entry[] {
 const isChoiceOf = (entry: Entry, field: string): entry is FilterCondition =>
   !isGroup(entry) && entry.field === field && (entry.operator === 'equals' || entry.operator === 'in');
 
-/** The values chosen for `field` with `equals` or `in` that every row must match. */
+/** The values chosen for `field` with `equals` or `in` that every row must match; a choice without one is not counted. */
 function chosenValues(group: FilterConditionGroup | null, field: string): unknown[] {
   return andEntries(group).flatMap((entry) => {
-    if (!isChoiceOf(entry, field)) return [];
+    if (!isChoiceOf(entry, field) || !conditionIsComplete(entry)) return [];
     if (entry.operator === 'equals') return [entry.value];
     return Array.isArray(entry.value) ? entry.value : [];
   });

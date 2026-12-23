@@ -206,6 +206,23 @@ describe('a draft in the bar', () => {
     expect(hashFilter()).toBeNull();
   });
 
+  it('rows not applied yet and an open edit of a chip go with the organization too', async () => {
+    const org = (n: number) => ({ scope: 'org' as const, orgId: `00000000-0000-4000-8000-0000000000a${n}` });
+    const filter = and({ ...BLANK, value: 'web' });
+    const view = open(`#filters=${encodeListFilter(filter)}`, { context: org(1) });
+    await screen.findAllByText('host-1');
+    fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
+    const panel = within(screen.getByTestId('device-filter-advanced-panel'));
+    fireEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    fireEvent.click(screen.getByTestId('filter-chip-hostname'));
+    fireEvent.change(within(screen.getByRole('dialog')).getByRole('textbox'), { target: { value: 'db' } });
+    view.rerender(<DeviceListView context={org(2)} handlers={{}} messagingEnabled={false} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(panel.getAllByTitle('Remove condition')).toHaveLength(1);
+    fireEvent.mouseDown(document.body);
+    expect(hashFilter()).toEqual(filter);
+  });
+
   it('an edit of a chip goes too when the rest of the filter changes under it', async () => {
     open(`#filters=${encodeListFilter(and({ ...BLANK, value: 'web' }))}`);
     await screen.findAllByText('host-1');
