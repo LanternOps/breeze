@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { requireScope, requirePermission, type AuthContext } from '../../middleware/auth';
-import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
+import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import {
   createContractSchema, updateContractSchema, listContractsQuerySchema, billingListTotalsQuerySchema, changeContractCurrencySchema
 } from '@breeze/shared';
@@ -14,6 +14,8 @@ import { countContracts, getContractTotals } from '../../services/contractListQu
 import { ContractServiceError, type ContractActor } from '../../services/contractTypes';
 import { contractActorPermissionEvidence } from '../../services/contractActor';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
+import { describeCurrencyBlockers, withContractRecordNames, type RecordNameReader } from '../../services/contractRecordNames';
+import { withDbTransaction } from '../../db';
 
 export const contractCrudRoutes = new Hono();
 const scopes = requireScope('partner', 'system');
@@ -42,6 +44,16 @@ export function contractActorFrom(c: { get: (k: string) => unknown }): ContractA
     // through the AI door: without this a site-restricted technician reaches every
     // contract in the org. See contractLineSiteDenied in contractService.ts.
     allowedSiteIds: auth.allowedSiteIds,
+  };
+}
+/** Who reads the names beside a contract's ids: only records this caller may open are named. */
+export function recordNameReaderFrom(c: { get: (k: string) => unknown }): RecordNameReader {
+  const perms = c.get('permissions') as UserPermissions | undefined;
+  const may = (p: { resource: string; action: string }) => !!perms && hasPermission(perms, p.resource, p.action);
+  return {
+    actor: contractActorFrom(c),
+    canReadInvoices: may(PERMISSIONS.INVOICES_READ),
+    canReadOrganizations: may(PERMISSIONS.ORGS_READ),
   };
 }
 export function handleContractError(c: { json: (b: unknown, s: number) => Response }, err: unknown): Response {
@@ -82,7 +94,10 @@ contractCrudRoutes.get('/:id/estimate', scopes, readPerm, zValidator('param', id
 contractCrudRoutes.get('/:id', scopes, readPerm, zValidator('param', idParam), async (c) => {
   // #9303: the contract page needs the org's other live contracts for its
   // double-billing notice and activate confirm.
-  try { return c.json({ data: await getContract(c.req.valid('param').id, contractActorFrom(c), { includeRelated: true }) }); }
+  try {
+    const data = await getContract(c.req.valid('param').id, contractActorFrom(c), { includeRelated: true });
+    return c.json({ data: await withContractRecordNames(data, recordNameReaderFrom(c)) });
+  }
   catch (err) { return handleContractError(c, err); }
 });
 contractCrudRoutes.patch('/:id', scopes, writePerm, zValidator('param', idParam), zValidator('json', updateContractSchema), async (c) => {
@@ -110,6 +125,18 @@ contractCrudRoutes.delete('/:id', scopes, writePerm, zValidator('param', idParam
 // is unchanged for existing callers; the SERVICE enforces CONTRACTS_MANAGE (and
 // confirmActiveChange, and eligibility under the row lock) on the ACTIVE branch.
 contractCrudRoutes.post('/:id/currency', scopes, writePerm, zValidator('param', idParam), zValidator('json', changeContractCurrencySchema), async (c) => {
-  try { return c.json({ data: await changeContractCurrency(c.req.valid('param').id, c.req.valid('json'), contractActorFrom(c)) }); }
-  catch (err) { return handleContractError(c, err); }
+  const { id } = c.req.valid('param');
+  try { return c.json({ data: await changeContractCurrency(id, c.req.valid('json'), contractActorFrom(c)) }); }
+  catch (err) {
+    if (!(err instanceof ContractServiceError) || err.status !== 409 || !err.details) return handleContractError(c, err);
+    // The ids name the blocking rows for a program; `rows` describes them for a
+    // person. Only a description, so the refusal never waits on it.
+    try {
+      const rows = await withDbTransaction(() => describeCurrencyBlockers(id, err.details, recordNameReaderFrom(c)));
+      if (rows.length > 0) return c.json({ error: err.message, code: err.code, details: { ...err.details, rows } }, 409);
+    } catch (readErr) {
+      console.error('[contracts/currency] could not describe the blocking rows', `contractId=${id}`, readErr instanceof Error ? readErr.message : readErr);
+    }
+    return handleContractError(c, err);
+  }
 });
