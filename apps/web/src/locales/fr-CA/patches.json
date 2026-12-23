@@ -401,8 +401,8 @@
     "bulkApprove": {
       "title_one": "Approuver {{count}} correctif?",
       "title_other": "Approuver {{count}} correctifs?",
-      "ringMessage": "L’approbation vaut pour les appareils de l’anneau {{ring}}, dans toutes les organisations.",
-      "partnerMessage": "L’approbation vaut pour toutes les organisations de votre partenaire."
+      "ringMessage": "L’approbation vaut pour les appareils de l’anneau {{ring}}, dans toutes les organisations. Elle permet aussi l’installation manuelle sur tous les appareils de votre partenaire, même si un autre anneau a refusé le correctif.",
+      "partnerMessage": "L’approbation vaut pour toutes les organisations de votre partenaire. Elle remplace aussi un refus antérieur dans un anneau précis."
     }
   },
   "patchesPage": {
@@ -453,7 +453,8 @@
       "approveAbortedWithFailures": "{{message}} ({{count}} correctifs avaient également été refusés par le serveur auparavant.)",
       "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau; rien n’a été supprimé",
       "declineResult": "Refusés : {{declined}}. Échecs : {{failed}}.",
-      "declineStopped": "Refusés : {{declined}}. Échecs : {{failed}}. Non envoyés : {{notSent}}. Arrêt, car le serveur n’a pas répondu plusieurs fois de suite."
+      "declineStopped": "Non envoyés : {{notSent}}. Arrêt, car le serveur n’a pas répondu plusieurs fois de suite.",
+      "declineNotKnown": "Sans réponse, donc résultat inconnu : {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",

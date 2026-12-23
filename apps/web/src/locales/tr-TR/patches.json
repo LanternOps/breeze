@@ -401,8 +401,8 @@
     "bulkApprove": {
       "title_one": "{{count}} yama onaylansın mı?",
       "title_other": "{{count}} yama onaylansın mı?",
-      "ringMessage": "Onay, tüm kuruluşlarda {{ring}} halkasındaki cihazlar için geçerlidir.",
-      "partnerMessage": "Onay, iş ortağınızın altındaki tüm kuruluşlar için geçerlidir."
+      "ringMessage": "Onay, tüm kuruluşlarda {{ring}} halkasındaki cihazlar için geçerlidir. Ayrıca, başka bir halka yamayı reddetmiş olsa bile, iş ortağınızın altındaki her cihazda elle yüklemeye izin verir.",
+      "partnerMessage": "Onay, iş ortağınızın altındaki tüm kuruluşlar için geçerlidir. Tek bir halkadaki önceki bir reddin de yerine geçer."
     }
   },
   "patchesPage": {
@@ -453,7 +453,8 @@
       "approveAbortedWithFailures": "{{message}} ({{count}} yamaları da bundan önce sunucu tarafından reddedilmişti.)",
       "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi",
       "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}.",
-      "declineStopped": "Reddedilen: {{declined}}. Başarısız: {{failed}}. Gönderilmeyen: {{notSent}}. Sunucu art arda birkaç kez yanıt vermediği için durduruldu."
+      "declineStopped": "Gönderilmeyen: {{notSent}}. Sunucu art arda birkaç kez yanıt vermediği için durduruldu.",
+      "declineNotKnown": "Yanıt yok, bu nedenle sonucu bilinmeyen: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",

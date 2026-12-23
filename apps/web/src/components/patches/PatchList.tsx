@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   Search,
   ChevronLeft,
@@ -325,6 +325,11 @@ export default function PatchList({
   const [bulkError, setBulkError] = useState<string>();
 
   const [approveOpen, setApproveOpen] = useState(false);
+  // A question whose patches are gone is over: it must not come back by itself
+  // about others that are ticked later.
+  useEffect(() => {
+    if (selectedApprovableIds.length === 0) setApproveOpen(false);
+  }, [selectedApprovableIds.length]);
 
   const handleBulkApprove = useCallback(async () => {
     if (!onBulkApprove || selectedApprovableIds.length === 0) return;
@@ -342,6 +347,9 @@ export default function PatchList({
   }, [onBulkApprove, selectedApprovableIds, clearSelection, t]);
 
   const [declineOpen, setDeclineOpen] = useState(false);
+  useEffect(() => {
+    if (selectedDeclinableIds.length === 0) setDeclineOpen(false);
+  }, [selectedDeclinableIds.length]);
 
   const handleBulkDecline = useCallback(async (scope: DeclineScope) => {
     if (!onBulkDecline || selectedDeclinableIds.length === 0) return;
@@ -751,7 +759,8 @@ export default function PatchList({
           count={selectedApprovableIds.length}
           ring={ring}
           isLoading={bulkLoading}
-          onClose={() => setApproveOpen(false)}
+          // Escape does not end a run either; its result is said here.
+          onClose={() => { if (!bulkLoading) setApproveOpen(false); }}
           onConfirm={() => void handleBulkApprove()}
         />
       )}
@@ -762,7 +771,7 @@ export default function PatchList({
           approvedCount={selectedApprovedIds.length}
           ring={ring}
           isLoading={bulkLoading}
-          onClose={() => setDeclineOpen(false)}
+          onClose={() => { if (!bulkLoading) setDeclineOpen(false); }}
           onConfirm={(scope) => void handleBulkDecline(scope)}
         />
       )}

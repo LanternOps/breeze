@@ -401,8 +401,8 @@
     "bulkApprove": {
       "title_one": "Approvare {{count}} patch?",
       "title_other": "Approvare {{count}} patch?",
-      "ringMessage": "L'approvazione vale per i dispositivi nell'anello {{ring}}, in tutte le organizzazioni.",
-      "partnerMessage": "L'approvazione vale per tutte le organizzazioni del tuo partner."
+      "ringMessage": "L'approvazione vale per i dispositivi nell'anello {{ring}}, in tutte le organizzazioni. Consente inoltre l'installazione manuale su ogni dispositivo del tuo partner, anche se un altro anello ha rifiutato la patch.",
+      "partnerMessage": "L'approvazione vale per tutte le organizzazioni del tuo partner. Sostituisce anche un rifiuto precedente in un singolo anello."
     }
   },
   "patchesPage": {
@@ -453,7 +453,8 @@
       "approveAbortedWithFailures": "{{message}} (Il server aveva inoltre rifiutato {{count}} patch in precedenza.)",
       "checkRingLinks": "Impossibile verificare quali criteri usano questo anello; non è stato eliminato nulla",
       "declineResult": "Rifiutate: {{declined}}. Non riuscite: {{failed}}.",
-      "declineStopped": "Rifiutate: {{declined}}. Non riuscite: {{failed}}. Non inviate: {{notSent}}. Operazione interrotta perché il server non ha risposto più volte di seguito."
+      "declineStopped": "Non inviate: {{notSent}}. Operazione interrotta perché il server non ha risposto più volte di seguito.",
+      "declineNotKnown": "Senza risposta, quindi esito non noto: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anello di aggiornamento salvato",

@@ -46,7 +46,7 @@ const RING = { id: 'ring-1', name: 'Pilot', ringOrder: 0, deferralDays: 0, enabl
 type Decline = (id: string) => Response | Promise<Response>;
 function serve(
   decline: Decline = (id) => json({ id, status: 'declined' }),
-  patches: unknown[] = PATCHES,
+  patches: unknown[] | (() => unknown[]) = PATCHES,
   approve: () => Response = () => json({ approved: [], failed: [] }),
 ) {
   let rings = [RING];
@@ -55,7 +55,7 @@ function serve(
     if (url === '/update-rings') return json({ data: rings });
     if (url === '/update-rings/ring-1/linked-policies') return json({ linkedPolicies: [] });
     if (url === '/update-rings/ring-1' && init?.method === 'DELETE') { rings = []; return json({ success: true }); }
-    if (url.startsWith('/patches?') || url.startsWith('/update-rings/ring-1/patches')) return json({ data: patches });
+    if (url.startsWith('/patches?') || url.startsWith('/update-rings/ring-1/patches')) return json({ data: typeof patches === 'function' ? patches() : patches });
     if (url === '/patches/bulk-approve') return approve();
     if (url.startsWith('/patches/compliance')) return json({ data: { totalDevices: 0, compliantDevices: 0, devices: [] } });
     const declined = /^\/patches\/([^/]+)\/decline$/.exec(url);
@@ -126,7 +126,8 @@ describe('Deploy on approved patches', () => {
   });
 
   it('drops a patch from the choice once it is declined', async () => {
-    serve();
+    let alpha = 'approved';
+    serve((id) => { alpha = 'declined'; return json({ id, status: 'declined' }); }, () => [row('p-a', 'Alpha Update', alpha)]);
     await open();
     fireEvent.click(desktop().getByTestId('patch-row-p-a-deploy'));
     await screen.findByTestId('patch-install-choice');
@@ -138,7 +139,7 @@ describe('Deploy on approved patches', () => {
     await waitFor(() => expect(declines()).toHaveLength(1));
     await waitFor(() => expect(screen.queryByTestId('confirm-bulk-decline')).toBeNull());
     fireEvent.click(screen.getByTestId('patch-tab-compliance'));
-    expect(screen.queryByTestId('patch-install-choice')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('patch-install-choice')).toBeNull());
   });
 });
 
@@ -209,20 +210,58 @@ describe('Decline for ticked patches', () => {
     expect(await screen.findByText('Declined: 0. Failed: 1.')).toBeInTheDocument();
   });
 
-  it('carries on when one request fails on the network, and says how many worked', async () => {
-    serve((id) => (id === 'p-a' ? Promise.reject(new Error('offline')) : json({ id, status: 'declined' })));
+  it.each<[string, () => Response | Promise<Response>]>([
+    ['is lost on the network', () => Promise.reject(new Error('offline'))],
+    ['is answered by a gateway', () => json({}, 503)],
+  ])('carries on when one request %s, says that its result is not known, and reads the list again', async (_name, noAnswer) => {
+    // The list as the server has it: the lost one was declined after all, and one declined patch was approved again since.
+    let patches: unknown[] = PATCHES;
+    serve((id) => (id === 'p-a' ? noAnswer() : json({ id, status: 'declined' })), () => patches);
     await open();
+    patches = [row('p-a', 'Alpha Update', 'declined'), row('p-b', 'Beta Update', 'declined'), row('p-c', 'Gamma Update', 'approved')];
     tick('Alpha Update');
     tick('Beta Update');
     tick('Gamma Update');
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
 
-    expect(await screen.findByText('Declined: 2. Failed: 1.')).toBeInTheDocument();
+    expect(await screen.findByText('Declined: 2. Failed: 0. No answer, so not known: 1.')).toBeInTheDocument();
     expect(declines().map(([id]) => id)).toEqual(['p-a', 'p-b', 'p-c']);
-    // The declined one no longer offers Deploy; the failed one is still approved.
+    // Each row shows what the server has now, not what the run assumes.
+    expect(await desktop().findByTestId('patch-row-p-c-deploy')).toBeInTheDocument();
+    expect(desktop().queryByTestId('patch-row-p-a-deploy')).toBeNull();
     expect(desktop().queryByTestId('patch-row-p-b-deploy')).toBeNull();
-    expect(desktop().getByTestId('patch-row-p-a-deploy')).toBeInTheDocument();
+  });
+
+  it('keeps the question open while the run goes on, whatever is pressed', async () => {
+    let answer!: (response: Response) => void;
+    serve(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    await open();
+    tick('Alpha Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+    await waitFor(() => expect(declines()).toHaveLength(1));
+    fireEvent.keyDown(screen.getByTestId('confirm-bulk-decline'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    answer(json({ id: 'p-a', status: 'declined' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('reads the list of the ring that is selected when the run ends, and marks no row itself', async () => {
+    let answer!: (response: Response) => void;
+    serve(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    await open();
+    tick('Alpha Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+    await waitFor(() => expect(declines()).toHaveLength(1));
+    fireEvent.change(await screen.findByRole('combobox', { name: /ring/i, hidden: true }), { target: { value: 'ring-1' } });
+    const ringReads = () => fetchMock.mock.calls.filter(([url]) => url === '/update-rings/ring-1/patches?limit=200').length;
+    await waitFor(() => expect(ringReads()).toBe(1));
+    answer(json({ id: 'p-a', status: 'declined' }));
+    await waitFor(() => expect(ringReads()).toBe(2));
+    // Alpha is still approved in that ring.
+    expect(await desktop().findByTestId('patch-row-p-a-deploy')).toBeInTheDocument();
   });
 
   it('adds the reason of a refusal to the counts', async () => {
@@ -290,16 +329,21 @@ describe('Decline for ticked patches', () => {
     fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
   }
 
-  it('stops after three requests in a row without an answer, and counts the ones that were not sent', async () => {
-    await declineMany((id) => (id === 'p-1' ? json({ id, status: 'declined' }) : lost()));
-    expect(await screen.findByText(/^Declined: 1\. Failed: 3\. Not sent: 2\./)).toBeInTheDocument();
+  it.each<[string, () => Response | Promise<Response>]>([
+    ['lost requests', lost],
+    ['a gateway that answers 502', () => json({}, 502)],
+    ['a gateway that answers 503', () => json({}, 503)],
+    ['a gateway that answers 504', () => json({}, 504)],
+  ])('stops after three requests in a row without an answer (%s), and counts the ones that were not sent', async (_name, noAnswer) => {
+    await declineMany((id) => (id === 'p-1' ? json({ id, status: 'declined' }) : noAnswer()));
+    expect(await screen.findByText(/^Declined: 1\. Failed: 0\. No answer, so not known: 3\. Not sent: 2\. Stopped because/)).toBeInTheDocument();
     expect(declines().map(([id]) => id)).toEqual(['p-1', 'p-2', 'p-3', 'p-4']);
     expect(showToast).not.toHaveBeenCalled();
   });
 
   it('does not stop for refusals, nor for lost requests that are not in a row', async () => {
     await declineMany((id) => (id === 'p-3' ? json({}, 500) : id === 'p-6' ? json({ error: 'No' }, 403) : lost()));
-    expect(await screen.findByText('Declined: 0. Failed: 6. No')).toBeInTheDocument();
+    expect(await screen.findByText('Declined: 0. Failed: 2. No answer, so not known: 4. No')).toBeInTheDocument();
     expect(declines()).toHaveLength(6);
   });
 
@@ -328,6 +372,8 @@ describe('Approve for ticked patches', () => {
     const dialog = await askApproval(() => json({ approved: ['p-c', 'p-d'], failed: [] }));
     expect(dialog).toHaveTextContent('Approve 2 patches?');
     expect(dialog).toHaveTextContent('all organizations under your partner');
+    // The newest decision wins: rings that declined the patch before install it as well.
+    expect(dialog).toHaveTextContent('It also replaces an earlier decline in a single ring.');
     expect(approvals()).toEqual([]);
     fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '2 patches approved' }));
@@ -347,7 +393,8 @@ describe('Approve for ticked patches', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Approve 1 patch?');
     expect(dialog).toHaveTextContent(/ring Pilot/);
-    expect(dialog).not.toHaveTextContent(/under your partner/);
+    expect(dialog).toHaveTextContent('It also allows installing by hand on every device under your partner, even where another ring declined the patch.');
+    expect(dialog).not.toHaveTextContent(/all organizations under your partner/);
     fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
     await waitFor(() => expect(approvals()).toEqual([{ patchIds: ['p-c'], ringId: 'ring-1' }]));
   });
@@ -365,6 +412,12 @@ describe('Approve for ticked patches', () => {
     fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
     expect(await screen.findByText('Failed to approve 1 patch')).toBeInTheDocument();
     expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '1 patch approved' });
+  });
+
+  it('does not call it a failure when a gateway answers in place of the server', async () => {
+    const dialog = await askApproval(() => json({}, 504));
+    fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
+    expect(await screen.findByText(/Approval status unknown/)).toBeInTheDocument();
   });
 
   it('claims no success when the server names no patch', async () => {

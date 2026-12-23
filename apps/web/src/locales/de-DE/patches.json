@@ -401,8 +401,8 @@
     "bulkApprove": {
       "title_one": "{{count}} Patch freigeben?",
       "title_other": "{{count}} Patches freigeben?",
-      "ringMessage": "Die Freigabe gilt für die Geräte im Ring {{ring}}, in allen Organisationen.",
-      "partnerMessage": "Die Freigabe gilt für alle Organisationen Ihres Partners."
+      "ringMessage": "Die Freigabe gilt für die Geräte im Ring {{ring}}, in allen Organisationen. Sie erlaubt außerdem die manuelle Installation auf jedem Gerät Ihres Partners, auch wenn ein anderer Ring den Patch abgelehnt hat.",
+      "partnerMessage": "Die Freigabe gilt für alle Organisationen Ihres Partners. Sie ersetzt auch eine frühere Ablehnung in einem einzelnen Ring."
     }
   },
   "patchesPage": {
@@ -453,7 +453,8 @@
       "approveAbortedWithFailures": "{{message}} ({{count}} Patches wurden zuvor außerdem vom Server abgelehnt.)",
       "checkRingLinks": "Richtlinien, die diesen Ring verwenden, konnten nicht geprüft werden – es wurde nichts gelöscht",
       "declineResult": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}.",
-      "declineStopped": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}. Nicht gesendet: {{notSent}}. Abgebrochen, weil der Server mehrmals in Folge nicht geantwortet hat."
+      "declineStopped": "Nicht gesendet: {{notSent}}. Abgebrochen, weil der Server mehrmals in Folge nicht geantwortet hat.",
+      "declineNotKnown": "Keine Antwort, daher nicht bekannt: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Updatering gespeichert",

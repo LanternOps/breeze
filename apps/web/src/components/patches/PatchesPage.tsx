@@ -118,6 +118,8 @@ const PATCH_FETCH_MAX_PAGES = 25;
 const BULK_APPROVE_BATCH_SIZE = 200;
 /** A bulk decline stops after this many requests in a row without an answer. */
 const MAX_UNANSWERED_DECLINES = 3;
+/** What a gateway answers in place of the server: the request may have been carried out or not. */
+const isGatewayAnswer = (status: number) => status === 502 || status === 503 || status === 504;
 
 interface LinkedPolicy { id: string; name: string; orgId: string | null }
 
@@ -482,6 +484,9 @@ export default function PatchesPage() {
   useEffect(() => {
     fetchPatches();
   }, [fetchPatches]);
+  // For work that ends after the ring can have changed: reads the list that is shown then.
+  const fetchPatchesRef = useRef(fetchPatches);
+  fetchPatchesRef.current = fetchPatches;
 
   // ---- Handlers ----
 
@@ -578,6 +583,7 @@ export default function PatchesPage() {
       }
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
+        if (isGatewayAnswer(response.status)) throw abortError(t('patchesPage.errors.approveUnknown'));
         // A 403 carries the API's reason (e.g. partner org access is not "all");
         // show it instead of the generic failure so the user knows it is a permission gap.
         if (response.status === 403) {
@@ -645,11 +651,13 @@ export default function PatchesPage() {
     // ones, and a scoped decline clears only the scope in view. The confirmation
     // says so and asks which of the two is meant.
     const failed: string[] = [];
+    // No answer: these may have been declined or not.
+    const unknown: string[] = [];
     // A 403 carries the API's reason (partner org access is not "all"); keep it
     // so the user sees a permission gap rather than a generic failure count.
     let deniedReason: string | undefined;
-    // Requests in a row that got no answer (network, timeout). A refusal is an
-    // answer. After a few of them the server is out of reach, and each further
+    // Requests in a row that got no answer (network, timeout, a gateway in its
+    // place). A refusal is an answer. After a few of them the server is out of reach, and each further
     // one would only wait for its timeout.
     let unanswered = 0;
     let sent = 0;
@@ -667,8 +675,13 @@ export default function PatchesPage() {
         // The session is over and the page is on its way to /login.
         if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
         // One lost request must not keep the rest from being sent.
-        console.error(`[patches] declining ${id} failed`, err);
-        failed.push(id);
+        console.error(`[patches] declining ${id} got no answer`, err);
+        unknown.push(id);
+        unanswered += 1;
+        continue;
+      }
+      if (isGatewayAnswer(response.status)) {
+        unknown.push(id);
         unanswered += 1;
         continue;
       }
@@ -686,20 +699,19 @@ export default function PatchesPage() {
       const answer = await response.json().catch(() => null) as { success?: unknown } | null;
       if (answer?.success === false) failed.push(id);
     }
-    const declined = patchIds.slice(0, sent).filter(id => !failed.includes(id));
+    const declined = sent - failed.length - unknown.length;
     const notSent = patchIds.length - sent;
-    setPatches(prev =>
-      prev.map(patch =>
-        declined.includes(patch.id) ? { ...patch, approvalStatus: 'declined' as PatchApprovalStatus } : patch
-      )
-    );
-    if (failed.length > 0) {
-      const counts = notSent > 0
-        ? t('patchesPage.errors.declineStopped', { declined: declined.length, failed: failed.length, notSent })
-        : t('patchesPage.errors.declineResult', { declined: declined.length, failed: failed.length });
-      throw new Error(deniedReason === undefined ? counts : `${counts} ${deniedReason}`);
+    // The rows show what the server has now. Nothing is marked here: another
+    // ring can be selected by now, and an unanswered decline may have worked.
+    void fetchPatchesRef.current();
+    if (failed.length > 0 || unknown.length > 0) {
+      const parts = [t('patchesPage.errors.declineResult', { declined, failed: failed.length })];
+      if (unknown.length > 0) parts.push(t('patchesPage.errors.declineNotKnown', { unknown: unknown.length }));
+      if (notSent > 0) parts.push(t('patchesPage.errors.declineStopped', { notSent }));
+      if (deniedReason !== undefined) parts.push(deniedReason);
+      throw new Error(parts.join(' '));
     }
-    showToast({ type: 'success', message: t('patchesPage.toast.bulkDeclined', { count: declined.length }) });
+    showToast({ type: 'success', message: t('patchesPage.toast.bulkDeclined', { count: declined }) });
   };
 
   // Gather device IDs across all pages, then surface a scope-naming confirmation

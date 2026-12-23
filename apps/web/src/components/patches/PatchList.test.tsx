@@ -435,6 +435,22 @@ describe('PatchList unapprove (#5585)', () => {
   });
 });
 
+describe('PatchList bulk questions', () => {
+  it.each([['approve', 'onBulkApprove'], ['decline', 'onBulkDecline']] as const)('closes the %s question for good when nothing under it is left (%s)', async (kind, handler) => {
+    const patch = (approvalStatus: 'pending' | 'declined') => makePatch({ id: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', approvalStatus });
+    const props = { [handler]: async () => {} };
+    const { rerender } = render(<PatchList patches={[patch('pending')]} {...props} />);
+    fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByRole('button', { name: `Select ${patch('pending').title}` }));
+    fireEvent.click(screen.getByTestId(`patch-bulk-${kind}`));
+    await screen.findByRole('dialog');
+    rerender(<PatchList patches={[patch('declined')]} {...props} />);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    rerender(<PatchList patches={[patch('pending')]} {...props} />);
+    expect(screen.getByTestId(`patch-bulk-${kind}`)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 // #5585: bulk decline used to filter out approved rows (`selectedPendingIds`
 // excluded them), so there was no way to decline more than one approved
 // patch at a time. Approve must stay approvable-only.
