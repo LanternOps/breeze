@@ -98,33 +98,6 @@ func wantUnrestoredNote(t *testing.T, res *RestoreResult, paths ...string) {
 	t.Fatalf("warnings = %q, want %q named as not restored", res.Warnings, paths)
 }
 
-// rewriteManifest changes the manifest of writeLinkSnapshot.
-func rewriteManifest(t *testing.T, provider *providers.LocalProvider, change func(*Snapshot)) {
-	t.Helper()
-	key, local := path.Join("snapshots", linkSnapshotID, "manifest.json"), filepath.Join(t.TempDir(), "manifest")
-	if err := provider.Download(key, local); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(local)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snap Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		t.Fatal(err)
-	}
-	change(&snap)
-	if data, err = json.Marshal(snap); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(local, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := provider.Upload(local, key); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // Junctions live in their own manifest array and follow the same rule.
 func TestRestoreLinks_JunctionWithContentIsLeftOut(t *testing.T) {
 	provider := writeLinkSnapshot(t, []linkEntry{

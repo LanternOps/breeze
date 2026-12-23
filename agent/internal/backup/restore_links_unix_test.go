@@ -4,9 +4,11 @@ package backup
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,6 +28,33 @@ func restoreLinkSnapshot(t *testing.T, provider providers.BackupProvider, cfg Re
 		t.Fatalf("restore: %v", err)
 	}
 	return res
+}
+
+// rewriteManifest changes the manifest of writeLinkSnapshot.
+func rewriteManifest(t *testing.T, provider *providers.LocalProvider, change func(*Snapshot)) {
+	t.Helper()
+	key, local := path.Join("snapshots", linkSnapshotID, "manifest.json"), filepath.Join(t.TempDir(), "manifest")
+	if err := provider.Download(key, local); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap Snapshot
+	if err := json.Unmarshal(data, &snap); err != nil {
+		t.Fatal(err)
+	}
+	change(&snap)
+	if data, err = json.Marshal(snap); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Upload(local, key); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func wantRegularFile(t *testing.T, name, content string) {
