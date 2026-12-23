@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { encodeAlertsHash, parseAlertsHash } from '@/components/alerts/alertsHash';
 import OrgOverviewTab from './OrgOverviewTab';
 import type { OrgFetch, OrgSummary } from './orgRecordFetch';
 import type { ServiceManagementMode } from './orgRecordTabs';
@@ -632,6 +633,91 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
   it('keeps the alerts link on ?orgId=', async () => {
     render14525();
     const link = within(await screen.findByTestId('org-overview-critical-alerts')).getByRole('link', { name: /view all/i });
-    expect(link.getAttribute('href')).toBe(`/alerts?orgId=${UUID}`);
+    expect(link.getAttribute('href')?.split('#')[0]).toBe(`/alerts?orgId=${UUID}`);
+  });
+});
+
+describe('OrgOverviewTab — device states', () => {
+  it('names the devices that are neither online nor offline, and the numbers add up to the total', async () => {
+    renderTab(
+      { ...BASE_SUMMARY, devices: { total: 12, online: 4, offline: 2, maintenance: 3, quarantined: 1, updating: 1, pending: 1 } },
+      fetchFor({}),
+    );
+    const stat = await screen.findByTestId('org-overview-stat-devices');
+    const words = { online: '4Online', offline: '2Offline', maintenance: '3Maintenance', quarantined: '1Quarantined', updating: '1Updating', pending: '1Pending', total: '12Total' };
+    for (const [key, text] of Object.entries(words)) {
+      expect(within(stat).getByTestId(`org-overview-stat-devices-${key}`).textContent).toBe(text);
+    }
+  });
+
+  it('does not say "All online" when no device is offline but one is in maintenance', async () => {
+    renderTab({ ...BASE_SUMMARY, devices: { total: 3, online: 2, offline: 0, maintenance: 1, quarantined: 0, updating: 0, pending: 0 } }, fetchFor({}));
+    const stat = await screen.findByTestId('org-overview-stat-devices');
+    expect(stat.textContent).not.toContain('All online');
+    expect(within(stat).getByTestId('org-overview-stat-devices-maintenance')).toBeTruthy();
+    expect(within(stat).queryByTestId('org-overview-stat-devices-offline')).toBeNull();
+    expect(within(stat).queryByTestId('org-overview-stat-devices-pending')).toBeNull();
+  });
+});
+
+describe('OrgOverviewTab — the critical alerts are the ones the tile counts', () => {
+  const row = (id: string, status: string) => ({
+    id, title: `Alert ${id}`, severity: 'critical', status, deviceId: null, deviceHostname: null, createdAt: '2026-09-05T10:00:00.000Z',
+  });
+  const HASH = encodeAlertsHash({ status: ['active', 'acknowledged'], severity: ['critical'] });
+
+  it('asks for active and acknowledged alerts and shows the status of each row', async () => {
+    const orgFetch = fetchFor({ alerts: () => json({ data: [row('a1', 'active'), row('a2', 'acknowledged')], pagination: { total: 2 } }) });
+    renderTab({ ...BASE_SUMMARY, alerts: { open: 2, critical: 2, high: 0 } }, orgFetch);
+    expect((await screen.findByTestId('org-overview-critical-alert-a1')).textContent).toContain('Active');
+    expect(screen.getByTestId('org-overview-critical-alert-a2').textContent).toContain('Acknowledged');
+    const path = vi.mocked(orgFetch).mock.calls.map(([p]) => p).find((p) => p.startsWith('/alerts'))!;
+    expect(new URLSearchParams(path.split('?')[1]).get('status')).toBe('active,acknowledged');
+    expect(screen.queryByTestId('org-overview-critical-alerts-more')).toBeNull();
+  });
+
+  it('says how many there are when there are more than it shows', async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => row(`a${i}`, 'active'));
+    renderTab(BASE_SUMMARY, fetchFor({ alerts: () => json({ data: rows, pagination: { total: 23 } }) }));
+    expect((await screen.findByTestId('org-overview-critical-alerts-more')).textContent).toBe('Showing 10 of 23 alerts.');
+  });
+
+  it('does not say that there is none while the tile counts one, and reads again on Retry', async () => {
+    let answer: unknown[] = [];
+    renderTab(
+      { ...BASE_SUMMARY, alerts: { open: 1, critical: 1, high: 0 } },
+      fetchFor({ alerts: () => json({ data: answer, pagination: { total: answer.length } }) }),
+    );
+    const notice = await screen.findByTestId('org-overview-critical-alerts-mismatch');
+    expect(screen.queryByText('No open critical alerts.')).toBeNull();
+    answer = [row('late', 'acknowledged')];
+    fireEvent.click(within(notice).getByRole('button'));
+    expect(await screen.findByTestId('org-overview-critical-alert-late')).toBeTruthy();
+  });
+
+  it('opens these alerts: the click switches to this organization first and keeps the filter', async () => {
+    applyOrgSwitch.mockClear();
+    useOrgStore.setState({ currentOrgId: 'another-org' });
+    renderTab(BASE_SUMMARY, fetchFor({}));
+    const link = within(await screen.findByTestId('org-overview-critical-alerts')).getByRole('link', { name: 'View all critical alerts' });
+    expect(link.getAttribute('href')).toBe(`/alerts?orgId=${ORG_ID}${HASH}`);
+    expect(parseAlertsHash(new URL(link.getAttribute('href')!, 'http://x').hash)).toMatchObject({
+      unreadable: false,
+      filter: { conditions: [
+        { field: 'status', operator: 'in', value: ['active', 'acknowledged'] },
+        { field: 'severity', operator: 'equals', value: 'critical' },
+      ] },
+    });
+    fireEvent.click(link);
+    expect(applyOrgSwitch).toHaveBeenCalledWith(ORG_ID, expect.any(String), `/alerts${HASH}`);
+  });
+
+  it('goes straight there when the header already shows this organization', async () => {
+    applyOrgSwitch.mockClear();
+    useOrgStore.setState({ currentOrgId: ORG_ID });
+    renderTab(BASE_SUMMARY, fetchFor({}));
+    fireEvent.click(within(await screen.findByTestId('org-overview-critical-alerts')).getByRole('link', { name: 'View all critical alerts' }));
+    expect(navigateTo).toHaveBeenLastCalledWith(`/alerts${HASH}`);
+    expect(applyOrgSwitch).not.toHaveBeenCalled();
   });
 });

@@ -949,6 +949,8 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/agentWsMessageBudget.ts#BUCKET_MAPS.command_result': { kind: 'per-process-ok', reason: 'message budget per agent socket, keyed by the socket object; a socket lives on one process, so each budget is exact with N processes' },
   'apps/api/src/services/agentWsMessageBudget.ts#BUCKET_MAPS.general': { kind: 'per-process-ok', reason: 'message budget per agent socket, keyed by the socket object; a socket lives on one process, so each budget is exact with N processes' },
   'apps/api/src/services/agentWsMessageBudget.ts#BUCKET_MAPS.update_status': { kind: 'per-process-ok', reason: 'message budget per agent socket, keyed by the socket object; a socket lives on one process, so each budget is exact with N processes' },
+  'apps/api/src/services/agentWsMessageBudget.ts#OVER_LIMIT_TUNNELS': { kind: 'per-process-ok', reason: 'tunnels ended for their limit, bounded at 1000 ids; a tunnel is relayed only by the process that holds its agent socket' },
+  'apps/api/src/services/agentWsMessageBudget.ts#TUNNEL_LANES': { kind: 'per-process-ok', reason: 'budget per tunnel of an agent socket, keyed by the socket object; a socket lives on one process, so each budget is exact with N processes' },
   'apps/api/src/services/agentWsMessageBudget.ts#totalClosedConnections': PROCESS_METRIC,
   'apps/api/src/services/agentWsMessageBudget.ts#totalThrottledMessages': PROCESS_METRIC,
   'apps/api/src/services/agreementEvents.ts#queue': BULLMQ_QUEUE,

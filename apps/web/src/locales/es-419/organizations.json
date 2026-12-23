@@ -46,11 +46,7 @@
     },
     "devices": {
       "noneEnrolled": "Aún no hay dispositivos inscritos en {{orgName}}",
-      "addDevice": "Agregar dispositivo",
-      "status": {
-        "online": "En línea",
-        "offline": "Desconectado"
-      }
+      "addDevice": "Agregar dispositivo"
     },
     "overview": {
       "tiles": {
@@ -76,8 +72,12 @@
       "criticalAlerts": {
         "title": "Alertas críticas abiertas",
         "empty": "No hay alertas críticas abiertas.",
+        "mismatch_one": "El resumen cuenta {{count}} alerta crítica abierta, pero la lista llegó vacía. Las alertas cambiaron mientras tanto.",
+        "mismatch_other": "El resumen cuenta {{count}} alertas críticas abiertas, pero la lista llegó vacía. Las alertas cambiaron mientras tanto.",
+        "more_one": "Se muestran {{shown}} de {{count}} alerta.",
+        "more_other": "Se muestran {{shown}} de {{count}} alertas.",
         "failed": "No se pudieron verificar las alertas críticas abiertas.",
-        "viewAll": "Ver todas las alertas"
+        "viewAll": "Ver todas las alertas críticas"
       },
       "lastActivity": "Última actividad {{date}}",
       "noSummary": "Los totales de resumen no están disponibles en este momento.",
@@ -101,6 +101,8 @@
     },
     "archived": {
       "banner": "Esta organización está archivada y es de solo lectura. Restáurela para realizar cambios.",
+      "restored": "Se restauró {{orgName}}.",
+      "restoreNotKnown": "No llegó ninguna respuesta, así que no se sabe si se restauró {{orgName}}. El registro se está leyendo de nuevo.",
       "restoreError": "No se pudo restaurar esta organización."
     },
     "lifecycle": {
@@ -119,8 +121,12 @@
       "empty": "No se encontraron informes ni ejecuciones de informes.",
       "definitionsTitle": "Definiciones de informes",
       "definitionsEmpty": "No hay definiciones de informes.",
+      "definitionsMore_one": "Se muestran {{shown}} de {{count}} definición de informe.",
+      "definitionsMore_other": "Se muestran {{shown}} de {{count}} definiciones de informes.",
       "runsTitle": "Ejecuciones recientes",
       "runsEmpty": "No hay ejecuciones de informes.",
+      "runsMore_one": "Ejecuciones más recientes: {{shown}} de {{count}}.",
+      "runsMore_other": "Ejecuciones más recientes: {{shown}} de {{count}}.",
       "lastGenerated": "Generado por última vez el {{date}}",
       "neverGenerated": "Nunca generado",
       "rowCount_one": "{{count}} fila",
@@ -571,7 +577,35 @@
       "replace": "Reemplazar",
       "download": "Descargar",
       "delete": "Eliminar",
+      "deleteTitle": "¿Eliminar el documento?",
       "deleteConfirm": "¿Eliminar \"{{title}}\"? Esto quita el archivo y todas sus versiones anteriores. Esta acción no se puede deshacer.",
+      "portal": {
+        "showTitle": "¿Mostrar este documento en el portal?",
+        "showMessage": "“{{title}}” será visible para {{orgName}}: las personas con acceso al portal pueden abrirlo mientras los documentos estén activados en el portal.",
+        "showConfirm": "Mostrar en el portal",
+        "shown": "“{{title}}” ahora es visible para {{orgName}} en el portal.",
+        "hideTitle": "¿Ocultar este documento del portal?",
+        "hideMessage": "“{{title}}” dejará de ser visible para {{orgName}} en el portal. Se conserva en esta biblioteca.",
+        "hideNewestMessage": "Esta versión de “{{title}}” se ocultará del portal. {{orgName}} verá allí una versión anterior: {{files}}.",
+        "hideConfirm": "Ocultar del portal",
+        "hidden": "“{{title}}” ya no es visible para {{orgName}} en el portal.",
+        "hiddenOne": "Esta versión de “{{title}}” ahora está oculta en el portal.",
+        "hideStopped": "No se ocultaron todas las versiones: {{reason}}. Siguen marcadas como visibles en el portal: {{files}}.",
+        "hideNotKnown": "No llegó ninguna respuesta, así que no se sabe si {{file}} está oculto, y no se envió nada más. Siguen marcados como visibles en el portal: {{files}}. La lista se está leyendo de nuevo."
+      },
+      "earlier": {
+        "loading": "Leyendo las versiones anteriores…",
+        "visible": "Versiones anteriores marcadas como visibles en el portal:",
+        "hideToo": "Ocultar también las versiones anteriores",
+        "visibleDelete": "Versiones anteriores marcadas como visibles en el portal que se eliminan con él:",
+        "failedHide": "No se pudieron leer las versiones anteriores. Si una de ellas está marcada como visible, {{orgName}} la verá en el portal cuando se oculte esta.",
+        "failedDelete": "No se pudieron leer las versiones anteriores. Se eliminan con esta."
+      },
+      "notKnown": {
+        "show": "No llegó ninguna respuesta, así que no se sabe si “{{title}}” ya es visible en el portal. La lista se está leyendo de nuevo.",
+        "hide": "No llegó ninguna respuesta, así que no se sabe si “{{title}}” está oculto en el portal. La lista se está leyendo de nuevo.",
+        "delete": "No llegó ninguna respuesta, así que no se sabe si se eliminó “{{title}}”. La lista se está leyendo de nuevo."
+      },
       "edit": "Editar",
       "save": "Guardar",
       "cancel": "Cancelar",
@@ -582,6 +616,9 @@
         "description": "Descripción",
         "category": "Categoría",
         "portalVisible": "Visible en el portal del cliente",
+        "portalNowVisible": "Este documento pasó a ser visible en el portal mientras este formulario estaba abierto. Todavía no se cargó nada. Revise la casilla de arriba y presione Reemplazar otra vez.",
+        "portalNowHidden": "Este documento se ocultó del portal mientras este formulario estaba abierto. Todavía no se cargó nada. Revise la casilla de arriba y presione Reemplazar otra vez.",
+        "portalNotRead": "No se pudo comprobar si este documento es visible ahora en el portal. No se cargó nada. Inténtelo de nuevo.",
         "file": "Archivo",
         "fileHint": "PDF, JPEG, PNG o WebP, hasta 10 MB.",
         "replaceHint": "La versión actual se conserva como historial y el archivo nuevo pasa a ser la versión vigente."
@@ -624,7 +661,6 @@
       "toast": {
         "uploaded": "Documento subido",
         "replaced": "Nueva versión subida",
-        "updated": "Documento actualizado",
         "deleted": "Documento eliminado"
       }
     }
