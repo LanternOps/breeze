@@ -2975,11 +2975,15 @@ jobs:
       # GATEWAYPROOF_LAB=1. Verified with GOOS=windows GOARCH=amd64
       # CGO_ENABLED=0: it vets, its test binary compiles, and its dependency
       # graph has no remote/desktop and no cgo.
+      #
+      # ./internal/netbind and ./internal/netguard (#12369 W02c, #12374): the
+      # Windows half of binding a socket to an interface (IP_UNICAST_IF), and the
+      # Windows readers behind the guarded scan. No cgo, no remote/desktop.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog ./internal/netattach ./internal/gatewayproof
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog ./internal/netattach ./internal/gatewayproof ./internal/netbind ./internal/netguard
 
       # See the same step in test-agent: these tests exist only under the tag.
       - name: Run Windows command store fault-point tests (must not skip)

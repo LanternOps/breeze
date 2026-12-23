@@ -690,6 +690,8 @@ cd agent && BREEZE_GUARD_LIVE=1 BREEZE_GUARD_GATEWAY=<gw> BREEZE_GUARD_GATEWAY_M
 
 ## Contract notes
 
+All of them are folded into the index (C3, C7, D1, D4, D5) by this wave's PR.
+
 1. **`Binding.Dialer` cannot dial UDP.** Go rejects a `*net.TCPAddr` local address on a UDP dial
    ("mismatched local address type", `net/dial.go:352`). D4 gains `UDPDialer`, `Resolver`, the field
    `Nameservers` and `ErrNoNameserver`. Both dialers set `Resolver`, so no host name goes to the system
