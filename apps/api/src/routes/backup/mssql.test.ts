@@ -468,6 +468,44 @@ describe('mssql routes', () => {
     expect(insertMock).toHaveBeenCalledTimes(1);
   });
 
+  describe('says what became of the discovery result (F8)', () => {
+    it('answers 503, not an unreadable result, when the device does not answer in time', async () => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+      const res = await app.request(`/backup/mssql/discover/${DEVICE_ID}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+    });
+
+    const discover = async (stdout: string | undefined) => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'completed', stdout });
+      const res = await app.request(`/backup/mssql/discover/${DEVICE_ID}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    it.each([
+      ['a list', JSON.stringify([{ name: 'SQLEXPRESS' }]), { outcome: 'stored', found: 1 }],
+      ['an empty list', '[]', { outcome: 'stored', found: 0 }],
+      ['null, the agent form of an empty list', 'null', { outcome: 'stored', found: 0 }],
+      ['text that is not JSON', 'not json', { outcome: 'unreadable' }],
+      ['an object without instances', '{"foo":1}', { outcome: 'unreadable' }],
+      ['no output', undefined, { outcome: 'unreadable' }],
+    ])('%s', async (_name, stdout, expected) => {
+      expect((await discover(stdout)).discovery).toEqual(expected);
+    });
+
+    it('a result that could not be saved', async () => {
+      insertMock.mockImplementationOnce(() => { throw new Error('insert failed'); });
+      expect((await discover(JSON.stringify([{ name: 'SQLEXPRESS' }]))).discovery).toEqual({ outcome: 'not_stored' });
+    });
+  });
+
   it('validates required MSSQL backup fields', async () => {
     const res = await app.request('/backup/mssql/backup', {
       method: 'POST',

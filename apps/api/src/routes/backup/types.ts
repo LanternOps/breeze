@@ -82,6 +82,11 @@ export type BackupJob = {
   fileCount?: number | null;
   errorCount?: number | null;
   errorLog?: string | null;
+  /** What the job backed up, as far as its row says (absent on seed data). */
+  backupMode?: string | null;
+  backupType?: string | null;
+  featureLinkId?: string | null;
+  modeTargets?: unknown;
 };
 
 export type BackupSnapshot = {

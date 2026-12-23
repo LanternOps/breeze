@@ -111,6 +111,7 @@ import { wellKnownRoutes } from './routes/oauthWellKnown';
 import { oauthInteractionRoutes } from './routes/oauthInteraction';
 import { connectedAppsRoutes } from './routes/connectedApps';
 import { userRoutes } from './routes/users';
+import { orgUserRoutes } from './routes/orgUsers';
 import { userListPreferenceRoutes } from './routes/userListPreferences';
 import { userDashboardGroupRoutes } from './routes/userDashboardGroups';
 import { roleRoutes } from './routes/roles';
@@ -1070,6 +1071,7 @@ api.route('/orgs', trustPageContentRoutes); // /orgs/:orgId/trust-page/{faq,subp
 api.route('/orgs', trustPageAccessRoutes); // /orgs/:orgId/trust-page/access/* (Trust Center W2, W02d)
 api.route('/trust-page-template', trustPageTemplateRoutes); // partner-wide template (Trust Center W2, W02g)
 api.route('/orgs', orgKeyDateRoutes);         // /orgs/:orgId/key-dates/* (#5573 W01)
+api.route('/orgs', orgUserRoutes);            // /orgs/:orgId/users/* — partner-side org member management (#12683)
 api.route('/users', userListPreferenceRoutes); // /users/me/preferences/lists/:listId; before userRoutes
 api.route('/users', userDashboardGroupRoutes); // /users/me/preferences/dashboard-groups (#13139); before userRoutes
 api.route('/users', userRoutes);
