@@ -1,0 +1,2693 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`cards > VNC connect code refused 1`] = `
+[
+  "p: Connection Error",
+  "p: Start the session again from the Breeze dashboard.",
+  "button: Close",
+  "onError: Invalid or expired VNC connect code",
+]
+`;
+
+exports[`cards > VNC could not be started 1`] = `
+[
+  "p: Connection Error",
+  "p: VNC connect failed. Start the session again from the Breeze dashboard.",
+  "button: Close",
+  "onError: Failed to start VNC session",
+]
+`;
+
+exports[`cards > VNC: closed 1`] = `
+[
+  "p: Session ended",
+  "p: The VNC connection closed, so the session ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The VNC connection closed, so the session ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > VNC: closed while signing in 1`] = `
+[
+  "p: Session ended",
+  "p: The connection closed while signing in to macOS, so the session ended. Check the name and password. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The connection closed while signing in to macOS, so the session ended. Check the name and password. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > VNC: dropped while signing in 1`] = `
+[
+  "p: Connection Error",
+  "p: The connection closed while signing in to macOS. Check the name and password. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > VNC: refused before it opened 1`] = `
+[
+  "p: Connection Error",
+  "p: The connection was refused before it opened. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > VNC: security failure 1 1`] = `
+[
+  "p: Connection Error",
+  "p: Authentication failed: connection refused by remote. Check your macOS username and password. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > VNC: security failure 1, with a known reason 1`] = `
+[
+  "p: Connection Error",
+  "p: Authentication failed: too many attempts. Check your macOS username and password. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > VNC: security failure 2 1`] = `
+[
+  "p: Connection Error",
+  "p: Security type not supported: connection refused by remote. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > VNC: security failure 2, with a known reason 1`] = `
+[
+  "p: Connection Error",
+  "p: Security type not supported: too many attempts. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > VNC: security failure 3 1`] = `
+[
+  "p: Connection Error",
+  "p: Security failure: connection refused by remote. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > VNC: security failure 3, with a known reason 1`] = `
+[
+  "p: Connection Error",
+  "p: Security failure: too many attempts. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > VNC: the connection was lost 1`] = `
+[
+  "p: Connection Error",
+  "p: Connection lost unexpectedly. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > VNC: the login was refused 1`] = `
+[
+  "p: Session ended",
+  "p: The macOS name or password was not accepted, so the session ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The macOS name or password was not accepted, so the session ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > WebRTC did not come up after a switch 1`] = `
+[
+  "p: Connection Error",
+  "p: Failed to switch to WebRTC: WebRTC connect failed",
+  "button: Retry",
+  "button: Close",
+]
+`;
+
+exports[`cards > WebRTC only: failed 1`] = `
+[
+  "p: Connection Error",
+  "p: Could not connect to the remote device over WebRTC.",
+  "button: Retry",
+  "button: Close",
+  "onError: Could not connect to the remote device over WebRTC.",
+]
+`;
+
+exports[`cards > WebRTC only: not available 1`] = `
+[
+  "p: Connection Error",
+  "p: WebRTC is not available here, and this session cannot use another transport.",
+  "button: Retry",
+  "button: Close",
+  "onError: WebRTC is not available here, and this session cannot use another transport.",
+]
+`;
+
+exports[`cards > WebSocket: an address it cannot use 1`] = `
+[
+  "p: Connection Error",
+  "p: Unsupported API protocol for WebSocket: ftp:",
+  "button: Retry",
+  "button: Close",
+  "onError: Unsupported API protocol for WebSocket: ftp:",
+]
+`;
+
+exports[`cards > WebSocket: an error of the API 1`] = `
+[
+  "p: Connection Error",
+  "p: E_API 4",
+  "button: Retry",
+  "button: Close",
+  "onError: E_API 4",
+]
+`;
+
+exports[`cards > WebSocket: an error of the API without a text 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop error",
+  "button: Retry",
+  "button: Close",
+  "onError: Remote desktop error",
+]
+`;
+
+exports[`cards > WebSocket: the agent moved 1`] = `
+[
+  "p: Session ended",
+  "p: The connection to the device was interrupted and this session ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The connection to the device was interrupted and this session ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > WebSocket: the agent runs as a service 1`] = `
+[
+  "p: Connection Error",
+  "p: This device needs WebRTC for remote desktop (it runs as a service), and the WebSocket fallback is not available for it. Retry the connection.",
+  "button: Retry",
+  "button: Close",
+  "onError: This device needs WebRTC for remote desktop (it runs as a service), and the WebSocket fallback is not available for it. Retry the connection.",
+]
+`;
+
+exports[`cards > WebSocket: the agent runs as a service, and no WebRTC here 1`] = `
+[
+  "p: Connection Error",
+  "p: This device needs WebRTC for remote desktop (it runs as a service), but this viewer build does not support WebRTC. Connect from a viewer or browser that supports WebRTC instead.",
+  "button: Retry",
+  "button: Close",
+  "onError: This device needs WebRTC for remote desktop (it runs as a service), but this viewer build does not support WebRTC. Connect from a viewer or browser that supports WebRTC instead.",
+]
+`;
+
+exports[`cards > WebSocket: the connection failed 1`] = `
+[
+  "p: Connection Error",
+  "p: WebSocket connection error",
+  "button: Retry",
+  "button: Close",
+  "onError: WebSocket connection error",
+]
+`;
+
+exports[`cards > a failure without a text 1`] = `
+[
+  "p: Connection Error",
+  "p: Connection failed",
+  "button: Retry",
+  "button: Close",
+  "onError: Connection failed",
+]
+`;
+
+exports[`cards > already ended 1`] = `
+[
+  "p: Session ended",
+  "p: This remote session has ended. The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: This remote session has ended.",
+]
+`;
+
+exports[`cards > already ended, with the code of the API 1`] = `
+[
+  "p: Session ended",
+  "p: revoked:permissions_changed. The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: revoked:permissions_changed",
+]
+`;
+
+exports[`cards > an error, and the session is over meanwhile: "" 1`] = `
+[
+  "p: Session ended",
+  "p: The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: ",
+]
+`;
+
+exports[`cards > an error, and the session is over meanwhile: "E_AGENT 9!" 1`] = `
+[
+  "p: Session ended",
+  "p: E_AGENT 9! The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: E_AGENT 9!",
+]
+`;
+
+exports[`cards > an error, and the session is over meanwhile: "E_AGENT 9" 1`] = `
+[
+  "p: Session ended",
+  "p: E_AGENT 9. The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: E_AGENT 9",
+]
+`;
+
+exports[`cards > connect code refused 1`] = `
+[
+  "p: Connection Error",
+  "p: Invalid or expired connection code. Start the session again from the Breeze dashboard.",
+  "button: Close",
+  "onError: Invalid or expired connection code",
+]
+`;
+
+exports[`cards > ended: a reason this viewer does not know 1`] = `
+[
+  "p: Session ended",
+  "p: This remote session has ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: This remote session has ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: idle 1`] = `
+[
+  "p: Session ended",
+  "p: The session ended after a period of inactivity. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session ended after a period of inactivity. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: idle for 1 minute 1`] = `
+[
+  "p: Session ended",
+  "p: The session ended after 1 minute of inactivity. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session ended after 1 minute of inactivity. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: idle for 15 minutes 1`] = `
+[
+  "p: Session ended",
+  "p: The session ended after 15 minutes of inactivity. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session ended after 15 minutes of inactivity. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: lease 1`] = `
+[
+  "p: Session ended",
+  "p: The device lost contact with the Breeze server, so the session ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The device lost contact with the Breeze server, so the session ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: maximum length 1`] = `
+[
+  "p: Session ended",
+  "p: The session reached its maximum length. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session reached its maximum length. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: maximum length of 1 hour 1`] = `
+[
+  "p: Session ended",
+  "p: The session reached its maximum length of 1 hour. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session reached its maximum length of 1 hour. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: maximum length of 1 minute 1`] = `
+[
+  "p: Session ended",
+  "p: The session reached its maximum length of 1 minute. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session reached its maximum length of 1 minute. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: maximum length of 8 hours 1`] = `
+[
+  "p: Session ended",
+  "p: The session reached its maximum length of 8 hours. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session reached its maximum length of 8 hours. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: maximum length of 90 minutes 1`] = `
+[
+  "p: Session ended",
+  "p: The session reached its maximum length of 90 minutes. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session reached its maximum length of 90 minutes. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: opened in another tab 1`] = `
+[
+  "p: Session Ended",
+  "p: This session was opened in another tab.",
+  "button: Close",
+]
+`;
+
+exports[`cards > ended: revoked, hard_deadline 1`] = `
+[
+  "p: Session ended",
+  "p: The session reached its maximum length. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session reached its maximum length. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, membership_removed 1`] = `
+[
+  "p: Session ended",
+  "p: Your access to this organization was removed, so the session was ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: Your access to this organization was removed, so the session was ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, mfa_required 1`] = `
+[
+  "p: Session ended",
+  "p: Your account now requires multi-factor authentication, so the session was ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: Your account now requires multi-factor authentication, so the session was ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, org_suspended 1`] = `
+[
+  "p: Session ended",
+  "p: This organization was suspended, so the session was ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: This organization was suspended, so the session was ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, partner_suspended 1`] = `
+[
+  "p: Session ended",
+  "p: This account was suspended, so the session was ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: This account was suspended, so the session was ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, permissions_changed 1`] = `
+[
+  "p: Session ended",
+  "p: Your remote access permissions changed, so the session was ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: Your remote access permissions changed, so the session was ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, policy_denied 1`] = `
+[
+  "p: Session ended",
+  "p: A remote access policy no longer allows this session, so it was ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: A remote access policy no longer allows this session, so it was ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, session_ended 1`] = `
+[
+  "p: Session ended",
+  "p: The session was ended from the Breeze dashboard. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The session was ended from the Breeze dashboard. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, site_scope_lost 1`] = `
+[
+  "p: Session ended",
+  "p: You no longer have access to this device's site, so the session was ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: You no longer have access to this device's site, so the session was ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, something_new 1`] = `
+[
+  "p: Session ended",
+  "p: Your access to this session was revoked. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: Your access to this session was revoked. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: revoked, user_inactive 1`] = `
+[
+  "p: Session ended",
+  "p: Your Breeze account is no longer active, so the session was ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: Your Breeze account is no longer active, so the session was ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: signed out 1`] = `
+[
+  "p: Session Ended",
+  "p: You signed out, so the session ended.",
+  "button: Close",
+]
+`;
+
+exports[`cards > ended: the lease could not be renewed 1`] = `
+[
+  "p: Session ended",
+  "p: Session ended: connection lost. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: Session ended: connection lost. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > ended: the video is not decoded 1`] = `
+[
+  "p: Session Ended",
+  "p: This browser isn't decoding the remote video, so the session ended.",
+  "button: Close",
+]
+`;
+
+exports[`cards > ended: the video is not shown 1`] = `
+[
+  "p: Session Ended",
+  "p: This browser isn't showing the remote video, so the session ended.",
+  "button: Close",
+]
+`;
+
+exports[`cards > ended: the video stopped 1`] = `
+[
+  "p: Session Ended",
+  "p: The remote video stopped, so the session ended.",
+  "button: Close",
+]
+`;
+
+exports[`cards > isolated without a relay 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop needs the TURN relay while this device is isolated",
+  "button: Retry",
+  "button: Close",
+  "onError: Remote desktop needs the TURN relay while this device is isolated",
+]
+`;
+
+exports[`cards > isolated, the relay is rejected 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop needs the TURN relay while this device is isolated (relay configuration rejected: E_PEER 1)",
+  "button: Retry",
+  "button: Close",
+  "onError: Remote desktop needs the TURN relay while this device is isolated (relay configuration rejected: E_PEER 1)",
+]
+`;
+
+exports[`cards > isolated, with the reason of the API 1`] = `
+[
+  "p: Connection Error",
+  "p: E_API 1",
+  "button: Retry",
+  "button: Close",
+  "onError: E_API 1",
+]
+`;
+
+exports[`cards > never connected, and VNC is refused 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop could not connect. This viewer was given no TURN relay, and a direct connection between this computer and the device did not work, likely because of NAT or a firewall on one of the networks. Set up the TURN relay on the Breeze server (TURN_HOST and TURN_SECRET), then retry. Switching to VNC also failed: VNC relay is disabled by configuration policy",
+  "button: Retry",
+  "button: Setup guide",
+  "button: Close",
+  "onError: Remote desktop could not connect. This viewer was given no TURN relay, and a direct connection between this computer and the device did not work, likely because of NAT or a firewall on one of the networks. Set up the TURN relay on the Breeze server (TURN_HOST and TURN_SECRET), then retry. Switching to VNC also failed: VNC relay is disabled by configuration policy",
+]
+`;
+
+exports[`cards > never connected: device_network 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop could not connect. This viewer received only local network addresses from the device, so this device's network is likely blocking the remote desktop transport: the device probably could not reach the STUN server or the TURN relay. Check that the device can send outbound UDP, and TCP to the TURN relay, then retry.",
+  "button: Retry",
+  "button: Setup guide",
+  "button: Close",
+  "onError: Remote desktop could not connect. This viewer received only local network addresses from the device, so this device's network is likely blocking the remote desktop transport: the device probably could not reach the STUN server or the TURN relay. Check that the device can send outbound UDP, and TCP to the TURN relay, then retry.",
+]
+`;
+
+exports[`cards > never connected: no_path 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop could not connect. This viewer received non-local addresses from the device and gathered its own, but no connection between them worked. A firewall between the two networks is the likely cause. Retry, and check the firewalls on both networks if it fails again.",
+  "button: Retry",
+  "button: Setup guide",
+  "button: Close",
+  "onError: Remote desktop could not connect. This viewer received non-local addresses from the device and gathered its own, but no connection between them worked. A firewall between the two networks is the likely cause. Retry, and check the firewalls on both networks if it fails again.",
+]
+`;
+
+exports[`cards > never connected: no_relay 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop could not connect. A direct connection did not work, and neither this computer nor the device got an address from the TURN relay. The relay is likely not running or not reachable: check that it is running and that TCP and UDP 3478 and its UDP relay port range are open to it, then retry.",
+  "button: Retry",
+  "button: Setup guide",
+  "button: Close",
+  "onError: Remote desktop could not connect. A direct connection did not work, and neither this computer nor the device got an address from the TURN relay. The relay is likely not running or not reachable: check that it is running and that TCP and UDP 3478 and its UDP relay port range are open to it, then retry.",
+]
+`;
+
+exports[`cards > never connected: no_turn 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop could not connect. This viewer was given no TURN relay, and a direct connection between this computer and the device did not work, likely because of NAT or a firewall on one of the networks. Set up the TURN relay on the Breeze server (TURN_HOST and TURN_SECRET), then retry.",
+  "button: Retry",
+  "button: Setup guide",
+  "button: Close",
+  "onError: Remote desktop could not connect. This viewer was given no TURN relay, and a direct connection between this computer and the device did not work, likely because of NAT or a firewall on one of the networks. Set up the TURN relay on the Breeze server (TURN_HOST and TURN_SECRET), then retry.",
+]
+`;
+
+exports[`cards > never connected: unknown 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop could not connect. No connection between this computer and the device worked, and this viewer could not read which network addresses were exchanged. A firewall is the likely cause. Check that both networks allow outbound UDP, and TCP to the TURN relay, then retry.",
+  "button: Retry",
+  "button: Setup guide",
+  "button: Close",
+  "onError: Remote desktop could not connect. No connection between this computer and the device worked, and this viewer could not read which network addresses were exchanged. A firewall is the likely cause. Check that both networks allow outbound UDP, and TCP to the TURN relay, then retry.",
+]
+`;
+
+exports[`cards > never connected: viewer_network 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop could not connect. This viewer received a non-local address from the device but gathered only local addresses itself, so this computer's network is likely blocking the remote desktop transport: this computer probably could not reach the STUN server or the TURN relay. Check that this computer can send outbound UDP, and TCP to the TURN relay, then retry.",
+  "button: Retry",
+  "button: Setup guide",
+  "button: Close",
+  "onError: Remote desktop could not connect. This viewer received a non-local address from the device but gathered only local addresses itself, so this computer's network is likely blocking the remote desktop transport: this computer probably could not reach the STUN server or the TURN relay. Check that this computer can send outbound UDP, and TCP to the TURN relay, then retry.",
+]
+`;
+
+exports[`cards > not approved on the device 1`] = `
+[
+  "p: Session ended",
+  "p: The remote session was not approved on the device. The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: The remote session was not approved on the device.",
+]
+`;
+
+exports[`cards > not approved, with the reason of the API 1`] = `
+[
+  "p: Session ended",
+  "p: E_API 3. The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: E_API 3.",
+]
+`;
+
+exports[`cards > switch to VNC not answered 1`] = `
+[
+  "span: Could not switch to VNC: The server did not answer in time.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss switch notice",
+  "button: ✕",
+]
+`;
+
+exports[`cards > switch to VNC refused 1`] = `
+[
+  "span: Could not switch to VNC: Downgrade to VNC failed (500)",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss switch notice",
+  "button: ✕",
+]
+`;
+
+exports[`cards > switch to VNC refused, with the reason of the API 1`] = `
+[
+  "span: Could not switch to VNC: VNC relay is disabled by configuration policy",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss switch notice",
+  "button: ✕",
+]
+`;
+
+exports[`cards > switch to VNC with an access token: no ticket 1`] = `
+[
+  "span: Could not switch to VNC: Failed to get tunnel ws-ticket (502)",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss switch notice",
+  "button: ✕",
+]
+`;
+
+exports[`cards > switch to VNC with an access token: no tunnel 1`] = `
+[
+  "span: Could not switch to VNC: Tunnel create failed (502)",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss switch notice",
+  "button: ✕",
+]
+`;
+
+exports[`cards > switch to VNC without a device 1`] = `
+[
+  "span: Could not switch to VNC: deviceId required for VNC switch",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss switch notice",
+  "button: ✕",
+]
+`;
+
+exports[`cards > switch to WebRTC refused 1`] = `
+[
+  "span: Could not switch to WebRTC: Upgrade to WebRTC failed (500)",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss switch notice",
+  "button: ✕",
+]
+`;
+
+exports[`cards > the WebSocket handshake was refused 1`] = `
+[
+  "p: Connection Error",
+  "p: The connection was refused before it opened. Retry to reconnect.",
+  "button: Retry",
+  "button: Close",
+  "onError: The connection was refused before it opened. Retry to reconnect.",
+]
+`;
+
+exports[`cards > the agent could not start 1`] = `
+[
+  "p: Session ended",
+  "p: Remote desktop failed to start on agent. The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: Remote desktop failed to start on agent",
+]
+`;
+
+exports[`cards > the agent could not start, with its reason 1`] = `
+[
+  "p: Session ended",
+  "p: E_AGENT 2. The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: E_AGENT 2",
+]
+`;
+
+exports[`cards > the connection was closed 1`] = `
+[
+  "p: Session Ended",
+  "p: The remote desktop connection was closed",
+  "button: Close",
+]
+`;
+
+exports[`cards > the connection was not restored in time 1`] = `
+[
+  "p: Session Ended",
+  "p: The connection could not be restored within 30 seconds. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`cards > the connection was not restored, and VNC is refused 1`] = `
+[
+  "p: Connection Error",
+  "p: The connection could not be restored within 30 seconds. Switching to VNC also failed: VNC relay is disabled by configuration policy",
+  "button: Retry",
+  "button: Close",
+  "onError: The connection could not be restored within 30 seconds. Switching to VNC also failed: VNC relay is disabled by configuration policy",
+]
+`;
+
+exports[`cards > the login window could not be left: VNC did not come up 1`] = `
+[
+  "p: Connection Error",
+  "p: Failed to switch to VNC: VNC connect failed. Start the session again from the Breeze dashboard.",
+  "button: Close",
+]
+`;
+
+exports[`notices > Ctrl+V: the clipboard cannot be read 1`] = `
+[
+  "span[title]: Nothing pasted — your clipboard is empty or holds something that can't be sent to the remote (such as a file). Copy text or an image and paste again.",
+  "span: Nothing pasted — your clipboard is empty or holds something that can't be sent to the remote (such as a file). Copy text or an image and paste again.",
+  "button[title]: Remote → local: On
+Local → remote: On",
+]
+`;
+
+exports[`notices > Ctrl+V: the clipboard connection is closed 1`] = `
+[
+  "span[title]: Nothing pasted — the clipboard connection closed before your clipboard arrived.",
+  "span: Nothing pasted — the clipboard connection closed before your clipboard arrived.",
+  "button[title]: Remote → local: On
+Local → remote: On",
+]
+`;
+
+exports[`notices > Ctrl+V: the clipboard could not be sent 1`] = `
+[
+  "span[title]: Nothing pasted — your clipboard could not be sent to the remote (the connection may have dropped).",
+  "span: Nothing pasted — your clipboard could not be sent to the remote (the connection may have dropped).",
+  "button[title]: Remote → local: On
+Local → remote: On",
+]
+`;
+
+exports[`notices > Ctrl+V: the clipboard is too large 1`] = `
+[
+  "span[title]: Nothing pasted — your clipboard is larger than the remote accepts.",
+  "span: Nothing pasted — your clipboard is larger than the remote accepts.",
+  "button[title]: Remote → local: On
+Local → remote: On",
+]
+`;
+
+exports[`notices > Ctrl+V: the remote does not confirm 1`] = `
+[
+  "span: 0:30",
+  "span[title]: Nothing pasted — the remote did not confirm it received your clipboard.",
+  "span: Nothing pasted — the remote did not confirm it received your clipboard.",
+  "button[title]: Remote → local: On
+Local → remote: On",
+]
+`;
+
+exports[`notices > block remote input: could not be sent 1`] = `
+[
+  "span[title]: Block remote input could not be sent to the remote device.",
+  "span: Block remote input could not be sent to the remote device.",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`notices > block remote input: failed 1`] = `
+[
+  "span[title]: The remote device could not change local input blocking.",
+  "span: The remote device could not change local input blocking.",
+]
+`;
+
+exports[`notices > block remote input: failed, with the reason of the agent 1`] = `
+[
+  "span[title]: E_AGENT 7",
+  "span: E_AGENT 7",
+]
+`;
+
+exports[`notices > block remote input: no answer 1`] = `
+[
+  "span: 0:05",
+  "span[title]: The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.",
+  "span: The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`notices > block remote input: not connected 1`] = `
+[
+  "span[title]: Block remote input is unavailable — the session is not connected.",
+  "span: Block remote input is unavailable — the session is not connected.",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`notices > clipboard: could not be sent 1`] = `
+[
+  "span[title]: Clipboard not sent — your clipboard could not be sent to the remote (the connection may have dropped).",
+  "span: Clipboard not sent — your clipboard could not be sent to the remote (the connection may have dropped).",
+]
+`;
+
+exports[`notices > clipboard: empty 1`] = `
+[
+  "span[title]: Nothing sent — your clipboard is empty or holds something that can't be sent to the remote (such as a file).",
+  "span: Nothing sent — your clipboard is empty or holds something that can't be sent to the remote (such as a file).",
+]
+`;
+
+exports[`notices > clipboard: remote copy failed 1`] = `
+[
+  "span[title]: The remote clipboard could not be copied to this computer.",
+  "span: The remote clipboard could not be copied to this computer.",
+]
+`;
+
+exports[`notices > clipboard: sending was disabled meanwhile 1`] = `
+[
+  "span[title]: Clipboard not sent — sending your clipboard to the remote is disabled by policy.",
+  "span: Clipboard not sent — sending your clipboard to the remote is disabled by policy.",
+  "button[title]: Remote → local: On
+Local → remote: Disabled by policy",
+]
+`;
+
+exports[`notices > clipboard: too large 1`] = `
+[
+  "span[title]: Clipboard not sent — your clipboard is larger than the remote accepts.",
+  "span: Clipboard not sent — your clipboard is larger than the remote accepts.",
+  "button[title]: Remote → local: On
+Local → remote: On",
+]
+`;
+
+exports[`notices > clipboard: view only 1`] = `
+[
+  "span[title]: View only is on — nothing is sent to the remote.",
+  "span: View only is on — nothing is sent to the remote.",
+  "button[title]: Unavailable in view-only mode",
+  "button[title]: Unavailable in view-only mode",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+  "div: View only — your keyboard and mouse are not sent",
+]
+`;
+
+exports[`notices > input not delivered 1`] = `
+[
+  "span[title]: Input not delivered — the connection to the remote is down.",
+  "span: Input not delivered — the connection to the remote is down.",
+]
+`;
+
+exports[`notices > keys released 1`] = `
+[
+  "span[title]: Released the keys and mouse buttons this viewer was holding on the remote.",
+  "span: Released the keys and mouse buttons this viewer was holding on the remote.",
+]
+`;
+
+exports[`notices > keys released later 1`] = `
+[
+  "span[title]: Releases queued: they are sent when the input channel reconnects.",
+  "span: Releases queued: they are sent when the input channel reconnects.",
+]
+`;
+
+exports[`notices > keys released on request 1`] = `
+[
+  "span[title]: Asked the remote to release every held key, mouse button and modifier.",
+  "span: Asked the remote to release every held key, mouse button and modifier.",
+]
+`;
+
+exports[`notices > keys released, the remote could not be asked 1`] = `
+[
+  "span[title]: Could not reach the remote; released the keys this viewer was holding.",
+  "span: Could not reach the remote; released the keys this viewer was holding.",
+]
+`;
+
+exports[`notices > nothing is sent before the picture 1`] = `
+[
+  "span[title]: Nothing is sent to the remote until the picture appears.",
+  "span: Nothing is sent to the remote until the picture appears.",
+]
+`;
+
+exports[`notices > paste under way 1`] = `
+[
+  "span: Pasting 1/3",
+  "button[title]: Cancel paste",
+  "textarea[aria-label]: Keyboard input to the remote computer",
+]
+`;
+
+exports[`notices > paste: could not be sent 1`] = `
+[
+  "span[title]: Paste failed — the text could not be sent to the remote machine.",
+  "span: Paste failed — the text could not be sent to the remote machine.",
+  "textarea[aria-label]: Keyboard input to the remote computer",
+]
+`;
+
+exports[`notices > paste: not accepted 1`] = `
+[
+  "span[title]: Paste failed — the remote machine did not accept the text.",
+  "span: Paste failed — the remote machine did not accept the text.",
+]
+`;
+
+exports[`notices > paste: part of it rejected 1`] = `
+[
+  "span[title]: Paste may be incomplete — the remote machine rejected part of the text.",
+  "span: Paste may be incomplete — the remote machine rejected part of the text.",
+]
+`;
+
+exports[`notices > paste: part of it rejected, with the reason of the agent 1`] = `
+[
+  "span[title]: Paste may be incomplete — the remote machine rejected part of the text (E_AGENT 5).",
+  "span: Paste may be incomplete — the remote machine rejected part of the text (E_AGENT 5).",
+]
+`;
+
+exports[`notices > paste: the remote takes no input 1`] = `
+[
+  "span[title]: Paste failed: the remote machine is not accepting input right now (it may be at the login window).",
+  "span: Paste failed: the remote machine is not accepting input right now (it may be at the login window).",
+]
+`;
+
+exports[`notices > reliable input: held keys were released by the remote 1`] = `
+[
+  "span[title]: Held keys and mouse buttons were released on the remote.",
+  "span: Held keys and mouse buttons were released on the remote.",
+]
+`;
+
+exports[`notices > reliable input: the channel closed 1`] = `
+[
+  "span[title]: Reliable input channel closed — using the standard input channel.",
+  "span: Reliable input channel closed — using the standard input channel.",
+]
+`;
+
+exports[`notices > reliable input: the connection is backed up 1`] = `
+[
+  "span[title]: Input not delivered — the connection to the remote is backed up.",
+  "span: Input not delivered — the connection to the remote is backed up.",
+]
+`;
+
+exports[`notices > screenshot: copied 1`] = `
+[
+  "span[title]: Screenshot copied to the clipboard.",
+  "span: Screenshot copied to the clipboard.",
+]
+`;
+
+exports[`notices > screenshot: copy failed 1`] = `
+[
+  "span[title]: Screenshot could not be copied to the clipboard.",
+  "span: Screenshot could not be copied to the clipboard.",
+]
+`;
+
+exports[`notices > screenshot: copy failed, with a reason 1`] = `
+[
+  "span[title]: Screenshot could not be copied to the clipboard: disk full",
+  "span: Screenshot could not be copied to the clipboard: disk full",
+]
+`;
+
+exports[`notices > screenshot: no picture yet 1`] = `
+[
+  "span[title]: Screenshot failed — there is no picture from the remote yet.",
+  "span: Screenshot failed — there is no picture from the remote yet.",
+]
+`;
+
+exports[`notices > screenshot: save failed 1`] = `
+[
+  "span[title]: Screenshot could not be saved.",
+  "span: Screenshot could not be saved.",
+]
+`;
+
+exports[`notices > screenshot: save failed, with a reason 1`] = `
+[
+  "span[title]: Screenshot could not be saved: disk full",
+  "span: Screenshot could not be saved: disk full",
+]
+`;
+
+exports[`notices > screenshot: saved 1`] = `
+[
+  "span[title]: Screenshot saved to /pictures/shot.png",
+  "span: Screenshot saved to /pictures/shot.png",
+]
+`;
+
+exports[`notices > typed text dropped by a change of the mode 1`] = `
+[
+  "span[title]: Typed text was not sent — the keyboard mode changed while you were composing.",
+  "span: Typed text was not sent — the keyboard mode changed while you were composing.",
+]
+`;
+
+exports[`notices > typed text not delivered 1`] = `
+[
+  "span[title]: Typed text not delivered — the connection to the remote is down.",
+  "span: Typed text not delivered — the connection to the remote is down.",
+  "textarea[aria-label]: Keyboard input to the remote computer",
+]
+`;
+
+exports[`the clipboard chip > a held remote change 1`] = `
+[
+  "button[title]: The remote clipboard changed while you were not using this session, so it was not copied to this computer. Click to copy it here.",
+  "button: Remote clipboard changed",
+  "span: Copy here",
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.",
+  "span: Clipboard",
+  "div: The agent did not report clipboard status (older agent): text only, policy unknown.",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: The remote clipboard now holds something that cannot be copied to this computer (such as a file). Pasting on the remote pastes it; copy text or an image here to replace it.",
+  "button: Remote clipboard changed",
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.",
+  "span: Clipboard",
+  "div: The agent did not report clipboard status (older agent): text only, policy unknown.",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+]
+`;
+
+exports[`the clipboard chip > an older agent, a closed channel, and VNC with and without a policy 1`] = `
+[
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.",
+  "span: Clipboard",
+  "div: The agent did not report clipboard status (older agent): text only, policy unknown.",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: The clipboard channel is closed.",
+  "span: Clipboard off",
+  "div: The clipboard channel is closed.",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: Clipboard off on VNC: the server did not report a clipboard policy for this session.",
+  "span: Clipboard off",
+  "div: Clipboard off on VNC: the server did not report a clipboard policy for this session.",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: The remote clipboard changed while you were not using this session, so it was not copied to this computer. Click to copy it here.",
+  "button: Remote clipboard changed",
+  "span: Copy here",
+  "button[title]: Text only on VNC.
+Remote → local: On
+Local → remote: On",
+  "span: Clipboard",
+  "div: Text only on VNC.
+Remote → local: On
+Local → remote: On",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+]
+`;
+
+exports[`the clipboard chip > policy, one direction each 1`] = `
+[
+  "button[title]: Remote → local: On
+Local → remote: On",
+  "span: Clipboard",
+  "div: Remote → local: On
+Local → remote: On",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: Remote → local: On
+Local → remote: Disabled by policy",
+  "span: Clipboard",
+  "div: Remote → local: On
+Local → remote: Disabled by policy",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: Remote → local: Disabled by policy
+Local → remote: On",
+  "span: Clipboard",
+  "div: Remote → local: Disabled by policy
+Local → remote: On",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: Remote → local: Disabled by policy
+Local → remote: Disabled by policy",
+  "span: Clipboard off",
+  "div: Remote → local: Disabled by policy
+Local → remote: Disabled by policy",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+]
+`;
+
+exports[`the clipboard chip > transfers in B, KB and MB, recent and old 1`] = `
+[
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 2.1 KB text from remote",
+  "span: Copied 2.1 KB from remote",
+  "div: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 2.1 KB text from remote",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 3.0 MB image to remote",
+  "span: Sent 3.0 MB to remote",
+  "div: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 3.0 MB image to remote",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 12 B text from remote",
+  "span: Clipboard",
+  "div: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 12 B text from remote",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 2.1 KB text to remote",
+  "span: Clipboard",
+  "div: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 2.1 KB text to remote",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+]
+`;
+
+exports[`the password dialog > VNC password 1`] = `
+[
+  "h3: VNC password required",
+  "p: Enter the VNC password configured in System Settings.",
+  "input[placeholder]: Password",
+  "button: Cancel",
+  "button: Connect",
+]
+`;
+
+exports[`the password dialog > VNC password, refused before 1`] = `
+[
+  "h3: VNC password required",
+  "p: Enter the VNC password configured in System Settings.",
+  "p: The password was not accepted. Try again.",
+  "input[placeholder]: Password",
+  "button: Cancel",
+  "button: Connect",
+]
+`;
+
+exports[`the password dialog > macOS account 1`] = `
+[
+  "h3: macOS login required",
+  "p: Enter a macOS user account with Screen Sharing access.",
+  "input[placeholder]: macOS username",
+  "input[placeholder]: macOS password",
+  "button: Cancel",
+  "button: Connect",
+]
+`;
+
+exports[`the password dialog > macOS account, refused before 1`] = `
+[
+  "h3: macOS login required",
+  "p: Enter a macOS user account with Screen Sharing access.",
+  "p: The name or password was not accepted. Try again.",
+  "input[placeholder]: macOS username",
+  "input[placeholder]: macOS password",
+  "button: Cancel",
+  "button: Connect",
+]
+`;
+
+exports[`the session > VNC, with the stats overlay 1`] = `
+[
+  "span: Connecting…",
+  "span: 0:00",
+  "button[title]: Switch transport",
+  "span: VNC",
+  "span: 0 FPS",
+  "button[title]: Text only on VNC.
+Remote → local: Disabled by policy
+Local → remote: Disabled by policy",
+  "span: Clipboard off",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "button[title]: Remote cursor overlay requires WebRTC",
+  "span: Remote cursor",
+  "span: Transport",
+  "span: VNC",
+]
+`;
+
+exports[`the session > a switch of the transport under way 1`] = `
+[
+  "p: Switching to VNC…",
+]
+`;
+
+exports[`the session > connected without a clipboard 1`] = `
+[
+  "span: 0:00",
+  "button[title]: No clipboard channel: the clipboard is disabled by policy in both directions, or the agent does not support it.",
+  "span: Clipboard off",
+]
+`;
+
+exports[`the session > connected, with the stats overlay, view only and typing 1`] = `
+[
+  "span: PC-1",
+  "span: 0:00",
+  "span: WebRTC",
+  "span: 0 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.",
+  "span: Clipboard",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Unavailable in view-only mode",
+  "span: Send Keys",
+  "button[title]: Unavailable in view-only mode",
+  "span: Type what I see",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+  "textarea[aria-label]: Keyboard input to the remote computer",
+  "span: Transport",
+  "span: WebRTC",
+  "span: RTT",
+  "span: —",
+  "span: FPS",
+  "span: 0",
+  "span: Bitrate",
+  "span: —",
+  "span: Loss",
+  "span: —",
+  "span: Codec",
+  "span: —",
+  "div: View only — your keyboard and mouse are not sent",
+]
+`;
+
+exports[`the session > connecting 1`] = `
+[
+  "span: PC-1",
+  "span: 0 FPS",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "p: Connecting to remote desktop...",
+]
+`;
+
+exports[`the session > reconnecting 1`] = `
+[
+  "span: Reconnecting… (30s)",
+  "p: Reconnecting...",
+  "p: Retrying connection (30s remaining)",
+  "button: Cancel",
+]
+`;
+
+exports[`the session > reconnecting, past the limit, while the person at the device is asked 1`] = `
+[
+  "span: 0:34",
+  "span: Reconnecting… (0s)",
+  "p: Reconnecting...",
+  "p: Attempting to reconnect...",
+  "button: Cancel",
+]
+`;
+
+exports[`the session > switching to another user session, which fails 1`] = `
+[
+  "p: Switching to Session 3...",
+]
+`;
+
+exports[`the session > the display picker 1`] = `
+[
+  "button[title]: Left (Primary) 1920x1080",
+  "span: 1",
+  "button[title]: Display 2 2560x1440",
+  "span: 2",
+  "button[title]: Display 3 (Primary) 800x600",
+  "span: 3",
+]
+`;
+
+exports[`the session > the numbers of the stats overlay 1`] = `
+[
+  "span: 0:02",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+  "span: Transport",
+  "span: WebRTC · host/udp → relay",
+  "span: RTT",
+  "span: 25 ms",
+  "span: FPS",
+  "span: 0",
+  "span: Bitrate",
+  "span: 800 kbps",
+  "span: Loss",
+  "span: 2%",
+  "span: Codec",
+  "span: H264 · FFmpeg",
+  "span: 0:03",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+  "span: Transport",
+  "span: WebRTC · host/udp → relay",
+  "span: RTT",
+  "span: 25 ms",
+  "span: FPS",
+  "span: 0",
+  "span: Bitrate",
+  "span: 4.8 Mbps",
+  "span: Loss",
+  "span: 2%",
+  "span: Codec",
+  "span: H264 · FFmpeg",
+]
+`;
+
+exports[`the session > waiting for the person at the device 1`] = `
+[
+  "span: PC-1",
+  "span: 0 FPS",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "p: Waiting for the user on the remote device to allow the connection...",
+]
+`;
+
+exports[`the session > without WebRTC in this viewer 1`] = `
+[
+  "span: Unknown",
+  "span: 0:00",
+  "span: WS",
+  "span: 0 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "button[title]: The clipboard is not available over the WebSocket fallback.",
+  "span: Clipboard off",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "button[title]: Remote cursor overlay requires WebRTC",
+  "span: Remote cursor",
+  "span: Transport",
+  "span: WebSocket (JPEG)",
+  "span: FPS",
+  "span: 0",
+  "span: This system’s WebView has no WebRTC support, so the session is using a compatibility transport. Video quality is lower, and remote audio, multi-monitor switching, bitrate controls, Ctrl+Alt+Del and session switching are unavailable.",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss WebRTC compatibility notice",
+  "button: ✕",
+]
+`;
+
+exports[`the toolbar > Ctrl+Alt+Del was sent 1`] = `
+[
+  "span: Ctrl+Alt+Del sent",
+]
+`;
+
+exports[`the toolbar > WebRTC to Linux, every menu open 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "select[aria-label]: Session",
+  "option: olive",
+  "option: max - disconnected",
+  "option: Session 3 (RDP)",
+  "option: Session 4 (RDP) - disconnected",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: System menu",
+  "span: Ctrl+Alt+T",
+  "span: Terminal",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Super+L",
+  "span: Lock screen",
+  "span: Super+E",
+  "span: File manager",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > WebRTC to Windows, every menu open 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Left (Primary) 1920x1080",
+  "span: 1",
+  "button[title]: Display 2 2560x1440",
+  "span: 2",
+  "button[title]: Display 3 (Primary) 800x600",
+  "span: 3",
+  "select[aria-label]: Session",
+  "option: Session",
+  "option: olive",
+  "option: max - disconnected",
+  "option: Session 3 (RDP)",
+  "option: Session 4 (RDP) - disconnected",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > WebRTC to a Mac, every menu open 1`] = `
+[
+  "span: PC-1",
+  "button[title]: Switch transport",
+  "span: WebRTC",
+  "span: WebRTC",
+  "span: VNC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 750 Kbps",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Cmd+Opt+Esc",
+  "span: Force Quit",
+  "span: Cmd+Tab",
+  "span: Switch apps",
+  "span: Cmd+W",
+  "span: Close window",
+  "span: Cmd+Q",
+  "span: Quit app",
+  "span: Cmd+Space",
+  "span: Spotlight",
+  "span: Cmd+Shift+3",
+  "span: Screenshot",
+  "span: Ctrl+Cmd+Q",
+  "span: Lock screen",
+  "span: Cmd+Opt+D",
+  "span: Show/hide Dock",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > WebSocket, every menu open 1`] = `
+[
+  "span: PC-1",
+  "span: WS",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Quality",
+  "span: 60",
+  "span: Scale",
+  "option: 25%",
+  "option: 50%",
+  "option: 75%",
+  "option: 100%",
+  "span: FPS limit",
+  "option: 5",
+  "option: 10",
+  "option: 15",
+  "option: 20",
+  "option: 30",
+  "option: 60",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "button[title]: Remote cursor overlay requires WebRTC",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > a Mac at the login window 1`] = `
+[
+  "span: PC-1",
+  "button[title]: Switch transport",
+  "span: VNC",
+  "button[title]: WebRTC unavailable: device is at login window",
+  "span: WebRTC",
+  "span: VNC",
+  "span: 30 FPS",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Cmd+Opt+Esc",
+  "span: Force Quit",
+  "span: Cmd+Tab",
+  "span: Switch apps",
+  "span: Cmd+W",
+  "span: Close window",
+  "span: Cmd+Q",
+  "span: Quit app",
+  "span: Cmd+Space",
+  "span: Spotlight",
+  "span: Cmd+Shift+3",
+  "span: Screenshot",
+  "span: Ctrl+Cmd+Q",
+  "span: Lock screen",
+  "span: Cmd+Opt+D",
+  "span: Show/hide Dock",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "button[title]: Remote cursor overlay requires WebRTC",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > a user logged in on the Mac 1`] = `
+[
+  "span: PC-1",
+  "button[title]: Switch transport",
+  "span: VNC",
+  "span: WebRTC",
+  "span: VNC",
+  "button[title]: Switch to WebRTC",
+  "button: olive logged in — Switch to WebRTC",
+  "button[title]: Dismiss",
+  "span: 30 FPS",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Cmd+Opt+Esc",
+  "span: Force Quit",
+  "span: Cmd+Tab",
+  "span: Switch apps",
+  "span: Cmd+W",
+  "span: Close window",
+  "span: Cmd+Q",
+  "span: Quit app",
+  "span: Cmd+Space",
+  "span: Spotlight",
+  "span: Cmd+Shift+3",
+  "span: Screenshot",
+  "span: Ctrl+Cmd+Q",
+  "span: Lock screen",
+  "span: Cmd+Opt+D",
+  "span: Show/hide Dock",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "button[title]: Remote cursor overlay requires WebRTC",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > a viewer without WebRTC 1`] = `
+[
+  "span: PC-1",
+  "button[title]: Switch transport",
+  "span: VNC",
+  "button[title]: WebRTC unavailable: this system's WebView has no WebRTC support",
+  "span: WebRTC",
+  "span: VNC",
+  "span: 30 FPS",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Cmd+Opt+Esc",
+  "span: Force Quit",
+  "span: Cmd+Tab",
+  "span: Switch apps",
+  "span: Cmd+W",
+  "span: Close window",
+  "span: Cmd+Q",
+  "span: Quit app",
+  "span: Cmd+Space",
+  "span: Spotlight",
+  "span: Cmd+Shift+3",
+  "span: Screenshot",
+  "span: Ctrl+Cmd+Q",
+  "span: Lock screen",
+  "span: Cmd+Opt+D",
+  "span: Show/hide Dock",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "button[title]: Remote cursor overlay requires WebRTC",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > an unknown user logged in on the Mac 1`] = `
+[
+  "span: PC-1",
+  "button[title]: Switch transport",
+  "span: VNC",
+  "span: WebRTC",
+  "span: VNC",
+  "button[title]: Switch to WebRTC",
+  "button: User logged in — Switch to WebRTC",
+  "button[title]: Dismiss",
+  "span: 30 FPS",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Cmd+Opt+Esc",
+  "span: Force Quit",
+  "span: Cmd+Tab",
+  "span: Switch apps",
+  "span: Cmd+W",
+  "span: Close window",
+  "span: Cmd+Q",
+  "span: Quit app",
+  "span: Cmd+Space",
+  "span: Spotlight",
+  "span: Cmd+Shift+3",
+  "span: Screenshot",
+  "span: Ctrl+Cmd+Q",
+  "span: Lock screen",
+  "span: Cmd+Opt+D",
+  "span: Show/hide Dock",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "button[title]: Remote cursor overlay requires WebRTC",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > before anything is connected 1`] = `
+[
+  "span: Connecting…",
+  "span: 30 FPS",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "button[title]: Remote cursor overlay requires WebRTC",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > block remote input not supported 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: The remote device does not support blocking local input",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > block remote input under way 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input…",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > connected for 65 seconds 1`] = `
+[
+  "span: PC-1",
+  "span: 1:05",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+]
+`;
+
+exports[`the toolbar > fullscreen 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Exit fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > on a Mac, whose shortcuts have other names 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Paste clipboard text as keystrokes (⌃⌥⌘V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (⌃⌥⌘F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (⌃⌥⌘R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > pasting 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "span: Pasting 3/40",
+  "button[title]: Cancel paste",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > physical keys 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Physical keys",
+  "span: Physical keys",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > physical keys, an agent without them 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: The remote agent does not support physical key codes yet. Update the agent to use this mode.",
+  "span: Physical keys",
+  "span: The remote agent does not support physical key codes yet. Update the agent to use this mode.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > physical keys, not over WebSocket 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Physical keys needs a WebRTC session.",
+  "span: Physical keys",
+  "span: Physical keys needs a WebRTC session.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > reconnecting 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "span: Reconnecting… (12s)",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar > view only 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Paste clipboard text as keystrokes (Ctrl+Alt+Shift+V)",
+  "span: Paste Text",
+  "button[title]: Unavailable in view-only mode",
+  "span: Send Keys",
+  "button[title]: Unavailable in view-only mode",
+  "span: Type what I see",
+  "button[title]: Fullscreen (Ctrl+Alt+Shift+F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
