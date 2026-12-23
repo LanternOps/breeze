@@ -102,7 +102,7 @@ describe('IncidentDetailPage lists the affected devices (F1)', () => {
         return { ok: true, status: 200, json: async () => ({ data: asked.map((id) => ({ id, hostname: `WS-${Number(id.slice(0, 8))}`, displayName: null })) }) };
       }
       if (url.startsWith('/incidents/')) {
-        return { ok: true, status: 200, json: async () => ({ incident: { ...incident, affectedDevices }, timeline: [], actions: [], evidence: [] }) };
+        return { ok: true, status: 200, json: async () => ({ incident: { ...incident, orgId: 'org-b', affectedDevices }, timeline: [], actions: [], evidence: [] }) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
     });
@@ -117,6 +117,14 @@ describe('IncidentDetailPage lists the affected devices (F1)', () => {
     expect(el.getByRole('link', { name: 'WS-2' })).toHaveAttribute('href', `/devices/${uuid(2)}`);
     expect(await section()).toHaveTextContent('Affected devices you can see (2)');
     expect(el.queryByRole('button')).toBeNull();
+  });
+
+  it("asks for the names in the incident's own organization, whichever is selected", async () => {
+    route(ids(1));
+    render(<IncidentDetailPage incidentId="inc-1" />);
+    await within(await section()).findByRole('link', { name: 'WS-1' });
+    const call = fetchWithAuth.mock.calls.find(([url]) => String(url).startsWith('/devices/options'))!;
+    expect(call[1]).toEqual({ orgIdOverride: 'org-b' });
   });
 
   it('shows a long list in parts, says how many there are, and asks only for the names on screen', async () => {

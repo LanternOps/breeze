@@ -99,7 +99,9 @@ export default function IncidentsPage() {
   const [error, setError] = useState<string>();
   const [kindFilter, setKindFilter] = useState<FeedFilter>('');
 
-  const deviceNameOf = useDeviceNames(rows.flatMap((row) => (row.deviceId ? [row.deviceId] : [])));
+  // The feed does not say which organization a row belongs to, so the names are
+  // asked for across every organization the caller can see.
+  const deviceNameOf = useDeviceNames(rows.flatMap((row) => (row.deviceId ? [row.deviceId] : [])), null, rows);
 
   const fetchFeed = useCallback(async (page = 1) => {
     try {

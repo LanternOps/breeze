@@ -6,9 +6,11 @@ import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 const IDS_PER_REQUEST = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function readNames(ids: string[]): Promise<Map<string, string>> {
+async function readNames(ids: string[], orgId: string | null): Promise<Map<string, string>> {
   const names = new Map<string, string>();
-  const response = await fetchWithAuth(`/devices/options?limit=1&includeIds=${ids.join(',')}`);
+  const response = await fetchWithAuth(`/devices/options?limit=1&includeIds=${ids.join(',')}`, {
+    orgIdOverride: orgId,
+  });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const rows: unknown = (await response.json())?.data;
   if (!Array.isArray(rows)) throw new Error('unexpected answer');
@@ -21,11 +23,19 @@ async function readNames(ids: string[]): Promise<Map<string, string>> {
 
 /**
  * The names of devices an incident answer knows only by id. An id is asked for
- * once, and again with the next list when its lookup failed. `undefined`: not
+ * once, and again with the next read when its lookup failed. `undefined`: not
  * answered yet. `null`: no name to be had (the lookup failed, or it left the
  * device out).
+ *
+ * `orgId`: the organization that holds the devices, whichever one is selected;
+ * `null` asks in every organization the caller can see.
+ * `read`: a value that changes with each read of the list (the answer itself).
  */
-export function useDeviceNames(ids: readonly string[]): (id: string) => string | null | undefined {
+export function useDeviceNames(
+  ids: readonly string[],
+  orgId: string | null,
+  read?: unknown,
+): (id: string) => string | null | undefined {
   const [names, setNames] = useState<ReadonlyMap<string, string | null>>(new Map());
   const askedRef = useRef(new Set<string>());
   const key = [...new Set(ids)].join(',');
@@ -46,7 +56,7 @@ export function useDeviceNames(ids: readonly string[]): (id: string) => string |
     const known = fresh.filter((id) => UUID.test(id));
     for (let i = 0; i < known.length; i += IDS_PER_REQUEST) {
       const batch = known.slice(i, i + IDS_PER_REQUEST);
-      void readNames(batch).then(
+      void readNames(batch, orgId).then(
         (found) => settle(batch, found),
         (err: unknown) => {
           console.warn('[useDeviceNames] device names could not be read:', err);
@@ -55,7 +65,7 @@ export function useDeviceNames(ids: readonly string[]): (id: string) => string |
         },
       );
     }
-  }, [key]);
+  }, [key, orgId, read]);
 
   return (id) => names.get(id);
 }

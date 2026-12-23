@@ -8,12 +8,22 @@ const FIRST_SHOWN = 10;
 const MORE_STEP = 50;
 
 /** Every device the incident record names, whether or not it was isolated. */
-export function IncidentAffectedDevices({ deviceIds }: { deviceIds: string[] }) {
+export function IncidentAffectedDevices({
+  deviceIds,
+  orgId,
+  read,
+}: {
+  deviceIds: string[];
+  /** The organization of the incident. */
+  orgId: string | null;
+  /** Changes with each read of the record; a failed name lookup is then tried again. */
+  read: unknown;
+}) {
   const { t } = useTranslation('common');
   const [limit, setLimit] = useState(FIRST_SHOWN);
   const ids = [...new Set(deviceIds)];
   const shown = ids.slice(0, limit);
-  const nameOf = useDeviceNames(shown);
+  const nameOf = useDeviceNames(shown, orgId, read);
 
   return (
     <section

@@ -19,6 +19,7 @@ type DetailTab = 'timeline' | 'actions' | 'evidence';
 
 interface Incident {
   id: string;
+  orgId?: string;
   title: string;
   severity: IncidentSeverity;
   status: IncidentStatus;
@@ -219,7 +220,13 @@ export default function IncidentDetailPage({ incidentId }: IncidentDetailProps) 
         </div>
       </div>
 
-      {incident.affectedDevices && <IncidentAffectedDevices deviceIds={incident.affectedDevices} />}
+      {incident.affectedDevices && (
+        <IncidentAffectedDevices
+          deviceIds={incident.affectedDevices}
+          orgId={incident.orgId ?? null}
+          read={incident}
+        />
+      )}
 
       {Boolean(incident.affectedDevices?.length) && <IncidentIsolation incidentId={incidentId} deviceIds={incident.affectedDevices!} />}
 
