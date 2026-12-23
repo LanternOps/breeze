@@ -1937,6 +1937,16 @@
     "addDomainsHelp": "(uno por línea, separado por comas o pegue una lista)",
     "placeholders": {
       "domains": "malware.example.com\nphish.example.com"
+    },
+    "sync": {
+      "synced": "Sincronizada",
+      "syncedAt": "Sincronizada el {{time}}",
+      "pending": "A la espera de sincronización",
+      "failed": "Error de sincronización",
+      "unknown": "Estado de sincronización desconocido",
+      "lastSynced": "Última sincronización: {{time}}",
+      "never": "Nunca sincronizada",
+      "reason": "Motivo: {{reason}}"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {

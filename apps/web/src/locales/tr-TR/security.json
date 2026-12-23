@@ -1937,6 +1937,16 @@
     "addDomainsHelp": "(her satıra bir tane, virgülle ayrılmış olarak veya bir liste yapıştırın)",
     "placeholders": {
       "domains": "kötü amaçlı yazılım.example.com\nphish.example.com"
+    },
+    "sync": {
+      "synced": "Eşitlendi",
+      "syncedAt": "{{time}} tarihinde eşitlendi",
+      "pending": "Eşitleme bekleniyor",
+      "failed": "Eşitleme başarısız oldu",
+      "unknown": "Eşitleme durumu bilinmiyor",
+      "lastSynced": "Son eşitleme: {{time}}",
+      "never": "Hiç eşitlenmedi",
+      "reason": "Neden: {{reason}}"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {
