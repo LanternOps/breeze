@@ -84,13 +84,18 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/backup/mssql/instances` | List all discovered instances (org-wide) |
+| GET | `/backup/mssql/instances` | List all discovered instances (org-wide), each with the name of its device (`deviceName`) |
 | GET | `/backup/mssql/instances/:deviceId` | List instances on a device |
-| POST | `/backup/mssql/backup` | Back up a database (`deviceId`, `instance`, `database`, `backupType`, `outputPath`) |
+| POST | `/backup/mssql/backup` | Back up a database (`deviceId`, `instance`, `database`, `backupType`, `outputPath`). `503` with the code `command_timeout` and the `backupJobId` when the device does not answer in time — see note below |
+| GET | `/backup/mssql/chains` | List backup chains (org-wide), broken chains first. Each has its database, instance and device, whether it is active (`isActive`), its `health` and `continuity` codes, the last backup (`lastBackupAt`, `lastBackupType`), the last full backup (`lastFullBackupAt`) and its latest backups (`snapshots`, at most `snapshotsPerChain` of them; `null` when the stored data does not tell which backups belong to the chain) |
 | POST | `/backup/mssql/restore` | Restore a database from a backup snapshot (`deviceId`, `snapshotId`, `targetDatabase`, optional `instance`, optional `noRecovery`). Returns `202` with `commandId` and `restoreJobId` once the restore is dispatched — see note below |
 
 <Aside type="note" title="SQL Server and Hyper-V restores are asynchronous (v0.117.0+)">
   `POST /backup/mssql/restore` and `POST /backup/hyperv/restore` return `202 Accepted` as soon as the restore command is queued, instead of holding the request open for up to 10 minutes and reporting a failure while the agent was still restoring. The response carries a `restoreJobId`; poll `GET /backup/restore/:id` for the terminal status. A device that is offline is rejected with `409`.
+</Aside>
+
+<Aside type="note" title="A backup that the device does not answer in time">
+  `POST /backup/mssql/backup` and `POST /backup/hyperv/backup` wait up to 10 minutes for the device. Without an answer they return `503` with the code `command_timeout` and the `backupJobId`. This does not say that the backup failed: the job stays open, and a later result of the device completes it. Read `GET /backup/jobs/:id` for the outcome before you start another backup.
 </Aside>
 
 ---
@@ -101,7 +106,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 |--------|------|-------------|
 | GET | `/backup/hyperv/vms` | List VMs (org-wide) |
 | GET | `/backup/hyperv/vms/:deviceId` | List VMs on a host |
-| POST | `/backup/hyperv/backup` | Export a VM (`deviceId`, `vmName`, `exportPath`, optional `consistencyType`) |
+| POST | `/backup/hyperv/backup` | Export a VM (`deviceId`, `vmName`, `exportPath`, optional `consistencyType`). `503` with the code `command_timeout` and the `backupJobId` when the host does not answer in time — see the note above |
 | POST | `/backup/hyperv/restore` | Import a VM from a backup snapshot (`deviceId`, `snapshotId`, optional `vmName`, optional `generateNewId`, default `true`). Returns `202` with `commandId` and `restoreJobId` once dispatched |
 | POST | `/backup/hyperv/checkpoints/:deviceId/:vmId` | Manage VM checkpoints. `503` with the code `command_timeout` when the host does not answer in time; the action may still finish |
 | POST | `/backup/hyperv/vm-state/:deviceId/:vmId` | Control VM power state. `503` as above |

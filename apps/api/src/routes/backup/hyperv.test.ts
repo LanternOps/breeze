@@ -370,6 +370,36 @@ describe('hyperv routes', () => {
     expect(await res.json()).toMatchObject({ code: 'command_timeout' });
   });
 
+  it('answers 503 with the job when the host does not answer a backup in time, and leaves the job alone', async () => {
+    insertMock.mockReturnValueOnce(chainMock([{ id: 'job-1' }]));
+    queueDestinationConfigSelect();
+    executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'Command timed out after 600000ms' });
+
+    const res = await app.request('/backup/hyperv/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ deviceId: DEVICE_ID, vmName: 'App VM' }),
+    });
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: 'The host did not answer in time', code: 'command_timeout', backupJobId: 'job-1',
+    });
+    expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    expect(markBackupJobFailedIfInFlightMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).toHaveBeenCalledTimes(1);
+    expect(writeRouteAuditMock.mock.calls[0]?.[1]).toEqual({
+      orgId: ORG_ID,
+      action: 'hyperv.backup',
+      resourceType: 'device',
+      resourceId: DEVICE_ID,
+      result: 'dispatched',
+      details: {
+        vmName: 'App VM', consistencyType: 'application', backupJobId: 'job-1', code: 'command_timeout',
+      },
+    });
+  });
+
   it.each([
     ['checkpoint action', `/backup/hyperv/checkpoints/${DEVICE_ID}/${VM_ID}`, { action: 'apply', checkpointName: 'Base' }],
     ['power action', `/backup/hyperv/vm-state/${DEVICE_ID}/${VM_ID}`, { state: 'stop' }],
