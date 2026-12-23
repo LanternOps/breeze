@@ -386,7 +386,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
 describe('SoftwareGroupDrawer device links (F1)', () => {
   it('links each affected device to its record', async () => {
     vi.mocked(api.fetchSoftwareGroupDetail).mockResolvedValue(DETAIL);
-    render(<SoftwareGroupDrawer groupKey={KEY} onClose={() => {}} onActionComplete={() => {}} />);
+    render(<SoftwareGroupDrawer groupKey={KEY} onClose={() => {}} onActionComplete={() => {}} onSelectCve={() => {}} />);
     expect(await screen.findByRole('link', { name: 'WS-01' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.getByRole('link', { name: 'WS-03' })).toHaveAttribute('href', '/devices/dev-3');
   });
