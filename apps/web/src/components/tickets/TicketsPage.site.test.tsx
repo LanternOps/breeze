@@ -282,18 +282,51 @@ describe('TicketsPage — tickets on this site\'s devices (#14528)', () => {
     expect(screen.queryByTestId('tickets-tab-review')).toBeNull();
   });
 
-  it('a header switch keeps the site and filters, not the focused ticket', async () => {
+  it('a header switch keeps the view and lets go of the site and the focused ticket', async () => {
     setUrl(`/tickets#T-1&site=${SITE}&sort=newest&comment=c1`);
     route();
     const { unmount } = render(<TicketsPage />);
     await waitFor(() => expect(urls()).toContain(`/orgs/sites/${SITE}`));
-    expect(orgSwitchKeptHash()).toBe(`site=${SITE}&sort=newest`);
-    // Asking marks the site as kept by a user switch; the next mount (the
-    // header's remount) consumes the mark. Do that here so it cannot leak.
+    expect(orgSwitchKeptHash()).toBe('sort=newest');
     unmount();
+    // A later link to the site switches to its organization, as any link does.
+    switchMock.mockClear();
+    useOrgStore.setState({ currentOrgId: ORG_B });
     render(<TicketsPage />);
-    // The first mount already switched to the site's organization.
-    await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved'));
+    expect(await screen.findByText('On the site')).toBeInTheDocument();
+    expect(switchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a header switch keeps the view also without a site', async () => {
+    setUrl('/tickets#queue=mine&q=vpn');
+    route();
+    render(<TicketsPage />);
+    await waitFor(() => expect(listUrls().length).toBeGreaterThan(0));
+    expect(orgSwitchKeptHash()).toBe('queue=mine&q=vpn');
+  });
+
+  it('a change of the site clears the selection', async () => {
+    setUrl('/tickets');
+    route();
+    render(<TicketsPage />);
+    await screen.findByText('Anywhere in the organization');
+    fireEvent.click(screen.getByTestId('ticket-select-1'));
+    expect(screen.getByTestId('tickets-bulk-bar')).toBeInTheDocument();
+    act(() => { window.location.hash = `#site=${SITE}`; });
+    await waitFor(() => expect(listUrls().at(-1)).toContain(`siteId=${SITE}`));
+    await screen.findByText('On the site');
+    await waitFor(() => expect(screen.queryByText('Anywhere in the organization')).toBeNull());
+    expect(screen.queryByTestId('tickets-bulk-bar')).toBeNull();
+  });
+
+  it('a ticket link over a site board: going back keeps the filter, without the site', async () => {
+    setUrl(`/tickets#site=${SITE}&sort=due&q=vpn&merged=1`);
+    route();
+    render(<TicketsPage />);
+    await screen.findByText('On the site');
+    act(() => { window.location.hash = '#T-1'; });
+    fireEvent.click(await screen.findByTestId('ticket-focus-back'));
+    await waitFor(() => expect(window.location.hash).toBe('#sort=due&q=vpn&merged=1'));
   });
 
   it('changing the sort keeps the site in the hash and the request', async () => {
