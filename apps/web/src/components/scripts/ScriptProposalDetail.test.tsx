@@ -156,7 +156,7 @@ describe('ScriptProposalDetail: what a person needs in order to decide', () => {
     expect(screen.getByTestId('script-proposal-review-state')).toHaveTextContent('Approved without a passing AI review');
   });
 
-  it.each(['proposed', 'scan_rejected', 'executed'])('without a review it says so (%s)', async (status) => {
+  it.each(['proposed', 'scan_rejected', 'executed'] as const)('without a review it says so (%s)', async (status) => {
     await show(detail({ proposal: { status, riskTier: null }, review: null }));
     expect(screen.getByTestId('script-proposal-review-state')).toHaveTextContent('No AI review of this script is recorded.');
   });
