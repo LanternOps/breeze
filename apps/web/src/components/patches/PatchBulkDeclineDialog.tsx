@@ -17,7 +17,9 @@ type Props = {
  * Asks before a bulk decline, with the choice PatchApprovalModal gives for one
  * patch: this scope, or every ring (#5585). Mount it when it opens, so that the
  * choice starts from the ticked patches: every ring as soon as one is approved,
- * because an approval left in another ring would keep installing the patch.
+ * because a decline in one ring leaves the approvals of the others in force.
+ * The newest decision wins (`patchManualDecisions.ts`): a partner-wide decline
+ * overrides older ring approvals, and any decline blocks installing by hand.
  */
 export function PatchBulkDeclineDialog({ count, approvedCount, ringName, isLoading, onClose, onConfirm }: Props) {
   const { t } = useTranslation('patches');

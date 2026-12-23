@@ -395,8 +395,8 @@
       "titleOne": "{{count}} yama reddedilsin mi?",
       "titleMany": "{{count}} yama reddedilsin mi?",
       "allRingsMessage": "Tüm iş ortağı için ve her güncelleme halkasında verilen onayları temizlenir. Yeniden onaylanana kadar yüklenmezler.",
-      "ringMessage": "Yalnızca {{ring}} halkasında reddedilir. Diğer halkalardaki onaylar temizlenmez.",
-      "partnerMessage": "İş ortağının geneli için reddedilir. Tek tek halkalarda verilen onaylar temizlenmez."
+      "ringMessage": "{{ring}} halkasında reddedilir. Diğer halkalardaki onaylar temizlenmez, ancak yeniden onaylanana kadar elle yükleme tüm halkalarda engellenir.",
+      "partnerMessage": "İş ortağının geneli için reddedilir. Tek tek halkalardaki önceki onaylar temizlenmez, ancak bir halka yeniden onaylayana kadar bu yeni karar geçerli olur."
     }
   },
   "patchesPage": {

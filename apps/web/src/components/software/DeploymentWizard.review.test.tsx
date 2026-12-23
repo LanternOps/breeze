@@ -38,6 +38,8 @@ beforeEach(() => {
   h.scope = { ready: true, status: 'resolved', scope: 'org', orgId: ORG, org: { id: ORG, name: 'Acme' }, error: null };
 });
 
+const verdict = (groupId: string, execution: Record<string, unknown>) => ({ groupId, execution: { source: 'members', ...execution } });
+
 async function reviewAdvanced(target: Record<string, unknown>) {
   h.target = target;
   render(<DeploymentWizard initialCatalogId="cat-a" />);
@@ -75,29 +77,38 @@ describe('DeploymentWizard review step', () => {
   it('counts all devices of the organization', async () => {
     serveWizard(fetchMock);
     const targets = await reviewAdvanced({ type: 'all' });
-    await waitFor(() => expect(targets).toHaveTextContent('About 41 devices right now'));
+    await waitFor(() => expect(targets).toHaveTextContent('At least 41 devices right now'));
     expect(targets).toHaveTextContent('Device membership is resolved when the deployment is created.');
   });
 
   it('gives an upper bound for several groups, whose members can overlap', async () => {
     serveWizard(fetchMock, (url) =>
-      url.startsWith('/device-groups') ? reply({ data: [{ id: 'g1', deviceCount: 4 }, { id: 'g2', deviceCount: 3 }, { id: 'g3', deviceCount: 9 }] }) : undefined);
+      url === '/groups/execution-verdicts' ? reply({ data: [verdict('g1', { memberCount: 4 }), verdict('g2', { memberCount: 3 })] }) : undefined);
     const targets = await reviewAdvanced({ type: 'groups', groupIds: ['g1', 'g2'] });
     expect(targets).toHaveTextContent('2 groups');
     await waitFor(() => expect(targets).toHaveTextContent('Up to 7 devices right now'));
   });
 
-  it('counts the devices a filter matches', async () => {
+  it('counts what the server would run on: nothing of a refused group, the admitted devices of a reviewed one', async () => {
+    serveWizard(fetchMock, (url) =>
+      url === '/groups/execution-verdicts'
+        ? reply({ data: [verdict('g1', { source: 'refused', memberCount: 9 }), verdict('g2', { source: 'admissions', memberCount: 8, admitted: 2 })] })
+        : undefined);
+    const targets = await reviewAdvanced({ type: 'groups', groupIds: ['g1', 'g2'] });
+    await waitFor(() => expect(targets).toHaveTextContent('Up to 2 devices right now'));
+  });
+
+  it('gives what a filter matches as an upper bound: the server can still refuse the filter', async () => {
     serveWizard(fetchMock, (url) => (url.startsWith('/filters/preview') ? reply({ data: { totalCount: 5, devices: [] } }) : undefined));
     const targets = await reviewAdvanced({ type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } });
-    await waitFor(() => expect(targets).toHaveTextContent('About 5 devices right now'));
+    await waitFor(() => expect(targets).toHaveTextContent('Up to 5 devices right now'));
   });
 
   it('says so when the devices could not be counted, and counts again on Retry', async () => {
     let refuse = true;
     serveWizard(fetchMock, (url) => {
-      if (!url.startsWith('/device-groups')) return undefined;
-      return refuse ? reply({ error: 'no' }, 500) : reply({ data: [{ id: 'g1', deviceCount: 1 }] });
+      if (url !== '/groups/execution-verdicts') return undefined;
+      return refuse ? reply({ error: 'no' }, 500) : reply({ data: [verdict('g1', { memberCount: 1 })] });
     });
     const targets = await reviewAdvanced({ type: 'groups', groupIds: ['g1'] });
     await waitFor(() => expect(targets).toHaveTextContent('The devices could not be counted.'));

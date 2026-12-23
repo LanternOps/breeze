@@ -2230,12 +2230,14 @@
       "windowOption": "{{name}}: {{start}} bis {{end}}",
       "loadingWindows": "Wartungsfenster werden geladen …",
       "windowsFailed": "Die Wartungsfenster konnten nicht geladen werden.",
-      "noWindows": "Diese Organisation hat kein bevorstehendes Wartungsfenster.",
+      "noWindows": "Diese Organisation hat kein Wartungsfenster, das eine Bereitstellung nutzen kann. Wiederholungen eines vergangenen Fensters und partnerweite Fenster sind hier nicht verfügbar.",
       "windowNeedsOneOrganization": "Ein Wartungsfenster gehört zu einer Organisation. Wählen Sie eine einzelne Organisation aus, um es zu verwenden.",
-      "windowEnded": "Dieses Wartungsfenster ist beendet. Gehen Sie zurück und wählen Sie ein anderes aus.",
+      "windowEnded": "Dieses Wartungsfenster ist beendet. Wählen Sie ein anderes aus.",
       "catalogFailed": "Der Softwarekatalog konnte nicht geladen werden",
       "packageReadFailed": "Die Versionen einiger Pakete konnten nicht geladen werden; diese Pakete sind daher nicht auswählbar",
-      "versionsFailed": "Versionen konnten nicht geladen werden"
+      "versionsFailed": "Versionen konnten nicht geladen werden",
+      "atLeastDevices_one": "Derzeit mindestens {{count}} Gerät",
+      "atLeastDevices_other": "Derzeit mindestens {{count}} Geräte"
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",

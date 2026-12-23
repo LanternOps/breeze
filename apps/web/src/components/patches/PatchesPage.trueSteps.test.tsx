@@ -161,7 +161,7 @@ describe('Decline for ticked patches', () => {
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('checkbox'));
-    expect(dialog).toHaveTextContent(/only in the ring Pilot/i);
+    expect(dialog).toHaveTextContent(/Declined in the ring Pilot\. .* installing by hand is blocked in every ring/i);
     fireEvent.click(within(dialog).getByTestId('confirm-bulk-decline'));
     await waitFor(() => expect(declines()).toEqual([['p-a', { ringId: 'ring-1' }]]));
   });
@@ -174,6 +174,8 @@ describe('Decline for ticked patches', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Decline 1 patch?');
     expect(within(dialog).getByRole('checkbox')).not.toBeChecked();
+    // The newest decision wins in every ring's scope, so the text must not promise that ring approvals keep working.
+    expect(dialog).toHaveTextContent(/newer decision overrides them/i);
     fireEvent.click(within(dialog).getByTestId('confirm-bulk-decline'));
     await waitFor(() => expect(declines()).toEqual([['p-c', {}]]));
   });

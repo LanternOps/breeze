@@ -53,6 +53,16 @@ describe('DeploymentWizard failed reads', () => {
     await waitFor(() => expect(row('Alpha App')).toBeEnabled());
   });
 
+  it.each([
+    ['answers 401', () => Promise.resolve(reply({ error: 'no' }, 401))],
+    ['throws', () => Promise.reject(Object.assign(new Error('expired'), { name: 'AuthSessionExpiredError' }))],
+  ])('an ended session that %s draws no empty catalog while the redirect runs', async (_name, answer) => {
+    serveWizard(fetchMock, (url) => (url === '/software/catalog' ? answer() : undefined));
+    render(<DeploymentWizard />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText('Loading deployment options...')).toBeInTheDocument();
+  });
+
   it('an empty catalog is still an empty catalog', async () => {
     serveWizard(fetchMock, (url) => (url === '/software/catalog' ? reply({ data: [] }) : undefined));
     render(<DeploymentWizard />);
@@ -120,5 +130,22 @@ describe('DeploymentWizard failed reads', () => {
     fireEvent.click(screen.getByTestId('deployment-package-read-retry'));
     await screen.findByTestId('deployment-package-read-error');
     expect(screen.getByRole('combobox')).toHaveValue('v-b');
+  });
+
+  it('forgets a chosen package that a repeated read no longer lists', async () => {
+    let listed = ['a', 'b'];
+    serveWizard(fetchMock, (url) => {
+      if (url === '/software/catalog') return reply({ data: listed.map((k) => ({ id: `cat-${k}`, name: `${k.toUpperCase()} App`, vendor: 'V', orgId: ORG })) });
+      if (url === '/software/catalog/cat-b/versions') return reply({ error: 'no' }, 500);
+      return undefined;
+    });
+    render(<DeploymentWizard />);
+    await screen.findByTestId('deployment-package-read-error');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    listed = ['b'];
+    fireEvent.click(screen.getByTestId('deployment-package-read-retry'));
+    await screen.findByTestId('deployment-package-read-error');
+    expect(screen.queryByRole('button', { name: /A App/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 });

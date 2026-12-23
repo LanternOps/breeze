@@ -134,7 +134,7 @@ describe('DeploymentWizard maintenance window', () => {
     expect(option()).toBeDisabled();
     expect(reason()).toHaveTextContent('Loading maintenance windows');
     answer(reply({ data: [] }));
-    await waitFor(() => expect(reason()).toHaveTextContent('This organization has no upcoming maintenance window.'));
+    await waitFor(() => expect(reason()).toHaveTextContent('no maintenance window that a deployment can use'));
     expect(option()).toBeDisabled();
   });
 
@@ -153,6 +153,25 @@ describe('DeploymentWizard maintenance window', () => {
     serveWindows(() => reply({}));
     await openConfigure();
     await waitFor(() => expect(reason()).toHaveTextContent('could not be loaded'));
+  });
+
+  it('sends nothing for a window that ended meanwhile, and asks for another one', async () => {
+    serveWindows(() => reply({ data: [SOON, LATER] }));
+    await openConfigure();
+    await waitFor(() => expect(option()).toBeEnabled());
+    fireEvent.click(option());
+    fireEvent.change(await picker(), { target: { value: 'w-soon' } });
+    next();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(SOON.endTime as string) + 1);
+    try {
+      fireEvent.click(screen.getByTestId('deployment-create-button'));
+      expect(await screen.findByText('This maintenance window has ended. Choose another one.')).toBeInTheDocument();
+      expect([...(await picker()).options].map((o) => o.value)).toEqual(['', 'w-later']);
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+      expect(sentDeployment(fetchMock)).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('is disabled for all organizations: a window belongs to one', async () => {

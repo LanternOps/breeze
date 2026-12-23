@@ -395,8 +395,8 @@
       "titleOne": "Rifiutare {{count}} patch?",
       "titleMany": "Rifiutare {{count}} patch?",
       "allRingsMessage": "Le loro approvazioni per l'intero partner e in ogni anello di aggiornamento vengono cancellate. Non vengono installate finché non sono approvate di nuovo.",
-      "ringMessage": "Rifiuto solo nell'anello {{ring}}. Le approvazioni negli altri anelli non vengono cancellate.",
-      "partnerMessage": "Rifiuto per il partner nel suo insieme. Le approvazioni date nei singoli anelli non vengono cancellate."
+      "ringMessage": "Rifiuto nell'anello {{ring}}. Le approvazioni negli altri anelli non vengono cancellate, ma l'installazione manuale è bloccata in tutti gli anelli fino a una nuova approvazione.",
+      "partnerMessage": "Rifiuto per il partner nel suo insieme. Le approvazioni precedenti nei singoli anelli non vengono cancellate, ma questa decisione più recente prevale finché un anello non approva di nuovo."
     }
   },
   "patchesPage": {

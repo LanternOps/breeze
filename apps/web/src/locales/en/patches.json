@@ -395,8 +395,8 @@
       "titleOne": "Decline {{count}} patch?",
       "titleMany": "Decline {{count}} patches?",
       "allRingsMessage": "Their approvals for the whole partner and in every update ring are cleared. They are not installed until they are approved again.",
-      "ringMessage": "Declined only in the ring {{ring}}. Approvals in other rings are not cleared.",
-      "partnerMessage": "Declined for the partner as a whole. Approvals given in single rings are not cleared."
+      "ringMessage": "Declined in the ring {{ring}}. Approvals in other rings are not cleared, but installing by hand is blocked in every ring until the patch is approved again.",
+      "partnerMessage": "Declined for the partner as a whole. Earlier approvals in single rings are not cleared, but this newer decision overrides them until a ring approves again."
     }
   },
   "patchesPage": {

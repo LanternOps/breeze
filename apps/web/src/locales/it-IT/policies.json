@@ -2230,12 +2230,14 @@
       "windowOption": "{{name}}: da {{start}} a {{end}}",
       "loadingWindows": "Caricamento delle finestre di manutenzione…",
       "windowsFailed": "Impossibile caricare le finestre di manutenzione.",
-      "noWindows": "Questa organizzazione non ha finestre di manutenzione in programma.",
+      "noWindows": "Questa organizzazione non ha finestre di manutenzione utilizzabili da una distribuzione. Le ripetizioni di una finestra passata e le finestre valide per tutto il partner non sono disponibili qui.",
       "windowNeedsOneOrganization": "Una finestra di manutenzione appartiene a una sola organizzazione. Seleziona un'organizzazione per usarla.",
-      "windowEnded": "Questa finestra di manutenzione è terminata. Torna indietro e scegline un'altra.",
+      "windowEnded": "Questa finestra di manutenzione è terminata. Scegline un'altra.",
       "catalogFailed": "Impossibile caricare il catalogo software",
       "packageReadFailed": "Impossibile caricare le versioni di alcuni pacchetti, che quindi non possono essere scelti",
-      "versionsFailed": "Impossibile caricare le versioni"
+      "versionsFailed": "Impossibile caricare le versioni",
+      "atLeastDevices_one": "Almeno {{count}} dispositivo al momento",
+      "atLeastDevices_other": "Almeno {{count}} dispositivi al momento"
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",

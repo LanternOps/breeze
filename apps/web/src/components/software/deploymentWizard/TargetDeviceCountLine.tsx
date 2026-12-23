@@ -19,9 +19,11 @@ export function TargetDeviceCountLine({ state, onRetry }: { state: TargetDeviceC
     <p role="status" className="mt-1 text-xs font-medium">
       {state.status === 'loading'
         ? t('software.deploymentWizard.countingDevices')
-        : state.upperBound
+        : state.bound === 'upTo'
           ? t('software.deploymentWizard.upToDevices', { count: state.count })
-          : t('software.deploymentWizard.aboutDevices', { count: state.count })}
+          : state.bound === 'atLeast'
+            ? t('software.deploymentWizard.atLeastDevices', { count: state.count })
+            : t('software.deploymentWizard.aboutDevices', { count: state.count })}
     </p>
   );
 }

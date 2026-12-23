@@ -395,8 +395,8 @@
       "titleOne": "{{count}} Patch ablehnen?",
       "titleMany": "{{count}} Patches ablehnen?",
       "allRingsMessage": "Ihre Freigaben für den gesamten Partner und in jedem Update-Ring werden aufgehoben. Sie werden erst nach einer erneuten Freigabe installiert.",
-      "ringMessage": "Die Ablehnung gilt nur im Ring {{ring}}. Freigaben in anderen Ringen werden nicht aufgehoben.",
-      "partnerMessage": "Die Ablehnung gilt für den Partner insgesamt. Freigaben in einzelnen Ringen werden nicht aufgehoben."
+      "ringMessage": "Die Ablehnung gilt im Ring {{ring}}. Freigaben in anderen Ringen werden nicht aufgehoben, die manuelle Installation ist jedoch in allen Ringen bis zu einer erneuten Freigabe gesperrt.",
+      "partnerMessage": "Die Ablehnung gilt für den Partner insgesamt. Frühere Freigaben in einzelnen Ringen werden nicht aufgehoben, aber von dieser neueren Entscheidung überstimmt, bis ein Ring erneut freigibt."
     }
   },
   "patchesPage": {

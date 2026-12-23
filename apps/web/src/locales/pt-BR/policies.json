@@ -2230,12 +2230,14 @@
       "windowOption": "{{name}}: {{start}} até {{end}}",
       "loadingWindows": "Carregando janelas de manutenção…",
       "windowsFailed": "Não foi possível carregar as janelas de manutenção.",
-      "noWindows": "Esta organização não tem nenhuma janela de manutenção futura.",
+      "noWindows": "Esta organização não tem nenhuma janela de manutenção que uma implantação possa usar. As repetições de uma janela passada e as janelas de todo o parceiro não estão disponíveis aqui.",
       "windowNeedsOneOrganization": "Uma janela de manutenção pertence a uma única organização. Selecione uma organização para usá-la.",
-      "windowEnded": "Esta janela de manutenção já terminou. Volte e escolha outra.",
+      "windowEnded": "Esta janela de manutenção já terminou. Escolha outra.",
       "catalogFailed": "Não foi possível carregar o catálogo de software",
       "packageReadFailed": "Não foi possível carregar as versões de alguns pacotes, por isso eles não podem ser escolhidos",
-      "versionsFailed": "Não foi possível carregar as versões"
+      "versionsFailed": "Não foi possível carregar as versões",
+      "atLeastDevices_one": "Pelo menos {{count}} dispositivo no momento",
+      "atLeastDevices_other": "Pelo menos {{count}} dispositivos no momento"
     },
     "detectionRulesEditor": {
       "detectionRules": "Regras de detecção",

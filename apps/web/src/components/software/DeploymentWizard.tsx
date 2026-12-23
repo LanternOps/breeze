@@ -516,8 +516,12 @@ export default function DeploymentWizard({
         });
         setSoftwareOptions(normalizedCatalog);
       }
-      // A repeated read keeps the package the user chose.
-      if (normalizedCatalog.length > 0 && !selectedSoftwareIdRef.current) {
+      // A repeated read keeps the package the user chose, unless it is gone.
+      const chosenId = selectedSoftwareIdRef.current;
+      if (chosenId && !normalizedCatalog.some((item) => item.id === chosenId)) {
+        setSelectedSoftwareId("");
+        setSelectedVersionId("");
+      } else if (normalizedCatalog.length > 0 && !chosenId) {
         // Preselect the package the user launched from (per-card Deploy), falling
         // back to the first deployable one when none was passed or it has no version.
         // When its versions could not be read, choose nothing: another package
@@ -540,7 +544,9 @@ export default function DeploymentWizard({
         }
       }
     } catch (err) {
-      setLoadError(loadErrorFromThrown(err));
+      const failure = loadErrorFromThrown(err);
+      setLoadError(failure);
+      if (!failure) redirecting = true;
     } finally {
       if (!redirecting) setLoading(false);
     }
@@ -933,6 +939,9 @@ export default function DeploymentWizard({
         );
       }
       if (scheduleType === "maintenance" && (!selectedWindow || windowHasEnded(selectedWindow))) {
+        // Back to the schedule (see the effect above) with the windows read again.
+        setMaintenanceWindowId("");
+        maintenanceWindows.retry();
         throw new Error(i18n.t("policies:software.deploymentWizard.windowEnded"));
       }
       setDeploying(true);

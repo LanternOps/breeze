@@ -395,8 +395,8 @@
       "titleOne": "¿Rechazar {{count}} parche?",
       "titleMany": "¿Rechazar {{count}} parches?",
       "allRingsMessage": "Se borran sus aprobaciones para todo el partner y en cada anillo de actualización. No se instalan hasta que se aprueben de nuevo.",
-      "ringMessage": "Se rechazan solo en el anillo {{ring}}. Las aprobaciones de otros anillos no se borran.",
-      "partnerMessage": "Se rechazan para el partner en general. Las aprobaciones dadas en anillos individuales no se borran."
+      "ringMessage": "Se rechazan en el anillo {{ring}}. Las aprobaciones de otros anillos no se borran, pero la instalación manual queda bloqueada en todos los anillos hasta una nueva aprobación.",
+      "partnerMessage": "Se rechazan para el partner en general. Las aprobaciones anteriores en anillos individuales no se borran, pero esta decisión más reciente prevalece hasta que un anillo vuelva a aprobar."
     }
   },
   "patchesPage": {

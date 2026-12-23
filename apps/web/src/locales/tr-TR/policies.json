@@ -2230,12 +2230,14 @@
       "windowOption": "{{name}}: {{start}} ile {{end}} arası",
       "loadingWindows": "Bakım pencereleri yükleniyor…",
       "windowsFailed": "Bakım pencereleri yüklenemedi.",
-      "noWindows": "Bu kuruluşun yaklaşan bir bakım penceresi yok.",
+      "noWindows": "Bu kuruluşun bir dağıtımın kullanabileceği bakım penceresi yok. Geçmiş bir pencerenin tekrarları ve iş ortağı genelindeki pencereler burada kullanılamaz.",
       "windowNeedsOneOrganization": "Bir bakım penceresi tek bir kuruluşa aittir. Kullanmak için bir kuruluş seçin.",
-      "windowEnded": "Bu bakım penceresi sona erdi. Geri dönüp başka bir pencere seçin.",
+      "windowEnded": "Bu bakım penceresi sona erdi. Başka bir pencere seçin.",
       "catalogFailed": "Yazılım kataloğu yüklenemedi",
       "packageReadFailed": "Bazı paketlerin sürümleri yüklenemedi, bu nedenle bu paketler seçilemez",
-      "versionsFailed": "Sürümler yüklenemedi"
+      "versionsFailed": "Sürümler yüklenemedi",
+      "atLeastDevices_one": "Şu anda en az {{count}} cihaz",
+      "atLeastDevices_other": "Şu anda en az {{count}} cihaz"
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",

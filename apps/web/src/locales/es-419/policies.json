@@ -2230,12 +2230,14 @@
       "windowOption": "{{name}}: {{start}} a {{end}}",
       "loadingWindows": "Cargando ventanas de mantenimiento…",
       "windowsFailed": "No se pudieron cargar las ventanas de mantenimiento.",
-      "noWindows": "Esta organización no tiene ninguna ventana de mantenimiento próxima.",
+      "noWindows": "Esta organización no tiene ninguna ventana de mantenimiento que una implementación pueda usar. Las repeticiones de una ventana pasada y las ventanas de todo el partner no están disponibles aquí.",
       "windowNeedsOneOrganization": "Una ventana de mantenimiento pertenece a una sola organización. Seleccione una organización para usarla.",
-      "windowEnded": "Esta ventana de mantenimiento ya terminó. Vuelva atrás y elija otra.",
+      "windowEnded": "Esta ventana de mantenimiento ya terminó. Elija otra.",
       "catalogFailed": "No se pudo cargar el catálogo de software",
       "packageReadFailed": "No se pudieron cargar las versiones de algunos paquetes, por lo que no se pueden elegir",
-      "versionsFailed": "No se pudieron cargar las versiones"
+      "versionsFailed": "No se pudieron cargar las versiones",
+      "atLeastDevices_one": "Al menos {{count}} dispositivo en este momento",
+      "atLeastDevices_other": "Al menos {{count}} dispositivos en este momento"
     },
     "detectionRulesEditor": {
       "detectionRules": "Reglas de detección",

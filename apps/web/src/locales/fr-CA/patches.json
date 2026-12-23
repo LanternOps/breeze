@@ -395,8 +395,8 @@
       "titleOne": "Refuser {{count}} correctif?",
       "titleMany": "Refuser {{count}} correctifs?",
       "allRingsMessage": "Leurs approbations pour l’ensemble du partenaire et dans chaque anneau de mise à jour sont effacées. Ils ne seront pas installés avant une nouvelle approbation.",
-      "ringMessage": "Refus dans l’anneau {{ring}} seulement. Les approbations des autres anneaux ne sont pas effacées.",
-      "partnerMessage": "Refus pour l’ensemble du partenaire. Les approbations données dans des anneaux précis ne sont pas effacées."
+      "ringMessage": "Refus dans l’anneau {{ring}}. Les approbations des autres anneaux ne sont pas effacées, mais l’installation manuelle est bloquée dans tous les anneaux jusqu’à une nouvelle approbation.",
+      "partnerMessage": "Refus pour l’ensemble du partenaire. Les approbations antérieures dans des anneaux précis ne sont pas effacées, mais cette décision plus récente l’emporte jusqu’à une nouvelle approbation dans un anneau."
     }
   },
   "patchesPage": {

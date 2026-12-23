@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { DeploymentTargetConfig } from '@breeze/shared';
+import { MAX_GROUP_EXECUTION_VERDICT_IDS, type DeploymentTargetConfig } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
-import { asList } from '@/lib/asList';
+import { parseGroupVerdicts } from '@/lib/groupExecutionVerdicts';
 
 export type TargetDeviceCount =
   | { status: 'idle' | 'loading' | 'error' }
-  /** `upperBound`: the members of several groups can overlap. */
-  | { status: 'ready'; count: number; upperBound: boolean };
+  | ({ status: 'ready' } & Count);
 
 async function readJson(url: string, init?: RequestInit): Promise<unknown> {
   const response = await fetchWithAuth(url, init);
@@ -19,24 +18,48 @@ function requireCount(value: unknown): number {
   return value;
 }
 
-async function countDevices(target: DeploymentTargetConfig, orgId: string): Promise<{ count: number; upperBound: boolean }> {
+type Count = { count: number; bound: 'exact' | 'atLeast' | 'upTo' };
+
+/** The devices the server would run on, from its own verdict: none of a refused group, the admitted ones of a reviewed group. */
+async function countGroups(groupIds: string[]): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < groupIds.length; i += MAX_GROUP_EXECUTION_VERDICT_IDS) {
+    const chunk = groupIds.slice(i, i + MAX_GROUP_EXECUTION_VERDICT_IDS);
+    // runaction-exempt: a read sent as POST for its id list; the caller shows the failure.
+    const verdicts = parseGroupVerdicts(await readJson('/groups/execution-verdicts', {
+      method: 'POST',
+      body: JSON.stringify({ groupIds: chunk }),
+    }));
+    const byId = new Map(verdicts.map((verdict) => [verdict.groupId, verdict.execution]));
+    for (const id of chunk) {
+      const execution = byId.get(id);
+      if (!execution) throw new Error('device count: a group was not answered');
+      if (execution.source === 'refused') continue;
+      total += execution.source === 'admissions' ? requireCount(execution.admitted) : execution.memberCount;
+    }
+  }
+  return total;
+}
+
+async function countDevices(target: DeploymentTargetConfig, orgId: string): Promise<Count> {
   const org = `orgId=${encodeURIComponent(orgId)}`;
   if (target.type === 'groups') {
-    const wanted = new Set(target.groupIds ?? []);
-    const groups = (asList(await readJson(`/device-groups?${org}`), 'groups') as Array<{ id?: string; deviceCount?: unknown }>)
-      .filter((group) => group.id !== undefined && wanted.has(group.id));
-    if (groups.length !== wanted.size) throw new Error('device count: a group is missing');
-    return { count: groups.reduce((sum, group) => sum + requireCount(group.deviceCount), 0), upperBound: wanted.size > 1 };
+    const groupIds = [...new Set(target.groupIds ?? [])];
+    // The members of several groups can overlap.
+    return { count: await countGroups(groupIds), bound: groupIds.length > 1 ? 'upTo' : 'exact' };
   }
   if (target.type === 'filter') {
+    // runaction-exempt: a read sent as POST for its conditions; the caller shows the failure.
     const body = await readJson(`/filters/preview?${org}`, {
       method: 'POST',
       body: JSON.stringify({ conditions: target.filter, limit: 1 }),
     }) as { data?: { totalCount?: unknown } } | null;
-    return { count: requireCount(body?.data?.totalCount), upperBound: false };
+    // The server refuses some fields for a deployment; the preview does not say so.
+    return { count: requireCount(body?.data?.totalCount), bound: 'upTo' };
   }
+  // The options leave out devices that "all devices" still covers, such as removed ones.
   const body = await readJson(`/devices/options?${org}&limit=1`) as { page?: { total?: unknown } } | null;
-  return { count: requireCount(body?.page?.total), upperBound: false };
+  return { count: requireCount(body?.page?.total), bound: 'atLeast' };
 }
 
 /**
