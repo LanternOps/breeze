@@ -993,7 +993,16 @@
     "vulnerabilities": "Menaces",
     "severityFilterLabel": "Gravité",
     "statusFilterLabel": "État de la menace",
-    "categoryFilterLabel": "Catégorie"
+    "categoryFilterLabel": "Catégorie",
+    "quarantineSent": "Mise en quarantaine envoyée, en attente de l'appareil",
+    "removalSent": "Suppression envoyée, en attente de l'appareil",
+    "quarantineSentCount_one": "Mise en quarantaine envoyée pour {{count}} menace. Elle attend l'appareil.",
+    "quarantineSentCount_other": "Mise en quarantaine envoyée pour {{count}} menaces. Chacune attend son appareil.",
+    "removalSentCount_one": "Suppression envoyée pour {{count}} menace. Elle attend l'appareil.",
+    "removalSentCount_other": "Suppression envoyée pour {{count}} menaces. Chacune attend son appareil.",
+    "requestFailed": "La demande n'a pas pu être envoyée",
+    "requestsFailed_one": "{{count}} demande a échoué et sa menace reste sélectionnée. Raison : {{reason}}",
+    "requestsFailed_other": "{{count}} demandes ont échoué et leurs menaces restent sélectionnées. Dernière raison : {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refusée : l'enregistrement de décision de l'appareil est indisponible",

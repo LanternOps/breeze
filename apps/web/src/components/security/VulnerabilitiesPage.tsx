@@ -31,6 +31,8 @@ import {
 import { replaceUrl } from '../../lib/replaceUrl';
 import { DeviceCell } from '../shared/list';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
+import { ActionError, runAction } from '../../lib/runAction';
+import { showToast } from '../shared/Toast';
 type Threat = {
   id: string;
   deviceId: string;
@@ -49,6 +51,10 @@ type Pagination = {
   total: number;
   totalPages: number;
 };
+type ThreatAction = "quarantine" | "remove";
+/** The device has carried the request out once the status says so. */
+const isSettled = (action: ThreatAction, status: string): boolean =>
+  status === "removed" || (action === "quarantine" && status === "quarantined");
 const severityBadge: Record<string, string> = {
   critical: "bg-red-500/15 text-red-700 border-red-500/30",
   high: "bg-orange-500/15 text-orange-700 border-orange-500/30",
@@ -95,6 +101,10 @@ export default function VulnerabilitiesPage() {
   );
   const [category, setCategory] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [acting, setActing] = useState(false);
+  // Requests sent from this page that the device has not carried out yet, by
+  // threat id. The server's answer has no such state, so a reload loses it.
+  const [sent, setSent] = useState<Record<string, ThreatAction>>({});
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
@@ -126,6 +136,17 @@ export default function VulnerabilitiesPage() {
             t("securityVulnerabilitiesPage.invalidResponseFromServer"),
           );
         setThreats(json.data);
+        const statusById = new Map(
+          (json.data as Threat[]).map((row) => [row.id, row.status]),
+        );
+        setSent((marks) =>
+          Object.fromEntries(
+            Object.entries(marks).filter(([id, action]) => {
+              const current = statusById.get(id);
+              return current === undefined || !isSettled(action, current);
+            }),
+          ),
+        );
         if (json.pagination) setPagination(json.pagination);
         if (json.summary) setSummary(json.summary);
       } catch (err) {
@@ -150,26 +171,65 @@ export default function VulnerabilitiesPage() {
     fetchData();
     return () => abortRef.current?.abort();
   }, [fetchData]);
-  const handleBulkAction = async (action: "quarantine" | "remove") => {
+  const handleBulkAction = async (action: ThreatAction) => {
+    if (acting) return;
     setActionError(undefined);
+    setActing(true);
+    const failedIds = new Set<string>();
+    let failureReason = "";
+    let sentCount = 0;
     try {
       for (const id of selectedIds) {
-        const res = await fetchWithAuth(`/security/threats/${id}/${action}`, {
-          method: "POST",
-        });
-        throwIfNotOk(res);
+        try {
+          // One toast and one error line for the whole batch, not one per threat.
+          await runAction({
+            request: () =>
+              fetchWithAuth(`/security/threats/${id}/${action}`, {
+                method: "POST",
+              }),
+            errorFallback: t("securityVulnerabilitiesPage.requestFailed"),
+            suppressErrorToast: () => true,
+          });
+          sentCount += 1;
+          setSent((marks) => ({ ...marks, [id]: action }));
+        } catch (err) {
+          if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+          console.error("[VulnerabilitiesPage] bulk action error:", err);
+          failedIds.add(id);
+          failureReason =
+            err instanceof ActionError
+              ? err.message
+              : t("securityVulnerabilitiesPage.requestFailed");
+        }
       }
-      setSelectedIds(new Set());
-    } catch (err) {
-      console.error("[VulnerabilitiesPage] bulk action error:", err);
-      // NOT `setError`: the unconditional `fetchData` below opens with
-      // `setError(undefined)`, and React batches both writes into one render — so
-      // a failed quarantine/remove was wiped before it ever painted and the user
-      // saw NOTHING while the threat stayed listed as active. Keep action failures
-      // in their own state, which the refetch does not clear. (#2472)
-      setActionError(friendlyFetchError(err));
+      setSelectedIds(failedIds);
+      if (sentCount > 0) {
+        showToast({
+          type: "success",
+          message:
+            action === "quarantine"
+              ? t("securityVulnerabilitiesPage.quarantineSentCount", {
+                  count: sentCount,
+                })
+              : t("securityVulnerabilitiesPage.removalSentCount", {
+                  count: sentCount,
+                }),
+        });
+      }
+      if (failedIds.size > 0) {
+        // NOT `setError`: the refetch below opens with `setError(undefined)`, so
+        // the failure would be gone before it ever painted. (#2472)
+        setActionError(
+          t("securityVulnerabilitiesPage.requestsFailed", {
+            count: failedIds.size,
+            reason: failureReason,
+          }),
+        );
+      }
+      void fetchData(pagination.page);
+    } finally {
+      setActing(false);
     }
-    fetchData(pagination.page);
   };
   const allSelected =
     threats.length > 0 && threats.every((t) => selectedIds.has(t.id));
@@ -201,15 +261,27 @@ export default function VulnerabilitiesPage() {
       {t.severity}
     </span>
   );
-  const renderStatus = (t: Threat) => (
-    <span
-      className={cn(
-        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold capitalize",
-        statusBadge[t.status],
+  const renderStatus = (threat: Threat) => (
+    <>
+      <span
+        className={cn(
+          "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold capitalize",
+          statusBadge[threat.status],
+        )}
+      >
+        {threat.status}
+      </span>
+      {sent[threat.id] && (
+        <span
+          className="mt-1 block text-xs text-muted-foreground"
+          data-testid={`security-threat-sent-${threat.id}`}
+        >
+          {sent[threat.id] === "quarantine"
+            ? t("securityVulnerabilitiesPage.quarantineSent")
+            : t("securityVulnerabilitiesPage.removalSent")}
+        </span>
       )}
-    >
-      {t.status}
-    </span>
+    </>
   );
   if (loading && threats.length === 0) {
     return (
@@ -386,16 +458,18 @@ export default function VulnerabilitiesPage() {
           </span>
           <button
             type="button"
-            onClick={() => handleBulkAction("quarantine")}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            onClick={() => void handleBulkAction("quarantine")}
+            disabled={acting}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
           >
             <ShieldAlert className="h-4 w-4" />
             {t("securityVulnerabilitiesPage.quarantine")}
           </button>
           <button
             type="button"
-            onClick={() => handleBulkAction("remove")}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            onClick={() => void handleBulkAction("remove")}
+            disabled={acting}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
             {t("securityVulnerabilitiesPage.remove")}

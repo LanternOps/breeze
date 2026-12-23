@@ -993,7 +993,16 @@
     "vulnerabilities": "Amenazas",
     "severityFilterLabel": "Gravedad",
     "statusFilterLabel": "Estado de la amenaza",
-    "categoryFilterLabel": "Categoría"
+    "categoryFilterLabel": "Categoría",
+    "quarantineSent": "Cuarentena enviada, a la espera del dispositivo",
+    "removalSent": "Eliminación enviada, a la espera del dispositivo",
+    "quarantineSentCount_one": "Cuarentena enviada para {{count}} amenaza. Queda a la espera del dispositivo.",
+    "quarantineSentCount_other": "Cuarentena enviada para {{count}} amenazas. Cada una queda a la espera de su dispositivo.",
+    "removalSentCount_one": "Eliminación enviada para {{count}} amenaza. Queda a la espera del dispositivo.",
+    "removalSentCount_other": "Eliminación enviada para {{count}} amenazas. Cada una queda a la espera de su dispositivo.",
+    "requestFailed": "No se pudo enviar la solicitud",
+    "requestsFailed_one": "{{count}} solicitud falló y su amenaza sigue seleccionada. Motivo: {{reason}}",
+    "requestsFailed_other": "{{count}} solicitudes fallaron y sus amenazas siguen seleccionadas. Último motivo: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Rechazada: el registro de decisión del dispositivo no está disponible",

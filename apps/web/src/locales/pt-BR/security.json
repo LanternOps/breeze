@@ -993,7 +993,16 @@
     "vulnerabilities": "Ameaças",
     "severityFilterLabel": "Gravidade",
     "statusFilterLabel": "Status da ameaça",
-    "categoryFilterLabel": "Categoria"
+    "categoryFilterLabel": "Categoria",
+    "quarantineSent": "Quarentena enviada, aguardando o dispositivo",
+    "removalSent": "Remoção enviada, aguardando o dispositivo",
+    "quarantineSentCount_one": "Quarentena enviada para {{count}} ameaça. Ela aguarda o dispositivo.",
+    "quarantineSentCount_other": "Quarentena enviada para {{count}} ameaças. Cada uma aguarda o seu dispositivo.",
+    "removalSentCount_one": "Remoção enviada para {{count}} ameaça. Ela aguarda o dispositivo.",
+    "removalSentCount_other": "Remoção enviada para {{count}} ameaças. Cada uma aguarda o seu dispositivo.",
+    "requestFailed": "Não foi possível enviar a solicitação",
+    "requestsFailed_one": "{{count}} solicitação falhou, e a ameaça continua selecionada. Motivo: {{reason}}",
+    "requestsFailed_other": "{{count}} solicitações falharam, e as ameaças continuam selecionadas. Último motivo: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Recusada: registro de decisão do dispositivo indisponível",

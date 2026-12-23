@@ -993,7 +993,16 @@
     "vulnerabilities": "Threats",
     "severityFilterLabel": "Severity",
     "statusFilterLabel": "Status",
-    "categoryFilterLabel": "Category"
+    "categoryFilterLabel": "Category",
+    "quarantineSent": "Quarantine sent, waiting for the device",
+    "removalSent": "Removal sent, waiting for the device",
+    "quarantineSentCount_one": "Quarantine sent for {{count}} threat. It waits for the device.",
+    "quarantineSentCount_other": "Quarantine sent for {{count}} threats. Each waits for its device.",
+    "removalSentCount_one": "Removal sent for {{count}} threat. It waits for the device.",
+    "removalSentCount_other": "Removal sent for {{count}} threats. Each waits for its device.",
+    "requestFailed": "The request could not be sent",
+    "requestsFailed_one": "{{count}} request failed, and its threat stays selected. Reason: {{reason}}",
+    "requestsFailed_other": "{{count}} requests failed, and their threats stay selected. Last reason: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refused: device decision record unavailable",

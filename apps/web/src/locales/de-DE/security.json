@@ -993,7 +993,16 @@
     "vulnerabilities": "Bedrohungen",
     "severityFilterLabel": "Schweregrad",
     "statusFilterLabel": "Bedrohungsstatus",
-    "categoryFilterLabel": "Kategorie"
+    "categoryFilterLabel": "Kategorie",
+    "quarantineSent": "Quarantäne angefordert, warten auf das Gerät",
+    "removalSent": "Entfernung angefordert, warten auf das Gerät",
+    "quarantineSentCount_one": "Quarantäne für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
+    "quarantineSentCount_other": "Quarantäne für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
+    "removalSentCount_one": "Entfernung für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
+    "removalSentCount_other": "Entfernung für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
+    "requestFailed": "Die Anforderung konnte nicht gesendet werden",
+    "requestsFailed_one": "{{count}} Anforderung ist fehlgeschlagen, die Bedrohung bleibt ausgewählt. Grund: {{reason}}",
+    "requestsFailed_other": "{{count}} Anforderungen sind fehlgeschlagen, die Bedrohungen bleiben ausgewählt. Letzter Grund: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Abgelehnt: Entscheidungsprotokoll des Geräts nicht verfügbar",

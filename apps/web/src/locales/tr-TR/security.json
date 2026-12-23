@@ -993,7 +993,16 @@
     "vulnerabilities": "Tehditler",
     "severityFilterLabel": "Önem derecesi",
     "statusFilterLabel": "Tehdit durumu",
-    "categoryFilterLabel": "Kategori"
+    "categoryFilterLabel": "Kategori",
+    "quarantineSent": "Karantina isteği gönderildi, cihaz bekleniyor",
+    "removalSent": "Kaldırma isteği gönderildi, cihaz bekleniyor",
+    "quarantineSentCount_one": "{{count}} tehdit için karantina isteği gönderildi. Cihaz bekleniyor.",
+    "quarantineSentCount_other": "{{count}} tehdit için karantina isteği gönderildi. Her biri kendi cihazını bekliyor.",
+    "removalSentCount_one": "{{count}} tehdit için kaldırma isteği gönderildi. Cihaz bekleniyor.",
+    "removalSentCount_other": "{{count}} tehdit için kaldırma isteği gönderildi. Her biri kendi cihazını bekliyor.",
+    "requestFailed": "İstek gönderilemedi",
+    "requestsFailed_one": "{{count}} istek başarısız oldu ve tehdidi seçili kaldı. Neden: {{reason}}",
+    "requestsFailed_other": "{{count}} istek başarısız oldu ve tehditleri seçili kaldı. Son neden: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Reddedildi: cihazın karar kaydı kullanılamıyor",
