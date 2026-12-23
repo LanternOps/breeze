@@ -516,6 +516,7 @@ type streamRun struct {
 	seedNow      func() time.Time                  // synthetic dispatch clock for series tests
 	mountStat    func(string) (os.FileInfo, error) // synthetic device IDs for series tests
 	nameStat     func(string) (os.FileInfo, error) // synthetic folder lookups for series tests
+	readDir      func(*os.File, int) ([]os.DirEntry, error)
 	dropSeed     bool
 	seed         *seedCheckpoint
 	seedVisit    func(seedinventory.Record) error // test observer for pending inventory records

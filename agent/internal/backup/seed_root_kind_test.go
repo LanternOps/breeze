@@ -463,11 +463,12 @@ func TestSeedRootFolderReplacedNothingKept(t *testing.T) {
 func TestSeedRootFolderAboveReplaced(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, item := range []string{"folder", "folder, outer selected", "empty folder", "file"} {
-			for _, uploaded := range []bool{false, true} {
+			for _, first := range []string{"holds the folder", "holds the file", "holds the file, fresh helper"} {
+				uploaded := first != "holds the folder"
 				if uploaded && !auto {
 					continue
 				}
-				t.Run(fmt.Sprintf("%s/already uploaded=%t", item, uploaded), func(t *testing.T) {
+				t.Run(item+"/first part "+first, func(t *testing.T) {
 					s := kindSeries(t, "", auto, true)
 					outer := filepath.Join(s.root, "outer")
 					inner := filepath.Join(outer, "inner")
@@ -491,7 +492,7 @@ func TestSeedRootFolderAboveReplaced(t *testing.T) {
 					}
 					if uploaded {
 						// The first part compares like an ordinary backup and
-						// already holds the file.
+						// already holds the file, beside the content that is kept.
 						series := s.next.SeriesID
 						autoTrial(t, s)
 						replace()
@@ -499,10 +500,14 @@ func TestSeedRootFolderAboveReplaced(t *testing.T) {
 						settledFile(t, s.root, "zz", "waits for the next part")
 						j, err := s.run(t, int32(len(s.extraRoots)), "")
 						mustKind(t, err)
-						if part := s.promote(t, j); part == nil || part.CoverageKind != checkpointKind || entryFor(t, part, outer).Size != 8 {
+						part := s.promote(t, j)
+						if part == nil || part.CoverageKind != checkpointKind || entryFor(t, part, outer).Size != 8 || kept != "" && entryFor(t, part, kept).Size != 4 {
 							t.Fatalf("first part %+v", j.SeedResult)
 						}
 						s.next.AutoSlice, s.next.SeriesID = false, series
+						if strings.HasSuffix(first, "fresh helper") {
+							s.stage = privateStreamStage(t, t.TempDir())
+						}
 					} else {
 						s.startKind(t, auto)
 						replace()
@@ -537,7 +542,8 @@ func TestSeedRootFolderAboveReplaced(t *testing.T) {
 // Outside every other selected folder nothing stands against the old copy of
 // a selected file that cannot be found.
 func TestSeedRootFileBelowReplacedFolder(t *testing.T) {
-	for _, excluded := range []bool{false, true} {
+	for _, mode := range []string{"", "excluded", "fresh helper"} {
+		excluded := mode == "excluded"
 		s := kindSeries(t, "", false, false)
 		outer := filepath.Join(t.TempDir(), "outer")
 		if excluded {
@@ -552,9 +558,12 @@ func TestSeedRootFileBelowReplacedFolder(t *testing.T) {
 		if excluded {
 			s.excludes, s.next.FilterFingerprint = []string{"outer"}, "outer"
 		}
+		if mode == "fresh helper" {
+			s.stage = privateStreamStage(t, t.TempDir())
+		}
 		j, err := s.run(t, 100, "")
 		if closed := autoManifest(t, s, j, err); j.ErrorCount != 1 || entryFor(t, closed, file).Size != 4 || slices.Contains(autoNames(closed), ":"+outer) {
-			t.Errorf("excluded=%t: errors %d files %q", excluded, j.ErrorCount, autoNames(closed))
+			t.Errorf("%s: errors %d files %q", mode, j.ErrorCount, autoNames(closed))
 		}
 	}
 }
@@ -758,5 +767,237 @@ func TestSeedUnansweredFolderClosing(t *testing.T) {
 				t.Errorf("ordinary backup %s %q", j.Status, names)
 			}
 		})
+	}
+}
+
+// Selected folders can overlap. A part that ends early holds an entry only
+// for the outer one. A helper without its local state must still see from it
+// what the inner one was.
+func TestSeedRootHeldForOuterFolder(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, mode := range []string{"folder, above it a file", "folder is a file", "file, above it a file", "file is a link"} {
+			for _, early := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s/early=%t", mode, early), func(t *testing.T) {
+					s := kindSeries(t, "", auto, true)
+					outer := filepath.Join(s.root, "a")
+					inner := filepath.Join(outer, "inner")
+					s.extraRoots = []string{inner}
+					folder := strings.HasPrefix(mode, "folder")
+					old := inner
+					if folder {
+						old = filepath.Join(inner, "child")
+					}
+					add := func() { newFolder(t, filepath.Dir(old), filepath.Base(old), "") }
+					var part *Snapshot
+					if auto {
+						series := s.next.SeriesID
+						autoTrial(t, s)
+						add()
+						part = s.slice(t, 1, "", "objects")
+						s.next.AutoSlice, s.next.SeriesID = false, series
+					} else {
+						add()
+						s.slice(t, 1, "", "objects")
+						part = s.slice(t, 100, "", "inventory_exhausted")
+						s.next.SliceKind = "reconcile"
+					}
+					held := 0
+					for _, f := range part.Files {
+						if journalEntryKey(f) == old {
+							held++
+							if f.SeedRoot != "path_0" {
+								t.Errorf("held for %s", f.SeedRoot)
+							}
+						}
+					}
+					if held != 1 {
+						t.Fatalf("held %d times", held)
+					}
+					leaf := inner
+					if strings.HasSuffix(mode, "above it a file") {
+						leaf = outer
+					}
+					mustKind(t, os.RemoveAll(leaf))
+					if mode == "file is a link" {
+						linkKind(t, settledFile(t, t.TempDir(), "target", "through the link"), leaf)
+					} else {
+						settledFile(t, filepath.Dir(leaf), filepath.Base(leaf), "one file")
+					}
+					s.stage = privateStreamStage(t, t.TempDir())
+					if early {
+						s.pendingPart(t, "part")
+					}
+					j, err := s.run(t, 100, "")
+					mustKind(t, err)
+					closed := s.promote(t, j)
+					if closed == nil || closed.CoverageKind != selectionComplete {
+						t.Fatalf("closing %+v", j.SeedResult)
+					}
+					names := autoNames(closed)
+					if folder {
+						assertRestorable(t, closed)
+						if j.Status != jobStatusPartial || !slices.Contains(names, ":"+old) || slices.Contains(names, ":"+leaf) || strings.Count(j.Warning, inner+" is no longer a folder") != 1 {
+							t.Errorf("status %s warning %q files %q", j.Status, j.Warning, names)
+						}
+						return
+					}
+					o, err := s.run(t, 100, "ordinary")
+					if got, want := kindRows(closed), kindRows(autoManifest(t, s, o, err)); !slices.Equal(got, want) {
+						t.Errorf("closing backup\n%s\nordinary backup\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+					}
+				})
+			}
+		}
+	})
+}
+
+// The inner of two selected folders is empty, or holds only what its own
+// exclusions leave out. The part has its file for the outer folder only.
+func TestSeedRootHeldForOuterFolderEmpty(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, excluded := range []bool{false, true} {
+			t.Run(fmt.Sprintf("excluded=%t", excluded), func(t *testing.T) {
+				s := kindSeries(t, "", auto, true)
+				inner := filepath.Join(s.root, "a", "inner")
+				s.extraRoots = []string{inner}
+				if excluded {
+					s.excludes = []string{"/child"}
+				}
+				child := filepath.Join(inner, "child")
+				if auto {
+					series := s.next.SeriesID
+					autoTrial(t, s)
+					newFolder(t, inner, "child", "")
+					settledFile(t, s.root, "later", "waits for the next part")
+					s.slice(t, 1, "", "objects")
+					s.next.AutoSlice, s.next.SeriesID = false, series
+				} else {
+					newFolder(t, inner, "child", "")
+					s.slice(t, 1, "", "objects")
+					s.slice(t, 100, "", "inventory_exhausted")
+					s.next.SliceKind = "reconcile"
+				}
+				if excluded {
+					s.settleKind(t, "")
+					return
+				}
+				mustKind(t, os.Remove(child))
+				j, err := s.run(t, 100, "")
+				if closed := autoManifest(t, s, j, err); j.ErrorCount != 1 || !slices.Contains(autoNames(closed), ":"+child) {
+					t.Errorf("errors %d files %q", j.ErrorCount, autoNames(closed))
+				}
+			})
+		}
+	})
+}
+
+// The outer of two selected folders cannot be compared and keeps its old
+// content. What the walk of the inner one finds still counts there, so the
+// backup never holds a file and something below it.
+func TestSeedRootInsideKeptFolder(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, gap := range []string{"not listed", "link"} {
+			for _, mode := range []string{"file is a folder", "folder is a file", "selected file is a folder"} {
+				t.Run(gap+"/"+mode, func(t *testing.T) {
+					s := kindSeries(t, "", auto, true)
+					outer := filepath.Join(t.TempDir(), "outer")
+					other := newFolder(t, outer, "other", "kept")
+					inner := filepath.Join(outer, "inner")
+					item := filepath.Join(inner, "item")
+					child := filepath.Join(item, "child")
+					before, after := item, child
+					if mode == "folder is a file" {
+						before, after = child, item
+					}
+					newFolder(t, filepath.Dir(before), filepath.Base(before), "old")
+					twin := newFolder(t, inner, "item-2", "twin")
+					gone := settledFile(t, inner, "gone", "gone")
+					s.extraRoots = []string{outer, inner}
+					if mode == "selected file is a folder" {
+						s.extraRoots[1] = item
+					}
+					s.startKind(t, auto)
+					mustKind(t, os.RemoveAll(item), os.Remove(gone))
+					newFolder(t, filepath.Dir(after), filepath.Base(after), "current")
+					if gap == "link" {
+						moved := filepath.Join(t.TempDir(), "moved")
+						mustKind(t, os.Rename(outer, moved))
+						linkKind(t, moved, outer)
+					} else {
+						mustKind(t, os.Chmod(outer, 0300))
+						t.Cleanup(func() { _ = os.Chmod(outer, 0755) })
+						denyListing(t, outer)
+						if _, err := os.ReadDir(outer); err == nil {
+							t.Skip("requires unprivileged listing")
+						}
+					}
+					s.pendingPart(t, "part")
+					j, err := s.run(t, 100, "")
+					mustKind(t, err)
+					closed := s.promote(t, j)
+					if closed == nil || closed.CoverageKind != selectionComplete {
+						t.Fatalf("closing %+v", j.SeedResult)
+					}
+					assertRestorable(t, closed)
+					names := autoNames(closed)
+					if j.ErrorCount != 1 || entryFor(t, closed, after).Size != 7 || slices.Contains(names, ":"+before) {
+						t.Errorf("errors %d files %q", j.ErrorCount, names)
+					}
+					// Everything else of the outer folder stays, as far as it is known.
+					for _, name := range []string{other, twin, gone} {
+						if !slices.Contains(names, ":"+name) {
+							t.Errorf("lost %s", name)
+						}
+					}
+				})
+			}
+		}
+	})
+}
+
+// The folder has an entry of its own beside its files, which a helper without
+// local state must not take for a file.
+func TestSeedRootFolderEntryIsNoFile(t *testing.T) {
+	s := kindSeries(t, "", false, true)
+	name := filepath.Join(t.TempDir(), "outer", "inner")
+	child := newFolder(t, name, "child", "old")
+	mustKind(t, os.Chmod(name, 0700))
+	s.extraRoots = []string{filepath.Dir(name), name}
+	s.startKind(t, false)
+	mustKind(t, os.RemoveAll(name))
+	settledFile(t, filepath.Dir(name), "inner", "one file")
+	s.stage = privateStreamStage(t, t.TempDir())
+	j, err := s.run(t, 100, "")
+	closed := autoManifest(t, s, j, err)
+	assertRestorable(t, closed)
+	if j.Status != jobStatusPartial || !slices.Contains(autoNames(closed), ":"+child) {
+		t.Errorf("status %s files %q", j.Status, autoNames(closed))
+	}
+}
+
+// The result names a few of the replaced folders and counts the others.
+func TestSeedRootFoldersReplaced(t *testing.T) {
+	s := kindSeries(t, "", false, false)
+	s.extraRoots = nil
+	for range 5 {
+		name := filepath.Join(t.TempDir(), "selected")
+		newFolder(t, name, "child", "old")
+		s.extraRoots = append(s.extraRoots, name)
+	}
+	// Fill the sample of scan errors with others.
+	for range maxUploadFailureDetails {
+		s.extraRoots = append([]string{t.TempDir()}, s.extraRoots...)
+	}
+	s.startKind(t, false)
+	for i, name := range s.extraRoots {
+		mustKind(t, os.RemoveAll(name))
+		if i >= maxUploadFailureDetails {
+			settledFile(t, filepath.Dir(name), "selected", "one file")
+		}
+	}
+	j, err := s.run(t, 100, "")
+	mustKind(t, err)
+	if j.Status != jobStatusPartial || strings.Count(j.Warning, "is no longer a folder") != 3 || !strings.Contains(j.Warning, "2 more selected folder(s)") {
+		t.Errorf("status %s warning %q", j.Status, j.Warning)
 	}
 }
