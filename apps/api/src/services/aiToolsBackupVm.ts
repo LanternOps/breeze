@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
 /**
  * AI Backup VM Restore Tools
  *
@@ -511,6 +512,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
         .select({
           id: backupSnapshots.id,
           size: backupSnapshots.size,
+          coverageKind: backupSnapshots.coverageKind,
           metadata: backupSnapshots.metadata,
           hardwareProfile: backupSnapshots.hardwareProfile,
           deviceId: backupSnapshots.deviceId,
@@ -526,6 +528,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: 'Snapshot not found or access denied' });
       }
 
+      if (isPrivateCheckpoint(snapshot)) return JSON.stringify(PRIVATE_CHECKPOINT);
       const hardwareProfile = snapshot.hardwareProfile as {
         cpuCores?: number;
         totalMemoryMB?: number;

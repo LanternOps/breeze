@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BackupDashboard from './BackupDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
+import { useOrgStore } from '../../stores/orgStore';
 import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
@@ -225,6 +226,24 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByText(/refused the request/)).toBeTruthy();
     expect(screen.getByTestId('backup-destination-attention-link').getAttribute('href')).toBe('/backup#profiles');
   });
+
+  it.each([[true, /stopped making progress in parts/], [false, /saves them in parts/]] as const)(
+    'names a large backup in parts in the attention list (stalled %s)', async (stalled, text) => {
+      fetchWithAuthMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/dashboard') {
+          return makeJsonResponse({data: {latestJobs: [], storageProviders: [], attentionItems: [{
+            id: 'backup-parts-d1', kind: 'large_backup_in_parts', deviceName: 'FILES-01', stalled, severity: 'critical',
+            title: 'SERVER FALLBACK TITLE', description: 'SERVER FALLBACK DESCRIPTION',
+          }]}});
+        }
+        return url === '/backup/usage-history?days=14' ? makeJsonResponse({data: {points: []}}) : makeJsonResponse({}, false, 404);
+      });
+      render(<BackupDashboard />);
+      expect(await screen.findByText('FILES-01: Large backup in parts')).toBeTruthy();
+      expect(screen.getByTestId('backup-parts-attention')).toHaveTextContent(text);
+      expect(screen.queryByText(/SERVER FALLBACK/)).toBeNull();
+    });
 
   it('shows the recovery bootstrap tab', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
@@ -556,6 +575,7 @@ describe('BackupDashboard usage history chart', () => {
     });
     render(<BackupDashboard />);
     fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
+    fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
     const result = await screen.findByTestId('backup-run-overdue-result');
     expect(result).toHaveTextContent('33 overdue devices were not started.');
     expect(result).toHaveTextContent('32 of them are not in the list on this page');
@@ -606,6 +626,10 @@ describe('BackupDashboard usage history chart', () => {
 
     const runOverdueButton = await screen.findByRole('button', { name: /Run overdue backups/i });
     fireEvent.click(runOverdueButton);
+    // F20: like "Run all", it asks first and says how many it starts.
+    expect(screen.getByTestId('backup-run-overdue-dialog')).toHaveTextContent('tries to start a backup now on 3 devices. Devices that are offline');
+    expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST' });
+    fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
 
     const result = await screen.findByTestId('backup-run-overdue-result');
     expect(result).toHaveAttribute('data-tone', 'warning');
@@ -616,6 +640,32 @@ describe('BackupDashboard usage history chart', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST' });
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-2', { method: 'POST' });
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-3', { method: 'POST' });
+  });
+
+  it('says that the overdue and attention lists are cut, and starts only the listed devices (F17)', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => (String(input) === '/backup/dashboard'
+      ? makeJsonResponse({ data: {
+          overdueDevices: [{ id: 'd1', name: 'Alpha' }, { id: 'd2', name: 'Beta' }], overdueTotal: 34,
+          attentionItems: [{ id: 'a', title: 'Alpha failed' }], attentionTotal: 27, attentionTotalIsMinimum: true,
+        } })
+      : makeJsonResponse({ data: { points: [] } })));
+    render(<BackupDashboard />);
+    expect(await screen.findByTestId('backup-overdue-shown')).toHaveTextContent('Showing 2 of 34 overdue devices');
+    expect(screen.getByTestId('backup-attention-shown')).toHaveTextContent('Showing 1 of at least 27 alerts');
+    fireEvent.click(screen.getByRole('button', { name: /Run overdue backups/i }));
+    const dialog = screen.getByTestId('backup-run-overdue-dialog');
+    expect(dialog).toHaveTextContent('on 2 devices');
+    expect(dialog).toHaveTextContent('34 devices are overdue. Only the ones listed on this page are started.');
+  });
+
+  it('says nothing about a cut when the lists are complete', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => (String(input) === '/backup/dashboard'
+      ? makeJsonResponse({ data: { overdueDevices: [{ id: 'd1', name: 'Alpha' }], overdueTotal: 1, attentionItems: [{ id: 'a', title: 'Alpha failed' }], attentionTotal: 1, attentionTotalIsMinimum: false } })
+      : makeJsonResponse({ data: { points: [] } })));
+    render(<BackupDashboard />);
+    await screen.findByText('Alpha failed');
+    expect(screen.queryByTestId('backup-overdue-shown')).toBeNull();
+    expect(screen.queryByTestId('backup-attention-shown')).toBeNull();
   });
 
   it('keeps what an overdue run started when a later request breaks off (F21)', async () => {
@@ -630,6 +680,7 @@ describe('BackupDashboard usage history chart', () => {
     });
     render(<BackupDashboard />);
     fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
+    fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
     const result = await screen.findByTestId('backup-run-overdue-result');
     expect(result).toHaveTextContent('1 backup job started.');
     expect(result).toHaveTextContent('The request failed (1) – Beta');
@@ -647,6 +698,7 @@ describe('BackupDashboard usage history chart', () => {
     });
     render(<BackupDashboard />);
     fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
+    fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
     const result = await screen.findByTestId('backup-run-overdue-result');
     expect(result).toHaveTextContent('2 backup jobs started.');
     expect(result).not.toHaveTextContent('Alpha');
@@ -720,6 +772,20 @@ describe('BackupDashboard usage history chart', () => {
       expect(await screen.findByText('Running')).toBeVisible();
       expect(screen.queryByText('Uploading')).toBeNull();
     }
+  });
+
+  it('distinguishes a saved part from a refusal in recent jobs', async () => {
+    fetchWithAuthMock.mockImplementation(async input => makeJsonResponse({ data: String(input) === '/backup/dashboard'
+      ? {latestJobs: [
+        {id: 'part', status: 'checkpointed', laterSeries: true},
+        {id: 'unused', status: 'checkpointed', laterSeries: true, partUnused: true},
+        {id: 'failed', status: 'failed', autoRefusal: 'newer_backup', errorLog: 'Server text'},
+      ]} : {points: []} }));
+    render(<BackupDashboard />);
+    expect(await screen.findByText('Part saved, continues in the next run')).toBeVisible();
+    expect(screen.getByText('Part no longer needed')).toBeVisible();
+    expect(screen.getByText(/Breeze kept the newer result/)).toBeVisible();
+    expect(screen.queryByText('Warning')).toBeNull();
   });
 
   it('renders a partial recent job as a distinct warning state', async () => {
@@ -1006,11 +1072,16 @@ describe('BackupDashboard usage history chart', () => {
   it('renders the health view alone in all-organizations mode, calling neither org-only endpoint', async () => {
     scopeState.scope = 'all';
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: {} }));
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Contoso' }] as never });
     render(<BackupDashboard />);
     expect(await screen.findByTestId('stub-health-overview')).toBeInTheDocument();
     const urls = fetchWithAuthMock.mock.calls.map(([u]) => String(u));
     expect(urls).not.toContain('/backup/dashboard');
     expect(urls.some((u) => u.startsWith('/backup/usage-history'))).toBe(false);
+    // F18: the tabs are not just gone; the page says why and offers an organization.
+    const prompt = screen.getByTestId('org-required-state');
+    expect(prompt).toHaveTextContent('work for one organization at a time');
+    expect(within(prompt).getByRole('button', { name: 'Contoso' })).toBeTruthy();
   });
 
   it('renders the health view above the tiles in org mode and still loads the dashboard', async () => {

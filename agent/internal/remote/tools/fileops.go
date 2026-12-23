@@ -612,6 +612,10 @@ func openForWriteChecked(verb, cleanPath string, perm os.FileMode, source *os.Fi
 				return nil, serr
 			}
 		}
+		if nerr := refuseShortName(cleanPath); nerr != nil {
+			_ = f.Close()
+			return nil, nerr
+		}
 		if terr := f.Truncate(0); terr != nil {
 			_ = f.Close()
 			return nil, terr
@@ -1630,7 +1634,7 @@ func DeleteFile(payload map[string]any) CommandResult {
 		if info.IsDir() {
 			// copyIntoTrash: this is the fallback half of a MOVE — the
 			// source is removed below, so an omitted entry would be destroyed.
-			if cpErr := copyDir(cleanPath, contentPath, copyIntoTrash); cpErr != nil {
+			if _, cpErr := copyDir(cleanPath, contentPath, copyIntoTrash); cpErr != nil {
 				// Clean up the trash item dir on failure
 				_ = os.RemoveAll(trashItemDir)
 				if isContainmentDenied(cpErr) {
@@ -1724,9 +1728,11 @@ func TrashRestore(payload map[string]any) CommandResult {
 		return NewErrorResult(fmt.Errorf("failed to get trash directory: %w", err), time.Since(start).Milliseconds())
 	}
 
-	// Sanitize trashID to prevent path traversal
-	safeTrashID := filepath.Base(trashID)
-	trashItemDir := filepath.Join(trashDir, safeTrashID)
+	trashItemDir, err := trashItemPath(trashDir, trashID)
+	if err != nil {
+		return NewErrorResult(err, time.Since(start).Milliseconds())
+	}
+	safeTrashID := filepath.Base(trashItemDir)
 	metaPath := filepath.Join(trashItemDir, "metadata.json")
 
 	meta, err := readTrashMetadata(metaPath)
@@ -1787,7 +1793,7 @@ func TrashRestore(payload map[string]any) CommandResult {
 		}
 		if info.IsDir() {
 			// MOVE semantics (nothing omitted), see DeleteFile above.
-			if cpErr := copyDir(contentPath, cleanOriginal, copyRestore); cpErr != nil {
+			if _, cpErr := copyDir(contentPath, cleanOriginal, copyRestore); cpErr != nil {
 				return NewErrorResult(fmt.Errorf("failed to restore directory: %w", cpErr), time.Since(start).Milliseconds())
 			}
 		} else {
@@ -1807,6 +1813,25 @@ func TrashRestore(payload map[string]any) CommandResult {
 		"restoredPath": cleanOriginal,
 		"restored":     true,
 	}, time.Since(start).Milliseconds())
+}
+
+// trashItemPath returns the folder of one trash item. Only the last part of the
+// id counts, so that it cannot lead out of the trash. An id that names the trash
+// folder itself, or the folder around it, is refused: "." and "..", and also any
+// other row of dots and spaces, which Windows leaves out at the end of a path.
+func trashItemPath(trashDir, id string) (string, error) {
+	name := filepath.Base(id)
+	itemDir := filepath.Join(trashDir, name)
+	notAnItem := strings.Trim(name, ". ") == "" || filepath.Dir(itemDir) != filepath.Clean(trashDir)
+	if !notAnItem {
+		trash, terr := os.Lstat(trashDir)
+		item, ierr := os.Lstat(itemDir)
+		notAnItem = terr == nil && ierr == nil && os.SameFile(trash, item)
+	}
+	if notAnItem {
+		return "", errorCodef(wire.ErrCodeInvalidArgument, "%q is not a trash item", id)
+	}
+	return itemDir, nil
 }
 
 // TrashPurge permanently deletes items from the trash. If trashIds are
@@ -1830,8 +1855,11 @@ func TrashPurge(payload map[string]any) CommandResult {
 		purged := 0
 		var errors []string
 		for _, id := range trashIds {
-			itemDir := filepath.Join(trashDir, filepath.Base(id))
-			if err := os.RemoveAll(itemDir); err != nil {
+			itemDir, err := trashItemPath(trashDir, id)
+			if err == nil {
+				err = os.RemoveAll(itemDir)
+			}
+			if err != nil {
 				if len(errors) < maxTrashPurgeErrors {
 					errors = append(errors, fmt.Sprintf("%s: %v", id, err))
 				}
@@ -1988,6 +2016,19 @@ func RenameFile(payload map[string]any) CommandResult {
 		return NewErrorResult(fmt.Errorf("failed to stat source: %w", err), time.Since(start).Milliseconds())
 	}
 
+	// Asked before the destination's parents are created. The entry itself, not
+	// what it points to: a link can move into the folder it leads to. The new
+	// path itself is left to movesOntoItself, which lets a change of case pass.
+	if entryInfo, lerr := os.Lstat(cleanOldPath); lerr == nil && entryInfo.IsDir() && isInFolder(entryInfo, filepath.Dir(cleanNewPath)) {
+		return NewErrorResult(errorCodef(wire.ErrCodeCopyIntoSelf, "cannot move directory into itself: %s -> %s", cleanOldPath, cleanNewPath), time.Since(start).Milliseconds())
+	}
+	// Lstat: a move to the name of a link replaces the link, not the folder it leads to.
+	if dstInfo, derr := os.Lstat(cleanNewPath); derr == nil && dstInfo.IsDir() {
+		if err := refuseReplacingParent(cleanOldPath, cleanNewPath); err != nil {
+			return NewErrorResult(err, time.Since(start).Milliseconds())
+		}
+	}
+
 	// A directory rename relocates the entire subtree in one syscall, so clear
 	// it entry-by-entry — the top-level gate misses directories that are not
 	// themselves deny-listed but hold credential stores (e.g. "~/.ssh").
@@ -2017,6 +2058,14 @@ func RenameFile(payload map[string]any) CommandResult {
 	defer entry.close()
 	if movesOntoItself(cleanOldPath, cleanNewPath) {
 		return NewErrorResult(errorCodef(wire.ErrCodeCopyIntoSelf, "source and destination are the same file, nothing was moved: %s -> %s", cleanOldPath, cleanNewPath), time.Since(start).Milliseconds())
+	}
+	// Giving a file its own short name as its name is a rename like any other.
+	if src, serr := os.Lstat(cleanOldPath); serr == nil {
+		if dst, derr := os.Lstat(cleanNewPath); derr == nil && !os.SameFile(src, dst) {
+			if err := refuseShortName(cleanNewPath); err != nil {
+				return NewErrorResult(err, time.Since(start).Milliseconds())
+			}
+		}
 	}
 	if err := entry.renameTo(cleanNewPath, true, true); err != nil {
 		if isContainmentDenied(err) {
@@ -2077,15 +2126,27 @@ func CopyFile(payload map[string]any) CommandResult {
 		return NewErrorResult(fmt.Errorf("failed to stat source: %w", err), time.Since(start).Milliseconds())
 	}
 
+	// copyDir does not follow links, so nothing would be copied.
+	if entryInfo, lerr := os.Lstat(cleanSrc); lerr == nil && info.IsDir() && !entryInfo.IsDir() {
+		return NewErrorResult(errorCodef(wire.ErrCodePathIsDirectory, "a link to a folder is not copied: %s", cleanSrc), time.Since(start).Milliseconds())
+	}
+
+	skippedLinks := 0
 	if info.IsDir() {
 		// Prevent copying a directory into itself (infinite recursion via filepath.Walk)
-		if strings.HasPrefix(cleanDst, cleanSrc+string(filepath.Separator)) || cleanDst == cleanSrc {
+		if strings.HasPrefix(cleanDst, cleanSrc+string(filepath.Separator)) || cleanDst == cleanSrc || isInFolder(info, cleanDst) {
 			return NewErrorResult(errorCodef(wire.ErrCodeCopyIntoSelf, "cannot copy directory into itself: %s -> %s", cleanSrc, cleanDst), time.Since(start).Milliseconds())
 		}
-		if err := copyDir(cleanSrc, cleanDst, copyOperator); err != nil {
+		if err := checkCopyTarget(cleanSrc, info, cleanDst); err != nil {
+			return NewErrorResult(err, time.Since(start).Milliseconds())
+		}
+		if skippedLinks, err = copyDir(cleanSrc, cleanDst, copyOperator); err != nil {
 			return NewErrorResult(fmt.Errorf("failed to copy directory: %w", err), time.Since(start).Milliseconds())
 		}
 	} else {
+		if err := refuseReplacingParent(cleanSrc, cleanDst); err != nil {
+			return NewErrorResult(err, time.Since(start).Milliseconds())
+		}
 		// Ensure destination parent directory exists
 		parentDir := filepath.Dir(cleanDst)
 		if err := os.MkdirAll(parentDir, 0755); err != nil {
@@ -2100,11 +2161,15 @@ func CopyFile(payload map[string]any) CommandResult {
 		}
 	}
 
-	return NewSuccessResult(map[string]any{
+	result := map[string]any{
 		"sourcePath": cleanSrc,
 		"destPath":   cleanDst,
 		"copied":     true,
-	}, time.Since(start).Milliseconds())
+	}
+	if skippedLinks > 0 {
+		result["skippedLinks"] = skippedLinks
+	}
+	return NewSuccessResult(result, time.Since(start).Milliseconds())
 }
 
 // copyMode says which kind of copy copyFile/copyDir perform.
@@ -2182,7 +2247,7 @@ func copyFile(src, dst string, mode os.FileMode, how copyMode) error {
 }
 
 // copyDir recursively copies a directory tree from src to dst.
-// Symlinks are skipped to prevent security boundary escapes.
+// Symlinks are skipped to prevent security boundary escapes; it returns how many.
 //
 // how is a copyMode. copyOperator omits entries matching the read-containment
 // deny-list: gating only the copy ROOT is not enough, because copying a parent
@@ -2195,23 +2260,27 @@ func copyFile(src, dst string, mode os.FileMode, how copyMode) error {
 // silently omitting an entry would destroy it. Those operations gate their own
 // source path up front instead, which is the containment check that applies to
 // a move.
-func copyDir(src, dst string, how copyMode) error {
+func copyDir(src, dst string, how copyMode) (skippedLinks int, err error) {
 	skipSensitive := how == copyOperator
 	var sensitive func(string) bool
 	if skipSensitive {
 		sensitive = treeEntrySensitivity(src)
 	}
-	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+	err = filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
 
-		// Skip symlinks to prevent escaping the source tree
+		// Skip symlinks to prevent escaping the source tree. A junction is left
+		// out of an operator's copy too: opened as the file Go takes it for, it
+		// fails the whole copy halfway. A move that falls back to a copy still
+		// fails on one, because its source is removed afterwards.
 		realInfo, lstatErr := os.Lstat(path)
 		if lstatErr != nil {
 			return fmt.Errorf("lstat %s: %w", path, lstatErr)
 		}
-		if realInfo.Mode()&os.ModeSymlink != 0 {
+		if realInfo.Mode()&os.ModeSymlink != 0 || (how == copyOperator && isFolderLinkEntry(realInfo)) {
+			skippedLinks++
 			return nil
 		}
 
@@ -2249,4 +2318,5 @@ func copyDir(src, dst string, how copyMode) error {
 		}
 		return copyFile(path, targetPath, info.Mode(), how)
 	})
+	return skippedLinks, err
 }

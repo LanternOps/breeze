@@ -23,6 +23,7 @@ import {
   backupJobs,
   configPolicyFeatureLinks,
   backupSeedSeries,
+  backupSnapshots,
   configurationPolicies,
   devices,
 } from '../../db/schema';
@@ -329,5 +330,34 @@ describe('the preview of a manual run decides as the run does', () => {
       backupMode: 'file', storageIdentity: 's', layoutFingerprint: 'l', filterFingerprint: 'f', phase: 'inventorying',
     });
     expect(await compare(inParts, true)).toBe('active');
+    await db.update(devices).set({ backupSeedProtocolVersion: 2 }).where(eq(devices.id, inParts.deviceId));
+    expect(await compare(inParts, true)).toBe('active');
+  });
+
+  // A later backup in parts that cannot go on lets an ordinary backup start.
+  it.each([
+    ['goes on', {}, 2, 'active'],
+    ['is paused', { hold: 'paused', holdReason: 'operator' }, 2, 'starts'],
+    ['failed three times', { reconcileAttempts: 3 }, 2, 'starts'],
+    ['needs a newer helper', {}, 1, 'starts'],
+  ] as const)('for a waiting job while a later backup in parts %s', async (_name, state, version, expected) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+    const t = await seedSelection();
+    const db = getTestDb();
+    const [done] = await db.insert(backupJobs).values({
+      orgId: t.orgId, deviceId: t.deviceId, configId: t.configId, featureLinkId: t.featureLinkId,
+      backupMode: 'file', status: 'completed', type: 'scheduled', completedAt: new Date(),
+    }).returning({ id: backupJobs.id });
+    const [base] = await db.insert(backupSnapshots).values({
+      orgId: t.orgId, deviceId: t.deviceId, configId: t.configId, jobId: done!.id, snapshotId: `base-${randomUUID()}`,
+    }).returning({ id: backupSnapshots.id });
+    await db.update(devices).set({ backupSeedProtocolVersion: version }).where(eq(devices.id, t.deviceId));
+    await db.insert(backupSeedSeries).values({
+      orgId: t.orgId, deviceId: t.deviceId, configId: t.configId, featureLinkId: t.featureLinkId,
+      backupMode: 'file', storageIdentity: 's', layoutFingerprint: 'l', filterFingerprint: 'f',
+      phase: 'reconciling', baseSnapshotDbId: base!.id, ...state,
+    });
+    await seedJob(t, { status: 'pending', type: 'scheduled', startedAt: null, catchUpUntil: new Date(Date.now() + HOUR) });
+    expect(await compare(t, true)).toBe(expected);
   });
 });

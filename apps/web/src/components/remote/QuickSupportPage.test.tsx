@@ -8,6 +8,7 @@ import { showToast } from '@/components/shared/Toast';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 vi.mock('@/stores/orgStore', () => ({
@@ -665,5 +666,88 @@ describe('QuickSupportPage', () => {
     expect(
       await screen.findByText('Could not load recent support sessions'),
     ).toBeInTheDocument();
+  });
+
+  describe('says what it knows about the sessions', () => {
+    const rows = (count: number) =>
+      Array.from({ length: count }, (_, i) => view({ id: `ss-${i}`, status: 'ended', attributionLabel: `Session ${i}` }));
+
+    it('does not call the list empty while it loads', async () => {
+      const list = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(list.promise);
+      render(<QuickSupportPage />);
+      expect(screen.queryByText('No support sessions yet.')).toBeNull();
+      expect(await screen.findByTestId('quick-support-list-loading')).toBeInTheDocument();
+      await act(async () => list.resolve(makeResponse({ sessions: [] })));
+      expect(screen.getByText('No support sessions yet.')).toBeInTheDocument();
+    });
+
+    it('offers Retry when the list cannot be read', async () => {
+      fetchMock.mockResolvedValueOnce(makeResponse({ error: 'nope' }, false));
+      render(<QuickSupportPage />);
+      const retry = await screen.findByTestId('quick-support-list-error-retry');
+      expect(screen.queryByText('No support sessions yet.')).toBeNull();
+      installFetch({ list: rows(1) });
+      fireEvent.click(retry);
+      expect(await screen.findByText('Session 0')).toBeInTheDocument();
+    });
+
+    it('a session from a link is loading until it has been read, not waiting for the user', async () => {
+      window.location.hash = `#${SESSION_ID}`;
+      const detail = Promise.withResolvers<Response>();
+      fetchMock.mockImplementation(async (url: string) =>
+        url === DETAIL_URL ? detail.promise : makeResponse({ sessions: [] }));
+      render(<QuickSupportPage />);
+      expect(await screen.findByTestId('quick-support-detail-loading')).toBeInTheDocument();
+      expect(screen.queryByTestId('quick-support-status')).toBeNull();
+      expect(screen.queryByTestId('quick-support-end')).toBeNull();
+      await act(async () => detail.resolve(makeResponse(view({ status: 'active' }))));
+      expect(await screen.findByTestId('quick-support-status')).toHaveTextContent('Session in progress');
+    });
+
+    it('a session that cannot be read says so and can be asked for again', async () => {
+      window.location.hash = `#${SESSION_ID}`;
+      fetchMock.mockImplementation(async (url: string) =>
+        url === DETAIL_URL ? makeResponse({ error: 'boom' }, false, 500) : makeResponse({ sessions: [] }));
+      render(<QuickSupportPage />);
+      const retry = await screen.findByTestId('quick-support-detail-error-retry');
+      expect(screen.queryByTestId('quick-support-status')).toBeNull();
+      installFetch({ detail: [view({ status: 'ready' })] });
+      fireEvent.click(retry);
+      expect(await screen.findByTestId('quick-support-status')).toHaveTextContent('Ready to connect');
+      expect(screen.queryByTestId('quick-support-detail-error')).toBeNull();
+    });
+
+    it('keeps the last known status but says that it could not be refreshed', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      window.location.hash = `#${SESSION_ID}`;
+      installFetch({ detail: [view({ status: 'active' })] });
+      render(<QuickSupportPage />);
+      await screen.findByTestId('quick-support-status');
+      expect(screen.queryByTestId('quick-support-status-stale')).toBeNull();
+      fetchMock.mockImplementation(async () => { throw new TypeError('Failed to fetch'); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByTestId('quick-support-status')).toHaveTextContent('Session in progress');
+      expect(screen.getByTestId('quick-support-status-stale')).toBeInTheDocument();
+    });
+
+    it('says when only the newest sessions are listed, and shows more', async () => {
+      fetchMock.mockImplementation(async (url: string) =>
+        makeResponse({ sessions: rows(Number(new URL(url, 'http://x').searchParams.get('limit'))) }));
+      render(<QuickSupportPage />);
+      expect(await screen.findByTestId('quick-support-list-cut')).toHaveTextContent('50');
+      fireEvent.click(screen.getByTestId('quick-support-list-more'));
+      expect(await screen.findByText('Session 99')).toBeInTheDocument();
+      expect(screen.getByTestId('quick-support-list-cut')).toHaveTextContent('100');
+      // 100 is all the server gives.
+      expect(screen.queryByTestId('quick-support-list-more')).toBeNull();
+    });
+
+    it('says nothing of the kind when all are listed', async () => {
+      installFetch({ list: rows(49) });
+      render(<QuickSupportPage />);
+      await screen.findByText('Session 48');
+      expect(screen.queryByTestId('quick-support-list-cut')).toBeNull();
+    });
   });
 });

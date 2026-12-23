@@ -164,7 +164,8 @@
       "installAction": "Instalar patches",
       "messageOne": "{{action}} em {{count}} dispositivo em {{org}}?",
       "messageMany": "{{action}} em {{count}} dispositivos em {{org}}?",
-      "messageMultiOrg": "{{action}} em {{count}} dispositivos em {{orgCount}} organizações ({{orgNames}})?"
+      "messageMultiOrg": "{{action}} em {{count}} dispositivos em {{orgCount}} organizações ({{orgNames}})?",
+      "chosen": "Escolhidos na aba Patches: {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} de {{total}}",
@@ -389,6 +390,13 @@
       "version": "Versão do pacote {{version}}",
       "id": "ID do catálogo {{id}}",
       "title": "Outra entrada do catálogo tem o mesmo título. Cada uma é aprovada separadamente."
+    },
+    "bulkDecline": {
+      "titleOne": "Recusar {{count}} patch?",
+      "titleMany": "Recusar {{count}} patches?",
+      "allRingsMessage": "As aprovações deles para todo o parceiro e em cada anel de atualização são removidas. Eles só serão instalados depois de uma nova aprovação.",
+      "ringMessage": "Recusa no anel {{ring}}. As aprovações em outros anéis não são removidas, mas a instalação manual fica bloqueada em todos os anéis até uma nova aprovação.",
+      "partnerMessage": "Recusa para o parceiro como um todo. As aprovações anteriores em anéis individuais não são removidas, mas esta decisão mais recente prevalece até que um anel aprove novamente."
     }
   },
   "patchesPage": {
@@ -430,7 +438,6 @@
       "approvePatches": "Falha ao aprovar patches",
       "approveCountOne": "Falha ao aprovar {{count}} patch",
       "approveCountMany": "Falha ao aprovar {{count}} patches",
-      "declineCount": "Falha ao recusar {{count}} patches",
       "loadDevicesForScan": "Falha ao carregar dispositivos para verificação",
       "noDevicesForScan": "Nenhum dispositivo disponível para verificação",
       "updateRing": "Falha ao atualizar anel",
@@ -438,13 +445,14 @@
       "deleteRing": "Falha ao excluir anel",
       "approveUnknown": "Status de aprovação desconhecido — não foi possível ler a resposta do servidor. Atualize para confirmar quais patches foram aprovados.",
       "approveAbortedWithFailures": "{{message}} (O servidor também rejeitou {{count}} patches antes disso.)",
-      "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído"
+      "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído",
+      "declineResult": "Recusados: {{declined}}. Com falha: {{failed}}."
     },
     "toast": {
       "ringSaved": "Anel de atualização salvo",
       "ringCreated": "Anel de atualização criado",
       "ringDeleted": "Anel de atualização excluído",
-      "chooseDevicesForInstall": "Escolha os dispositivos para instalar este patch na aba Conformidade."
+      "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação."
     },
     "scan": {
       "confirmTitle": "Confirmar verificação de patches",
@@ -476,6 +484,15 @@
       "messageOne": "1 política deixará de aplicar patches agendados até que você escolha outro anel.",
       "messageMany": "{{count}} políticas deixarão de aplicar patches agendados até que você escolha outro anel.",
       "confirm": "Excluir anel"
+    },
+    "installChoice": {
+      "headingOne": "Instalar {{patch}} em…",
+      "headingMany": "Instalar {{count}} patches em…",
+      "neededBy": "Ainda necessário em",
+      "howTo": "Selecione os dispositivos na lista abaixo e depois escolha “{{action}}”.",
+      "installsAllApproved": "Cada dispositivo recebe todos os patches aprovados previstos para ele, não apenas esta seleção.",
+      "listNotNarrowed": "A lista não pode ser filtrada por patch, por isso também mostra dispositivos que não precisam desta seleção.",
+      "dismiss": "Descartar os patches escolhidos"
     }
   },
   "patchJobsList": {

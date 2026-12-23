@@ -1,5 +1,7 @@
+import { i18n } from '@/lib/i18n';
 import { describe, expect, it } from 'vitest';
 import {
+  translateSeedLog,
   STALL_MS,
   deriveActivePhase,
   estimateRemainingMs,
@@ -8,6 +10,18 @@ import {
   stallState,
   writerWaitRemainingMs,
 } from './backupJobProgress';
+
+it.each([
+  'dispatch_unconfirmed', 'stamp_mismatch', 'echo_mismatch', 'parent_mismatch', 'unexpected_coverage',
+  'incomplete_result', 'reservation_mismatch', 'device_changed', 'attestation_mismatch', 'base_unavailable',
+  'series_changed', 'entry_mismatch',
+])('explains %s without replacing earlier log lines', code => {
+  const t = i18n.getFixedT('en', 'backup');
+  const message = translateSeedLog('folder/file\nServer text', t, code);
+  expect(message).toMatch(/^folder\/file\n.+Retry the backup to create a restore point\.$/);
+  expect(translateSeedLog(code, t, code)).toBe(message?.split('\n')[1]);
+  if (code !== 'base_unavailable') expect(translateSeedLog(code, t)).toBe(message?.split('\n')[1]);
+});
 
 const NOW = Date.parse('2026-11-05T12:00:00.000Z');
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();

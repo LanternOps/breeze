@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, desc, gte, lte, sql, inArray } from 'drizzle-orm';
@@ -260,6 +261,7 @@ restoreRoutes.post(
       return c.json({ error: 'Snapshot not found' }, 404);
     }
 
+    if (isPrivateCheckpoint(snapshot)) return c.json(PRIVATE_CHECKPOINT, 409);
     if (snapshot.coverageKind === 'seed_checkpoint') {
       const refusal = checkpointRestoreRefusal(snapshot, payload.restoreType);
       if (refusal) return c.json(refusal, 409);
@@ -429,7 +431,8 @@ restoreRoutes.post(
           result: 'failure',
         });
         if (isTenantInactiveRefusal({ refusal })) return tenantInactiveRefusalResponse(c);
-        return c.json({ error }, mapDispatchErrorStatus(error) as any);
+        // The code tells this answer from the page of a proxy: the restore did not start.
+        return c.json({ error, code: 'dispatch_refused' }, mapDispatchErrorStatus(error) as any);
       }
 
       if (!command?.id) {

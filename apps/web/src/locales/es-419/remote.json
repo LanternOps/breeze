@@ -187,6 +187,8 @@
       "critical": "Crítico",
       "error": "Error",
       "information": "Información",
+      "unknown": "Desconocido",
+      "verbose": "Detallado",
       "warning": "Advertencia"
     },
     "logTitle": "registro {{name}}",
@@ -212,7 +214,22 @@
       "minutesAgo": "hace {{count}}m"
     },
     "eventCount_one": "evento {{count}}",
-    "eventCount_other": "eventos {{count}}"
+    "eventCount_other": "eventos {{count}}",
+    "detailsFailed": "No se pudieron leer los detalles de este evento",
+    "detailsFromList": "Abajo se muestra lo que ya tenía la lista.",
+    "coverage": {
+      "all": "El dispositivo no tiene eventos más antiguos que coincidan.",
+      "filterIgnored": "El agente de este dispositivo no usó el filtro. Puede haber más eventos que coincidan. Actualice el agente para verlos.",
+      "loaded_one": "{{count}} evento cargado.",
+      "loaded_other": "{{count}} eventos cargados.",
+      "loadedSince_one": "{{count}} evento cargado, desde el {{date}}.",
+      "loadedSince_other": "{{count}} eventos cargados, desde el {{date}}.",
+      "loadOlder": "Cargar eventos más antiguos",
+      "more": "El dispositivo tiene eventos más antiguos.",
+      "olderFailed": "No se pudieron cargar los eventos más antiguos",
+      "search_one": "La búsqueda abarca solo los eventos cargados. {{count}} coincide.",
+      "search_other": "La búsqueda abarca solo los eventos cargados. {{count}} coinciden."
+    }
   },
   "fileActivityPanel": {
     "actions": {
@@ -266,11 +283,19 @@
       "delete": "No se pudo eliminar",
       "download": "No se pudo descargar",
       "downloadTooLarge": "Demasiado grande para descargar ({{size}}). El explorador de archivos transfiere archivos de hasta {{max}}.",
+      "folderExists": "No se movió: la carpeta de destino ya tiene una carpeta con el mismo nombre.",
+      "intoItself": "Una carpeta no se puede copiar ni mover dentro de sí misma.",
       "loadDirectory": "No se pudo cargar el directorio",
       "move": "No se pudo mover",
       "readFile": "No se pudo leer el archivo",
+      "readTarget": "No se pudo leer la carpeta de destino. No se copió, movió ni cargó nada.",
+      "replacesParent": "Esto reemplazaría la carpeta en la que está un elemento elegido.",
+      "sameFolder": "Los elementos elegidos ya están en esta carpeta.",
+      "targetTooLarge": "La carpeta de destino contiene más elementos de los que el dispositivo puede enumerar, así que no se sabe qué nombres ya existen allí. No se copió, movió ni cargó nada.",
       "upload": "No se pudo cargar",
-      "uploadTimeout": "La carga expiró después de 2 minutos. Es posible que el archivo aún esté escrito en el dispositivo; actualice para verificarlo."
+      "uploadNotNow": "Esta carpeta no está lista. No se cargó nada. Vuelva a intentarlo cuando se muestre su contenido.",
+      "uploadTimeout": "La carga expiró después de 2 minutos. Es posible que el archivo aún esté escrito en el dispositivo; actualice para verificarlo.",
+      "uploadUnknown": "No se sabe si el archivo se escribió, y todavía puede escribirse. Revise la carpeta antes de volver a intentarlo."
     },
     "folderPath": "Ruta de la carpeta",
     "freeOf": "{{free}} libre de {{total}}",
@@ -294,7 +319,16 @@
     "transfers": "Transferencias",
     "trash": "Papelera",
     "selectedCount_one": "{{count}} seleccionado",
-    "selectedCount_other": "{{count}} seleccionado"
+    "selectedCount_other": "{{count}} seleccionado",
+    "outcome": {
+      "copyFailed": "No se pudieron copiar {{failed}} de {{total}} elementos.",
+      "moveFailed": "No se pudieron mover {{failed}} de {{total}} elementos.",
+      "deleteFailed": "No se pudieron eliminar {{failed}} de {{total}} elementos.",
+      "unverified": "No se sabe si la acción se realizó en {{unverified}} de {{total}} elementos, y todavía puede realizarse. Revise la carpeta antes de volver a intentarlo.",
+      "linksLeftOut": "Los enlaces no se copian. Omitidos: {{links}}."
+    },
+    "truncated_one": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Un archivo que falta aquí puede existir de todos modos.",
+    "truncated_other": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos, sin un criterio de selección. Un archivo que falta aquí puede existir de todos modos."
   },
   "folderPickerDialog": {
     "errors": {
@@ -302,8 +336,9 @@
     },
     "goUp": "Subir",
     "noSubdirectories": "Sin subdirectorios",
+    "selectedFolder": "Carpeta seleccionada",
     "selectFolder": "Seleccionar carpeta",
-    "selectedFolder": "Carpeta seleccionada"
+    "truncated": "Esta carpeta contiene más de lo que el dispositivo enumeró, por lo que pueden faltar subcarpetas aquí."
   },
   "processManager": {
     "autoRefresh": "Actualización automática",
@@ -332,13 +367,6 @@
     "processes": "Procesos",
     "searchPlaceholder": "Buscar por nombre o PID...",
     "showing": "Mostrando {{shown}} de {{total}} procesos",
-    "status": {
-      "idle": "Inactivo",
-      "running": "En ejecución",
-      "sleeping": "Durmiendo",
-      "stopped": "Detenido",
-      "zombie": "Zombi"
-    },
     "title": "Gerente de Procesos",
     "totalCpu": "CPU total",
     "pid": "PID",
@@ -374,7 +402,8 @@
       "connected": "Conectado",
       "connecting": "Conectando...",
       "disconnected": "Desconectado",
-      "failed": "Fallido"
+      "failed": "Fallido",
+      "unread": "No se pudo leer el estado"
     },
     "target": "Objetivo",
     "title": "Proxy de red",
@@ -410,17 +439,19 @@
       "deleteValue": "No se pudo eliminar el valor del registro",
       "deleteValueDetail": "No se pudo eliminar el valor del registro: {{message}}",
       "invalidFormat": "Formato de valor no válido",
-      "invalidNumber": "Valor numérico no válido",
       "keyNameBackslash": "El nombre de la clave no puede contener una barra invertida",
       "keyNameRequired": "El nombre de la clave es obligatorio",
       "keyProvider": "El proveedor de claves del registro no está configurado",
+      "listEntries": "Escriba una entrada por línea, sin líneas en blanco ni espacios al principio o al final de una entrada.",
       "loadKeys": "No se pudieron cargar las claves del registro",
       "loadKeysDetail": "No se pudieron cargar las claves de registro: {{message}}",
       "loadValues": "No se pudieron cargar los valores del registro",
       "loadValuesDetail": "No se pudieron cargar los valores del registro: {{message}}",
+      "numberRange": "Ingrese un número entero sin signo que quepa en {{bits}} bits.",
       "saveValue": "No se pudo guardar el valor del registro",
       "saveValueDetail": "No se pudo guardar el valor del registro: {{message}}",
       "valueNameRequired": "El nombre del valor es obligatorio",
+      "valueNameTaken": "Esta clave ya tiene un valor llamado \"{{name}}\".",
       "valueProvider": "El proveedor de valores del registro no está configurado"
     },
     "hexadecimal": "hexadecimal",
@@ -440,7 +471,15 @@
     "valueName": "Nombre del valor",
     "valueNotSet": "Valor no establecido",
     "valueCount_one": "valor {{count}}",
-    "valueCount_other": "valores {{count}}"
+    "valueCount_other": "valores {{count}}",
+    "notExact": "No se leyó con exactitud",
+    "notExactReason": "Este valor no se pudo leer con exactitud, por lo que no se puede editar aquí. Guardarlo lo cambiaría.",
+    "lineBreaksReason": "Este valor contiene saltos de línea o líneas vacías que este cuadro no puede conservar, por lo que no se puede editar aquí. Al guardarlo, cambiaría.",
+    "keysTruncated_one": "El dispositivo solo enumeró {{count}} clave. Hay más.",
+    "keysTruncated_other": "El dispositivo solo enumeró las primeras {{count}} claves. Hay más.",
+    "valuesTruncated_one": "El dispositivo solo enumeró {{count}} valor. Esta clave contiene más.",
+    "valuesTruncated_other": "El dispositivo solo enumeró {{count}} valores. Esta clave contiene más.",
+    "listNotExactReason": "El agente de este dispositivo no confirmó que puede leer todas las entradas de esta lista, por lo que no se puede editar aquí. Guardarla podría eliminar entradas. Puede ser necesario actualizar el agente."
   },
   "remoteDeviceLauncherPage": {
     "action": "Acción",
@@ -531,10 +570,13 @@
   "remoteToolsPage": {
     "agentRestartingDescription": "El agente Breeze se está reiniciando. El dispositivo se volverá a conectar automáticamente...",
     "agentRestartingTitle": "Reinicio del agente",
+    "deviceRegion": "Dispositivo",
     "errors": {
+      "actionUnverified": "No se sabe si la acción se realizó, y todavía puede realizarse. Revise la lista antes de volver a intentarlo.",
       "createRegistryKey": "No se pudo crear la clave de registro",
       "deleteRegistryKey": "No se pudo eliminar la clave de registro",
       "deleteRegistryValue": "No se pudo eliminar el valor del registro",
+      "device": "No se pudo leer este dispositivo",
       "disableTask": "No se pudo deshabilitar la tarea",
       "enableTask": "No se pudo habilitar la tarea",
       "eventDetails": "No se pudieron obtener los detalles del evento",
@@ -543,9 +585,16 @@
       "fetchServices": "No se pudieron recuperar los servicios",
       "fetchTasks": "No se pudieron recuperar las tareas",
       "killProcess": "No se pudo finalizar el proceso",
+      "otherTask": "El dispositivo respondió sobre otra tarea. Actualice la lista e inténtelo de nuevo.",
       "processDetails": "No se pudieron obtener los detalles del proceso",
       "queryEvents": "No se pudieron consultar los eventos",
+      "registryKeyExists": "Ya existe aquí una clave con este nombre. No se modificó nada.",
       "registryKeys": "No se pudieron cargar las claves del registro",
+      "registryListNotExact": "El agente de este dispositivo no confirmó que puede leer todas las entradas de esta lista. No se guardó nada, para que no se pierda ninguna entrada.",
+      "registryUnverified": "No se sabe si el cambio se realizó, y todavía puede realizarse. Revise la lista antes de volver a intentarlo.",
+      "registryValueChanged": "El valor en el dispositivo cambió desde que lo abrió. No se guardó nada y la clave se volvió a leer.",
+      "registryValueChangedDelete": "El valor en el dispositivo ya no es el que vio. No se eliminó nada y la clave se volvió a leer.",
+      "registryValueExists": "El dispositivo ya tiene un valor con este nombre en esta clave. No se guardó nada y la clave se volvió a leer.",
       "registryValues": "No se pudieron cargar los valores del registro",
       "restartService": "No se pudo reiniciar el servicio",
       "runTask": "No se pudo ejecutar la tarea",
@@ -585,7 +634,6 @@
     "matching": "Coincidiendo con \"{{query}}\"",
     "nextRun": "Siguiente ejecución",
     "noActions": "No hay acciones configuradas",
-    "noConditions": "No hay condiciones configuradas",
     "noDescription": "Sin descripción",
     "noHistory": "No hay historial disponible",
     "noTasksAvailable": "No hay tareas programadas disponibles",
@@ -593,10 +641,8 @@
     "noneInFolder": "No hay tareas programadas en esta carpeta",
     "notLoaded": "No se han cargado tareas programadas para este dispositivo",
     "programScript": "Programa/script",
-    "runAs": "Ejecutar como",
     "runNow": "Ejecutar ahora",
     "searchPlaceholder": "Buscar tareas...",
-    "startIn": "Empezar en",
     "startProgram": "Iniciar un programa",
     "status": {
       "disabled": "Desactivado",
@@ -607,34 +653,28 @@
     },
     "tabs": {
       "actions": "Acciones",
-      "conditions": "Condiciones",
       "general": "General",
       "history": "Historial",
-      "settings": "Configuración",
       "triggers": "Desencadenantes"
     },
     "taskCount": "Recuento de tareas",
     "title": "Tareas programadas",
-    "idleConditions": "Condiciones inactivas",
-    "powerConditions": "Condiciones de energía",
-    "networkConditions": "Condiciones de la red",
-    "generalSettings": "Configuraciones generales",
-    "restartOnFailure": "Reiniciar en caso de falla",
-    "waitForIdle": "Esperar inactivo: {{value}}",
-    "waitTimeout": "Tiempo de espera: {{value}}",
-    "stopOnIdleEnd": "Detener en el extremo inactivo: {{value}}",
-    "restartOnIdle": "Reiniciar en inactivo: {{value}}",
-    "startOnAcOnly": "Comience solo en AC: {{value}}",
-    "stopOnBattery": "Detener si tiene batería: {{value}}",
-    "requiredNetwork": "Requerido: {{name}}",
-    "allowOnDemand": "Permitir que la tarea se ejecute bajo demanda",
-    "runOnlyIfNetwork": "Ejecutar solo si la red está disponible",
-    "executionTimeLimit": "Límite de tiempo de ejecución: {{value}}",
-    "multipleInstances": "Si hay varias instancias: {{value}}",
-    "restartCount": "Recuento de reinicios: {{count}}",
-    "restartInterval": "Intervalo de reinicio: {{value}}",
     "taskCount_one": "tarea {{count}}",
-    "taskCount_other": "tareas {{count}}"
+    "taskCount_other": "tareas {{count}}",
+    "result": {
+      "success": "Correcto",
+      "incorrectFunction": "Función incorrecta (0x1)",
+      "running": "En ejecución",
+      "disabled": "Tarea deshabilitada",
+      "notRunYet": "Aún no se ha ejecutado",
+      "neverRun": "Nunca se ejecutó",
+      "endedByUser": "Finalizada por un usuario",
+      "error": "Error ({{code}})"
+    },
+    "notScheduled": "Sin programar",
+    "detailsFailed": "No se pudo leer esta tarea",
+    "historyFailed": "No se pudo leer el historial",
+    "listCut": "El dispositivo solo enumera sus primeras {{limit}} tareas. Las carpetas y la búsqueda abarcan solo las {{count}} enumeradas."
   },
   "servicesManager": {
     "account": "Cuenta",
@@ -654,7 +694,6 @@
     "changeStartupType": "Cambiar tipo de inicio",
     "confirmAction": "Confirmar acción",
     "dependencies": "Dependencias",
-    "dependentServices": "Servicios para dependientes",
     "displayName": "Nombre para mostrar",
     "executablePath": "Ruta ejecutable",
     "loading": "Cargando",
@@ -672,12 +711,25 @@
     "startup": "Puesta en marcha",
     "status": {
       "running": "En ejecución",
-      "stopped": "Detenido"
+      "stopped": "Detenido",
+      "paused": "En pausa",
+      "starting": "Iniciando",
+      "stopping": "Deteniendo",
+      "failed": "Con error",
+      "unknown": "Desconocido"
     },
     "stopService": "Detener servicio",
     "summary": "{{shown}} de los servicios {{total}} en {{device}}",
     "title": "Servicios",
-    "monitorThis": "Monitorear esto"
+    "monitorThis": "Monitorear esto",
+    "startupTypes": {
+      "automatic": "Automático",
+      "automaticDelayed": "Automático (retrasado)",
+      "disabled": "Deshabilitado",
+      "manual": "Manual",
+      "masked": "Enmascarado",
+      "unknown": "Desconocido"
+    }
   },
   "sessionHistory": {
     "columns": {
@@ -698,9 +750,7 @@
       "dateFilterLabel": "Rango de fechas"
     },
     "noSessions": "Sin sesiones",
-    "page": "Página {{current}} de {{total}}",
-    "searchPlaceholder": "Buscar por dispositivo o usuario...",
-    "showing": "Mostrando {{start}} a {{end}} de {{total}}",
+    "searchPlaceholder": "Buscar por nombre del dispositivo...",
     "stats": {
       "averageDuration": "Duración promedio",
       "dataTransferred": "Datos transferidos",
@@ -715,7 +765,7 @@
       "pending": "Pendiente",
       "teardownPending": "Finalizando (esperando al dispositivo)"
     },
-    "subtitle": "Registro de auditoría de acceso remoto",
+    "subtitle": "Sus propias sesiones remotas finalizadas",
     "title": "Historial de sesiones",
     "todayAt": "Hoy {{time}}",
     "types": {
@@ -739,6 +789,10 @@
       "accessRevoked": "Acceso revocado",
       "maxDuration": "Se alcanzó la duración máxima de la sesión",
       "deviceRemoved": "Dispositivo eliminado o reinstalado"
+    },
+    "subtitleAllUsers": "Sesiones remotas finalizadas de todos los usuarios",
+    "errors": {
+      "load": "No se pudieron cargar las sesiones"
     }
   },
   "sessionHistoryPage": {
@@ -764,7 +818,7 @@
       "sessionInformation": "Información de la sesión",
       "timeline": "Línea de tiempo"
     },
-    "subtitle": "Ver y auditar sesiones de acceso remoto",
+    "subtitle": "Consulte las sesiones remotas que ya finalizaron",
     "teardownPending": "Esperando confirmación del dispositivo",
     "title": "Historial de sesiones",
     "viewDevice": "Ver dispositivo",
@@ -788,14 +842,16 @@
       "load": "No se pudo cargar",
       "purge": "No se pudo purgar",
       "restore": "No se pudo restaurar",
-      "unverified": "No se pudo desverificar"
+      "unverified": "No se sabe si el cambio se realizó, y todavía puede realizarse. Revise la lista antes de volver a intentarlo."
     },
     "itemCount": "Cantidad de elementos",
     "loading": "Cargando",
     "permanentlyDelete": "Eliminar permanentemente",
     "restoreSelected": "Restaurar seleccionado ({{count}})",
     "itemCount_one": "elemento {{count}} en la papelera",
-    "itemCount_other": "{{count}} elementos en la papelera"
+    "itemCount_other": "{{count}} elementos en la papelera",
+    "truncated_one": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Al vaciar la papelera se eliminan todos.",
+    "truncated_other": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos. Al vaciar la papelera se eliminan todos."
   },
   "vncViewer": {
     "connect": "Conectar",
@@ -840,7 +896,14 @@
       "invalidTicket": "Respuesta de ticket de túnel no válida",
       "obtainTicket": "No se pudo obtener el ticket del túnel de VNC"
     },
-    "sessionTitle": "Título de la sesión"
+    "sessionTitle": "Título de la sesión",
+    "ended": {
+      "password": "El dispositivo rechazó la contraseña",
+      "refused": "El dispositivo rechazó la conexión",
+      "lost": "Se perdió la conexión con el dispositivo",
+      "passwordHint": "Al reintentar se abre una nueva sesión en la que puede volver a escribir la contraseña.",
+      "hint": "Al reintentar se abre una nueva sesión."
+    }
   },
   "quickSupport": {
     "title": "Soporte rápido",
@@ -886,7 +949,8 @@
       "ready": "Listo para conectar",
       "active": "Sesión en curso",
       "ended": "Sesión finalizada",
-      "expired": "Sesión vencida"
+      "expired": "Sesión vencida",
+      "stale": "No se pudo actualizar el estado. Este es el último conocido; Breeze sigue intentándolo."
     },
     "connect": {
       "waitingForDevice": "El equipo se está inscribiendo. El botón para conectar aparecerá en cuanto esté en línea."
@@ -899,6 +963,7 @@
     },
     "errors": {
       "create": "No se pudo crear la sesión de soporte",
+      "detail": "No se pudo cargar esta sesión de soporte",
       "list": "No se pudieron cargar las sesiones de soporte recientes",
       "notFound": "Esa sesión de soporte ya no está disponible."
     },
@@ -908,7 +973,9 @@
       "columnCreated": "Inicio",
       "columnEnded": "Fin",
       "unlabeled": "Sesión sin etiqueta",
-      "openSession": "Abrir el detalle de la sesión"
+      "openSession": "Abrir el detalle de la sesión",
+      "cut": "Solo se muestran las {{shown}} sesiones más recientes.",
+      "more": "Mostrar más"
     }
   },
   "activeSessionsBanner": {
@@ -928,5 +995,14 @@
     "announcement_one": "{{names}} tiene una sesión en este dispositivo",
     "announcement_other": "{{names}} tienen sesiones en este dispositivo",
     "announcementNone": "Nadie más tiene una sesión en este dispositivo"
+  },
+  "replaceNamesDialog": {
+    "heading_one": "{{count}} nombre ya existe en la carpeta de destino",
+    "heading_other": "{{count}} nombres ya existen en la carpeta de destino",
+    "explanationCopy": "Los archivos reemplazados no se pueden recuperar. Las carpetas pueden combinarse, y entonces también se reemplazan los archivos del mismo nombre que contienen.",
+    "explanationMove": "Los archivos reemplazados no se pueden recuperar. Una carpeta no se mueve sobre una carpeta existente con el mismo nombre.",
+    "explanationUpload": "Los archivos reemplazados no se pueden recuperar.",
+    "replace": "Reemplazar",
+    "skip": "Omitir estos"
   }
 }

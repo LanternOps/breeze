@@ -1079,6 +1079,9 @@ importers:
       '@breeze/extension-web-sdk':
         specifier: workspace:*
         version: link:../../packages/extension-web-sdk
+      '@breeze/remote-desktop-ui':
+        specifier: workspace:*
+        version: link:../../packages/remote-desktop-ui
       '@fontsource/barlow-condensed':
         specifier: ^5.3.0
         version: 5.3.0

@@ -81,7 +81,8 @@
     "deleteConfirmTitle": "Excluir este rascunho?",
     "deleteConfirmMessage": "O rascunho é removido permanentemente. Isso não pode ser desfeito.",
     "deleteHasHistory": "Este fluxo foi ativado ou movido de um job, então não pode mais ser excluído. Desative-o em vez disso.",
-    "deleteHasHistoryLink": "Abrir o job"
+    "deleteHasHistoryLink": "Abrir o job",
+    "deleteVersionConflict": "Alguém alterou este fluxo nesse meio-tempo, por isso ele não foi excluído. Ele foi recarregado: revise-o e exclua-o novamente se ainda quiser."
   },
   "flowRecord": {
     "object": "fluxo",
@@ -204,7 +205,6 @@
     "eventScope": "Fluxos por evento reagem aos eventos da plataforma, seja qual for a causa, inclusive ações de pessoas, de outros fluxos ou de automações. Confira o filtro do gatilho antes de ativar.",
     "missingPermissions": "Faltam a você permissões de que as etapas deste fluxo precisam:",
     "eventNotDurable": "A entrega de eventos não é durável neste servidor, então fluxos por evento não podem ser ativados no momento.",
-    "forEachConcurrency": "Etapas repetidas para cada item processam um item por vez.",
     "confirm": "Ativar fluxo",
     "tier3Heading": "Etapas que precisam de aprovação",
     "noTier3": "Nenhuma etapa deste fluxo precisa de aprovação.",

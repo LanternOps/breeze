@@ -5,7 +5,9 @@ const { policyHeldMock, keptMock } = vi.hoisted(() => ({
   keptMock: vi.fn(),
 }));
 
+const execute = vi.hoisted(() => vi.fn());
 vi.mock('../db', () => ({
+  db: {execute},
   withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 vi.mock('./erasureBackupLegalHold', () => ({
@@ -44,6 +46,17 @@ describe('resolveRetentionBlockers', () => {
     });
     expect(policyHeldMock).toHaveBeenCalledTimes(1);
     expect(keptMock).not.toHaveBeenCalled();
+  });
+
+  it('looks up all expired seed pins in one read and returns when protection began', async () => {
+    const since = new Date('2026-01-01T00:00:00Z');
+    execute.mockResolvedValueOnce([{id: 'old', protectedSince: since}]);
+    const row = {deviceId: 'device-1', configId: null, timestamp: new Date(0), expiresAt: new Date(1)};
+    const result = await resolveRetentionBlockers(ORG_ID, ['device-1'], {
+      listedSnapshots: [{...row, id: 'old'}, {...row, id: 'other'}],
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({seedProtectedSince: new Map([['old', since.toISOString()]])});
   });
 
   it('answers null when a read fails', async () => {

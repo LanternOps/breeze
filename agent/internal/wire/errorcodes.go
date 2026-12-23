@@ -48,7 +48,8 @@ const (
 	// verify before clearing it.
 	ErrCodeDirectoryTooLarge CommandErrorCode = "directory_too_large"
 	// ErrCodeCopyIntoSelf: a directory copy whose destination is inside its
-	// source, or a copy or move of a file onto itself (under any of its names).
+	// source, a copy or move of a file onto itself (under any of its names), or
+	// one that would replace the folder its source lies in.
 	ErrCodeCopyIntoSelf CommandErrorCode = "copy_into_self"
 	// ErrCodeTrashMetadataTooLarge: a trash item's metadata exceeds its cap.
 	ErrCodeTrashMetadataTooLarge CommandErrorCode = "trash_metadata_too_large"

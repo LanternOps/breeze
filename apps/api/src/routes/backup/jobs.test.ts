@@ -408,6 +408,19 @@ describe('backup jobs routes', () => {
     }));
   });
 
+  it.each([
+    {status: 'checkpointed', laterSeries: true},
+    {status: 'failed', autoRefusal: 'parent_mismatch', errorLog: 'Server explanation'},
+  ])('passes $status details through both job reads', async fields => {
+    permissionsState = undefined;
+    const rows = [{job: makeJob(fields), siteId: null}];
+    selectMock.mockReturnValueOnce(makeSelectChain(rows)).mockReturnValueOnce(makeSelectChain(rows));
+    expect((await (await app.request('/jobs')).json()).data[0]).toMatchObject(fields);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(await (await app.request(`/jobs/${JOB_ID}`)).json()).toMatchObject(fields);
+    expect(selectMock.mock.calls[0]![0].job).toMatchObject({laterSeries: expect.anything(), autoRefusal: expect.anything()});
+  });
+
   it('keeps unrestricted job list behavior unchanged', async () => {
     permissionsState = undefined;
     const jobsChain = makeSelectChain([

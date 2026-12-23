@@ -502,10 +502,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   const [cursorStreamActive, setCursorStreamActive] = useState(false);
   const [monitors, setMonitors] = useState<Array<{ index: number; name: string; width: number; height: number; isPrimary: boolean }>>([]);
   const [activeMonitor, setActiveMonitor] = useState(0);
-  // Multi-display picker is a hidden feature (remote_multi_monitor): the server lists it in the connect
-  // exchange's previewFeatures. Absent (older API) means hidden, and the display list is never requested.
-  const [multiMonitorAvailable, setMultiMonitorAvailable] = useState(false);
-  const multiMonitorAvailableRef = useRef(false);
   const [sessions, setSessions] = useState<Array<{ sessionId: number; username: string; state: string; type: string; helperConnected: boolean }>>([]);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(
     params.mode === 'desktop' ? (params.targetSessionId ?? null) : null
@@ -1193,6 +1189,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     reliableInput.detach();
     webrtcRef.current = sessionWrapper;
     setWebrtcEpoch((e) => e + 1);
+    // A new session starts on display 0, and its own channel fills the picker (#15083).
+    setMonitors([]);
+    setActiveMonitor(0);
 
     // Reduce input lag under loss: coalesce mouse moves, avoid unbounded buffering.
     try {
@@ -1725,8 +1724,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
             setHostname(params.hostname);
             host.setTitle(params.hostname);
           }
-          multiMonitorAvailableRef.current = false;
-          setMultiMonitorAvailable(false);
           await connectDesktop(params.auth);
           return;
         }
@@ -1765,9 +1762,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         if (exchange.osType) {
           setRemoteOs(exchange.osType);
         }
-        const multiMonitor = exchange.previewFeatures?.includes('remote_multi_monitor') ?? false;
-        multiMonitorAvailableRef.current = multiMonitor;
-        setMultiMonitorAvailable(multiMonitor);
 
         await connectDesktop(authParams);
       } catch (err) {
@@ -2027,7 +2021,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 	    if (!ch) return;
 
 	    const onOpen = () => {
-	      if (multiMonitorAvailableRef.current) ch.send(JSON.stringify({ type: 'list_monitors' }));
+	      ch.send(JSON.stringify({ type: 'list_monitors' }));
 	      ch.send(JSON.stringify({ type: 'list_sessions' }));
 	      // Ask what this agent can do with pasted text. An agent that predates
 	      // type_text has no case for this and no default branch, so it simply
@@ -2036,18 +2030,21 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 	      syncInputCaps();
 	      ch.send(JSON.stringify({ type: 'input_capabilities' }));
 	    };
+    // This listener outlives its session until React runs the cleanup below; the
+    // display picker must not take a late message from the old channel (#15083).
+    const isCurrentChannel = () => webrtcRef.current?.controlChannel === ch;
     const onMessage = (e: MessageEvent) => {
       try {
         const msg = JSON.parse(e.data);
         switch (msg.type) {
           case 'monitors':
-            if (Array.isArray(msg.monitors)) setMonitors(msg.monitors);
+            if (Array.isArray(msg.monitors) && isCurrentChannel()) setMonitors(msg.monitors);
             break;
           case 'sessions':
             if (Array.isArray(msg.sessions)) setSessions(msg.sessions);
             break;
           case 'monitor_switched':
-            setActiveMonitor(msg.index ?? 0);
+            if (isCurrentChannel()) setActiveMonitor(msg.index ?? 0);
             // Carries the new geometry epoch (and reset epoch) for input.
             reliableInput.onControlMessage(msg);
             // A resolution change holds pointer input until the new size
@@ -2381,7 +2378,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     // Not delivered, but not a fault either: no "connection down" notice.
     if (suppressedByViewOnly(event, viewOnlyRef.current)) return false;
     if (inputBlocked()) return false;
-    const send = getInputSender();
+    // A WebSocket that has closed takes nothing, also before its close is reported.
+    const closed = transportRef.current === 'websocket' && wsRef.current?.inputChannel.readyState === 'closed';
+    const send = closed ? null : getInputSender();
     if (!send) {
       // Pointer motion is disposable; a dropped click or keystroke is not, and
       // the operator should know it went nowhere.
@@ -3146,7 +3145,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   }, []);
 
   const handleSwitchMonitor = useCallback((index: number) => {
-    if (!multiMonitorAvailableRef.current) return;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
@@ -3683,7 +3681,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         vncSwitchAllowed={host.transports.vncSwitch}
         onSwitchTransport={(target) => switchTransport(target, 'user')}
         capabilities={capabilities}
-        multiMonitorAvailable={multiMonitorAvailable}
         viewOnly={viewOnly}
         onViewOnlyChange={handleViewOnlyChange}
         viewScaling={viewScaling}
