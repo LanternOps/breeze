@@ -155,29 +155,37 @@
       "pending": "Beklemede"
     }
   },
+  "alertFilters": {
+    "category": "Uyarı",
+    "ofDevice": "Cihaz: {{name}}",
+    "search": "Uyarılarda ara",
+    "searchIs": "Arama: {{text}}",
+    "searchTooLong": "Arama metni çok uzun. En fazla {{max}} karakter kullanın.",
+    "fields": {
+      "aiNoise": "Yapay zekânın gürültü olarak işaretledikleri"
+    },
+    "aiNoiseHidden": "gizli",
+    "deviceIs": "Cihaz: {{name}}",
+    "defaultStatus": "Kapatılan uyarılar gizlidir. Görmek için Duruma göre filtreleyin.",
+    "saveAsGroup": "Cihaz koşullarını grup olarak kaydet",
+    "saveAsGroupTitle": "Bu filtrenin cihaz koşullarını bir cihaz grubu olarak kaydeder",
+    "sitesFailed": "Siteler yüklenemedi",
+    "devicePicker": {
+      "search": "Cihaz ara",
+      "none": "Eşleşen cihaz yok",
+      "failed": "Cihazlar yüklenemedi"
+    },
+    "refused": {
+      "nested": "Uyarıyla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
+      "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "tooLong": "Cihaz koşulları gönderilemeyecek kadar uzun. Bazılarını kaldırın veya grup olarak kaydedin.",
+      "devicesRead": "Cihaza göre filtreleme izniniz yok",
+      "timeRange": "Bu zaman aralığı kullanılamaz",
+      "notHere": "Uyarılar listesi buna göre filtrelenemez"
+    }
+  },
   "alertList": {
-    "searchAlerts": "Arama uyarıları...",
-    "filters": "Filtreler",
     "of": "arasında",
-    "allStatus": "Tüm Durumlar",
-    "active": "Aktif",
-    "acknowledged": "Onaylandı",
-    "resolved": "Çözüldü",
-    "suppressed": "Bastırıldı",
-    "dismissed": "Görevden alındı",
-    "allSeverity": "Tüm Önem Derecesi",
-    "critical": "Kritik",
-    "high": "Yüksek",
-    "medium": "Orta",
-    "low": "Düşük",
-    "info": "Bilgi",
-    "allDevices": "Tüm Cihazlar",
-    "allTime": "Tüm Zamanlar",
-    "lastHour": "Son Saat",
-    "last24h": "Son 24 saat",
-    "last7Days": "Son 7 Gün",
-    "last30Days": "Son 30 Gün",
-    "clearAll": "Tümünü temizle",
     "selected": "seçildi",
     "bulkActions": "Toplu İşlemler",
     "acknowledge": "Teşekkür ederim",
@@ -229,11 +237,7 @@
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
       "dismissed": "Görevden alındı"
-    },
-    "filterStatusLabel": "Durum filtresi",
-    "filterSeverityLabel": "Önem derecesi filtresi",
-    "filterDeviceLabel": "Cihaz filtresi",
-    "filterDateRangeLabel": "Tarih aralığı filtresi"
+    }
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Uyarı kuralı yükleniyor...",

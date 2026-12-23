@@ -44,6 +44,8 @@ export interface SiteFromHashOptions {
    * it does on every page that does not opt in.
    */
   keepAcrossOrgSwitch?: (hash: string) => string | null;
+  /** Asks `keepAcrossOrgSwitch` also for a hash that names no site: a page has one kept hash, and this hook owns it. */
+  keepWithoutSite?: boolean;
 }
 
 export interface SiteFromHash {
@@ -131,7 +133,7 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
       keepHashAcrossOrgSwitch(() => {
         const hash = currentHash();
         const site = latest.current.parse(hash);
-        const kept = site ? (latest.current.keepAcrossOrgSwitch?.(hash) ?? null) : null;
+        const kept = site || latest.current.keepWithoutSite ? (latest.current.keepAcrossOrgSwitch?.(hash) ?? null) : null;
         if (site && kept) keptByUserSwitch = site;
         return kept;
       }),

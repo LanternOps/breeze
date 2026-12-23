@@ -62,7 +62,7 @@ interface Props {
   /** The item being edited, or null to create a new one. */
   item: CatalogItem | null;
   onClose: () => void;
-  /** Called after a fully-successful save (item + components) so the host reloads. */
+  /** Called once the item is stored, and again after its prices and components, so the host reloads. */
   onSaved: () => void;
 }
 
@@ -78,6 +78,9 @@ function bundleFriendly(code: string): string | undefined {
     default: return undefined;
   }
 }
+
+/** The API's default for an item that is created without `taxable` (`createCatalogItemSchema`). */
+const NEW_ITEM_TAXABLE = true;
 
 const samePrices = (rows: PriceDraft[], base: PriceBookEntry[]) =>
   rows.length === base.length && rows.every((r, i) => r.currencyCode === base[i]?.currencyCode && r.unitPrice === base[i]?.unitPrice);
@@ -153,6 +156,12 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   const [costBasis, setCostBasis] = useState('');
   const [costCurrency, setCostCurrency] = useState('');
   const [isBundle, setIsBundle] = useState(false);
+  // `baseTaxable` is what the server has, or would give a new item: only another value is sent.
+  const [taxable, setTaxable] = useState(NEW_ITEM_TAXABLE);
+  const [baseTaxable, setBaseTaxable] = useState(NEW_ITEM_TAXABLE);
+  // Since the drawer opened: whether the box was used, and whether the item was saved.
+  const taxableTouched = useRef(false);
+  const itemSaved = useRef(false);
   const [components, setComponents] = useState<ComponentDraft[]>([]);
   const [componentNames, setComponentNames] = useState<Record<string, string>>({});
   const [detailLoading, setDetailLoading] = useState(false);
@@ -221,6 +230,12 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       // A retry must not take back a price typed while the detail was missing.
       setPriceRows((rows) => (samePrices(rows, basePricesRef.current) ? detailPrices : rows));
       setBasePrices(detailPrices);
+      // The row of the list can be older than the item, and this answer older than a save.
+      const storedTaxable = body.data.item?.taxable;
+      if (storedTaxable !== undefined && !itemSaved.current) {
+        if (!taxableTouched.current) setTaxable(storedTaxable);
+        setBaseTaxable(storedTaxable);
+      }
       setDetailError(null);
       setDetailLoadFailed(false);
       setDetailLoading(false);
@@ -232,6 +247,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   // ---- hydrate form when opened -------------------------------------------
   useEffect(() => {
     if (!open) return;
+    taxableTouched.current = false;
+    itemSaved.current = false;
     setCommittedId(null);
     setSaving(false);
     setEnrichment(null);
@@ -257,6 +274,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       setCostBasis(item.costBasis ?? '');
       setCostCurrency(item.costCurrency ?? '');
       setIsBundle(item.isBundle);
+      setTaxable(item.taxable);
+      setBaseTaxable(item.taxable);
       setComponents([]);
       setComponentNames({});
       // Existing items carry sub-resources (bundle components + per-org price
@@ -277,6 +296,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       setCostBasis('');
       setCostCurrency('');
       setIsBundle(false);
+      setTaxable(NEW_ITEM_TAXABLE);
+      setBaseTaxable(NEW_ITEM_TAXABLE);
       setComponents([]);
       setComponentNames({});
       detailSeq.current += 1;
@@ -577,6 +598,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       costBasis: costBasis.trim() ? Number(costBasis) : null,
       costCurrency: costCurrency || partnerCurrency,
       isBundle,
+      ...(taxable !== baseTaxable ? { taxable } : {}),
       // Persist AI provenance only for auto-filled new items (enrichment resets
       // to null when the drawer opens for an existing item). A bundle-retry PATCH
       // may still carry it, which is fine — the item was just created this session.
@@ -584,6 +606,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
     };
 
     setSaving(true);
+    let moreSaved = false;
     try {
       const targetId = effectiveId;
       // Create carries the whole price book in the POST (no deprecated
@@ -598,6 +621,10 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       const savedId = saved.data.id;
       // Remember the id so a component-step retry edits rather than re-creates.
       if (!editId) setCommittedId(savedId);
+      setBaseTaxable(taxable);
+      itemSaved.current = true;
+      // The item is stored now, whatever becomes of its prices and components.
+      onSaved();
 
       if (targetId) {
         // Upserts first, removals last, so the item never transiently loses its
@@ -612,6 +639,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             errorFallback: t('catalogItemEditorDrawer.priceCouldNotBeSavedRetry', { currency: row.currencyCode }),
             onUnauthorized: UNAUTHORIZED,
           });
+          moreSaved = true;
           setBasePrices((cur) => [
             ...cur.filter((p) => p.currencyCode !== row.currencyCode),
             { currencyCode: row.currencyCode, unitPrice: row.unitPrice.toFixed(2) },
@@ -625,6 +653,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             errorFallback: t('catalogItemEditorDrawer.priceCouldNotBeRemovedRetry', { currency: base.currencyCode }),
             onUnauthorized: UNAUTHORIZED,
           });
+          moreSaved = true;
           setBasePrices((cur) => cur.filter((p) => p.currencyCode !== base.currencyCode));
         }
       } else {
@@ -642,6 +671,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
           friendly: bundleFriendly,
           onUnauthorized: UNAUTHORIZED,
         });
+        moreSaved = true;
       }
 
       showToast({
@@ -650,14 +680,14 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
           : t('catalogItemEditorDrawer.itemCreated', { name: body.name }),
         type: 'success'
       });
-      onSaved();
+      if (moreSaved) onSaved();
       onClose();
     } catch (err) {
       handleActionError(err, 'Save failed. Retry.');
     } finally {
       setSaving(false);
     }
-  }, [saving, name, description, pricesValid, priceRows, basePrices, partnerCurrency, isBundle, detailLoadFailed, components, itemType, billingType, billingFrequency, commitmentTermMonths, sku, costBasis, costCurrency, enrichment, effectiveId, editId, onSaved, onClose]);
+  }, [saving, name, description, pricesValid, priceRows, basePrices, partnerCurrency, isBundle, taxable, baseTaxable, detailLoadFailed, components, itemType, billingType, billingFrequency, commitmentTermMonths, sku, costBasis, costCurrency, enrichment, effectiveId, editId, onSaved, onClose]);
 
   // Auto-fill a NEW item from the web: fill the fields this form actually edits
   // (name + type) and stash provenance. Price is never auto-set — the button shows
@@ -985,6 +1015,30 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                     : '—'}
             </span>
           </div>
+
+          <label className="flex items-center gap-2.5 rounded-md border px-3 py-2.5 text-sm">
+            <input
+              type="checkbox"
+              checked={taxable}
+              onChange={(e) => {
+                taxableTouched.current = true;
+                setTaxable(e.target.checked);
+              }}
+              aria-describedby="catalog-form-taxable-hint"
+              className="h-4 w-4"
+              data-testid="catalog-form-taxable"
+            />
+            <span>
+              <span className="font-medium">{t('catalogItemEditorDrawer.taxable')}</span>
+              <span
+                id="catalog-form-taxable-hint"
+                className="block text-xs text-muted-foreground"
+                data-testid="catalog-form-taxable-hint"
+              >
+                {isBundle ? t('catalogItemEditorDrawer.taxableBundleHint') : t('catalogItemEditorDrawer.taxableHint')}
+              </span>
+            </span>
+          </label>
 
           {/* Product image (#5) — manual upload, shown on quotes */}
           {canWrite && (

@@ -49,6 +49,39 @@ describe('filter codec', () => {
   });
 });
 
+describe('device conditions on another object\'s list', () => {
+  const custom = (field: string) => ({ field, operator: 'equals', value: '4' });
+  const link = (filter: unknown) => `#filters=${encodeListFilter(filter as FilterConditionGroup)}`;
+
+  it('reads device.custom.<key>', () => {
+    const filter = {
+      operator: 'AND',
+      conditions: [
+        custom('status'),
+        { operator: 'OR', conditions: [custom('device.custom.rack_no'), custom('custom.rack_no'), custom('device.osType')] },
+      ],
+    };
+    expect(parseListHash(link(filter))).toMatchObject({ filter });
+    expect(parseListHash(link(filter)).unreadableFilter).toBeUndefined();
+  });
+
+  it('writes it: an edit with such a condition is not taken for a row still being built', () => {
+    const { result } = renderHook(() => useListHashState());
+    const filter = { operator: 'AND', conditions: [custom('device.custom.rack_no')] } as unknown as FilterConditionGroup;
+    act(() => result.current.update({ filter }));
+    expect(parseListHash(window.location.hash).filter).toEqual(filter);
+  });
+
+  it.each(['device.custom.', 'device.custom.Rack', 'device.custom.9a', 'device.custom.a b', 'device.rack_no', 'device.device.custom.rack_no'])(
+    'still refuses a malformed key: %s',
+    (field) => {
+      const hash = link({ operator: 'AND', conditions: [custom('status'), custom(field)] });
+      expect(parseListHash(hash).filter).toBeNull();
+      expect(parseListHash(hash).unreadableFilter).toBe(hash.slice('#filters='.length));
+    },
+  );
+});
+
 describe('parse / write', () => {
   it('round trips every key', () => {
     expect(parseListHash(writeListHash('', FULL))).toEqual(FULL);

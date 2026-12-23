@@ -155,33 +155,37 @@
       "pending": "Pending"
     }
   },
+  "alertFilters": {
+    "category": "Alert",
+    "ofDevice": "Device: {{name}}",
+    "search": "Search alerts",
+    "searchIs": "Search: {{text}}",
+    "searchTooLong": "The search text is too long. Use at most {{max}} characters.",
+    "fields": {
+      "aiNoise": "AI-flagged noise"
+    },
+    "aiNoiseHidden": "hidden",
+    "deviceIs": "Device is {{name}}",
+    "defaultStatus": "Dismissed alerts are hidden. Filter by Status to see them.",
+    "saveAsGroup": "Save device conditions as group",
+    "saveAsGroupTitle": "Saves the device conditions of this filter as a device group",
+    "sitesFailed": "Sites could not be loaded",
+    "devicePicker": {
+      "search": "Search devices",
+      "none": "No devices match",
+      "failed": "Devices could not be loaded"
+    },
+    "refused": {
+      "nested": "Conditions on the alert can only be joined with AND, outside a group",
+      "twice": "The list takes one condition on this field",
+      "tooLong": "The device conditions are too long to send. Remove some, or save them as a group.",
+      "devicesRead": "You do not have permission to filter by device",
+      "timeRange": "This time range cannot be used",
+      "notHere": "The Alerts list cannot be filtered by this"
+    }
+  },
   "alertList": {
-    "searchAlerts": "Search alerts...",
-    "filters": "Filters",
     "of": "of",
-    "allStatus": "All Status",
-    "filterStatusLabel": "Status",
-    "active": "Active",
-    "acknowledged": "Acknowledged",
-    "resolved": "Resolved",
-    "suppressed": "Suppressed",
-    "dismissed": "Dismissed",
-    "allSeverity": "All Severity",
-    "filterSeverityLabel": "Severity",
-    "critical": "Critical",
-    "high": "High",
-    "medium": "Medium",
-    "low": "Low",
-    "info": "Info",
-    "allDevices": "All Devices",
-    "filterDeviceLabel": "Device",
-    "allTime": "All Time",
-    "filterDateRangeLabel": "Date range",
-    "lastHour": "Last Hour",
-    "last24h": "Last 24h",
-    "last7Days": "Last 7 Days",
-    "last30Days": "Last 30 Days",
-    "clearAll": "Clear all",
     "selected": "selected",
     "bulkActions": "Bulk Actions",
     "acknowledge": "Acknowledge",

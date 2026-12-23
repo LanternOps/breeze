@@ -1,16 +1,17 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
+import { encodeAlertsHash } from './alertsHash';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) => select({ user: { canManagePartnerWide: true } }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => <div data-testid="device-filter-stub" /> }));
 vi.mock('../remediation/RemediationSuggestionsPanel', () => ({ default: () => null }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
@@ -38,7 +39,7 @@ function route(detail: unknown, tickets: Response | unknown = { data: [] }, list
     if (url.startsWith('/alerts?')) return Promise.resolve(json({ data: [listRow] }));
     if (url === `/alerts/${ID}`) return Promise.resolve(json(detail));
     if (url === `/alerts/${ID}/tickets`) return Promise.resolve(tickets instanceof Object && 'ok' in (tickets as object) ? (tickets as Response) : json(tickets));
-    if (url.startsWith('/devices/options?')) return Promise.resolve(json({ data: [] }));
+    if (url.startsWith('/devices/options?')) return Promise.resolve(json({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '2026-08-24T16:00:00Z' } }));
     if (url === '/config/ml-feature-flags') return Promise.resolve(json({}));
     return Promise.resolve(json({ data: [] }));
   });
@@ -102,6 +103,47 @@ it('renders workload list and drawer subjects without device links or filters', 
   fireEvent.click((await screen.findByText(`${workload.subjectName} failed`)).closest('tr')!);
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup');
-  expect(screen.queryByTestId('device-filter-stub')).toBeNull();
+  await waitFor(() => expect(screen.queryByTestId('device-group-menu-button')).toBeNull());
+  fireEvent.click(screen.getByTestId('alert-filter-add'));
+  expect(screen.getByTestId('alert-filter-field-status')).toBeInTheDocument();
+  expect(document.querySelector('[data-testid^="alert-filter-field-device"]')).toBeNull();
   expect(container.querySelector('a[href*="/devices/"]')).toBeNull();
+});
+
+
+describe('the drawer and the filter in the hash (#14888)', () => {
+  const FILTER = encodeAlertsHash({ status: ['active'] });
+  const listReads = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/alerts?')).length;
+  const go = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  beforeEach(() => { h.mode = 'native'; fetchMock.mockReset(); route({ ...row, notifications: [] }); });
+  afterEach(() => { window.location.hash = ''; });
+
+  it('opening an alert keeps the filter in the hash, and closing it returns to the same filter', async () => {
+    window.location.hash = FILTER;
+    render(<AlertsPage />);
+    fireEvent.click((await screen.findByText(row.title)).closest('tr')!);
+    await screen.findByRole('dialog');
+    expect(window.location.hash).toBe(FILTER);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.hash).toBe(FILTER);
+    expect(screen.getByTestId('alert-filter-chip-status')).toBeInTheDocument();
+    expect(listReads()).toBe(1);
+  });
+
+  it.each([
+    ['without a filter', `#${ID}`, ''],
+    ['with a filter', `#${ID}&${FILTER.slice(1)}`, FILTER],
+    ['with an old filter', `#${ID}&status=active`, FILTER],
+  ])('opens the alert, with and without a filter: %s', async (_name, hash, after) => {
+    window.location.hash = hash;
+    render(<AlertsPage />);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(row.title);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.hash).toBe(after);
+    // The same link opens it again.
+    go(hash);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(row.title);
+  });
 });

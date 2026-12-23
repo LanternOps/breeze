@@ -61,9 +61,9 @@ export function FilterBar({
       quickFilters.filter(
         (chip) =>
           !hiddenFields?.includes(chip.condition.field) &&
-          (quickFilterOn(filter, chip) || mayOffer(supports, filter, toggleQuickFilter(filter, chip, quickFilters))),
+          (quickFilterOn(filter, chip, lookup.holdsOne) || mayOffer(supports, filter, toggleQuickFilter(filter, chip, quickFilters, lookup.holdsOne))),
       ),
-    [quickFilters, hiddenFields, filter, supports],
+    [quickFilters, hiddenFields, filter, supports, lookup],
   );
 
   // A cleared search box starts again, with nothing waiting in it.
@@ -82,15 +82,15 @@ export function FilterBar({
   const [said, setSaid] = useState({ n: 0, text: '' });
   const say = (text: string) => setSaid((prev) => ({ n: prev.n + 1, text }));
 
-  const normalize = (next: FilterConditionGroup | null) =>
-    mergeChoices(next, (key) => lookup.get(key)?.operators.includes('in') === true);
+  const normalize = (before: FilterConditionGroup | null, next: FilterConditionGroup | null) =>
+    mergeChoices(before, next, (key) => lookup.holdsOne(key) && lookup.get(key)?.operators.includes('in') === true);
   const textOf = (condition: FilterCondition): string => {
     const field = lookup.get(condition.field);
     return field ? (describe?.(field, condition) ?? conditionText(field, condition)) : condition.field;
   };
 
   const add = (condition: FilterCondition) => {
-    state.setFilter(normalize(dropOrphans(filter, withCondition(filter, condition), quickFilters)));
+    state.setFilter(normalize(filter, dropOrphans(filter, withCondition(filter, condition, lookup.holdsOne), quickFilters, lookup.holdsOne)));
     say(t('filterBar.announce.added', { filter: textOf(condition) }));
   };
   const startAdding = (field: FilterFieldDefinition) => {
@@ -101,9 +101,9 @@ export function FilterBar({
     else setStarted({ condition, on: filterKey });
   };
   const toggle = (chip: QuickFilter) => {
-    const next = toggleQuickFilter(filter, chip, quickFilters);
-    state.setFilter(normalize(next));
-    say(quickFilterOn(next, chip) ? t('filterBar.announce.added', { filter: textOf(chip.condition) }) : t('filterBar.announce.removed'));
+    const next = toggleQuickFilter(filter, chip, quickFilters, lookup.holdsOne);
+    state.setFilter(normalize(filter, next));
+    say(quickFilterOn(next, chip, lookup.holdsOne) ? t('filterBar.announce.added', { filter: textOf(chip.condition) }) : t('filterBar.announce.removed'));
   };
   const clear = () => {
     setStarted(null);
@@ -191,7 +191,7 @@ export function FilterBar({
           {search && <SearchBox key={clears} value={state.search} onChange={state.setSearch} scope={search.scope} wait={search.wait} testId={idOf('search')} />}
           {search && chips.length > 0 && <div className="hidden h-5 w-px shrink-0 bg-border sm:block" aria-hidden="true" />}
           {chips.length > 0 ? (
-            <ChipStrip chips={chips} filter={filter} onToggle={toggle} idOf={idOf} />
+            <ChipStrip chips={chips} filter={filter} holdsOne={lookup.holdsOne} onToggle={toggle} idOf={idOf} />
           ) : (
             <div className="hidden flex-1 sm:block" />
           )}
@@ -238,7 +238,7 @@ export function FilterBar({
           }}
           valueFooter={valueFooter}
           conditionEditor={conditionEditor}
-          onEdit={(next) => state.setFilter(normalize(next))}
+          onEdit={(next) => state.setFilter(normalize(filter, next))}
           onRemove={(next) => {
             state.setFilter(next);
             say(t('filterBar.announce.removed'));

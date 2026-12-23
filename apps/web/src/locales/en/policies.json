@@ -766,7 +766,11 @@
         "noneAvailable": "None available",
         "noMatches": "No matches",
         "failedToLoadHttp": "Failed to load (HTTP {{status}})",
-        "partial": "Shows {{shown}} of {{total}}. The search looks only at these."
+        "partial": "The first {{shown}} of {{total}} are here. The search looks only at these.",
+        "shownOfAll": "Shows {{shown}} of {{total}}. Type to search all of them.",
+        "shownOfMatches": "Shows {{shown}} of {{total}} matches.",
+        "listMoved": "The list changed while it was read. Some entries may be missing.",
+        "showMore": "Show more"
       },
       "maintenanceTab": {
         "once": "Once",
@@ -970,6 +974,7 @@
         "selectAPolicy": "Select a policy...",
         "clearSelection": "Clear selection",
         "allOrgs": "All orgs",
+        "otherOrg": "another organization",
         "currentChoiceKept": "The current choice is kept.",
         "partial": "Shows {{shown}} of {{total}} policies. The others cannot be chosen here."
       },
@@ -1448,6 +1453,7 @@
       },
       "storedChoice": {
         "notInList": "Stored choice, not in this list",
+        "notInFirst": "Stored choice {{id}}, not in the first {{shown}}",
         "nameNotRead": "Stored choice, its name could not be read"
       }
     },
