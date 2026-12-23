@@ -21,9 +21,11 @@ const selectionComplete = "selection_complete"
 // positive walk match protects even an upload that never got admitted.
 type seedReconcile struct {
 	names                      *autoSelection
-	emptyRoot, replacedRoot    string
+	emptyRoot                  string
+	replacedRoots, both        namedSample
 	keptSkipped                bool
 	keptSpellings              map[string]bool // spellings without an answer that still have entries
+	otherVolume                map[string]bool // labels of the folders with a changed volume in them
 	volumes                    seedinventory.VolumeLog
 	evidence, emission, folded *extsort.Sorter
 	remaining                  int64
@@ -74,6 +76,8 @@ const (
 	skippedExact
 	skippedPrefix
 	respelledPath // the slice holds it under the selected name of its folder
+	settledPath   // an old file or link, but this slice holds something below it
+	onlyFolders   // below a file that stays, there are only entries of folders
 )
 
 func (r *seedReconcile) mark(name string, kind byte) error {
@@ -126,11 +130,16 @@ func (r *seedReconcile) presence(ctx context.Context) (func(string) (byte, error
 		})
 	})
 	row, ok := next()
-	var exact, prefix string
+	var exact, prefix, file string // folder entries below file do not stay
 	var kind byte
 	return func(key string) (byte, error) {
 		for ok && string(walkKey(row)) <= key {
 			name := string(walkKey(row))
+			if row[len(row)-1] == onlyFolders {
+				file = name
+				row, ok = next()
+				continue
+			}
 			if exact != name {
 				exact, kind = name, absentPath
 			}
@@ -148,6 +157,9 @@ func (r *seedReconcile) presence(ctx context.Context) (func(string) (byte, error
 			return unknownPrefix, readErr
 		}
 		if key == exact {
+			if file != "" && strings.HasPrefix(key, file) {
+				return settledPath, readErr
+			}
 			return kind, readErr
 		}
 		return absentPath, readErr

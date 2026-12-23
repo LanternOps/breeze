@@ -2497,7 +2497,8 @@
           "title": "Titre",
           "source": "Source",
           "severity": "Gravité",
-          "detected": "Détecté"
+          "detected": "Détecté",
+          "device": "Appareil"
         },
         "status": {
           "detected": "détecté",
@@ -2512,7 +2513,8 @@
         "promoteFromEdr": "Promouvoir du point de vue EDR",
         "pagination": "Page {{page}} de {{totalPages}} ({{total}} total)",
         "previous": "Précédent",
-        "genericEdrProvider": "Fournisseur EDR"
+        "genericEdrProvider": "Fournisseur EDR",
+        "anAffectedDevice": "Un appareil concerné"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2558,8 +2560,15 @@
           "empty": "Aucune preuve recueillie.",
           "collectedBy": "Recueilli par",
           "hash": "Hachch"
+        },
+        "affectedDevices": {
+          "heading": "Appareils concernés que vous pouvez voir ({{total}})",
+          "none": "Aucun appareil concerné que vous puissiez voir pour cet incident.",
+          "shownOfTotal": "Affichage de {{shown}} sur {{total}}",
+          "showMore": "Afficher plus"
         }
-      }
+      },
+      "deviceNameUnavailable": "Appareil {{id}} (nom non disponible)"
     },
     "logs": {
       "LogSearch": {

@@ -2497,7 +2497,8 @@
           "title": "Title",
           "source": "Source",
           "severity": "Severity",
-          "detected": "Detected"
+          "detected": "Detected",
+          "device": "Device"
         },
         "status": {
           "detected": "detected",
@@ -2512,7 +2513,8 @@
         "promoteFromEdr": "Promote from the EDR view",
         "pagination": "Page {{page}} of {{totalPages}} ({{total}} total)",
         "previous": "Previous",
-        "genericEdrProvider": "EDR provider"
+        "genericEdrProvider": "EDR provider",
+        "anAffectedDevice": "An affected device"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2558,8 +2560,15 @@
           "empty": "No evidence collected.",
           "collectedBy": "Collected By",
           "hash": "Hash"
+        },
+        "affectedDevices": {
+          "heading": "Affected devices you can see ({{total}})",
+          "none": "There is no affected device that you can see for this incident.",
+          "shownOfTotal": "Showing {{shown}} of {{total}}",
+          "showMore": "Show more"
         }
-      }
+      },
+      "deviceNameUnavailable": "Device {{id}} (name not available)"
     },
     "logs": {
       "LogSearch": {
