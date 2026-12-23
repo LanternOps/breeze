@@ -38,6 +38,12 @@ const (
 	winWheelDelta = 120
 )
 
+// winSignedMetric reads a GetSystemMetrics result as the C int it is. The
+// virtual screen starts at a negative position when a display sits left of or
+// above the primary one, and a syscall result does not promise to carry the
+// sign above bit 31.
+func winSignedMetric(r uintptr) int { return int(int32(uint32(r))) }
+
 // winMouseButton is the dwFlags for press and release plus the mouseData an
 // X button needs (zero for the others).
 type winMouseButton struct {

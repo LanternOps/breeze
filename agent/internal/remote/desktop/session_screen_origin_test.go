@@ -10,11 +10,11 @@ import (
 
 func TestMonitorOrigin(t *testing.T) {
 	monitors := []MonitorInfo{{Index: 0}, {Index: 1, X: 1280, Y: 20}}
-	if x, y := monitorOrigin(monitors, 1); x != 1280 || y != 20 {
-		t.Fatalf("monitor 1 origin = %d,%d", x, y)
+	if x, y, err := monitorOrigin(monitors, 1); err != nil || x != 1280 || y != 20 {
+		t.Fatalf("monitor 1 origin = %d,%d, %v", x, y, err)
 	}
-	if x, y := monitorOrigin(monitors, 7); x != 0 || y != 0 {
-		t.Fatalf("unknown index origin = %d,%d, want 0,0", x, y)
+	if x, y, err := monitorOrigin(monitors, 7); err == nil || x != 0 || y != 0 {
+		t.Fatalf("unknown index origin = %d,%d, %v, want 0,0 and an error", x, y, err)
 	}
 }
 
@@ -33,6 +33,27 @@ func TestCaptureScreenshotDoesNotBorrowAnotherMonitor(t *testing.T) {
 	m.sessions["a"].capturer = &resizingCapturer{w: 1280, h: 800}
 	if _, _, _, err := m.CaptureScreenshot(1); err != nil {
 		t.Fatalf("a capturer without an origin keeps the fallback: %v", err)
+	}
+}
+
+// dxgiLikeCapturer stands in for the Windows DXGI capturer, which grabs one
+// display but reports no origin.
+type dxgiLikeCapturer struct{ resizingCapturer }
+
+func (*dxgiLikeCapturer) capturesOwnDisplayOnly() {}
+
+// #15100: a Windows session on one display must not answer for another, or the
+// AI aims at a picture of a display its click does not go to.
+func TestCaptureScreenshotOwnDisplayCapturerDoesNotStandIn(t *testing.T) {
+	m := &SessionManager{sessions: map[string]*Session{"a": {
+		isActive: true,
+		capturer: &dxgiLikeCapturer{resizingCapturer{w: 1280, h: 800}},
+	}}}
+	if _, _, _, err := m.CaptureScreenshot(0); err != nil {
+		t.Fatalf("own display: %v", err)
+	}
+	if _, _, _, err := m.CaptureScreenshot(1); !errors.Is(err, ErrNoActiveSession) {
+		t.Fatalf("other display: err = %v, want ErrNoActiveSession", err)
 	}
 }
 
