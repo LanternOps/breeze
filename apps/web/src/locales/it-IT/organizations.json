@@ -46,11 +46,7 @@
     },
     "devices": {
       "noneEnrolled": "Ancora nessun dispositivo registrato in {{orgName}}",
-      "addDevice": "Aggiungi dispositivo",
-      "status": {
-        "online": "Online",
-        "offline": "Offline"
-      }
+      "addDevice": "Aggiungi dispositivo"
     },
     "overview": {
       "tiles": {
@@ -76,8 +72,12 @@
       "criticalAlerts": {
         "title": "Avvisi critici aperti",
         "empty": "Nessun avviso critico aperto.",
+        "mismatch_one": "Il riepilogo conta {{count}} avviso critico aperto, ma l’elenco è arrivato vuoto. Nel frattempo gli avvisi sono cambiati.",
+        "mismatch_other": "Il riepilogo conta {{count}} avvisi critici aperti, ma l’elenco è arrivato vuoto. Nel frattempo gli avvisi sono cambiati.",
+        "more_one": "{{shown}} di {{count}} avviso visualizzato.",
+        "more_other": "{{shown}} di {{count}} avvisi visualizzati.",
         "failed": "Impossibile verificare gli avvisi critici aperti.",
-        "viewAll": "Visualizza tutti gli avvisi"
+        "viewAll": "Visualizza tutti gli avvisi critici"
       },
       "lastActivity": "Ultima attività {{date}}",
       "noSummary": "I totali di riepilogo non sono al momento disponibili.",
@@ -101,6 +101,8 @@
     },
     "archived": {
       "banner": "Questa organizzazione è archiviata ed è di sola lettura. Ripristinala per apportare modifiche.",
+      "restored": "{{orgName}} è stata ripristinata.",
+      "restoreNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{orgName}} è stata ripristinata. La scheda è stata riletta.",
       "restoreError": "Impossibile ripristinare questa organizzazione."
     },
     "lifecycle": {
@@ -119,8 +121,12 @@
       "empty": "Nessun report o esecuzione di report trovato.",
       "definitionsTitle": "Definizioni dei report",
       "definitionsEmpty": "Nessuna definizione di report.",
+      "definitionsMore_one": "{{shown}} di {{count}} definizione di report visualizzata.",
+      "definitionsMore_other": "{{shown}} di {{count}} definizioni di report visualizzate.",
       "runsTitle": "Esecuzioni recenti",
       "runsEmpty": "Nessuna esecuzione di report.",
+      "runsMore_one": "Esecuzioni più recenti: {{shown}} di {{count}}.",
+      "runsMore_other": "Esecuzioni più recenti: {{shown}} di {{count}}.",
       "lastGenerated": "Generato l'ultima volta il {{date}}",
       "neverGenerated": "Mai generato",
       "rowCount_one": "{{count}} riga",
@@ -571,7 +577,23 @@
       "replace": "Sostituisci",
       "download": "Scarica",
       "delete": "Elimina",
+      "deleteTitle": "Eliminare il documento?",
       "deleteConfirm": "Eliminare \"{{title}}\"? Questo rimuove il file e tutte le versioni precedenti. L'operazione non può essere annullata.",
+      "portal": {
+        "showTitle": "Mostrare questo documento nel portale?",
+        "showMessage": "“{{title}}” sarà visibile a {{orgName}}: le persone con accesso al portale possono aprirlo finché i documenti sono attivati nel portale.",
+        "showConfirm": "Mostra nel portale",
+        "shown": "“{{title}}” ora è visibile a {{orgName}} nel portale.",
+        "hideTitle": "Nascondere questo documento dal portale?",
+        "hideMessage": "“{{title}}” non sarà più visibile a {{orgName}} nel portale. Resta in questa raccolta.",
+        "hideConfirm": "Nascondi dal portale",
+        "hidden": "“{{title}}” non è più visibile a {{orgName}} nel portale."
+      },
+      "notKnown": {
+        "show": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” ora è visibile nel portale. L’elenco è stato riletto.",
+        "hide": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” è nascosto dal portale. L’elenco è stato riletto.",
+        "delete": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” è stato eliminato. L’elenco è stato riletto."
+      },
       "edit": "Modifica",
       "save": "Salva",
       "cancel": "Annulla",
@@ -624,7 +646,6 @@
       "toast": {
         "uploaded": "Documento caricato",
         "replaced": "Nuova versione caricata",
-        "updated": "Documento aggiornato",
         "deleted": "Documento eliminato"
       }
     }

@@ -46,11 +46,7 @@
     },
     "devices": {
       "noneEnrolled": "{{orgName}} içinde henüz kayıtlı cihaz yok",
-      "addDevice": "Cihaz ekle",
-      "status": {
-        "online": "Çevrimiçi",
-        "offline": "Çevrimdışı"
-      }
+      "addDevice": "Cihaz ekle"
     },
     "overview": {
       "tiles": {
@@ -76,8 +72,12 @@
       "criticalAlerts": {
         "title": "Açık kritik uyarılar",
         "empty": "Açık kritik uyarı yok.",
+        "mismatch_one": "Özet {{count}} açık kritik uyarı sayıyor, ancak liste boş geldi. Uyarılar bu arada değişti.",
+        "mismatch_other": "Özet {{count}} açık kritik uyarı sayıyor, ancak liste boş geldi. Uyarılar bu arada değişti.",
+        "more_one": "{{count}} uyarıdan {{shown}} tanesi gösteriliyor.",
+        "more_other": "{{count}} uyarıdan {{shown}} tanesi gösteriliyor.",
         "failed": "Açık kritik uyarılar kontrol edilemedi.",
-        "viewAll": "Tüm uyarıları görüntüle"
+        "viewAll": "Tüm kritik uyarıları görüntüle"
       },
       "lastActivity": "Son etkinlik {{date}}",
       "noSummary": "Özet sayılar şu anda kullanılamıyor.",
@@ -101,6 +101,8 @@
     },
     "archived": {
       "banner": "Bu kuruluş arşivlendi ve salt okunur. Değişiklik yapmak için geri yükleyin.",
+      "restored": "{{orgName}} geri yüklendi.",
+      "restoreNotKnown": "Yanıt gelmedi, bu nedenle {{orgName}} kuruluşunun geri yüklenip yüklenmediği bilinmiyor. Kayıt yeniden okundu.",
       "restoreError": "Bu kuruluş geri yüklenemedi."
     },
     "lifecycle": {
@@ -119,8 +121,12 @@
       "empty": "Hiçbir rapor veya rapor çalıştırması bulunamadı.",
       "definitionsTitle": "Rapor tanımları",
       "definitionsEmpty": "Rapor tanımı yok.",
+      "definitionsMore_one": "{{count}} rapor tanımından {{shown}} tanesi gösteriliyor.",
+      "definitionsMore_other": "{{count}} rapor tanımından {{shown}} tanesi gösteriliyor.",
       "runsTitle": "Son çalıştırmalar",
       "runsEmpty": "Rapor çalıştırması yok.",
+      "runsMore_one": "{{count}} çalıştırmadan en yeni {{shown}} tanesi gösteriliyor.",
+      "runsMore_other": "{{count}} çalıştırmadan en yeni {{shown}} tanesi gösteriliyor.",
       "lastGenerated": "Son oluşturma: {{date}}",
       "neverGenerated": "Hiç oluşturulmadı",
       "rowCount_one": "{{count}} satır",
@@ -571,7 +577,23 @@
       "replace": "Değiştir",
       "download": "İndir",
       "delete": "Sil",
+      "deleteTitle": "Belge silinsin mi?",
       "deleteConfirm": "\"{{title}}\" silinsin mi? Bu işlem dosyayı ve tüm önceki sürümlerini kaldırır. Bu işlem geri alınamaz.",
+      "portal": {
+        "showTitle": "Bu belge portalda gösterilsin mi?",
+        "showMessage": "“{{title}}”, {{orgName}} için görünür olacak: portal erişimi olan kişiler, portalda belgeler açık olduğu sürece onu açabilir.",
+        "showConfirm": "Portalda göster",
+        "shown": "“{{title}}” artık portalda {{orgName}} için görünür.",
+        "hideTitle": "Bu belge portalda gizlensin mi?",
+        "hideMessage": "“{{title}}” artık portalda {{orgName}} için görünür olmayacak. Bu kitaplıkta kalır.",
+        "hideConfirm": "Portalda gizle",
+        "hidden": "“{{title}}” artık portalda {{orgName}} için görünür değil."
+      },
+      "notKnown": {
+        "show": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin artık portalda görünür olup olmadığı bilinmiyor. Liste yeniden okundu.",
+        "hide": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin portalda gizlenip gizlenmediği bilinmiyor. Liste yeniden okundu.",
+        "delete": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin silinip silinmediği bilinmiyor. Liste yeniden okundu."
+      },
       "edit": "Düzenle",
       "save": "Kaydet",
       "cancel": "İptal",
@@ -624,7 +646,6 @@
       "toast": {
         "uploaded": "Belge yüklendi",
         "replaced": "Yeni sürüm yüklendi",
-        "updated": "Belge güncellendi",
         "deleted": "Belge silindi"
       }
     }

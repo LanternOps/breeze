@@ -46,11 +46,7 @@
     },
     "devices": {
       "noneEnrolled": "In {{orgName}} sind noch keine Geräte registriert",
-      "addDevice": "Gerät hinzufügen",
-      "status": {
-        "online": "Online",
-        "offline": "Offline"
-      }
+      "addDevice": "Gerät hinzufügen"
     },
     "overview": {
       "tiles": {
@@ -76,8 +72,12 @@
       "criticalAlerts": {
         "title": "Offene kritische Warnungen",
         "empty": "Keine offenen kritischen Warnungen.",
+        "mismatch_one": "Die Übersicht zählt {{count}} offene kritische Warnung, die Liste ist jedoch leer. Die Warnungen haben sich inzwischen geändert.",
+        "mismatch_other": "Die Übersicht zählt {{count}} offene kritische Warnungen, die Liste ist jedoch leer. Die Warnungen haben sich inzwischen geändert.",
+        "more_one": "{{shown}} von {{count}} Warnung wird angezeigt.",
+        "more_other": "{{shown}} von {{count}} Warnungen werden angezeigt.",
         "failed": "Offene kritische Warnungen konnten nicht abgerufen werden.",
-        "viewAll": "Alle Warnungen anzeigen"
+        "viewAll": "Alle kritischen Warnungen anzeigen"
       },
       "lastActivity": "Letzte Aktivität {{date}}",
       "noSummary": "Zusammenfassende Zahlen sind derzeit nicht verfügbar.",
@@ -101,6 +101,8 @@
     },
     "archived": {
       "banner": "Diese Organisation ist archiviert und schreibgeschützt. Stellen Sie sie wieder her, um Änderungen vorzunehmen.",
+      "restored": "{{orgName}} wurde wiederhergestellt.",
+      "restoreNotKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{orgName}} wiederhergestellt wurde. Der Datensatz wurde neu gelesen.",
       "restoreError": "Diese Organisation konnte nicht wiederhergestellt werden."
     },
     "lifecycle": {
@@ -119,8 +121,12 @@
       "empty": "Keine Berichte oder Berichtsläufe gefunden.",
       "definitionsTitle": "Berichtsdefinitionen",
       "definitionsEmpty": "Keine Berichtsdefinitionen.",
+      "definitionsMore_one": "{{shown}} von {{count}} Berichtsdefinition wird angezeigt.",
+      "definitionsMore_other": "{{shown}} von {{count}} Berichtsdefinitionen werden angezeigt.",
       "runsTitle": "Letzte Ausführungen",
       "runsEmpty": "Keine Berichtsläufe.",
+      "runsMore_one": "Neueste Ausführungen: {{shown}} von {{count}}.",
+      "runsMore_other": "Neueste Ausführungen: {{shown}} von {{count}}.",
       "lastGenerated": "Zuletzt erstellt am {{date}}",
       "neverGenerated": "Nie erstellt",
       "rowCount_one": "{{count}} Zeile",
@@ -571,7 +577,23 @@
       "replace": "Ersetzen",
       "download": "Herunterladen",
       "delete": "Löschen",
+      "deleteTitle": "Dokument löschen?",
       "deleteConfirm": "„{{title}}“ löschen? Dadurch werden die Datei und alle früheren Versionen entfernt. Dies kann nicht rückgängig gemacht werden.",
+      "portal": {
+        "showTitle": "Dieses Dokument im Portal anzeigen?",
+        "showMessage": "„{{title}}“ wird für {{orgName}} sichtbar: Personen mit Portalzugang können es öffnen, solange Dokumente im Portal aktiviert sind.",
+        "showConfirm": "Im Portal anzeigen",
+        "shown": "„{{title}}“ ist jetzt für {{orgName}} im Portal sichtbar.",
+        "hideTitle": "Dieses Dokument im Portal ausblenden?",
+        "hideMessage": "„{{title}}“ ist dann für {{orgName}} im Portal nicht mehr sichtbar. Es bleibt in dieser Bibliothek.",
+        "hideConfirm": "Im Portal ausblenden",
+        "hidden": "„{{title}}“ ist für {{orgName}} im Portal nicht mehr sichtbar."
+      },
+      "notKnown": {
+        "show": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ jetzt im Portal sichtbar ist. Die Liste wurde neu gelesen.",
+        "hide": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ im Portal ausgeblendet ist. Die Liste wurde neu gelesen.",
+        "delete": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ gelöscht wurde. Die Liste wurde neu gelesen."
+      },
       "edit": "Bearbeiten",
       "save": "Speichern",
       "cancel": "Abbrechen",
@@ -624,7 +646,6 @@
       "toast": {
         "uploaded": "Dokument hochgeladen",
         "replaced": "Neue Version hochgeladen",
-        "updated": "Dokument aktualisiert",
         "deleted": "Dokument gelöscht"
       }
     }

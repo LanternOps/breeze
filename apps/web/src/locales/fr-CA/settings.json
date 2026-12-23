@@ -8273,7 +8273,9 @@
     "unknownSite": "Site indisponible",
     "empty": "Aucun contact pour le moment. Ajoutez-en un, ou importez un CSV de votre ancien outil.",
     "loading": "Chargement des contacts…",
+    "deleteTitle": "Supprimer le contact?",
     "confirmDelete": "Supprimer {{name}} ? Cette opération est irréversible.",
+    "deleteNotKnown": "Aucune réponse n’est arrivée. On ne sait donc pas si {{name}} a été supprimé. La liste a été relue.",
     "actions": {
       "add": "Ajouter un contact",
       "import": "Importer un CSV",

@@ -46,11 +46,7 @@
     },
     "devices": {
       "noneEnrolled": "Aucun appareil enrôlé dans {{orgName}} pour l'instant",
-      "addDevice": "Ajouter un appareil",
-      "status": {
-        "online": "En ligne",
-        "offline": "Hors ligne"
-      }
+      "addDevice": "Ajouter un appareil"
     },
     "overview": {
       "tiles": {
@@ -76,8 +72,12 @@
       "criticalAlerts": {
         "title": "Alertes critiques ouvertes",
         "empty": "Aucune alerte critique ouverte.",
+        "mismatch_one": "Le résumé compte {{count}} alerte critique ouverte, mais la liste est revenue vide. Les alertes ont changé entre-temps.",
+        "mismatch_other": "Le résumé compte {{count}} alertes critiques ouvertes, mais la liste est revenue vide. Les alertes ont changé entre-temps.",
+        "more_one": "{{shown}} alerte sur {{count}} affichée.",
+        "more_other": "{{shown}} alertes sur {{count}} affichées.",
         "failed": "Impossible de vérifier les alertes critiques ouvertes.",
-        "viewAll": "Voir toutes les alertes"
+        "viewAll": "Voir toutes les alertes critiques"
       },
       "lastActivity": "Dernière activité {{date}}",
       "noSummary": "Les totaux récapitulatifs ne sont pas disponibles pour le moment.",
@@ -101,6 +101,8 @@
     },
     "archived": {
       "banner": "Cette organisation est archivée et en lecture seule. Restaurez-la pour apporter des modifications.",
+      "restored": "{{orgName}} a été restaurée.",
+      "restoreNotKnown": "Aucune réponse n’est arrivée. On ne sait donc pas si {{orgName}} a été restaurée. La fiche a été relue.",
       "restoreError": "Impossible de restaurer cette organisation."
     },
     "lifecycle": {
@@ -119,8 +121,12 @@
       "empty": "Aucun rapport ni exécution de rapport trouvé.",
       "definitionsTitle": "Définitions de rapports",
       "definitionsEmpty": "Aucune définition de rapport.",
+      "definitionsMore_one": "{{shown}} définition de rapport sur {{count}} affichée.",
+      "definitionsMore_other": "{{shown}} définitions de rapports sur {{count}} affichées.",
       "runsTitle": "Exécutions récentes",
       "runsEmpty": "Aucune exécution de rapport.",
+      "runsMore_one": "Exécutions les plus récentes : {{shown}} sur {{count}}.",
+      "runsMore_other": "Exécutions les plus récentes : {{shown}} sur {{count}}.",
       "lastGenerated": "Généré pour la dernière fois le {{date}}",
       "neverGenerated": "Jamais généré",
       "rowCount_one": "{{count}} ligne",
@@ -571,7 +577,23 @@
       "replace": "Remplacer",
       "download": "Télécharger",
       "delete": "Supprimer",
+      "deleteTitle": "Supprimer le document ?",
       "deleteConfirm": "Supprimer « {{title}} » ? Cela retire le fichier et toutes ses versions antérieures. Cette action est irréversible.",
+      "portal": {
+        "showTitle": "Afficher ce document dans le portail ?",
+        "showMessage": "« {{title}} » sera visible pour {{orgName}} : les personnes ayant accès au portail peuvent l’ouvrir tant que les documents y sont activés.",
+        "showConfirm": "Afficher dans le portail",
+        "shown": "« {{title}} » est maintenant visible pour {{orgName}} dans le portail.",
+        "hideTitle": "Masquer ce document dans le portail ?",
+        "hideMessage": "« {{title}} » ne sera plus visible pour {{orgName}} dans le portail. Il reste dans cette bibliothèque.",
+        "hideConfirm": "Masquer dans le portail",
+        "hidden": "« {{title}} » n’est plus visible pour {{orgName}} dans le portail."
+      },
+      "notKnown": {
+        "show": "Aucune réponse n’est arrivée. On ne sait donc pas si « {{title}} » est maintenant visible dans le portail. La liste a été relue.",
+        "hide": "Aucune réponse n’est arrivée. On ne sait donc pas si « {{title}} » est masqué dans le portail. La liste a été relue.",
+        "delete": "Aucune réponse n’est arrivée. On ne sait donc pas si « {{title}} » a été supprimé. La liste a été relue."
+      },
       "edit": "Modifier",
       "save": "Enregistrer",
       "cancel": "Annuler",
@@ -624,7 +646,6 @@
       "toast": {
         "uploaded": "Document téléversé",
         "replaced": "Nouvelle version téléversée",
-        "updated": "Document mis à jour",
         "deleted": "Document supprimé"
       }
     }

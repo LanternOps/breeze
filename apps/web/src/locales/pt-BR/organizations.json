@@ -46,11 +46,7 @@
     },
     "devices": {
       "noneEnrolled": "Ainda não há dispositivos registrados em {{orgName}}",
-      "addDevice": "Adicionar dispositivo",
-      "status": {
-        "online": "Online",
-        "offline": "Offline"
-      }
+      "addDevice": "Adicionar dispositivo"
     },
     "overview": {
       "tiles": {
@@ -76,8 +72,12 @@
       "criticalAlerts": {
         "title": "Alertas críticos abertos",
         "empty": "Nenhum alerta crítico aberto.",
+        "mismatch_one": "O resumo conta {{count}} alerta crítico aberto, mas a lista veio vazia. Os alertas mudaram nesse meio-tempo.",
+        "mismatch_other": "O resumo conta {{count}} alertas críticos abertos, mas a lista veio vazia. Os alertas mudaram nesse meio-tempo.",
+        "more_one": "Mostrando {{shown}} de {{count}} alerta.",
+        "more_other": "Mostrando {{shown}} de {{count}} alertas.",
         "failed": "Não foi possível verificar os alertas críticos abertos.",
-        "viewAll": "Ver todos os alertas"
+        "viewAll": "Ver todos os alertas críticos"
       },
       "lastActivity": "Última atividade {{date}}",
       "noSummary": "Os totais de resumo não estão disponíveis no momento.",
@@ -101,6 +101,8 @@
     },
     "archived": {
       "banner": "Esta organização está arquivada e é somente leitura. Restaure-a para fazer alterações.",
+      "restored": "{{orgName}} foi restaurada.",
+      "restoreNotKnown": "Nenhuma resposta chegou, então não se sabe se {{orgName}} foi restaurada. O registro foi lido de novo.",
       "restoreError": "Não foi possível restaurar esta organização."
     },
     "lifecycle": {
@@ -119,8 +121,12 @@
       "empty": "Nenhum relatório ou execução de relatório encontrado.",
       "definitionsTitle": "Definições de relatórios",
       "definitionsEmpty": "Nenhuma definição de relatório.",
+      "definitionsMore_one": "Mostrando {{shown}} de {{count}} definição de relatório.",
+      "definitionsMore_other": "Mostrando {{shown}} de {{count}} definições de relatórios.",
       "runsTitle": "Execuções recentes",
       "runsEmpty": "Nenhuma execução de relatório.",
+      "runsMore_one": "Execuções mais recentes: {{shown}} de {{count}}.",
+      "runsMore_other": "Execuções mais recentes: {{shown}} de {{count}}.",
       "lastGenerated": "Gerado pela última vez em {{date}}",
       "neverGenerated": "Nunca gerado",
       "rowCount_one": "{{count}} linha",
@@ -571,7 +577,23 @@
       "replace": "Substituir",
       "download": "Baixar",
       "delete": "Excluir",
+      "deleteTitle": "Excluir o documento?",
       "deleteConfirm": "Excluir \"{{title}}\"? Isso remove o arquivo e todas as versões anteriores. Esta ação não pode ser desfeita.",
+      "portal": {
+        "showTitle": "Mostrar este documento no portal?",
+        "showMessage": "“{{title}}” ficará visível para {{orgName}}: as pessoas com acesso ao portal podem abri-lo enquanto os documentos estiverem ativados no portal.",
+        "showConfirm": "Mostrar no portal",
+        "shown": "“{{title}}” agora está visível para {{orgName}} no portal.",
+        "hideTitle": "Ocultar este documento do portal?",
+        "hideMessage": "“{{title}}” deixará de ficar visível para {{orgName}} no portal. Ele continua nesta biblioteca.",
+        "hideConfirm": "Ocultar do portal",
+        "hidden": "“{{title}}” não está mais visível para {{orgName}} no portal."
+      },
+      "notKnown": {
+        "show": "Nenhuma resposta chegou, então não se sabe se “{{title}}” agora está visível no portal. A lista foi lida de novo.",
+        "hide": "Nenhuma resposta chegou, então não se sabe se “{{title}}” está oculto no portal. A lista foi lida de novo.",
+        "delete": "Nenhuma resposta chegou, então não se sabe se “{{title}}” foi excluído. A lista foi lida de novo."
+      },
       "edit": "Editar",
       "save": "Salvar",
       "cancel": "Cancelar",
@@ -624,7 +646,6 @@
       "toast": {
         "uploaded": "Documento enviado",
         "replaced": "Nova versão enviada",
-        "updated": "Documento atualizado",
         "deleted": "Documento excluído"
       }
     }

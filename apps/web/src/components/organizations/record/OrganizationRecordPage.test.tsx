@@ -9,6 +9,12 @@ import { registerOrgIdProvider, useAuthStore, type Permission } from '@/stores/a
 import { useOrgStore, type Organization } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('@/components/shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/shared/Toast')>()),
+  showToast,
+}));
+
 const RECORD_ORG = '11111111-1111-4111-8111-111111111111';
 const OTHER_ORG = '22222222-2222-4222-8222-222222222222';
 
@@ -140,6 +146,7 @@ function routeFetch(handlers: Record<string, () => Response>) {
 
 beforeEach(() => {
   requestedUrls.length = 0;
+  showToast.mockReset();
   applyOrgSwitchMock.mockReset();
   navigateToMock.mockReset();
   window.location.hash = '';
@@ -501,6 +508,65 @@ describe('OrganizationRecordPage — archive (#8371)', () => {
     storeFetch.mockClear();
     await userEvent.click(await screen.findByTestId('org-archive-submit'));
     await waitFor(() => expect(storeFetch).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('OrganizationRecordPage — merge and restore', () => {
+  it('refreshes the global org store after a merge so the header switcher drops the organization that is gone', async () => {
+    let merged = false;
+    routeFetch({
+      '/merge-preview': () => json({ tables: [], totalMovableRows: 0, verdict: 'ok', warnings: [], blockers: [] }),
+      '/merge-runs/': () => json({ state: 'completed', result: { tables: {}, warnings: [], mergeEventId: 'm1' } }),
+      [`/${RECORD_ORG}/merge`]: () => {
+        merged = true;
+        return json({ jobId: 'job-1' }, 202);
+      },
+      '/summary': () => json(SUMMARY_BODY),
+      [`/orgs/organizations/${RECORD_ORG}`]: () => json(ORG_BODY),
+    });
+    const storeFetch = vi.fn().mockResolvedValue(undefined);
+    useOrgStore.setState({ fetchOrganizations: storeFetch });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByTestId('org-record-more'));
+    await userEvent.click(await screen.findByTestId('org-record-merge'));
+    await userEvent.selectOptions(await screen.findByTestId('org-merge-survivor-select'), OTHER_ORG);
+    await userEvent.type(await screen.findByTestId('org-merge-confirm-input'), ORG_BODY.name);
+    storeFetch.mockClear();
+    await userEvent.click(screen.getByTestId('org-merge-submit'));
+    await screen.findByTestId('org-merge-done');
+    expect(merged).toBe(true);
+    await waitFor(() => expect(storeFetch).toHaveBeenCalledTimes(1));
+  });
+
+  const archivedWith = (restore: () => Response) =>
+    routeFetch({
+      '/restore': restore,
+      '/summary': () => json(SUMMARY_BODY),
+      [`/orgs/organizations/${RECORD_ORG}`]: () => json({ ...ORG_BODY, status: 'archived', archived: true }),
+    });
+
+  it('says after Restore that the organization was restored, and sends one request for two presses', async () => {
+    archivedWith(() => json({ ok: true }));
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    const button = await screen.findByTestId('org-record-restore');
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Acme Dental was restored.' })));
+    expect(requestedUrls.filter((u) => u.includes('/restore'))).toHaveLength(1);
+  });
+
+  it('says that the result of a restore without an answer is not known, and reads the record again', async () => {
+    archivedWith(() => { throw new TypeError('Failed to fetch'); });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    const button = await screen.findByTestId('org-record-restore');
+    const reads = () => requestedUrls.filter((u) => new URL(u, 'http://localhost').pathname.endsWith(`/orgs/organizations/${RECORD_ORG}`)).length;
+    const before = reads();
+    await userEvent.click(button);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(requestedUrls.filter((u) => u.includes('/restore'))).toHaveLength(1);
   });
 });
 

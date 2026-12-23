@@ -46,11 +46,7 @@
     },
     "devices": {
       "noneEnrolled": "Aún no hay dispositivos inscritos en {{orgName}}",
-      "addDevice": "Agregar dispositivo",
-      "status": {
-        "online": "En línea",
-        "offline": "Desconectado"
-      }
+      "addDevice": "Agregar dispositivo"
     },
     "overview": {
       "tiles": {
@@ -76,8 +72,12 @@
       "criticalAlerts": {
         "title": "Alertas críticas abiertas",
         "empty": "No hay alertas críticas abiertas.",
+        "mismatch_one": "El resumen cuenta {{count}} alerta crítica abierta, pero la lista llegó vacía. Las alertas cambiaron mientras tanto.",
+        "mismatch_other": "El resumen cuenta {{count}} alertas críticas abiertas, pero la lista llegó vacía. Las alertas cambiaron mientras tanto.",
+        "more_one": "Se muestran {{shown}} de {{count}} alerta.",
+        "more_other": "Se muestran {{shown}} de {{count}} alertas.",
         "failed": "No se pudieron verificar las alertas críticas abiertas.",
-        "viewAll": "Ver todas las alertas"
+        "viewAll": "Ver todas las alertas críticas"
       },
       "lastActivity": "Última actividad {{date}}",
       "noSummary": "Los totales de resumen no están disponibles en este momento.",
@@ -101,6 +101,8 @@
     },
     "archived": {
       "banner": "Esta organización está archivada y es de solo lectura. Restáurela para realizar cambios.",
+      "restored": "Se restauró {{orgName}}.",
+      "restoreNotKnown": "No llegó ninguna respuesta, así que no se sabe si se restauró {{orgName}}. El registro se leyó de nuevo.",
       "restoreError": "No se pudo restaurar esta organización."
     },
     "lifecycle": {
@@ -119,8 +121,12 @@
       "empty": "No se encontraron informes ni ejecuciones de informes.",
       "definitionsTitle": "Definiciones de informes",
       "definitionsEmpty": "No hay definiciones de informes.",
+      "definitionsMore_one": "Se muestran {{shown}} de {{count}} definición de informe.",
+      "definitionsMore_other": "Se muestran {{shown}} de {{count}} definiciones de informes.",
       "runsTitle": "Ejecuciones recientes",
       "runsEmpty": "No hay ejecuciones de informes.",
+      "runsMore_one": "Ejecuciones más recientes: {{shown}} de {{count}}.",
+      "runsMore_other": "Ejecuciones más recientes: {{shown}} de {{count}}.",
       "lastGenerated": "Generado por última vez el {{date}}",
       "neverGenerated": "Nunca generado",
       "rowCount_one": "{{count}} fila",
@@ -571,7 +577,23 @@
       "replace": "Reemplazar",
       "download": "Descargar",
       "delete": "Eliminar",
+      "deleteTitle": "¿Eliminar el documento?",
       "deleteConfirm": "¿Eliminar \"{{title}}\"? Esto quita el archivo y todas sus versiones anteriores. Esta acción no se puede deshacer.",
+      "portal": {
+        "showTitle": "¿Mostrar este documento en el portal?",
+        "showMessage": "“{{title}}” será visible para {{orgName}}: las personas con acceso al portal pueden abrirlo mientras los documentos estén activados en el portal.",
+        "showConfirm": "Mostrar en el portal",
+        "shown": "“{{title}}” ahora es visible para {{orgName}} en el portal.",
+        "hideTitle": "¿Ocultar este documento del portal?",
+        "hideMessage": "“{{title}}” dejará de ser visible para {{orgName}} en el portal. Se conserva en esta biblioteca.",
+        "hideConfirm": "Ocultar del portal",
+        "hidden": "“{{title}}” ya no es visible para {{orgName}} en el portal."
+      },
+      "notKnown": {
+        "show": "No llegó ninguna respuesta, así que no se sabe si “{{title}}” ya es visible en el portal. La lista se leyó de nuevo.",
+        "hide": "No llegó ninguna respuesta, así que no se sabe si “{{title}}” está oculto en el portal. La lista se leyó de nuevo.",
+        "delete": "No llegó ninguna respuesta, así que no se sabe si se eliminó “{{title}}”. La lista se leyó de nuevo."
+      },
       "edit": "Editar",
       "save": "Guardar",
       "cancel": "Cancelar",
@@ -624,7 +646,6 @@
       "toast": {
         "uploaded": "Documento subido",
         "replaced": "Nueva versión subida",
-        "updated": "Documento actualizado",
         "deleted": "Documento eliminado"
       }
     }

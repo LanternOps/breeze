@@ -40,6 +40,8 @@ import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { statusLabelKeys } from '@/lib/orgStatus';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { isUnknownOutcome } from '@/lib/unknownOutcome';
+import { showToast } from '@/components/shared/Toast';
 import { useOrgStore, type Organization } from '@/stores/orgStore';
 import InactiveOrgCard, { inactiveOrgRow } from './InactiveOrgCard';
 import OrgActivityTab from './OrgActivityTab';
@@ -118,6 +120,8 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   const [summary, setSummary] = useState<OrgSummary | null>(null);
   const [summaryFailed, setSummaryFailed] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  // A second press in the same frame still reads `restoring` as false.
+  const restoringRef = useRef(false);
   const [sendMessageOpen, setSendMessageOpen] = useState(false);
   // With the org it was opened for: the dialog's result outlives the record's next read.
   const [modal, setModal] = useState<{ kind: 'archive' | 'merge'; org: Organization } | null>(null);
@@ -280,20 +284,30 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       .catch((err: unknown) => console.warn(`[OrganizationRecordPage] org store refresh failed after ${after}`, err));
 
   const handleRestore = async () => {
-    if (restoring) return;
+    if (restoringRef.current) return;
+    restoringRef.current = true;
+    const orgName = org?.name ?? '';
     keepFocus();
     setRestoring(true);
+    let unknown = false;
     try {
       await runAction({
         request: () => orgFetch(`/orgs/organizations/${orgId}/restore`, { method: 'POST' }),
         errorFallback: t('orgRecord.archived.restoreError'),
-        successMessage: () => t('orgRecord.actions.restore'),
+        successMessage: () => t('orgRecord.archived.restored', { orgName }),
+        suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
       });
       await source.reload({ silent: true });
       await refreshStore('restore');
     } catch (err) {
-      handleActionError(err, t('orgRecord.archived.restoreError'));
+      if (unknown) {
+        showToast({ type: 'warning', message: t('orgRecord.archived.restoreNotKnown', { orgName }) });
+        await source.reload({ silent: true });
+      } else {
+        handleActionError(err, t('orgRecord.archived.restoreError'));
+      }
     } finally {
+      restoringRef.current = false;
       setRestoring(false);
     }
   };
@@ -307,6 +321,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
             orgFetch={orgFetch}
             summary={summary}
             summaryFailed={summaryFailed}
+            onReadSummaryAgain={() => void refreshSummary()}
             mode={mode}
             tabs={tabs}
             archived={archived}
@@ -325,7 +340,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       case 'service':
         return <OrgServiceTab orgId={orgId} orgFetch={orgFetch} />;
       case 'documents':
-        return <OrgDocumentsTab orgId={orgId} orgFetch={orgFetch} />;
+        return <OrgDocumentsTab orgId={orgId} orgName={orgName} orgFetch={orgFetch} />;
       case 'trust':
         return <TrustCenterTab orgId={orgId} orgFetch={orgFetch} />;
       case 'activity':
@@ -417,7 +432,9 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
           loserOrg={modal.org}
           orgs={allOrgs}
           onClose={() => setModal(null)}
-          onMerged={() => undefined}
+          onMerged={() => void refreshStore('merge')}
+          // It goes on on the server, so the list may have changed as well.
+          onProgressUnknown={() => void refreshStore('merge')}
           onDoneClose={() => {
             setModal(null);
             void navigateTo(ORGS_HREF);

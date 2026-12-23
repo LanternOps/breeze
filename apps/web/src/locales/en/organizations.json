@@ -46,11 +46,7 @@
     },
     "devices": {
       "noneEnrolled": "No devices enrolled in {{orgName}} yet",
-      "addDevice": "Add device",
-      "status": {
-        "online": "Online",
-        "offline": "Offline"
-      }
+      "addDevice": "Add device"
     },
     "overview": {
       "tiles": {
@@ -76,8 +72,12 @@
       "criticalAlerts": {
         "title": "Open critical alerts",
         "empty": "No open critical alerts.",
+        "mismatch_one": "The summary counts {{count}} open critical alert, but the list came back empty. The alerts have changed in the meantime.",
+        "mismatch_other": "The summary counts {{count}} open critical alerts, but the list came back empty. The alerts have changed in the meantime.",
+        "more_one": "Showing {{shown}} of {{count}} alert.",
+        "more_other": "Showing {{shown}} of {{count}} alerts.",
         "failed": "Couldn't check for open critical alerts.",
-        "viewAll": "View all alerts"
+        "viewAll": "View all critical alerts"
       },
       "lastActivity": "Last activity {{date}}",
       "noSummary": "Summary counts are unavailable right now.",
@@ -101,6 +101,8 @@
     },
     "archived": {
       "banner": "This organization is archived and read only. Restore it to make changes.",
+      "restored": "{{orgName}} was restored.",
+      "restoreNotKnown": "No answer came back, so it is not known whether {{orgName}} was restored. The record was read again.",
       "restoreError": "Could not restore this organization."
     },
     "lifecycle": {
@@ -119,8 +121,12 @@
       "empty": "No reports or report runs found.",
       "definitionsTitle": "Report definitions",
       "definitionsEmpty": "No report definitions.",
+      "definitionsMore_one": "Showing {{shown}} of {{count}} report definition.",
+      "definitionsMore_other": "Showing {{shown}} of {{count}} report definitions.",
       "runsTitle": "Recent runs",
       "runsEmpty": "No report runs.",
+      "runsMore_one": "Showing the newest {{shown}} of {{count}} run.",
+      "runsMore_other": "Showing the newest {{shown}} of {{count}} runs.",
       "lastGenerated": "Last generated {{date}}",
       "neverGenerated": "Never generated",
       "rowCount_one": "{{count}} row",
@@ -571,7 +577,23 @@
       "replace": "Replace",
       "download": "Download",
       "delete": "Delete",
+      "deleteTitle": "Delete document?",
       "deleteConfirm": "Delete \"{{title}}\"? This removes the file and every earlier version of it. This cannot be undone.",
+      "portal": {
+        "showTitle": "Show this document in the portal?",
+        "showMessage": "“{{title}}” will be visible to {{orgName}}: people with portal access can open it while documents are turned on in the portal.",
+        "showConfirm": "Show in portal",
+        "shown": "“{{title}}” is now visible to {{orgName}} in the portal.",
+        "hideTitle": "Hide this document from the portal?",
+        "hideMessage": "“{{title}}” will no longer be visible to {{orgName}} in the portal. It stays in this library.",
+        "hideConfirm": "Hide from portal",
+        "hidden": "“{{title}}” is no longer visible to {{orgName}} in the portal."
+      },
+      "notKnown": {
+        "show": "No answer came back, so it is not known whether “{{title}}” is now visible in the portal. The list was read again.",
+        "hide": "No answer came back, so it is not known whether “{{title}}” is hidden from the portal. The list was read again.",
+        "delete": "No answer came back, so it is not known whether “{{title}}” was deleted. The list was read again."
+      },
       "edit": "Edit",
       "save": "Save",
       "cancel": "Cancel",
@@ -624,7 +646,6 @@
       "toast": {
         "uploaded": "Document uploaded",
         "replaced": "New version uploaded",
-        "updated": "Document updated",
         "deleted": "Document deleted"
       }
     }

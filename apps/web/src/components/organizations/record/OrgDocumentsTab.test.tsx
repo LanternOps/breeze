@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const showToast = vi.hoisted(() => vi.fn());
@@ -7,6 +7,9 @@ vi.mock('@/components/shared/Toast', () => ({ showToast }));
 // The record's own fetcher must be the ONLY door out of this tab.
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', () => ({ fetchWithAuth }));
+
+const scopeChanged = vi.hoisted(() => ({ current: null as (() => void) | null }));
+vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: (fn: () => void) => { scopeChanged.current = fn; } }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -30,7 +33,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 let orgFetch: ReturnType<typeof vi.fn>;
-const renderTab = () => render(<OrgDocumentsTab orgId={ORG} orgFetch={orgFetch as unknown as OrgFetch} />);
+const renderTab = () => render(<OrgDocumentsTab orgId={ORG} orgName="Acme Dental" orgFetch={orgFetch as unknown as OrgFetch} />);
 const pdf = () => new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], 'runbook.pdf', { type: 'application/pdf' });
 
 describe('OrgDocumentsTab (#5573 W03)', () => {
@@ -149,36 +152,96 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     })));
   });
 
-  it('toggling the portal switch PATCHes portalVisible', async () => {
-    renderTab();
-    await screen.findByTestId('org-documents-table');
-    orgFetch.mockResolvedValueOnce(json({ data: doc({ portalVisible: true }) }));
-    await userEvent.click(screen.getByTestId('org-document-portal-d1'));
-    await waitFor(() => {
-      const call = orgFetch.mock.calls.find((c) => c[1]?.method === 'PATCH');
-      expect(call).toBeDefined();
-      expect(JSON.parse(String(call![1].body))).toEqual({ portalVisible: true });
+  describe('questions before a change', () => {
+    const sent = (method: string) => orgFetch.mock.calls.filter((c) => c[1]?.method === method);
+    const listReads = () => orgFetch.mock.calls.filter((c) => !c[1]?.method && String(c[0]).startsWith(`/orgs/${ORG}/documents?`)).length;
+
+    it.each([
+      ['showing', false, 'orgRecord.documents.portal.showMessage'],
+      ['hiding', true, 'orgRecord.documents.portal.hideMessage'],
+    ])('%s a document in the portal asks first and names the document and the organization', async (_what, visible, message) => {
+      orgFetch.mockImplementation(async (path: string) => (path.includes('/documents?') ? json({ data: [doc({ portalVisible: visible })] }) : json({ data: doc() })));
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      const question = await screen.findByTestId('org-document-portal-question');
+      expect(question).toHaveTextContent(message);
+      expect(question).toHaveTextContent('"title":"Firewall baseline"');
+      expect(question).toHaveTextContent('"orgName":"Acme Dental"');
+      expect(sent('PATCH')).toHaveLength(0);
+      const box = screen.getByTestId<HTMLInputElement>('org-document-portal-d1');
+      expect(box.checked).toBe(visible);
+      await userEvent.dblClick(screen.getByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(sent('PATCH')).toHaveLength(1));
+      expect(sent('PATCH')[0]![0]).toBe(`/orgs/${ORG}/documents/d1`);
+      expect(JSON.parse(String(sent('PATCH')[0]![1].body))).toEqual({ portalVisible: !visible });
+      await waitFor(() => expect(screen.queryByTestId('org-document-portal-question')).toBeNull());
     });
-  });
 
-  it('delete asks for confirmation first and does nothing when declined', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    renderTab();
-    await screen.findByTestId('org-documents-table');
-    await userEvent.click(screen.getByTestId('org-document-delete-d1'));
-    expect(confirmSpy).toHaveBeenCalled();
-    expect(orgFetch.mock.calls.some((c) => c[1]?.method === 'DELETE')).toBe(false);
-    confirmSpy.mockRestore();
-  });
+    it('sends what the question said, also when the list was read again meanwhile', async () => {
+      let visible = false;
+      orgFetch.mockImplementation(async (path: string) => (path.includes('/documents?') ? json({ data: [doc({ portalVisible: visible })] }) : json({ data: doc() })));
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      await screen.findByTestId('org-document-portal-question');
+      visible = true;
+      fireEvent.click(screen.getByTestId('org-documents-show-superseded'));
+      await waitFor(() => expect(screen.getByTestId<HTMLInputElement>('org-document-portal-d1').checked).toBe(true));
+      await userEvent.click(screen.getByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(sent('PATCH')).toHaveLength(1));
+      expect(JSON.parse(String(sent('PATCH')[0]![1].body))).toEqual({ portalVisible: true });
+    });
 
-  it('delete sends DELETE once confirmed', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderTab();
-    await screen.findByTestId('org-documents-table');
-    orgFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    await userEvent.click(screen.getByTestId('org-document-delete-d1'));
-    await waitFor(() => expect(orgFetch.mock.calls.some((c) => c[1]?.method === 'DELETE')).toBe(true));
-    confirmSpy.mockRestore();
+    it('a refused change leaves the checkbox and shows the message of the server', async () => {
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      orgFetch.mockResolvedValueOnce(json({ error: 'Not allowed here' }, 403));
+      await userEvent.click(await screen.findByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Not allowed here' })));
+      expect(screen.getByTestId<HTMLInputElement>('org-document-portal-d1').checked).toBe(false);
+    });
+
+    it.each([
+      ['org-document-portal-d1', 'org-document-portal-confirm', 'PATCH'],
+      ['org-document-delete-d1', 'org-document-delete-confirm', 'DELETE'],
+    ])('%s: without an answer it says that the result is not known, reads again and does not repeat', async (open, confirm, method) => {
+      renderTab();
+      await userEvent.click(await screen.findByTestId(open));
+      await screen.findByTestId(confirm);
+      const before = listReads();
+      orgFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByTestId(confirm));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('notKnown') })));
+      expect(showToast).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+      expect(sent(method)).toHaveLength(1);
+    });
+
+    it('delete asks in the shared question, does nothing when it is dismissed and sends one DELETE when confirmed', async () => {
+      const browserQuestion = vi.spyOn(window, 'confirm');
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-delete-d1'));
+      expect(await screen.findByTestId('org-document-delete-question')).toHaveTextContent('Firewall baseline');
+      expect(browserQuestion).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByTestId('org-document-delete-confirm'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('org-document-delete-question')).toBeNull());
+      expect(sent('DELETE')).toHaveLength(0);
+      await userEvent.click(screen.getByTestId('org-document-delete-d1'));
+      orgFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+      await userEvent.dblClick(await screen.findByTestId('org-document-delete-confirm'));
+      await waitFor(() => expect(sent('DELETE').map((c) => c[0])).toEqual([`/orgs/${ORG}/documents/d1`]));
+      browserQuestion.mockRestore();
+    });
+
+    it('a change of the organization at the top closes an open question and an open form', async () => {
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-documents-upload-open'));
+      await userEvent.click(screen.getByTestId('org-document-delete-d1'));
+      await screen.findByTestId('org-document-delete-question');
+      act(() => scopeChanged.current?.());
+      await waitFor(() => expect(screen.queryByTestId('org-document-delete-question')).toBeNull());
+      expect(screen.queryByTestId('org-document-form')).toBeNull();
+      expect(sent('DELETE')).toHaveLength(0);
+    });
   });
 
   it('downloads through orgFetch as a blob — the content path is never a plain link', async () => {

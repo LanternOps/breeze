@@ -1,0 +1,68 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/lib/i18n';
+import AuditLogViewer from './AuditLogViewer';
+import { fetchWithAuth } from '../../stores/auth';
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('./AuditFilters', () => ({
+  default: ({ onApply }: { onApply: (f: unknown) => void }) => (
+    <button type="button" onClick={() => onApply({ actions: [], resources: [], search: 'abc' })}>search</button>
+  ),
+}));
+const allowed = new Set<string>();
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => allowed.has(`${r}:${a}`) }),
+}));
+
+const USER = '11111111-1111-4111-8111-111111111111';
+const DEVICE = '22222222-2222-4222-8222-222222222222';
+const entry = (over: Record<string, unknown> = {}) => ({
+  id: 'log-1',
+  timestamp: '2026-09-05T10:00:00.000Z',
+  user: { id: USER, name: 'Dana Reed', email: 'dana@acme.test', role: 'user' },
+  action: 'device.update',
+  resource: { type: 'device', id: DEVICE, name: 'edge-01' },
+  result: 'success',
+  details: {},
+  ...over,
+});
+
+async function renderSearch(row: unknown) {
+  vi.mocked(fetchWithAuth).mockImplementation(async () =>
+    new Response(JSON.stringify({ data: [row], pagination: { total: 1, totalPages: 1 } }), { status: 200 }));
+  render(<AuditLogViewer orgId="org-record-1" />);
+  await screen.findByText('Dana Reed');
+}
+
+beforeEach(() => {
+  allowed.clear();
+  for (const grant of ['users:read', 'devices:read']) allowed.add(grant);
+});
+
+describe('AuditLogViewer — links', () => {
+  it('links the actor and the resource when the entry carries their ids', async () => {
+    await renderSearch(entry());
+    expect(screen.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', `/settings/users#${USER}`);
+    expect(screen.getByRole('link', { name: 'edge-01' })).toHaveAttribute('href', `/devices/${DEVICE}`);
+  });
+
+  it('shows text to a person who may open neither', async () => {
+    allowed.clear();
+    await renderSearch(entry());
+    expect(screen.getByText('edge-01')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it.each([
+    ['an actor that is not a user', { user: { id: DEVICE, name: 'Dana Reed', email: '', role: 'agent' } }, 'Dana Reed'],
+    ['a resource without a page', { resource: { type: 'device_command', id: DEVICE, name: 'edge-01' } }, 'edge-01'],
+    ['a resource that was deleted', { action: 'device.delete' }, 'edge-01'],
+    ['an answer without ids', { resource: 'edge-01', resourceType: 'device', user: { name: 'Dana Reed', email: '', role: 'user' } }, 'edge-01'],
+  ])('does not link %s', async (_what, over, name) => {
+    await renderSearch(entry(over));
+    await waitFor(() => expect(screen.getByText(name)).toBeInTheDocument());
+    expect(screen.queryByRole('link', { name })).toBeNull();
+  });
+});
