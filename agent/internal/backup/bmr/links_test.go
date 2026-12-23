@@ -109,8 +109,10 @@ func forEachRecovery(t *testing.T, test func(t *testing.T, attested, mapped, lin
 	}
 }
 
-// The content of a link comes back and stays: the link neither replaces it
-// nor carries it to the place the link points at.
+// The content at a link's path comes back and stays: the link neither
+// replaces it nor carries it to the place the link points at. The content
+// below a link stays too where a mapping places it. In place it goes behind
+// the link again, to where it came from.
 func TestRecoveryLinks_ContentStaysAndLinkIsLeftOut(t *testing.T) {
 	forEachRecovery(t, func(t *testing.T, attested, mapped, linkFirst bool) {
 		source, outside := filepath.Join(t.TempDir(), "data"), t.TempDir()
@@ -134,12 +136,23 @@ func TestRecoveryLinks_ContentStaysAndLinkIsLeftOut(t *testing.T) {
 			slices.Reverse(entries)
 		}
 		res := recoverLinks(t, attested, targets, nil, entries...)
-		if res.Status != "completed" || res.FilesRestored != 2 || res.FailedFiles != 0 || res.Error != "" {
+		want := 2
+		if !mapped {
+			want = 3
+		}
+		if res.Status != "completed" || res.FilesRestored != want || res.FailedFiles != 0 || res.Error != "" {
 			t.Fatalf("result = %+v", res)
 		}
 		wantFile(t, filepath.Join(root, "file"), "one")
 		wantFile(t, filepath.Join(root, "cur", "sub", "a.txt"), "two")
 		wantFile(t, victim, "untouched")
+		if !mapped {
+			wantLinkTo(t, filepath.Join(root, "cur"), outside)
+			if notes := linkNotes(res); !strings.Contains(notes, file) || strings.Contains(notes, cur) {
+				t.Fatalf("notes = %q", notes)
+			}
+			return
+		}
 		if left, err := os.ReadDir(outside); err != nil || len(left) != 1 {
 			t.Fatalf("something was written through the link: %v %v", left, err)
 		}
@@ -153,7 +166,8 @@ func TestRecoveryLinks_ContentStaysAndLinkIsLeftOut(t *testing.T) {
 }
 
 // Links that already stand at the destination and lead elsewhere, as an
-// interrupted recovery can leave them, are never written through.
+// interrupted recovery can leave them, are never written through. In place
+// the link comes back as recorded before its content.
 func TestRecoveryLinks_NeverWritesThroughAnExistingLink(t *testing.T) {
 	forEachRecovery(t, func(t *testing.T, attested, mapped, linkFirst bool) {
 		source, outside := filepath.Join(t.TempDir(), "data"), t.TempDir()
@@ -182,8 +196,13 @@ func TestRecoveryLinks_NeverWritesThroughAnExistingLink(t *testing.T) {
 			slices.Reverse(entries)
 		}
 		res := recoverLinks(t, attested, targets, nil, entries...)
-		if res.Status != "partial" {
-			t.Fatalf("result = %+v", res)
+		if want := map[bool]string{true: "partial", false: "completed"}[mapped]; res.Status != want {
+			t.Fatalf("result = %+v, want %s", res, want)
+		}
+		if !mapped {
+			wantLinkTo(t, filepath.Join(root, "cur"), "v1")
+			wantLinkTo(t, filepath.Join(root, "v1", "inner"), "x")
+			wantFile(t, filepath.Join(root, "v1", "victim.txt"), "two")
 		}
 		wantFile(t, filepath.Join(root, "z.txt"), "z")
 		wantFile(t, victim, "untouched")
@@ -196,8 +215,8 @@ func TestRecoveryLinks_NeverWritesThroughAnExistingLink(t *testing.T) {
 	})
 }
 
-// In place, the links of the machine itself stay in use: a reinstalled
-// system has `/lib -> usr/lib` too, and the content belongs behind it.
+// A reinstalled system has `/lib -> usr/lib` too, and the content belongs
+// behind it.
 func TestRecoveryLinks_InPlaceTheRecordedLinkIsFollowed(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "sys")
 	if err := os.MkdirAll(filepath.Join(root, "usr", "lib"), 0o755); err != nil {
@@ -208,7 +227,7 @@ func TestRecoveryLinks_InPlaceTheRecordedLinkIsFollowed(t *testing.T) {
 	res := recoverLinks(t, false, nil, nil,
 		linkFile{path: filepath.Join(lib, "modules", "a.ko"), content: "a"},
 		linkFile{path: lib, link: filepath.Join("usr", "lib")})
-	if res.Status != "completed" || res.FilesRestored != 1 {
+	if res.Status != "completed" || res.FilesRestored != 2 {
 		t.Fatalf("result = %+v", res)
 	}
 	wantFile(t, filepath.Join(root, "usr", "lib", "modules", "a.ko"), "a")
@@ -257,13 +276,13 @@ func TestRecoveryLinks_LinkAloneIsRecovered(t *testing.T) {
 
 // Empty folders and links below a link are content too.
 func TestRecoveryLinks_EmptyFolderOrLinkBelowALink(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "data")
+	source, root := filepath.Join(t.TempDir(), "data"), t.TempDir()
 	symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
-	res := recoverLinks(t, false, nil, nil,
-		linkFile{path: filepath.Join(root, "one"), link: "v1"},
-		linkFile{path: filepath.Join(root, "one", "empty")},
-		linkFile{path: filepath.Join(root, "two"), link: "v1"},
-		linkFile{path: filepath.Join(root, "two", "inner"), link: "x"})
+	res := recoverLinks(t, false, map[string]string{source: root}, nil,
+		linkFile{path: filepath.Join(source, "one"), link: "v1"},
+		linkFile{path: filepath.Join(source, "one", "empty")},
+		linkFile{path: filepath.Join(source, "two"), link: "v1"},
+		linkFile{path: filepath.Join(source, "two", "inner"), link: "x"})
 	if res.Status != "completed" || res.FilesRestored != 2 || res.FailedFiles != 0 {
 		t.Fatalf("result = %+v", res)
 	}
@@ -289,20 +308,31 @@ func TestRecoveryLinks_CaseFollowsTheVolume(t *testing.T) {
 	_, err := os.Lstat(filepath.Join(probe, "CASE"))
 	folds := err == nil
 
-	root := filepath.Join(t.TempDir(), "data")
-	res := recoverLinks(t, false, nil, nil,
-		linkFile{path: filepath.Join(root, "File"), link: "x"},
-		linkFile{path: filepath.Join(root, "file"), content: "one"},
-		linkFile{path: filepath.Join(root, "Cur"), link: "v1"},
-		linkFile{path: filepath.Join(root, "cur", "a.txt"), content: "two"})
-	wantFile(t, filepath.Join(root, "file"), "one")
-	wantFile(t, filepath.Join(root, "cur", "a.txt"), "two")
-	want := 4
-	if folds {
-		want = 2
-	}
-	if res.Status != "completed" || res.FilesRestored != want || (linkNotes(res) != "") != folds {
-		t.Fatalf("volume ignores case: %v, result = %+v", folds, res)
+	for _, mapped := range []bool{false, true} {
+		source := filepath.Join(t.TempDir(), "data")
+		root, targets := source, map[string]string(nil)
+		want := map[bool]int{true: 3, false: 4}[folds] // In place, Cur carries.
+		if mapped {
+			root = t.TempDir()
+			targets = map[string]string{source: root}
+			want = map[bool]int{true: 2, false: 4}[folds]
+		}
+		res := recoverLinks(t, false, targets, nil,
+			linkFile{path: filepath.Join(source, "File"), link: "x"},
+			linkFile{path: filepath.Join(source, "file"), content: "one"},
+			linkFile{path: filepath.Join(source, "Cur"), link: "v1"},
+			linkFile{path: filepath.Join(source, "cur", "a.txt"), content: "two"})
+		if res.Status != "completed" || res.FilesRestored != want || (linkNotes(res) != "") != folds {
+			t.Fatalf("volume ignores case: %v, mapped: %v, result = %+v", folds, mapped, res)
+		}
+		wantFile(t, filepath.Join(root, "file"), "one")
+		wantFile(t, filepath.Join(root, "cur", "a.txt"), "two")
+		if !mapped {
+			wantLinkTo(t, filepath.Join(root, "Cur"), "v1")
+			if _, err := os.Lstat(filepath.Join(root, "v1")); (err == nil) != folds {
+				t.Fatalf("target of a link without content here: %v", err)
+			}
+		}
 	}
 }
 
@@ -365,6 +395,46 @@ func TestRecoveryLinks_ComparingCreatesNothingOutside(t *testing.T) {
 	}
 }
 
+// The same where only the folder above is spelled in another way.
+func TestRecoveryLinks_ComparingFollowsNoOtherSpelling(t *testing.T) {
+	if recoveryNameFold == nil {
+		recoveryNameFold = strings.ToLower
+		t.Cleanup(func() { recoveryNameFold = nil })
+	}
+	source, dst, outside := filepath.Join(t.TempDir(), "data"), t.TempDir(), t.TempDir()
+	symlinkOrSkip(t, outside, filepath.Join(dst, "A"))
+	recoverLinks(t, false, map[string]string{source: dst}, nil,
+		linkFile{path: filepath.Join(source, "a", "Cur"), link: "v1"},
+		linkFile{path: filepath.Join(source, "A", "cur", "x"), content: "x"})
+	if left, err := os.ReadDir(outside); err != nil || len(left) != 0 {
+		t.Fatalf("something was created through the link: %v %v", left, err)
+	}
+}
+
+// The notes are not cut with the warnings about failed files.
+func TestRecoveryLinks_NotesSurviveTheWarningLimit(t *testing.T) {
+	source, dst := filepath.Join(t.TempDir(), "data"), t.TempDir()
+	var entries []linkFile
+	for i := range maxRecoveryWarnings + 20 {
+		name := fmt.Sprintf("full%03d", i)
+		if err := os.MkdirAll(filepath.Join(dst, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, linkFile{path: filepath.Join(source, name), content: "x"})
+	}
+	file, cur := filepath.Join(source, "file"), filepath.Join(source, "cur")
+	res := recoverLinks(t, false, map[string]string{source: dst}, nil, append(entries,
+		linkFile{path: file, content: "x"}, linkFile{path: file, link: "v1"},
+		linkFile{path: filepath.Join(cur, "a"), content: "x"}, linkFile{path: cur, link: "v1"})...)
+	if res.FailedFiles != len(entries) || res.FilesRestored != 2 {
+		t.Fatalf("result = %+v", res)
+	}
+	notes := linkNotes(res)
+	if !strings.Contains(notes, "not the link: "+file) || !strings.Contains(notes, "under that name: "+cur) {
+		t.Fatalf("notes = %q", notes)
+	}
+}
+
 // A link and the content below it belong together whatever their mapping
 // and, for Windows paths, whatever their spelling.
 func TestPlaceEntry_Groups(t *testing.T) {
@@ -411,7 +481,7 @@ func TestRecoveryLinks_UnknownLinkIsReplacedWithAWarning(t *testing.T) {
 func TestRecoveryLinks_CountsAfterAStop(t *testing.T) {
 	root := t.TempDir()
 	missing := filepath.Join(root, "missing")
-	manifest := contentManifest(missing, filepath.Join(root, "b"), filepath.Join(root, "cur", "a"))
+	manifest := contentManifest(missing, filepath.Join(root, "b"), filepath.Join(root, "cur"))
 	for i := range maxConsecutiveDownloadFailures {
 		manifest.Files = append(manifest.Files, contentManifest(fmt.Sprintf("%s-%d", missing, i)).Files...)
 	}
@@ -427,42 +497,27 @@ func TestRecoveryLinks_CountsAfterAStop(t *testing.T) {
 	}
 }
 
-// A download that fails leaves the link that stood at the destination.
-func TestRecoveryLinks_FailedDownloadPutsTheLinkBack(t *testing.T) {
-	dir := t.TempDir()
-	name := filepath.Join(dir, "file")
-	symlinkOrSkip(t, "elsewhere", name)
-	provider := privateTestLocalProvider(t, t.TempDir())
-	if err := downloadReplacingLink(provider, "snapshots/none/files/x", name); err == nil {
-		t.Fatal("download of a missing object succeeded")
-	}
-	if got, err := os.Readlink(name); err != nil || got != "elsewhere" {
-		t.Fatalf("link = %q %v", got, err)
-	}
-	if left, err := os.ReadDir(dir); err != nil || len(left) != 1 {
-		t.Fatalf("left behind: %v %v", left, err)
-	}
-}
-
 // Junctions follow the same rule: one with content below its destination is
-// not attempted, the others are created.
+// not attempted where a mapping places it, the others are created.
 func TestRecoveryLinks_JunctionWithContentIsLeftOut(t *testing.T) {
 	calls := stubJunctionInstall(t, nil)
+	stubReparseWalk(t, nil)
 	j := []manifestJunction{
 		{SourcePath: `C:\Data\cur`, Target: `C:\Data\v1`},
 		{SourcePath: `C:\Data\plain`, Target: `C:\Data\v1`},
 		{SourcePath: `C:\Data\outer`, Target: `C:\Data\v1`},
 		{SourcePath: `C:\Data\outer\refused`, Target: `\\?\Volume{1}\`},
 	}
-	manifest := &snapshotManifest{Files: []manifestFile{winFile(`C:\Data\cur\a.txt`)}, Junctions: j}
-	jp := planJunctions(j, nil, "windows")
-	links, err := planLinks(manifest, nil, jp)
+	files := []manifestFile{winFile(`C:\Data\cur\a.txt`)}
+	plan := winPlan(t, files, j, map[string]string{`C:\Data`: `D:\R`})
+	jp := planJunctions(j, plan, "windows")
+	links, err := planLinks(&snapshotManifest{Files: files, Junctions: j}, plan, jp)
 	if err != nil {
 		t.Fatal(err)
 	}
 	jp.links = links
 	out := jp.install(context.Background())
-	if out.restored != 2 || out.failed != 1 || len(*calls) != 2 || (*calls)[0].relative != `Data\plain` || (*calls)[1].relative != `Data\outer` {
+	if out.restored != 2 || out.failed != 1 || len(*calls) != 2 || (*calls)[0].relative != `R\plain` || (*calls)[1].relative != `R\outer` {
 		t.Fatalf("outcome = %+v, calls = %+v", out, *calls)
 	}
 	if notes := links.notes(); len(notes) != 1 || !strings.Contains(notes[0], `C:\Data\cur`) {

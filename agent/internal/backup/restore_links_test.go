@@ -87,6 +87,44 @@ func wantLinkNotes(t *testing.T, res *RestoreResult, beside, below []string) {
 	check(below, "the backup holds selected files or folders below each link")
 }
 
+// wantUnrestoredNote checks the note about links whose content failed.
+func wantUnrestoredNote(t *testing.T, res *RestoreResult, paths ...string) {
+	t.Helper()
+	for _, w := range res.Warnings {
+		if strings.HasPrefix(w, fmt.Sprintf("%d link(s)", len(paths))) && strings.Contains(w, "could not be restored there: "+strings.Join(paths, "; ")) {
+			return
+		}
+	}
+	t.Fatalf("warnings = %q, want %q named as not restored", res.Warnings, paths)
+}
+
+// rewriteManifest changes the manifest of writeLinkSnapshot.
+func rewriteManifest(t *testing.T, provider *providers.LocalProvider, change func(*Snapshot)) {
+	t.Helper()
+	key, local := path.Join("snapshots", linkSnapshotID, "manifest.json"), filepath.Join(t.TempDir(), "manifest")
+	if err := provider.Download(key, local); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap Snapshot
+	if err := json.Unmarshal(data, &snap); err != nil {
+		t.Fatal(err)
+	}
+	change(&snap)
+	if data, err = json.Marshal(snap); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Upload(local, key); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Junctions live in their own manifest array and follow the same rule.
 func TestRestoreLinks_JunctionWithContentIsLeftOut(t *testing.T) {
 	provider := writeLinkSnapshot(t, []linkEntry{
@@ -141,7 +179,7 @@ func TestRestoreLinks_RefusedJunctionIsNoContent(t *testing.T) {
 	if len(*calls) != 1 || (*calls)[0].relative != filepath.Join("data", "cur", "j") {
 		t.Fatalf("junctions installed = %+v", *calls)
 	}
-	wantLinkNotes(t, res, nil, []string{"C:/data/cur"})
+	wantUnrestoredNote(t, res, "C:/data/cur") // the stub makes no folder
 }
 
 // Names equal only by case are put to the target volume, with the spelling
@@ -155,12 +193,12 @@ func TestRestoreLinks_FoldedNamesAskTheTarget(t *testing.T) {
 	files.add(&SnapshotFile{SourcePath: "/data/link"})
 	links.add(&SnapshotFile{SourcePath: "/data/Cur", Kind: KindSymlink})
 	links.add(&SnapshotFile{SourcePath: "/data/LINK", Kind: KindSymlink})
-	found, err := findLinksWithContent(context.Background(), t.TempDir(), files, links, &entrySpool{}, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer found.close()
 	for _, answer := range []bool{true, false} {
+		found, err := findLinksWithContent(context.Background(), t.TempDir(), files, links, &entrySpool{}, nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer found.close()
 		var asked []string
 		found.Same = func(_, link, content string, folder bool) bool {
 			asked = append(asked, fmt.Sprintf("%s=%s folder:%v", filepath.ToSlash(link), filepath.ToSlash(content), folder))
@@ -174,9 +212,9 @@ func TestRestoreLinks_FoldedNamesAskTheTarget(t *testing.T) {
 		if got := strings.Join(asked, ", "); got != "data/Cur=data/cur folder:true, data/LINK=data/link folder:false" {
 			t.Fatalf("asked %s", got)
 		}
-	}
-	if found.Certain != 0 {
-		t.Fatalf("certain = %d", found.Certain)
+		if found.Certain != 0 {
+			t.Fatalf("certain = %d", found.Certain)
+		}
 	}
 }
 

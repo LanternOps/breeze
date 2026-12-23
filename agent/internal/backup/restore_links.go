@@ -19,6 +19,7 @@ var restoreNameFold = linkcontent.HostNameFold()
 type linksWithContent struct {
 	*linkcontent.Links
 	index *restoreIndex
+	left  int // links left out
 }
 
 // linkIndex lets restoreIndex tell "absent" from "empty".
@@ -116,15 +117,62 @@ func (l *linksWithContent) leftOut(recorded string) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	return l.LeftOut(volume, relative, recorded)
+	left, err := l.LeftOut(volume, relative)
+	if left {
+		l.left++
+	}
+	return left, err
+}
+
+// notes describes the links left out. Call it when every entry had its turn.
+func (l *linksWithContent) notes(targetBase string, links *entrySpool, junctions []SnapshotJunction) ([]string, error) {
+	if l == nil || l.left == 0 {
+		return nil, nil
+	}
+	return l.Notes(func(visit func(linkcontent.Noted) error) error {
+		note := func(recorded string) error {
+			volume, relative, ok := linkPlace(recorded)
+			if !ok {
+				return nil
+			}
+			return visit(linkcontent.Noted{Group: volume, Path: relative, Display: recorded, Now: func() linkcontent.Place {
+				info, err := securefs.StatFile(targetBase, relative) // refuses a link
+				switch {
+				case err != nil:
+					return linkcontent.Other
+				case info.IsDir():
+					return linkcontent.PlainFolder
+				case info.Mode().IsRegular():
+					return linkcontent.PlainFile
+				}
+				return linkcontent.Other
+			}})
+		}
+		if err := links.replay(func(batch []SnapshotFile) error {
+			for _, f := range batch {
+				if err := note(restoreSourcePath(f)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, j := range junctions {
+			if err := note(j.restorePath()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // samePlace asks the target volume whether two spellings name one item. A
 // folder that only holds empty folders or links is not there yet, so it is
 // created first. When the content is missing (it failed) or cannot be
 // reached, the answer is no and the link is restored as any other.
-func samePlace(targetBase, link, content string, below bool) bool {
-	if below {
+func samePlace(targetBase, link, content string, folder bool) bool {
+	if folder {
 		// An error shows below: the folder is then not there to compare.
 		_ = securefs.InstallDir(targetBase, content, 0, false, nil, time.Time{})
 	}

@@ -652,9 +652,9 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		if !cfg.EveryLinkRequired {
 			total -= replacedLinks.Certain
 		}
-		replacedLinks.Same = func(_, link, content string, below bool) bool {
+		replacedLinks.Same = func(_, link, content string, folder bool) bool {
 			// Nothing is created beneath a directory that could not be restricted.
-			if blockedBeneath(content) != "" || !samePlace(targetBase, link, content, below) {
+			if blockedBeneath(content) != "" || !samePlace(targetBase, link, content, folder) {
 				return false
 			}
 			if !cfg.EveryLinkRequired {
@@ -907,6 +907,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		}
 		kept = append(kept, j)
 	}
+	allJunctions := junctions
 	junctions = kept
 	priorWarnings := len(result.Warnings)
 	junctionsSkipped := restoreJunctions(targetBase, junctions, cfg.JunctionTargetsAsCaptured, blockedBeneath, result)
@@ -919,8 +920,11 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		result.Warnings[0] = summary
 		warnings.protected++
 	}
-	if replacedLinks != nil && !cfg.EveryLinkRequired {
-		notes := replacedLinks.Notes()
+	if !cfg.EveryLinkRequired {
+		notes, err := replacedLinks.notes(targetBase, &links, allJunctions)
+		if err != nil {
+			return result, err
+		}
 		result.Warnings = append(notes, result.Warnings...)
 		warnings.protected += len(notes)
 	}

@@ -1,36 +1,53 @@
 package bmr
 
 import (
-	"fmt"
-	"iter"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
-	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
-	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
 // recoveryLinks applies the rule of package linkcontent to a recovery: a
-// link whose content is recovered too is left out, and the content stays. A
-// nil *recoveryLinks has no link to leave out.
+// link whose content is recovered too is left out, and the content stays.
+//
+// A recovery in place can do better for a link with content below it. The
+// content came from the place the link leads to, and that place belongs to
+// the same machine. So the link comes back first (carriers.go), and the
+// content goes through it.
+//
+// A nil *recoveryLinks has no link to leave out.
 type recoveryLinks struct {
 	found *linkcontent.Links
 	plan  *targetPathPlan
 	fold  func(string) string
+	// each visits every link of the recovery.
+	each func(visit func(l recordedLink) error) error
+	// carriers holds the links that carry the content below them.
+	carriers map[string]*carrier
 	// standing maps the destination of every link that gives way, or may, to
 	// where the recorded link leads. Such a link can already be on the disk.
 	standing map[string]string
 	// leftOutFiles counts the symlink entries of manifest.Files left out:
 	// the certain ones from the start, the others as they are decided.
 	leftOutFiles int
-	// linkDest is the destination LeftOut is asking about. linkReachable is
-	// false when a link above it would carry a mapped entry elsewhere.
-	linkDest      string
-	linkReachable bool
+	// asked is the link LeftOut is asking about.
+	asked struct {
+		dest     string
+		root     string // see ancestorRoot
+		realDirs bool
+		mapped   bool
+	}
+}
+
+// recordedLink is a symlink or junction of the snapshot.
+type recordedLink struct {
+	linkcontent.Entry
+	orig, dest, target string
+	mapped             bool
+	file               *manifestFile   // of a symlink
+	junction           *junctionAction // of a junction
 }
 
 // recoveryNameFold is a var for tests.
@@ -47,15 +64,15 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	if !hasLinks {
 		return nil, nil
 	}
-	r := &recoveryLinks{plan: plan, fold: recoveryNameFold, standing: map[string]string{}}
-	// links visits every link with its destination and recorded target.
-	links := func(visit func(e linkcontent.Entry, dest, target string) error) error {
-		for _, f := range manifest.Files {
+	r := &recoveryLinks{plan: plan, fold: recoveryNameFold, standing: map[string]string{}, carriers: map[string]*carrier{}}
+	r.each = func(visit func(recordedLink) error) error {
+		for i := range manifest.Files {
+			f := &manifest.Files[i]
 			if f.Kind != "symlink" {
 				continue
 			}
-			if e, dest, ok := r.place(f); ok {
-				if err := visit(e, dest, f.LinkTarget); err != nil {
+			if e, rt, ok := r.place(*f); ok {
+				if err := visit(recordedLink{Entry: e, orig: restoreSourcePath(*f), dest: rt.path, target: f.LinkTarget, mapped: rt.mapped, file: f}); err != nil {
 					return err
 				}
 			}
@@ -63,9 +80,14 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 		if junctions == nil {
 			return nil
 		}
-		for _, a := range junctions.actions {
-			if e, ok := placeEntry(a.display, a.base+a.relative, linkcontent.Link); ok {
-				if err := visit(e, a.base+a.relative, a.target); err != nil {
+		for i := range junctions.actions {
+			a := &junctions.actions[i]
+			dest := a.base + a.relative
+			if e, ok := placeEntry(a.display, dest, linkcontent.Link); ok {
+				// A rewritten target means a mapping, like a mapped place.
+				rt, err := plan.resolve(a.display)
+				mapped := err != nil || rt.mapped || a.walkRelative != ""
+				if err := visit(recordedLink{Entry: e, orig: a.display, dest: dest, target: a.target, mapped: mapped, junction: a}); err != nil {
 					return err
 				}
 			}
@@ -86,54 +108,65 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 				}
 			}
 		}
-		return links(func(e linkcontent.Entry, _, _ string) error { return visit(e) })
+		return r.each(func(l recordedLink) error { return visit(l.Entry) })
 	}, linkcontent.MapIndex{}, r.fold)
 	if err != nil {
 		return nil, err
 	}
-	r.found.Same = func(_, link, content string, below bool) bool {
-		if !r.linkReachable {
-			return false // The entry itself is refused, with the reason.
-		}
-		// Asked after every file and folder. A folder can still be missing:
-		// its content failed, or is a junction, which comes later.
-		content = strings.TrimSuffix(r.linkDest, link) + content
-		if _, wrong := r.wrongLink(content, "dir", true); below && !wrong {
-			// An error shows below: the folder is then not there to compare.
-			_ = os.MkdirAll(content, 0o750)
-		}
-		a, err := os.Lstat(content)
-		if err != nil {
-			return false
-		}
-		b, err := os.Lstat(r.linkDest)
-		return err == nil && os.SameFile(a, b)
-	}
-	for _, f := range manifest.Files {
-		if f.Kind == "symlink" {
-			if certain, _ := r.lookup(f); certain {
-				r.leftOutFiles++
-			}
-		}
-	}
-	return r, links(func(e linkcontent.Entry, dest, target string) error {
-		certain, possible, err := r.found.Lookup(e.Group, e.Path)
+	r.found.Same = r.samePlace
+	if err := r.each(func(l recordedLink) error {
+		certain, possible, err := r.found.Lookup(l.Group, l.Path)
 		if err != nil || !certain && !possible {
 			return err
 		}
-		r.standing[r.key(dest)] = linkDestination(dest, target)
+		r.standing[r.key(l.dest)] = linkDestination(l.dest, l.target)
 		if plan != nil {
-			delete(plan.linkDests, hostPathKey(dest, plan.m.hostSep))
+			delete(plan.linkDests, hostPathKey(l.dest, plan.m.hostSep))
+		}
+		spelling, onlyBelow, err := r.found.OnlyBelow(l.Group, l.Path)
+		if err != nil {
+			return err
+		}
+		if onlyBelow && !l.mapped {
+			r.carriers[r.key(l.dest)] = &carrier{recordedLink: l, spelling: strings.TrimSuffix(filepath.Clean(l.dest), l.Path) + spelling}
+		} else if certain && l.file != nil {
+			r.leftOutFiles++
 		}
 		return nil
-	})
+	}); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
-func (r *recoveryLinks) place(f manifestFile) (linkcontent.Entry, string, bool) {
-	orig := restoreSourcePath(f)
-	dest, err := r.plan.resolve(orig)
+// samePlace is linkcontent.Links.Same for the link r.asked describes. It is
+// asked after every file and folder.
+func (r *recoveryLinks) samePlace(_, link, content string, folder bool) bool {
+	content = strings.TrimSuffix(r.asked.dest, link) + content
+	if r.asked.mapped {
+		// Below another link the entry itself is refused, with the reason.
+		if ensureNoLinkAncestor(r.asked.root, content, r.asked.realDirs) != nil {
+			return false
+		}
+		if folder {
+			// It can still be missing: its content failed, or is a junction,
+			// which comes later. An error shows below.
+			_ = os.MkdirAll(content, 0o750)
+		}
+	}
+	a, err := os.Lstat(content)
 	if err != nil {
-		return linkcontent.Entry{}, "", false
+		return false
+	}
+	b, err := os.Lstat(r.asked.dest)
+	return err == nil && os.SameFile(a, b)
+}
+
+func (r *recoveryLinks) place(f manifestFile) (linkcontent.Entry, restoreTarget, bool) {
+	orig := restoreSourcePath(f)
+	rt, err := r.plan.resolve(orig)
+	if err != nil {
+		return linkcontent.Entry{}, restoreTarget{}, false
 	}
 	kind := linkcontent.File
 	switch f.Kind {
@@ -142,8 +175,8 @@ func (r *recoveryLinks) place(f manifestFile) (linkcontent.Entry, string, bool) 
 	case "dir":
 		kind = linkcontent.Folder
 	}
-	e, ok := placeEntry(orig, dest.path, kind)
-	return e, dest.path, ok
+	e, ok := placeEntry(orig, rt.path, kind)
+	return e, rt, ok
 }
 
 // placeEntry describes an entry recorded at orig and recovered to dest. The
@@ -170,45 +203,16 @@ func placeEntry(orig, dest string, kind linkcontent.Kind) (linkcontent.Entry, bo
 	}, true
 }
 
+// key is the comparison form of a destination.
 func (r *recoveryLinks) key(path string) string {
+	if mp, ok := parseMatchPath(path); ok && mp.style == windowsPathStyle {
+		return mp.key(len(mp.comps)) // `\\?\C:\x` is `C:\x`
+	}
 	path = filepath.Clean(path)
 	if r.fold != nil {
 		path = r.fold(path)
 	}
 	return path
-}
-
-// entries yields the files to recover, without the links left out. A link
-// that only the target volume can decide about comes last, when its content
-// is in place.
-func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
-	return func(yield func(manifestFile) bool) {
-		var undecided []manifestFile
-		for _, f := range files {
-			if r != nil && f.Kind == "symlink" {
-				certain, possible := r.lookup(f)
-				if possible {
-					undecided = append(undecided, f)
-					continue
-				}
-				if certain && r.leftOut(f) {
-					continue
-				}
-			}
-			if !yield(f) {
-				return
-			}
-		}
-		for _, f := range undecided {
-			if r.leftOut(f) {
-				r.leftOutFiles++
-				continue
-			}
-			if !yield(f) {
-				return
-			}
-		}
-	}
 }
 
 // The index is in memory, so lookup and leftOut cannot fail.
@@ -222,24 +226,30 @@ func (r *recoveryLinks) lookup(f manifestFile) (certain, possible bool) {
 }
 
 func (r *recoveryLinks) leftOut(f manifestFile) bool {
-	e, dest, ok := r.place(f)
-	return ok && r.gone(e, dest, restoreSourcePath(f))
+	e, rt, ok := r.place(f)
+	return ok && r.gone(e, rt.path, restoreSourcePath(f))
 }
 
+// leftOutJunction reports whether the junction a gives way to content.
 func (r *recoveryLinks) leftOutJunction(a junctionAction) bool {
 	if r == nil {
 		return false
 	}
-	e, ok := placeEntry(a.display, a.base+a.relative, linkcontent.Link)
-	return ok && r.gone(e, a.base+a.relative, a.display)
+	dest := a.base + a.relative
+	if c := r.carriers[r.key(dest)]; c != nil {
+		return c.state == gaveWay
+	}
+	e, ok := placeEntry(a.display, dest, linkcontent.Link)
+	return ok && r.gone(e, dest, a.display)
 }
 
 func (r *recoveryLinks) gone(e linkcontent.Entry, dest, orig string) bool {
-	r.linkDest, r.linkReachable = filepath.Clean(dest), true
+	r.asked.dest, r.asked.mapped = filepath.Clean(dest), false
 	if rt, err := r.plan.resolve(orig); err == nil && rt.mapped {
-		r.linkReachable = checkAncestors(rt, orig) == nil
+		r.asked.mapped = true
+		r.asked.root, r.asked.realDirs = ancestorRoot(rt, orig)
 	}
-	left, _ := r.found.LeftOut(e.Group, e.Path, orig)
+	left, _ := r.found.LeftOut(e.Group, e.Path)
 	return left
 }
 
@@ -251,18 +261,38 @@ func (r *recoveryLinks) expected(n int) int {
 	return n - r.leftOutFiles
 }
 
+// notes describes the links left out. Call it when the recovery is over.
 func (r *recoveryLinks) notes() []string {
 	if r == nil {
 		return nil
 	}
-	return r.found.Notes()
+	// The index is in memory: no error.
+	notes, _ := r.found.Notes(func(visit func(linkcontent.Noted) error) error {
+		return r.each(func(l recordedLink) error {
+			if c := r.carriers[r.key(l.dest)]; c != nil && c.state != gaveWay {
+				return nil
+			}
+			return visit(linkcontent.Noted{Group: l.Group, Path: l.Path, Display: l.orig, Now: func() linkcontent.Place {
+				info, err := os.Lstat(l.dest)
+				switch {
+				case err != nil:
+					return linkcontent.Other
+				case info.IsDir():
+					return linkcontent.PlainFolder
+				case info.Mode().IsRegular():
+					return linkcontent.PlainFile
+				}
+				return linkcontent.Other
+			}})
+		})
+	})
+	return notes
 }
 
 // wrongLink returns a link that already stands on the disk where this
 // recovery puts content instead, at or above target, and that would carry
 // the write to another place. In place, the link the backup recorded is
-// fine: it leads to where the content came from (`/lib` on a reinstalled
-// system). A mapped destination has no link of its own.
+// fine. A mapped destination has no link of its own.
 func (r *recoveryLinks) wrongLink(target, kind string, mapped bool) (string, bool) {
 	if r == nil || len(r.standing) == 0 {
 		return "", false
@@ -301,17 +331,36 @@ func (r *recoveryLinks) replacesLink(target string) bool {
 	return err == nil && info.Mode()&os.ModeSymlink != 0
 }
 
-// checkAncestors refuses a mapped destination below a link. The walk starts
-// at the root the mapping gives, whose own links are the operator's.
-func checkAncestors(dest restoreTarget, orig string) error {
-	base := symlinkAncestorBase(orig, dest.path)
-	if dest.folderRoot != "" {
-		base = dest.folderRoot
+// makeRoom removes an empty folder at the path of a recorded link, where
+// the file from the backup belongs. Recreating the link removes it as well.
+func (r *recoveryLinks) makeRoom(target string, mapped bool) {
+	if r == nil || mapped {
+		return
 	}
-	// Below a folder mapping's target every existing component must be a
-	// real directory, the same rule as for the target itself (so a Windows
-	// junction is refused there too).
-	return ensureNoLinkAncestor(base, dest.path, dest.folderRoot != "")
+	if _, ok := r.standing[r.key(target)]; !ok {
+		return
+	}
+	if info, err := os.Lstat(target); err == nil && info.IsDir() {
+		_ = os.Remove(target) // A folder with content stays, and refuses the file.
+	}
+}
+
+// checkAncestors refuses a mapped destination below a link.
+func checkAncestors(dest restoreTarget, orig string) error {
+	root, realDirs := ancestorRoot(dest, orig)
+	return ensureNoLinkAncestor(root, dest.path, realDirs)
+}
+
+// ancestorRoot is where the walk of checkAncestors starts: the root the
+// mapping gives, whose own links are the operator's. Below a folder
+// mapping's target every existing component must be a real directory
+// (realDirs), the same rule as for the target itself, so a Windows junction
+// is refused there too.
+func ancestorRoot(dest restoreTarget, orig string) (root string, realDirs bool) {
+	if dest.folderRoot != "" {
+		return dest.folderRoot, true
+	}
+	return symlinkAncestorBase(orig, dest.path), false
 }
 
 // linkDestination is where a link at path with the given target leads.
@@ -327,32 +376,4 @@ func sameHostPath(a, b string) bool {
 		return strings.EqualFold(a, b)
 	}
 	return a == b
-}
-
-// downloadReplacingLink downloads an object to targetPath. A symlink there
-// is replaced by name, never written through, and is put back when the
-// download fails.
-func downloadReplacingLink(provider providers.BackupProvider, backupPath, targetPath string) error {
-	info, err := os.Lstat(targetPath)
-	if err != nil || info.Mode()&os.ModeSymlink == 0 {
-		return provider.Download(backupPath, targetPath)
-	}
-	aside, err := integrity.StagingPath(filepath.Dir(targetPath))
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(targetPath, aside); err != nil {
-		return fmt.Errorf("replace the link at the destination: %w", err)
-	}
-	if err := provider.Download(backupPath, targetPath); err != nil {
-		_ = os.Remove(targetPath) // A partial file. The rename reports what matters.
-		if back := os.Rename(aside, targetPath); back != nil {
-			return fmt.Errorf("%w (the link that was there could not be put back: %v)", err, back)
-		}
-		return err
-	}
-	if err := os.Remove(aside); err != nil {
-		slog.Warn("bmr: could not remove a replaced link", "path", aside, "error", err.Error())
-	}
-	return nil
 }

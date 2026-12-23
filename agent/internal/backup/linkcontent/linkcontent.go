@@ -9,7 +9,9 @@
 // leaves the link out, with a note.
 //
 // The file restore (internal/backup) and the recovery (internal/backup/bmr)
-// share this rule. The entries of the run decide, before its first file is
+// share this rule. A recovery in place makes one exception: a link with
+// content only below it comes back first and carries that content (OnlyBelow,
+// GiveWay). The entries of the run decide, before its first file is
 // written, so their order, parallel downloads and an earlier interrupted run
 // make no difference. A link stays out even when the content below it fails:
 // in its place it would refuse every later attempt to write there.
@@ -37,6 +39,9 @@ const (
 	Link Kind = 'l'
 	// Refused is a link the run will not create. It is content for nothing.
 	Refused Kind = 'r'
+
+	// belowIt marks a link with content below its path and none at it.
+	belowIt Kind = 'b'
 )
 
 // Entry is one entry of the run. Path is where it goes, cleaned, relative
@@ -87,19 +92,17 @@ type Links struct {
 	// Certain counts the links that content of the same spelling replaces.
 	Certain int64
 	// Same asks the target whether a link and content whose spellings
-	// differ share one place. below: the content lies below that path, or
+	// differ share one place. folder: the content lies below that path, or
 	// is a folder there.
-	Same func(group, link, content string, below bool) bool
+	Same func(group, link, content string, folder bool) bool
 
 	// index maps a link's path to "" until content is found for it. The
-	// exact spelling then maps to the kind (File or Folder), the folded one
-	// to the kind and the path as the content spells it.
+	// exact spelling then maps to the kind (File, Folder or belowIt), the
+	// folded one to the kind and the path as the content spells it.
 	index Index
 	fold  func(string) string
 
 	lastGroup, lastParent string // folders above this one are done
-
-	beside, below noted
 }
 
 // Find reads the entries of a run.
@@ -151,7 +154,7 @@ func (l *Links) addContent(e Entry) error {
 	}
 	l.lastGroup, l.lastParent = e.Group, parent
 	for ; parent != "." && parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
-		if err := l.mark(e.Group, parent, Folder); err != nil {
+		if err := l.mark(e.Group, parent, belowIt); err != nil {
 			return err
 		}
 	}
@@ -161,7 +164,8 @@ func (l *Links) addContent(e Entry) error {
 func (l *Links) mark(group, path string, kind Kind) error {
 	set := func(key, value string) error {
 		marked, found, err := l.index.Get(key)
-		if err != nil || !found || marked != "" {
+		// Content at the path counts for more than content below it.
+		if err != nil || !found || marked != "" && (Kind(marked[0]) != belowIt || kind == belowIt) {
 			return err
 		}
 		return l.index.Put(key, value)
@@ -187,49 +191,103 @@ func (l *Links) Lookup(group, path string) (certain, possible bool, err error) {
 	return false, other != "", err
 }
 
-// LeftOut reports whether the link at path gives way to content, and keeps
-// display for the note. Call it once per link, when the files are in place.
-func (l *Links) LeftOut(group, path, display string) (bool, error) {
+// OnlyBelow reports whether all content for the link at path lies below it.
+// spelling is the path as the content spells it.
+func (l *Links) OnlyBelow(group, path string) (spelling string, only bool, err error) {
+	content, _, err := l.index.Get(exactKey(group, path))
+	if err != nil || content != "" {
+		return path, content != "" && Kind(content[0]) == belowIt, err
+	}
+	if l.fold != nil {
+		content, _, err = l.index.Get(l.foldedKey(group, path))
+	}
+	if err != nil || content == "" {
+		return "", false, err
+	}
+	return content[1:], Kind(content[0]) == belowIt, nil
+}
+
+// GiveWay decides that content below it replaces the link at path.
+func (l *Links) GiveWay(group, path string) error {
+	return l.index.Put(exactKey(group, path), string(belowIt))
+}
+
+// LeftOut reports whether the link at path gives way to content. Call it
+// when the files are in place.
+func (l *Links) LeftOut(group, path string) (bool, error) {
 	if l == nil {
 		return false, nil
 	}
 	content, _, err := l.index.Get(exactKey(group, path))
-	if err != nil {
+	if err != nil || content != "" {
+		return content != "", err
+	}
+	if l.fold == nil {
+		return false, nil
+	}
+	content, _, err = l.index.Get(l.foldedKey(group, path))
+	if err != nil || content == "" || !l.Same(group, path, content[1:], Kind(content[0]) != File) {
 		return false, err
 	}
-	if content == "" {
-		if l.fold == nil {
-			return false, nil
-		}
-		content, _, err = l.index.Get(l.foldedKey(group, path))
-		if err != nil || content == "" || !l.Same(group, path, content[1:], Kind(content[0]) == Folder) {
-			return false, err
-		}
-	}
-	if Kind(content[0]) == Folder {
-		l.below.add(display)
-	} else {
-		l.beside.add(display)
-	}
-	return true, nil
+	// Decided: from now on content replaces this link for certain.
+	return true, l.index.Put(exactKey(group, path), content[:1])
 }
 
-// Notes describes the links left out: one line for links to a file, one for
-// links that are now folders.
-func (l *Links) Notes() []string {
+// Place is what stands at the path of a link when the run is over.
+type Place byte
+
+const (
+	Other       Place = iota // nothing, a link, or anything else
+	PlainFile                // a file
+	PlainFolder              // a folder that is no link
+)
+
+// Noted is one link for Notes. Display names it, Now looks at its path.
+type Noted struct {
+	Group, Path, Display string
+	Now                  func() Place
+}
+
+// Notes describes the links left out, by what stands in their place at the
+// end of the run. each visits the links; those that no content replaces are
+// passed over.
+func (l *Links) Notes(each func(visit func(Noted) error) error) ([]string, error) {
 	if l == nil {
+		return nil, nil
+	}
+	var file, folder, neither noted
+	if err := each(func(n Noted) error {
+		content, _, err := l.index.Get(exactKey(n.Group, n.Path))
+		if err != nil || content == "" {
+			return err
+		}
+		isFile := Kind(content[0]) == File
+		switch place := n.Now(); {
+		case place == PlainFile && isFile:
+			file.add(n.Display)
+		case place == PlainFolder && !isFile:
+			folder.add(n.Display)
+		default:
+			neither.add(n.Display)
+		}
 		return nil
+	}); err != nil {
+		return nil, err
 	}
 	var out []string
-	if l.beside.count > 0 {
-		out = append(out, fmt.Sprintf("%d link(s) not recreated: the backup also holds the file behind each link under the same path. Breeze restores the file, not the link: %s",
-			l.beside.count, l.beside.names()))
+	for _, note := range []struct {
+		noted
+		text string
+	}{
+		{file, "the backup also holds the file behind each link under the same path. Breeze restores the file, not the link"},
+		{folder, "the backup holds selected files or folders below each link, so each one is now an ordinary folder with only that content. Anything else the link led to is no longer reachable under that name"},
+		{neither, "the backup also holds content at or below each link's path, but that content could not be restored there"},
+	} {
+		if note.count > 0 {
+			out = append(out, fmt.Sprintf("%d link(s) not recreated: %s: %s", note.count, note.text, note.names()))
+		}
 	}
-	if l.below.count > 0 {
-		out = append(out, fmt.Sprintf("%d link(s) not recreated: the backup holds selected files or folders below each link, so each one is now an ordinary folder with only that content. Anything else the link led to is no longer reachable under that name: %s",
-			l.below.count, l.below.names()))
-	}
-	return out
+	return out, nil
 }
 
 // maxNoteExamples and maxNotePathRunes bound a note.

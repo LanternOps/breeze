@@ -250,6 +250,8 @@ func TestRestoreLinks_FailedContentThenRetry(t *testing.T) {
 	if res.Status != "partial" || res.FilesRestored != 1 || !slices.Equal(res.FailedFiles, []string{"/data/cur/a.txt", "/data/link.txt"}) {
 		t.Fatalf("first run = %+v", res)
 	}
+	wantLinkNotes(t, res, nil, nil)
+	wantUnrestoredNote(t, res, "/data/cur", "/data/link.txt")
 	for _, name := range []string{"data/cur", "data/link.txt"} {
 		if _, err := os.Lstat(filepath.Join(target, name)); !os.IsNotExist(err) {
 			t.Fatalf("%s: %v, want nothing there", name, err)
@@ -328,6 +330,8 @@ func TestRestoreLinks_NeverWritesThroughAnExistingLink(t *testing.T) {
 	}
 	wantRegularFile(t, filepath.Join(target, "data/link.txt"), "one")
 	wantRegularFile(t, filepath.Join(outside, "file.txt"), "untouched")
+	wantLinkNotes(t, res, []string{"/data/link.txt"}, nil)
+	wantUnrestoredNote(t, res, "/data/cur") // no folder was made of it
 	if left, err := os.ReadDir(outside); err != nil || len(left) != 1 {
 		t.Fatalf("the restore wrote through the link: %v %v", left, err)
 	}
@@ -435,6 +439,30 @@ func TestRestoreLinks_RebuildFailsOnALinkLeftOut(t *testing.T) {
 		if info, err := os.Lstat(filepath.Join(target, "lib")); err != nil || info.Mode()&os.ModeSymlink != 0 {
 			t.Fatalf("content = %v %v, want it to stay", info, err)
 		}
+	}
+}
+
+// The notes come first and are not cut with the other warnings.
+func TestRestoreLinks_NotesSurviveTheWarningLimit(t *testing.T) {
+	entries := []linkEntry{
+		{path: "/data/link", content: "x"}, {path: "/data/link", link: "real"},
+		{path: "/data/cur/a", content: "x"}, {path: "/data/cur", link: "real"},
+	}
+	provider := writeLinkSnapshot(t, entries, nil)
+	rewriteManifest(t, provider, func(snap *Snapshot) {
+		for i := range maxRestoreDetails + 50 {
+			f := snap.Files[0]
+			f.SourcePath, f.Size = fmt.Sprintf("/data/bad/f%04d", i), 99
+			snap.Files = append(snap.Files, f)
+		}
+	})
+	res := restoreLinkSnapshot(t, provider, RestoreConfig{TargetPath: t.TempDir(), SampleFailedFiles: true})
+	if res.WarningsOmitted == 0 || len(res.Warnings) > maxRestoreDetails+2 {
+		t.Fatalf("%d warnings, %d omitted: the limit was not reached", len(res.Warnings), res.WarningsOmitted)
+	}
+	wantLinkNotes(t, res, []string{"/data/link"}, []string{"/data/cur"})
+	if !strings.Contains(res.Warnings[0], "link(s) not recreated") || !strings.Contains(res.Warnings[1], "link(s) not recreated") {
+		t.Fatalf("first warnings = %q", res.Warnings[:2])
 	}
 }
 

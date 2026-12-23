@@ -126,3 +126,32 @@ func TestRecoveryLinks_JunctionBelowALinkOnWindows(t *testing.T) {
 		t.Fatalf("read through the inner junction = %q %v", got, err)
 	}
 }
+
+// In place, content below a recorded junction goes back behind it, whatever
+// stood at the junction's path.
+func TestRecoveryLinks_InPlaceAJunctionCarriesItsContentOnWindows(t *testing.T) {
+	withRecoverHost(t, "windows")
+	for name, prepare := range map[string]func(root, elsewhere string){
+		"nothing":       func(string, string) {},
+		"the junction":  func(root, _ string) { plantJunction(t, root, "cur", filepath.Join(root, "v1")) },
+		"another":       func(root, elsewhere string) { plantJunction(t, root, "cur", elsewhere) },
+		"empty folder":  func(root, _ string) { _ = os.MkdirAll(filepath.Join(root, "cur"), 0o755) },
+		"a folder link": func(root, elsewhere string) { symlinkOrSkip(t, elsewhere, filepath.Join(root, "cur")) },
+	} {
+		root, elsewhere := t.TempDir(), t.TempDir()
+		cur, v1 := filepath.Join(root, "cur"), filepath.Join(root, "v1")
+		prepare(root, elsewhere)
+		res := recoverLinks(t, false, nil, []backup.SnapshotJunction{{SourcePath: cur, Target: v1}},
+			linkFile{path: filepath.Join(cur, "sub", "a.txt"), content: "a"}, linkFile{path: filepath.Join(v1, "b.txt"), content: "b"})
+		if res.Status != "completed" || res.FilesRestored != 3 || res.FailedFiles != 0 || linkNotes(res) != "" {
+			t.Fatalf("%s: result = %+v", name, res)
+		}
+		wantFile(t, filepath.Join(v1, "sub", "a.txt"), "a")
+		if got, err := os.ReadFile(filepath.Join(cur, "b.txt")); err != nil || string(got) != "b" {
+			t.Fatalf("%s: read through the junction = %q %v", name, got, err)
+		}
+		if left, err := os.ReadDir(elsewhere); err != nil || len(left) != 0 {
+			t.Fatalf("%s: something was written elsewhere: %v %v", name, left, err)
+		}
+	}
+}
