@@ -336,7 +336,7 @@ For a Configuration Policy the answer also holds:
 | Field | Description |
 |---|---|
 | `overall`, `pagination.total` | The numbers of the results that match `status` |
-| `policies[].enforcementLevel` | The strictest level of the rules that are evaluated for the policy, its own or inherited |
+| `policies[].enforcementLevel` | The strictest level of the policy's rules, its own or inherited, on the devices it is assigned to. `"monitor"` for a policy without rules and for an archived policy |
 | `totals` | `total`, `compliant`, `nonCompliant`, `pending` and `error` of all results, whatever `status` asks for |
 | `hasRules` | Whether the policy has compliance rules, its own or inherited |
 | `nonCompliantDevices` | The failing devices among the rows of this page. For all of them, ask with `status=non_compliant` and page through |

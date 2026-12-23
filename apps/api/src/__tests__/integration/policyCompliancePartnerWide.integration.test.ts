@@ -120,6 +120,7 @@ async function seed() {
   await assignToPartner(wide.id, partnerA.id);
   // Takes its rule from `wide`: its device's result is stored under `wideLink`.
   const orgChild = await policy({ orgId: a1.id, name: 'Child of A1', parentPolicyId: wide.id });
+  await testDb.insert(configPolicyAssignments).values({ configPolicyId: orgChild.id, level: 'organization', targetId: a1.id });
   const wideChild = await policy({ orgId: null, partnerId: partnerA.id, name: 'Wide child', parentPolicyId: wide.id });
   await assignToPartner(wideChild.id, partnerA.id);
   // Stricter than the others: neither their rules nor their levels may show elsewhere.

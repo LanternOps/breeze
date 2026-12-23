@@ -55,9 +55,9 @@ function partnerWideDeviceCondition(auth: AuthContext, partnerId: string, orgId?
 }
 
 /**
- * The strictest level among the rules that `scanDueComplianceChecks` evaluates
- * for the policy, found by its join: the effective rules, inherited ones also
- * when the parent is archived, of a policy that is itself active.
+ * The strictest level that `scanDueComplianceChecks` applies on the devices the
+ * policy is assigned to. It takes the same rules: the effective ones of a policy
+ * that is itself active, inherited ones also when their parent is archived.
  */
 async function scannedEnforcementLevel(policyId: string): Promise<'monitor' | 'warn' | 'enforce'> {
   const rules = await db
