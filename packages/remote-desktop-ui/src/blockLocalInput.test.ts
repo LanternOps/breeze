@@ -7,6 +7,7 @@ import {
   blockLocalInputTimedOut,
   parseBlockLocalInputResult,
 } from './blockLocalInput';
+import { ENGLISH } from './strings/types';
 
 describe('block local input wire format', () => {
   it('uses the existing agent control message (non-zero engages, 0 releases)', () => {
@@ -34,12 +35,12 @@ describe('block local input state', () => {
     const pending = blockLocalInputRequested(INITIAL_BLOCK_LOCAL_INPUT);
     expect(pending.blocked).toBe(false);
     expect(pending.pending).toBe(true);
-    const done = applyBlockLocalInputResult(pending, { supported: true, blocked: true, ok: true });
+    const done = applyBlockLocalInputResult(pending, { supported: true, blocked: true, ok: true }, ENGLISH);
     expect(done).toEqual({ supported: true, blocked: true, pending: false, error: null });
   });
 
   it('records unsupported platforms so the toggle can be disabled', () => {
-    const s = applyBlockLocalInputResult(blockLocalInputRequested(INITIAL_BLOCK_LOCAL_INPUT), { supported: false, blocked: false, ok: true });
+    const s = applyBlockLocalInputResult(blockLocalInputRequested(INITIAL_BLOCK_LOCAL_INPUT), { supported: false, blocked: false, ok: true }, ENGLISH);
     expect(s.supported).toBe(false);
     expect(s.blocked).toBe(false);
   });
@@ -48,12 +49,13 @@ describe('block local input state', () => {
     const s = applyBlockLocalInputResult(
       { supported: true, blocked: true, pending: true, error: null },
       { supported: true, blocked: true, ok: false, error: 'release failed' },
+      ENGLISH,
     );
     expect(s).toEqual({ supported: true, blocked: true, pending: false, error: 'release failed' });
   });
 
   it('gives a generic error when ok is false without a message', () => {
-    const s = applyBlockLocalInputResult(INITIAL_BLOCK_LOCAL_INPUT, { supported: true, blocked: false, ok: false });
+    const s = applyBlockLocalInputResult(INITIAL_BLOCK_LOCAL_INPUT, { supported: true, blocked: false, ok: false }, ENGLISH);
     expect(s.error).toMatch(/could not/i);
   });
 
@@ -63,7 +65,7 @@ describe('block local input state', () => {
   });
 
   it('a request that is never answered stops pending, keeps the last known state, and says so', () => {
-    const s = blockLocalInputTimedOut({ supported: null, blocked: false, pending: true, error: null });
+    const s = blockLocalInputTimedOut({ supported: null, blocked: false, pending: true, error: null }, ENGLISH);
     expect(s.pending).toBe(false);
     expect(s.blocked).toBe(false);
     expect(s.error).toMatch(/did not respond/i);
@@ -71,6 +73,6 @@ describe('block local input state', () => {
 
   it('a timeout after the reply already landed is a no-op', () => {
     const answered = { supported: true, blocked: true, pending: false, error: null };
-    expect(blockLocalInputTimedOut(answered)).toBe(answered);
+    expect(blockLocalInputTimedOut(answered, ENGLISH)).toBe(answered);
   });
 });

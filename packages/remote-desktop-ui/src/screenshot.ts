@@ -4,6 +4,8 @@
 // uses; save goes through the `save_screenshot` Tauri command, which picks the
 // folder and file name itself.
 
+import { formatViewerString, type ViewerStrings } from './strings/types';
+
 export type FrameSource =
   | { kind: 'video'; video: HTMLVideoElement }
   | { kind: 'canvas'; canvas: HTMLCanvasElement }
@@ -58,15 +60,14 @@ export async function captureFramePng(
 export type ScreenshotFailure = 'no-frame' | 'copy' | 'save';
 
 /** `cause` is shown when it carries a reason (the save command's errors are ours). */
-export function screenshotFailureMessage(failure: ScreenshotFailure, cause?: unknown): string {
-  const reason = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
-  const suffix = reason ? `: ${reason.slice(0, 160)}` : '.';
+export function screenshotFailureMessage(failure: ScreenshotFailure, strings: ViewerStrings, cause?: unknown): string {
+  const reason = (cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '').slice(0, 160);
   switch (failure) {
     case 'no-frame':
-      return 'Screenshot failed — there is no picture from the remote yet.';
+      return strings.screenshotNoPicture;
     case 'copy':
-      return `Screenshot could not be copied to the clipboard${suffix}`;
+      return reason ? formatViewerString(strings.screenshotNotCopiedReason, { reason }) : strings.screenshotNotCopied;
     case 'save':
-      return `Screenshot could not be saved${suffix}`;
+      return reason ? formatViewerString(strings.screenshotNotSavedReason, { reason }) : strings.screenshotNotSaved;
   }
 }

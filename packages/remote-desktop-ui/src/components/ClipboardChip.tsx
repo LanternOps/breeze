@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { Clipboard } from 'lucide-react';
 import { clipboardChipView, RECENT_TRANSFER_MS, type ClipboardChipInput } from '../clipboardChip';
+import { useViewerStrings } from '../strings/StringsContext';
 
 const ClipboardIcon = Clipboard as unknown as ComponentType<{ className?: string }>;
 
@@ -27,6 +28,7 @@ interface Props {
  * clipboard to remote" covers menu-driven paste on the remote (spec C1, C3).
  */
 export function ClipboardChip({ input, onCopyRemote, onSendToRemote }: Props) {
+  const strings = useViewerStrings();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const ref = useRef<HTMLDivElement>(null);
@@ -52,7 +54,7 @@ export function ClipboardChip({ input, onCopyRemote, onSendToRemote }: Props) {
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
 
-  const view = clipboardChipView(input, now);
+  const view = clipboardChipView(input, now, strings);
   if (!view.visible) return null;
 
   return (
@@ -66,7 +68,7 @@ export function ClipboardChip({ input, onCopyRemote, onSendToRemote }: Props) {
           className="px-2 py-0.5 text-xs rounded-full bg-blue-900/60 text-blue-100 hover:bg-blue-800 disabled:opacity-70 disabled:cursor-default disabled:hover:bg-blue-900/60"
         >
           {view.held.text}
-          {view.held.canPull && <span className="ml-1 font-medium underline">Copy here</span>}
+          {view.held.canPull && <span className="ml-1 font-medium underline">{strings.clipboardCopyHere}</span>}
         </button>
       )}
       <button
@@ -93,7 +95,7 @@ export function ClipboardChip({ input, onCopyRemote, onSendToRemote }: Props) {
             onClick={() => { onCopyRemote(); setOpen(false); }}
             className="w-full text-left px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            Copy remote clipboard
+            {strings.clipboardCopyRemote}
           </button>
           <button
             data-testid="clipboard-send-remote"
@@ -101,7 +103,7 @@ export function ClipboardChip({ input, onCopyRemote, onSendToRemote }: Props) {
             onClick={() => { onSendToRemote(); setOpen(false); }}
             className="w-full text-left px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            Send clipboard to remote
+            {strings.clipboardSendToRemote}
           </button>
         </div>
       )}

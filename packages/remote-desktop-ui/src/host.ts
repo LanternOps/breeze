@@ -1,5 +1,6 @@
 import type { LocalClipboardIO } from './clipboardSync';
 import type { AuthenticatedConnectionParams } from './webrtc';
+import type { ViewerStringOverrides } from './strings/types';
 
 /** Where per-device viewer preferences are kept. Callers handle a rejection. */
 export interface PrefsStore {
@@ -85,6 +86,11 @@ export interface RemoteDesktopHost {
    * made (`isTrusted` false), in the picture and in the toolbar.
    */
   dropUntrustedInput?: boolean;
+  /**
+   * Texts to show instead of the English ones; see strings/en.ts for the keys
+   * and their placeholders. Read once per host object.
+   */
+  strings?: ViewerStringOverrides;
 }
 
 /** What went wrong with the video: never decoded, never shown, or stopped. */

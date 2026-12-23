@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { useViewerStrings } from '../strings/StringsContext';
 
 interface Props {
   requiresUsername: boolean;
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export default function CredentialsPromptModal({ requiresUsername, rejected, onSubmit, onCancel }: Props) {
+  const strings = useViewerStrings();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const firstInputRef = useRef<HTMLInputElement>(null);
@@ -73,16 +75,16 @@ export default function CredentialsPromptModal({ requiresUsername, rejected, onS
         className="w-full max-w-sm rounded-lg border border-gray-700 bg-gray-900 p-6 shadow-xl"
       >
         <h3 id="creds-title" className="mb-2 text-base font-semibold text-gray-100">
-          {requiresUsername ? 'macOS login required' : 'VNC password required'}
+          {requiresUsername ? strings.loginTitleMac : strings.loginTitleVnc}
         </h3>
         <p className="mb-4 text-sm text-gray-400">
           {requiresUsername
-            ? 'Enter a macOS user account with Screen Sharing access.'
-            : 'Enter the VNC password configured in System Settings.'}
+            ? strings.loginTextMac
+            : strings.loginTextVnc}
         </p>
         {rejected && (
           <p role="alert" className="mb-4 text-sm text-red-400">
-            {requiresUsername ? 'The name or password was not accepted. Try again.' : 'The password was not accepted. Try again.'}
+            {requiresUsername ? strings.loginRejectedMac : strings.loginRejectedVnc}
           </p>
         )}
         {requiresUsername && (
@@ -92,7 +94,7 @@ export default function CredentialsPromptModal({ requiresUsername, rejected, onS
             autoComplete="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="macOS username"
+            placeholder={strings.loginUsername}
             className={`mb-3 ${inputClass}`}
           />
         )}
@@ -102,7 +104,7 @@ export default function CredentialsPromptModal({ requiresUsername, rejected, onS
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder={requiresUsername ? 'macOS password' : 'Password'}
+          placeholder={requiresUsername ? strings.loginPasswordMac : strings.loginPasswordVnc}
           className={`mb-4 ${inputClass}`}
         />
         <div className="flex justify-end gap-2">
@@ -111,14 +113,14 @@ export default function CredentialsPromptModal({ requiresUsername, rejected, onS
             onClick={onCancel}
             className="rounded-md px-3 py-1.5 text-sm text-gray-400 hover:bg-gray-800 hover:text-white"
           >
-            Cancel
+            {strings.cancel}
           </button>
           <button
             type="submit"
             disabled={!password || (requiresUsername && !username)}
             className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            Connect
+            {strings.loginSubmit}
           </button>
         </div>
       </form>

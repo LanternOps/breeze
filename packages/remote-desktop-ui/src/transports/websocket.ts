@@ -11,8 +11,10 @@ import { AGENT_MOVED_CLOSE_CODE } from '../sessionEnd';
 import { PasteHold, type PasteHoldEvent } from '../pasteHold';
 import type { TransportSession } from './types';
 import { capabilitiesFor } from './types';
+import type { ViewerStrings } from '../strings/types';
 
 export interface WebSocketDeps {
+  strings: ViewerStrings;
   canvasElement: HTMLCanvasElement;
   // Lifecycle
   onConnected: (info: { hostname: string; osType: string | null }) => void;
@@ -132,7 +134,7 @@ export async function connectWebSocket(
       switch (msg.type) {
         case 'connected': {
           const device = msg.device as Record<string, unknown> | undefined;
-          const hostname = (device?.hostname as string) || 'Unknown';
+          const hostname = (device?.hostname as string) || deps.strings.hostnameUnknown;
           const osType = (device?.osType as string | null) ?? null;
           deps.onConnected({ hostname, osType });
           break;
@@ -151,7 +153,7 @@ export async function connectWebSocket(
           console.error('Server error:', msg.message);
           hadError = true;
           cleanup();
-          deps.onError((msg.message as string) || 'Remote desktop error');
+          deps.onError((msg.message as string) || deps.strings.remoteDesktopError);
           break;
         }
       }
@@ -229,7 +231,7 @@ export async function connectWebSocket(
       }
       hadError = true;
       cleanup();
-      deps.onError('WebSocket connection error');
+      deps.onError(deps.strings.webSocketError);
     };
   });
 }

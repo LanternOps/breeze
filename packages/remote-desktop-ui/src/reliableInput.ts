@@ -15,6 +15,7 @@
 
 import { InputSequencer, type RoutedInput } from './inputSequencer';
 import type { InputCapabilitiesSnapshot } from './inputCapabilities';
+import type { PlainStringKey } from './strings/types';
 
 /** The parts of RTCDataChannel the router uses. */
 export interface InputChannelLike {
@@ -51,7 +52,7 @@ export interface ReliableInputDeps {
    * press the agent no longer knows about.
    */
   reconcileHeld(reason: HeldReconcileReason): void;
-  onNotice(message: string): void;
+  onNotice(text: PlainStringKey): void;
   now?: () => number;
 }
 
@@ -148,7 +149,7 @@ export class ReliableInputRouter {
         return this.send(event);
       }
       if (ch.bufferedAmount > MAX_RELIABLE_BUFFERED_BYTES && !RELEASES.has(event.type as string)) {
-        this.deps.onNotice('Input not delivered — the connection to the remote is backed up.');
+        this.deps.onNotice('inputBackedUp');
         return 'dropped';
       }
     }
@@ -222,7 +223,7 @@ export class ReliableInputRouter {
     this.detach();
     if (!wasReliable) return;
     this.deps.reconcileHeld('fallback');
-    this.deps.onNotice('Reliable input channel closed — using the standard input channel.');
+    this.deps.onNotice('reliableInputClosed');
   }
 
   private sendOn(ch: InputChannelLike, routed: RoutedInput): void {
