@@ -360,6 +360,8 @@ describe('PatchList select-all across pages (#3157)', () => {
     fireEvent.click(selectAllHeader());
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
     fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    expect(approved).toHaveLength(0);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     await waitFor(() => expect(approved).toHaveLength(1));
     expect(approved[0]).toHaveLength(60);

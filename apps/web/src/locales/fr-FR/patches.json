@@ -397,6 +397,12 @@
       "allRingsMessage": "Leurs approbations pour tout le partenaire et dans chaque anneau de mise à jour sont effacées. Ils ne seront installés qu’après une nouvelle approbation.",
       "ringMessage": "Refus dans l’anneau {{ring}}. Les approbations des autres anneaux ne sont pas effacées, mais l’installation manuelle reste bloquée dans tous les anneaux tant qu’une nouvelle approbation n’est pas donnée.",
       "partnerMessage": "Refus pour le partenaire dans son ensemble. Les approbations antérieures dans des anneaux individuels ne sont pas effacées, mais cette décision plus récente prévaut jusqu’à une nouvelle approbation dans un anneau."
+    },
+    "bulkApprove": {
+      "title_one": "Approuver {{count}} correctif ?",
+      "title_other": "Approuver {{count}} correctifs ?",
+      "ringMessage": "L’approbation vaut pour les appareils de l’anneau {{ring}}, dans toutes les organisations.",
+      "partnerMessage": "L’approbation vaut pour toutes les organisations de votre partenaire."
     }
   },
   "patchesPage": {
@@ -453,7 +459,11 @@
       "ringSaved": "Anneau de mise à jour enregistré",
       "ringCreated": "Anneau de mise à jour créé",
       "ringDeleted": "Anneau de mise à jour supprimé",
-      "chooseDevicesForInstall": "Choisissez les appareils pour cette installation."
+      "chooseDevicesForInstall": "Choisissez les appareils pour cette installation.",
+      "bulkApproved_one": "{{count}} correctif approuvé",
+      "bulkApproved_other": "{{count}} correctifs approuvés",
+      "bulkDeclined_one": "{{count}} correctif refusé",
+      "bulkDeclined_other": "{{count}} correctifs refusés"
     },
     "scan": {
       "confirmTitle": "Confirmez le scan du patch",

@@ -397,6 +397,12 @@
       "allRingsMessage": "Their approvals for the whole partner and in every update ring are cleared. They are not installed until they are approved again.",
       "ringMessage": "Declined in the ring {{ring}}. Approvals in other rings are not cleared, but installing by hand is blocked in every ring until the patch is approved again.",
       "partnerMessage": "Declined for the partner as a whole. Earlier approvals in single rings are not cleared, but this newer decision overrides them until a ring approves again."
+    },
+    "bulkApprove": {
+      "title_one": "Approve {{count}} patch?",
+      "title_other": "Approve {{count}} patches?",
+      "ringMessage": "The approval counts for the devices in the ring {{ring}}, across all organizations.",
+      "partnerMessage": "The approval counts for all organizations under your partner."
     }
   },
   "patchesPage": {
@@ -453,7 +459,11 @@
       "ringSaved": "Update ring saved",
       "ringCreated": "Update ring created",
       "ringDeleted": "Update ring deleted",
-      "chooseDevicesForInstall": "Choose the devices for this installation."
+      "chooseDevicesForInstall": "Choose the devices for this installation.",
+      "bulkApproved_one": "{{count}} patch approved",
+      "bulkApproved_other": "{{count}} patches approved",
+      "bulkDeclined_one": "{{count}} patch declined",
+      "bulkDeclined_other": "{{count}} patches declined"
     },
     "scan": {
       "confirmTitle": "Confirm patch scan",

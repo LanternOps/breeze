@@ -509,19 +509,21 @@ export default function PatchesPage() {
     setSelectedPatch(null);
   };
 
-  // Flip the given ids to approved in the local table.
-  const markApproved = useCallback((ids: string[]) => {
+  // Flip the given ids to approved in the local table, and say how many were.
+  const reportApproved = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
     const approved = new Set(ids);
     setPatches(prev =>
       prev.map(patch =>
         approved.has(patch.id) ? { ...patch, approvalStatus: 'approved' as PatchApprovalStatus } : patch
       )
     );
-  }, []);
+    showToast({ type: 'success', message: t('patchesPage.toast.bulkApproved', { count: ids.length }) });
+  }, [t]);
 
   // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError/ringsError
   // feedback pattern (aggregate/partial-success semantics + PatchList-owned error UI) rather than
-  // runAction's per-call toast. This is a deliberate, valid feedback pattern — not a silent failure.
+  // runAction's per-call toast; what worked is reported once, with its count. This is a deliberate, valid feedback pattern — not a silent failure.
   // See spec 2026-05-15-ws-a-action-feedback-design.md (targeted scope; sweeping migration is a non-goal).
   const handleBulkApprove = async (patchIds: string[]) => {
     // Partner/system users can approve partner-wide (the API derives the partner
@@ -545,7 +547,7 @@ export default function PatchesPage() {
     // drop per-id rejections those batches already reported, or "40 of your
     // first 200 were refused" vanishes behind the generic abort message.
     const abortError = (message: string): Error => {
-      if (approvedIds.length > 0) markApproved(approvedIds);
+      reportApproved(approvedIds);
       return new Error(
         failedIds.length > 0
           ? t('patchesPage.errors.approveAbortedWithFailures', {
@@ -591,7 +593,11 @@ export default function PatchesPage() {
       if (Array.isArray(body.failed)) failedIds.push(...body.failed);
     }
 
-    markApproved(approvedIds);
+    // The server named no patch at all: that is no evidence of an approval.
+    if (approvedIds.length === 0 && failedIds.length === 0) {
+      throw new Error(t('patchesPage.errors.approveUnknown'));
+    }
+    reportApproved(approvedIds);
     if (failedIds.length > 0) {
       throw new Error(
         t(
@@ -684,6 +690,7 @@ export default function PatchesPage() {
         : t('patchesPage.errors.declineResult', { declined: declined.length, failed: failed.length });
       throw new Error(deniedReason === undefined ? counts : `${counts} ${deniedReason}`);
     }
+    showToast({ type: 'success', message: t('patchesPage.toast.bulkDeclined', { count: declined.length }) });
   };
 
   // Gather device IDs across all pages, then surface a scope-naming confirmation

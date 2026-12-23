@@ -397,6 +397,12 @@
       "allRingsMessage": "Tüm iş ortağı için ve her güncelleme halkasında verilen onayları temizlenir. Yeniden onaylanana kadar yüklenmezler.",
       "ringMessage": "{{ring}} halkasında reddedilir. Diğer halkalardaki onaylar temizlenmez, ancak yeniden onaylanana kadar elle yükleme tüm halkalarda engellenir.",
       "partnerMessage": "İş ortağının geneli için reddedilir. Tek tek halkalardaki önceki onaylar temizlenmez, ancak bir halka yeniden onaylayana kadar bu yeni karar geçerli olur."
+    },
+    "bulkApprove": {
+      "title_one": "{{count}} yama onaylansın mı?",
+      "title_other": "{{count}} yama onaylansın mı?",
+      "ringMessage": "Onay, tüm kuruluşlarda {{ring}} halkasındaki cihazlar için geçerlidir.",
+      "partnerMessage": "Onay, iş ortağınızın altındaki tüm kuruluşlar için geçerlidir."
     }
   },
   "patchesPage": {
@@ -453,7 +459,11 @@
       "ringSaved": "Güncelleme halkası kaydedildi",
       "ringCreated": "Güncelleme halkası oluşturuldu",
       "ringDeleted": "Güncelleme halkası silindi",
-      "chooseDevicesForInstall": "Bu yükleme için cihazları seçin."
+      "chooseDevicesForInstall": "Bu yükleme için cihazları seçin.",
+      "bulkApproved_one": "{{count}} yama onaylandı",
+      "bulkApproved_other": "{{count}} yama onaylandı",
+      "bulkDeclined_one": "{{count}} yama reddedildi",
+      "bulkDeclined_other": "{{count}} yama reddedildi"
     },
     "scan": {
       "confirmTitle": "Yama taramasını onaylayın",

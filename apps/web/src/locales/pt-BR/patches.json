@@ -397,6 +397,12 @@
       "allRingsMessage": "As aprovações deles para todo o parceiro e em cada anel de atualização são removidas. Eles só serão instalados depois de uma nova aprovação.",
       "ringMessage": "Recusa no anel {{ring}}. As aprovações em outros anéis não são removidas, mas a instalação manual fica bloqueada em todos os anéis até uma nova aprovação.",
       "partnerMessage": "Recusa para o parceiro como um todo. As aprovações anteriores em anéis individuais não são removidas, mas esta decisão mais recente prevalece até que um anel aprove novamente."
+    },
+    "bulkApprove": {
+      "title_one": "Aprovar {{count}} patch?",
+      "title_other": "Aprovar {{count}} patches?",
+      "ringMessage": "A aprovação vale para os dispositivos no anel {{ring}}, em todas as organizações.",
+      "partnerMessage": "A aprovação vale para todas as organizações do seu parceiro."
     }
   },
   "patchesPage": {
@@ -453,7 +459,11 @@
       "ringSaved": "Anel de atualização salvo",
       "ringCreated": "Anel de atualização criado",
       "ringDeleted": "Anel de atualização excluído",
-      "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação."
+      "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação.",
+      "bulkApproved_one": "{{count}} patch aprovado",
+      "bulkApproved_other": "{{count}} patches aprovados",
+      "bulkDeclined_one": "{{count}} patch recusado",
+      "bulkDeclined_other": "{{count}} patches recusados"
     },
     "scan": {
       "confirmTitle": "Confirmar verificação de patches",

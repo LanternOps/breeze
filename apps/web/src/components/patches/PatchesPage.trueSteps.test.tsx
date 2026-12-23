@@ -47,6 +47,7 @@ type Decline = (id: string) => Response | Promise<Response>;
 function serve(
   decline: Decline = (id) => json({ id, status: 'declined' }),
   patches: unknown[] = PATCHES,
+  approve: () => Response = () => json({ approved: [], failed: [] }),
 ) {
   let rings = [RING];
   fetchMock.mockImplementation(async (input, init) => {
@@ -55,6 +56,7 @@ function serve(
     if (url === '/update-rings/ring-1/linked-policies') return json({ linkedPolicies: [] });
     if (url === '/update-rings/ring-1' && init?.method === 'DELETE') { rings = []; return json({ success: true }); }
     if (url.startsWith('/patches?') || url.startsWith('/update-rings/ring-1/patches')) return json({ data: patches });
+    if (url === '/patches/bulk-approve') return approve();
     if (url.startsWith('/patches/compliance')) return json({ data: { totalDevices: 0, compliantDevices: 0, devices: [] } });
     const declined = /^\/patches\/([^/]+)\/decline$/.exec(url);
     if (declined) return decline(declined[1]!);
@@ -299,5 +301,76 @@ describe('Decline for ticked patches', () => {
     await declineMany((id) => (id === 'p-3' ? json({}, 500) : id === 'p-6' ? json({ error: 'No' }, 403) : lost()));
     expect(await screen.findByText('Declined: 0. Failed: 6. No')).toBeInTheDocument();
     expect(declines()).toHaveLength(6);
+  });
+
+  it('says that a bulk decline worked, and how many were declined', async () => {
+    await declineMany((id) => json({ id, status: 'declined' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '6 patches declined' }));
+  });
+});
+
+describe('Approve for ticked patches', () => {
+  const approvals = () => fetchMock.mock.calls
+    .filter(([url]) => url === '/patches/bulk-approve')
+    .map(([, init]) => JSON.parse(String(init?.body)));
+  const APPROVABLE = [row('p-c', 'Gamma Update', 'pending'), row('p-d', 'Delta Update', 'pending')];
+  async function askApproval(approve: () => Response) {
+    serve(undefined, APPROVABLE, approve);
+    render(<PatchesPage />);
+    await screen.findAllByText('Gamma Update');
+    tick('Gamma Update');
+    tick('Delta Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    return screen.findByRole('dialog');
+  }
+
+  it('asks first, with the number and for whom it counts, and then says that it worked', async () => {
+    const dialog = await askApproval(() => json({ approved: ['p-c', 'p-d'], failed: [] }));
+    expect(dialog).toHaveTextContent('Approve 2 patches?');
+    expect(dialog).toHaveTextContent('all organizations under your partner');
+    expect(approvals()).toEqual([]);
+    fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '2 patches approved' }));
+    expect(approvals()).toEqual([{ patchIds: ['p-c', 'p-d'] }]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('names the ring when one is selected', async () => {
+    serve(undefined, APPROVABLE, () => json({ approved: ['p-c'], failed: [] }));
+    render(<PatchesPage />);
+    await screen.findAllByText('Gamma Update');
+    fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: 'ring-1' } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/patches?limit=200'));
+    await screen.findAllByText('Gamma Update');
+    tick('Gamma Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Approve 1 patch?');
+    expect(dialog).toHaveTextContent(/ring Pilot/);
+    expect(dialog).not.toHaveTextContent(/under your partner/);
+    fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
+    await waitFor(() => expect(approvals()).toEqual([{ patchIds: ['p-c'], ringId: 'ring-1' }]));
+  });
+
+  it('sends nothing when it is cancelled, and keeps the ticks', async () => {
+    const dialog = await askApproval(() => json({ approved: [], failed: [] }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(approvals()).toEqual([]);
+    expect(screen.getByTestId('patch-bulk-approve')).toBeInTheDocument();
+  });
+
+  it('counts only what the server approved, next to what failed', async () => {
+    const dialog = await askApproval(() => json({ approved: ['p-c'], failed: ['p-d'] }));
+    fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
+    expect(await screen.findByText('Failed to approve 1 patch')).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '1 patch approved' });
+  });
+
+  it('claims no success when the server names no patch', async () => {
+    const dialog = await askApproval(() => json({ approved: [], failed: [] }));
+    fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
+    expect(await screen.findByText(/Approval status unknown/)).toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

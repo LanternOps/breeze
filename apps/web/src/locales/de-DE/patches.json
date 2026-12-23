@@ -397,6 +397,12 @@
       "allRingsMessage": "Ihre Freigaben für den gesamten Partner und in jedem Update-Ring werden aufgehoben. Sie werden erst nach einer erneuten Freigabe installiert.",
       "ringMessage": "Die Ablehnung gilt im Ring {{ring}}. Freigaben in anderen Ringen werden nicht aufgehoben, die manuelle Installation ist jedoch in allen Ringen bis zu einer erneuten Freigabe gesperrt.",
       "partnerMessage": "Die Ablehnung gilt für den Partner insgesamt. Frühere Freigaben in einzelnen Ringen werden nicht aufgehoben, aber von dieser neueren Entscheidung überstimmt, bis ein Ring erneut freigibt."
+    },
+    "bulkApprove": {
+      "title_one": "{{count}} Patch freigeben?",
+      "title_other": "{{count}} Patches freigeben?",
+      "ringMessage": "Die Freigabe gilt für die Geräte im Ring {{ring}}, in allen Organisationen.",
+      "partnerMessage": "Die Freigabe gilt für alle Organisationen Ihres Partners."
     }
   },
   "patchesPage": {
@@ -453,7 +459,11 @@
       "ringSaved": "Updatering gespeichert",
       "ringCreated": "Updatering erstellt",
       "ringDeleted": "Updatering gelöscht",
-      "chooseDevicesForInstall": "Wählen Sie die Geräte für diese Installation aus."
+      "chooseDevicesForInstall": "Wählen Sie die Geräte für diese Installation aus.",
+      "bulkApproved_one": "{{count}} Patch freigegeben",
+      "bulkApproved_other": "{{count}} Patches freigegeben",
+      "bulkDeclined_one": "{{count}} Patch abgelehnt",
+      "bulkDeclined_other": "{{count}} Patches abgelehnt"
     },
     "scan": {
       "confirmTitle": "Patch-Scan bestätigen",
