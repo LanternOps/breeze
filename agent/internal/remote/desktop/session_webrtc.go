@@ -40,6 +40,46 @@ type SessionPolicy struct {
 	RevocationLease *RevocationLease
 }
 
+// newDesktopAPI returns the pion API for the agent's side of a session. se has
+// the ICE timeout tuning (keep NAT bindings alive, detect failures faster) and
+// pion's logs routed into the agent log (#9182).
+func newDesktopAPI(se webrtc.SettingEngine) (*webrtc.API, error) {
+	// Register playout-delay RTP header extension for low-latency screen sharing.
+	// This signals to Chrome that frames should be rendered immediately rather than
+	// buffered in a jitter buffer designed for video calls.
+	mediaEngine := &webrtc.MediaEngine{}
+	if err := mediaEngine.RegisterDefaultCodecs(); err != nil {
+		return nil, fmt.Errorf("failed to register default codecs: %w", err)
+	}
+	const playoutDelayURI = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
+	if regErr := mediaEngine.RegisterHeaderExtension(
+		webrtc.RTPHeaderExtensionCapability{URI: playoutDelayURI},
+		webrtc.RTPCodecTypeVideo,
+	); regErr != nil {
+		slog.Warn("Failed to register playout-delay extension (non-fatal)", "error", regErr.Error())
+	}
+
+	return webrtc.NewAPI(
+		webrtc.WithMediaEngine(mediaEngine),
+		webrtc.WithSettingEngine(se),
+	), nil
+}
+
+// createAnswer applies the viewer's offer and returns the answer to it.
+func createAnswer(pc *webrtc.PeerConnection, offer string) (webrtc.SessionDescription, error) {
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
+		return webrtc.SessionDescription{}, fmt.Errorf("failed to set remote description: %w", err)
+	}
+	if err := refuseUnsentAudio(pc); err != nil {
+		slog.Warn("The viewer may offer sound that never comes", "error", err.Error())
+	}
+	answer, err := pc.CreateAnswer(nil)
+	if err != nil {
+		return webrtc.SessionDescription{}, fmt.Errorf("failed to create answer: %w", err)
+	}
+	return answer, nil
+}
+
 // StartSession creates and starts a new remote desktop session.
 // iceServers is optional outside relay-only mode; if nil, falls back to Google STUN.
 func (m *SessionManager) StartSession(sessionID string, offer string, iceServers []ICEServerConfig, displayIndex int, policy SessionPolicy) (answer string, err error) {
@@ -85,29 +125,10 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		slog.Info("ICE server configured", "session", sessionID, "urls", s.URLs, "hasCreds", hasCreds)
 	}
 
-	// Register playout-delay RTP header extension for low-latency screen sharing.
-	// This signals to Chrome that frames should be rendered immediately rather than
-	// buffered in a jitter buffer designed for video calls.
-	mediaEngine := &webrtc.MediaEngine{}
-	if err := mediaEngine.RegisterDefaultCodecs(); err != nil {
-		return "", fmt.Errorf("failed to register default codecs: %w", err)
+	api, err := newDesktopAPI(newDesktopSettingEngine())
+	if err != nil {
+		return "", err
 	}
-	const playoutDelayURI = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
-	if regErr := mediaEngine.RegisterHeaderExtension(
-		webrtc.RTPHeaderExtensionCapability{URI: playoutDelayURI},
-		webrtc.RTPCodecTypeVideo,
-	); regErr != nil {
-		slog.Warn("Failed to register playout-delay extension (non-fatal)", "error", regErr.Error())
-	}
-
-	// ICE timeout tuning (keep NAT bindings alive, detect failures faster)
-	// and pion's logs routed into the agent log (#9182).
-	se := newDesktopSettingEngine()
-
-	api := webrtc.NewAPI(
-		webrtc.WithMediaEngine(mediaEngine),
-		webrtc.WithSettingEngine(se),
-	)
 
 	// Create peer connection with custom API (playout-delay + ICE tuning)
 	peerConn, err := api.NewPeerConnection(config)
@@ -509,25 +530,12 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	}
 
 	// Create PCMU audio track for system audio forwarding (loopback capture).
-	// The viewer can mute/unmute; the track is always present in the SDP.
-	audioTrack, err := webrtc.NewTrackLocalStaticSample(
-		webrtc.RTPCodecCapability{
-			MimeType:  webrtc.MimeTypePCMU,
-			ClockRate: 8000,
-			Channels:  1,
-		},
-		"audio",
-		"desktop-audio",
-	)
+	// The viewer can mute/unmute.
+	audioTrack, err := addAudioTrack(peerConn, audioCaptureSupported())
 	if err != nil {
-		slog.Warn("Failed to create audio track", "session", sessionID, "error", err.Error())
-	} else {
-		if _, addErr := peerConn.AddTrack(audioTrack); addErr != nil {
-			slog.Warn("Failed to add audio track", "session", sessionID, "error", addErr.Error())
-		} else {
-			session.audioTrack = audioTrack
-		}
+		slog.Warn("Session goes on without audio", "session", sessionID, "error", err.Error())
 	}
+	session.audioTrack = audioTrack
 
 	// pion runs every callback below on a goroutine of its own. rtcguard makes a
 	// panic there end a helper process as a crash, not as a rejected helper; a
@@ -762,20 +770,10 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		}
 	}))
 
-	// Set remote description (offer from viewer)
-	if err := peerConn.SetRemoteDescription(webrtc.SessionDescription{
-		Type: webrtc.SDPTypeOffer,
-		SDP:  offer,
-	}); err != nil {
-		session.doCleanup()
-		return "", fmt.Errorf("failed to set remote description: %w", err)
-	}
-
-	// Create answer
-	pcAnswer, err := peerConn.CreateAnswer(nil)
+	pcAnswer, err := createAnswer(peerConn, offer)
 	if err != nil {
 		session.doCleanup()
-		return "", fmt.Errorf("failed to create answer: %w", err)
+		return "", err
 	}
 
 	// Set local description

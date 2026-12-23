@@ -238,3 +238,45 @@ describe('openReliableInputChannel — input-r (W03, #8239)', () => {
     expect(openReliableInputChannel(throwing)).toBeNull();
   });
 });
+
+describe('connectWebRTC — the device\'s sound (#12354)', () => {
+  it('makes one muted element for one track, also when its event comes twice inside setRemoteDescription', async () => {
+    const played: unknown[] = [];
+    vi.stubGlobal('Audio', class {
+      srcObject: unknown = null;
+      muted = false;
+      async play() { played.push(this); }
+    });
+    vi.stubGlobal('MediaStream', class { constructor(readonly tracks: unknown[]) {} });
+    vi.stubGlobal('RTCSessionDescription', class {});
+    const track = { kind: 'audio' };
+    let pc!: { ontrack: (e: unknown) => void };
+    vi.stubGlobal('RTCPeerConnection', class {
+      iceGatheringState = 'complete';
+      connectionState = 'connecting';
+      localDescription = { type: 'offer', sdp: 'v=0 offer' };
+      ontrack: (e: unknown) => void = () => {};
+      constructor() { pc = this; }
+      addTransceiver() {}
+      createDataChannel() { return { close() {} }; }
+      async createOffer() { return this.localDescription; }
+      async setLocalDescription() {}
+      async setRemoteDescription() { for (let i = 0; i < 2; i++) this.ontrack({ track, streams: [{}] }); }
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      const body = { iceServers: [], webrtcAnswer: 'v=0 answer', agentIceCandidates: [{ seq: 0, complete: true }] };
+      return { ok: true, status: 200, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) };
+    }));
+
+    const deps = makeDeps();
+    const session = await connectWebRTC(auth, deps);
+    pc.ontrack({ track, streams: [{}] }); // and once more, later
+    expect(played).toHaveLength(1);
+    expect(vi.mocked(deps.onAudioTrack).mock.calls).toEqual([[played[0]]]);
+    expect(played[0]).toMatchObject({ muted: true, srcObject: { tracks: [track] } });
+    session?.close();
+  });
+});

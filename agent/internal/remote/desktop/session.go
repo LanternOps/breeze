@@ -88,14 +88,14 @@ type Session struct {
 	// geometryMu serialises input geometry transitions (monitor switch,
 	// desktop switch): epoch bump, capturer swap, offset commit, announcement.
 	// Lock order: geometryMu, then mu. The input worker never takes it.
-	geometryMu    sync.Mutex
-	audioTrack    *webrtc.TrackLocalStaticSample
-	audioCapturer AudioCapturer
-	audioEnabled  atomic.Bool
-	done          chan struct{}
-	mu            sync.RWMutex
-	isActive      bool
-	fps           int
+	geometryMu   sync.Mutex
+	audioTrack   *webrtc.TrackLocalStaticSample
+	audio        audioState
+	audioEnabled atomic.Bool
+	done         chan struct{}
+	mu           sync.RWMutex
+	isActive     bool
+	fps          int
 	// stopReason is the short, technician-facing text describing why teardown
 	// happened, set by StopWithReason (#5300). Empty for a plain Stop() call
 	// (operator-initiated stop, lifetime policy, peer disconnect) — callers
@@ -754,9 +754,7 @@ func (s *Session) doCleanup() {
 		if s.trickle != nil {
 			s.trickle.stop()
 		}
-		if s.audioCapturer != nil {
-			s.audioCapturer.Stop()
-		}
+		s.stopAudio()
 		if s.clipboardSync != nil {
 			s.clipboardSync.Stop()
 		}

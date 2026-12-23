@@ -3,6 +3,7 @@ import { sessionTargetOf, type ConnectionInput, type SessionTarget } from '../co
 import { type EndedReason, type RemoteDesktopHost } from '../host';
 import { clipboardWhile, componentOwnsTeardown, endedText, stopMedia } from '../hostTeardown';
 import { MediaGate } from '../mediaGate';
+import { RemoteAudio, stopAudio } from '../remoteAudio';
 import { dropUntrustedEvents } from '../trustedInput';
 import { UnsentKeys } from '../unsentKeys';
 import { endDesktopSession, exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '../api';
@@ -351,6 +352,23 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     onTerminal: (detail) => endForRef.current({ kind: 'media', detail }),
   });
   const mediaGate = mediaGateRef.current;
+  const remoteAudioRef = useRef<RemoteAudio | null>(null);
+  remoteAudioRef.current ??= new RemoteAudio({
+    onChange: (available, on) => {
+      setHasAudioTrack(available);
+      setAudioEnabled(on);
+    },
+    remember: (on) => rememberDevicePrefsRef.current({ audio: on }),
+    onNoSound: () => setInputNotice(stringsRef.current.remoteAudioUnavailable),
+  });
+  const remoteAudio = remoteAudioRef.current;
+  // rememberDevicePrefs is defined later; ref breaks the TDZ.
+  const rememberDevicePrefsRef = useRef<(patch: DevicePrefs) => void>(() => {});
+  /** The connection is gone or being replaced: its picture and its sound end. */
+  const detachMedia = useCallback(() => {
+    mediaGate.detach();
+    remoteAudio.detach();
+  }, [mediaGate, remoteAudio]);
   const dropPendingInputRef = useRef<() => void>(() => {});
   // Counts how often input closed; a paste begun before that is not finished after it.
   const inputClosuresRef = useRef(0);
@@ -605,7 +623,6 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // desktop-state events, and cursor-stream sync all silently stopped working
   // after any reconnect.
   const [webrtcEpoch, setWebrtcEpoch] = useState(0);
-  const audioElRef = useRef<HTMLAudioElement | null>(null);
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [hasAudioTrack, setHasAudioTrack] = useState(false);
   const [showRemoteCursor, setShowRemoteCursor] = useState(false);
@@ -674,9 +691,6 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const keyboardLockRef = useRef<KeyboardLockController | null>(null);
   const fullscreen = useMemo(() => createFullscreen(host.windowFullscreen), [host]);
   const isFullscreen = useFullscreen(fullscreen);
-  // Remembered audio is turned back on once the session has a track (#8241).
-  // State, so a prefs read that lands after the track still triggers it.
-  const [pendingAudioRestore, setPendingAudioRestore] = useState(false);
   if (!keyboardLockRef.current) keyboardLockRef.current = createKeyboardLockController(getKeyboardLockApi());
 
   const setTransportState = useCallback((t: Transport | null) => {
@@ -1010,7 +1024,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         stopReconnect();
         webrtcAttemptsRef.current.invalidate();
         reconnectInFlightRef.current = false;
-        mediaGate.detach();
+        detachMedia();
         const peer = webrtcRef.current;
         webrtcRef.current = null;
         peer?.close();
@@ -1056,7 +1070,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 
     // Retire every old transport before closing it: what it reports about its
     // own close must not start a reconnect of the new session.
-    mediaGate.detach();
+    detachMedia();
     if (webrtcMouseMoveRafRef.current !== null) {
       cancelAnimationFrame(webrtcMouseMoveRafRef.current);
       webrtcMouseMoveRafRef.current = null;
@@ -1135,7 +1149,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const videoEl = videoRef.current;
     if (!videoEl || tornDownRef.current) return false;
     const media = host.media;
-    mediaGate.detach();
+    detachMedia();
 
     // The previous peer connection's clipboard session is over; the chip must
     // not keep describing it if this one brings no clipboard channel.
@@ -1149,6 +1163,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const attempt = webrtcAttemptsRef.current.begin();
 
     let sessionWrapper: WebRTCSessionWrapper | null;
+    // The sound arrives before this attempt is adopted. Until then it is only kept.
+    let adopted = false;
+    let earlyAudio: HTMLAudioElement | null = null;
     try {
       sessionWrapper = await connectWebRTCTransport(auth, {
         videoElement: videoEl,
@@ -1188,7 +1205,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         onClosed: () => {
           if (webrtcRef.current !== sessionWrapper) return;
           if (userDisconnectRef.current) return;
-          mediaGate.detach();
+          detachMedia();
           setStatus('disconnected');
           setConnectedAt(null);
         },
@@ -1197,12 +1214,16 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         }),
         onAudioTrack: (audioEl) => {
           // The peer stays open while End is sent.
-          if (tornDownRef.current) {
-            stopMedia(audioEl);
-            return;
+          if (attempt.isStale() || tornDownRef.current) {
+            stopAudio(audioEl);
+          } else if (adopted) {
+            const peer = webrtcRef.current;
+            if (peer && peer === sessionWrapper) remoteAudio.attach(audioEl, peer.controlChannel);
+            else stopAudio(audioEl);
+          } else {
+            stopAudio(earlyAudio);
+            earlyAudio = audioEl;
           }
-          audioElRef.current = audioEl;
-          setHasAudioTrack(true);
         },
         onClipboardChannel: (channel) => {
           if (tornDownRef.current) {
@@ -1234,25 +1255,32 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         onWebRTCUnsupported: markWebRTCUnusable,
       });
     } catch (err) {
+      stopAudio(earlyAudio);
       // A superseded attempt's failure belongs to nobody: its owner has moved
       // on and must not be told this attempt failed.
       if (attempt.isStale()) return false;
-      mediaGate.detach();
+      detachMedia();
       throw err;
     }
 
     if (!sessionWrapper) {
-      if (!attempt.isStale()) mediaGate.detach();
+      stopAudio(earlyAudio);
+      if (!attempt.isStale()) detachMedia();
       return false;
     }
     // The owner moved on while this attempt was negotiating. Close this
     // attempt's own peer and leave webrtcRef to whoever owns it now — closing
     // or overwriting it here is what orphaned the live peer (#8947).
-    if (!attempt.adopt(sessionWrapper)) return false;
+    if (!attempt.adopt(sessionWrapper)) {
+      stopAudio(earlyAudio);
+      return false;
+    }
+    adopted = true;
 
     // Close the old transport's input-r; this one runs its own handshake.
     reliableInput.detach();
     webrtcRef.current = sessionWrapper;
+    if (earlyAudio) remoteAudio.attach(earlyAudio, sessionWrapper.controlChannel);
     setWebrtcEpoch((e) => e + 1);
     // A new session starts on display 0, and its own channel fills the picker (#15083).
     setMonitors([]);
@@ -1410,7 +1438,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
             void switchTransportRef.current('vnc', 'auto', { message, docsUrl: decision.docsUrl });
             return;
           }
-          mediaGate.detach();
+          detachMedia();
           webrtcRef.current = null;
           wrapper.close();
           setStatus('error');
@@ -1433,7 +1461,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     endRefusal();
     cancelSwitch();
     stopReconnect();
-    mediaGate.detach();
+    detachMedia();
     setErrorKind('session_ended');
     setStatus('error');
     setConnectedAt(null);
@@ -1466,7 +1494,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     wsAttemptRef.current += 1;
     vncAttemptRef.current += 1;
     reconnectInFlightRef.current = false;
-    mediaGate.detach();
+    detachMedia();
     const peer = webrtcRef.current;
     webrtcRef.current = null;
     peer?.close();
@@ -1507,7 +1535,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 
     // Tear down old connections
     releaseAllKeysRef.current();
-    mediaGate.detach();
+    detachMedia();
     if (webrtcMouseMoveRafRef.current !== null) {
       cancelAnimationFrame(webrtcMouseMoveRafRef.current);
       webrtcMouseMoveRafRef.current = null;
@@ -1721,6 +1749,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const prevWebrtc = webrtcRef.current;
     webrtcRef.current = null;
     prevWebrtc?.close();
+    remoteAudio.detach();
+    // Nothing tells whether a session without a device id is on the same device.
+    if (!params.deviceId) remoteAudio.forget();
 
     setStatus('connecting');
     setTransportState(null);
@@ -1903,6 +1934,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       const oldWebrtc = webrtcRef.current;
       webrtcRef.current = null;
       oldWebrtc?.close();
+      remoteAudio.detach();
 
       // Close VNC session and tunnel on unmount
       const oldVnc = vncSessionRef.current;
@@ -3312,7 +3344,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 
     // Tear down current WebRTC session
     releaseAllKeys();
-    mediaGate.detach();
+    detachMedia();
 
     if (webrtcMouseMoveRafRef.current !== null) {
       cancelAnimationFrame(webrtcMouseMoveRafRef.current);
@@ -3322,12 +3354,6 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 
     const prevSession = webrtcRef.current;
     webrtcRef.current = null;
-    const audioEl = audioElRef.current;
-    if (audioEl) {
-      audioEl.pause();
-      audioEl.srcObject = null;
-      audioElRef.current = null;
-    }
     prevSession?.close();
 
     // Reset display state
@@ -3379,27 +3405,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     void saveDevicePrefs(host.prefs, params.deviceId, patch);
   }, [host, params.deviceId]);
 
-  const handleToggleAudio = useCallback(() => {
-    const newEnabled = !audioEnabled;
-    setAudioEnabled(newEnabled);
-    rememberDevicePrefs({ audio: newEnabled });
-    // Mute/unmute the audio element
-    const audioEl = audioElRef.current;
-    if (audioEl) {
-      audioEl.muted = !newEnabled;
-      if (newEnabled) audioEl.play().catch((err) => {
-        console.warn('Failed to play remote audio:', err.message);
-        setAudioEnabled(false); // reset UI to reflect actual state
-        // Don't keep restoring an audio the webview refuses to play.
-        rememberDevicePrefs({ audio: false });
-      });
-    }
-    // Tell the agent to start/stop sending audio frames
-    const ch = webrtcRef.current?.controlChannel;
-    if (ch && ch.readyState === 'open') {
-      ch.send(JSON.stringify({ type: 'toggle_audio', value: newEnabled ? 1 : 0 }));
-    }
-  }, [audioEnabled, rememberDevicePrefs]);
+  rememberDevicePrefsRef.current = rememberDevicePrefs;
+
+  const handleToggleAudio = useCallback(() => remoteAudio.toggle(), [remoteAudio]);
 
   // For a toolbar action: says why nothing is sent.
   const refuseBlockedInput = useCallback((): boolean => {
@@ -3549,6 +3557,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // was, or when the store cannot be read.
   useEffect(() => {
     let cancelled = false;
+    remoteAudio.forget();
     void (async () => {
       const prefs = await loadDevicePrefs(host.prefs, params.deviceId);
       if (cancelled) return;
@@ -3558,21 +3567,12 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         setRemapOverride(prefs.remapCmdCtrl);
       }
       if (prefs.viewScaling) applyViewScaling(prefs.viewScaling);
-      if (prefs.audio) setPendingAudioRestore(true);
+      if (prefs.audio) remoteAudio.restore(true);
       const mode = await loadKeyboardMode(host.prefs, params.deviceId);
       if (!cancelled && !keyboardModeChosenRef.current) setKeyboardMode(mode);
     })();
     return () => { cancelled = true; };
-  }, [host, params.deviceId, applyViewScaling]);
-
-  // Audio goes back on through the toggle itself, so the agent is told and
-  // a refused play() resets the button, exactly as for a click.
-  useEffect(() => {
-    if (!pendingAudioRestore) return;
-    if (!hasAudioTrack || status !== 'connected' || audioEnabled) return;
-    setPendingAudioRestore(false);
-    handleToggleAudio();
-  }, [pendingAudioRestore, hasAudioTrack, status, audioEnabled, handleToggleAudio]);
+  }, [host, params.deviceId, applyViewScaling, remoteAudio]);
 
   // Block local input (#966): the toolbar shows what the agent replies, never
   // what was asked for.
@@ -3624,7 +3624,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // after the releases, while the transports are still installed.
   const stopLocalSession = useCallback(() => {
     tornDownRef.current = true;
-    mediaGate.detach();
+    detachMedia();
     pasteCancelRef.current = true;
     composition.reset();
     clipboardSyncRef.current?.close();
@@ -3633,7 +3633,6 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     clipboardChannelRef.current = null;
     // videoRef is already empty when this runs from an unmount.
     stopMedia(webrtcRef.current?.videoElement ?? videoRef.current);
-    stopMedia(audioElRef.current);
     // Attempts still being negotiated close themselves when they arrive.
     wsAttemptRef.current += 1;
     vncAttemptRef.current += 1;
@@ -3673,13 +3672,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     }
     webrtcMouseMovePendingRef.current = null;
 
-    // Clean up audio element to release MediaStream resources
-    const audioEl = audioElRef.current;
-    if (audioEl) {
-      audioEl.pause();
-      audioEl.srcObject = null;
-      audioElRef.current = null;
-    }
+    remoteAudio.detach();
     // Detach every transport now, so no more input is sent and nothing
     // reconnects, but close them only after End below.
     webrtcAttemptsRef.current.invalidate();

@@ -76,7 +76,10 @@ func NewAudioCapturer() AudioCapturer {
 	return &wasapiCapturer{done: make(chan struct{})}
 }
 
-func (w *wasapiCapturer) Start(callback func([]byte)) error {
+// audioCaptureSupported reports whether NewAudioCapturer can capture here.
+func audioCaptureSupported() bool { return true }
+
+func (w *wasapiCapturer) Start(callback func([]byte), ended func()) error {
 	w.mu.Lock()
 	if w.started {
 		w.mu.Unlock()
@@ -192,6 +195,13 @@ func (w *wasapiCapturer) Start(callback func([]byte)) error {
 	w.wg.Add(1)
 	go rtcguard.Func("audio loop", func() {
 		defer w.wg.Done()
+		defer func() {
+			select {
+			case <-w.done: // Stop asked for it
+			default:
+				ended()
+			}
+		}()
 		// Lock goroutine to OS thread for COM apartment safety
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
@@ -210,17 +220,7 @@ func (w *wasapiCapturer) Start(callback func([]byte)) error {
 }
 
 func (w *wasapiCapturer) captureLoop(callback func([]byte), channels, sampleRate, bitsPerSample int, isFloat bool) {
-	// We'll downsample to 8kHz mono μ-law (PCMU).
-	// Accumulate raw samples, then downsample + encode in 20ms chunks (160 samples at 8kHz).
-	const targetRate = 8000
-	const frameSize = 160 // 20ms at 8kHz
-
-	// Resampling: simple decimation with averaging
-	ratio := float64(sampleRate) / float64(targetRate)
-	var accum float64
-	var accumCount int
-	var outBuf [frameSize]byte
-	outIdx := 0
+	enc := newPCMUEncoder(sampleRate, callback)
 
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
@@ -247,8 +247,8 @@ func (w *wasapiCapturer) captureLoop(callback func([]byte), channels, sampleRate
 				0, // qpcPosition
 			)
 			if int32(hr) < 0 {
-				if uint32(hr) == 0x88890004 { // AUDCLNT_E_DEVICE_INVALIDATED
-					slog.Warn("Audio device invalidated, stopping capture")
+				if audioCaptureLost(uint32(hr)) {
+					slog.Warn("Audio device lost, stopping capture", "hr", fmt.Sprintf("0x%08X", uint32(hr)))
 					return
 				}
 				slog.Debug("WASAPI GetBuffer transient error", "hr", fmt.Sprintf("0x%08X", uint32(hr)))
@@ -280,49 +280,10 @@ func (w *wasapiCapturer) captureLoop(callback func([]byte), channels, sampleRate
 					}
 					mono /= float64(channels)
 
-					// Accumulate for downsampling
-					accum += mono
-					accumCount++
-
-					if float64(accumCount) >= ratio {
-						avg := accum / float64(accumCount)
-						// Clamp to [-1, 1]
-						if avg > 1.0 {
-							avg = 1.0
-						} else if avg < -1.0 {
-							avg = -1.0
-						}
-						// Convert to 16-bit PCM then to μ-law
-						pcm16 := int16(avg * 32767.0)
-						outBuf[outIdx] = linearToMulaw(pcm16)
-						outIdx++
-						accum = 0
-						accumCount = 0
-
-						if outIdx >= frameSize {
-							frame := make([]byte, frameSize)
-							copy(frame, outBuf[:])
-							callback(frame)
-							outIdx = 0
-						}
-					}
+					enc.write(mono)
 				}
-			} else if silent {
-				// Silent: generate silence frames
-				for i := 0; i < int(numFrames); i++ {
-					accumCount++
-					if float64(accumCount) >= ratio {
-						outBuf[outIdx] = 0xFF // μ-law silence
-						outIdx++
-						accumCount = 0
-						if outIdx >= frameSize {
-							frame := make([]byte, frameSize)
-							copy(frame, outBuf[:])
-							callback(frame)
-							outIdx = 0
-						}
-					}
-				}
+			} else {
+				enc.writeSilence(int(numFrames))
 			}
 
 			// Release buffer
@@ -366,29 +327,3 @@ func (w *wasapiCapturer) Stop() {
 }
 
 var procCoCreateInstance = ole32DLL.NewProc("CoCreateInstance")
-
-// linearToMulaw converts a 16-bit signed PCM sample to μ-law encoding.
-func linearToMulaw(sample int16) byte {
-	const bias = 0x84
-	const clip = 32635
-
-	sign := byte(0)
-	if sample < 0 {
-		sign = 0x80
-		sample = -sample
-	}
-	if sample > clip {
-		sample = clip
-	}
-	sample += bias
-
-	exp := 7
-	for mask := int16(0x4000); exp > 0; exp-- {
-		if sample&mask != 0 {
-			break
-		}
-		mask >>= 1
-	}
-	mantissa := (sample >> (uint(exp) + 3)) & 0x0F
-	return ^(sign | byte(exp<<4) | byte(mantissa))
-}

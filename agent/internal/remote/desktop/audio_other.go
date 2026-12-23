@@ -6,3 +6,6 @@ package desktop
 func NewAudioCapturer() AudioCapturer {
 	return nil
 }
+
+// audioCaptureSupported reports whether NewAudioCapturer can capture here.
+func audioCaptureSupported() bool { return false }
