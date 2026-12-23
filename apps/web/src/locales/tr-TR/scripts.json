@@ -458,7 +458,10 @@
         "marker_too_large": "İşaretleyici boyut sınırını aştı",
         "forbidden_key": "Anahtara izin verilmiyor",
         "envelope_unparseable": "Yapılandırılmış sonuç ayrıştırılamadı",
-        "envelope_unsupported_version": "Yapılandırılmış sonuç desteklenmeyen bir sürüm kullandı"
+        "envelope_unsupported_version": "Yapılandırılmış sonuç desteklenmeyen bir sürüm kullandı",
+        "too_short": "Değer, alanın izin verdiğinden kısa",
+        "pattern_mismatch": "Değer, alanın desenine uymuyor",
+        "required": "Alan zorunludur ve boşaltılamaz"
       }
     },
     "actions": {

@@ -1454,7 +1454,7 @@ export const DEVICE_FILTER_CHUNK_SIZE = 25;
  * error that carries a SQLSTATE. The driver's wrapper message, which holds the
  * statement and its bound filter values, is left out.
  */
-function describeChunkFailure(error: unknown): string {
+export function describeChunkFailure(error: unknown): string {
   for (let current = error, depth = 0; current && depth < 5; depth++) {
     const { code, message } = current as { code?: unknown; message?: unknown };
     if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return `${code} ${String(message ?? '')}`.trim();

@@ -2351,34 +2351,27 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 			"path", filepath.Join(logDir, panicFileName), "error", panicFileErr)
 	}
 
-	// Top-level panic recovery for the main goroutine of runHelperProcess.
-	// NOTE: recover() only catches panics in THIS goroutine. Panics in
-	// sub-goroutines (pion RTCP reader, capture loops, IPC dispatch in
-	// userhelper.Client.safeGo, etc.) still exit the process with code 2
-	// (Go's default panic exit code), which the lifecycle manager
-	// classifies as a permanent-reject cooldown. For sub-goroutines that
-	// need the same transient classification, wrap them in their own
-	// recover() + os.Exit(3).
+	// A panic must end this process with helperPanicExitCode (3), which the
+	// lifecycle manager treats as a crash (normal backoff), and not with
+	// Go's own exit code 2, which it treats as a permanent rejection
+	// (10-minute cooldown). exitOnHelperPanic logs the stack, writes it to
+	// stderr, flushes the logs and exits. It is reached from:
+	//   - this goroutine, through the defer below: startup, the reconnect
+	//     loop, shutdown;
+	//   - every callback pion runs on a goroutine of its own, through
+	//     rtcguard (data channels, connection and ICE state, candidates).
 	//
-	// What this defer DOES catch: startup/shutdown panics on the main
-	// goroutine. Without it, those surface as exit code 2 and trigger the
-	// 10-minute lockout meant for genuinely fatal errors. Catch the panic,
-	// log the stack trace at error level (which ships), flush synchronously,
-	// then exit with code 3 so lifecycle.go treats it as transient.
+	// Some goroutines recover on their own and leave the helper running: IPC
+	// handlers (userhelper safeGo) and the capture, metrics, adaptive and
+	// cursor loops of a desktop session.
+	//
+	// recover() works only in the goroutine that panics, so any other
+	// goroutine without a recover of its own, the RTCP reader of a desktop
+	// session for one, still ends the process with code 2.
+	installHelperPanicExit(name, role)
 	defer func() {
 		if r := recover(); r != nil {
-			stack := debug.Stack()
-			log.Error("helper panic caught at top level",
-				"name", name,
-				"role", role,
-				"panic", fmt.Sprint(r),
-				"stack", string(stack),
-			)
-			// Also write directly to stderr so the panic is in the on-disk
-			// log file regardless of the shipper state.
-			fmt.Fprintf(os.Stderr, "helper panic: %v\n%s\n", r, stack)
-			logging.StopShipper() // synchronous flush
-			os.Exit(3)            // code 3 = panic, not permanent reject
+			exitOnHelperPanic(name, role, "", r, debug.Stack())
 		}
 	}()
 

@@ -152,8 +152,12 @@ func (s *Session) openMonitorCapturer(cfg CaptureConfig) (ScreenCapturer, error)
 	if s.backend != nil {
 		return nil, fmt.Errorf("%w: display switching is not available for this capture source", ErrNotSupported)
 	}
-	return openSessionCapturer(cfg)
+	return openDisplayCapturer(cfg)
 }
+
+// openDisplayCapturer is openSessionCapturer; a var so tests can hand a
+// monitor switch a capturer of their own.
+var openDisplayCapturer = openSessionCapturer
 
 // backendStopReason is the reason a session reports when its backend source
 // ended on its own.

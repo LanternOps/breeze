@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DnsSecurityOverviewTab from './DnsSecurityOverviewTab';
@@ -127,5 +127,62 @@ describe('DnsSecurityOverviewTab', () => {
 
     await waitFor(() => expect(screen.getByTestId('dns-overview-allowed-value')).toHaveTextContent('9'));
     expect(screen.queryByTestId('dns-overview-allowed-traffic-note')).not.toBeInTheDocument();
+  });
+
+  describe('a part that was not read', () => {
+    const stats = () => makeJsonResponse({
+      summary: { totalQueries: 240, blockedQueries: 234, allowedQueries: 6, redirectedQueries: 0, blockedRate: 1 }, allowedTraffic: 'all',
+    });
+    const top = () => makeJsonResponse({ data: [{ domain: 'bad.example.com', count: 5 }] });
+    const down = () => makeJsonResponse({}, false, 500);
+    const serve = (statsAnswer: () => Response, topAnswer: () => Response) =>
+      fetchWithAuthMock.mockImplementation(async (url: string) => (url.startsWith('/dns-security/stats') ? statsAnswer() : topAnswer()));
+    const values = () => ['total', 'blocked', 'allowed', 'redirected'].map((k) => screen.getByTestId(`dns-overview-${k}-value`).textContent);
+
+    it('counts: a dash for each number, never 0, and the message names them; the domains stay', async () => {
+      serve(down, top);
+      render(<DnsSecurityOverviewTab />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the query counts');
+      expect(values()).toEqual(['—', '—', '—', '—']);
+      expect(screen.getByText('bad.example.com')).toBeInTheDocument();
+    });
+
+    it('domains: not "no blocked domains", and the message names them; the counts stay', async () => {
+      serve(stats, down);
+      render(<DnsSecurityOverviewTab />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the top blocked domains');
+      expect(screen.queryByText('No blocked domains in the current window.')).toBeNull();
+      expect(values()).toEqual(['240', '234', '6', '0']);
+    });
+
+    it('one request that never got an answer does not take the other part with it', async () => {
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url.startsWith('/dns-security/stats')) throw new TypeError('Failed to fetch');
+        return top();
+      });
+      render(<DnsSecurityOverviewTab />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the query counts');
+      expect(screen.getByText('bad.example.com')).toBeInTheDocument();
+    });
+
+    it('a number the answer leaves out is a dash', async () => {
+      serve(() => makeJsonResponse({ summary: { totalQueries: 9, blockedQueries: 3 }, allowedTraffic: 'all' }), top);
+      render(<DnsSecurityOverviewTab />);
+      await waitFor(() => expect(values()).toEqual(['9', '3', '—', '—']));
+    });
+
+    it('Retry reads again; a value that then fails is not kept', async () => {
+      serve(down, top);
+      render(<DnsSecurityOverviewTab />);
+      serve(stats, down);
+      fireEvent.click(await screen.findByTestId('dns-overview-retry'));
+      await waitFor(() => expect(values()).toEqual(['240', '234', '6', '0']));
+      expect(screen.getByRole('alert')).toHaveTextContent('Could not load the top blocked domains');
+      expect(screen.queryByText('bad.example.com')).toBeNull();
+      serve(stats, top);
+      fireEvent.click(screen.getByTestId('dns-overview-retry'));
+      expect(await screen.findByText('bad.example.com')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
   });
 });

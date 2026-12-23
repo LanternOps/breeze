@@ -81,6 +81,8 @@ interface Props {
   desktopState?: { state: 'loginwindow' | 'user_session' | null; username: string | null };
   /** Called when the user clicks a transport option in the dropdown or Switch pill. */
   onSwitchTransport?: (target: 'webrtc' | 'vnc') => void;
+  /** Whether the host allows switching to VNC; without it there is nothing to switch to. */
+  vncSwitchAllowed?: boolean;
   /** Capabilities of the active transport session; null = no session yet. */
   capabilities?: TransportCapabilities | null;
   /** Clipboard status chip and its explicit actions (clipboard v2, C4). */
@@ -218,6 +220,7 @@ export default function ViewerToolbar({
   remoteUserName = null,
   desktopState,
   onSwitchTransport,
+  vncSwitchAllowed = true,
   capabilities = null,
   viewOnly = false,
   onViewOnlyChange,
@@ -425,7 +428,7 @@ export default function ViewerToolbar({
       {/* Transport indicator — dropdown on macOS, static badge elsewhere */}
       {transport && (
         <>
-          {remoteOs === 'macos' ? (
+          {remoteOs === 'macos' && vncSwitchAllowed ? (
             <div className="relative" ref={transportDropdownRef}>
               <button
                 onClick={() => setTransportDropdownOpen(!transportDropdownOpen)}

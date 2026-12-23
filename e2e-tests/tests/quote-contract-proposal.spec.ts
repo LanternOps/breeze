@@ -325,18 +325,11 @@ test.describe('quote + contract proposal lifecycle', () => {
     await contractsSearch.waitFor();
     await contractsSearch.fill(quoteTitle);
 
-    const contractLinks = page.locator('[data-testid^="contract-row-link-"]');
-    await expect(contractLinks.first()).toBeVisible({ timeout: 20_000 });
-    const linkCount = await contractLinks.count();
-    let contractHref: string | null = null;
-    for (let i = 0; i < linkCount; i++) {
-      const link = contractLinks.nth(i);
-      const text = (await link.textContent()) ?? '';
-      if (text.includes(quoteTitle)) {
-        contractHref = await link.getAttribute('href');
-        break;
-      }
-    }
+    // The list searches on the server after a pause in typing, so wait for the
+    // row itself and not for whatever the list showed before.
+    const contractLink = page.locator('[data-testid^="contract-row-link-"]').filter({ hasText: quoteTitle }).first();
+    await expect(contractLink).toBeVisible({ timeout: 20_000 });
+    const contractHref = await contractLink.getAttribute('href');
     expect(contractHref).not.toBeNull();
     await page.goto(contractHref!);
 

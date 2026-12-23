@@ -64,7 +64,7 @@ async function readJson<T>(res: Response): Promise<T> {
     } catch {
       body = undefined;
     }
-    throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status);
+    throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status, undefined, body);
   }
   try {
     return (await res.json()) as T;

@@ -20,6 +20,7 @@ describe('entityHref', () => {
     ['ticket', '/tickets/x-1'],
     ['alert', '/alerts/x-1'],
     ['policy', '/configuration-policies/x-1'],
+    ['flow', '/flows/x-1'],
   ])('maps %s to %s', (kind, href) => {
     expect(entityHref(kind, 'x-1')).toBe(href);
   });

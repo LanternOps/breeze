@@ -25,8 +25,10 @@ type seriesServer struct {
 	mountStat                 func(string) (os.FileInfo, error)
 	root, stage, base         string
 	defaultState              bool
+	autoEnabled               bool
 	extraRoots                []string
 	excludes                  []string
+	vss                       *fakeVSSProvider // nil reads the live volume
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -218,6 +220,9 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 		m.config.JobID = brokeredOtherJob
 	}
 	m.config.Paths = append(m.config.Paths, s.extraRoots...)
+	if s.vss != nil {
+		m.config.VSSEnabled, m.config.VSSProvider = true, s.vss
+	}
 	base := s.base
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att
@@ -225,7 +230,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "ordinary" {
 		m.config.Seed.Block = nil
 	}
-	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}

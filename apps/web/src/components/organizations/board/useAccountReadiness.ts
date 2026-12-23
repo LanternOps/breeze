@@ -25,7 +25,7 @@ export interface AccountReadinessState {
   status: ReadinessStatus;
   /** Partner-level connectors, identical across batches — the first successful batch wins. null until then, or when withheld. */
   connectors: ReadinessConnector[] | null;
-  /** Re-requests only the batches that failed; rows that already landed are kept. */
+  /** Re-requests only what failed (a batch, or the organizations an answer left out); rows that already landed are kept. */
   retry: () => void;
 }
 
@@ -118,6 +118,8 @@ export function useAccountReadiness(orgIds: readonly string[], partnerId?: strin
             for (const id of chunk) next.set(id, returnedIds.has(id) ? 'ready' : 'failed');
             return next;
           });
+          const missing = chunk.filter((id) => !returnedIds.has(id));
+          if (missing.length > 0) setFailedChunks((prev) => [...prev, missing]);
         }
         setInFlight((n) => n - 1);
       }

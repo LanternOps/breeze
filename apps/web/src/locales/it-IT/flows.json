@@ -83,6 +83,10 @@
     "deleteHasHistory": "Questo flusso è stato abilitato o spostato da un'attività, quindi non può più essere eliminato. Disattivalo invece.",
     "deleteHasHistoryLink": "Apri l'attività"
   },
+  "flowRecord": {
+    "object": "flusso",
+    "slug": "Identificativo"
+  },
   "step": {
     "tool": "Strumento",
     "tier": "Livello {{tier}}",
@@ -816,6 +820,10 @@
       "convertAll": "Avvia l'ombra per tutte le attività convertibili",
       "converting": "Avvio…",
       "bulkSummary": "Avviate {{created}}, saltate {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} attività non riuscita. Riprova.",
+      "bulkFailedJobs_other": "{{count}} attività non riuscite. Riprova.",
+      "bulkNotAttempted_one": "{{count}} attività non è stata tentata perché i dati sono in uso. Riprova più tardi.",
+      "bulkNotAttempted_other": "{{count}} attività non sono state tentate perché i dati sono in uso. Riprova più tardi.",
       "newJobOpensFlows": "Nuovo flusso"
     }
   },

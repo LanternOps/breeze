@@ -192,6 +192,10 @@ func writeSeedRecord(dir *os.Root, tmp, name string, value any, syncFile bool) e
 	if err != nil {
 		return err
 	}
+	return writeSeedBytes(dir, tmp, name, data, syncFile)
+}
+
+func writeSeedBytes(dir *os.Root, tmp, name string, data []byte, syncFile bool) error {
 	if err := checkSeedSpace(dir, uint64(len(data))); err != nil {
 		return err
 	}

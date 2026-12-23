@@ -510,11 +510,13 @@ describe('VendorUpdatesView filters', () => {
     }));
   });
 
-  it('ignores a link value outside the vocabulary', async () => {
+  it('a link value outside the vocabulary holds the list until it is cleared', async () => {
     window.history.replaceState(null, '', '/patches#vendor-updates&state=bogus');
     const server = serve();
     render(<VendorUpdatesView />);
+    fireEvent.click(await screen.findByTestId(/-state-clear-filters$/));
     await table();
+    expect(server.queries).toHaveLength(1);
     expect(server.queries[0].filter).toBeUndefined();
   });
 });

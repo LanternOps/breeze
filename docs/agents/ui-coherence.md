@@ -192,6 +192,12 @@ type has one layout.
   `tabs` and is marked as a variant. A new `[param]` route goes into
   `recordRoots.ts`, as a record or with the reason it is not one; the guard
   `record-pages-use-record-layout` checks it.
+- **What a record page asks the layout for, in place of a workaround:** its old
+  tab ids and test ids (`tabIdPrefix`, `tabStripTestId`, `testIds`), a long title
+  (`heading.clamp`), a line under a menu action (`hint`), a primary action that the
+  scope line describes (`describedByScopeLine`), and a click on the open tab that
+  clears its selection (`clearSelectionOnReselect`). Focus after an action, the
+  space between banners, and Back and Forward are the layout's own.
 - **A record is the complete home for its object.** Everything attached to the
   object is a tab on its record or a link from it. Nothing about a device, a
   site or an organization is reachable only from the sidebar.

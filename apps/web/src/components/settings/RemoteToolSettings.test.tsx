@@ -70,7 +70,7 @@ describe('RemoteToolSettings (#3389)', () => {
     expect(mocks.saveUserPreferences.mock.calls[0]?.[0]).toEqual({ remoteAccessProviderId: 'rust' });
   });
 
-  it('clears the preference to undefined when the default is chosen', async () => {
+  it('sends an empty value when the default is chosen, so that the stored tool is cleared', async () => {
     respondWith(DIRECTORY);
     render(<RemoteToolSettings preferences={{ remoteAccessProviderId: 'rust' }} />);
 
@@ -78,8 +78,9 @@ describe('RemoteToolSettings (#3389)', () => {
     await userEvent.selectOptions(select, '');
 
     await waitFor(() => expect(mocks.saveUserPreferences).toHaveBeenCalledTimes(1));
-    // undefined, not '' — the server treats absent as "follow tenant default"
-    expect(mocks.saveUserPreferences.mock.calls[0]?.[0]).toEqual({ remoteAccessProviderId: undefined });
+    // An undefined value never reaches the server: JSON.stringify drops it.
+    const sent = JSON.parse(JSON.stringify(mocks.saveUserPreferences.mock.calls[0]?.[0]));
+    expect(sent).toEqual({ remoteAccessProviderId: '' });
   });
 
   it('explains a stale preference rather than silently dropping it', async () => {

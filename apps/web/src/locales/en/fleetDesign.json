@@ -61,7 +61,8 @@
         "actPrerequisitesNotMet": "The designer agent needs a recipient before it can run. Add one under Settings → AI Agents.",
         "invalidRecipients": "Your account could not be set as the designer's recipient. Add one under Settings → AI Agents."
       }
-    }
+    },
+    "evidenceTruncated": "The evidence was cut short — this design did not see the whole fleet."
   },
   "sections": {
     "found": "What was found",
@@ -78,7 +79,10 @@
     "applied": "Applied",
     "findingCount": "{{title}} — {{count}} devices",
     "functionMeta": "{{count}} devices · {{pct}}% confidence",
-    "roleCorrectionLabel": "{{from}} → {{to}}"
+    "roleCorrectionLabel": "{{from}} → {{to}}",
+    "lowConfidence": "Not sure of this role: {{role}}",
+    "unreachableCount_one": "{{count}} device could not be reached",
+    "unreachableCount_other": "{{count}} devices could not be reached"
   },
   "automation": {
     "showContent": "Show script content"

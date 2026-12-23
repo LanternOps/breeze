@@ -45,9 +45,35 @@ describe("BackupProviderCustomerMapping", () => {
   it("sends orgId:null for the explicit Unmapped (kept) choice", async () => {
     render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ orgId: "org-1", mappingSource: "manual" })]} onChanged={onChanged} />);
     fireEvent.change(screen.getByTestId("backup-mapping-select-cust-1"), { target: { value: "__unmapped__" } });
+    fireEvent.click(await screen.findByTestId("backup-remap-confirm"));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(JSON.parse((fetchMock.mock.calls.at(-1)![1] as RequestInit).body as string)).toEqual({ orgId: null });
+  });
+
+  it("asks before moving a mapped account, names both organizations and what is deleted, and Cancel changes nothing", async () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ orgId: "org-1", mappingSource: "manual", deviceCount: 12 })]} onChanged={onChanged} />);
+    const select = screen.getByTestId("backup-mapping-select-cust-1");
+    fireEvent.change(select, { target: { value: "org-2" } });
+    const dialog = await screen.findByRole("dialog");
+    for (const text of ["Acme North", "Acme", "Globex", "12", "history"]) expect(dialog).toHaveTextContent(text);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(select).toHaveValue("org-1");
+
+    fireEvent.change(select, { target: { value: "org-2" } });
+    fireEvent.click(await screen.findByTestId("backup-remap-confirm"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(JSON.parse((fetchMock.mock.calls.at(-1)![1] as RequestInit).body as string)).toEqual({ orgId: "org-2" });
+  });
+
+  it("says the devices stay away when the account becomes unmapped", async () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ orgId: "org-1", mappingSource: "manual", deviceCount: 12 })]} onChanged={onChanged} />);
+    fireEvent.change(screen.getByTestId("backup-mapping-select-cust-1"), { target: { value: "__unmapped__" } });
+    const dialog = await screen.findByRole("dialog");
+    for (const text of ["12", "history", "until you choose an organization"]) expect(dialog).toHaveTextContent(text);
+    expect(dialog).not.toHaveTextContent("The next sync brings");
   });
 
   it("does nothing when the inert placeholder is re-selected", async () => {

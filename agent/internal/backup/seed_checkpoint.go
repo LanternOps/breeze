@@ -59,7 +59,8 @@ type seedCheckpoint struct {
 	closeCrashes func() error
 	state        *os.Root
 	entries      *extsort.Sorter
-	roots        []string
+	selection    []string // the configured paths, for what an earlier manifest recorded
+	roots        []string // where they are walked live
 	liveRoots    map[string]string
 	pendingSeen  map[string]struct{}
 	exclude      *excludeMatcher
@@ -69,13 +70,15 @@ type seedCheckpoint struct {
 	stop         error
 
 	// Full counts, independent of the bounded manifest samples.
+	budgetDeferred                 int
 	inventoried, inventoryBytes    int64
 	filesCoveredOnly               int64
 	unknownCount, outstandingCount int64
 }
 
-func newSeedCheckpoint(dir *extsort.Dir, budget int, roots, excludes []string) *seedCheckpoint {
-	c := &seedCheckpoint{spool: dir, sortBudget: joinSortBudget(budget), entries: dir.New(joinSortBudget(budget), checkpointLess), roots: roots, exclude: newExcludeMatcher(excludes)}
+func newSeedCheckpoint(dir *extsort.Dir, budget int, selection, excludes []string) *seedCheckpoint {
+	roots, _ := walkRoots(selection, nil)
+	c := &seedCheckpoint{spool: dir, sortBudget: joinSortBudget(budget), entries: dir.New(joinSortBudget(budget), checkpointLess), selection: selection, roots: roots, exclude: newExcludeMatcher(excludes)}
 	c.coverage = SeedCoverage{RootViews: map[string]string{}, PendingRoots: []string{}, UnknownSubtrees: []string{}, Outstanding: []SeedOutstanding{}}
 	c.pendingSeen = make(map[string]struct{})
 	c.liveRoots = make(map[string]string, len(roots))
@@ -135,9 +138,37 @@ func (c *seedCheckpoint) add(f SnapshotFile, failed bool) error {
 	} else {
 		c.committed++
 	}
+	if c.autoSlice() && flag == 0 {
+		// Keep successful entries in commit order until the final worker
+		// settles. The closing-slice emission spool is unused by a trial.
+		return c.reconcile.emission.Add(raw)
+	}
+	return c.addCheckpointRow(f, raw, flag)
+}
+
+func (c *seedCheckpoint) addCheckpointRow(f SnapshotFile, raw []byte, flag uint64) error {
 	record := walkOrder.AppendUint64(spoolKey(journalEntryKey(f)), flag)
 	record = append(record, spoolKey(f.BackupPath)...)
 	return c.entries.Add(append(record, raw...))
+}
+
+// Replay exactly once. Only an overflow needs a live-key sort and
+// reconciliation. Never remap current descriptor slots on a fit.
+func (c *seedCheckpoint) replayTrial(ctx context.Context, fit bool, emit func(SnapshotFile) error) error {
+	return c.reconcile.emission.Drain(func(raw []byte) error {
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		var f SnapshotFile
+		if err := json.Unmarshal(raw, &f); err != nil {
+			return err
+		}
+		if fit {
+			f.stripSeedMetadata()
+			return emit(f)
+		}
+		return c.addCheckpointRow(f, raw, 0)
+	})
 }
 
 // Older manifests have no explicit root. With overlapping roots, drop
@@ -545,6 +576,17 @@ func (c *seedCheckpoint) liveDirectory(name string) string {
 	return filepath.Join(root, filepath.FromSlash(rel))
 }
 
+func (c *seedCheckpoint) autoSlice() bool {
+	return c != nil && c.dispatch != nil && c.dispatch.seedAdmission != nil && c.dispatch.autoSlice
+}
+
+// A zero-byte file still needs an object. Failed uploads can also be
+// pending, but only a budget deferral changes an incremental into a slice.
+func (c *seedCheckpoint) deferFile(file backupFile) {
+	c.budgetDeferred++
+	c.pending(file)
+}
+
 func (c *seedCheckpoint) pending(file backupFile) {
 	if c.reconcile != nil {
 		c.reconcile.pending = true
@@ -577,7 +619,19 @@ func (c *seedCheckpoint) pending(file backupFile) {
 // that wrote it. Earlier journals without a label need an exact key match.
 func (s *decisionSpool) seedReceiptMatches(file backupFile, line journalEntryLine) bool {
 	if line.SeedRoot == "" {
-		return s.natural(file) == line.BackupPath
+		natural := s.natural(file)
+		if line.BackupPath == natural {
+			return true
+		}
+		// Ordinary uploads may also have an exact, path-derived key for
+		// an overlong name or a case twin. Never match another root.
+		if s.verifier == nil || !s.verifier.resumePlain {
+			return false
+		}
+		if !objectKeyFitsStore(natural) {
+			return line.BackupPath == longNameBackupPath(s.prefix, file.snapshotPath)
+		}
+		return line.BackupPath == caseTwinBackupPath(s.prefix, file.snapshotPath)
 	}
 	root, _, _ := strings.Cut(file.snapshotPath, "/")
 	return root == line.SeedRoot

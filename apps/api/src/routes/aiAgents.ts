@@ -1357,10 +1357,14 @@ aiAgentsRoutes.get(
     agentId: z.string().guid().optional(),
     status: z.enum(AI_AGENT_RUN_STATUSES).optional(),
     orgId: z.string().guid().optional(),
+    // Comma list: these runs only, as they are now. Lets the list page read
+    // the rows it shows again. Every access condition below still applies.
+    ids: z.string().transform((value) => value.split(',')).pipe(z.array(z.string().guid()).min(1).max(50)).optional(),
   })),
   async (c) => {
     const auth = c.get('auth');
-    const { cursor: cursorToken, limit, agentId, status, orgId } = c.req.valid('query');
+    const { cursor: cursorToken, agentId, status, orgId, ids } = c.req.valid('query');
+    const limit = ids ? ids.length : c.req.valid('query').limit;
 
     const cursor = decodeRunsCursor(cursorToken);
     if (cursorToken && !cursor) {
@@ -1384,6 +1388,7 @@ aiAgentsRoutes.get(
     if (agentId) conditions.push(eq(aiAgentRuns.agentId, agentId));
     if (status) conditions.push(eq(aiAgentRuns.status, status));
     if (orgId) conditions.push(eq(aiAgentRuns.orgId, orgId));
+    if (ids) conditions.push(inArray(aiAgentRuns.id, ids));
     if (cursor) conditions.push(buildRunsKeysetPredicate(cursor));
 
     // Peek one extra row past `limit` to detect "is there a next page" —

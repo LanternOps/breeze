@@ -111,7 +111,25 @@ function isZodValidationFailure(data: unknown): boolean {
   return Array.isArray(body.issues);
 }
 
+const failureListeners = new Set<() => void>();
+
+/** Calls `listener` after every action that failed or was refused, whichever
+ *  control started it. Returns the unsubscribe function. */
+export function onActionFailed(listener: () => void): () => void {
+  failureListeners.add(listener);
+  return () => { failureListeners.delete(listener); };
+}
+
 export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise<T> {
+  try {
+    return await performAction(opts);
+  } catch (err) {
+    failureListeners.forEach((listener) => listener());
+    throw err;
+  }
+}
+
+async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
   let response: Response;
   try {
     response = await opts.request();
@@ -241,6 +259,12 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
     if (msg) showToast({ message: msg, type: 'success' });
   }
   return result;
+}
+
+/** The action may have happened although it failed here: no answer came, or the
+ *  server broke off. The caller reads the truth before it offers it again. */
+export function mayHaveHappened(err: unknown): boolean {
+  return !(err instanceof ActionError) || err.status === 0 || err.status >= 500;
 }
 
 /** Standard catch handler for runAction callers: 401s are handled by the auth

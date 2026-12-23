@@ -188,4 +188,28 @@ describe('monitor-shaped rule proposals (W05c2 Task 15)', () => {
     expect(screen.getByText('CPU monitor')).toBeInTheDocument();
     expect(screen.getByText('Protect interactive sessions')).toBeInTheDocument();
   });
+
+  it('lists what the designer could not reach and was not sure of', () => {
+    const outcome: FleetDesignOutcome = {
+      ...OUTCOME,
+      sections: {
+        ...OUTCOME.sections,
+        unsure: {
+          needsHuman: [],
+          unreachableDevices: ['dev-1', 'dev-2'],
+          lowConfidenceFunctions: [{ functionKey: 'custom:kiosk', label: 'Kiosk', deviceIds: ['d1', 'd2'], confidence: 0.4, evidence: ['One user'] }],
+          roleCorrections: [{ deviceId: 'd9', currentRole: 'server', proposedRole: 'kiosk', evidence: [], billingRelevant: true }],
+        },
+      },
+    };
+    render(<Harness outcome={outcome} />);
+    const section = screen.getByTestId('fleet-design-section-unsure');
+    expect(section).toHaveTextContent('2 devices could not be reached');
+    expect(section.querySelector('a[href="/devices/dev-2"]')).not.toBeNull();
+    expect(section).toHaveTextContent('Kiosk');
+    expect(section).toHaveTextContent('40% confidence');
+    expect(section).toHaveTextContent('One user');
+    expect(section).toHaveTextContent('server → kiosk');
+    expect(section).not.toHaveTextContent('Nothing here.');
+  });
 });
