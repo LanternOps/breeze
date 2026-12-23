@@ -25,7 +25,12 @@ func TestRefreshScreenMetricsReadsNegativeOrigin(t *testing.T) {
 	if h.cachedVX != -1920 || h.cachedVY != -300 || h.cachedCW != 3840 || h.cachedCH != 1380 {
 		t.Fatalf("virtual screen = %d,%d %dx%d, want -1920,-300 3840x1380", h.cachedVX, h.cachedVY, h.cachedCW, h.cachedCH)
 	}
-	if x, y, ok := h.screenToAbsolute(-1920, -300); !ok || x != 1 || y != 1 {
-		t.Fatalf("top-left corner = %d,%d (ok %v), want 1,1", x, y, ok)
+	if x, y, ok := h.screenToAbsolute(-1920, -300); !ok || x != 0 || y != 0 {
+		t.Fatalf("top-left corner = %d,%d (ok %v), want 0,0", x, y, ok)
+	}
+	// Bottom-right corner: ceil(3839*65536/3840), ceil(1379*65536/1380). The
+	// different sizes also catch x and y being swapped.
+	if x, y, ok := h.screenToAbsolute(1919, 1079); !ok || x != 65519 || y != 65489 {
+		t.Fatalf("bottom-right corner = %d,%d (ok %v), want 65519,65489", x, y, ok)
 	}
 }
