@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The red case is a CHILD policy (linkedPolicyId set) whose parent lacks the
 // feature: before F1, 21 tabs offered "Revert to parent" there and no Remove.
 vi.mock('../../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(() => ({}), { getState: () => ({}) }),
 }));

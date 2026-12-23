@@ -153,7 +153,7 @@ export function ActiveChips(props: ActiveChipsProps) {
             filterKey={filterKey}
             condition={draft}
             field={lookup.get(draft.field)}
-            editorField={(field, condition) => fieldForNew(field, condition, filter, supports)}
+            editorField={(field, condition) => fieldForNew(lookup, field, condition, filter, supports)}
             valueFooter={valueFooter}
             startOpen
             reason={null}

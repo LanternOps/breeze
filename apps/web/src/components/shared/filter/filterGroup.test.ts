@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mergeChoices, toggleQuickFilter } from './filterGroup';
+import type { FilterCondition } from '@breeze/shared';
+import { holds, mergeChoices, toggleQuickFilter, withCondition } from './filterGroup';
 import { CLOSED, OPEN, PRINTER, and } from './testHost';
 import type { QuickFilter } from './types';
 
@@ -9,41 +10,89 @@ const BLANK = { ...OPEN, value: '' };
 const open: QuickFilter = { id: 'open', label: 'Open', condition: OPEN };
 const printer: QuickFilter = { id: 'printer', label: 'Printer', condition: PRINTER, requires: [OPEN] };
 const anyChoice = () => true;
+const NOTHING = null;
 
 describe('a choice without a value', () => {
   it.each(['', ' '])('keeps the choices on its field as they are (%j)', (value) => {
     const held = and(OPEN, CLOSED, { ...OPEN, value });
-    expect(mergeChoices(held, anyChoice)).toEqual(held);
+    expect(mergeChoices(NOTHING, held, anyChoice)).toEqual(held);
   });
 
   it('leaves another field to be merged', () => {
     const blank = { field: 'requester', operator: 'equals', value: '' } as const;
-    expect(mergeChoices(and(OPEN, CLOSED, blank), anyChoice)).toEqual(
+    expect(mergeChoices(NOTHING, and(OPEN, CLOSED, blank), anyChoice)).toEqual(
       and({ field: 'stage', operator: 'in', value: ['open', 'closed'] }, blank),
     );
   });
 
   it('a click on a quick filter of the same field replaces it', () => {
-    expect(toggleQuickFilter(and(PRINTER, BLANK), open, [open])).toEqual(and(PRINTER, OPEN));
+    expect(toggleQuickFilter(and(PRINTER, BLANK), open, [open], anyChoice)).toEqual(and(PRINTER, OPEN));
   });
 
   it('stays when a quick filter of the same field is switched off', () => {
-    expect(toggleQuickFilter(and(OPEN, BLANK), open, [open])).toEqual(and(BLANK));
+    expect(toggleQuickFilter(and(OPEN, BLANK), open, [open], anyChoice)).toEqual(and(BLANK));
   });
 
   it('stays when a quick filter that requires its field is switched on', () => {
-    const on = toggleQuickFilter(and(BLANK), printer, [printer]);
+    const on = toggleQuickFilter(and(BLANK), printer, [printer], anyChoice);
     expect(on?.conditions).toEqual(expect.arrayContaining([BLANK, PRINTER, OPEN]));
     expect(on?.conditions).toHaveLength(3);
-    expect(toggleQuickFilter(on, printer, [printer])).toEqual(and(BLANK));
+    expect(toggleQuickFilter(on, printer, [printer], anyChoice)).toEqual(and(BLANK));
   });
 
   it('stays when a quick filter that only requires its field is switched off', () => {
-    expect(toggleQuickFilter(and(PRINTER, OPEN, BLANK), printer, [printer])).toEqual(and(BLANK));
+    expect(toggleQuickFilter(and(PRINTER, OPEN, BLANK), printer, [printer], anyChoice)).toEqual(and(BLANK));
   });
 
   it('stays when a quick filter gives way to one on another field', () => {
     const imported: QuickFilter = { id: 'imported', label: 'Imported', condition: { field: 'imported', operator: 'equals', value: true }, excludes: ['open'] };
-    expect(toggleQuickFilter(and(OPEN, BLANK), imported, [open, imported])).toEqual(and(BLANK, imported.condition));
+    expect(toggleQuickFilter(and(OPEN, BLANK), imported, [open, imported], anyChoice)).toEqual(and(BLANK, imported.condition));
+  });
+});
+
+describe('a field on which a row can hold several values', () => {
+  const severalOf = (field: string) => field !== 'team';
+  const A = { field: 'team', operator: 'equals', value: 'a' } as const;
+  const B: FilterCondition = { field: 'team', operator: 'in', value: ['b'] };
+  const C = { field: 'team', operator: 'equals', value: 'c' } as const;
+  const inC: QuickFilter = { id: 'c', label: 'C', condition: C };
+  const inA: QuickFilter = { id: 'a', label: 'A', condition: A };
+
+  it('two choices under "and" stay two', () => {
+    expect(mergeChoices(NOTHING, and(A, OPEN, B), severalOf)).toEqual(and(A, OPEN, B));
+  });
+
+  it('a further choice stands beside the others, once', () => {
+    expect(withCondition(and(A, OPEN, B), C, severalOf)).toEqual(and(A, OPEN, B, C));
+    expect(withCondition(and(A, OPEN, B), A, severalOf)).toEqual(and(A, OPEN, B));
+  });
+
+  it('a chip adds and removes its own choice only', () => {
+    const on = toggleQuickFilter(and(A, OPEN, B), inC, [inA, inC], severalOf);
+    expect(on).toEqual(and(A, OPEN, B, C));
+    expect(toggleQuickFilter(on, inA, [inA, inC], severalOf)).toEqual(and(OPEN, B, C));
+  });
+
+  it('is on for exactly its own condition', () => {
+    expect(holds(and(B, C), C, severalOf)).toBe(true);
+    expect(holds(and(B, C), A, severalOf)).toBe(false);
+  });
+});
+
+describe('a change leaves the choices on other fields as they are', () => {
+  const RED = { field: 'colour', operator: 'equals', value: 'red' } as const;
+
+  it('two choices that were there before are not merged by a change elsewhere', () => {
+    const before = and(OPEN, PRINTER, CLOSED);
+    expect(mergeChoices(before, and(OPEN, PRINTER, CLOSED, RED), anyChoice)).toEqual(and(OPEN, PRINTER, CLOSED, RED));
+  });
+
+  it('nor by taking a third one away', () => {
+    const third = { ...OPEN, value: 'waiting' };
+    expect(mergeChoices(and(OPEN, CLOSED, third), and(OPEN, CLOSED), anyChoice)).toEqual(and(OPEN, CLOSED));
+  });
+
+  it('a new choice on the field joins the one before', () => {
+    expect(mergeChoices(and(OPEN), and(OPEN, CLOSED), anyChoice)).toEqual(and({ field: 'stage', operator: 'in', value: ['open', 'closed'] }));
   });
 });

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import FleetTimeSyncReport from './FleetTimeSyncReport';
 import DomainGroupView from './DomainGroupView';
@@ -271,6 +271,7 @@ it('does not download a partial body when the CSV stream fails', async () => {
 });
 it('clears hidden site and page filters when the global organization changes', async () => {
   window.location.hash = 'siteId=22222222-2222-4222-8222-222222222222&page=3';
+  m.currentOrgId = '44444444-4444-4444-8444-444444444444';
   const { rerender } = render(<FleetTimeSyncReport />);
   await screen.findByTestId('time-row-Member');
   m.currentOrgId = org;
@@ -295,4 +296,60 @@ it('offers retry after load failure and distinguishes an empty report', async ()
   await screen.findByTestId('time-load-error');
   fireEvent.click(screen.getByTestId('time-retry'));
   await screen.findByTestId('time-empty');
+});
+
+describe('By domain', () => {
+  const inDomain = (id: string, domainDns: string | null): FleetTimeRow => {
+    const r = row(id);
+    return { ...r, view: { ...r.view, domain: domainDns ? { ...r.view.domain!, domainDns } : null } };
+  };
+  const page = () => ({
+    ...result([inDomain('A', 'example.com'), inDomain('B', 'example.com'), inDomain('C', null)]),
+    total: 120,
+    // The PDC is pinned to its group from another page: it is not counted.
+    domains: [{ orgId: org, domainDns: 'example.com', pdcEnrolled: true, pdcExpected: true, pdc: row('PDC', 'pdc_emulator') }],
+  });
+
+  it('says that it groups this page only, and counts the devices of each group on it', async () => {
+    window.location.hash = 'view=domain';
+    m.fetch.mockResolvedValue(response(page()));
+    render(<FleetTimeSyncReport />);
+    expect(await screen.findByTestId('time-domain-page-note')).toHaveTextContent('3 of 120');
+    const counts = screen.getAllByTestId('time-domain-count').map((e) => e.textContent);
+    expect(counts).toEqual(['Devices on this page: 2', 'Devices on this page: 1']);
+  });
+
+  it('leads from a domain to its devices on all pages, and back', async () => {
+    window.location.hash = 'view=domain&health=warning&page=2';
+    m.fetch.mockResolvedValue(response(page()));
+    render(<FleetTimeSyncReport />);
+    // Devices without a domain have no filter, so no link.
+    const link = await screen.findByTestId('time-domain-devices');
+    window.location.hash = link.getAttribute('href')!;
+    await waitFor(() => {
+      const q = new URLSearchParams(String(m.fetch.mock.calls.at(-1)![0]).split('?')[1]);
+      expect(Object.fromEntries(q)).toEqual({ page: '1', limit: '50', health: 'warning', domain: 'example.com', orgId: org });
+    });
+    expect(screen.getByTestId('time-view')).toHaveValue('list');
+    expect(screen.getByTestId('time-filter-domain')).toHaveTextContent('example.com');
+    fireEvent.click(screen.getByTestId('time-clear-domain'));
+    await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('domain='));
+    expect(screen.queryByTestId('time-filter-domain')).toBeNull();
+  });
+
+  it('drops the domain with the organization it belongs to', async () => {
+    window.location.hash = `domain=example.com&orgId=${org}`;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    fireEvent.change(screen.getByTestId('time-filter-org'), { target: { value: '' } });
+    await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('domain='));
+  });
+
+  it('leaves out a domain that is longer than the API takes', async () => {
+    window.location.hash = `domain=${'a'.repeat(256)}`;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('domain=');
+    expect(screen.queryByTestId('time-filter-domain')).toBeNull();
+  });
 });

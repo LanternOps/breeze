@@ -77,15 +77,15 @@ describe('SiteOverviewTab: counts (#14524)', () => {
     expect(await screen.findByTestId('record-jump-off-alerts-count')).toHaveTextContent('7');
     expect(screen.getByTestId('record-jump-off-alerts-critical')).toHaveTextContent('2');
     expect(screen.queryByTestId('record-jump-off-alerts-high')).toBeNull();
-    expect(parseAlertsHash(hashOf(link('alerts')))).toMatchObject({ status: ['active', 'acknowledged'], severity: [], site: SITE_ID });
-    expect(parseAlertsHash(hashOf(link('alerts-critical')))).toMatchObject({ status: ['active', 'acknowledged'], severity: ['critical'], site: SITE_ID });
+    expect(parseAlertsHash(hashOf(link('alerts')))).toMatchObject({ filter: { conditions: [{ field: 'status', operator: 'in', value: ['active', 'acknowledged'] }] }, site: SITE_ID });
+    expect(parseAlertsHash(hashOf(link('alerts-critical')))).toMatchObject({ filter: { conditions: [{ field: 'status', operator: 'in', value: ['active', 'acknowledged'] }, { field: 'severity', operator: 'equals', value: 'critical' }] }, site: SITE_ID });
   });
 
   it('the high alerts sub-count links with severity high', async () => {
     fetchMock.mockResolvedValue(ok({ ...full, alerts: { open: 7, critical: 0, high: 5 } }));
     render(<SiteOverviewTab site={site} />);
     await screen.findByTestId('record-jump-off-alerts-high');
-    expect(parseAlertsHash(hashOf(link('alerts-high')))).toMatchObject({ status: ['active', 'acknowledged'], severity: ['high'], site: SITE_ID });
+    expect(parseAlertsHash(hashOf(link('alerts-high')))).toMatchObject({ filter: { conditions: [{ field: 'status', operator: 'in', value: ['active', 'acknowledged'] }, { field: 'severity', operator: 'equals', value: 'high' }] }, site: SITE_ID });
   });
 
   it('counts discovered assets and policies on their own links', async () => {

@@ -73,6 +73,11 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
     return u ? u.name || u.email : id;
   };
   const appliedLines: string[] = [];
+  // A rule can still set a category that was switched off since.
+  const categoryName = (id: string) => {
+    const category = lookups.categoryState(id);
+    return 'name' in category ? category.name : id;
+  };
   if (result) {
     const a = result.applied;
     if (a.assigneeId) appliedLines.push(`${t('ticketRouting.drawer.setAssignee')}: ${userName(a.assigneeId)}`);
@@ -82,7 +87,7 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
       );
     if (a.categoryId)
       appliedLines.push(
-        `${t('ticketRouting.drawer.setCategory')}: ${lookups.categories.find((c) => c.id === a.categoryId)?.name ?? a.categoryId}`,
+        `${t('ticketRouting.drawer.setCategory')}: ${categoryName(a.categoryId)}`,
       );
     if (a.statusId)
       appliedLines.push(
