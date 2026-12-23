@@ -792,6 +792,7 @@
           "billing": "Facturation"
         },
         "offlineCount": "{{count}} hors ligne",
+        "noneOnline": "aucun en ligne",
         "openCount": "{{count}} ouverts",
         "criticalCount": "{{count}} critiques",
         "noCritical": "aucune",

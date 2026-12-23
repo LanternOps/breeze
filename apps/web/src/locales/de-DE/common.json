@@ -792,6 +792,7 @@
           "billing": "Abrechnung"
         },
         "offlineCount": "{{count}} nicht erreichbar",
+        "noneOnline": "keines online",
         "openCount": "{{count}} offen",
         "criticalCount": "{{count}} kritisch",
         "noCritical": "keine",

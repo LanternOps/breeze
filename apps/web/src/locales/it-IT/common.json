@@ -792,6 +792,7 @@
           "billing": "Fatturazione"
         },
         "offlineCount": "{{count}} offline",
+        "noneOnline": "nessuno online",
         "openCount": "{{count}} aperti",
         "criticalCount": "{{count}} critici",
         "noCritical": "nessuno",

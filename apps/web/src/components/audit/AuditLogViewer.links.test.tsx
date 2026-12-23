@@ -69,6 +69,38 @@ describe('AuditLogViewer — links', () => {
     expect(screen.queryByRole('link', { name: 'Acme Dental' })).toBeNull();
   });
 
+  const ticketEntry = (action: string, details: object) =>
+    entry({ action, details, resource: { type: 'ticket', id: DEVICE, name: 'the entry' } });
+
+  it('links a ticket entry that is about one ticket', async () => {
+    allowed.add('tickets:read');
+    await renderSearch(ticketEntry('ticket.status_change', {}));
+    expect(screen.getByRole('link', { name: 'the entry' })).toHaveAttribute('href', expect.stringContaining(DEVICE));
+    cleanup();
+    await renderSearch(ticketEntry('ticket.bulk_status', { ticketIds: [DEVICE], updated: 1 }));
+    expect(screen.getByRole('link', { name: 'the entry' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['names several tickets', { ticketIds: [DEVICE, USER], updated: 2 }],
+    ['does not say which tickets', {}],
+  ])('does not link a bulk entry that %s', async (_what, details) => {
+    allowed.add('tickets:read');
+    await renderSearch(ticketEntry('ticket.bulk_status', details));
+    expect(screen.getByText('the entry')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'the entry' })).toBeNull();
+  });
+
+  it("links a policy entry only when its id is a policy's", async () => {
+    const policy = (action: string) => entry({ action, resource: { type: 'configuration_policy', id: DEVICE, name: 'the entry' } });
+    await renderSearch(policy('config_policy.assign'));
+    expect(screen.getByRole('link', { name: 'the entry' })).toHaveAttribute('href', `/configuration-policies/${DEVICE}`);
+    cleanup();
+    // This one carries the organization's id when no policy was written.
+    await renderSearch(policy('network_check.convert_to_monitor'));
+    expect(screen.queryByRole('link', { name: 'the entry' })).toBeNull();
+  });
+
   it.each([
     ['an actor that is not a user', { user: { id: DEVICE, name: 'Dana Reed', email: '', role: 'agent' } }, 'Dana Reed'],
     ['a resource without a page', { resource: { type: 'device_command', id: DEVICE, name: 'edge-01' } }, 'edge-01'],
