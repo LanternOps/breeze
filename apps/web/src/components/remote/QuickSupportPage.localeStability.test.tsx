@@ -10,6 +10,7 @@ import { fetchWithAuth } from '@/stores/auth';
 // hydration for every saved non-English locale) re-ran the list GET and
 // restarted the selected-session poll.
 vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => undefined,
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));

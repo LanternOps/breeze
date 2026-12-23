@@ -1,4 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { LOCALE_STORAGE_KEY } from '@/lib/appearance';
+import { i18n } from '@/lib/i18n';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EndpointMessagesPage from './EndpointMessagesPage';
@@ -84,6 +86,18 @@ describe('EndpointMessagesPage', () => {
     granted.add('endpoint_messages:read');
     granted.add('endpoint_messages:send');
     window.history.replaceState(null, '', '/endpoint-messages');
+  });
+
+  it('writes the date of a message in the format of the console', async () => {
+    route({ 'GET /endpoint-messages?': () => json({ items: [item()], nextCursor: null }) });
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+    await act(() => i18n.changeLanguage('de-DE'));
+    try {
+      render(<EndpointMessagesPage />);
+      expect(await screen.findByTestId('endpoint-message-row-m1')).toHaveTextContent('10.10.2026');
+    } finally {
+      window.localStorage.removeItem(LOCALE_STORAGE_KEY); await act(() => i18n.changeLanguage('en'));
+    }
   });
 
   it('lists batches with severity, device count, status summary and badges; purged title is a placeholder', async () => {

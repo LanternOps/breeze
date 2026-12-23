@@ -156,31 +156,31 @@ describe('summarizeBulkResults', () => {
     unverified: true,
   });
 
-  it('returns success outcome with no summary when all items succeeded', () => {
-    expect(summarizeBulkResults([ok('a'), ok('b')])).toEqual({ result: 'success' });
+  it('returns success outcome when all items succeeded', () => {
+    expect(summarizeBulkResults([ok('a'), ok('b')])).toEqual({ result: 'success', failed: 0, unverified: 0 });
   });
 
   it('returns failure outcome when all items hard-failed', () => {
     const out = summarizeBulkResults([fail('a'), fail('b')]);
     expect(out.result).toBe('failure');
-    expect(out.summary).toBe('2 failed');
+    expect(out).toMatchObject({ failed: 2, unverified: 0 });
   });
 
   it('returns unverified outcome when all failed items are unverified', () => {
     const out = summarizeBulkResults([unv('a'), unv('b')]);
     expect(out.result).toBe('unverified');
-    expect(out.summary).toBe('2 unverified — refresh to verify');
+    expect(out).toMatchObject({ failed: 0, unverified: 2 });
   });
 
   it('returns failure outcome on a mix of fail + unverified, with both counts', () => {
     const out = summarizeBulkResults([fail('a'), unv('b'), unv('c')]);
     expect(out.result).toBe('failure');
-    expect(out.summary).toBe('1 failed, 2 unverified — refresh to verify');
+    expect(out).toMatchObject({ failed: 1, unverified: 2 });
   });
 
   it('returns unverified outcome on success + unverified mix', () => {
     const out = summarizeBulkResults([ok('a'), unv('b')]);
     expect(out.result).toBe('unverified');
-    expect(out.summary).toBe('1 unverified — refresh to verify');
+    expect(out).toMatchObject({ failed: 0, unverified: 1 });
   });
 });

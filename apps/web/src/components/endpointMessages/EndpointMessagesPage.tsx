@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
 import { usePermissions } from '@/lib/permissions';
@@ -212,7 +213,7 @@ export default function EndpointMessagesPage() {
                     {m.aiInitiated && <span className="rounded bg-violet-500/10 px-1.5 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-300">{t('endpointMessages.history.badgeAi')}</span>}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {new Date(m.createdAt).toLocaleString()} · {t('endpointMessages.history.devicesLabel', { count: m.deviceCount })}
+                    {formatDateTime(m.createdAt)} · {t('endpointMessages.history.devicesLabel', { count: m.deviceCount })}
                   </p>
                   <StatusSummary message={m} />
                 </button>
