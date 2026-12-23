@@ -21,7 +21,7 @@ vi.mock('@/components/wisp/WispTalkButton', () => ({
 import { useTranslation } from 'react-i18next';
 import { RecordHeader } from '@/components/shared/record';
 import { usePermissions } from '@/lib/permissions';
-import { orgHeader, OrgMoreMenuKeys, type OrgHeaderOptions } from './OrgRecordHeader';
+import { orgHeader, type OrgHeaderOptions } from './OrgRecordHeader';
 import { installAstroClientRouterStandIn } from '../../../__tests__/astroClientRouterStandIn';
 import type { OrgRecordOrg, OrgSummary } from './orgRecordFetch';
 
@@ -30,9 +30,7 @@ function OrgRecordHeader({ org, ...options }: { org: OrgRecordOrg } & Omit<OrgHe
   const { t } = useTranslation('organizations');
   const { can } = usePermissions();
   return (
-    <OrgMoreMenuKeys>
-      <RecordHeader kind="org" id={org.id} record={org} spec={orgHeader(t, org, { ...options, can })} can={can} testId="org-record" />
-    </OrgMoreMenuKeys>
+    <RecordHeader kind="org" id={org.id} record={org} spec={orgHeader(t, org, { ...options, can })} can={can} testId="org-record" />
   );
 }
 

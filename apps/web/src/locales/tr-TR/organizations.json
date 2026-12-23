@@ -1,6 +1,5 @@
 {
   "orgRecord": {
-    "documentTitle": "Kuruluş",
     "header": {
       "type": {
         "customer": "Müşteri",
@@ -27,7 +26,6 @@
       "workHere": "Bu kuruluşta çalış",
       "workHereToast": "{{orgName}} kuruluşuna geçildi",
       "settings": "Ayarlar",
-      "more": "Diğer işlemler",
       "archive": "Arşivle",
       "merge": "Birleştir",
       "restore": "Geri yükle",
@@ -46,32 +44,12 @@
       "trust": "Güven Merkezi",
       "activity": "Etkinlik"
     },
-    "comingSoon": {
-      "title": "Yakında geliyor",
-      "description": "Bu sekme, kuruluş kaydının bir sonraki güncellemesinde eklenecek."
-    },
     "devices": {
-      "loadError": "Bu kuruluşun cihazları yüklenemedi.",
-      "searchPlaceholder": "Cihazlarda ara",
-      "searchLabel": "Cihazları ana bilgisayar adına göre ara",
-      "statusFilterLabel": "Duruma göre filtrele",
-      "siteFilterLabel": "Siteye göre filtrele",
       "noneEnrolled": "{{orgName}} içinde henüz kayıtlı cihaz yok",
       "addDevice": "Cihaz ekle",
-      "noMatches": "Eşleşen cihaz yok",
-      "clearFilters": "Filtreleri temizle",
-      "capNotice": "İlk {{limit}} cihaz gösteriliyor",
-      "openInDevices": "Cihazlar'da aç",
-      "allStatuses": "Tüm durumlar",
-      "allSites": "Tüm siteler",
       "status": {
         "online": "Çevrimiçi",
-        "offline": "Çevrimdışı",
-        "maintenance": "Bakım",
-        "decommissioned": "Çıkarıldı",
-        "quarantined": "Karantinaya alındı",
-        "updating": "Güncelleniyor",
-        "pending": "Beklemede"
+        "offline": "Çevrimdışı"
       }
     },
     "overview": {
@@ -87,9 +65,7 @@
         "invoicesOverdue_other": "{{count}} gecikmiş",
         "invoicesNothingDue": "Vadesi gelen yok",
         "contacts": "Kişiler",
-        "portalUsers": "Portal kullanıcıları",
-        "sites": "Siteler",
-        "lastActivity": "Son etkinlik"
+        "portalUsers": "Portal kullanıcıları"
       },
       "activity": {
         "title": "Son etkinlik",
@@ -155,16 +131,9 @@
       "description": "Kuruluş kayıtları partner düzeyinde bir görünümdür. Oturumunuz tek bir kuruluşla sınırlı, bu yüzden burada geçiş yapılacak bir şey yok.",
       "action": "Panele git"
     },
-    "notFound": {
-      "title": "Kuruluş bulunamadı",
-      "description": "Bu kuruluş mevcut değil veya artık erişiminiz yok.",
-      "action": "Kuruluşlara dön"
-    },
     "error": {
-      "title": "Bu kuruluş yüklenemedi",
-      "description": "Kaydı getirirken bir sorun oluştu. Bağlantınızı kontrol edip tekrar deneyin."
+      "title": "Bu kuruluş yüklenemedi"
     },
-    "loading": "Kuruluş yükleniyor…",
     "tickets": {
       "tabs": {
         "open": "Açık",
