@@ -11,6 +11,8 @@ import { fetchWithAuth } from "../../../stores/auth";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 type PolicySummary = {
+  /** The policy it was read for: the selection can have moved on. */
+  id: string;
   name: string;
   deviceClass: string;
   action: string;
@@ -71,6 +73,7 @@ export default function PeripheralControlTab({
         const data = json.data ?? json;
         if (!cancelled) {
           setLinkedPolicySummary({
+            id: selectedPolicyId,
             name: data.name,
             deviceClass: data.deviceClass,
             action: data.action,
@@ -148,6 +151,11 @@ export default function PeripheralControlTab({
             <PolicyLinkSelector
               fetchUrl={meta.fetchUrl}
               selectedId={selectedPolicyId}
+              selectedName={
+                linkedPolicySummary?.id === selectedPolicyId
+                  ? linkedPolicySummary?.name
+                  : undefined
+              }
               onSelect={setSelectedPolicyId}
             />
           )}

@@ -1,7 +1,7 @@
 {
   "parts": {
     "verifying": "Breeze is verifying the backup",
-    "noDecrease": "The amount of data left has not decreased in three runs.",
+    "noDecrease": "Three runs in a row made no progress. The amount of data left has not decreased, or some files could not be read.",
     "noProgress": "Breeze hasn’t verified a new part in 72 hours of available backup time.",
     "title": "Large backup in parts",
     "restoreAt": "This backup has more changes than fit in one run, so Breeze saves them in parts and uses the complete backup from {{time}} for restores until it finishes.",

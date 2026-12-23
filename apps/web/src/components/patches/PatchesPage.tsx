@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { isGatewayStatus } from '@/lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { Layers, FileCog, BarChart3, Plus, Loader2, RefreshCw, ClipboardList, Factory, PackageX, PauseCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -116,6 +117,8 @@ const PATCH_FETCH_MAX_PAGES = 25;
 // keeps any single request short enough to finish well inside an edge-proxy
 // timeout, and gives each batch its own audit entry.
 const BULK_APPROVE_BATCH_SIZE = 200;
+/** A bulk decline stops after this many requests in a row without an answer. */
+const MAX_UNANSWERED_DECLINES = 3;
 
 interface LinkedPolicy { id: string; name: string; orgId: string | null }
 
@@ -480,6 +483,9 @@ export default function PatchesPage() {
   useEffect(() => {
     fetchPatches();
   }, [fetchPatches]);
+  // For work that ends after the ring can have changed: reads the list that is shown then.
+  const fetchPatchesRef = useRef(fetchPatches);
+  fetchPatchesRef.current = fetchPatches;
 
   // ---- Handlers ----
 
@@ -507,19 +513,21 @@ export default function PatchesPage() {
     setSelectedPatch(null);
   };
 
-  // Flip the given ids to approved in the local table.
-  const markApproved = useCallback((ids: string[]) => {
+  // Flip the given ids to approved in the local table, and say how many were.
+  const reportApproved = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
     const approved = new Set(ids);
     setPatches(prev =>
       prev.map(patch =>
         approved.has(patch.id) ? { ...patch, approvalStatus: 'approved' as PatchApprovalStatus } : patch
       )
     );
-  }, []);
+    showToast({ type: 'success', message: t('patchesPage.toast.bulkApproved', { count: ids.length }) });
+  }, [t]);
 
   // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError/ringsError
   // feedback pattern (aggregate/partial-success semantics + PatchList-owned error UI) rather than
-  // runAction's per-call toast. This is a deliberate, valid feedback pattern — not a silent failure.
+  // runAction's per-call toast; what worked is reported once, with its count. This is a deliberate, valid feedback pattern — not a silent failure.
   // See spec 2026-05-15-ws-a-action-feedback-design.md (targeted scope; sweeping migration is a non-goal).
   const handleBulkApprove = async (patchIds: string[]) => {
     // Partner/system users can approve partner-wide (the API derives the partner
@@ -543,7 +551,7 @@ export default function PatchesPage() {
     // drop per-id rejections those batches already reported, or "40 of your
     // first 200 were refused" vanishes behind the generic abort message.
     const abortError = (message: string): Error => {
-      if (approvedIds.length > 0) markApproved(approvedIds);
+      reportApproved(approvedIds);
       return new Error(
         failedIds.length > 0
           ? t('patchesPage.errors.approveAbortedWithFailures', {
@@ -555,16 +563,27 @@ export default function PatchesPage() {
     };
     for (let i = 0; i < patchIds.length; i += BULK_APPROVE_BATCH_SIZE) {
       const batch = patchIds.slice(i, i + BULK_APPROVE_BATCH_SIZE);
-      // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
-      const response = await fetchWithAuth('/patches/bulk-approve', {
-        method: 'POST',
-        body: JSON.stringify({
-          patchIds: batch,
-          ringId: selectedRingId ?? undefined
-        })
-      });
+      let response: Response;
+      try {
+        // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
+        response = await fetchWithAuth('/patches/bulk-approve', {
+          method: 'POST',
+          body: JSON.stringify({
+            patchIds: batch,
+            ringId: selectedRingId ?? undefined
+          })
+        });
+      } catch (err) {
+        // The session is over and the page is on its way to /login.
+        if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
+        // No answer: this batch may have been applied or not.
+        console.error('[patches] bulk approval got no answer', err);
+        throw abortError(t('patchesPage.errors.approveUnknown'));
+      }
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
+        // A gateway answered in place of the server: the batch may have been applied or not.
+        if (isGatewayStatus(response.status)) throw abortError(t('patchesPage.errors.approveUnknown'));
         // A 403 carries the API's reason (e.g. partner org access is not "all");
         // show it instead of the generic failure so the user knows it is a permission gap.
         if (response.status === 403) {
@@ -589,7 +608,11 @@ export default function PatchesPage() {
       if (Array.isArray(body.failed)) failedIds.push(...body.failed);
     }
 
-    markApproved(approvedIds);
+    // The server named no patch at all: that is no evidence of an approval.
+    if (approvedIds.length === 0 && failedIds.length === 0) {
+      throw new Error(t('patchesPage.errors.approveUnknown'));
+    }
+    reportApproved(approvedIds);
     if (failedIds.length > 0) {
       throw new Error(
         t(
@@ -628,10 +651,19 @@ export default function PatchesPage() {
     // ones, and a scoped decline clears only the scope in view. The confirmation
     // says so and asks which of the two is meant.
     const failed: string[] = [];
+    // No answer: these may have been declined or not.
+    const unknown: string[] = [];
     // A 403 carries the API's reason (partner org access is not "all"); keep it
     // so the user sees a permission gap rather than a generic failure count.
     let deniedReason: string | undefined;
+    // Requests in a row that got no answer (network, timeout, a gateway in its
+    // place). A refusal is an answer. After a few of them the server is out of reach, and each further
+    // one would only wait for its timeout.
+    let unanswered = 0;
+    let sent = 0;
     for (const id of patchIds) {
+      if (unanswered >= MAX_UNANSWERED_DECLINES) break;
+      sent += 1;
       let response: Response;
       try {
         // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
@@ -643,10 +675,17 @@ export default function PatchesPage() {
         // The session is over and the page is on its way to /login.
         if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
         // One lost request must not keep the rest from being sent.
-        console.error(`[patches] declining ${id} failed`, err);
-        failed.push(id);
+        console.error(`[patches] declining ${id} got no answer`, err);
+        unknown.push(id);
+        unanswered += 1;
         continue;
       }
+      if (isGatewayStatus(response.status)) {
+        unknown.push(id);
+        unanswered += 1;
+        continue;
+      }
+      unanswered = 0;
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
         if (response.status === 403 && deniedReason === undefined) {
@@ -660,16 +699,19 @@ export default function PatchesPage() {
       const answer = await response.json().catch(() => null) as { success?: unknown } | null;
       if (answer?.success === false) failed.push(id);
     }
-    const declined = patchIds.filter(id => !failed.includes(id));
-    setPatches(prev =>
-      prev.map(patch =>
-        declined.includes(patch.id) ? { ...patch, approvalStatus: 'declined' as PatchApprovalStatus } : patch
-      )
-    );
-    if (failed.length > 0) {
-      const counts = t('patchesPage.errors.declineResult', { declined: declined.length, failed: failed.length });
-      throw new Error(deniedReason === undefined ? counts : `${counts} ${deniedReason}`);
+    const declined = sent - failed.length - unknown.length;
+    const notSent = patchIds.length - sent;
+    // The rows show what the server has now. Nothing is marked here: another
+    // ring can be selected by now, and an unanswered decline may have worked.
+    void fetchPatchesRef.current();
+    if (failed.length > 0 || unknown.length > 0) {
+      const parts = [t('patchesPage.errors.declineResult', { declined, failed: failed.length })];
+      if (unknown.length > 0) parts.push(t('patchesPage.errors.declineNotKnown', { unknown: unknown.length }));
+      if (notSent > 0) parts.push(t('patchesPage.errors.declineStopped', { notSent }));
+      if (deniedReason !== undefined) parts.push(deniedReason);
+      throw new Error(parts.join(' '));
     }
+    showToast({ type: 'success', message: t('patchesPage.toast.bulkDeclined', { count: declined }) });
   };
 
   // Gather device IDs across all pages, then surface a scope-naming confirmation

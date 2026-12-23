@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { extractApiError } from '@/lib/apiError';
+import { ActionError, runAction } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -53,6 +55,13 @@ function settingValueText(value: unknown): string {
   if (typeof value === 'string') return value;
   return JSON.stringify(value);
 }
+
+/** What `POST /audit-baselines/apply` says about each target device. */
+type ApplyAnswer = {
+  queued?: unknown[];
+  skipped?: unknown[];
+  failed?: Array<{ error?: string }>;
+};
 
 type Props = {
   baseline?: Baseline;
@@ -175,6 +184,32 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
     }
   };
 
+  // runAction already toasted it; the banner keeps the reason on screen.
+  const handleActionFailure = (err: unknown) => {
+    if (err instanceof ActionError && err.status === 401) return;
+    setError(err instanceof Error ? err.message : t('auditBaselinesBaselineApplyTab.messages.genericError'));
+    // Decided or used by someone else, or no answer at all: this row may be out of date.
+    if (err instanceof ActionError && (err.status === 409 || err.status === 0)) fetchApprovals();
+  };
+
+  // A 200 only means that the server took the request: it lists per device what became of it.
+  const reportApplied = (answer: ApplyAnswer | null) => {
+    if (!Array.isArray(answer?.queued) || !Array.isArray(answer.skipped) || !Array.isArray(answer.failed)) {
+      showToast({ type: 'warning', message: t('auditBaselinesBaselineApplyTab.messages.executedUnknown') });
+      return;
+    }
+    const { queued, skipped, failed } = answer;
+    const counts = { asked: queued.length, leftOut: skipped.length, failed: failed.length };
+    const reasons = [...new Set(failed.map((f) => f.error).filter(Boolean))].slice(0, 3).join('; ');
+    showToast({
+      type: queued.length > 0 && failed.length === 0 ? 'success' : 'warning',
+      message: queued.length > 0
+        ? t('auditBaselinesBaselineApplyTab.messages.executed', counts)
+        : t('auditBaselinesBaselineApplyTab.messages.executedNone', counts),
+      ...(reasons ? { detail: reasons } : {}),
+    });
+  };
+
   const handleDecision = async (approvalId: string, decision: 'approved' | 'rejected') => {
     setDecisionSubmitting(approvalId);
     setError(undefined);
@@ -182,17 +217,19 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
       const body: Record<string, unknown> = { decision };
       if (currentOrgId) body.orgId = currentOrgId;
 
-      const response = await fetchWithAuth(`/audit-baselines/apply-requests/${approvalId}/decision`, {
-        method: 'POST',
-        body: JSON.stringify(body),
+      await runAction({
+        request: () => fetchWithAuth(`/audit-baselines/apply-requests/${approvalId}/decision`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+        errorFallback: t('auditBaselinesBaselineApplyTab.messages.processDecisionFailed'),
+        successMessage: decision === 'approved'
+          ? t('auditBaselinesBaselineApplyTab.messages.approved')
+          : t('auditBaselinesBaselineApplyTab.messages.rejected'),
       });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        throw new Error(extractApiError(data, t('auditBaselinesBaselineApplyTab.messages.processDecisionFailed')));
-      }
       fetchApprovals();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auditBaselinesBaselineApplyTab.messages.genericError'));
+      handleActionFailure(err);
     } finally {
       setDecisionSubmitting(null);
     }
@@ -211,17 +248,17 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
       };
       if (currentOrgId) body.orgId = currentOrgId;
 
-      const response = await fetchWithAuth('/audit-baselines/apply', {
-        method: 'POST',
-        body: JSON.stringify(body),
+      const answer = await runAction<ApplyAnswer | null>({
+        request: () => fetchWithAuth('/audit-baselines/apply', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+        errorFallback: t('auditBaselinesBaselineApplyTab.messages.applyFailed'),
       });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        throw new Error(extractApiError(data, t('auditBaselinesBaselineApplyTab.messages.applyFailed')));
-      }
+      reportApplied(answer);
       fetchApprovals();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auditBaselinesBaselineApplyTab.messages.genericError'));
+      handleActionFailure(err);
     } finally {
       setSubmitting(false);
     }

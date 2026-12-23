@@ -1,7 +1,7 @@
 {
   "parts": {
     "verifying": "Breeze está verificando la copia de seguridad",
-    "noDecrease": "La cantidad de datos pendientes no ha disminuido en tres ejecuciones.",
+    "noDecrease": "Tres ejecuciones seguidas no avanzaron. La cantidad de datos pendientes no ha disminuido o no se pudieron leer algunos archivos.",
     "noProgress": "Breeze no ha verificado ninguna parte nueva en 72 horas de tiempo disponible para copias de seguridad.",
     "title": "Copia de seguridad grande en partes",
     "restoreAt": "Hay demasiados cambios para una sola ejecución, por lo que Breeze los guarda en partes y usa la copia de seguridad completa del {{time}} para las restauraciones hasta que termine.",

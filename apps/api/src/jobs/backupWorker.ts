@@ -54,6 +54,7 @@ import { attachWorkerObservability } from './workerObservability';
 import { recordBackupWriteDispatch } from '../services/backupMetrics';
 import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../services/backupStorageWriteDelivery';
 import { openSeriesParentSql, prepareSeedDispatch, stampSeedDispatch, supersedeSeed, type SeedBlock } from '../services/backupSeedBlock';
+import { completeBackupSql, isCompleteBackup } from '../services/backupSeedProtection';
 import { AUTO_SLICE_ENABLED, checkSeedDelivery, progressiveSeedingEnabledForOrg } from '../services/backupProgressiveSeedingFlag';
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
@@ -1092,18 +1093,9 @@ export interface BaseCandidateProbe {
 /**
  * Pure classifier for the "no eligible base" fallback — mirrors the candidate
  * query's WHERE clause, in the same order, so the reason it reports is the
- * first filter the newest snapshot actually fails.
+ * first filter the newest snapshot actually fails. `isCompleteBackup` is the
+ * row form of the `completeBackupSql` that query uses.
  */
-/**
- * Job statuses whose snapshot may serve as an incremental base. `partial`
- * stays excluded, unchanged by #5396.
- * `completed_with_errors` (#5396) is a run that missed a few files under the
- * threshold — it was a valid base while it was still recorded as `completed`,
- * and excluding it would turn every run after one locked file into a full
- * backup.
- */
-const INCREMENTAL_BASE_JOB_STATUSES = ['completed', 'completed_with_errors'] as const;
-
 export function classifyMissingBaseReason(
   probe: BaseCandidateProbe | null,
   ctx: { storageIdentity: string; mode: 'file' | 'system_image'; now: Date; keyRoot: SnapshotKeyRoot },
@@ -1119,11 +1111,7 @@ export function classifyMissingBaseReason(
       : probe.backupType === 'file' || probe.backupType === null;
   if (!typeMatches) return 'backup_type_mismatch';
   if (probe.expiresAt !== null && probe.expiresAt <= ctx.now) return 'base_expired';
-  if (probe.coverageKind === 'seed_checkpoint' || probe.seedDroppedAt ||
-      (probe.coverageKind === 'selection_complete' && !probe.seedPromotedAt) ||
-      !(INCREMENTAL_BASE_JOB_STATUSES as readonly (string | null)[]).includes(probe.jobStatus)) {
-    return 'base_job_not_completed';
-  }
+  if (!isCompleteBackup(probe)) return 'base_job_not_completed';
   if (probe.retired) return 'base_retired';
   // Every mirrored filter passed, so the newest snapshot was not the blocker
   // (e.g. it belongs to a different device row than the one queried). Report
@@ -1441,15 +1429,14 @@ async function stampDispatchPinAndIdentity(params: {
             isNull(backupSnapshots.seedDroppedAt),
           )
         : and(
-            inArray(backupJobs.status, INCREMENTAL_BASE_JOB_STATUSES),
+            // An ordinary run that is not `partial`, or the promoted closing
+            // backup of a series, `partial` or not.
+            completeBackupSql(),
             // A later run's first checkpoint was dropped before promotion.
             // Retry from the same verified ordinary base at epoch zero.
             plan?.priorCompleteBase ? eq(backupSnapshots.id, plan.priorCompleteBase) : undefined,
             plan ? sql`${backupJobs.featureLinkId} IS NOT DISTINCT FROM ${plan.featureLinkId}` : undefined,
             plan ? sql`${backupJobs.backupMode} IS NOT DISTINCT FROM ${plan.backupMode}` : undefined,
-            sql`${backupSnapshots.coverageKind} IS DISTINCT FROM 'seed_checkpoint'`,
-            isNull(backupSnapshots.seedDroppedAt),
-            or(isNull(backupSnapshots.coverageKind), isNotNull(backupSnapshots.seedPromotedAt)),
           ),
       isNull(backupSnapshotRetirements.id),
       // #8318 §5.4: a snapshot taken before the device's current install
