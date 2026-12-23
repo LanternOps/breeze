@@ -2045,7 +2045,6 @@
       "switchOn": "Activer",
       "switchOnTitle": "Activer {{name}}?",
       "switchOnMessage": "La politique s’applique de nouveau, et la conformité de ses appareils est vérifiée.",
-      "switchOnEnforces": "Elle impose ses règles : des logiciels peuvent donc être désinstallés ou installés automatiquement.",
       "policySwitchedOn": "{{name}} est de nouveau active",
       "failedToSwitchOnPolicy": "Impossible d’activer la politique",
       "policySwitchedOnNoCheck": "{{name}} est de nouveau active, mais la vérification de ses appareils n’a pas été planifiée. Lancez la vérification depuis la liste."
@@ -2127,8 +2126,6 @@
       "exitCode": "Code de sortie",
       "retryStarted": "Nouvelle tentative lancée",
       "failedToRetryDeployment": "Échec de la nouvelle tentative du déploiement",
-      "failedToCancelDeployment": "Échec de l’annulation du déploiement",
-      "deploymentCancelled": "Déploiement annulé",
       "failedToLoadDeployment": "Échec du chargement du déploiement",
       "loadingDeployment": "Chargement du déploiement…",
       "devicesFinished": "{{finished}} appareils sur {{total}} terminés",
@@ -2855,7 +2852,25 @@
       "waiting_other": "{{count}} appareils n’ont pas encore de résultat. Ils seront affichés comme annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",
       "started": "Une installation déjà envoyée à un appareil, ou déjà commencée sur celui-ci, n’est pas arrêtée : elle va jusqu’au bout et son résultat n’est pas enregistré ici.",
       "confirm": "Annuler le déploiement",
-      "keep": "Conserver le déploiement"
+      "keep": "Conserver le déploiement",
+      "nothingEnded": "Rien n’a été annulé : le déploiement était déjà terminé.",
+      "nothingAllStarted": "Rien n’a été annulé : toutes les installations restantes ont déjà commencé.",
+      "notKnown": "Le serveur n’a pas répondu; on ne sait donc pas si le déploiement a été annulé. Son état est relu."
+    },
+    "switchOnPolicy": {
+      "forAll": "Elle s’applique aux appareils de toutes les organisations de votre partenaire auxquels une politique de configuration l’attribue.",
+      "forOrganization": "Elle s’applique aux appareils de {{name}} auxquels une politique de configuration l’attribue.",
+      "forItsOrganization": "Elle s’applique aux appareils de son organisation auxquels une politique de configuration l’attribue.",
+      "uninstallsListed": "Elle désinstalle automatiquement les logiciels de sa liste.",
+      "uninstallsNotListed": "Elle désinstalle automatiquement tous les logiciels qui ne figurent pas sur sa liste.",
+      "uninstallsMarked": "Elle désinstalle automatiquement les logiciels marqués « Désinstaller si trouvée » sur sa liste.",
+      "installs": "Elle installe automatiquement les logiciels manquants de sa liste qui sont liés à un paquet.",
+      "onlyReports": "Elle ne fait que signaler : elle ne désinstalle et n’installe rien automatiquement.",
+      "startsAtOnce": "Cela commence dès la première vérification, juste après l’activation.",
+      "startsAfter_one": "Cela commence {{count}} heure après qu’une vérification a trouvé pour la première fois quelque chose à modifier.",
+      "startsAfter_other": "Cela commence {{count}} heures après qu’une vérification a trouvé pour la première fois quelque chose à modifier.",
+      "alreadyActive": "{{name}} est déjà active.",
+      "couldNotRead": "{{name}} n’a pas pu être relue et n’a donc pas été activée. Réessayez."
     }
   },
   "policyRecord": {

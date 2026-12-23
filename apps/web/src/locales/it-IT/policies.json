@@ -2045,7 +2045,6 @@
       "switchOn": "Attiva",
       "switchOnTitle": "Attivare {{name}}?",
       "switchOnMessage": "Il criterio torna in vigore e viene verificata la conformità dei suoi dispositivi.",
-      "switchOnEnforces": "Applica le proprie regole, quindi il software può essere disinstallato o installato automaticamente.",
       "policySwitchedOn": "{{name}} è di nuovo attivo",
       "failedToSwitchOnPolicy": "Impossibile attivare il criterio",
       "policySwitchedOnNoCheck": "{{name}} è di nuovo attivo, ma la verifica dei suoi dispositivi non è stata pianificata. Avvia la verifica dall'elenco."
@@ -2127,8 +2126,6 @@
       "exitCode": "Codice di uscita",
       "retryStarted": "Nuovo tentativo avviato",
       "failedToRetryDeployment": "Impossibile ripetere la distribuzione",
-      "failedToCancelDeployment": "Impossibile annullare la distribuzione",
-      "deploymentCancelled": "Distribuzione annullata",
       "failedToLoadDeployment": "Impossibile caricare la distribuzione",
       "loadingDeployment": "Caricamento della distribuzione…",
       "devicesFinished": "{{finished}} dispositivi su {{total}} completati",
@@ -2855,7 +2852,25 @@
       "waiting_other": "{{count}} dispositivi non hanno ancora un risultato. Verranno mostrati come annullati e le installazioni non ancora inviate non verranno inviate.",
       "started": "Un'installazione già inviata a un dispositivo o già iniziata su di esso non viene interrotta: prosegue fino alla fine e il suo risultato non viene registrato qui.",
       "confirm": "Annulla distribuzione",
-      "keep": "Mantieni distribuzione"
+      "keep": "Mantieni distribuzione",
+      "nothingEnded": "Non è stato annullato nulla: la distribuzione era già terminata.",
+      "nothingAllStarted": "Non è stato annullato nulla: tutte le installazioni rimaste sono già iniziate.",
+      "notKnown": "Il server non ha risposto, quindi non si sa se la distribuzione è stata annullata. Il suo stato viene letto di nuovo."
+    },
+    "switchOnPolicy": {
+      "forAll": "Si applica ai dispositivi di tutte le organizzazioni del tuo partner a cui un criterio di configurazione lo assegna.",
+      "forOrganization": "Si applica ai dispositivi di {{name}} a cui un criterio di configurazione lo assegna.",
+      "forItsOrganization": "Si applica ai dispositivi della sua organizzazione a cui un criterio di configurazione lo assegna.",
+      "uninstallsListed": "Disinstalla automaticamente il software del suo elenco.",
+      "uninstallsNotListed": "Disinstalla automaticamente tutto il software che non è nel suo elenco.",
+      "uninstallsMarked": "Disinstalla automaticamente il software contrassegnato con “Disinstalla se trovata” nel suo elenco.",
+      "installs": "Installa automaticamente il software mancante del suo elenco che è collegato a un pacchetto.",
+      "onlyReports": "Segnala soltanto: non disinstalla né installa nulla automaticamente.",
+      "startsAtOnce": "Questo inizia con la prima verifica, subito dopo l’attivazione.",
+      "startsAfter_one": "Questo inizia {{count}} ora dopo che una verifica trova per la prima volta qualcosa da modificare.",
+      "startsAfter_other": "Questo inizia {{count}} ore dopo che una verifica trova per la prima volta qualcosa da modificare.",
+      "alreadyActive": "{{name}} è già attivo.",
+      "couldNotRead": "Impossibile rileggere {{name}}, che quindi non è stato attivato. Riprova."
     }
   },
   "policyRecord": {

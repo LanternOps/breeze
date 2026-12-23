@@ -2045,7 +2045,6 @@
       "switchOn": "Activate",
       "switchOnTitle": "Activate {{name}}?",
       "switchOnMessage": "The policy takes effect again, and its devices are checked against it.",
-      "switchOnEnforces": "It enforces its rules, so software can be uninstalled or installed automatically.",
       "policySwitchedOn": "{{name}} is active again",
       "failedToSwitchOnPolicy": "The policy could not be activated",
       "policySwitchedOnNoCheck": "{{name}} is active again, but its devices were not scheduled to be checked. Start the check from the list."
@@ -2127,8 +2126,6 @@
       "exitCode": "Exit code",
       "retryStarted": "Retry started",
       "failedToRetryDeployment": "Failed to retry deployment",
-      "failedToCancelDeployment": "Failed to cancel deployment",
-      "deploymentCancelled": "Deployment cancelled",
       "failedToLoadDeployment": "Failed to load deployment",
       "loadingDeployment": "Loading deployment…",
       "devicesFinished": "{{finished}} of {{total}} devices finished",
@@ -2855,7 +2852,25 @@
       "waiting_other": "{{count}} devices have no result yet. They will be shown as cancelled, and installs that have not been sent to them are not sent.",
       "started": "An install that was already sent to a device or has started there is not stopped: it runs to the end, and its result is not recorded here.",
       "confirm": "Cancel deployment",
-      "keep": "Keep deployment"
+      "keep": "Keep deployment",
+      "nothingEnded": "Nothing was cancelled: the deployment had already ended.",
+      "nothingAllStarted": "Nothing was cancelled: every install that is left has already started.",
+      "notKnown": "The server did not answer, so it is not known whether the deployment was cancelled. Its status is read again."
+    },
+    "switchOnPolicy": {
+      "forAll": "It applies to the devices of all organizations under your partner that a configuration policy assigns it to.",
+      "forOrganization": "It applies to the devices of {{name}} that a configuration policy assigns it to.",
+      "forItsOrganization": "It applies to the devices of its organization that a configuration policy assigns it to.",
+      "uninstallsListed": "It automatically uninstalls the software on its list.",
+      "uninstallsNotListed": "It automatically uninstalls all software that is not on its list.",
+      "uninstallsMarked": "It automatically uninstalls the software marked “Uninstall when found” on its list.",
+      "installs": "It automatically installs missing software on its list that is linked to a package.",
+      "onlyReports": "It only reports: it uninstalls and installs nothing automatically.",
+      "startsAtOnce": "This starts with the first check, right after you activate it.",
+      "startsAfter_one": "This starts {{count}} hour after a check first finds something to change.",
+      "startsAfter_other": "This starts {{count}} hours after a check first finds something to change.",
+      "alreadyActive": "{{name}} is already active.",
+      "couldNotRead": "{{name}} could not be read again, so it was not activated. Try again."
     }
   },
   "policyRecord": {

@@ -13,6 +13,7 @@ import ProgressBar from "../shared/ProgressBar";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
+import { cancelDeployment } from "./cancelDeployment";
 import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
 import { runAction, handleActionError } from "../../lib/runAction";
 import type {
@@ -283,30 +284,13 @@ export default function DeploymentProgress({
   const handleCancel = useCallback(async () => {
     try {
       setCancelling(true);
-      await runAction({
-        request: () =>
-          fetchWithAuth(mutationUrl("cancel"), {
-            method: "POST",
-            body: JSON.stringify({}),
-          }),
-        errorFallback: i18n.t(
-          "policies:software.deploymentProgress.failedToCancelDeployment",
-        ),
-        successMessage: i18n.t(
-          "policies:software.deploymentProgress.deploymentCancelled",
-        ),
-      });
+      await cancelDeployment(mutationUrl("cancel"), deployment?.counts.cancelled ?? 0);
       await fetchData();
-    } catch (err) {
-      handleActionError(
-        err,
-        i18n.t("policies:software.deploymentProgress.failedToCancelDeployment"),
-      );
     } finally {
       setCancelling(false);
       setCancelOpen(false);
     }
-  }, [mutationUrl, fetchData]);
+  }, [mutationUrl, fetchData, deployment?.counts.cancelled]);
 
   if (loading && !deployment) {
     return (

@@ -2045,7 +2045,6 @@
       "switchOn": "Activar",
       "switchOnTitle": "¿Activar {{name}}?",
       "switchOnMessage": "La política vuelve a aplicarse y se comprueba si sus dispositivos la cumplen.",
-      "switchOnEnforces": "Aplica sus reglas de forma obligatoria, por lo que se puede desinstalar o instalar software automáticamente.",
       "policySwitchedOn": "{{name}} está activa de nuevo",
       "failedToSwitchOnPolicy": "No se pudo activar la política",
       "policySwitchedOnNoCheck": "{{name}} está activa de nuevo, pero no se programó la comprobación de sus dispositivos. Inicie la comprobación desde la lista."
@@ -2127,8 +2126,6 @@
       "exitCode": "Código de salida",
       "retryStarted": "Reintento iniciado",
       "failedToRetryDeployment": "No se pudo reintentar la implementación",
-      "failedToCancelDeployment": "No se pudo cancelar la implementación",
-      "deploymentCancelled": "Implementación cancelada",
       "failedToLoadDeployment": "No se pudo cargar la implementación",
       "loadingDeployment": "Cargando implementación…",
       "devicesFinished": "{{finished}} de {{total}} dispositivos finalizados",
@@ -2855,7 +2852,25 @@
       "waiting_other": "{{count}} dispositivos aún no tienen resultado. Se mostrarán como cancelados, y las instalaciones que no se les hayan enviado no se enviarán.",
       "started": "Una instalación que ya se envió a un dispositivo o que ya comenzó en él no se detiene: continúa hasta el final y su resultado no se registra aquí.",
       "confirm": "Cancelar implementación",
-      "keep": "Mantener implementación"
+      "keep": "Mantener implementación",
+      "nothingEnded": "No se canceló nada: la implementación ya había terminado.",
+      "nothingAllStarted": "No se canceló nada: todas las instalaciones que quedan ya se iniciaron.",
+      "notKnown": "El servidor no respondió, por lo que no se sabe si la implementación se canceló. Su estado se vuelve a leer."
+    },
+    "switchOnPolicy": {
+      "forAll": "Se aplica a los dispositivos de todas las organizaciones de su partner a los que una política de configuración la asigna.",
+      "forOrganization": "Se aplica a los dispositivos de {{name}} a los que una política de configuración la asigna.",
+      "forItsOrganization": "Se aplica a los dispositivos de su organización a los que una política de configuración la asigna.",
+      "uninstallsListed": "Desinstala automáticamente el software de su lista.",
+      "uninstallsNotListed": "Desinstala automáticamente todo el software que no está en su lista.",
+      "uninstallsMarked": "Desinstala automáticamente el software marcado como «Desinstalar al encontrar» en su lista.",
+      "installs": "Instala automáticamente el software de su lista que falta y que está vinculado a un paquete.",
+      "onlyReports": "Solo informa: no desinstala ni instala nada automáticamente.",
+      "startsAtOnce": "Esto empieza con la primera comprobación, justo después de activarla.",
+      "startsAfter_one": "Esto empieza {{count}} hora después de que una comprobación encuentre por primera vez algo que cambiar.",
+      "startsAfter_other": "Esto empieza {{count}} horas después de que una comprobación encuentre por primera vez algo que cambiar.",
+      "alreadyActive": "{{name}} ya está activa.",
+      "couldNotRead": "No se pudo volver a leer {{name}}, por lo que no se activó. Inténtelo de nuevo."
     }
   },
   "policyRecord": {

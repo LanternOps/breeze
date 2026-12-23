@@ -5,6 +5,7 @@ import '@/lib/i18n';
 // Which policies the Policies tab lists: active, inactive or all of them, how
 // many there are in all, and switching an inactive one on again.
 
+const h = vi.hoisted(() => ({ organizations: [{ id: 'org-1', name: 'Acme' }] as { id: string; name: string }[] }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
@@ -14,7 +15,7 @@ vi.mock('@/lib/authScope', async () => {
   return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: 'org-1' }) };
 });
 vi.mock('../../stores/orgStore', () => {
-  const state = { currentOrgId: 'org-1', allOrgs: false, organizations: [] };
+  const state = { currentOrgId: 'org-1', allOrgs: false, organizations: h.organizations };
   return { useOrgStore: (sel?: (s: typeof state) => unknown) => (sel ? sel(state) : state) };
 });
 vi.mock('./SoftwareInventory', () => ({ default: () => <div data-testid="inventory-tab" /> }));
@@ -41,6 +42,8 @@ type Page = { data: unknown[]; pagination?: { total: number; limit: number; offs
 let active: Page;
 let inactive: () => Response | Promise<Response>;
 let patch: () => Response;
+/** What a policy reads as by its own id; the row of the list can be older. */
+let one: (id: string) => Response | Promise<Response>;
 const page = (data: unknown[], total = data.length): Page => ({ data, pagination: { total, limit: 100, offset: 0 } });
 
 beforeEach(() => {
@@ -50,11 +53,14 @@ beforeEach(() => {
   active = page([ON]);
   inactive = () => json(page([OFF, OFF_ENFORCED, OFF_MANAGED]));
   patch = () => json({ data: OFF });
+  h.organizations.splice(0, h.organizations.length, { id: 'org-1', name: 'Acme' });
+  one = (id) => json({ data: [OFF, OFF_ENFORCED, OFF_MANAGED].find((row) => row.id === id) });
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') return patch();
     if (url.startsWith('/software-policies/compliance/overview')) return json({ total: 0, compliant: 0, violations: 0, unknown: 0 });
     if (url.startsWith('/software-policies/violations')) return json({ data: [] });
     if (url.startsWith('/software-policies?')) return url.includes('isActive=false') ? inactive() : json(active);
+    if (/^\/software-policies\/pol-[a-z]+$/.test(url)) return one(url.split('/').pop()!);
     if (url.startsWith('/edr/security-agents/coverage')) {
       return json({
         summary: [{ vendor: 'huntress', total: 1, counts: { covered: 0, gap: 1, vendor_only: 0, vendor_offline: 0, mismatched_org: 0, not_applicable: 0, pending: 0 } }],
@@ -116,7 +122,7 @@ describe('Policies tab: which policies are listed', () => {
     fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Activate Stopped Policy?');
-    expect(dialog).not.toHaveTextContent(/uninstalled/);
+    expect(dialog).toHaveTextContent('It only reports');
     expect(patches()).toEqual([]);
     inactive = () => json(page([]));
     active = page([ON, { ...OFF, isActive: true }]);
@@ -128,11 +134,110 @@ describe('Policies tab: which policies are listed', () => {
     expect(await screen.findByText('Stopped Policy')).toBeInTheDocument();
   });
 
-  it('warns that an enforcing policy can change software again', async () => {
+  const listed = [{ name: 'Tool' }];
+  const linked = [{ name: 'Tool', catalogId: 'cat-1' }];
+  const enforced = (over: Record<string, unknown>) => ({ isActive: false, enforceMode: true, rules: { software: listed }, ...over });
+  /** The question as it stands for a policy that reads like this. */
+  async function question(over: Record<string, unknown>) {
+    const latest = policy('pol-off', 'Stopped Policy', { isActive: false, ...over });
+    one = () => json({ data: latest });
     render(<ComplianceDashboard />);
     await choose('inactive');
-    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-enf'));
-    expect(await screen.findByRole('dialog')).toHaveTextContent(/can be uninstalled or installed automatically/);
+    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    return screen.findByRole('dialog');
+  }
+  const NOTHING = 'It only reports: it uninstalls and installs nothing automatically.';
+  const NOW = 'This starts with the first check, right after you activate it.';
+
+  it.each<[string, Record<string, unknown>, string[], RegExp[]]>([
+    ['a blocklist that uninstalls', enforced({ remediationOptions: { autoUninstall: true } }),
+      ['It automatically uninstalls the software on its list.', NOW], [/installs missing/]],
+    ['an allowlist that uninstalls', enforced({ mode: 'allowlist', remediationOptions: { autoUninstall: true, gracePeriod: 0 } }),
+      ['It automatically uninstalls all software that is not on its list.', NOW], [/installs missing/]],
+    ['single rules that uninstall', enforced({ rules: { software: [{ name: 'Tool', autoRemove: true }, { name: 'Other' }] }, remediationOptions: null }),
+      ['It automatically uninstalls the software marked “Uninstall when found” on its list.', NOW], [/installs missing/]],
+    ['an allowlist that installs', enforced({ mode: 'allowlist', rules: { software: linked }, remediationOptions: { autoInstall: true, gracePeriod: 1 } }),
+      ['It automatically installs missing software on its list that is linked to a package.', 'This starts 1 hour after a check first finds something to change.'], [/uninstalls/]],
+    ['both', enforced({ mode: 'allowlist', rules: { software: linked }, remediationOptions: { autoInstall: true, autoUninstall: true, gracePeriod: 24 } }),
+      ['It automatically uninstalls all software that is not on its list.', 'It automatically installs missing software', 'This starts 24 hours after a check first finds something to change.'], [/only reports/]],
+  ])('says what starts and when for %s', async (_name, over, shown, hidden) => {
+    const dialog = await question(over);
+    for (const text of shown) expect(dialog).toHaveTextContent(text);
+    for (const text of hidden) expect(dialog).not.toHaveTextContent(text);
+    expect(dialog).not.toHaveTextContent(NOTHING);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['is audit only', enforced({ mode: 'audit', remediationOptions: { autoUninstall: true, autoInstall: true, gracePeriod: 5 } })],
+    ['does not enforce', enforced({ enforceMode: false, remediationOptions: { autoUninstall: true } })],
+    ['enforces without uninstalling or installing', enforced({ remediationOptions: { gracePeriod: 5 } })],
+    ['would uninstall, but allows what it does not list', enforced({ mode: 'allowlist', rules: { software: listed, allowUnknown: true }, remediationOptions: { autoUninstall: true } })],
+    ['would install, but links no package', enforced({ mode: 'allowlist', remediationOptions: { autoInstall: true } })],
+    ['would install, but only permits its software', enforced({ mode: 'allowlist', rules: { software: [{ name: 'Tool', catalogId: 'c', permittedOnly: true }] }, remediationOptions: { autoInstall: true } })],
+  ])('does not warn about changes for a policy that %s', async (_name, over) => {
+    const dialog = await question(over);
+    expect(dialog).toHaveTextContent(NOTHING);
+    expect(dialog).not.toHaveTextContent(/This starts/);
+  });
+
+  it('names the organization it applies to, or says all organizations of the partner', async () => {
+    expect(await question({})).toHaveTextContent('It applies to the devices of Acme that a configuration policy assigns it to.');
+  });
+
+  it('says that a partner-wide policy applies to all organizations', async () => {
+    expect(await question({ orgId: null, partnerId: 'p-1' })).toHaveTextContent(
+      'It applies to the devices of all organizations under your partner that a configuration policy assigns it to.');
+  });
+
+  it('describes the policy as it is now, not as it was listed', async () => {
+    const dialog = await question({ name: 'Renamed Policy', ...enforced({ remediationOptions: { autoUninstall: true } }) });
+    expect(dialog).toHaveTextContent('Activate Renamed Policy?');
+    expect(dialog).toHaveTextContent('It automatically uninstalls the software on its list.');
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ['is refused', () => json({ error: 'no' }, 500)],
+    ['gets no answer', () => Promise.reject(new Error('offline'))],
+    ['holds no policy', () => json({})],
+  ])('does not offer Activate when the read before the question %s', async (_name, answer) => {
+    one = answer;
+    render(<ComplianceDashboard />);
+    await choose('inactive');
+    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'error', message: 'Stopped Policy could not be read again, so it was not activated. Try again.',
+    }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('policy-switch-on-pol-off')).toBeEnabled();
+    expect(patches()).toEqual([]);
+  });
+
+  it('does not ask about a policy that is active by now, and reads the lists again', async () => {
+    one = () => json({ data: { ...OFF, isActive: true } });
+    render(<ComplianceDashboard />);
+    await choose('inactive');
+    const button = await screen.findByTestId('policy-switch-on-pol-off');
+    inactive = () => json(page([]));
+    fireEvent.click(button);
+    expect(await screen.findByText('No inactive policies.')).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledWith({ type: 'info', message: 'Stopped Policy is already active.' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('names the organization of each policy when the list can hold several', async () => {
+    h.organizations.push({ id: 'org-2', name: 'Globex' });
+    active = page([ON, policy('pol-two', 'Other Policy', { orgId: 'org-2' }), policy('pol-all', 'Shared Policy', { orgId: null, partnerId: 'p-1' })]);
+    render(<ComplianceDashboard />);
+    const rowOf = async (name: string) => within((await screen.findByText(name)).closest('tr')!);
+    expect((await rowOf('Running Policy')).getByRole('link', { name: 'Acme' })).toBeInTheDocument();
+    expect((await rowOf('Other Policy')).getByRole('link', { name: 'Globex' })).toBeInTheDocument();
+    expect((await rowOf('Shared Policy')).getByTestId('software-policy-partner-wide-badge')).toBeInTheDocument();
+  });
+
+  it('does not repeat the only organization on every policy', async () => {
+    render(<ComplianceDashboard />);
+    await screen.findByText('Running Policy');
+    expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
   });
 
   it('says why a policy was not switched on', async () => {

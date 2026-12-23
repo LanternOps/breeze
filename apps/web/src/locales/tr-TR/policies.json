@@ -2045,7 +2045,6 @@
       "switchOn": "Etkinleştir",
       "switchOnTitle": "{{name}} etkinleştirilsin mi?",
       "switchOnMessage": "Politika yeniden geçerli olur ve cihazlarının uyumluluğu denetlenir.",
-      "switchOnEnforces": "Kurallarını uygular; bu nedenle yazılımlar otomatik olarak kaldırılabilir veya kurulabilir.",
       "policySwitchedOn": "{{name}} yeniden etkin",
       "failedToSwitchOnPolicy": "Politika etkinleştirilemedi",
       "policySwitchedOnNoCheck": "{{name}} yeniden etkin, ancak cihazlarının denetimi zamanlanmadı. Denetimi listeden başlatın."
@@ -2127,8 +2126,6 @@
       "exitCode": "Çıkış kodu",
       "retryStarted": "Yeniden deneme başlatıldı",
       "failedToRetryDeployment": "Dağıtım yeniden denenemedi",
-      "failedToCancelDeployment": "Dağıtım iptal edilemedi",
-      "deploymentCancelled": "Dağıtım iptal edildi",
       "failedToLoadDeployment": "Dağıtım yüklenemedi",
       "loadingDeployment": "Dağıtım yükleniyor…",
       "devicesFinished": "{{finished}} / {{total}} cihaz tamamlandı",
@@ -2855,7 +2852,25 @@
       "waiting_other": "{{count}} cihazın henüz sonucu yok. İptal edildi olarak gösterilirler ve henüz gönderilmemiş kurulumlar gönderilmez.",
       "started": "Bir cihaza zaten gönderilmiş veya orada başlamış olan kurulum durdurulmaz: sonuna kadar çalışır ve sonucu burada kaydedilmez.",
       "confirm": "Dağıtımı iptal et",
-      "keep": "Dağıtımı sürdür"
+      "keep": "Dağıtımı sürdür",
+      "nothingEnded": "Hiçbir şey iptal edilmedi: dağıtım zaten sona ermişti.",
+      "nothingAllStarted": "Hiçbir şey iptal edilmedi: kalan tüm kurulumlar zaten başladı.",
+      "notKnown": "Sunucu yanıt vermedi; bu nedenle dağıtımın iptal edilip edilmediği bilinmiyor. Durumu yeniden okunuyor."
+    },
+    "switchOnPolicy": {
+      "forAll": "İş ortağınızın altındaki tüm kuruluşların, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
+      "forOrganization": "{{name}} kuruluşunun, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
+      "forItsOrganization": "Kendi kuruluşunun, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
+      "uninstallsListed": "Listesindeki yazılımları otomatik olarak kaldırır.",
+      "uninstallsNotListed": "Listesinde olmayan tüm yazılımları otomatik olarak kaldırır.",
+      "uninstallsMarked": "Listesinde “Bulunduğunda kaldır” olarak işaretlenen yazılımları otomatik olarak kaldırır.",
+      "installs": "Listesindeki, bir pakete bağlı eksik yazılımları otomatik olarak kurar.",
+      "onlyReports": "Yalnızca bildirir: hiçbir şeyi otomatik olarak kaldırmaz veya kurmaz.",
+      "startsAtOnce": "Bu, etkinleştirmenin hemen ardından yapılan ilk denetimle başlar.",
+      "startsAfter_one": "Bu, bir denetim ilk kez değiştirilecek bir şey bulduktan {{count}} saat sonra başlar.",
+      "startsAfter_other": "Bu, bir denetim ilk kez değiştirilecek bir şey bulduktan {{count}} saat sonra başlar.",
+      "alreadyActive": "{{name}} zaten etkin.",
+      "couldNotRead": "{{name}} yeniden okunamadı, bu nedenle etkinleştirilmedi. Tekrar deneyin."
     }
   },
   "policyRecord": {

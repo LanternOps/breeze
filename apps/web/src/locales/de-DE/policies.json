@@ -2045,7 +2045,6 @@
       "switchOn": "Aktivieren",
       "switchOnTitle": "{{name}} aktivieren?",
       "switchOnMessage": "Die Richtlinie wird wieder wirksam, und ihre Geräte werden damit abgeglichen.",
-      "switchOnEnforces": "Sie setzt ihre Regeln durch. Software kann daher automatisch deinstalliert oder installiert werden.",
       "policySwitchedOn": "{{name}} ist wieder aktiv",
       "failedToSwitchOnPolicy": "Die Richtlinie konnte nicht aktiviert werden",
       "policySwitchedOnNoCheck": "{{name}} ist wieder aktiv, die Prüfung der Geräte wurde aber nicht eingeplant. Starten Sie die Prüfung in der Liste."
@@ -2127,8 +2126,6 @@
       "exitCode": "Exit-Code",
       "retryStarted": "Wiederholung gestartet",
       "failedToRetryDeployment": "Bereitstellung konnte nicht wiederholt werden",
-      "failedToCancelDeployment": "Bereitstellung konnte nicht abgebrochen werden",
-      "deploymentCancelled": "Bereitstellung abgebrochen",
       "failedToLoadDeployment": "Bereitstellung konnte nicht geladen werden",
       "loadingDeployment": "Bereitstellung wird geladen…",
       "devicesFinished": "{{finished}} von {{total}} Geräten abgeschlossen",
@@ -2855,7 +2852,25 @@
       "waiting_other": "{{count}} Geräte haben noch kein Ergebnis. Sie werden als abgebrochen angezeigt, und noch nicht gesendete Installationen werden nicht mehr gesendet.",
       "started": "Eine Installation, die bereits an ein Gerät gesendet wurde oder dort begonnen hat, wird nicht gestoppt: Sie läuft zu Ende, und ihr Ergebnis wird hier nicht erfasst.",
       "confirm": "Bereitstellung abbrechen",
-      "keep": "Bereitstellung beibehalten"
+      "keep": "Bereitstellung beibehalten",
+      "nothingEnded": "Es wurde nichts abgebrochen: Die Bereitstellung war bereits beendet.",
+      "nothingAllStarted": "Es wurde nichts abgebrochen: Alle noch offenen Installationen wurden bereits gestartet.",
+      "notKnown": "Der Server hat nicht geantwortet. Daher ist nicht bekannt, ob die Bereitstellung abgebrochen wurde. Ihr Status wird neu gelesen."
+    },
+    "switchOnPolicy": {
+      "forAll": "Sie gilt für die Geräte aller Organisationen Ihres Partners, denen eine Konfigurationsrichtlinie sie zuweist.",
+      "forOrganization": "Sie gilt für die Geräte von {{name}}, denen eine Konfigurationsrichtlinie sie zuweist.",
+      "forItsOrganization": "Sie gilt für die Geräte ihrer Organisation, denen eine Konfigurationsrichtlinie sie zuweist.",
+      "uninstallsListed": "Sie deinstalliert automatisch die Software auf ihrer Liste.",
+      "uninstallsNotListed": "Sie deinstalliert automatisch alle Software, die nicht auf ihrer Liste steht.",
+      "uninstallsMarked": "Sie deinstalliert automatisch die Software, die auf ihrer Liste mit „Bei Fund deinstallieren“ markiert ist.",
+      "installs": "Sie installiert automatisch fehlende Software ihrer Liste, die mit einem Paket verknüpft ist.",
+      "onlyReports": "Sie meldet nur: Sie deinstalliert und installiert nichts automatisch.",
+      "startsAtOnce": "Das beginnt mit der ersten Prüfung, unmittelbar nach der Aktivierung.",
+      "startsAfter_one": "Das beginnt {{count}} Stunde, nachdem eine Prüfung zum ersten Mal etwas zu ändern findet.",
+      "startsAfter_other": "Das beginnt {{count}} Stunden, nachdem eine Prüfung zum ersten Mal etwas zu ändern findet.",
+      "alreadyActive": "{{name}} ist bereits aktiv.",
+      "couldNotRead": "{{name}} konnte nicht erneut gelesen werden und wurde daher nicht aktiviert. Versuchen Sie es noch einmal."
     }
   },
   "policyRecord": {

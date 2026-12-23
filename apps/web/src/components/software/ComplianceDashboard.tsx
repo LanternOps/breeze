@@ -35,7 +35,8 @@ import SecurityAgentCoverageSetupLink from "../security/SecurityAgentCoverageSet
 import SoftwarePolicyCoverageBadge from "./SoftwarePolicyCoverageBadge";
 import { SwitchOnPolicyDialog } from "./SwitchOnPolicyDialog";
 import { FilterSelect } from "../shared/FilterSelect";
-import { ErrorState, LoadingState, readBody, useRead } from "../shared/states";
+import { EntityLink } from "../shared/EntityLink";
+import { ErrorState, LoadingState, loadErrorFromThrown, readBody, useRead } from "../shared/states";
 import { writeHashKeys } from "@/lib/hashParams";
 import {
   COVERAGE_STATES,
@@ -407,6 +408,9 @@ export default function ComplianceDashboard({
   // Ownership axis (#2126, mirrors ConfigPolicyCreatePage #1724): partner-scope
   // creators may own a policy partner-wide.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
+  const organizationName = (orgId: string | null | undefined) =>
+    orgId ? organizations.find((org) => org.id === orgId)?.name : undefined;
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const { can } = usePermissions();
   // Security agent coverage (read-only). Own fetch: a failure only omits the strip.
@@ -749,6 +753,37 @@ export default function ComplianceDashboard({
   // refuses arming: with a code that says what is missing.
   const [switchOnPolicy, setSwitchOnPolicy] = useState<Policy | null>(null);
   const [switchingOn, setSwitchingOn] = useState(false);
+  const [readingToSwitchOn, setReadingToSwitchOn] = useState(false);
+  // The question says what the policy does, so the policy is read first: the
+  // row can be older than what would take effect.
+  const askToSwitchOn = async (policy: Policy) => {
+    setReadingToSwitchOn(true);
+    try {
+      const body = await readBody<{ data?: Policy | null } | null>(
+        await fetchWithAuth(`/software-policies/${policy.id}`),
+      );
+      const latest = body?.data;
+      if (!latest) throw new Error("software policy: malformed response");
+      if (latest.isActive) {
+        showToast({
+          type: "info",
+          message: i18n.t("policies:software.switchOnPolicy.alreadyActive", { name: latest.name }),
+        });
+        await refresh();
+        return;
+      }
+      setSwitchOnPolicy(latest);
+    } catch (err) {
+      // Null: the session ended, and the redirect to the login page takes over.
+      if (loadErrorFromThrown(err) === null) return;
+      showToast({
+        type: "error",
+        message: i18n.t("policies:software.switchOnPolicy.couldNotRead", { name: policy.name }),
+      });
+    } finally {
+      setReadingToSwitchOn(false);
+    }
+  };
   const handleSwitchOn = async (policy: Policy) => {
     const failed = i18n.t(
       "policies:software.complianceDashboard.failedToSwitchOnPolicy",
@@ -1125,6 +1160,15 @@ export default function ComplianceDashboard({
                         </span>
                       )}
                     </div>
+                    {organizations.length > 1 && policy.orgId && organizationName(policy.orgId) && (
+                      <EntityLink
+                        kind="org"
+                        id={policy.orgId}
+                        name={organizationName(policy.orgId)!}
+                        tone="muted"
+                        className="text-xs font-normal"
+                      />
+                    )}
                   </td>
                   <td className="px-4 py-3 capitalize">{policy.mode}</td>
                   <td className="px-4 py-3">
@@ -1146,8 +1190,9 @@ export default function ComplianceDashboard({
                         <button
                           type="button"
                           data-testid={`policy-switch-on-${policy.id}`}
-                          onClick={() => setSwitchOnPolicy(policy)}
-                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm font-medium hover:bg-muted"
+                          onClick={() => void askToSwitchOn(policy)}
+                          disabled={readingToSwitchOn}
+                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <Power className="h-4 w-4" aria-hidden="true" />
                           {i18n.t("policies:software.complianceDashboard.switchOn")}
@@ -1469,6 +1514,7 @@ export default function ComplianceDashboard({
       {switchOnPolicy && (
         <SwitchOnPolicyDialog
           policy={switchOnPolicy}
+          organizationName={organizationName(switchOnPolicy.orgId)}
           isLoading={switchingOn}
           onClose={() => setSwitchOnPolicy(null)}
           onConfirm={() => void handleSwitchOn(switchOnPolicy)}

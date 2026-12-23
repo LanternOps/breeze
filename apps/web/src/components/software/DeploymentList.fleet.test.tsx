@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ fleet: { eligible: true, active: true }, list: vi.fn() }));
 
@@ -22,6 +22,12 @@ const counts = { pending: 0, inProgress: 0, completed: 1, failed: 0, cancelled: 
 beforeEach(() => {
   vi.clearAllMocks();
   h.fleet = { eligible: true, active: false };
+});
+
+const runnerZone = process.env.TZ;
+afterEach(() => {
+  if (runnerZone === undefined) delete process.env.TZ;
+  else process.env.TZ = runnerZone;
 });
 
 describe('DeploymentList fleet chip and fleet view', () => {
@@ -62,12 +68,16 @@ describe('DeploymentList fleet chip and fleet view', () => {
     expect(onSelectFleetRequest).toHaveBeenCalledWith('r1');
   });
 
-  it('includes the whole of both chosen days for the fleet requests too', async () => {
+  it.each([
+    ['America/Los_Angeles', ['2026-07-20T06:59:59.999Z', '2026-07-20T07:00:00Z', '2026-07-21T06:59:59.999Z', '2026-07-21T07:00:00Z']],
+    ['Asia/Tokyo', ['2026-07-19T14:59:59.999Z', '2026-07-19T15:00:00Z', '2026-07-20T14:59:59.999Z', '2026-07-20T15:00:00Z']],
+  ])('includes the whole chosen day for the fleet requests too: %s', async (zone, times) => {
+    process.env.TZ = zone;
     h.fleet = { eligible: true, active: true };
-    const at = (day: number, hour: number, minute = 0) => new Date(2026, 6, day, hour, minute).toISOString();
-    const request = (requestId: string, createdAt: string) => ({ requestId, name: requestId, createdAt, createdBy: null, organizationCount: 1, deviceCount: 1, status: 'completed' });
     h.list.mockResolvedValue({
-      data: [request('before', at(19, 23, 59)), request('first', at(20, 0)), request('last', at(20, 23, 59)), request('after', at(21, 0))],
+      data: ['before', 'first', 'last', 'after'].map((id, i) => ({
+        requestId: id, name: id, createdAt: times[i], createdBy: null, organizationCount: 1, deviceCount: 1, status: 'completed',
+      })),
       pagination: { page: 1, limit: 20, total: 4 },
     });
     const { container } = render(<DeploymentList />);

@@ -1,19 +1,43 @@
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { softwarePolicyChanges, type SoftwarePolicyRules } from "./softwarePolicyChanges";
 
-/** Asks before an inactive software policy takes effect again. */
+/**
+ * Asks before an inactive software policy takes effect again, and says what it
+ * then does by itself, when that starts, and for whose devices.
+ */
 export function SwitchOnPolicyDialog({
   policy,
+  organizationName,
   isLoading,
   onClose,
   onConfirm,
 }: {
-  policy: { name: string; mode: string; enforceMode: boolean };
+  /** The policy as it was just read, not the row of a list. `orgId` null: partner-wide. */
+  policy: SoftwarePolicyRules & { name: string; orgId?: string | null };
+  /** The name of the policy's organization, when it is known. */
+  organizationName?: string;
   isLoading: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const { t } = useTranslation("policies");
+  const { uninstalls, installs, afterHours } = softwarePolicyChanges(policy);
+  const lines = [
+    policy.orgId === null
+      ? t("software.switchOnPolicy.forAll")
+      : organizationName
+        ? t("software.switchOnPolicy.forOrganization", { name: organizationName })
+        : t("software.switchOnPolicy.forItsOrganization"),
+  ];
+  if (uninstalls === "listed") lines.push(t("software.switchOnPolicy.uninstallsListed"));
+  if (uninstalls === "notListed") lines.push(t("software.switchOnPolicy.uninstallsNotListed"));
+  if (uninstalls === "marked") lines.push(t("software.switchOnPolicy.uninstallsMarked"));
+  if (installs) lines.push(t("software.switchOnPolicy.installs"));
+  if (!uninstalls && !installs) lines.push(t("software.switchOnPolicy.onlyReports"));
+  else if (afterHours > 0) lines.push(t("software.switchOnPolicy.startsAfter", { count: afterHours }));
+  else lines.push(t("software.switchOnPolicy.startsAtOnce"));
+
   return (
     <ConfirmDialog
       open
@@ -26,11 +50,11 @@ export function SwitchOnPolicyDialog({
       confirmTestId="confirm-switch-on-policy"
       isLoading={isLoading}
     >
-      {policy.enforceMode && policy.mode !== "audit" && (
-        <p className="mt-2 text-sm text-muted-foreground">
-          {t("software.complianceDashboard.switchOnEnforces")}
-        </p>
-      )}
+      <div className="mt-2 space-y-2 text-sm text-muted-foreground">
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
     </ConfirmDialog>
   );
 }

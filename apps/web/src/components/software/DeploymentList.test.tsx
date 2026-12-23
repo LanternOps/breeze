@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import DeploymentList from "./DeploymentList";
 import { fetchWithAuth } from "../../stores/auth";
@@ -22,6 +22,13 @@ const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
     statusText: ok ? "OK" : "ERROR",
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
+
+// Node reads process.env.TZ again when it is set, so a test can fix a zone.
+const runnerZone = process.env.TZ;
+afterEach(() => {
+  if (runnerZone === undefined) delete process.env.TZ;
+  else process.env.TZ = runnerZone;
+});
 
 const DEP_IN_PROGRESS = {
   id: "dep-1",
@@ -139,7 +146,7 @@ describe("DeploymentList", () => {
         );
       }
       if (url.includes("/cancel") && options?.method === "POST") {
-        return Promise.resolve(jsonResponse({ data: { ...DEP_PENDING, status: "cancelled" }, cancelledQueuedCommands: 1 }));
+        return Promise.resolve(jsonResponse({ data: { ...DEP_PENDING, status: "cancelled", counts: { ...DEP_PENDING.counts, pending: 0, cancelled: 4 } }, cancelledQueuedCommands: 1 }));
       }
       return Promise.resolve(jsonResponse({ data: null }));
     });
@@ -204,23 +211,63 @@ describe("DeploymentList", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("includes the whole of both chosen days, in the reader's own time", async () => {
-    const at = (day: number, hour: number, minute = 0) => new Date(2026, 6, day, hour, minute).toISOString();
-    const row = (id: string, name: string, createdAt: string) => ({ ...DEP_COMPLETED, id, name, createdAt });
-    fetchMock.mockResolvedValue(jsonResponse(listPayload([
-      row("a", "Evening before", at(19, 23, 59)),
-      row("b", "First minute", at(20, 0, 0)),
-      row("c", "Afternoon", at(20, 15)),
-      row("d", "Last minute", at(20, 23, 59)),
-      row("e", "Next day", at(21, 0, 0)),
-    ])));
+  it.each([
+    // West and east of UTC, so that a day read in UTC gives another result.
+    ["America/Los_Angeles", "2026-07-20", ["2026-07-20T06:59:59.999Z", "2026-07-20T07:00:00Z", "2026-07-21T06:59:59.999Z", "2026-07-21T07:00:00Z"]],
+    ["Asia/Tokyo", "2026-07-20", ["2026-07-19T14:59:59.999Z", "2026-07-19T15:00:00Z", "2026-07-20T14:59:59.999Z", "2026-07-20T15:00:00Z"]],
+    // The clock goes back at midnight: 4 April has 25 hours there.
+    ["America/Santiago", "2026-04-04", ["2026-04-04T02:59:59.999Z", "2026-04-04T03:00:00Z", "2026-04-05T03:30:00Z", "2026-04-05T04:00:00Z"]],
+    // The clock goes forward at midnight: 6 September starts at 01:00 there.
+    ["America/Santiago", "2026-09-06", ["2026-09-06T03:59:59.999Z", "2026-09-06T04:00:00Z", "2026-09-07T02:59:59.999Z", "2026-09-07T03:00:00Z"]],
+  ])("includes the whole chosen day in the reader's own time: %s, %s", async (zone, day, times) => {
+    process.env.TZ = zone;
+    const names = ["Evening before", "First minute", "Last minute", "Next day"];
+    fetchMock.mockResolvedValue(jsonResponse(listPayload(names.map((name, i) => ({ ...DEP_COMPLETED, id: name, name, createdAt: times[i]! })))));
     const { container } = render(<DeploymentList />);
-    await screen.findByText("Afternoon");
-    const [from, to] = container.querySelectorAll('input[type="date"]');
-    fireEvent.change(from!, { target: { value: "2026-07-20" } });
-    fireEvent.change(to!, { target: { value: "2026-07-20" } });
-    for (const shown of ["First minute", "Afternoon", "Last minute"]) expect(screen.getByText(shown)).toBeInTheDocument();
-    for (const hidden of ["Evening before", "Next day"]) expect(screen.queryByText(hidden)).not.toBeInTheDocument();
+    await screen.findByText("First minute");
+    for (const input of container.querySelectorAll('input[type="date"]')) fireEvent.change(input, { target: { value: day } });
+    expect(names.filter((name) => screen.queryByText(name))).toEqual(["First minute", "Last minute"]);
+  });
+
+  async function cancelWith(answer: () => Response | Promise<Response>, after: Record<string, unknown> = DEP_PENDING) {
+    let sent = false;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!url.includes("/cancel")) return jsonResponse(listPayload([sent ? after : DEP_PENDING]));
+      sent = true;
+      return answer();
+    });
+    render(<DeploymentList />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel-dep-2"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The list is read again, whatever came back.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  }
+  const counts = (over: Record<string, number>) => ({ pending: 0, inProgress: 0, completed: 0, failed: 0, cancelled: 0, total: 4, ...over });
+
+  it("says so when the deployment had ended and nothing was cancelled", async () => {
+    const ended = { ...DEP_PENDING, status: "completed", counts: counts({ completed: 4 }) };
+    await cancelWith(() => jsonResponse({ data: ended, cancelledQueuedCommands: 0 }), ended);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Nothing was cancelled: the deployment had already ended." });
+  });
+
+  it("says so when every install that is left had already started", async () => {
+    const running = { ...DEP_PENDING, status: "in_progress", counts: counts({ inProgress: 3, completed: 1 }) };
+    await cancelWith(() => jsonResponse({ data: running, cancelledQueuedCommands: 0 }), running);
+    expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Nothing was cancelled: every install that is left has already started." });
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["the connection is lost", () => Promise.reject(new Error("offline"))],
+    ["a gateway answers", () => ({ ok: false, status: 504, json: async () => { throw new Error("html"); } }) as unknown as Response],
+  ])("says that the result is not known when %s, and reads the list again", async (_name, answer) => {
+    await cancelWith(answer);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({
+      type: "warning",
+      message: "The server did not answer, so it is not known whether the deployment was cancelled. Its status is read again.",
+    });
   });
 
   it("fires onSelectDeployment with the deployment id on row click", async () => {
