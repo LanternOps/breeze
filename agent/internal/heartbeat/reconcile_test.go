@@ -129,6 +129,179 @@ func TestHelloDegradedWhileStoreCannotWrite(t *testing.T) {
 	}
 }
 
+// degradedAgent has told a server that offers reconcile that its store cannot
+// write. It looks often whether that has changed.
+func degradedAgent(t *testing.T, before func(call, id string) error) (*intakeAgentProcess, *fakeAPI, *websocket.Client) {
+	t.Helper()
+	api := newFakeAPI(t, false, restStatus(403, `{}`))
+	api.capabilities = []string{websocket.CommandReconcileCapability}
+	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	p.reconciles.lookEvery = 5 * time.Millisecond
+	p.store.degraded.Store(true)
+	p.store.hook(before, nil)
+	ws := connectWS(t, p.Heartbeat, api.URL)
+	if hello := api.awaitHello(t, 0); !hello.Degraded {
+		t.Fatalf("setup: hello %+v", hello)
+	}
+	return p, api, ws
+}
+
+func (f *fakeAPI) hellos(t *testing.T, conn int) (hellos []websocket.ReconcileHello) {
+	t.Helper()
+	for _, raw := range f.framesOf(t, conn, websocket.ReconcileHelloType) {
+		var hello websocket.ReconcileHello
+		decodeStrictly(t, raw, &hello)
+		hellos = append(hellos, hello)
+	}
+	return hellos
+}
+
+// #15086: a store that could not write as the agent connected can later. The
+// agent says so on the same connection, once, also if no command comes whose
+// record would show it.
+func TestHelloAgainOnceTheStoreCanWrite(t *testing.T) {
+	var broken atomic.Bool
+	broken.Store(true)
+	var tries atomic.Int32
+	p, api, _ := degradedAgent(t, func(call, _ string) error {
+		if call == "Recover" {
+			tries.Add(1)
+			if broken.Load() {
+				return errors.New("no space left on device")
+			}
+		}
+		return nil
+	})
+	awaitCond(t, "some tries", func() bool { return tries.Load() >= 3 })
+	if n := len(api.hellos(t, 0)); n != 1 {
+		t.Fatalf("%d hellos while the disk is full", n)
+	}
+	broken.Store(false)
+	awaitCond(t, "the second hello", func() bool { return len(api.hellos(t, 0)) == 2 })
+	first, again := api.hellos(t, 0)[0], api.hellos(t, 0)[1]
+	if again.Degraded || again.StoreID != first.StoreID || again.SessionID != first.SessionID || !slices.Equal(again.Lineage, first.Lineage) {
+		t.Fatalf("said %+v, then %+v", first, again)
+	}
+	wantStates(t, api.ask(t, newRequest(deliveryTestType, uuid.NewString())), neverAccepted)
+
+	p.store.degraded.Store(true) // a relapse is not announced, nor is the end of it
+	time.Sleep(50 * time.Millisecond)
+	p.store.degraded.Store(false)
+	time.Sleep(50 * time.Millisecond)
+	if n := len(api.hellos(t, 0)); n != 2 || api.connections() != 1 {
+		t.Fatalf("%d hellos on %d connections, want two on one", n, api.connections())
+	}
+}
+
+// A store that has failed to record a command is not trusted at once (storeGuard).
+// Until it is, the agent does not vouch for it either.
+func TestNoSecondHelloBeforeTheStoreIsTrustedAgain(t *testing.T) {
+	p, api, _ := degradedAgent(t, func(call, _ string) error {
+		if call == "Recover" {
+			return errors.New("no space left on device")
+		}
+		return nil
+	})
+	guard := p.commandJournal.store
+	trust := func(trusted bool) { guard.mu.Lock(); defer guard.mu.Unlock(); guard.failing = !trusted }
+	trust(false)
+	p.store.degraded.Store(false)
+	time.Sleep(100 * time.Millisecond)
+	if n := len(api.hellos(t, 0)); n != 1 {
+		t.Fatalf("%d hellos for a store that is not trusted", n)
+	}
+	trust(true)
+	awaitCond(t, "the second hello", func() bool { return len(api.hellos(t, 0)) == 2 })
+}
+
+// Under another session than the connection's a hello counts for nothing. The
+// reconnect that is due says it.
+func TestNoSecondHelloUnderAnotherSession(t *testing.T) {
+	p, api, _ := degradedAgent(t, func(call, _ string) error {
+		if call == "Recover" {
+			return errors.New("no space left on device")
+		}
+		return nil
+	})
+	p.commandJournal.store.call(func() { _ = p.store.Renew() })
+	p.store.degraded.Store(false)
+	hello := api.awaitHello(t, 1)
+	if n := len(api.hellos(t, 0)); n != 1 {
+		t.Fatalf("%d hellos on the first connection", n)
+	}
+	if hello.Degraded || hello.SessionID != p.store.Identity().SessionID {
+		t.Fatalf("hello %+v on the second one", hello)
+	}
+}
+
+// Who waits for the store on a connection stops when that is over, also if the
+// store never recovers: an agent that reconnects often must not collect them.
+func TestWaitForTheStoreEndsWithItsConnection(t *testing.T) {
+	api := newFakeAPI(t, false, restStatus(403, `{}`))
+	api.capabilities = []string{websocket.CommandReconcileCapability}
+	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	p.reconciles.lookEvery = 5 * time.Millisecond
+	p.store.degraded.Store(true)
+	p.store.hook(func(call, _ string) error {
+		if call == "Recover" {
+			return errors.New("no space left on device")
+		}
+		return nil
+	}, nil)
+	ws := newDeliveryClient(p.Heartbeat, api.URL)
+	waiting, over := make(chan struct{}), make(chan struct{})
+	first := true
+	ws.OnReconcileOffered = func(conn *websocket.ReconcileConn) { // on the read pump
+		if !first {
+			return
+		}
+		first = false
+		go func() {
+			defer close(over)
+			close(waiting)
+			p.helloOnceRecovered(conn)
+		}()
+	}
+	go ws.Start()
+	t.Cleanup(ws.Stop)
+	<-waiting
+	select {
+	case <-over:
+		t.Fatal("it stopped waiting on a connection that is up")
+	case <-time.After(50 * time.Millisecond):
+	}
+	ws.ForceReconnect()
+	select {
+	case <-over:
+	case <-time.After(30 * time.Second):
+		t.Fatal("it still waits on a connection that is over")
+	}
+}
+
+// A disk that does not answer holds up one try, however often the agent connects.
+func TestTriesOfAHangingDiskDoNotPileUp(t *testing.T) {
+	release := make(chan struct{})
+	var tries atomic.Int32
+	p, api, ws := degradedAgent(t, func(call, _ string) error {
+		if call == "Recover" {
+			tries.Add(1)
+			<-release
+		}
+		return nil
+	})
+	defer func() { awaitCond(t, "the try to end", func() bool { return !p.reconciles.recovering.Load() }) }()
+	defer close(release)
+	awaitCond(t, "the first try", func() bool { return tries.Load() == 1 })
+	for conn := 1; conn <= 3; conn++ {
+		ws.ForceReconnect()
+		api.awaitHello(t, conn)
+		time.Sleep(30 * time.Millisecond)
+	}
+	if n := tries.Load(); n != 1 {
+		t.Fatalf("%d tries wait for the disk", n)
+	}
+}
+
 // --- the answer, beside the shared cases (reconcile_cases_test.go) ---
 
 // A command is given up on disk before the server hears of it, so a crash in
@@ -442,17 +615,25 @@ func TestHostileRequests(t *testing.T) {
 	for _, item := range many.Commands {
 		p.wantUnlisted(t, item.ID)
 	}
-	// Two are used up. The three that are left are answered, no more.
+	// Two are used up of the ten in a window. The eight that are left are answered,
+	// no more.
 	var last websocket.ReconcileRequest
-	for range websocket.ReconcileRequestsPerConnection {
+	for range 2*websocket.ReconcileRequestsPerWindow - 1 {
 		last = newRequest(deliveryTestType, uuid.NewString())
 		api.writeFrame(t, last)
+		<-p.reconciles.requests.Flushed() // no more than a few may wait at once
+		if !probeReadPump(t, api) {
+			t.Fatal("the read pump stopped")
+		}
+		<-p.reconciles.requests.Flushed()
 	}
 	if !probeReadPump(t, api) {
 		t.Fatal("the read pump stopped")
 	}
 	<-p.reconciles.requests.Flushed()
-	awaitCond(t, "the answers", func() bool { return len(api.framesOf(t, 0, websocket.ReconcileAnswerType)) == 4 })
+	awaitCond(t, "the answers", func() bool {
+		return len(api.framesOf(t, 0, websocket.ReconcileAnswerType)) == 2*websocket.ReconcileRequestsPerWindow-1
+	})
 	p.wantUnlisted(t, last.Commands[0].ID)
 }
 

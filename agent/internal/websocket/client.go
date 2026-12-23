@@ -479,7 +479,7 @@ func New(cfg *Config, handler CommandHandler) *Client {
 		cmdHandler:      handler,
 		done:            make(chan struct{}),
 		sendChan:        make(chan []byte, 256),
-		boundChan:       make(chan boundFrame, 1+ReconcileRequestsPerConnection),
+		boundChan:       make(chan boundFrame, 2+ReconcileRequestsPerWindow),
 		resultChan:      make(chan outboundResult, 256),
 		binaryFrameChan: make(chan []byte, 30),
 		orderedCmdChan:  make(chan Command, 512),
