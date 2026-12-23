@@ -48,6 +48,9 @@ type deps struct {
 	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// bridged reports, by InterfaceKey, which bridge or virtual rows have a physical uplink (K2).
 	bridged func(context.Context, []networkcontext.InterfaceRow) (map[string]bool, error)
+	// linkDown reports an interface that is up but has no link, which the rows
+	// do not tell on this system. Nil where they do.
+	linkDown func(index uint32) bool
 }
 
 var errNoContext = errors.New("netattach: no network context")
@@ -127,7 +130,7 @@ func current(ctx context.Context, d deps, serverHost string) ([]Attachment, bool
 	seen := map[string]bool{}
 	for _, c := range defaultRouteCandidates(routes.Rows, byKey) {
 		dedupe := c.row.InterfaceKey + "\x00" + c.gateway.String()
-		if seen[dedupe] || !isUp(c.row) || !reportableKind(c.row, bridged) {
+		if seen[dedupe] || !isUp(c.row) || d.linkDown != nil && d.linkDown(c.row.OSIndex) || !reportableKind(c.row, bridged) {
 			continue
 		}
 		seen[dedupe] = true

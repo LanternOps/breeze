@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime"
 	"sync"
 	"time"
@@ -58,17 +59,25 @@ type hub struct {
 	// checking: a recheck is running. dirty: something was reported since it
 	// last read.
 	checking, dirty bool
+	// reading holds one token while a read of the network's state is under way,
+	// so that a read that hangs is never joined by another.
+	reading chan struct{}
 }
 
-func newHub() *hub { return &hub{sessions: map[*Session]struct{}{}} }
+func newHub() *hub {
+	return &hub{sessions: map[*Session]struct{}{}, reading: make(chan struct{}, 1)}
+}
 
 // subscribe registers a new session, with the watcher running.
 func (h *hub) subscribe(ctx context.Context) (*Session, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.watching {
-		if h.starts > 0 && time.Since(h.endedAt) < watchRestartDelay || maxWatchStarts > 0 && h.starts >= maxWatchStarts {
-			return nil, fmt.Errorf("%w: %w", ErrWatchUnavailable, h.endedBy)
+		if maxWatchStarts > 0 && h.starts >= maxWatchStarts {
+			return nil, fmt.Errorf("%w: the change watcher ended and may not be started again: %w", ErrWatchUnavailable, h.endedBy)
+		}
+		if h.starts > 0 && time.Since(h.endedAt) < watchRestartDelay {
+			return nil, fmt.Errorf("%w: the change watcher ended: %w", ErrWatchUnavailable, h.endedBy)
 		}
 		h.watching = true
 		h.starts++
@@ -88,9 +97,9 @@ func (h *hub) unsubscribe(s *Session) {
 
 // cancelAll ends every session, because nobody can tell what changes any more.
 // The caller holds mu.
-func (h *hub) cancelAll() {
+func (h *hub) cancelAll(cause error) {
 	for s := range h.sessions {
-		s.cancel(ErrNetworkChanged)
+		s.cancel(cause)
 		delete(h.sessions, s)
 	}
 }
@@ -101,7 +110,8 @@ func (h *hub) watch() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.watching, h.endedAt, h.endedBy = false, time.Now(), err
-		h.cancelAll()
+		slog.Warn("the network change watcher ended", "error", err, "starts", h.starts, "mayStartAgain", maxWatchStarts == 0 || h.starts < maxWatchStarts)
+		h.cancelAll(&blindError{text: "the change watcher ended", cause: err})
 	}()
 	defer observability.Recoverer("netguard.watch")
 	if e := watchChanges(context.Background(), h.notify); e != nil {
@@ -127,15 +137,15 @@ func (h *hub) notify() {
 // recheck compares every session with a fresh read, until nothing was reported
 // since the last one.
 func (h *hub) recheck() {
-	finished := false
+	var failure error = &blindError{text: "the check for a network change stopped unexpectedly"} // stays if it panics
 	defer func() {
-		if finished {
+		if failure == nil {
 			return
 		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.checking = false
-		h.cancelAll()
+		h.cancelAll(failure)
 	}()
 	defer observability.Recoverer("netguard.recheck")
 	for first := true; ; first = false {
@@ -144,17 +154,30 @@ func (h *hub) recheck() {
 		}
 		h.mu.Lock()
 		h.dirty = false // before the read: a later report asks for another one
-		h.mu.Unlock()
-		attachments := readAttachments()
-		h.mu.Lock()
+		// Only these: a session that gets its snapshot later reads for itself.
+		snapshots := map[*Session]*snapshot{}
+		var links []uint32
 		for s := range h.sessions {
-			if s.snapshot != nil && !s.snapshot.holds(attachments) {
-				s.cancel(ErrNetworkChanged)
+			if s.snapshot != nil {
+				snapshots[s] = s.snapshot
+				links = append(links, s.snapshot.index)
+			}
+		}
+		h.mu.Unlock()
+		now, err := h.read(context.Background(), links)
+		if err != nil {
+			failure = err
+			return
+		}
+		h.mu.Lock()
+		for s, snap := range snapshots {
+			if cause := snap.changed(now); cause != nil {
+				s.cancel(cause)
 				delete(h.sessions, s)
 			}
 		}
 		if !h.dirty || len(h.sessions) == 0 {
-			h.checking, h.dirty, finished = false, false, true
+			h.checking, h.dirty, failure = false, false, nil
 			h.mu.Unlock()
 			return
 		}
@@ -162,11 +185,68 @@ func (h *hub) recheck() {
 	}
 }
 
-// readAttachments returns no rows when the attachments cannot be read, which no
-// snapshot survives. Rows beside an error are what could be read.
-func readAttachments() []netattach.Attachment {
-	ctx, cancel := context.WithTimeout(context.Background(), recheckTimeout)
+// observation is one read of the network's state. Rows beside an error are what
+// could be read. An interface whose link could not be read has no entry.
+type observation struct {
+	attachments []netattach.Attachment
+	err         error
+	links       map[uint32]linkState
+}
+
+func (h *hub) read(ctx context.Context, links []uint32) (observation, error) {
+	return guardedRead(ctx, h, func(ctx context.Context) observation {
+		o := observation{links: map[uint32]linkState{}}
+		// The links first: one that is lost after this is reported again.
+		for _, index := range links {
+			if link, err := readLink(index); err == nil {
+				o.links[index] = link
+			}
+		}
+		o.attachments, _, o.err = currentAttachments(ctx)
+		return o
+	})
+}
+
+// guardedRead runs read in a goroutine of its own and waits recheckTimeout for
+// it at most: a system call that hangs does not look at a context. One that
+// hangs is left behind, and no other is started before it returns.
+func guardedRead[T any](ctx context.Context, h *hub, read func(context.Context) T) (T, error) {
+	var none T
+	limit, cancel := context.WithTimeout(ctx, recheckTimeout)
 	defer cancel()
-	attachments, _, _ := currentAttachments(ctx)
-	return attachments
+	late := func() error {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return &blindError{text: fmt.Sprintf("the state of the network could not be read within %s", recheckTimeout)}
+	}
+	select {
+	case h.reading <- struct{}{}:
+	case <-limit.Done():
+		return none, late()
+	}
+	type result struct {
+		value T
+		ok    bool
+	}
+	out := make(chan result, 1)
+	go func() {
+		var r result // not ok if it panics
+		defer func() {
+			<-h.reading
+			out <- r
+		}()
+		defer observability.Recoverer("netguard.read")
+		r.value = read(limit)
+		r.ok = true
+	}()
+	select {
+	case r := <-out:
+		if !r.ok {
+			return none, &blindError{text: "the read of the network's state stopped unexpectedly"}
+		}
+		return r.value, nil
+	case <-limit.Done():
+		return none, late()
+	}
 }

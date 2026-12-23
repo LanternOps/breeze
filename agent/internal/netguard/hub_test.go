@@ -6,11 +6,14 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"log/slog"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/netattach"
@@ -50,7 +53,7 @@ func TestHub_WatcherExitCancelsSessions(t *testing.T) {
 			s := begin(t)
 			w.exit <- end
 			<-s.Context().Done()
-			if context.Cause(s.Context()) != ErrNetworkChanged {
+			if !changed(s) || !strings.Contains(context.Cause(s.Context()).Error(), "the change watcher ended") || end != nil && !errors.Is(context.Cause(s.Context()), end) {
 				t.Fatal(context.Cause(s.Context()))
 			}
 		})
@@ -114,7 +117,7 @@ func TestHub_StopsAfterMaxStarts(t *testing.T) {
 				t.Fatal(context.Cause(s.Context()))
 			}
 		}
-		if i >= 3 && (!errors.Is(err, ErrWatchUnavailable) || !errors.Is(err, broken)) {
+		if i >= 3 && (!errors.Is(err, ErrWatchUnavailable) || !errors.Is(err, broken) || !strings.Contains(err.Error(), "the change watcher ended")) {
 			t.Fatalf("Begin %d: %v", i+1, err)
 		}
 		waitFor(t, "the watcher to end", func() bool { return !hubWatching() })
@@ -221,7 +224,7 @@ func TestSession_LeavesNoGoroutine(t *testing.T) {
 // Only a test replaces the real functions: no other file assigns the variables
 // that hold them, or takes their address.
 func TestSeamsAreSetOnlyByTests(t *testing.T) {
-	seams := map[string]bool{"currentAttachments": true, "proveGateway": true, "watchChanges": true, "readNameservers": true,
+	seams := map[string]bool{"currentAttachments": true, "proveGateway": true, "readLink": true, "watchChanges": true, "readNameservers": true,
 		"maxWatchStarts": true, "watchRestartDelay": true, "sharedHub": true}
 	paths, err := filepath.Glob("*.go")
 	if err != nil {
@@ -260,5 +263,80 @@ func TestSeamsAreSetOnlyByTests(t *testing.T) {
 	}
 	if declared != len(seams) {
 		t.Fatalf("found %d of %d variables", declared, len(seams))
+	}
+}
+
+// A read inside a system call does not look at its context. The sessions end at
+// the limit all the same, and no second read starts beside the one that hangs.
+func TestHub_ReadThatHangsCancelsAtTheLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := ethernet(t)
+		first, second := begin(t), begin(t)
+		inner := currentAttachments
+		release := make(chan struct{})
+		var hanging atomic.Int32
+		currentAttachments = func(ctx context.Context) ([]netattach.Attachment, bool, error) {
+			hanging.Add(1)
+			<-release
+			return inner(ctx)
+		}
+		began := time.Now()
+		w.fire(t)
+		<-first.Context().Done()
+		<-second.Context().Done()
+		if took := time.Since(began); took > recheckTimeout+time.Second {
+			t.Errorf("cancelled after %s", took)
+		}
+		if cause := context.Cause(first.Context()); !changed(first) || !strings.Contains(cause.Error(), "could not be read within") {
+			t.Error(cause)
+		}
+		for range 3 { // each waits for the slot, and starts nothing
+			if _, err := Begin(context.Background(), []ExpectedGateway{gwA}); err == nil {
+				t.Error("began beside a read that hangs")
+			}
+		}
+		if n := hanging.Load(); n != 1 {
+			t.Errorf("%d reads at once", n)
+		}
+		close(release)
+		synctest.Wait()
+		begin(t).Close() // and it goes on once the read returned
+	})
+}
+
+// The report comes in after the read, before its result is compared.
+func TestHub_ChangeDuringTheReadIsReadAgain(t *testing.T) {
+	w := ethernet(t)
+	s := begin(t)
+	inner := currentAttachments
+	var once sync.Once
+	currentAttachments = func(ctx context.Context) ([]netattach.Attachment, bool, error) {
+		atts, complete, err := inner(ctx)
+		once.Do(func() {
+			w.apply(dropIndex(4))
+			w.fire(t)
+		})
+		return atts, complete, err
+	}
+	w.fire(t)
+	waitRecheck(t)
+	if !changed(s) {
+		t.Fatal("the change during the read was lost")
+	}
+}
+
+func TestHub_WatcherEndIsLoggedOnce(t *testing.T) {
+	var out strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	defer slog.SetDefault(prev)
+	w := ethernet(t)
+	begin(t)
+	s := begin(t)
+	w.exit <- errors.New("socket closed")
+	<-s.Context().Done()
+	waitFor(t, "the watcher to end", func() bool { return !hubWatching() })
+	if n := strings.Count(out.String(), "socket closed"); n != 1 {
+		t.Fatalf("logged %d times: %s", n, out.String())
 	}
 }

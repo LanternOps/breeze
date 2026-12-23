@@ -85,7 +85,7 @@ func scanARPOnInterface(ctx context.Context, b *netguard.Binding, iface net.Inte
 	}
 
 	for _, subnet := range matchingSubnets {
-		sendARPRequests(ctx, handle, iface, ifaceSubnet.IP, subnet, exclude)
+		sendARPRequests(ctx, b, handle.WritePacketData, iface.HardwareAddr, ifaceSubnet.IP, subnet, exclude)
 	}
 
 	deadline := time.Now().Add(timeout)
@@ -146,59 +146,4 @@ func filterMatchingSubnets(ifaceSubnet *net.IPNet, subnets []*net.IPNet) []*net.
 		}
 	}
 	return matches
-}
-
-func sendARPRequests(ctx context.Context, handle *pcap.Handle, iface net.Interface, sourceIP net.IP, subnet *net.IPNet, exclude map[string]struct{}) {
-	if sourceIP == nil || subnet == nil {
-		return
-	}
-
-	for ip := subnet.IP.Mask(subnet.Mask); subnet.Contains(ip) && ctx.Err() == nil; incIP(ip) {
-		ipCopy := make(net.IP, len(ip))
-		copy(ipCopy, ip)
-		if ipCopy.To4() == nil {
-			continue
-		}
-		if ipCopy.Equal(sourceIP) {
-			continue
-		}
-		if _, excluded := exclude[ipCopy.String()]; excluded {
-			continue
-		}
-
-		frame, err := arpRequestFrame(iface.HardwareAddr, sourceIP, ipCopy)
-		if err != nil {
-			continue
-		}
-
-		if err := handle.WritePacketData(frame); err != nil {
-			slog.Debug("Failed to send ARP request", "error", err)
-		}
-	}
-}
-
-// arpRequestFrame builds a broadcast Ethernet ARP request asking who has dstIP.
-func arpRequestFrame(srcMAC net.HardwareAddr, srcIP, dstIP net.IP) ([]byte, error) {
-	ethernet := layers.Ethernet{
-		SrcMAC:       srcMAC,
-		DstMAC:       net.HardwareAddr{0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
-		EthernetType: layers.EthernetTypeARP,
-	}
-	arp := layers.ARP{
-		AddrType:          layers.LinkTypeEthernet,
-		Protocol:          layers.EthernetTypeIPv4,
-		HwAddressSize:     6,
-		ProtAddressSize:   4,
-		Operation:         layers.ARPRequest,
-		SourceHwAddress:   []byte(srcMAC),
-		SourceProtAddress: []byte(srcIP.To4()),
-		DstHwAddress:      []byte{0, 0, 0, 0, 0, 0},
-		DstProtAddress:    []byte(dstIP.To4()),
-	}
-	buffer := gopacket.NewSerializeBuffer()
-	opts := gopacket.SerializeOptions{FixLengths: true, ComputeChecksums: true}
-	if err := gopacket.SerializeLayers(buffer, opts, &ethernet, &arp); err != nil {
-		return nil, err
-	}
-	return buffer.Bytes(), nil
 }

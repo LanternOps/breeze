@@ -54,6 +54,17 @@ func systemOpeners() probeOpeners {
 	}
 }
 
+// mayProbe tells whether a probe without credentials may be sent now. In a
+// guarded scan it waits for a new proof of the gateway when the last one is too
+// old. repeats is how long the system may repeat the probe by itself.
+func mayProbe(ctx context.Context, b *netguard.Binding, repeats time.Duration) bool {
+	if b == nil {
+		return ctx.Err() == nil
+	}
+	maxAge := max(netguard.ProbeProofAge-repeats, netguard.CredentialProofAge)
+	return b.AwaitProof(ctx, maxAge) == nil && ctx.Err() == nil
+}
+
 func systemCheckBinding(ctx context.Context, b *netguard.Binding) error {
 	lc := b.ListenConfig()
 	conn, err := lc.ListenPacket(ctx, "udp4", netip.AddrPortFrom(b.SourceAddress, 0).String())
@@ -88,6 +99,7 @@ func boundSNMPConfig(ctx context.Context, b *netguard.Binding, cfg snmppoll.SNMP
 		cfg.Control = b.Control()
 		cfg.Context = ctx
 		cfg.NoPacketLog = true
+		cfg.BeforeSend = func() error { return b.AwaitProof(ctx, netguard.CredentialProofAge) }
 	}
 	return cfg
 }

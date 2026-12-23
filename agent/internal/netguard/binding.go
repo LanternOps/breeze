@@ -39,6 +39,9 @@ type Binding struct {
 	// Nameservers are this interface's DNS servers, never a loopback stub: a
 	// socket bound to the interface cannot reach one.
 	Nameservers []netip.AddrPort
+	// Proven waits until the gateway's last proof is no older than maxAge. The
+	// session sets it; see AwaitProof.
+	Proven func(ctx context.Context, maxAge time.Duration) error
 }
 
 // ErrNoNameserver: the bound interface has no DNS server, so a name cannot be
@@ -100,6 +103,9 @@ func (b Binding) Resolver() *net.Resolver {
 				return nil, ErrNoNameserver
 			}
 			server := b.Nameservers[int((turn.Add(1)-1)%uint32(len(b.Nameservers)))]
+			if err := b.AwaitProof(ctx, ProbeProofAge); err != nil {
+				return nil, err
+			}
 			// Without a resolver of its own: the server is an address.
 			protocol := "udp"
 			if len(network) >= 3 && network[:3] == "tcp" {

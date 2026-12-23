@@ -69,6 +69,8 @@ type DiscoveredHost struct {
 // Scanner coordinates network discovery methods.
 type Scanner struct {
 	config ScanConfig
+	// guarded is what the guarded part resolved, once.
+	guarded *scanTargets
 }
 
 var (

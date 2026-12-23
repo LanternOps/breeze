@@ -25,17 +25,57 @@ type scanTargets struct {
 	methods map[string]bool
 }
 
+// maxGuardedTargets caps the addresses of one guarded scan, DeepScan included.
+const maxGuardedTargets = 65536
+
+// SetBind gives the scanner the binding its guarded scan must use.
+func (s *Scanner) SetBind(b *netguard.Binding) { s.config.Bind = b }
+
+// GuardedTargetCount resolves the targets of a guarded scan, and refuses one
+// that is too large. It needs no binding yet, so that the refusal comes before
+// anything is sent. The scan that follows uses the same list.
+func (s *Scanner) GuardedTargetCount() (int, error) {
+	t, err := s.guardedTargets()
+	return len(t.ips), err
+}
+
 func (s *Scanner) boundTargets() (scanTargets, error) {
-	t := scanTargets{exclude: make(map[string]struct{}, len(s.config.ExcludeIPs)), methods: normalizeMethods(s.config.Methods)}
 	if s.config.Bind == nil {
-		return t, ErrScanNotBound
+		return scanTargets{}, ErrScanNotBound
 	}
+	return s.guardedTargets()
+}
+
+func (s *Scanner) guardedTargets() (scanTargets, error) {
+	if s.guarded == nil {
+		t, err := s.resolveGuardedTargets()
+		if err != nil {
+			return t, err
+		}
+		s.guarded = &t
+	}
+	return *s.guarded, nil
+}
+
+func (s *Scanner) resolveGuardedTargets() (scanTargets, error) {
+	t := scanTargets{exclude: make(map[string]struct{}, len(s.config.ExcludeIPs)), methods: normalizeMethods(s.config.Methods)}
 	var err error
 	if t.subnets, err = parseSubnets(s.config.Subnets); err != nil {
 		return t, err
 	}
 	if len(t.subnets) == 0 {
 		return t, fmt.Errorf("no valid subnets provided")
+	}
+	total := uint64(0)
+	for _, subnet := range t.subnets {
+		if subnet.IP.To4() == nil {
+			continue // expandTargets skips it as well
+		}
+		ones, bits := subnet.Mask.Size()
+		total += uint64(1) << min(bits-ones, 32) // one of these is too many already
+		if total > maxGuardedTargets {
+			return t, fmt.Errorf("a guarded scan takes %d addresses at most", maxGuardedTargets)
+		}
 	}
 	for _, ip := range s.config.ExcludeIPs {
 		t.exclude[ip] = struct{}{}
@@ -215,7 +255,8 @@ func (s *Scanner) fillMACs(ctx context.Context, hosts map[string]*DiscoveredHost
 func (s *Scanner) hostNamer(timeout time.Duration) func(ctx context.Context, host *DiscoveredHost) {
 	timeouts := 0
 	return func(ctx context.Context, host *DiscoveredHost) {
-		if !s.config.ResolveHostnames || ctx.Err() != nil || timeouts >= boundLookupMaxTimeouts {
+		// The proof is awaited here, so that it costs the lookup none of its time.
+		if !s.config.ResolveHostnames || timeouts >= boundLookupMaxTimeouts || !mayProbe(ctx, s.config.Bind, 0) {
 			return
 		}
 		lookup, cancel := context.WithTimeout(ctx, timeout)

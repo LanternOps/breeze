@@ -74,7 +74,7 @@ func pingSweepWith(ctx context.Context, b *netguard.Binding, targets []net.IP, t
 			defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 			for ip := range jobs {
 				runProbe("discovery.pingWorker", b != nil, func() {
-					if ctx.Err() != nil {
+					if !mayProbe(ctx, b, 0) {
 						return
 					}
 					if rtt, ok := pingWithConn(conn, ip, timeout); ok {

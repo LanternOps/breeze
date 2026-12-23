@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strconv"
 	"strings"
 	"syscall"
@@ -56,7 +57,7 @@ type SNMPClientConfig struct {
 	Retries        int
 	MaxRepetitions uint32
 
-	// The three fields below bind the client to one network (#12374). Unset,
+	// The fields below bind the client to one network (#12374). Unset,
 	// the system chooses the interface and the source address.
 
 	// LocalAddr is the source, "a.b.c.d:port"; port 0 takes any.
@@ -66,6 +67,9 @@ type SNMPClientConfig struct {
 	// Context ends the client: once it is done nothing more is sent, and a
 	// request that waits for its answer returns.
 	Context context.Context
+	// BeforeSend runs before every packet, the repeats included. It may wait:
+	// the time for the answer starts after it. Its error keeps the packet back.
+	BeforeSend func() error
 	// NoPacketLog keeps the exchange out of the debug log.
 	NoPacketLog bool
 }
@@ -128,12 +132,41 @@ func NewClient(config SNMPClientConfig) (*SNMPClient, error) {
 		return nil, fmt.Errorf("SNMP connect failed: %w", err)
 	}
 
+	if config.BeforeSend != nil {
+		gs.Conn = &gatedConn{Conn: gs.Conn, before: config.BeforeSend}
+	}
 	c := &SNMPClient{client: gs}
 	if config.Context != nil {
 		conn := gs.Conn // gosnmp looks at the context only between requests
 		c.release = context.AfterFunc(config.Context, func() { _ = conn.Close() })
 	}
 	return c, nil
+}
+
+// gatedConn asks before every packet. gosnmp sets the deadline of a request
+// before it sends, so the time spent on asking is added to it.
+type gatedConn struct {
+	net.Conn
+	before   func() error
+	deadline time.Time
+}
+
+func (c *gatedConn) SetDeadline(t time.Time) error {
+	c.deadline = t
+	return c.Conn.SetDeadline(t)
+}
+
+func (c *gatedConn) Write(p []byte) (int, error) {
+	asked := time.Now()
+	if err := c.before(); err != nil {
+		return 0, err
+	}
+	if !c.deadline.IsZero() {
+		if err := c.Conn.SetDeadline(c.deadline.Add(time.Since(asked))); err != nil {
+			return 0, err
+		}
+	}
+	return c.Conn.Write(p)
 }
 
 // Close releases the underlying connection.

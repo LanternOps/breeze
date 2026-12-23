@@ -307,10 +307,8 @@ func TestArpSweepFiltersByBinding(t *testing.T) {
 	if !passed {
 		t.Error("scanARPOnInterface is not given the binding")
 	}
-	for _, name := range []string{"scanARPOnInterface", "sendARPRequests"} {
-		if callsIn(funcNamed(f, name), "ctx.Err") == 0 {
-			t.Errorf("%s goes on after a cancel", name)
-		}
+	if callsIn(funcNamed(f, "scanARPOnInterface"), "ctx.Err") == 0 {
+		t.Error("scanARPOnInterface goes on after a cancel")
 	}
 }
 

@@ -232,7 +232,7 @@ func TestSession_WatchedChangeCancels(t *testing.T) {
 			w.apply(mutate)
 			w.fire(t)
 			waitRecheck(t)
-			if context.Cause(s.Context()) != ErrNetworkChanged {
+			if !changed(s) {
 				t.Fatal(context.Cause(s.Context()))
 			}
 			if err := s.Reprove(context.Background()); !errors.Is(err, ErrNetworkChanged) || w.proveCalls(4) != 1 {
@@ -409,5 +409,127 @@ func TestNameservers(t *testing.T) {
 		if got := nameserversFrom(context.Background(), nameReader{resolvers: c.rows, err: c.err}, c.index); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+func setLink(index uint32, l linkState) attMutation {
+	return func(w *world) { w.links[index] = l }
+}
+
+// What a pulled cable leaves behind on Linux: the same attachments.
+func TestSession_LostLinkCancels(t *testing.T) {
+	up := linkState{running: true, changes: 2, counted: true}
+	for name, c := range map[string]struct {
+		now  linkState
+		lost bool
+	}{
+		"not running":           {linkState{changes: 3, counted: true}, true},
+		"down and up again":     {linkState{running: true, changes: 4, counted: true}, true},
+		"count not readable":    {linkState{running: true}, true},
+		"nothing happened":      {up, false},
+		"not running, no count": {linkState{}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := ethernet(t)
+			w.apply(setLink(4, up))
+			s := begin(t)
+			w.apply(setLink(4, c.now))
+			w.fire(t)
+			waitRecheck(t)
+			if changed(s) != c.lost || c.lost && !strings.Contains(context.Cause(s.Context()).Error(), "link") {
+				t.Fatal(context.Cause(s.Context()))
+			}
+		})
+	}
+}
+
+func TestSession_LinkOfAnotherInterfaceDoesNotCancel(t *testing.T) {
+	w := ethernet(t)
+	s := begin(t)
+	w.apply(setLink(7, linkState{}))
+	w.fire(t)
+	waitRecheck(t)
+	if s.Context().Err() != nil {
+		t.Fatal(context.Cause(s.Context()))
+	}
+}
+
+func TestSession_UnreadableLinkCancels(t *testing.T) {
+	w := ethernet(t)
+	s := begin(t)
+	w.apply(func(w *world) { w.linkErr = errDenied })
+	w.fire(t)
+	waitRecheck(t)
+	if !changed(s) {
+		t.Fatal("goes on without knowing the link")
+	}
+}
+
+func TestBegin_WithoutLinkStateFails(t *testing.T) {
+	w := ethernet(t)
+	w.apply(func(w *world) { w.linkErr = errDenied })
+	if s, err := Begin(context.Background(), []ExpectedGateway{gwA}); s != nil || err == nil || w.proveCalls(4) != 0 {
+		t.Fatal(s, err, w.proveCalls(4))
+	}
+}
+
+// A link that went down and up during the proof, which nothing reported yet.
+func TestBegin_LinkLostWhileProvingFails(t *testing.T) {
+	w := ethernet(t)
+	w.apply(setLink(4, linkState{running: true, changes: 2, counted: true}))
+	w.onProve = func(uint32) { w.apply(setLink(4, linkState{running: true, changes: 4, counted: true})) }
+	if _, err := Begin(context.Background(), []ExpectedGateway{gwA}); !errors.Is(err, ErrNetworkChanged) {
+		t.Fatal(err)
+	}
+}
+
+// The same addressing on another interface is not the proven one.
+func TestSession_SameAddressingOnAnotherInterfaceDoesNotCount(t *testing.T) {
+	w := ethernet(t)
+	s := begin(t)
+	w.apply(change(4, func(a *netattach.Attachment) { a.InterfaceIndex = 9 }))
+	w.fire(t)
+	waitRecheck(t)
+	if !changed(s) {
+		t.Fatal("the interface index was not compared")
+	}
+}
+
+// A change ends a proof that is still waiting for its answer.
+func TestReprove_ChangeEndsAWaitingProof(t *testing.T) {
+	w := ethernet(t)
+	s := begin(t)
+	waits := make(chan struct{})
+	proveGateway = func(ctx context.Context, _ gatewayproof.Interface, _ netip.Addr) (net.HardwareAddr, error) {
+		close(waits)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	done := make(chan error, 1)
+	began := time.Now()
+	go func() { done <- s.Reprove(context.Background()) }()
+	<-waits
+	w.apply(dropIndex(4))
+	w.fire(t)
+	if err := <-done; !errors.Is(err, ErrNetworkChanged) || time.Since(began) > ProveTimeout/2 {
+		t.Fatal(err, time.Since(began))
+	}
+	waitFor(t, "the proof to end", func() bool { s.proof.mu.Lock(); defer s.proof.mu.Unlock(); return s.proof.running == nil })
+}
+
+// The routing table of macOS is read up to a limit. The run still ends, but not
+// as if the network had changed.
+func TestSession_TooLargeTableSaysSo(t *testing.T) {
+	limit := errors.Join(networkcontext.ErrLimit)
+	w := ethernet(t)
+	s := begin(t)
+	w.apply(failRead(limit))
+	w.fire(t)
+	waitRecheck(t)
+	if cause := context.Cause(s.Context()); !changed(s) || !errors.Is(cause, networkcontext.ErrLimit) || !strings.Contains(cause.Error(), "too large") || strings.Contains(cause.Error(), "changed") {
+		t.Fatal(cause)
+	}
+	if _, err := Begin(context.Background(), []ExpectedGateway{gwA}); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatal(err)
 	}
 }

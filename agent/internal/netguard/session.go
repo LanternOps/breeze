@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/collectors/networkcontext"
 	"github.com/breeze-rmm/agent/internal/gatewayproof"
 	"github.com/breeze-rmm/agent/internal/netattach"
 )
@@ -26,11 +27,38 @@ const MaxObserved = 8
 // that could not be confirmed.
 var ErrNetworkChanged = errors.New("netguard: network changed")
 
-// The seams of this file; only tests set them.
-var (
-	proveGateway    = gatewayproof.Prove
-	readNameservers = liveNameservers
-)
+// readNameservers is a seam; only tests set it.
+var readNameservers = liveNameservers
+
+// blindError ends a session because the guard cannot see any more whether the
+// network changed. To a caller that is ErrNetworkChanged; the text says what it
+// is instead.
+type blindError struct {
+	text  string
+	cause error
+}
+
+func (e *blindError) Error() string {
+	if e.cause == nil {
+		return "netguard: " + e.text
+	}
+	return "netguard: " + e.text + ": " + e.cause.Error()
+}
+
+func (e *blindError) Unwrap() []error {
+	if e.cause == nil {
+		return []error{ErrNetworkChanged}
+	}
+	return []error{ErrNetworkChanged, e.cause}
+}
+
+// readFailure says why the network's state could not be read.
+func readFailure(err error) error {
+	if errors.Is(err, networkcontext.ErrLimit) {
+		return &blindError{text: "the system's network tables are too large to read", cause: err}
+	}
+	return &blindError{text: "the state of the network could not be read", cause: err}
+}
 
 // ObservedGateway is a gateway this device has now. MAC is nil when unknown.
 type ObservedGateway struct {
@@ -57,6 +85,7 @@ type Session struct {
 	// snapshot is what a change is measured against; nil until Begin has proven
 	// it. Guarded by hub.mu.
 	snapshot *snapshot
+	proof    proofState
 }
 
 // snapshot is the state of the bound interface that must stay.
@@ -66,9 +95,24 @@ type snapshot struct {
 	prefix     uint8
 	gateway    netip.Addr
 	gatewayMAC net.HardwareAddr
+	link       linkState
 }
 
-// holds reports whether the interface is still as it was proven. A gateway
+// changed is why the interface is no longer as it was proven, or nil.
+func (p *snapshot) changed(now observation) error {
+	link, ok := now.links[p.index]
+	switch {
+	case !ok || !p.link.holds(link):
+		return fmt.Errorf("%w: the link of the interface went down", ErrNetworkChanged)
+	case p.holds(now.attachments):
+		return nil
+	case now.err != nil && (len(now.attachments) == 0 || errors.Is(now.err, networkcontext.ErrLimit)):
+		return readFailure(now.err)
+	}
+	return ErrNetworkChanged
+}
+
+// holds reports whether the addressing is still as it was proven. A gateway
 // without a neighbour entry is no change: entries expire, and the proof on
 // Windows deletes the gateway's for a moment.
 func (p *snapshot) holds(attachments []netattach.Attachment) bool {
@@ -103,9 +147,13 @@ func Begin(ctx context.Context, expected []ExpectedGateway) (*Session, error) {
 }
 
 func (s *Session) establish(expected []ExpectedGateway) error {
-	attachments, _, err := currentAttachments(s.ctx)
-	if len(attachments) == 0 && err != nil {
-		return fmt.Errorf("netguard: read network attachments: %w", err)
+	now, err := s.hub.read(s.ctx, nil)
+	if err != nil {
+		return err
+	}
+	attachments := now.attachments
+	if len(attachments) == 0 && now.err != nil {
+		return readFailure(now.err)
 	}
 	candidates := slices.DeleteFunc(slices.Clone(attachments), func(a netattach.Attachment) bool {
 		return !slices.ContainsFunc(expected, func(e ExpectedGateway) bool { return e.Address == a.GatewayAddress })
@@ -127,6 +175,17 @@ func (s *Session) establish(expected []ExpectedGateway) error {
 	proven := map[place]net.HardwareAddr{}
 	var failures []error
 	for _, c := range candidates {
+		// Before the proof: a link that is lost during it must count.
+		before, err := s.hub.read(s.ctx, []uint32{c.InterfaceIndex})
+		if err != nil {
+			return err
+		}
+		link, ok := before.links[c.InterfaceIndex]
+		if !ok {
+			failures = append(failures, fmt.Errorf("netguard: the link state of an interface could not be read"))
+			continue
+		}
+		began := time.Now()
 		mac, err := s.prove(s.ctx, c.InterfaceName, c.InterfaceIndex, c.LocalAddress, c.GatewayAddress)
 		if s.ctx.Err() != nil {
 			return context.Cause(s.ctx)
@@ -142,7 +201,7 @@ func (s *Session) establish(expected []ExpectedGateway) error {
 			return e.Address == c.GatewayAddress && len(mac) > 0 && bytes.Equal(e.MAC, mac)
 		})
 		if match >= 0 {
-			return s.bind(expected[match], c, mac)
+			return s.bind(expected[match], c, mac, link, began)
 		}
 	}
 	if len(candidates) > 0 && len(failures) == len(candidates) {
@@ -159,18 +218,27 @@ func (s *Session) establish(expected []ExpectedGateway) error {
 	return mismatch
 }
 
-func (s *Session) bind(e ExpectedGateway, a netattach.Attachment, mac net.HardwareAddr) error {
+func (s *Session) bind(e ExpectedGateway, a netattach.Attachment, mac net.HardwareAddr, link linkState, began time.Time) error {
+	nameservers, err := guardedRead(s.ctx, s.hub, func(ctx context.Context) []netip.AddrPort { return readNameservers(ctx, a.InterfaceIndex) })
+	if err != nil {
+		return err
+	}
 	s.binding = Binding{NetworkID: e.NetworkID, GatewayID: e.GatewayID, GatewayAddress: a.GatewayAddress, GatewayMAC: mac,
 		InterfaceName: a.InterfaceName, InterfaceIndex: a.InterfaceIndex, SourceAddress: a.LocalAddress,
-		Nameservers: readNameservers(s.ctx, a.InterfaceIndex)}
-	snap := &snapshot{index: a.InterfaceIndex, source: a.LocalAddress, prefix: a.PrefixLength, gateway: a.GatewayAddress, gatewayMAC: mac}
+		Nameservers: nameservers, Proven: s.awaitProof}
+	s.proof.set(began)
+	snap := &snapshot{index: a.InterfaceIndex, source: a.LocalAddress, prefix: a.PrefixLength, gateway: a.GatewayAddress, gatewayMAC: mac, link: link}
 	s.hub.mu.Lock()
 	s.snapshot = snap
 	s.hub.mu.Unlock()
 	// Reports from here on are measured against the snapshot. One read covers
 	// the time before, in which the watcher may not have listened yet.
-	if !snap.holds(readAttachments()) {
-		s.cancel(ErrNetworkChanged)
+	now, err := s.hub.read(s.ctx, []uint32{snap.index})
+	if err != nil {
+		return err
+	}
+	if cause := snap.changed(now); cause != nil {
+		s.cancel(cause)
 	}
 	if s.ctx.Err() != nil {
 		return context.Cause(s.ctx)
@@ -190,32 +258,6 @@ func (s *Session) Context() context.Context { return s.ctx }
 
 // Binding is what Begin proved.
 func (s *Session) Binding() Binding { return s.binding }
-
-// Reprove has the gateway answer again. Any failure ends the session, and the
-// error wraps ErrNetworkChanged.
-func (s *Session) Reprove(ctx context.Context) error {
-	if s.ctx.Err() != nil {
-		return s.lost()
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer context.AfterFunc(s.ctx, cancel)() // a change ends the wait for the answer
-	b := s.binding
-	mac, err := s.prove(ctx, b.InterfaceName, b.InterfaceIndex, b.SourceAddress, b.GatewayAddress)
-	switch {
-	case s.ctx.Err() != nil:
-	case err != nil:
-		s.cancel(fmt.Errorf("%w: %w", ErrNetworkChanged, err))
-	case ctx.Err() != nil:
-		s.cancel(fmt.Errorf("%w: %w", ErrNetworkChanged, ctx.Err()))
-	case len(mac) == 0 || !bytes.Equal(mac, b.GatewayMAC):
-		s.cancel(fmt.Errorf("%w: another gateway answers", ErrNetworkChanged))
-	}
-	if s.ctx.Err() != nil {
-		return s.lost()
-	}
-	return nil
-}
 
 // lost is why the session is over, always as ErrNetworkChanged.
 func (s *Session) lost() error {

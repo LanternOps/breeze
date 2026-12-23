@@ -67,7 +67,8 @@ func handleNetworkDiscoveryGuarded(h *Heartbeat, cmd Command) (res tools.Command
 		return res
 	}
 	scanConfig := discoveryScanConfig(cmd.Payload)
-	targetCount, err := discovery.NewScanner(scanConfig).TargetCount()
+	scanner := discovery.NewScanner(scanConfig)
+	targetCount, err := scanner.GuardedTargetCount() // before anything is sent
 	if err != nil {
 		return tools.NewErrorResult(err, elapsed())
 	}
@@ -78,8 +79,7 @@ func handleNetworkDiscoveryGuarded(h *Heartbeat, cmd Command) (res tools.Command
 	}
 	defer sess.Close()
 	ctx, binding := sess.Context(), sess.Binding()
-	scanConfig.Bind = &binding
-	scanner := discovery.NewScanner(scanConfig)
+	scanner.SetBind(&binding)
 
 	// failed is the result of a stage that must end the run, or nil. A stage may
 	// return without an error although the session ended in it.

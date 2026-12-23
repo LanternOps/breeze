@@ -25,6 +25,8 @@ type world struct {
 	proves   map[uint32]int
 	onProve  func(index uint32) // runs before the answer, without mu held
 	reads    int
+	links    map[uint32]linkState // running, and not counted, unless set
+	linkErr  error
 
 	watchStarts int
 	notify      func()
@@ -56,9 +58,17 @@ func attMAC(name string, index uint32, local, gateway, m string, primary bool) n
 // newWorld replaces every seam of the package for one test.
 func newWorld(t *testing.T, atts ...netattach.Attachment) *world {
 	t.Helper()
-	w := &world{atts: atts, complete: true, proofs: map[uint32]proof{}, proves: map[uint32]int{}, exit: make(chan error)}
-	prevAtt, prevProve, prevWatch, prevNames, prevMax, prevDelay := currentAttachments, proveGateway, watchChanges, readNameservers, maxWatchStarts, watchRestartDelay
+	w := &world{atts: atts, complete: true, proofs: map[uint32]proof{}, proves: map[uint32]int{}, links: map[uint32]linkState{}, exit: make(chan error)}
+	prevLink, prevAtt, prevProve, prevWatch, prevNames, prevMax, prevDelay := readLink, currentAttachments, proveGateway, watchChanges, readNameservers, maxWatchStarts, watchRestartDelay
 	h := resetHubForTest(t)
+	readLink = func(index uint32) (linkState, error) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if l, ok := w.links[index]; ok || w.linkErr != nil {
+			return l, w.linkErr
+		}
+		return linkState{running: true}, nil
+	}
 	currentAttachments = func(context.Context) ([]netattach.Attachment, bool, error) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -104,9 +114,10 @@ func newWorld(t *testing.T, atts ...netattach.Attachment) *world {
 		waitFor(t, "the watcher and the recheck to end", func() bool {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			return !h.watching && !h.checking
+			return !h.watching && !h.checking && len(h.reading) == 0
 		})
-		currentAttachments, proveGateway, watchChanges, readNameservers, maxWatchStarts, watchRestartDelay = prevAtt, prevProve, prevWatch, prevNames, prevMax, prevDelay
+		h.reading <- struct{}{} // happens after the end of the last read
+		readLink, currentAttachments, proveGateway, watchChanges, readNameservers, maxWatchStarts, watchRestartDelay = prevLink, prevAtt, prevProve, prevWatch, prevNames, prevMax, prevDelay
 	})
 	return w
 }

@@ -41,7 +41,8 @@ func loopbackBinding(t *testing.T) Binding {
 		if iface.Flags&net.FlagLoopback == 0 || iface.Flags&net.FlagUp == 0 {
 			continue
 		}
-		b := Binding{InterfaceName: iface.Name, InterfaceIndex: uint32(iface.Index), SourceAddress: netip.MustParseAddr("127.0.0.1")}
+		b := Binding{InterfaceName: iface.Name, InterfaceIndex: uint32(iface.Index), SourceAddress: netip.MustParseAddr("127.0.0.1"),
+			Proven: func(ctx context.Context, _ time.Duration) error { return ctx.Err() }}
 		lc := b.ListenConfig()
 		pc, err := lc.ListenPacket(context.Background(), "udp4", "127.0.0.1:0")
 		if errors.Is(err, syscall.EPERM) {
@@ -227,5 +228,17 @@ func TestBinding_IncompleteBindingOpensNothing(t *testing.T) {
 		if pc, err := lc.ListenPacket(context.Background(), "udp4", "127.0.0.1:0"); !errors.Is(err, errIncomplete) {
 			t.Errorf("%s: listen err = %v (%v)", name, err, pc)
 		}
+	}
+}
+
+// A name server is a host on the network: the lookup waits for a proof.
+func TestBinding_ResolverSendsNothingWithoutAProof(t *testing.T) {
+	srv := startDNSStub(t, "DESKTOP-01.")
+	b := loopbackBinding(t)
+	b.Nameservers = []netip.AddrPort{srv.AddrPort()}
+	var asked time.Duration
+	b.Proven = func(_ context.Context, maxAge time.Duration) error { asked = maxAge; return ErrNetworkChanged }
+	if _, err := b.Resolver().LookupAddr(context.Background(), "192.168.1.20"); err == nil || srv.queries.Load() != 0 || asked != ProbeProofAge {
+		t.Fatal(err, srv.queries.Load(), asked)
 	}
 }
