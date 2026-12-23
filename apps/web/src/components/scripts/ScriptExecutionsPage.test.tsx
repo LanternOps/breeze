@@ -491,3 +491,81 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
     });
   });
 });
+
+describe('ScriptExecutionsPage: the list updates by itself', () => {
+  let hidden = false;
+  let status = 'queued';
+  const listCalls = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === `/scripts/${SCRIPT_ID}/executions`).length;
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const setHidden = (value: boolean) => act(async () => {
+    hidden = value;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  beforeEach(() => {
+    hidden = false;
+    status = 'queued';
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'));
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+      if (url === `/scripts/${SCRIPT_ID}/executions`) {
+        return jsonResponse({ executions: [{ id: 'e1', scriptId: SCRIPT_ID, scriptName: script.name, deviceId: 'd1', deviceHostname: 'alpha-01', status, startedAt: '2026-09-01T00:00:00.000Z' }] });
+      }
+      return jsonResponse({ sites: [] });
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const open = async () => {
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    await screen.findByText('alpha-01');
+    return listCalls();
+  };
+
+  it.each(['queued', 'pending'])('asks calmly while every unfinished run waits for its device (%s)', async (waiting) => {
+    status = waiting;
+    const first = await open();
+    await pass(10_000);
+    expect(listCalls()).toBe(first);
+    await pass(21_000);
+    expect(listCalls()).toBe(first + 1);
+
+    // The device came back: from here the list follows the run closely, and stops with it.
+    status = 'running';
+    await pass(30_000);
+    const running = listCalls();
+    await pass(4_100);
+    expect(listCalls()).toBeGreaterThanOrEqual(running + 2);
+    status = 'completed';
+    await pass(2_100);
+    const done = listCalls();
+    await pass(60_000);
+    expect(listCalls()).toBe(done);
+  });
+
+  it.each(['queued', 'running'])('stops while the tab is hidden, and reads at once when it is back (%s)', async (unfinished) => {
+    status = unfinished;
+    await open();
+    await setHidden(true);
+    const before = listCalls();
+    await pass(90_000);
+    expect(listCalls()).toBe(before);
+    await setHidden(false);
+    expect(listCalls()).toBe(before + 1);
+    await pass(31_000);
+    expect(listCalls()).toBeGreaterThan(before + 1);
+  });
+
+  it('asks nothing when every run has ended, also when the tab comes back', async () => {
+    status = 'completed';
+    const first = await open();
+    await pass(60_000);
+    await setHidden(true);
+    await setHidden(false);
+    expect(listCalls()).toBe(first);
+  });
+});
