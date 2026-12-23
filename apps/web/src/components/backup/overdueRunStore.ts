@@ -1,17 +1,18 @@
 import { create } from 'zustand';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ListFetchError } from '../../lib/fetchAllPages';
 import { i18n } from '../../lib/i18n';
 import { sessionMayReturn, wasNeverSent } from '../../lib/neverSent';
-import { registerLogoutHook } from '../../stores/logoutHooks';
+import { registerLogoutHook, registerSignOutPressedHook } from '../../stores/logoutHooks';
 import { showToast } from '../shared/Toast';
-import { type BackupRunOutcome, groupNotStarted } from './BackupRunResult';
-import { fetchOverduePage, type OverdueRow } from './overdueDevices';
+import { type BackupRunOutcome, groupNotStarted, isRunReason, overdueText, startedAll } from './BackupRunResult';
+import { fetchOverduePage, type OverdueCounts, type OverdueRow } from './overdueDevices';
 
 /**
  * "Run overdue", one run for each organization. It lives here and not in the
  * page, because a run outlives the page: whoever comes back finds its progress.
- * Every request names the organization that the question was about.
+ * Every request names the organization that the question was about. All of it
+ * belongs to the person who pressed and ends with their session.
  */
 
 /** One press starts no more devices than this; the route gives them in one page. */
@@ -32,10 +33,24 @@ const SLOW_DOWN_SECONDS = 60;
 /** A question that was open longer than this is about a list that may have changed. */
 const QUESTION_FRESH_MS = 60_000;
 
-export interface OverdueQuestion {
+/** Nothing leaves later than this after the yes, also when the computer slept in between. */
+const RUN_LIMIT_MS = 10 * 60_000;
+
+/** How long one start may take, its answer included. */
+const START_LIMIT_MS = 30_000;
+
+/** So many starts in a row without an answer from the server end the run. */
+const NO_ANSWERS_MAX = 5;
+
+/** The devices that one run takes, of all that are overdue. */
+interface OverdueRead {
+  /** They can all start now. `counts.ready` is higher when one run does not take all that can. */
   rows: OverdueRow[];
-  /** How many are overdue; more than `rows` when one run does not take them all. */
   total: number;
+  counts: OverdueCounts;
+}
+
+export interface OverdueQuestion extends OverdueRead {
   openedAt: number;
   /** Asked again, because the number was another one by the time of the answer. */
   changed: boolean;
@@ -63,18 +78,46 @@ export const useOverdueRuns = create<{ runs: Record<string, OverdueRunState> }>(
 const watchers = new Map<string, number>();
 /** The newest read of an organization; what an older one brings is for nobody. */
 const reads = new Map<string, symbol>();
-/** Another one after a sign-out: what belongs to the person before writes nothing any more. */
-let session = Symbol('session');
-const stops = new Map<string, AbortController>();
+type RunEnd = NonNullable<NonNullable<BackupRunOutcome['overdue']>['ended']>;
+interface Run {
+  orgId: string;
+  /** Nothing leaves after this time. */
+  until: number;
+  /** Aborted: nothing further leaves. `end` says why. */
+  stop: AbortController;
+  end?: RunEnd;
+  /** Starts in a row without an answer. */
+  noAnswers: number;
+}
+/** The runs that go on. One that is not here any more writes nothing. */
+const runs = new Map<string, Run>();
+
+/** Whoever pressed; everything in this store is theirs. */
+let owner: string | null = null;
+const person = () => useAuthStore.getState().user?.id ?? null;
+let unfollow: (() => void) | undefined;
 
 const of = (orgId: string): OverdueRunState => useOverdueRuns.getState().runs[orgId] ?? NO_OVERDUE_RUN;
 const patch = (orgId: string, next: Partial<OverdueRunState>) =>
   useOverdueRuns.setState(({ runs }) => ({ runs: { ...runs, [orgId]: { ...of(orgId), ...next } } }));
 const isWatched = (orgId: string) => (watchers.get(orgId) ?? 0) > 0;
 
-const NOTHING_OVERDUE: BackupRunOutcome = {
-  started: 0, notStarted: [], overdue: { started: 0, refused: 0, unknown: [], notSent: 0, left: 0 },
-};
+/** What a press comes to when there is nothing to ask about. */
+const nothingToStart = (left: number): BackupRunOutcome => ({
+  started: 0, notStarted: [], overdue: { started: 0, partly: [], refused: 0, unknown: [], notSent: 0, left },
+});
+
+function endRun(run: Run, why: RunEnd): void {
+  run.end ??= why;
+  run.stop.abort();
+}
+
+/** Asked directly before anything of a run leaves, and whenever it wakes up. */
+function mayGoOn(run: Run): boolean {
+  if (person() !== owner) dropOverdueRuns();
+  else if (Date.now() >= run.until) endRun(run, 'timeUp');
+  return !run.stop.signal.aborted;
+}
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -93,17 +136,19 @@ let line: Promise<void> = Promise.resolve();
 let lastStart = -Infinity;
 let restUntil = -Infinity;
 
-/** Waits for the turn of the next start. After a Stop it comes back at once, and nothing may be sent. */
-function nextTurn(signal: AbortSignal): Promise<void> {
+/** Waits for the turn of the next start. Ask `mayGoOn` afterwards: when the run ends it comes back at once. */
+function nextTurn(run: Run): Promise<void> {
+  const { signal } = run.stop;
   if (signal.aborted) return Promise.resolve();
   line = line.then(async () => {
-    while (!signal.aborted) {
-      const wait = Math.max(lastStart + START_GAP_MS, restUntil) - Date.now();
+    while (mayGoOn(run)) {
+      const now = Date.now();
+      const wait = Math.max(lastStart + START_GAP_MS, restUntil) - now;
       if (wait <= 0) {
-        lastStart = Date.now();
+        lastStart = now;
         return;
       }
-      await pause(wait, signal);
+      await pause(Math.min(wait, run.until - now), signal);
     }
   });
   // A Stop does not wait for the runs before it in the line.
@@ -111,119 +156,156 @@ function nextTurn(signal: AbortSignal): Promise<void> {
 }
 
 /** Nothing more is started until the limit has room again. */
-function slowDown(response: Response) {
-  const named = Number(response.headers?.get('Retry-After') ?? NaN);
+function slowDown(headers: Headers | undefined) {
+  const named = Number(headers?.get('Retry-After') ?? NaN);
   const seconds = Number.isFinite(named) && named >= 0 ? Math.min(named, SLOW_DOWN_SECONDS) : SLOW_DOWN_SECONDS;
   restUntil = Math.max(restUntil, Date.now() + seconds * 1000);
 }
 
-type RunEnd = 'signedOut' | 'sessionPending' | 'mfa';
+type Answer = { ok: boolean; status: number; headers: Headers | undefined; body: any };
+
+/** One request, with its body, within `START_LIMIT_MS`. `unsent`: it never left. `silent`: nobody knows what became of it. */
+async function askToStart(run: Run, id: string): Promise<Answer | 'unsent' | 'silent'> {
+  const limit = new AbortController();
+  let left = false;
+  let held = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => {
+    timer = setTimeout(() => { resolve('late'); limit.abort(); }, START_LIMIT_MS);
+  });
+  const request = async (): Promise<Answer> => {
+    // runaction-exempt: one request per device; the result box reports every outcome together.
+    const response = await fetchWithAuth(`/backup/jobs/run/${id}`, {
+      method: 'POST',
+      orgIdOverride: run.orgId,
+      signal: limit.signal,
+      beforeSend: () => {
+        held = limit.signal.aborted || !mayGoOn(run);
+        if (held) throw new Error('The run has ended');
+        left = true;
+      },
+    });
+    return { ok: response.ok, status: response.status, headers: response.headers, body: await response.json().catch(() => null) };
+  };
+  try {
+    const answer = await Promise.race([request(), late]);
+    if (answer !== 'late') return answer;
+    if (left) return 'silent';
+    // Half a minute without a session to send it with.
+    endRun(run, 'sessionPending');
+    return 'unsent';
+  } catch (err) {
+    if (held) return 'unsent';
+    if (wasNeverSent(err)) {
+      endRun(run, sessionMayReturn(err) ? 'sessionPending' : 'signedOut');
+      return 'unsent';
+    }
+    console.error('[BackupDashboard] run overdue:', err);
+    return 'silent';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type Start =
-  | { outcome: 'started'; jobs: number }
+  /** `partly`: only some of its jobs. */
+  | { outcome: 'started'; jobs: number; partly?: boolean }
   | { outcome: 'refused'; reason: string }
   | { outcome: 'unknown' }
-  /** The server did nothing with it. `end`: nor would it with the next one. */
-  | { outcome: 'not-sent'; end?: RunEnd };
+  /** The server did nothing with it, because the run ended. */
+  | { outcome: 'not-sent' };
 
-async function startBackup(id: string, orgId: string, signal: AbortSignal): Promise<Start> {
-  let response: Response;
-  try {
-    for (let tries = 1; ; tries += 1) {
-      await nextTurn(signal);
-      if (signal.aborted) return { outcome: 'not-sent' };
-      // runaction-exempt: one request per device; the result box reports every outcome together.
-      response = await fetchWithAuth(`/backup/jobs/run/${id}`, { method: 'POST', orgIdOverride: orgId });
-      if (response.status !== 429) break;
+async function startBackup(run: Run, id: string): Promise<Start> {
+  for (let tries = 1; ; tries += 1) {
+    await nextTurn(run);
+    if (!mayGoOn(run)) return { outcome: 'not-sent' };
+    const answer = await askToStart(run, id);
+    if (answer === 'unsent') return { outcome: 'not-sent' };
+    const noAnswer = answer === 'silent' || [502, 503, 504].includes(answer.status);
+    run.noAnswers = noAnswer ? run.noAnswers + 1 : 0;
+    if (run.noAnswers >= NO_ANSWERS_MAX) endRun(run, 'outage');
+    if (answer === 'silent') return { outcome: 'unknown' };
+    const { ok, status, body } = answer;
+    if (status === 429) {
+      // The limit counts the person, so it is nothing to the next one.
+      if (runs.get(run.orgId) === run) slowDown(answer.headers);
       // Turned away before the server looked at the device, so asking again starts nothing twice.
-      slowDown(response);
-      if (tries === SLOW_DOWN_TRIES) break;
+      if (tries < SLOW_DOWN_TRIES) continue;
     }
-  } catch (err) {
-    if (wasNeverSent(err)) return { outcome: 'not-sent', end: sessionMayReturn(err) ? 'sessionPending' : 'signedOut' };
-    console.error('[BackupDashboard] run overdue:', err);
-    return { outcome: 'unknown' };
+    if (status === 401 || body?.code === 'MFA_REQUIRED') {
+      endRun(run, status === 401 ? 'signedOut' : 'mfa');
+      return { outcome: 'not-sent' };
+    }
+    // One job per kind of data the device backs up.
+    if (ok) return { outcome: 'started', jobs: typeof body?.jobCount === 'number' ? body.jobCount : 1 };
+    // Some of its jobs run. For a first backup in parts whose next part is not due that is all there was to start.
+    if (Array.isArray(body?.jobIds) && body.jobIds.length > 0) {
+      return { outcome: 'started', jobs: body.jobIds.length, partly: body.code !== 'seed_not_due' };
+    }
+    const reason = body?.code ?? body?.error;
+    // A gateway or a server that is not up says nothing about the device.
+    if ((status >= 500 && !reason) || (status === 503 && !isRunReason(body.code))) return { outcome: 'unknown' };
+    return { outcome: 'refused', reason: reason ?? 'request_failed' };
   }
-  if (response.status === 401) return { outcome: 'not-sent', end: 'signedOut' };
-  const body = await response.json().catch(() => null);
-  // One job per kind of data the device backs up.
-  if (response.ok) return { outcome: 'started', jobs: typeof body?.jobCount === 'number' ? body.jobCount : 1 };
-  if (body?.code === 'MFA_REQUIRED') return { outcome: 'not-sent', end: 'mfa' };
-  // A refusal over one part of the backup can come after the others started.
-  if (Array.isArray(body?.jobIds) && body.jobIds.length > 0) return { outcome: 'started', jobs: body.jobIds.length };
-  const reason = body?.code ?? body?.error;
-  // A gateway that gave up says nothing about what the server did.
-  if (!reason && response.status >= 500) return { outcome: 'unknown' };
-  return { outcome: 'refused', reason: reason ?? 'request_failed' };
 }
 
 /** Asks every device to start, and says how it ended. */
-async function run(orgId: string, devices: readonly OverdueRow[], total: number): Promise<void> {
-  const mySession = session;
-  const stop = new AbortController();
-  stops.set(orgId, stop);
-  const left = [...devices];
+async function startRun(orgId: string, { rows, total }: OverdueRead, until: number): Promise<void> {
+  const run: Run = { orgId, until, stop: new AbortController(), noAnswers: 0 };
+  runs.set(orgId, run);
+  const left = [...rows];
   const refused: Array<{ name: string; reason: string }> = [];
   const unknown: string[] = [];
+  const partly: string[] = [];
   let jobs = 0;
   let started = 0;
-  let end: RunEnd | undefined;
   const asked = () => started + refused.length + unknown.length;
-  patch(orgId, { phase: 'running', question: null, progress: { done: 0, total: devices.length, stopping: false } });
+  patch(orgId, { phase: 'running', question: null, progress: { done: 0, total: rows.length, stopping: false } });
   const work = async () => {
-    for (let next = left.shift(); next && !stop.signal.aborted; next = left.shift()) {
-      const start = await startBackup(next.id, orgId, stop.signal);
-      if (mySession !== session) return;
-      if (start.outcome === 'not-sent') {
-        if (start.end) {
-          end ??= start.end;
-          stop.abort();
-        }
-        return;
-      }
+    for (let next = left.shift(); next && !run.stop.signal.aborted; next = left.shift()) {
+      const start = await startBackup(run, next.id);
+      if (runs.get(orgId) !== run || start.outcome === 'not-sent') return;
       if (start.outcome === 'unknown') unknown.push(next.name);
       else if (start.outcome === 'refused') refused.push({ name: next.name, reason: start.reason });
       else {
         started += 1;
         jobs += start.jobs;
+        if (start.partly) partly.push(next.name);
       }
-      patch(orgId, { progress: { done: asked(), total: devices.length, stopping: stop.signal.aborted } });
+      patch(orgId, { progress: { done: asked(), total: rows.length, stopping: run.stop.signal.aborted } });
     }
   };
   await Promise.all(Array.from({ length: AT_A_TIME }, work));
-  if (mySession !== session) return;
-  stops.delete(orgId);
-  const notSent = devices.length - asked();
-  const outcome: BackupRunOutcome = {
+  if (runs.get(orgId) !== run) return;
+  runs.delete(orgId);
+  const notSent = rows.length - asked();
+  finish(orgId, {
     started: jobs,
     notStarted: groupNotStarted(refused),
     overdue: {
-      started, refused: refused.length, unknown, notSent, left: Math.max(0, total - devices.length),
-      // A Stop after the last device was asked stopped nothing.
-      ended: end ?? (notSent > 0 ? 'stopped' : undefined),
+      started, partly, refused: refused.length, unknown, notSent, left: Math.max(0, total - rows.length),
+      // An end after the last device was asked ended nothing.
+      ended: notSent > 0 ? run.end : undefined,
     },
-  };
-  finish(orgId, { result: outcome });
-  if (isWatched(orgId)) return;
-  // The page with the result box is gone.
-  showToast({
-    type: refused.length || unknown.length || notSent ? 'warning' : 'success',
-    message: notSent > 0
-      ? i18n.t('backup:backupOverviewContent.run.overdueDevicesEnded', { started, refused: refused.length, unknown: unknown.length, notSent })
-      : i18n.t('backup:backupOverviewContent.run.overdueDevices', { started, refused: refused.length, unknown: unknown.length }),
   });
 }
 
-const finish = (orgId: string, next: Partial<OverdueRunState>) =>
-  patch(orgId, { phase: 'idle', question: null, progress: null, ended: of(orgId).ended + 1, ...next });
+/** A press has come to its end. Where the box with the result is not on screen, a message says the same. */
+function finish(orgId: string, result: BackupRunOutcome): void {
+  patch(orgId, { phase: 'idle', question: null, progress: null, ended: of(orgId).ended + 1, result });
+  if (isWatched(orgId)) return;
+  showToast({ type: startedAll(result) ? 'success' : 'warning', message: overdueText(result, i18n.t) });
+}
 
-/** Reads the overdue devices; null when that failed, and the state then says so. */
-async function readOverdue(orgId: string): Promise<{ rows: OverdueRow[]; total: number } | null> {
+/** Reads which devices to start; null when that failed, and the state then says so. */
+async function readOverdue(orgId: string): Promise<OverdueRead | null> {
   const mine = Symbol(orgId);
   reads.set(orgId, mine);
-  const wanted = () => reads.get(orgId) === mine;
+  const wanted = () => reads.get(orgId) === mine && person() === owner;
   try {
-    const { data, pagination } = await fetchOverduePage(1, OVERDUE_RUN_MAX, orgId);
-    return wanted() ? { rows: data, total: pagination.total } : null;
+    // Those that can start come first.
+    const { data, pagination, counts } = await fetchOverduePage(1, OVERDUE_RUN_MAX, orgId);
+    return wanted() ? { rows: data.filter((row) => row.canStart), total: pagination.total, counts } : null;
   } catch (err) {
     if (!wanted()) return null;
     // On a 401 the auth redirect handles it.
@@ -239,11 +321,13 @@ async function readOverdue(orgId: string): Promise<{ rows: OverdueRow[]; total: 
 
 /** The button: reads which devices are overdue, and asks. */
 export async function pressOverdueRun(orgId: string): Promise<void> {
+  unfollow ??= useAuthStore.subscribe(() => { if (person() !== owner) dropOverdueRuns(); });
+  if (person() !== owner) dropOverdueRuns();
   if (of(orgId).phase !== 'idle') return;
   patch(orgId, { phase: 'reading', unread: false, result: undefined });
   const read = await readOverdue(orgId);
   if (!read) return;
-  if (read.rows.length === 0) finish(orgId, { result: NOTHING_OVERDUE });
+  if (read.rows.length === 0) finish(orgId, nothingToStart(read.total));
   else patch(orgId, { phase: 'asking', question: { ...read, openedAt: Date.now(), changed: false } });
 }
 
@@ -251,12 +335,13 @@ export async function pressOverdueRun(orgId: string): Promise<void> {
 export async function confirmOverdueRun(orgId: string): Promise<void> {
   const { phase, question } = of(orgId);
   if (phase !== 'asking' || !question) return;
-  if (Date.now() - question.openedAt <= QUESTION_FRESH_MS) return run(orgId, question.rows, question.total);
+  const until = Date.now() + RUN_LIMIT_MS;
+  if (Date.now() - question.openedAt <= QUESTION_FRESH_MS) return startRun(orgId, question, until);
   patch(orgId, { phase: 'checking', question: null });
   const read = await readOverdue(orgId);
   if (!read) return;
-  if (read.rows.length === 0) return finish(orgId, { result: NOTHING_OVERDUE });
-  if (read.total === question.total) return run(orgId, read.rows, read.total);
+  if (read.rows.length === 0) return finish(orgId, nothingToStart(read.total));
+  if (read.counts.ready === question.counts.ready) return startRun(orgId, read, until);
   if (isWatched(orgId)) {
     patch(orgId, { phase: 'asking', question: { ...read, openedAt: Date.now(), changed: true } });
     return;
@@ -274,12 +359,13 @@ export function dismissOverdueRun(orgId: string): void {
 /** Sends nothing further. Requests that are under way still count. */
 export function stopOverdueRun(orgId: string): void {
   const { progress } = of(orgId);
-  stops.get(orgId)?.abort();
+  const run = runs.get(orgId);
+  if (run) endRun(run, 'stopped');
   if (progress) patch(orgId, { progress: { ...progress, stopping: true } });
 }
 
 /**
- * A page shows the run of this organization. Without one, an open question (or
+ * The button and the result of this organization are on screen. Without them, an open question (or
  * the read before it) ends, and a result that was on screen is over; a run goes on.
  */
 export function watchOverdueRun(orgId: string): () => void {
@@ -295,14 +381,16 @@ export function watchOverdueRun(orgId: string): () => void {
   };
 }
 
-/** Everything ends with the session: a run must not go on as the next person, who also sees nothing of it. */
+/** Everything ends with the person's session: the next one starts nothing of it, sees nothing of it and waits for nothing of it. */
 function dropOverdueRuns(): void {
-  session = Symbol('session');
-  for (const stop of stops.values()) stop.abort();
-  stops.clear();
+  for (const run of runs.values()) run.stop.abort();
+  runs.clear();
   reads.clear();
+  restUntil = -Infinity;
+  owner = person();
   useOverdueRuns.setState({ runs: {} });
 }
+registerSignOutPressedHook(dropOverdueRuns);
 registerLogoutHook(dropOverdueRuns);
 
 export function __resetOverdueRunsForTests(): void {
@@ -310,5 +398,4 @@ export function __resetOverdueRunsForTests(): void {
   watchers.clear();
   line = Promise.resolve();
   lastStart = -Infinity;
-  restUntil = -Infinity;
 }

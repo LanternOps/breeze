@@ -291,7 +291,7 @@ function BackupDashboardInner() {
     setRunAllPreview(null);
   }, []);
 
-  const overdueRun = useOverdueRun(fetchOverview, orgId);
+  const overdueRun = useOverdueRun(fetchOverview, orgId, activeTab === 'overview');
 
   const hasData = useMemo(
     () =>

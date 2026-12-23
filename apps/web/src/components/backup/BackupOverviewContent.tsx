@@ -224,7 +224,8 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             {t('backupOverviewContent.run.progress', {
               done: formatNumber(overdueRun.progress.done), total: formatNumber(overdueRun.progress.total),
-            })}
+            })}{' '}
+            {t('backupOverviewContent.run.keepOpen')}
           </span>
           <button
             type="button"
@@ -591,8 +592,12 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         onClose={overdueRun.dismiss}
         onConfirm={overdueRun.confirm}
         variant="warning"
-        title={t('backupOverviewContent.runOverdueTitle', { count: question?.rows.length ?? 0 })}
-        message={t('backupOverviewContent.runOverdueMessage', { count: question?.rows.length ?? 0 })}
+        title={question && question.counts.ready > question.rows.length
+          ? t('backupOverviewContent.runOverdueTitleFirst', {
+            shown: formatNumber(question.rows.length), total: formatNumber(question.counts.ready),
+          })
+          : t('backupOverviewContent.runOverdueTitle', { count: question?.rows.length ?? 0 })}
+        message={t('backupOverviewContent.runOverdueMessage')}
         confirmLabel={t('backupOverviewContent.runBackups')}
         confirmTestId="backup-run-overdue-confirm"
         dialogTestId="backup-run-overdue-dialog"
@@ -600,11 +605,16 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         {question?.changed && (
           <p className="text-sm font-medium">{t('backupOverviewContent.runOverdueChanged')}</p>
         )}
-        {question && question.total > question.rows.length && (
+        {question && question.counts.offline + question.counts.running > 0 && (
           <p className="text-sm text-muted-foreground">
-            {t('backupOverviewContent.runOverdueFirst', {
-              shown: formatNumber(question.rows.length), total: formatNumber(question.total),
+            {t('backupOverviewContent.runOverdueApart', {
+              offline: formatNumber(question.counts.offline), running: formatNumber(question.counts.running),
             })}
+          </p>
+        )}
+        {question && question.counts.blocked > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t('backupOverviewContent.runOverdueBlocked', { count: question.counts.blocked })}
           </p>
         )}
       </ConfirmDialog>

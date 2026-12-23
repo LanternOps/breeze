@@ -12,6 +12,11 @@ export function OverdueDeviceRow({ device }: { device: OverdueDevice }) {
         <p className="text-xs text-muted-foreground">
           {device.owner ?? 'Unassigned'} {device.schedule ? `- ${device.schedule}` : ''}
         </p>
+        {(device.online === false || device.running) && (
+          <p className="text-xs text-muted-foreground">
+            {device.online === false ? t('backupOverviewContent.run.reason.offline') : t('backupOverviewContent.run.reason.already_running')}
+          </p>
+        )}
       </div>
       <div className="text-right">
         <p className="text-xs text-muted-foreground">{t('backupOverviewContent.lastBackup')}</p>

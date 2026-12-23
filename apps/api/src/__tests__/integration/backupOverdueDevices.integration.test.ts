@@ -1,7 +1,7 @@
 import './setup';
 
 import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { backupConfigs, backupJobs, backupSnapshots, devices } from '../../db/schema';
@@ -49,9 +49,9 @@ async function seedOrg(partnerId: string, perSite: number[]) {
   return { partnerId, orgId, configId: config!.id, linkId: link!.id, sites };
 }
 
-/** A backup of an hour ago: the device is not overdue any more. */
-async function backUp(org: Awaited<ReturnType<typeof seedOrg>>, deviceId: string) {
-  const at = new Date(Date.now() - 3_600_000);
+/** A backup; one of an hour ago means that the device is not overdue any more. */
+async function backUp(org: Awaited<ReturnType<typeof seedOrg>>, deviceId: string, hoursAgo = 1) {
+  const at = new Date(Date.now() - hoursAgo * 3_600_000);
   const snapshotId = randomUUID();
   const key = { orgId: org.orgId, deviceId, configId: org.configId };
   const [job] = await getTestDb().insert(backupJobs).values({
@@ -102,7 +102,7 @@ describe('GET /backup/overdue-devices', () => {
   beforeEach(async () => {
     const { id: partnerId } = await createPartner();
     a = await seedOrg(partnerId, [SITE_1, SITE_2]);
-    b = await seedOrg(partnerId, [4]);
+    b = await seedOrg(partnerId, [6]);
     whole = await reader(partnerId, a.orgId, null);
     oneSite = await reader(partnerId, a.orgId, [a.sites[1]!.id]);
   });
@@ -135,6 +135,22 @@ describe('GET /backup/overdue-devices', () => {
     expect(rows.map((row) => row.id)).toEqual([...a.sites[1]!.devices].sort());
     expect(total).toBe(SITE_2);
     expect((await oneSite('/backup/dashboard')).body.data.overdueTotal).toBe(SITE_2);
+  });
+
+  it('puts the devices that can start now first, longest overdue first, then the offline ones, then the running ones', async () => {
+    const [ready, older, never, running, ...offline] = b.sites[0]!.devices as [string, string, string, string, ...string[]];
+    const db = getTestDb();
+    await db.update(devices).set({ status: 'online' }).where(inArray(devices.id, [ready, older, never, running]));
+    await backUp(b, ready, 20 * 24);
+    await backUp(b, older, 40 * 24);
+    await db.insert(backupJobs).values({
+      orgId: b.orgId, deviceId: running, configId: b.configId, featureLinkId: b.linkId, type: 'scheduled', status: 'running',
+    });
+    const read = await reader(a.partnerId, b.orgId, null);
+    const { body } = await read('/backup/overdue-devices');
+    expect(body.data.map((row: Row) => row.id)).toEqual([never, older, ready, ...[...offline].sort(), running]);
+    expect(body.data.at(-1)).toMatchObject({ online: true, running: true, canStart: false });
+    expect(body.counts).toEqual({ ready: 3, offline: 2, running: 1, blocked: 0 });
   });
 
   it('gives up to 500 devices for one request', async () => {

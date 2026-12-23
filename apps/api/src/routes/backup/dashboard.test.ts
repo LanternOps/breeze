@@ -80,6 +80,8 @@ vi.mock('../../db/schema', () => ({
     siteId: 'devices.site_id',
     displayName: 'devices.display_name',
     hostname: 'devices.hostname',
+    status: 'devices.status',
+    backupVersion: 'devices.backup_version',
   },
   // `partial` counts as a restore point (#3000) — the status route reads this
   // to decide lastSuccessAt.
@@ -90,6 +92,14 @@ vi.mock('../../db/schema', () => ({
 vi.mock('../../services/featureConfigResolver', () => ({
   resolveBackupConfigForDevice: (...args: unknown[]) => resolveBackupConfigForDeviceMock(...(args as [])),
   resolveAllBackupAssignedDevices: (...args: unknown[]) => resolveAllBackupAssignedDevicesMock(...(args as [])),
+}));
+
+// The devices with an active job, by the rule of the manual run.
+const activeSelections = new Set<string>();
+const loadActiveBackupSelectionsMock = vi.fn(async (..._args: unknown[]) =>
+  (selection: { deviceId: string }) => activeSelections.has(selection.deviceId));
+vi.mock('../../services/backupJobCreation', () => ({
+  loadActiveBackupSelections: (...args: unknown[]) => loadActiveBackupSelectionsMock(...args),
 }));
 
 vi.mock('../../middleware/auth', () => ({
@@ -800,8 +810,8 @@ describe('backup dashboard routes', () => {
     // 5 base aggregation queries + 2 for the attention-items ranked-jobs lookup
     // (subquery build + the awaited select over it) + 1 for the destination
     // evidence (#11772). Storage Used comes from the stored-bytes service
-    // (#9631), mocked here.
-    expect(selectMock).toHaveBeenCalledTimes(8);
+    // (#9631), mocked here. One more for the names and states of the overdue devices.
+    expect(selectMock).toHaveBeenCalledTimes(9);
     expect(body.data.attentionItems).toEqual([]);
   });
 
@@ -1757,6 +1767,50 @@ describe('backup dashboard routes', () => {
         expect(resolveAllBackupAssignedDevicesMock).toHaveBeenCalledTimes(1);
       });
 
+      it('puts the devices that can start first, longest overdue first, then the offline ones, then those with a backup under way', async () => {
+        const list = [
+          // id, status, last backup, has an active job
+          ['a-running', 'online', null, true],
+          ['b-offline-old', 'offline', '2026-01-01T00:00:00.000Z', false],
+          ['c-ready-new', 'online', '2026-03-01T00:00:00.000Z', false],
+          ['d-ready-never', 'online', null, false],
+          ['e-ready-old', 'online', '2026-02-01T00:00:00.000Z', false],
+          ['f-ready-old', 'online', '2026-02-01T00:00:00.000Z', false],
+          ['g-offline-never', 'offline', null, false],
+          ['h-no-config', 'online', null, false],
+          ['i-broken-profile', 'online', null, false],
+        ] as const;
+        activeSelections.clear();
+        activeSelections.add('a-running');
+        loadActiveBackupSelectionsMock.mockClear();
+        selectMock.mockClear();
+        resolveAllBackupAssignedDevicesMock.mockResolvedValue(list.map(([deviceId]) => ({
+          deviceId, configId: deviceId === 'h-no-config' ? null : 'config-1', featureLinkId: 'feature-1',
+          ...(deviceId === 'i-broken-profile' ? { selectionError: 'x' } : {}),
+        })));
+        getFirstPartyCoverageMock.mockResolvedValue(new Map(list.map(([id, , lastSuccessAt]) => [id, { covered: false, lastSuccessAt }])));
+        selectMock.mockImplementation(((fields: Record<string, unknown>) => chainMock('backupVersion' in fields
+          ? list.map(([id, status]) => ({ id, status, displayName: null, hostname: id, backupVersion: '1.0.0' }))
+          : [])) as never);
+        const { body } = await read('');
+        const order = ['d-ready-never', 'e-ready-old', 'f-ready-old', 'c-ready-new', 'g-offline-never', 'b-offline-old', 'a-running', 'h-no-config', 'i-broken-profile'];
+        expect(ids(body.data)).toEqual(order);
+        expect(body.data[0]).toMatchObject({ online: true, running: false, canStart: true });
+        expect(body.data[4]).toMatchObject({ online: false, running: false, canStart: false });
+        expect(body.data[6]).toMatchObject({ online: true, running: true, canStart: false });
+        expect(body.data[7]).toMatchObject({ online: true, running: false, canStart: false });
+        // Of the whole set, whatever the page.
+        const page = await read('?limit=2&offset=3');
+        expect(ids(page.body.data)).toEqual(order.slice(3, 5));
+        expect(page.body.counts).toEqual({ ready: 4, offline: 2, running: 1, blocked: 2 });
+        // One read of the devices and one of the active jobs for each request.
+        expect(selectMock).toHaveBeenCalledTimes(2);
+        expect(loadActiveBackupSelectionsMock).toHaveBeenCalledTimes(2);
+        resolveAllBackupAssignedDevicesMock.mockReset();
+        getFirstPartyCoverageMock.mockReset().mockResolvedValue(new Map());
+        activeSelections.clear();
+      });
+
       it('starts with the devices the overview lists', async () => {
         resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce(assigned(30).reverse()).mockResolvedValueOnce(assigned(30));
         const overview = await (await app.request('/backup/dashboard')).json();
@@ -1948,7 +2002,7 @@ describe('backup dashboard routes', () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([{ deviceId: DEVICE_ID, configId: 'config-1' }]);
       selectMock.mockImplementation((...args: unknown[]) => {
         const fields = (args[0] ?? {}) as Record<string, unknown>;
-        return chainMock(Object.keys(fields).join() === 'id,displayName,hostname'
+        return chainMock(Object.keys(fields).join() === 'id,displayName,hostname,status,backupVersion'
           ? [{ id: DEVICE_ID, displayName: null, hostname: 'file-server' }]
           : []);
       });

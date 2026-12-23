@@ -4,19 +4,26 @@ import BackupDashboard from './BackupDashboard';
 import { __resetOverdueRunsForTests } from './overdueRunStore';
 import { runLogoutHooks } from '../../stores/logoutHooks';
 import { showToast } from '../shared/Toast';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 const scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
 vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => scope, getOrgScope: () => scope }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
 vi.mock('./SnapshotBrowser', () => ({ default: () => <input aria-label="snapshot search" /> }));
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async () => {
+  const { create } = await import('zustand');
+  return { registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), useAuthStore: create(() => ({ user: { id: 'u1' } })) };
+});
 
 vi.mock('../shared/Toast', async (original) => ({ ...await original<object>(), showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const device = (n: number) => ({ id: `d${String(n).padStart(3, '0')}`, name: `PC-${n}`, lastBackup: null });
+const device = (n: number, state: Partial<Record<'online' | 'running' | 'canStart', boolean>> = {}) => ({
+  id: `d${String(n).padStart(3, '0')}`, name: `PC-${n}`, lastBackup: null, online: true, running: false, canStart: true, ...state,
+});
+const offline = (n: number) => device(n, { online: false, canStart: false });
+const running = (n: number) => device(n, { running: true, canStart: false });
 const devices = (n: number) => Array.from({ length: n }, (_, i) => device(i + 1));
 
 type Answer = Response | Promise<Response>;
@@ -24,9 +31,21 @@ let overdue: ReturnType<typeof devices>;
 let page: (offset: number, limit: number) => Answer;
 let run: (id: string) => Answer;
 const servePage = (offset: number, limit: number) =>
-  json({ data: overdue.slice(offset, offset + limit), pagination: { limit, offset, total: overdue.length } });
+  json({
+    data: overdue.slice(offset, offset + limit),
+    pagination: { limit, offset, total: overdue.length },
+    counts: {
+      ready: overdue.filter((d) => d.canStart).length,
+      offline: overdue.filter((d) => !d.online).length,
+      running: overdue.filter((d) => d.running).length,
+      blocked: overdue.filter((d) => d.online && !d.running && !d.canStart).length,
+    },
+  });
 const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(part));
-const runs = () => calls('/backup/jobs/run/').map(([url]) => String(url).split('/').pop());
+/** The starts that left, as the real `fetchWithAuth` lets them: after the token, and only when `beforeSend` agrees. */
+let sent: string[];
+let token: () => Promise<void> | void;
+const runs = () => [...sent];
 
 const pressRun = async () => fireEvent.click(await screen.findByTestId('backup-run-overdue'));
 const dialog = () => screen.findByTestId('backup-run-overdue-dialog');
@@ -56,7 +75,10 @@ beforeEach(() => {
   overdue = devices(164);
   page = servePage;
   run = () => json({ jobCount: 1 }, 201);
-  fetchMock.mockImplementation(async (input) => {
+  sent = [];
+  token = () => {};
+  useAuthStore.setState({ user: { id: 'u1' } as never });
+  fetchMock.mockImplementation(async (input, init) => {
     const url = new URL(String(input), 'http://x');
     if (url.pathname === '/backup/dashboard') {
       return json({ data: { attentionItems: [], overdueDevices: overdue.slice(0, 20), overdueTotal: overdue.length } });
@@ -64,7 +86,13 @@ beforeEach(() => {
     if (url.pathname === '/backup/overdue-devices') {
       return page(Number(url.searchParams.get('offset')), Number(url.searchParams.get('limit')));
     }
-    if (url.pathname.startsWith('/backup/jobs/run/')) return run(url.pathname.split('/').pop()!);
+    if (url.pathname.startsWith('/backup/jobs/run/')) {
+      const id = url.pathname.split('/').pop()!;
+      await token();
+      init?.beforeSend?.();
+      sent.push(id);
+      return run(id);
+    }
     return json({ data: { points: [] } });
   });
 });
@@ -75,7 +103,7 @@ describe('Run overdue', () => {
   it('reads the whole set, asks with its number, and starts each device once', async () => {
     render(<BackupDashboard />);
     await pressRun();
-    expect(await dialog()).toHaveTextContent('Start backups on 164 devices?');
+    expect(await dialog()).toHaveTextContent('Start a backup on 164 overdue devices that are online?');
     expect(calls('/backup/overdue-devices')).toEqual([['/backup/overdue-devices?limit=500&offset=0', { orgIdOverride: 'org-1' }]]);
     expect(runs()).toEqual([]);
     confirm();
@@ -83,7 +111,8 @@ describe('Run overdue', () => {
     expect(await result()).toHaveTextContent('Overdue devices: 164 started, 0 refused, 0 not known.');
     expect(runs().sort()).toEqual(overdue.map((d) => d.id));
     // The request of each device is the one it always was, held to the organization it was asked for.
-    expect(calls('/backup/jobs/run/')[0]).toEqual(['/backup/jobs/run/d001', { method: 'POST', orgIdOverride: 'org-1' }]);
+    const [url, init] = calls('/backup/jobs/run/')[0]!;
+    expect([url, init?.method, init?.orgIdOverride, init?.body]).toEqual(['/backup/jobs/run/d001', 'POST', 'org-1', undefined]);
   });
 
   it('starts nothing when the question is dismissed, and can be pressed again', async () => {
@@ -167,7 +196,7 @@ describe('Run overdue', () => {
     expect(runs()).toEqual([]);
     page = servePage;
     fireEvent.click(screen.getByTestId('backup-run-overdue-unread-retry'));
-    expect(await dialog()).toHaveTextContent('164 devices');
+    expect(await dialog()).toHaveTextContent('164 overdue devices');
     expect(screen.queryByTestId('backup-run-overdue-unread')).toBeNull();
   });
 
@@ -175,8 +204,7 @@ describe('Run overdue', () => {
     overdue = devices(1240);
     render(<BackupDashboard />);
     await pressRun();
-    expect(await dialog()).toHaveTextContent('Start backups on 500 devices?');
-    expect(await dialog()).toHaveTextContent('the first 500 of 1,240 overdue devices');
+    expect(await dialog()).toHaveTextContent('Start a backup on 500 of the 1,240 overdue devices that are online?');
     confirm();
     await wait(101_000);
     const box = await result();
@@ -289,8 +317,8 @@ describe('Run overdue', () => {
     confirm();
     await waitFor(() => expect(calls('/backup/overdue-devices')).toHaveLength(2));
     const again = await dialog();
-    expect(again).toHaveTextContent('Start backups on 5 devices?');
-    expect(again).toHaveTextContent('The number of overdue devices changed');
+    expect(again).toHaveTextContent('Start a backup on 5 overdue devices that are online?');
+    expect(again).toHaveTextContent('The number of devices that can start changed');
     expect(runs()).toEqual([]);
     confirm();
     await wait(2_000);
@@ -412,7 +440,7 @@ describe('Run overdue', () => {
     await act(async () => { fail(); });
     expect(screen.queryByTestId('backup-run-overdue-unread')).toBeNull();
     await act(async () => { answer(); });
-    expect(await dialog()).toHaveTextContent('164 devices');
+    expect(await dialog()).toHaveTextContent('164 overdue devices');
   });
 
   it('is not green when a device gave no answer', async () => {
@@ -529,6 +557,369 @@ describe('Run overdue', () => {
     await waitFor(() => expect(screen.getByTestId('backup-run-overdue')).toBeEnabled());
     expect(screen.queryByTestId('backup-run-overdue-unread')).toBeNull();
     expect(screen.queryByTestId('backup-run-overdue-dialog')).toBeNull();
+  });
+
+  describe('starts only what can start now', () => {
+    it('asks with the number that can, says how many cannot, and starts none of those', async () => {
+      overdue = [...devices(3), offline(4), offline(5), running(6), device(7, { canStart: false })];
+      render(<BackupDashboard />);
+      await pressRun();
+      const box = await dialog();
+      expect(box).toHaveTextContent('Start a backup on 3 overdue devices that are online?');
+      expect(box).toHaveTextContent('Not part of this run: 2 offline, 1 already running a backup.');
+      expect(box).toHaveTextContent('1 overdue device has no usable backup configuration.');
+      confirm();
+      await wait(2_000);
+      expect(await result()).toHaveTextContent('Overdue devices: 3 started, 0 refused, 0 not known. 4 more overdue devices were not part of this run.');
+      expect(await result()).toHaveAttribute('data-tone', 'warning');
+      expect(runs()).toEqual(['d001', 'd002', 'd003']);
+    });
+
+    it('takes 500 of those that can', async () => {
+      overdue = [...devices(740), offline(741)];
+      render(<BackupDashboard />);
+      await pressRun();
+      expect(await dialog()).toHaveTextContent('Start a backup on 500 of the 740 overdue devices that are online?');
+      expect(await dialog()).toHaveTextContent('1 offline, 0 already running');
+    });
+
+    it('asks nothing when none can', async () => {
+      overdue = [offline(1), running(2)];
+      render(<BackupDashboard />);
+      await pressRun();
+      expect(await result()).toHaveTextContent('No overdue device can start a backup now');
+      expect(await result()).toHaveAttribute('data-tone', 'warning');
+      expect(screen.queryByTestId('backup-run-overdue-dialog')).toBeNull();
+    });
+
+    it('says in the list which device is offline and which has a backup under way', async () => {
+      overdue = [device(1), offline(2), running(3)];
+      render(<BackupDashboard />);
+      const row = async (name: string) => (await screen.findByText(name)).parentElement!;
+      expect(await row('PC-1')).not.toHaveTextContent(/offline|already running/i);
+      expect(await row('PC-2')).toHaveTextContent('Device offline');
+      expect(await row('PC-3')).toHaveTextContent('A backup is already running');
+    });
+  });
+
+  const start = async (n: number) => {
+    overdue = devices(n);
+    const page = render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    return page;
+  };
+  const never = () => new Promise<never>(() => {});
+
+  describe('ends', () => {
+    it('ten minutes after the yes, also when no timer ran in between', async () => {
+      await start(40);
+      await wait(1_000);
+      const before = runs().length;
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await wait(2_000);
+      expect(runs()).toHaveLength(before);
+      expect(await result()).toHaveTextContent('The run ended after ten minutes.');
+      expect(await result()).toHaveTextContent(`${before} started, 0 refused, 0 not known, ${40 - before} not sent.`);
+    });
+
+    it.each([
+      ['no answer', () => Promise.reject(new Error('Failed to fetch'))],
+      ['502', () => json({ error: 'Dispatch failed' }, 502)],
+      ['503', () => json({ error: 'Service unavailable' }, 503)],
+      ['504', () => new Response('', { status: 504 })],
+    ])('after five times %s in a row', async (_what, answer) => {
+      run = answer;
+      await start(30);
+      await wait(10_000);
+      const box = await result();
+      expect(runs()).toHaveLength(5);
+      expect(box).toHaveTextContent('The run ended because the server did not answer several times in a row.');
+      expect(box).toHaveTextContent('25 not sent.');
+    });
+
+    it('not while other answers come in between', async () => {
+      run = (id) => (Number(id.slice(1)) % 5 === 0 ? json({}, 201) : json({}, 503));
+      await start(20);
+      await wait(10_000);
+      expect(runs()).toHaveLength(20);
+      expect(await result()).toHaveTextContent('4 started, 0 refused, 16 not known.');
+    });
+
+    it('takes a 503 for a refusal only when it names one', async () => {
+      run = (id) => json(id === 'd001' ? { code: 'offline', error: 'x' } : { code: 'MAINTENANCE', error: 'x' }, 503);
+      await start(2);
+      await wait(1_000);
+      expect(await result()).toHaveTextContent('0 started, 1 refused, 1 not known.');
+    });
+
+    it.each([
+      ['no answer comes', () => never()],
+      ['the body of the answer never ends', () => ({ ok: true, status: 201, headers: new Headers(), json: never }) as unknown as Response],
+    ])('a start after 30 s when %s', async (_what, answer) => {
+      run = answer;
+      await start(1);
+      await wait(29_000);
+      expect(progress()).toBeInTheDocument();
+      await wait(2_000);
+      expect(await result()).toHaveTextContent('0 started, 0 refused, 1 not known.');
+    });
+
+    it('a start that waits for its session longer than that as not sent, and never sends it', async () => {
+      let go!: () => void;
+      token = () => new Promise<void>((resolve) => { go = resolve; });
+      await start(1);
+      await wait(31_000);
+      expect(await result()).toHaveTextContent('1 not sent.');
+      expect(await result()).toHaveTextContent('Try again shortly');
+      await act(async () => { go(); });
+      expect(runs()).toEqual([]);
+    });
+  });
+
+  describe('belongs to the person who pressed', () => {
+    it.each([['another person', { id: 'u2' }], ['nobody', null]])('and ends without a word when %s is signed in', async (_what, user) => {
+      await start(20);
+      await wait(1_000);
+      const before = runs().length;
+      const reads = calls('/backup/dashboard').length;
+      act(() => useAuthStore.setState({ user: user as never }));
+      expect(screen.queryByTestId('backup-run-overdue-progress')).toBeNull();
+      await wait(6_000);
+      expect(runs()).toHaveLength(before);
+      expect(screen.queryByTestId('backup-run-overdue-result')).toBeNull();
+      expect(calls('/backup/dashboard')).toHaveLength(reads);
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('and the next person does not wait for the limit of the one before', async () => {
+      let late!: (response: Response) => void;
+      run = (id) => (id === 'd001' ? json({}, 429) : new Promise<Response>((resolve) => { late = resolve; }));
+      await start(3);
+      await wait(100);
+      act(() => useAuthStore.setState({ user: { id: 'u2' } as never }));
+      run = () => json({}, 201);
+      await pressRun();
+      await dialog();
+      confirm();
+      await wait(2_000);
+      expect(await result()).toHaveTextContent('3 started');
+      expect(late).toBeUndefined();
+    });
+
+    it('and an answer for the one before makes nobody wait', async () => {
+      let late!: (response: Response) => void;
+      run = () => new Promise<Response>((resolve) => { late = resolve; });
+      await start(1);
+      await wait(100);
+      act(() => useAuthStore.setState({ user: { id: 'u2' } as never }));
+      await act(async () => { late(json({}, 429)); });
+      run = () => json({}, 201);
+      await pressRun();
+      await dialog();
+      confirm();
+      await wait(2_000);
+      expect(await result()).toHaveTextContent('1 started');
+    });
+  });
+
+  it('causes no read of the overview when the sign-out clears it', async () => {
+    await start(1);
+    await result();
+    await waitFor(() => expect(calls('/backup/dashboard')).toHaveLength(2));
+    act(() => runLogoutHooks());
+    await wait(1_000);
+    expect(calls('/backup/dashboard')).toHaveLength(2);
+  });
+
+  it('sends nothing after Stop, also not what waited for a token', async () => {
+    let go!: () => void;
+    const held = new Promise<void>((resolve) => { go = resolve; });
+    token = () => held;
+    await start(6);
+    await wait(1_000);
+    expect(calls('/backup/jobs/run/').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId('backup-run-overdue-stop'));
+    await act(async () => { go(); });
+    expect(await result()).toHaveTextContent('0 started, 0 refused, 0 not known, 6 not sent.');
+    expect(runs()).toEqual([]);
+  });
+
+  it('counts a device whose jobs were only queued in part as started, and names it', async () => {
+    run = (id) => (id === 'd001' ? json({ error: 'Redis unavailable', jobIds: ['j1', 'j2'] }, 502) : json({ jobCount: 1 }, 201));
+    await start(2);
+    await wait(1_000);
+    const box = await result();
+    expect(box).toHaveTextContent('3 backup jobs started.');
+    expect(box).toHaveTextContent('2 started, 0 refused, 0 not known.');
+    expect(within(box).getByTestId('backup-run-partly')).toHaveTextContent('1 device started only in part: PC-1');
+    expect(box).toHaveAttribute('data-tone', 'warning');
+  });
+
+  describe('the end is seen', () => {
+    const toast = () => vi.mocked(showToast).mock.calls.map(([t]) => t);
+
+    it('on another tab of the backup page, by a message', async () => {
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => { answer = resolve; });
+      run = async () => { await held; return json({}, 201); };
+      await start(1);
+      fireEvent.click(screen.getByRole('button', { name: /Snapshots/ }));
+      await screen.findByLabelText('snapshot search');
+      await act(async () => { answer(); });
+      await waitFor(() => expect(toast()).toEqual([{ type: 'success', message: 'Overdue devices: 1 started, 0 refused, 0 not known.' }]));
+      fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
+      expect(await result()).toHaveTextContent('1 started');
+    });
+
+    it.each([
+      ['refused', 2, () => json({ code: 'already_running' }, 409), '1 started, 1 refused'],
+      ['not known', 2, () => Promise.reject(new Error('gone')), '1 not known'],
+      ['left over', 501, null, 'Overdue devices: 500 started, 0 refused, 0 not known. 1 more overdue device was not part of this run.'],
+      ['started in part', 2, () => json({ error: 'x', jobIds: ['j'] }, 502), '2 started'],
+    ])('with a message that is not green when something was %s', async (_what, n, answer, text) => {
+      run = (id) => (id === 'd002' && answer ? answer() : json({}, 201));
+      (await start(n)).unmount();
+      await wait(n * 200 + 1_000);
+      expect(toast()).toEqual([{ type: 'warning', message: expect.stringContaining(text) }]);
+    });
+
+    it('with a message that says why the rest was not sent', async () => {
+      run = () => json({}, 504);
+      (await start(20)).unmount();
+      await wait(5_000);
+      expect(toast()).toEqual([{ type: 'warning', message: expect.stringMatching(/did not answer.*15 not sent/) }]);
+    });
+
+    it('on the page itself without a message', async () => {
+      await start(1);
+      await result();
+      await wait(500);
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('on a second page that is still there when the first is left', async () => {
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => { answer = resolve; });
+      run = async () => { await held; return json({}, 201); };
+      const first = await start(1);
+      const second = render(<BackupDashboard />);
+      first.unmount();
+      await act(async () => { answer(); });
+      await within(second.container).findByTestId('backup-run-overdue-result');
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('until the page is left, or the button is pressed again', async () => {
+      const first = await start(1);
+      await result();
+      await pressRun();
+      await dialog();
+      expect(screen.queryByTestId('backup-run-overdue-result')).toBeNull();
+      confirm();
+      await result();
+      first.unmount();
+      render(<BackupDashboard />);
+      await screen.findByTestId('backup-run-overdue');
+      expect(screen.queryByTestId('backup-run-overdue-result')).toBeNull();
+    });
+  });
+
+  it('says that this browser tab must stay open while it runs', async () => {
+    await start(20);
+    await wait(500);
+    expect(progress()).toHaveTextContent('Keep this browser tab open until the run has ended.');
+  });
+
+  it('gives a device up after six times "too many requests"', async () => {
+    run = () => answers({ error: 'Too many requests' }, 429, { 'Retry-After': '1' });
+    await start(1);
+    await wait(30_000);
+    expect(runs()).toHaveLength(6);
+    expect(await result()).toHaveTextContent('0 started, 1 refused');
+  });
+
+  it('waits no longer than a whole window, whatever the answer says', async () => {
+    let limited = true;
+    run = () => {
+      if (!limited) return json({}, 201);
+      limited = false;
+      return answers({}, 429, { 'Retry-After': '3600' });
+    };
+    await start(1);
+    await wait(61_000);
+    expect(await result()).toHaveTextContent('1 started');
+  });
+
+  it('shows that it stops, also after the next answer, and was not stopped when every device was asked', async () => {
+    const open: Array<() => void> = [];
+    run = () => new Promise<Response>((resolve) => { open.push(() => resolve(json({}, 201))); });
+    await start(3);
+    await wait(1_000);
+    expect(open).toHaveLength(3);
+    const stop = () => screen.getByTestId('backup-run-overdue-stop');
+    fireEvent.click(stop());
+    expect(stop()).toHaveTextContent('Stopping…');
+    expect(stop()).toBeDisabled();
+    await act(async () => { open[0]!(); });
+    expect(progress()).toHaveTextContent('1 of 3');
+    expect(stop()).toHaveTextContent('Stopping…');
+    await act(async () => { open[1]!(); open[2]!(); });
+    expect(await result()).toHaveTextContent('Overdue devices: 3 started, 0 refused, 0 not known.');
+    expect(await result()).not.toHaveTextContent('was stopped');
+  });
+
+  it('does not take the end of a run in one organization for one in another', async () => {
+    const readsOfSwitch = async (ran: boolean) => {
+      __resetOverdueRunsForTests();
+      scope.orgId = 'org-1';
+      overdue = devices(1);
+      const { rerender, unmount } = render(<BackupDashboard />);
+      if (ran) { await pressRun(); await dialog(); confirm(); await result(); }
+      await wait(500);
+      const before = calls('/backup/dashboard').length;
+      scope.orgId = 'org-2';
+      rerender(<BackupDashboard />);
+      await wait(500);
+      unmount();
+      return calls('/backup/dashboard').length - before;
+    };
+    expect(await readsOfSwitch(true)).toBe(await readsOfSwitch(false));
+  });
+
+  it('starts nothing after a late yes when no device is overdue any more', async () => {
+    overdue = devices(2);
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    await wait(61_000);
+    overdue = [];
+    confirm();
+    expect(await result()).toHaveTextContent('No device is overdue any more.');
+    expect(runs()).toEqual([]);
+  });
+
+  it('says that the list could not be read after a late yes, also when the page is gone', async () => {
+    overdue = devices(2);
+    const { unmount } = render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    await wait(61_000);
+    page = () => json({}, 500);
+    confirm();
+    unmount();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'error', message: 'Breeze could not read which devices are overdue. No backup was started.',
+    }));
+  });
+
+  it('shows no error for a read that never left, because the session could not be renewed', async () => {
+    page = () => Promise.reject(Object.assign(new Error('x'), { name: 'AuthThrottledError' }));
+    render(<BackupDashboard />);
+    await pressRun();
+    await waitFor(() => expect(screen.getByTestId('backup-run-overdue')).toBeEnabled());
+    expect(screen.queryByTestId('backup-run-overdue-unread')).toBeNull();
   });
 });
 

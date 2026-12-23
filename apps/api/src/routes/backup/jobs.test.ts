@@ -1257,6 +1257,24 @@ describe('backup jobs routes', () => {
 
     expect(res.status).toBe(502);
     expect(updateMock).toHaveBeenCalled();
+    expect(await res.json()).toEqual({ error: 'Redis unavailable', jobIds: [] });
+  });
+
+  it('names the jobs that were queued when a later one of the device cannot be queued', async () => {
+    vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce({
+      configId: 'config-1', featureLinkId: 'link-1',
+      selectionSpecs: ['file', 'system_image', 'mssql'].map((backupMode) => ({ backupMode, targets: {} })),
+    } as any);
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: DEVICE_ID, status: 'online' }]));
+    for (const id of ['job-1', 'job-2', 'job-3']) {
+      vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({ created: true, job: { id, orgId: 'org-a', configId: 'config-1', deviceId: DEVICE_ID, status: 'pending', type: 'manual', createdAt: new Date('2026-04-01T00:00:00Z'), updatedAt: new Date('2026-04-01T00:00:00Z') } } as any);
+    }
+    enqueueBackupDispatchMock.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Redis unavailable'));
+
+    const res = await app.request(`/jobs/run/${DEVICE_ID}`, { method: 'POST' });
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'Redis unavailable', jobIds: ['job-1'] });
   });
 
   it('accepts a manual run without reading the tenant status; delivery is left to the worker', async () => {

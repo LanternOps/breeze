@@ -71,12 +71,18 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Which filters the rows on screen are for; only the newest read is shown.
-  const rowsFor = useRef<Filters | null>(null);
+  // Which list the rows on screen are of, and how many pages of it were asked
+  // for; only the newest read is shown.
+  const shown = useRef<{ of: string; pages: number }>({ of: '', pages: 0 });
   const latest = useRef(0);
   const load = useCallback(
-    async (cursor: string | null, append: boolean) => {
+    async (cursor: string | null) => {
       const mine = ++latest.current;
+      const list = JSON.stringify([orgId, filters]);
+      const same = shown.current.of === list;
+      if (cursor) shown.current.pages += 1;
+      // Read again behind the rows: as many pages as there are on screen.
+      let pages = cursor || !same ? 1 : shown.current.pages;
       setLoading(true);
       setError(null);
       const params = new URLSearchParams();
@@ -87,13 +93,20 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       params.set('withBackup', String(filters.withBackup));
       if (cursor) params.set('cursor', cursor);
       try {
-        const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
-        if (!response.ok) throw new Error(`${response.status}`);
-        const payload = await response.json();
-        if (mine !== latest.current) return;
-        const data = payload?.data ?? {};
-        rowsFor.current = filters;
-        setRows((current) => (append ? [...current, ...(data.rows ?? [])] : (data.rows ?? [])));
+        const read: BackupHealthRow[] = [];
+        let data;
+        do {
+          const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
+          if (!response.ok) throw new Error(`${response.status}`);
+          const payload = await response.json();
+          if (mine !== latest.current) return;
+          data = payload?.data ?? {};
+          read.push(...(data.rows ?? []));
+          if (data.nextCursor) params.set('cursor', data.nextCursor);
+          pages -= 1;
+        } while (pages > 0 && data.nextCursor);
+        if (!same) shown.current = { of: list, pages: 1 };
+        setRows((current) => (cursor ? [...current, ...read] : read));
         setSummary(data.summary ?? null);
         setNextCursor(data.nextCursor ?? null);
         setStale(Boolean(data.stale));
@@ -101,8 +114,14 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
         if (mine !== latest.current) return;
-        // Rows of other filters would stand under the ones that are chosen.
-        if (rowsFor.current !== filters) setRows([]);
+        if (cursor) shown.current.pages -= 1;
+        // What is on screen is of another organization or of other filters.
+        if (!same) {
+          shown.current = { of: '', pages: 0 };
+          setRows([]);
+          setSummary(null);
+          setNextCursor(null);
+        }
         // An empty table under a failed fetch reads as "nothing needs
         // attention". Say what actually happened instead.
         setError(t('backupHealth.error'));
@@ -114,7 +133,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   );
 
   useEffect(() => {
-    void load(null, false);
+    void load(null);
   }, [load, readAgain]);
 
   const providerLabels = [...new Set(rows.flatMap((row) => row.providerKey ? [row.providerKey] : []))]
@@ -236,7 +255,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
             type="button"
             data-testid="backup-health-load-more"
             disabled={loading}
-            onClick={() => void load(nextCursor, true)}
+            onClick={() => void load(nextCursor)}
             className="rounded-md border bg-card px-4 py-2 text-sm font-medium disabled:opacity-50"
           >
             {t('backupHealth.loadMore')}
