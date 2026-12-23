@@ -115,7 +115,7 @@ describe('Policies tab: which policies are listed', () => {
     await choose('inactive');
     fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Switch on Stopped Policy?');
+    expect(dialog).toHaveTextContent('Activate Stopped Policy?');
     expect(dialog).not.toHaveTextContent(/uninstalled/);
     expect(patches()).toEqual([]);
     inactive = () => json(page([]));
@@ -141,9 +141,34 @@ describe('Policies tab: which policies are listed', () => {
     await choose('inactive');
     fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
     fireEvent.click(await screen.findByTestId('confirm-switch-on-policy'));
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: 'Multi-factor authentication is required',
+    })));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'MFA required' }));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(screen.getByText('Stopped Policy')).toBeInTheDocument();
+  });
+
+  it('says so when the check of its devices was not scheduled', async () => {
+    patch = () => json({ data: OFF, warning: 'Compliance check could not be scheduled' });
+    render(<ComplianceDashboard />);
+    await choose('inactive');
+    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    fireEvent.click(await screen.findByTestId('confirm-switch-on-policy'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning', message: expect.stringContaining('its devices were not scheduled to be checked'),
+    }));
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('lists a policy once while the two lists disagree about it', async () => {
+    active = page([ON, { ...OFF, isActive: true }]);
+    render(<ComplianceDashboard />);
+    await choose('all');
+    await screen.findByText('Enforcing Policy');
+    expect(screen.getAllByText('Stopped Policy')).toHaveLength(1);
+    expect(screen.queryByTestId('policy-switch-on-pol-off')).toBeNull();
+    expect(screen.queryByTestId('software-policy-rows-note')).toBeNull();
   });
 
   it('a failed read of the inactive ones is not shown as none, and can be repeated', async () => {

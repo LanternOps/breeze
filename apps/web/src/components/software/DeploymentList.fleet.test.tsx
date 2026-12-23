@@ -62,6 +62,20 @@ describe('DeploymentList fleet chip and fleet view', () => {
     expect(onSelectFleetRequest).toHaveBeenCalledWith('r1');
   });
 
+  it('includes the whole of both chosen days for the fleet requests too', async () => {
+    h.fleet = { eligible: true, active: true };
+    const at = (day: number, hour: number, minute = 0) => new Date(2026, 6, day, hour, minute).toISOString();
+    const request = (requestId: string, createdAt: string) => ({ requestId, name: requestId, createdAt, createdBy: null, organizationCount: 1, deviceCount: 1, status: 'completed' });
+    h.list.mockResolvedValue({
+      data: [request('before', at(19, 23, 59)), request('first', at(20, 0)), request('last', at(20, 23, 59)), request('after', at(21, 0))],
+      pagination: { page: 1, limit: 20, total: 4 },
+    });
+    const { container } = render(<DeploymentList />);
+    await screen.findByTestId('fleet-request-row-first');
+    for (const input of container.querySelectorAll('input[type="date"]')) fireEvent.change(input, { target: { value: '2026-07-20' } });
+    expect(screen.getAllByTestId(/^fleet-request-row-/).map((row) => row.dataset.testid)).toEqual(['fleet-request-row-first', 'fleet-request-row-last']);
+  });
+
   it('a user without full access keeps the existing deployments list in the all-organizations view', async () => {
     h.fleet = { eligible: false, active: false };
     fetchMock.mockResolvedValue(json({ data: [], pagination: { page: 1, limit: 20, total: 0 } }));

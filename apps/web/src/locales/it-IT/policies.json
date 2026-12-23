@@ -2047,7 +2047,8 @@
       "switchOnMessage": "Il criterio torna in vigore e viene verificata la conformità dei suoi dispositivi.",
       "switchOnEnforces": "Applica le proprie regole, quindi il software può essere disinstallato o installato automaticamente.",
       "policySwitchedOn": "{{name}} è di nuovo attivo",
-      "failedToSwitchOnPolicy": "Impossibile attivare il criterio"
+      "failedToSwitchOnPolicy": "Impossibile attivare il criterio",
+      "policySwitchedOnNoCheck": "{{name}} è di nuovo attivo, ma la verifica dei suoi dispositivi non è stata pianificata. Avvia la verifica dall'elenco."
     },
     "deploymentList": {
       "running": "In esecuzione",
@@ -2852,7 +2853,7 @@
       "title": "Annullare {{name}}?",
       "waiting_one": "{{count}} dispositivo non ha ancora un risultato. Verrà mostrato come annullato e un'installazione non ancora inviata non verrà inviata.",
       "waiting_other": "{{count}} dispositivi non hanno ancora un risultato. Verranno mostrati come annullati e le installazioni non ancora inviate non verranno inviate.",
-      "started": "Un'installazione già iniziata su un dispositivo non viene interrotta: prosegue fino alla fine e il suo risultato non viene registrato qui.",
+      "started": "Un'installazione già inviata a un dispositivo o già iniziata su di esso non viene interrotta: prosegue fino alla fine e il suo risultato non viene registrato qui.",
       "confirm": "Annulla distribuzione",
       "keep": "Mantieni distribuzione"
     }

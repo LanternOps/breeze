@@ -2047,7 +2047,8 @@
       "switchOnMessage": "Die Richtlinie wird wieder wirksam, und ihre Geräte werden damit abgeglichen.",
       "switchOnEnforces": "Sie setzt ihre Regeln durch. Software kann daher automatisch deinstalliert oder installiert werden.",
       "policySwitchedOn": "{{name}} ist wieder aktiv",
-      "failedToSwitchOnPolicy": "Die Richtlinie konnte nicht aktiviert werden"
+      "failedToSwitchOnPolicy": "Die Richtlinie konnte nicht aktiviert werden",
+      "policySwitchedOnNoCheck": "{{name}} ist wieder aktiv, die Prüfung der Geräte wurde aber nicht eingeplant. Starten Sie die Prüfung in der Liste."
     },
     "deploymentList": {
       "running": "Wird ausgeführt",
@@ -2852,7 +2853,7 @@
       "title": "{{name}} abbrechen?",
       "waiting_one": "{{count}} Gerät hat noch kein Ergebnis. Es wird als abgebrochen angezeigt, und eine noch nicht gesendete Installation wird nicht mehr gesendet.",
       "waiting_other": "{{count}} Geräte haben noch kein Ergebnis. Sie werden als abgebrochen angezeigt, und noch nicht gesendete Installationen werden nicht mehr gesendet.",
-      "started": "Eine Installation, die auf einem Gerät bereits begonnen hat, wird nicht gestoppt: Sie läuft zu Ende, und ihr Ergebnis wird hier nicht erfasst.",
+      "started": "Eine Installation, die bereits an ein Gerät gesendet wurde oder dort begonnen hat, wird nicht gestoppt: Sie läuft zu Ende, und ihr Ergebnis wird hier nicht erfasst.",
       "confirm": "Bereitstellung abbrechen",
       "keep": "Bereitstellung beibehalten"
     }

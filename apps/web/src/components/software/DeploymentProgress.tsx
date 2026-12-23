@@ -190,6 +190,7 @@ export default function DeploymentProgress({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [retrying, setRetrying] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
   const fetchData = useCallback(async () => {
@@ -242,6 +243,12 @@ export default function DeploymentProgress({
     return () => clearInterval(interval);
   }, [isPolling, fetchData]);
 
+  // A deployment that ended under the open question takes the question with it;
+  // a retry must not bring it back.
+  useEffect(() => {
+    if (!isPolling) setCancelOpen(false);
+  }, [isPolling]);
+
   const mutationUrl = useCallback(
     (action: "retry" | "cancel") => {
       const base = `/software/deployments/${deploymentId}/${action}`;
@@ -273,7 +280,6 @@ export default function DeploymentProgress({
     }
   }, [mutationUrl, fetchData]);
 
-  const [cancelOpen, setCancelOpen] = useState(false);
   const handleCancel = useCallback(async () => {
     try {
       setCancelling(true);

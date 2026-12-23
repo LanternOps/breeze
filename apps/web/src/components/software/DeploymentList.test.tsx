@@ -158,7 +158,7 @@ describe("DeploymentList", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Cancel Zoom Update?");
     expect(dialog).toHaveTextContent("4 devices have no result yet");
-    expect(dialog).toHaveTextContent(/already started .* is not stopped/i);
+    expect(dialog).toHaveTextContent(/already sent to a device .* is not stopped/i);
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/cancel"), expect.anything());
     fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));
 

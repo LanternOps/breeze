@@ -332,9 +332,16 @@ export default function ComplianceDashboard({
   );
   const reloadInactive = inactivePolicies.reload;
   const readingInactive = inactivePolicies.loading && inactivePolicies.data === null;
+  // The two reads answer at different times: a policy that was just switched on
+  // can still be in the older answer, and is listed once, as active.
+  const activeIds = new Set(activePolicies.rows.map((policy) => policy.id));
+  const inactiveRows = (inactivePolicies.data?.rows ?? []).filter((policy) => !activeIds.has(policy.id));
   const listedPages = [
     policyStatus === "inactive" ? null : activePolicies,
-    inactivePolicies.data,
+    inactivePolicies.data && {
+      rows: inactiveRows,
+      total: inactivePolicies.data.total - (inactivePolicies.data.rows.length - inactiveRows.length),
+    },
   ].filter((page): page is PolicyPage => page !== null);
   const policies = listedPages.flatMap((page) => page.rows);
   const listedTotal = listedPages.reduce((sum, page) => sum + page.total, 0);
@@ -748,19 +755,35 @@ export default function ComplianceDashboard({
     );
     setSwitchingOn(true);
     try {
-      await runAction({
+      const answer = await runAction<{ warning?: string | null } | null>({
         request: () =>
           fetchWithAuth(`/software-policies/${policy.id}`, {
             method: "PATCH",
             body: JSON.stringify({ isActive: true }),
           }),
         errorFallback: failed,
-        friendly: armInstallFriendly,
-        successMessage: i18n.t(
-          "policies:software.complianceDashboard.policySwitchedOn",
-          { name: policy.name },
-        ),
+        // Here the second factor is asked for the change itself, not for arming.
+        friendly: (code) =>
+          code === "MFA_REQUIRED" ? i18n.t("errors:MFA_REQUIRED") : armInstallFriendly(code),
       });
+      // The policy is active either way; `warning` means its check was not scheduled.
+      showToast(
+        answer?.warning
+          ? {
+              type: "warning",
+              message: i18n.t(
+                "policies:software.complianceDashboard.policySwitchedOnNoCheck",
+                { name: policy.name },
+              ),
+            }
+          : {
+              type: "success",
+              message: i18n.t(
+                "policies:software.complianceDashboard.policySwitchedOn",
+                { name: policy.name },
+              ),
+            },
+      );
     } catch (err) {
       handleActionError(err, failed);
       return;

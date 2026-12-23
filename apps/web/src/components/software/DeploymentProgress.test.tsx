@@ -398,7 +398,7 @@ describe("DeploymentProgress", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Cancel Chrome Rollout?");
     expect(dialog).toHaveTextContent("2 devices have no result yet");
-    expect(dialog).toHaveTextContent(/already started .* is not stopped/i);
+    expect(dialog).toHaveTextContent(/already sent to a device .* is not stopped/i);
     expect(mutations).toEqual([]);
     fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));
     await waitFor(() =>
@@ -411,6 +411,31 @@ describe("DeploymentProgress", () => {
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),
     );
+  });
+
+  it("does not ask again by itself after the deployment ended under the open question", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let status = "pending";
+    routeFetch({
+      get detail() {
+        return status === "failed"
+          ? detailPayload("failed", { failed: 2, total: 2 })
+          : detailPayload("pending", { pending: 2, total: 2 });
+      },
+      onMutation: () => {
+        status = "pending";
+        return { data: {} };
+      },
+    });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel"));
+    await screen.findByRole("dialog");
+    status = "failed";
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEPLOYMENT_POLL_INTERVAL_MS); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("deployment-retry-failed"));
+    expect(await screen.findByTestId("deployment-cancel")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("hides Cancel once the deployment is terminal", async () => {

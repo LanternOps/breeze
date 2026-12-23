@@ -373,4 +373,22 @@ describe('Approve for ticked patches', () => {
     expect(await screen.findByText(/Approval status unknown/)).toBeInTheDocument();
     expect(showToast).not.toHaveBeenCalled();
   });
+
+  it('keeps what an earlier part of a large approval did when a later part gets no answer', async () => {
+    const many = Array.from({ length: 201 }, (_, i) => row(`p-${i}`, `Update ${i}`, 'pending'));
+    let call = 0;
+    serve(undefined, many, () => {
+      call += 1;
+      if (call === 2) throw new Error('offline');
+      return json({ approved: many.slice(0, 200).map((patch) => patch.id), failed: [] });
+    });
+    render(<PatchesPage />);
+    await screen.findAllByText('Update 0');
+    fireEvent.click(desktop().getByRole('button', { name: 'Select all patches' }));
+    fireEvent.click(await screen.findByTestId('patch-select-all-matching'));
+    fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
+    expect(await screen.findByText(/Approval status unknown/)).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '200 patches approved' });
+  });
 });

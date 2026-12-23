@@ -559,14 +559,23 @@ export default function PatchesPage() {
     };
     for (let i = 0; i < patchIds.length; i += BULK_APPROVE_BATCH_SIZE) {
       const batch = patchIds.slice(i, i + BULK_APPROVE_BATCH_SIZE);
-      // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
-      const response = await fetchWithAuth('/patches/bulk-approve', {
-        method: 'POST',
-        body: JSON.stringify({
-          patchIds: batch,
-          ringId: selectedRingId ?? undefined
-        })
-      });
+      let response: Response;
+      try {
+        // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
+        response = await fetchWithAuth('/patches/bulk-approve', {
+          method: 'POST',
+          body: JSON.stringify({
+            patchIds: batch,
+            ringId: selectedRingId ?? undefined
+          })
+        });
+      } catch (err) {
+        // The session is over and the page is on its way to /login.
+        if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
+        // No answer: this batch may have been applied or not.
+        console.error('[patches] bulk approval got no answer', err);
+        throw abortError(t('patchesPage.errors.approveUnknown'));
+      }
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
         // A 403 carries the API's reason (e.g. partner org access is not "all");

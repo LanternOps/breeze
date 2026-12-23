@@ -2042,12 +2042,13 @@
       "inactiveFailed": "The inactive policies could not be loaded",
       "noInactivePolicies": "No inactive policies.",
       "policyRowsNote": "Showing {{shown}} of {{total}} policies. The ones changed longest ago are not listed here.",
-      "switchOn": "Switch on",
-      "switchOnTitle": "Switch on {{name}}?",
+      "switchOn": "Activate",
+      "switchOnTitle": "Activate {{name}}?",
       "switchOnMessage": "The policy takes effect again, and its devices are checked against it.",
       "switchOnEnforces": "It enforces its rules, so software can be uninstalled or installed automatically.",
       "policySwitchedOn": "{{name}} is active again",
-      "failedToSwitchOnPolicy": "The policy could not be switched on"
+      "failedToSwitchOnPolicy": "The policy could not be activated",
+      "policySwitchedOnNoCheck": "{{name}} is active again, but its devices were not scheduled to be checked. Start the check from the list."
     },
     "deploymentList": {
       "running": "Running",
@@ -2852,7 +2853,7 @@
       "title": "Cancel {{name}}?",
       "waiting_one": "{{count}} device has no result yet. It will be shown as cancelled, and an install that has not been sent to it is not sent.",
       "waiting_other": "{{count}} devices have no result yet. They will be shown as cancelled, and installs that have not been sent to them are not sent.",
-      "started": "An install that already started on a device is not stopped: it runs to the end, and its result is not recorded here.",
+      "started": "An install that was already sent to a device or has started there is not stopped: it runs to the end, and its result is not recorded here.",
       "confirm": "Cancel deployment",
       "keep": "Keep deployment"
     }

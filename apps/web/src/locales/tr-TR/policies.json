@@ -2047,7 +2047,8 @@
       "switchOnMessage": "Politika yeniden geçerli olur ve cihazlarının uyumluluğu denetlenir.",
       "switchOnEnforces": "Kurallarını uygular; bu nedenle yazılımlar otomatik olarak kaldırılabilir veya kurulabilir.",
       "policySwitchedOn": "{{name}} yeniden etkin",
-      "failedToSwitchOnPolicy": "Politika etkinleştirilemedi"
+      "failedToSwitchOnPolicy": "Politika etkinleştirilemedi",
+      "policySwitchedOnNoCheck": "{{name}} yeniden etkin, ancak cihazlarının denetimi zamanlanmadı. Denetimi listeden başlatın."
     },
     "deploymentList": {
       "running": "Koşuyor",
@@ -2852,7 +2853,7 @@
       "title": "{{name}} iptal edilsin mi?",
       "waiting_one": "{{count}} cihazın henüz sonucu yok. İptal edildi olarak gösterilir ve henüz gönderilmemiş kurulum gönderilmez.",
       "waiting_other": "{{count}} cihazın henüz sonucu yok. İptal edildi olarak gösterilirler ve henüz gönderilmemiş kurulumlar gönderilmez.",
-      "started": "Bir cihazda zaten başlamış olan kurulum durdurulmaz: sonuna kadar çalışır ve sonucu burada kaydedilmez.",
+      "started": "Bir cihaza zaten gönderilmiş veya orada başlamış olan kurulum durdurulmaz: sonuna kadar çalışır ve sonucu burada kaydedilmez.",
       "confirm": "Dağıtımı iptal et",
       "keep": "Dağıtımı sürdür"
     }

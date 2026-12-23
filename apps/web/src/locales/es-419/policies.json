@@ -2047,7 +2047,8 @@
       "switchOnMessage": "La política vuelve a aplicarse y se comprueba si sus dispositivos la cumplen.",
       "switchOnEnforces": "Aplica sus reglas de forma obligatoria, por lo que se puede desinstalar o instalar software automáticamente.",
       "policySwitchedOn": "{{name}} está activa de nuevo",
-      "failedToSwitchOnPolicy": "No se pudo activar la política"
+      "failedToSwitchOnPolicy": "No se pudo activar la política",
+      "policySwitchedOnNoCheck": "{{name}} está activa de nuevo, pero no se programó la comprobación de sus dispositivos. Inicie la comprobación desde la lista."
     },
     "deploymentList": {
       "running": "En ejecución",
@@ -2852,7 +2853,7 @@
       "title": "¿Cancelar {{name}}?",
       "waiting_one": "{{count}} dispositivo aún no tiene resultado. Se mostrará como cancelado, y la instalación que no se le haya enviado no se enviará.",
       "waiting_other": "{{count}} dispositivos aún no tienen resultado. Se mostrarán como cancelados, y las instalaciones que no se les hayan enviado no se enviarán.",
-      "started": "Una instalación que ya comenzó en un dispositivo no se detiene: continúa hasta el final y su resultado no se registra aquí.",
+      "started": "Una instalación que ya se envió a un dispositivo o que ya comenzó en él no se detiene: continúa hasta el final y su resultado no se registra aquí.",
       "confirm": "Cancelar implementación",
       "keep": "Mantener implementación"
     }

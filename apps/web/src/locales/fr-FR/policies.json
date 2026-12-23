@@ -2047,7 +2047,8 @@
       "switchOnMessage": "La politique s’applique de nouveau, et la conformité de ses appareils est vérifiée.",
       "switchOnEnforces": "Elle impose ses règles : des logiciels peuvent donc être désinstallés ou installés automatiquement.",
       "policySwitchedOn": "{{name}} est de nouveau active",
-      "failedToSwitchOnPolicy": "Impossible d’activer la politique"
+      "failedToSwitchOnPolicy": "Impossible d’activer la politique",
+      "policySwitchedOnNoCheck": "{{name}} est de nouveau active, mais la vérification de ses appareils n’a pas été planifiée. Lancez la vérification depuis la liste."
     },
     "deploymentList": {
       "running": "En cours",
@@ -2265,13 +2266,13 @@
       },
       "askedPackage": {
         "title": "« {{name}} » n’a pas été sélectionné",
-        "titleNoName": "Le logiciel que vous avez choisi n’a pas été sélectionné",
+        "titleNoName": "Le paquet que vous avez choisi n’a pas été sélectionné",
         "notFound": "Il ne figure pas dans le catalogue de logiciels.",
         "unread": "Il n’a pas pu être chargé ; on ne sait donc pas s’il peut être installé.",
         "versionsUnread": "Ses versions n’ont pas pu être chargées ; on ne sait donc pas s’il peut être installé.",
         "noVersion": "Il n’a aucune version pouvant être installée.",
         "oneOrganization": "Il appartient à une seule organisation, et un déploiement de flotte n’installe que les paquets de votre compte partenaire.",
-        "pickOne": "Choisissez dans la liste le logiciel à déployer."
+        "pickOne": "Choisissez dans la liste le paquet à déployer."
       },
       "windowTargetNote": "Le déploiement vise les appareils choisis dans cet assistant ; seuls les horaires de la fenêtre sont utilisés.",
       "organization": "Organisation",
@@ -2852,7 +2853,7 @@
       "title": "Annuler {{name}} ?",
       "waiting_one": "{{count}} appareil n’a pas encore de résultat. Il sera affiché comme annulé, et une installation qui ne lui a pas été envoyée ne le sera pas.",
       "waiting_other": "{{count}} appareils n’ont pas encore de résultat. Ils seront affichés comme annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",
-      "started": "Une installation déjà commencée sur un appareil n’est pas arrêtée : elle va jusqu’au bout et son résultat n’est pas enregistré ici.",
+      "started": "Une installation déjà envoyée à un appareil, ou déjà commencée sur celui-ci, n’est pas arrêtée : elle va jusqu’au bout et son résultat n’est pas enregistré ici.",
       "confirm": "Annuler le déploiement",
       "keep": "Conserver le déploiement"
     }
