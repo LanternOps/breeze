@@ -252,6 +252,18 @@ describe("DeploymentList", () => {
     expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Nothing was cancelled: the deployment had already ended." });
   });
 
+  it("does not speak of started installs when all of them have ended, some of them cancelled before", async () => {
+    // The server still calls this mix in progress.
+    const mixed = { ...DEP_PENDING, status: "in_progress", counts: counts({ completed: 3, cancelled: 1 }) };
+    const { counts: before } = mixed;
+    fetchMock.mockImplementation(async (url: string) =>
+      jsonResponse(url.includes("/cancel") ? { data: mixed, cancelledQueuedCommands: 0 } : listPayload([{ ...DEP_PENDING, counts: before }])));
+    render(<DeploymentList />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel-dep-2"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Nothing was cancelled: the deployment had already ended." }));
+  });
+
   it("says so when every install that is left had already started", async () => {
     const running = { ...DEP_PENDING, status: "in_progress", counts: counts({ inProgress: 3, completed: 1 }) };
     await cancelWith(() => jsonResponse({ data: running, cancelledQueuedCommands: 0 }), running);
@@ -260,6 +272,8 @@ describe("DeploymentList", () => {
 
   it.each<[string, () => Response | Promise<Response>]>([
     ["the connection is lost", () => Promise.reject(new Error("offline"))],
+    ["a gateway answers with a page and status 200", () => ({ ok: true, status: 200, json: async () => { throw new Error("html"); } }) as unknown as Response],
+    ["the answer has no counts", () => jsonResponse({ data: {} })],
     ["a gateway answers", () => ({ ok: false, status: 504, json: async () => { throw new Error("html"); } }) as unknown as Response],
   ])("says that the result is not known when %s, and reads the list again", async (_name, answer) => {
     await cancelWith(answer);

@@ -2868,19 +2868,22 @@
       "notKnown": "Sunucu yanıt vermedi; bu nedenle dağıtımın iptal edilip edilmediği bilinmiyor. Durumu yeniden okunuyor."
     },
     "switchOnPolicy": {
-      "forAll": "İş ortağınızın altındaki tüm kuruluşların, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
-      "forOrganization": "{{name}} kuruluşunun, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
-      "forItsOrganization": "Kendi kuruluşunun, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
+      "forAll": "Başka bir yazılım ilkesi öncelikli olmadıkça, iş ortağınızın altındaki tüm kuruluşların, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
+      "forOrganization": "Başka bir yazılım ilkesi öncelikli olmadıkça, {{name}} kuruluşunun, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
+      "forItsOrganization": "Başka bir yazılım ilkesi öncelikli olmadıkça, ait olduğu kuruluşun, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
       "uninstallsListed": "Listesindeki yazılımları otomatik olarak kaldırır.",
       "uninstallsNotListed": "Listesinde olmayan tüm yazılımları otomatik olarak kaldırır.",
       "uninstallsMarked": "Listesinde “Bulunduğunda kaldır” olarak işaretlenen yazılımları otomatik olarak kaldırır.",
       "installs": "Listesindeki, bir pakete bağlı eksik yazılımları otomatik olarak kurar.",
       "onlyReports": "Yalnızca bildirir: hiçbir şeyi otomatik olarak kaldırmaz veya kurmaz.",
       "startsAtOnce": "Bu, etkinleştirmenin hemen ardından yapılan ilk denetimle başlar.",
-      "startsAfter_one": "Bu, bir denetim ilk kez değiştirilecek bir şey bulduktan {{count}} saat sonra başlar.",
-      "startsAfter_other": "Bu, bir denetim ilk kez değiştirilecek bir şey bulduktan {{count}} saat sonra başlar.",
+      "startsAfter_one": "Bu, bir denetim ilk kez değiştirilecek bir şey bulduktan {{count}} saat sonra başlar. Daha önceki bir denetim bunu zaten bulduysa bu daha erken olabilir.",
+      "startsAfter_other": "Bu, bir denetim ilk kez değiştirilecek bir şey bulduktan {{count}} saat sonra başlar. Daha önceki bir denetim bunu zaten bulduysa bu daha erken olabilir.",
       "alreadyActive": "{{name}} zaten etkin.",
-      "couldNotRead": "{{name}} yeniden okunamadı, bu nedenle etkinleştirilmedi. Tekrar deneyin."
+      "couldNotRead": "{{name}} yeniden okunamadı, bu nedenle etkinleştirilmedi. Tekrar deneyin.",
+      "versionLimits": "Listesindeki sınırların dışında kalan bir sürüm listede yok sayılır.",
+      "approvesRequests": "Listesindeki programları yönetici olarak çalıştırma isteklerini otomatik olarak onaylar.",
+      "deniesRequests": "Listesindeki programları yönetici olarak çalıştırma isteklerini otomatik olarak reddeder."
     }
   },
   "policyRecord": {

@@ -2868,19 +2868,22 @@
       "notKnown": "Le serveur n’a pas répondu ; on ne sait donc pas si le déploiement a été annulé. Son état est relu."
     },
     "switchOnPolicy": {
-      "forAll": "Elle s’applique aux appareils de toutes les organisations de votre partenaire auxquels une politique de configuration l’attribue.",
-      "forOrganization": "Elle s’applique aux appareils de {{name}} auxquels une politique de configuration l’attribue.",
-      "forItsOrganization": "Elle s’applique aux appareils de son organisation auxquels une politique de configuration l’attribue.",
+      "forAll": "Elle s’applique aux appareils de toutes les organisations de votre partenaire auxquels une politique de configuration l’attribue, sauf si une autre stratégie logicielle l’emporte.",
+      "forOrganization": "Elle s’applique aux appareils de {{name}} auxquels une politique de configuration l’attribue, sauf si une autre stratégie logicielle l’emporte.",
+      "forItsOrganization": "Elle s’applique aux appareils de son organisation auxquels une politique de configuration l’attribue, sauf si une autre stratégie logicielle l’emporte.",
       "uninstallsListed": "Elle désinstalle automatiquement les logiciels de sa liste.",
       "uninstallsNotListed": "Elle désinstalle automatiquement tous les logiciels qui ne figurent pas sur sa liste.",
       "uninstallsMarked": "Elle désinstalle automatiquement les logiciels marqués « Désinstaller si détectée » sur sa liste.",
       "installs": "Elle installe automatiquement les logiciels manquants de sa liste qui sont liés à un paquet.",
       "onlyReports": "Elle ne fait que signaler : elle ne désinstalle et n’installe rien automatiquement.",
       "startsAtOnce": "Cela commence dès la première vérification, juste après l’activation.",
-      "startsAfter_one": "Cela commence {{count}} heure après qu’une vérification a trouvé pour la première fois quelque chose à modifier.",
-      "startsAfter_other": "Cela commence {{count}} heures après qu’une vérification a trouvé pour la première fois quelque chose à modifier.",
+      "startsAfter_one": "Cela commence {{count}} heure après qu’une vérification a trouvé pour la première fois quelque chose à modifier. Si une vérification antérieure l’a déjà trouvé, cela peut être plus tôt.",
+      "startsAfter_other": "Cela commence {{count}} heures après qu’une vérification a trouvé pour la première fois quelque chose à modifier. Si une vérification antérieure l’a déjà trouvé, cela peut être plus tôt.",
       "alreadyActive": "{{name}} est déjà active.",
-      "couldNotRead": "{{name}} n’a pas pu être relue et n’a donc pas été activée. Réessayez."
+      "couldNotRead": "{{name}} n’a pas pu être relue et n’a donc pas été activée. Réessayez.",
+      "versionLimits": "Une version hors des limites de sa liste est considérée comme absente de la liste.",
+      "approvesRequests": "Elle approuve automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste.",
+      "deniesRequests": "Elle refuse automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste."
     }
   },
   "policyRecord": {

@@ -2868,19 +2868,22 @@
       "notKnown": "El servidor no respondió, por lo que no se sabe si la implementación se canceló. Su estado se vuelve a leer."
     },
     "switchOnPolicy": {
-      "forAll": "Se aplica a los dispositivos de todas las organizaciones de su partner a los que una política de configuración la asigna.",
-      "forOrganization": "Se aplica a los dispositivos de {{name}} a los que una política de configuración la asigna.",
-      "forItsOrganization": "Se aplica a los dispositivos de su organización a los que una política de configuración la asigna.",
+      "forAll": "Se aplica a los dispositivos de todas las organizaciones de su partner a los que una política de configuración la asigna, salvo que allí prevalezca otra política de software.",
+      "forOrganization": "Se aplica a los dispositivos de {{name}} a los que una política de configuración la asigna, salvo que allí prevalezca otra política de software.",
+      "forItsOrganization": "Se aplica a los dispositivos de la organización a la que pertenece y a los que una política de configuración la asigna, salvo que allí prevalezca otra política de software.",
       "uninstallsListed": "Desinstala automáticamente el software de su lista.",
       "uninstallsNotListed": "Desinstala automáticamente todo el software que no está en su lista.",
       "uninstallsMarked": "Desinstala automáticamente el software marcado como «Desinstalar al encontrar» en su lista.",
       "installs": "Instala automáticamente el software de su lista que falta y que está vinculado a un paquete.",
       "onlyReports": "Solo informa: no desinstala ni instala nada automáticamente.",
       "startsAtOnce": "Esto empieza con la primera comprobación, justo después de activarla.",
-      "startsAfter_one": "Esto empieza {{count}} hora después de que una comprobación encuentre por primera vez algo que cambiar.",
-      "startsAfter_other": "Esto empieza {{count}} horas después de que una comprobación encuentre por primera vez algo que cambiar.",
+      "startsAfter_one": "Esto empieza {{count}} hora después de que una comprobación encuentre por primera vez algo que cambiar. Si una comprobación anterior ya lo encontró, puede ser antes.",
+      "startsAfter_other": "Esto empieza {{count}} horas después de que una comprobación encuentre por primera vez algo que cambiar. Si una comprobación anterior ya lo encontró, puede ser antes.",
       "alreadyActive": "{{name}} ya está activa.",
-      "couldNotRead": "No se pudo volver a leer {{name}}, por lo que no se activó. Inténtelo de nuevo."
+      "couldNotRead": "No se pudo volver a leer {{name}}, por lo que no se activó. Inténtelo de nuevo.",
+      "versionLimits": "Una versión fuera de los límites de su lista cuenta como si no estuviera en la lista.",
+      "approvesRequests": "Aprueba automáticamente las solicitudes para ejecutar como administrador los programas de su lista.",
+      "deniesRequests": "Rechaza automáticamente las solicitudes para ejecutar como administrador los programas de su lista."
     }
   },
   "policyRecord": {

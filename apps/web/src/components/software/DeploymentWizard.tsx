@@ -391,7 +391,13 @@ export default function DeploymentWizard({
   // from then on none is chosen for them.
   const pickedByPersonRef = useRef(false);
   // A package that person had chosen and that can no longer be deployed.
-  const [takenOutPackage, setTakenOutPackage] = useState<{ name: string; problem: "notFound" | "oneOrganization" } | null>(null);
+  const [takenOutPackage, setTakenOutPackage] = useState<{
+    id: string;
+    name: string;
+    problem: "notFound" | "unread" | "oneOrganization";
+  } | null>(null);
+  const takenOutPackageRef = useRef(takenOutPackage);
+  takenOutPackageRef.current = takenOutPackage;
   // Why the package the wizard was opened from is not among the rows that were read.
   const [askedPackageMissing, setAskedPackageMissing] = useState<"notFound" | "unread" | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string>("");
@@ -485,6 +491,7 @@ export default function DeploymentWizard({
       setLoadError(null);
       const catalogResponse = await fetchWithAuth("/software/catalog");
       let normalizedCatalog: SoftwareOption[] = [];
+      let keptMissing: "notFound" | "unread" | null = null;
       if (!catalogResponse.ok) {
         const failure = loadErrorFromStatus(catalogResponse.status, await catalogResponse.json().catch(() => null));
         if (outdated()) return;
@@ -512,6 +519,25 @@ export default function DeploymentWizard({
           }
           if (asked.status === "found") catalogRows.unshift(asked.row);
           else missing = asked.status;
+        }
+        // The same goes for the package the person chose, and for one that was
+        // taken out only because it could not be read: Retry brings it back.
+        const lost = takenOutPackageRef.current;
+        const keepId = pickedByPersonRef.current
+          ? selectedSoftwareIdRef.current || (lost?.problem === "unread" ? lost.id : "")
+          : "";
+        if (keepId && !catalogRows.some((row) => (row as Record<string, unknown>).id === keepId)) {
+          if (keepId === initialCatalogId) keptMissing = missing;
+          else {
+            const kept = await readAskedPackage(keepId);
+            if (outdated()) return;
+            if (kept.status === "sessionEnded") {
+              redirecting = true;
+              return;
+            }
+            if (kept.status === "found") catalogRows.unshift(kept.row);
+            else keptMissing = kept.status;
+          }
         }
         // Versions and package-manager install methods are fetched in parallel:
         // a manager-linked item has zero versions but is still deployable.
@@ -581,11 +607,21 @@ export default function DeploymentWizard({
       const chosenId = selectedSoftwareIdRef.current;
       if (chosenId && !normalizedCatalog.some((item) => item.id === chosenId)) {
         if (pickedByPersonRef.current) {
-          setTakenOutPackage({ name: selectedSoftwareNameRef.current, problem: "notFound" });
+          setTakenOutPackage({ id: chosenId, name: selectedSoftwareNameRef.current, problem: keptMissing ?? "notFound" });
           setActiveStepIndex(0);
         }
         setSelectedSoftwareId("");
         setSelectedVersionId("");
+      } else if (!chosenId && takenOutPackageRef.current?.problem === "unread") {
+        const { id, name } = takenOutPackageRef.current;
+        const back = normalizedCatalog.find((item) => item.id === id);
+        if (back) {
+          setTakenOutPackage(null);
+          setSelectedSoftwareId(id);
+          setSelectedVersionId(defaultVersionIdOf(back));
+        } else {
+          setTakenOutPackage({ id, name, problem: keptMissing ?? "notFound" });
+        }
       } else if (!chosenId && !pickedByPersonRef.current) {
         const start = startingPackage(normalizedCatalog, initialCatalogId, fleetActive);
         if (start) {
@@ -657,7 +693,7 @@ export default function DeploymentWizard({
     setSelectedVersionId(defaultVersionIdOf(replacement));
     if (pickedByPersonRef.current) {
       // Back to the first step, where the notice is and another one is picked.
-      setTakenOutPackage({ name: selectedSoftware.name, problem: "oneOrganization" });
+      setTakenOutPackage({ id: selectedSoftware.id, name: selectedSoftware.name, problem: "oneOrganization" });
       setActiveStepIndex(0);
     }
   }, [fleetActive, initialCatalogId, selectedSoftware, softwareOptions]);
@@ -1816,7 +1852,7 @@ export default function DeploymentWizard({
       );
     }
     const chosenTargetList = chosenTarget && (
-      <ChosenTargets target={chosenTarget} orgId={orgScope.scope === "org" ? orgScope.orgId : null} />
+      <ChosenTargets target={chosenTarget} org={orgScope.scope === "org" ? { id: orgScope.orgId, name: orgScope.org?.name } : null} />
     );
     return (
       <div className="space-y-4">

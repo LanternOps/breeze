@@ -137,11 +137,13 @@ describe('DeploymentWizard review step', () => {
     });
     const targets = await reviewAdvanced({ type: 'filter', filter: { operator: 'AND', conditions: [
       { field: 'hostname', operator: 'contains', value: 'lab' }, { field: 'siteId', operator: 'equals', value: 's1' },
+      { field: 'orgId', operator: 'equals', value: ORG },
     ] } });
-    await waitFor(() => expect(within(targets).getAllByRole('listitem')).toHaveLength(2));
-    const [host, site] = within(targets).getAllByRole('listitem');
+    await waitFor(() => expect(within(targets).getAllByRole('listitem')).toHaveLength(3));
+    const [host, site, org] = within(targets).getAllByRole('listitem');
     expect(host).toHaveTextContent(/hostname contains lab/i);
     expect(site).toHaveTextContent(/site .*Main Office/i);
+    expect(org).toHaveTextContent(/organization .*Acme/i);
     expect(targets).toHaveTextContent('All of these must apply:');
   });
 

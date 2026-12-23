@@ -31,17 +31,17 @@ const PARTNER_GROUPS_URL = "/device-groups?ownerScope=partner";
  * The review step's list of what was chosen: each device, group or filter
  * condition by name. A long list scrolls; nothing of it is left out.
  */
-export function ChosenTargets({ target, orgId }: { target: ChosenTarget; orgId: string | null }) {
+export function ChosenTargets({ target, org }: { target: ChosenTarget; org: { id: string; name?: string } | null }) {
   const { t } = useTranslation("policies");
-  const org = orgId ? encodeURIComponent(orgId) : null;
+  const orgId = org ? encodeURIComponent(org.id) : null;
   const partnerWide = target.type === "groups" && target.partnerWide;
   const needsGroups = target.type === "groups" || (target.type === "filter" && filterUses(target.filter, "groupId"));
   const needsSites = target.type === "filter" && filterUses(target.filter, "siteId");
   const groups = useRead(
-    !needsGroups ? null : partnerWide ? PARTNER_GROUPS_URL : org ? `/device-groups?orgId=${org}` : "/device-groups",
+    !needsGroups ? null : partnerWide ? PARTNER_GROUPS_URL : orgId ? `/device-groups?orgId=${orgId}` : "/device-groups",
     readGroups,
   );
-  const sites = useRead(needsSites ? (org ? `/orgs/sites?organizationId=${org}` : "/orgs/sites") : null, (url, signal) =>
+  const sites = useRead(needsSites ? (orgId ? `/orgs/sites?organizationId=${orgId}` : "/orgs/sites") : null, (url, signal) =>
     fetchAllSites<Named>(url, { signal }),
   );
 
@@ -56,7 +56,11 @@ export function ChosenTargets({ target, orgId }: { target: ChosenTarget; orgId: 
     target.type === "filter"
       ? reading || failed
         ? []
-        : describeFilterConditions(target.filter, undefined, { groups: groups.data ?? undefined, sites: sites.data ?? undefined })
+        : describeFilterConditions(target.filter, undefined, {
+            groups: groups.data ?? undefined,
+            sites: sites.data ?? undefined,
+            orgs: org?.name ? [{ id: org.id, name: org.name }] : undefined,
+          })
       : target.ids.flatMap((id) => names.get(id) ?? []).sort((a, b) => a.localeCompare(b));
   const unnamed = target.type === "filter" || reading || failed ? 0 : target.ids.length - items.length;
   const retry = () => {

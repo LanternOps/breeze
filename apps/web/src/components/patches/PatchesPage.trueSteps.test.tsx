@@ -334,6 +334,7 @@ describe('Decline for ticked patches', () => {
     ['a gateway that answers 502', () => json({}, 502)],
     ['a gateway that answers 503', () => json({}, 503)],
     ['a gateway that answers 504', () => json({}, 504)],
+    ['a gateway that answers 524', () => json({}, 524)],
   ])('stops after three requests in a row without an answer (%s), and counts the ones that were not sent', async (_name, noAnswer) => {
     await declineMany((id) => (id === 'p-1' ? json({ id, status: 'declined' }) : noAnswer()));
     expect(await screen.findByText(/^Declined: 1\. Failed: 0\. No answer, so not known: 3\. Not sent: 2\. Stopped because/)).toBeInTheDocument();

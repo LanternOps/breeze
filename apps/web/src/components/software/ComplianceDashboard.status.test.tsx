@@ -157,7 +157,7 @@ describe('Policies tab: which policies are listed', () => {
     ['single rules that uninstall', enforced({ rules: { software: [{ name: 'Tool', autoRemove: true }, { name: 'Other' }] }, remediationOptions: null }),
       ['It automatically uninstalls the software marked “Uninstall when found” on its list.', NOW], [/installs missing/]],
     ['an allowlist that installs', enforced({ mode: 'allowlist', rules: { software: linked }, remediationOptions: { autoInstall: true, gracePeriod: 1 } }),
-      ['It automatically installs missing software on its list that is linked to a package.', 'This starts 1 hour after a check first finds something to change.'], [/uninstalls/]],
+      ['It automatically installs missing software on its list that is linked to a package.', 'This starts 1 hour after a check first finds something to change. If an earlier check found it already, that can be sooner.'], [/uninstalls/]],
     ['both', enforced({ mode: 'allowlist', rules: { software: linked }, remediationOptions: { autoInstall: true, autoUninstall: true, gracePeriod: 24 } }),
       ['It automatically uninstalls all software that is not on its list.', 'It automatically installs missing software', 'This starts 24 hours after a check first finds something to change.'], [/only reports/]],
   ])('says what starts and when for %s', async (_name, over, shown, hidden) => {
@@ -180,13 +180,54 @@ describe('Policies tab: which policies are listed', () => {
     expect(dialog).not.toHaveTextContent(/This starts/);
   });
 
+  const programs = { software: [], executable: [{ name: 'Setup' }] };
+  it.each<[string, Record<string, unknown>, string | null]>([
+    ['approves', { mode: 'allowlist', rules: programs }, 'It automatically approves requests to run the programs on its list as administrator.'],
+    ['denies', { mode: 'blocklist', rules: programs }, 'It automatically denies requests to run the programs on its list as administrator.'],
+    ['leaves alone, being audit only,', { mode: 'audit', rules: programs }, null],
+  ])('says that a policy %s administrator requests, also without enforcement', async (_name, over, text) => {
+    const dialog = await question(over);
+    if (text) {
+      expect(dialog).toHaveTextContent(text);
+      expect(dialog).not.toHaveTextContent('It only reports');
+      expect(dialog).not.toHaveTextContent(/This starts/);
+    } else {
+      expect(dialog).toHaveTextContent('It only reports');
+      expect(dialog).not.toHaveTextContent(/as administrator/);
+    }
+  });
+
+  it('says that another version counts as not on the list when a rule limits the version', async () => {
+    const dialog = await question(enforced({ mode: 'allowlist', rules: { software: [{ name: 'Tool', minVersion: '2.0' }] }, remediationOptions: { autoUninstall: true } }));
+    expect(dialog).toHaveTextContent('A version outside the limits on its list counts as not on the list.');
+  });
+
+  it('does not put the question over a form that was opened during the read', async () => {
+    let answer!: (response: Response) => void;
+    one = () => new Promise<Response>((resolve) => { answer = resolve; });
+    render(<ComplianceDashboard />);
+    await choose('inactive');
+    const button = await screen.findByTestId('policy-switch-on-pol-off');
+    button.focus();
+    fireEvent.click(button);
+    // It keeps the focus while the policy is read, and a second press reads nothing more.
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(button);
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/software-policies/pol-off')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /create policy/i }));
+    answer(json({ data: OFF }));
+    await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'false'));
+    expect(screen.queryByTestId('confirm-switch-on-policy')).toBeNull();
+  });
+
   it('names the organization it applies to, or says all organizations of the partner', async () => {
-    expect(await question({})).toHaveTextContent('It applies to the devices of Acme that a configuration policy assigns it to.');
+    expect(await question({})).toHaveTextContent('It applies to the devices of Acme that a configuration policy assigns it to, unless another software policy wins there.');
   });
 
   it('says that a partner-wide policy applies to all organizations', async () => {
     expect(await question({ orgId: null, partnerId: 'p-1' })).toHaveTextContent(
-      'It applies to the devices of all organizations under your partner that a configuration policy assigns it to.');
+      'It applies to the devices of all organizations under your partner that a configuration policy assigns it to, unless another software policy wins there.');
   });
 
   it('describes the policy as it is now, not as it was listed', async () => {

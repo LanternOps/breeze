@@ -22,7 +22,7 @@ export function SwitchOnPolicyDialog({
   onConfirm: () => void;
 }) {
   const { t } = useTranslation("policies");
-  const { uninstalls, installs, afterHours } = softwarePolicyChanges(policy);
+  const { uninstalls, installs, afterHours, limitsVersions, administratorRequests } = softwarePolicyChanges(policy);
   const lines = [
     policy.orgId === null
       ? t("software.switchOnPolicy.forAll")
@@ -34,9 +34,17 @@ export function SwitchOnPolicyDialog({
   if (uninstalls === "notListed") lines.push(t("software.switchOnPolicy.uninstallsNotListed"));
   if (uninstalls === "marked") lines.push(t("software.switchOnPolicy.uninstallsMarked"));
   if (installs) lines.push(t("software.switchOnPolicy.installs"));
-  if (!uninstalls && !installs) lines.push(t("software.switchOnPolicy.onlyReports"));
-  else if (afterHours > 0) lines.push(t("software.switchOnPolicy.startsAfter", { count: afterHours }));
-  else lines.push(t("software.switchOnPolicy.startsAtOnce"));
+  if (uninstalls || installs) {
+    if (limitsVersions) lines.push(t("software.switchOnPolicy.versionLimits"));
+    lines.push(
+      afterHours > 0
+        ? t("software.switchOnPolicy.startsAfter", { count: afterHours })
+        : t("software.switchOnPolicy.startsAtOnce"),
+    );
+  }
+  if (administratorRequests === "approves") lines.push(t("software.switchOnPolicy.approvesRequests"));
+  if (administratorRequests === "denies") lines.push(t("software.switchOnPolicy.deniesRequests"));
+  if (!uninstalls && !installs && !administratorRequests) lines.push(t("software.switchOnPolicy.onlyReports"));
 
   return (
     <ConfirmDialog

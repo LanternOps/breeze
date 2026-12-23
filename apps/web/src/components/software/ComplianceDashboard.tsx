@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Layers,
   AlertTriangle,
@@ -78,6 +78,8 @@ type Policy = {
       autoRemove?: boolean;
     }>;
     allowUnknown?: boolean;
+    // Not shown in the editor: programs whose administrator requests the policy answers.
+    executable?: unknown[];
   };
   isActive: boolean;
   enforceMode: boolean;
@@ -753,11 +755,14 @@ export default function ComplianceDashboard({
   // refuses arming: with a code that says what is missing.
   const [switchOnPolicy, setSwitchOnPolicy] = useState<Policy | null>(null);
   const [switchingOn, setSwitchingOn] = useState(false);
-  const [readingToSwitchOn, setReadingToSwitchOn] = useState(false);
+  const [readingToSwitchOn, setReadingToSwitchOn] = useState<string | null>(null);
+  const modalModeRef = useRef(modalMode);
+  modalModeRef.current = modalMode;
   // The question says what the policy does, so the policy is read first: the
   // row can be older than what would take effect.
   const askToSwitchOn = async (policy: Policy) => {
-    setReadingToSwitchOn(true);
+    if (readingToSwitchOn !== null) return;
+    setReadingToSwitchOn(policy.id);
     try {
       const body = await readBody<{ data?: Policy | null } | null>(
         await fetchWithAuth(`/software-policies/${policy.id}`),
@@ -772,7 +777,8 @@ export default function ComplianceDashboard({
         await refresh();
         return;
       }
-      setSwitchOnPolicy(latest);
+      // A form or question that was opened during the read stays the only one.
+      if (modalModeRef.current === "closed") setSwitchOnPolicy(latest);
     } catch (err) {
       // Null: the session ended, and the redirect to the login page takes over.
       if (loadErrorFromThrown(err) === null) return;
@@ -781,7 +787,7 @@ export default function ComplianceDashboard({
         message: i18n.t("policies:software.switchOnPolicy.couldNotRead", { name: policy.name }),
       });
     } finally {
-      setReadingToSwitchOn(false);
+      setReadingToSwitchOn(null);
     }
   };
   const handleSwitchOn = async (policy: Policy) => {
@@ -1191,8 +1197,10 @@ export default function ComplianceDashboard({
                           type="button"
                           data-testid={`policy-switch-on-${policy.id}`}
                           onClick={() => void askToSwitchOn(policy)}
-                          disabled={readingToSwitchOn}
-                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                          // Not `disabled`: the button would lose the focus the question returns to it.
+                          aria-disabled={readingToSwitchOn !== null}
+                          aria-busy={readingToSwitchOn === policy.id}
+                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                         >
                           <Power className="h-4 w-4" aria-hidden="true" />
                           {i18n.t("policies:software.complianceDashboard.switchOn")}

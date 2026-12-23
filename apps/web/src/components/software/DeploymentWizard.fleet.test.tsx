@@ -158,6 +158,47 @@ describe('DeploymentWizard fleet mode', () => {
     expect(screen.queryByTestId('deployment-asked-package-notice')).toBeNull();
   });
 
+  it.each([
+    ['keeps a chosen package that the list no longer holds but that still exists', () => res({ data: CATALOG[0] }), null],
+    ['takes out a chosen package that is gone', () => res({}, 404), /not in the software catalog/i],
+    ['takes out a chosen package that cannot be read again, without calling it gone', () => res({}, 500), /could not be loaded/i],
+  ])('%s', async (_name, byId, notice) => {
+    h.fleet = { eligible: true, active: false };
+    const view = render(<DeploymentWizard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Partner Pkg/ }));
+    fetchMock.mockImplementation((url: string) => Promise.resolve(
+      url === '/software/catalog' ? res({ data: [] }) : url === '/software/catalog/cat-partner' ? byId() : route(url)));
+    h.fleet = { eligible: true, active: true };
+    view.rerender(<DeploymentWizard />);
+    if (!notice) {
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/software/catalog/cat-partner'));
+      await waitFor(() => expect(screen.getAllByText('Partner Pkg').length).toBeGreaterThan(1));
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+      return;
+    }
+    const shown = await screen.findByTestId('deployment-asked-package-notice');
+    expect(shown).toHaveTextContent('“Partner Pkg” is no longer selected');
+    expect(shown).toHaveTextContent(notice);
+  });
+
+  it('brings back a chosen package that could not be read, once Retry reads it', async () => {
+    h.fleet = { eligible: true, active: false };
+    const view = render(<DeploymentWizard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Partner Pkg/ }));
+    let broken = true;
+    fetchMock.mockImplementation((url: string) => Promise.resolve(
+      url === '/software/catalog' ? res({ data: [] })
+        : url === '/software/catalog/cat-partner' ? (broken ? res({}, 500) : res({ data: CATALOG[0] })) : route(url)));
+    h.fleet = { eligible: true, active: true };
+    view.rerender(<DeploymentWizard />);
+    await screen.findByTestId('deployment-asked-package-notice');
+    broken = false;
+    fireEvent.click(screen.getByTestId('deployment-asked-package-retry'));
+    await waitFor(() => expect(screen.getAllByText('Partner Pkg').length).toBeGreaterThan(1));
+    expect(screen.queryByTestId('deployment-asked-package-notice')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
   it('a package the wizard preselected and nobody accepted still gives way to one that fits', async () => {
     h.fleet = { eligible: true, active: false };
     fetchMock.mockImplementation((url: string) => Promise.resolve(url === '/software/catalog' ? res({ data: [...CATALOG].reverse() }) : route(url)));

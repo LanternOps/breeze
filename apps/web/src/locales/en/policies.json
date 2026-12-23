@@ -2868,19 +2868,22 @@
       "notKnown": "The server did not answer, so it is not known whether the deployment was cancelled. Its status is read again."
     },
     "switchOnPolicy": {
-      "forAll": "It applies to the devices of all organizations under your partner that a configuration policy assigns it to.",
-      "forOrganization": "It applies to the devices of {{name}} that a configuration policy assigns it to.",
-      "forItsOrganization": "It applies to the devices of its organization that a configuration policy assigns it to.",
+      "forAll": "It applies to the devices of all organizations under your partner that a configuration policy assigns it to, unless another software policy wins there.",
+      "forOrganization": "It applies to the devices of {{name}} that a configuration policy assigns it to, unless another software policy wins there.",
+      "forItsOrganization": "It applies to the devices of its organization that a configuration policy assigns it to, unless another software policy wins there.",
       "uninstallsListed": "It automatically uninstalls the software on its list.",
       "uninstallsNotListed": "It automatically uninstalls all software that is not on its list.",
       "uninstallsMarked": "It automatically uninstalls the software marked “Uninstall when found” on its list.",
       "installs": "It automatically installs missing software on its list that is linked to a package.",
       "onlyReports": "It only reports: it uninstalls and installs nothing automatically.",
       "startsAtOnce": "This starts with the first check, right after you activate it.",
-      "startsAfter_one": "This starts {{count}} hour after a check first finds something to change.",
-      "startsAfter_other": "This starts {{count}} hours after a check first finds something to change.",
+      "startsAfter_one": "This starts {{count}} hour after a check first finds something to change. If an earlier check found it already, that can be sooner.",
+      "startsAfter_other": "This starts {{count}} hours after a check first finds something to change. If an earlier check found it already, that can be sooner.",
       "alreadyActive": "{{name}} is already active.",
-      "couldNotRead": "{{name}} could not be read again, so it was not activated. Try again."
+      "couldNotRead": "{{name}} could not be read again, so it was not activated. Try again.",
+      "versionLimits": "A version outside the limits on its list counts as not on the list.",
+      "approvesRequests": "It automatically approves requests to run the programs on its list as administrator.",
+      "deniesRequests": "It automatically denies requests to run the programs on its list as administrator."
     }
   },
   "policyRecord": {

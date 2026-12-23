@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { isGatewayStatus } from '@/lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { Layers, FileCog, BarChart3, Plus, Loader2, RefreshCw, ClipboardList, Factory, PackageX, PauseCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -118,8 +119,6 @@ const PATCH_FETCH_MAX_PAGES = 25;
 const BULK_APPROVE_BATCH_SIZE = 200;
 /** A bulk decline stops after this many requests in a row without an answer. */
 const MAX_UNANSWERED_DECLINES = 3;
-/** What a gateway answers in place of the server: the request may have been carried out or not. */
-const isGatewayAnswer = (status: number) => status === 502 || status === 503 || status === 504;
 
 interface LinkedPolicy { id: string; name: string; orgId: string | null }
 
@@ -583,7 +582,8 @@ export default function PatchesPage() {
       }
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        if (isGatewayAnswer(response.status)) throw abortError(t('patchesPage.errors.approveUnknown'));
+        // A gateway answered in place of the server: the batch may have been applied or not.
+        if (isGatewayStatus(response.status)) throw abortError(t('patchesPage.errors.approveUnknown'));
         // A 403 carries the API's reason (e.g. partner org access is not "all");
         // show it instead of the generic failure so the user knows it is a permission gap.
         if (response.status === 403) {
@@ -680,7 +680,7 @@ export default function PatchesPage() {
         unanswered += 1;
         continue;
       }
-      if (isGatewayAnswer(response.status)) {
+      if (isGatewayStatus(response.status)) {
         unknown.push(id);
         unanswered += 1;
         continue;

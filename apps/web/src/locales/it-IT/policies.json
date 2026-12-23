@@ -2868,19 +2868,22 @@
       "notKnown": "Il server non ha risposto, quindi non si sa se la distribuzione è stata annullata. Il suo stato viene letto di nuovo."
     },
     "switchOnPolicy": {
-      "forAll": "Si applica ai dispositivi di tutte le organizzazioni del tuo partner a cui un criterio di configurazione lo assegna.",
-      "forOrganization": "Si applica ai dispositivi di {{name}} a cui un criterio di configurazione lo assegna.",
-      "forItsOrganization": "Si applica ai dispositivi della sua organizzazione a cui un criterio di configurazione lo assegna.",
+      "forAll": "Si applica ai dispositivi di tutte le organizzazioni del tuo partner a cui un criterio di configurazione lo assegna, a meno che lì non prevalga un altro criterio software.",
+      "forOrganization": "Si applica ai dispositivi di {{name}} a cui un criterio di configurazione lo assegna, a meno che lì non prevalga un altro criterio software.",
+      "forItsOrganization": "Si applica ai dispositivi della sua organizzazione a cui un criterio di configurazione lo assegna, a meno che lì non prevalga un altro criterio software.",
       "uninstallsListed": "Disinstalla automaticamente il software del suo elenco.",
       "uninstallsNotListed": "Disinstalla automaticamente tutto il software che non è nel suo elenco.",
       "uninstallsMarked": "Disinstalla automaticamente il software contrassegnato con “Disinstalla se trovata” nel suo elenco.",
       "installs": "Installa automaticamente il software mancante del suo elenco che è collegato a un pacchetto.",
       "onlyReports": "Segnala soltanto: non disinstalla né installa nulla automaticamente.",
       "startsAtOnce": "Questo inizia con la prima verifica, subito dopo l’attivazione.",
-      "startsAfter_one": "Questo inizia {{count}} ora dopo che una verifica trova per la prima volta qualcosa da modificare.",
-      "startsAfter_other": "Questo inizia {{count}} ore dopo che una verifica trova per la prima volta qualcosa da modificare.",
+      "startsAfter_one": "Questo inizia {{count}} ora dopo che una verifica trova per la prima volta qualcosa da modificare. Se una verifica precedente lo ha già trovato, può essere prima.",
+      "startsAfter_other": "Questo inizia {{count}} ore dopo che una verifica trova per la prima volta qualcosa da modificare. Se una verifica precedente lo ha già trovato, può essere prima.",
       "alreadyActive": "{{name}} è già attivo.",
-      "couldNotRead": "Impossibile rileggere {{name}}, che quindi non è stato attivato. Riprova."
+      "couldNotRead": "Impossibile rileggere {{name}}, che quindi non è stato attivato. Riprova.",
+      "versionLimits": "Una versione fuori dai limiti del suo elenco è considerata non presente nell’elenco.",
+      "approvesRequests": "Approva automaticamente le richieste di eseguire come amministratore i programmi del suo elenco.",
+      "deniesRequests": "Rifiuta automaticamente le richieste di eseguire come amministratore i programmi del suo elenco."
     }
   },
   "policyRecord": {

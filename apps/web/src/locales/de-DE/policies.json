@@ -2868,19 +2868,22 @@
       "notKnown": "Der Server hat nicht geantwortet. Daher ist nicht bekannt, ob die Bereitstellung abgebrochen wurde. Ihr Status wird neu gelesen."
     },
     "switchOnPolicy": {
-      "forAll": "Sie gilt für die Geräte aller Organisationen Ihres Partners, denen eine Konfigurationsrichtlinie sie zuweist.",
-      "forOrganization": "Sie gilt für die Geräte von {{name}}, denen eine Konfigurationsrichtlinie sie zuweist.",
-      "forItsOrganization": "Sie gilt für die Geräte ihrer Organisation, denen eine Konfigurationsrichtlinie sie zuweist.",
+      "forAll": "Sie gilt für die Geräte aller Organisationen Ihres Partners, denen eine Konfigurationsrichtlinie sie zuweist, sofern dort nicht eine andere Softwarerichtlinie Vorrang hat.",
+      "forOrganization": "Sie gilt für die Geräte von {{name}}, denen eine Konfigurationsrichtlinie sie zuweist, sofern dort nicht eine andere Softwarerichtlinie Vorrang hat.",
+      "forItsOrganization": "Sie gilt für die Geräte ihrer Organisation, denen eine Konfigurationsrichtlinie sie zuweist, sofern dort nicht eine andere Softwarerichtlinie Vorrang hat.",
       "uninstallsListed": "Sie deinstalliert automatisch die Software auf ihrer Liste.",
       "uninstallsNotListed": "Sie deinstalliert automatisch alle Software, die nicht auf ihrer Liste steht.",
       "uninstallsMarked": "Sie deinstalliert automatisch die Software, die auf ihrer Liste mit „Bei Fund deinstallieren“ markiert ist.",
       "installs": "Sie installiert automatisch fehlende Software ihrer Liste, die mit einem Paket verknüpft ist.",
       "onlyReports": "Sie meldet nur: Sie deinstalliert und installiert nichts automatisch.",
       "startsAtOnce": "Das beginnt mit der ersten Prüfung, unmittelbar nach der Aktivierung.",
-      "startsAfter_one": "Das beginnt {{count}} Stunde, nachdem eine Prüfung zum ersten Mal etwas zu ändern findet.",
-      "startsAfter_other": "Das beginnt {{count}} Stunden, nachdem eine Prüfung zum ersten Mal etwas zu ändern findet.",
+      "startsAfter_one": "Das beginnt {{count}} Stunde, nachdem eine Prüfung zum ersten Mal etwas zu ändern findet. Hat eine frühere Prüfung es bereits gefunden, kann das eher sein.",
+      "startsAfter_other": "Das beginnt {{count}} Stunden, nachdem eine Prüfung zum ersten Mal etwas zu ändern findet. Hat eine frühere Prüfung es bereits gefunden, kann das eher sein.",
       "alreadyActive": "{{name}} ist bereits aktiv.",
-      "couldNotRead": "{{name}} konnte nicht erneut gelesen werden und wurde daher nicht aktiviert. Versuchen Sie es noch einmal."
+      "couldNotRead": "{{name}} konnte nicht erneut gelesen werden und wurde daher nicht aktiviert. Versuchen Sie es noch einmal.",
+      "versionLimits": "Eine Version außerhalb der Grenzen auf ihrer Liste gilt als nicht auf der Liste.",
+      "approvesRequests": "Sie genehmigt automatisch Anfragen, die Programme auf ihrer Liste als Administrator auszuführen.",
+      "deniesRequests": "Sie lehnt automatisch Anfragen ab, die Programme auf ihrer Liste als Administrator auszuführen."
     }
   },
   "policyRecord": {
