@@ -56,7 +56,8 @@ export function ConditionRow({
   // default is today's local date, shown and held as that day.
   const handleOperatorChange = (operator: FilterOperator) => {
     const shape = valueShape(operator);
-    const keep = shape === valueShape(value.operator) || !selectedField || fieldBaseKey(selectedField) === 'software.version';
+    // A value held with an operator the field does not take (a link's text match on an option list) was not made for this field.
+    const keep = !selectedField || (selectedField.operators.includes(value.operator) && shape === valueShape(value.operator)) || fieldBaseKey(selectedField) === 'software.version';
     onChange({
       ...value,
       operator,

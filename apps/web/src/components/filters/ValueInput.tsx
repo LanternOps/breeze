@@ -89,7 +89,11 @@ export function ValueInput({
 
   // Multi-select for in/notIn/hasAny/hasAll
   if (['in', 'notIn', 'hasAny', 'hasAll'].includes(operator)) {
-    const arrayValue = Array.isArray(value) ? value.map(v => String(v)) : [];
+    const items = Array.isArray(value) ? value.map(v => String(v)) : [];
+    const chosen = items.filter((v) => v.trim() !== '');
+    // A blank item is no option, and a list of blanks holds nothing: an edit starts without them.
+    // Beside other texts it stays, as "or empty".
+    const arrayValue = field?.enumValues || chosen.length === 0 ? chosen : items;
     return (
       <MultiValueInput
         value={arrayValue}

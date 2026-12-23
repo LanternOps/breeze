@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
-import { conditionIsComplete, firstIncompleteRuleEntry, withoutIncompleteConditions } from './filterConditionCompleteness';
+import { POLARITY_FIELDS, conditionIsComplete, firstIncompleteRuleEntry, withoutIncompleteConditions } from './filterConditionCompleteness';
 
 const field = (key: string, type: FilterFieldDefinition['type']): FilterFieldDefinition =>
   ({ key, label: key, category: 'core', type, operators: [] }) as FilterFieldDefinition;
@@ -75,6 +77,11 @@ describe('a list with a blank item, read as the server reads it (filterEngine.ts
     [c('software.notInstalled', 'equals', ['Chrome', '']), false],
     // "Not all of them": no device has a program without a name, so every device would match.
     [c('software.notInstalled', 'hasAll', ['Chrome', '']), false],
+    // A yes/no field reads any list of several as yes: right for "yes", the opposite of "no".
+    [c('patches.pending', 'equals', ['no', '']), false],
+    [c('alerts.critical', 'in', [false, '']), false],
+    [c('patches.pending', 'equals', ['yes', '']), true],
+    [c('hostname', 'in', ['no', '']), true],
     // The other items keep their meaning: the blank one narrows, is dropped, or is a value of its own.
     [c('hostname', 'contains', ['web', '']), true],
     [c('hostname', 'startsWith', ['web', '']), true],
@@ -91,6 +98,12 @@ describe('a list with a blank item, read as the server reads it (filterEngine.ts
     expect(conditionIsComplete(condition)).toBe(expected);
     expect(conditionIsComplete(condition, text)).toBe(expected);
   });
+});
+
+it('knows the yes/no fields the server reads by polarity', () => {
+  const api = readFileSync(resolve(process.cwd(), '../api/src/services/deviceListQuery/filter.ts'), 'utf8');
+  const names = /const POLARITY_FIELDS = new Set\(\[([^\]]*)\]\)/.exec(api)![1]!.match(/[\w.]+/g)!;
+  expect([...POLARITY_FIELDS].sort()).toEqual([...names].sort());
 });
 
 describe('conditionIsComplete without a field definition (the device list query)', () => {

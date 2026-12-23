@@ -158,13 +158,17 @@ export function FilterValueEditor({
   );
 }
 
+/** The ids or names a picker's condition holds. A blank one names nothing, and the server takes none beside the others. */
+const heldNames = (value: FilterValue | undefined): string[] =>
+  (Array.isArray(value) ? value.map(String) : typeof value === 'string' ? [value] : []).filter((v) => v.trim() !== '');
+
 // Searchable multi-select that renders names + stores UUIDs as condition.value.
 // Always stores an array, so the operator is `in` or `notIn`. The scalar forms
 // (`equals` / `notEquals`) are collapsed to in([one]) / notIn([one]) when the
 // selection is edited, which is equivalent in the filter engine. Negation is
 // preserved on every edit: resetting it to `in` would silently turn an
 // exclusion into an inclusion. Any other stored operator (a text match from a
-// link) is shown as it is; its value is no id, so a pick starts over from it.
+// link) is shown as it is; its value need not be ids, so a pick starts over.
 interface NamedMultiSelectProps {
   field: FilterFieldDefinition;
   label: string;
@@ -176,11 +180,7 @@ interface NamedMultiSelectProps {
 function NamedMultiSelect({ field, label, options, condition, onChange, testId }: NamedMultiSelectProps) {
   const { t } = useTranslation('devices');
   const [q, setQ] = useState('');
-  const selected: string[] = Array.isArray(condition.value)
-    ? (condition.value as string[])
-    : typeof condition.value === 'string' && condition.value
-      ? [condition.value]
-      : [];
+  const selected = heldNames(condition.value);
   const filtered = useMemo(() => {
     const lc = q.toLowerCase().trim();
     return lc ? options.filter(o => o.name.toLowerCase().includes(lc)) : options;
@@ -285,21 +285,21 @@ interface SoftwareMultiSelectProps {
 function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts, onSearch }: SoftwareMultiSelectProps) {
   const { t } = useTranslation('devices');
   const [q, setQ] = useState('');
-  const selected: string[] = Array.isArray(condition.value)
-    ? (condition.value as string[])
-    : typeof condition.value === 'string' && condition.value
-      ? [condition.value]
-      : [];
+  const selected = heldNames(condition.value);
   // One name with `equals`, and a new row with no name yet, read as "any of"; a text match reads as itself.
-  const isAny = ['hasAny', 'in', 'equals'].includes(condition.operator) || selected.length === 0;
+  const isAny =
+    ['hasAny', 'in', 'equals'].includes(condition.operator) ||
+    (selected.length === 0 && field.operators.includes(condition.operator));
   const combinator: 'all' | 'any' | null = condition.operator === 'hasAll' ? 'all' : isAny ? 'any' : null;
   // "All" only where the field takes it, or where it is what the condition holds.
   const showAll = field.operators.includes('hasAll') || combinator === 'all';
+  // A text match holds no program names, and an exclusion must not turn into its opposite: a pick starts over.
+  const names = combinator === null ? [] : selected;
   const setCombinator = (next: 'all' | 'any') => {
-    onChange({ ...condition, operator: next === 'all' ? 'hasAll' : 'hasAny', value: selected });
+    onChange({ ...condition, operator: next === 'all' ? 'hasAll' : 'hasAny', value: names });
   };
   const toggle = (name: string) => {
-    const nextSel = selected.includes(name) ? selected.filter(x => x !== name) : [...selected, name];
+    const nextSel = selected.includes(name) ? names.filter(x => x !== name) : [...names, name];
     const op: FilterOperator = condition.operator === 'hasAll' ? 'hasAll' : 'hasAny';
     onChange({ ...condition, operator: op, value: nextSel });
   };

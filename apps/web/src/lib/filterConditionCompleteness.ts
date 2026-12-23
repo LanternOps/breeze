@@ -13,20 +13,28 @@ const isBlank = (v: unknown): boolean =>
   v === null || v === undefined || (typeof v === 'string' && v.trim() === '') ||
   (typeof v === 'number' && Number.isNaN(v));
 
+/** The yes/no fields the server reads by polarity (`POLARITY_FIELDS`, services/deviceListQuery/filter.ts). */
+export const POLARITY_FIELDS: ReadonlySet<string> = new Set([
+  'patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing', 'hasBrokenInstall',
+]);
+
 /**
  * Whether a list says anything, as `buildConditionSQL` and `applyOperator`
- * (services/filterEngine.ts) read it. A list of blanks never does: one blank
- * matches every row, or none. Beside other items a blank one is an exact value
- * of its own ("web, or empty"), narrows the match or is dropped, except where
- * the server negates what the blank narrowed: `notContains` reads the list as
- * one text ("web,"), and a missing-software condition negates a text match or
- * "all of them". Those match more than the other items say, so they wait.
+ * (services/filterEngine.ts) read it. A list of blanks never does. Beside
+ * other items a blank one is an exact value of its own ("web, or empty"),
+ * narrows the match, is dropped (`groupId`) or is refused, except where:
+ * - the server negates what the blank narrowed: `notContains` reads the list as
+ *   one text ("web,"), and a missing-software condition negates a text match or
+ *   "all of them", so both match more than the other items say;
+ * - a yes/no field reads a list of several as yes, the opposite of its "no".
+ * Those wait.
  */
 function listIsComplete(c: FilterCondition, items: readonly unknown[]): boolean {
   if (items.every(isBlank)) return false;
   if (!items.some(isBlank)) return true;
   return !(
     c.operator === 'notContains' ||
+    (POLARITY_FIELDS.has(c.field) && items.some((v) => v === false || v === 'no' || v === 'false')) ||
     (c.field === 'software.notInstalled' && ['contains', 'equals', 'hasAll'].includes(c.operator))
   );
 }
@@ -58,7 +66,7 @@ const isDateField = (field: FilterFieldDefinition | undefined): boolean =>
  * and operator: a number field needs a number, a yes/no field true, false or
  * one of the yes/no texts, a date or date-time field a readable date, a range
  * both ends and a duration an amount and a unit. Without one (the device list's query), only the shape of
- * the value is read, so the list keeps sending what it always sent.
+ * the value is read, so the list keeps sending a value of another type than the field's.
  */
 export function conditionIsComplete(c: FilterCondition, field?: FilterFieldDefinition): boolean {
   if (NO_VALUE_OPERATORS.includes(c.operator)) return true;

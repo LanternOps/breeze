@@ -26,8 +26,9 @@ export interface ConditionEditorProps {
 export function ConditionEditor({ field, condition, onChange, onApply, ready, footer, editor, testId }: ConditionEditorProps) {
   const { t } = useTranslation('common');
   const setOperator = (operator: FilterOperator) => {
-    // A value of the same shape is kept (contains to starts with); any other starts over.
-    const keep = valueShape(operator) === valueShape(condition.operator) || fieldBaseKey(field) === 'software.version';
+    // A value of the same shape is kept (contains to starts with); any other, or one held with an operator
+    // the field does not take, starts over.
+    const keep = (field.operators.includes(condition.operator) && valueShape(operator) === valueShape(condition.operator)) || fieldBaseKey(field) === 'software.version';
     onChange({ ...condition, operator, value: keep ? condition.value : defaultFilterValue(field, operator) });
   };
   return (
