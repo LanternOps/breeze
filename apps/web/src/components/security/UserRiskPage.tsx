@@ -18,6 +18,7 @@ import {
   type LoadErrorKind,
 } from "../../lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
+import { MissingValue } from "../shared/states/MissingValue";
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";
 import { useMlFeatureFlags } from "../../hooks/useMlFeatureFlags";
@@ -266,10 +267,13 @@ export default function UserRiskPage() {
           throw new Error(t("securityUserRiskPage.failedToLoadUserRiskDetail"));
         }
         const json = await response.json();
+        // An answer with no record in it was not read; it is not "no evidence".
+        if (!json?.data)
+          throw new Error(t("securityUserRiskPage.failedToLoadUserRiskDetail"));
         if (active)
           setLoadedDetail({
             person,
-            detail: json?.data ?? null,
+            detail: json.data,
             error: null,
             errorKind: "none",
           });
@@ -558,7 +562,7 @@ export default function UserRiskPage() {
                 <button
                   type="button"
                   onClick={() => void submitLabel("true_positive")}
-                  disabled={detailLoading || labeling !== null}
+                  disabled={!detail || labeling !== null}
                   className="inline-flex items-center gap-2 rounded-md border border-emerald-500/40 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-500/10 disabled:opacity-60"
                 >
                   {labeling === "true_positive" ? (
@@ -571,7 +575,7 @@ export default function UserRiskPage() {
                 <button
                   type="button"
                   onClick={() => void submitLabel("false_positive")}
-                  disabled={detailLoading || labeling !== null}
+                  disabled={!detail || labeling !== null}
                   className="inline-flex items-center gap-2 rounded-md border border-slate-400/50 px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
                 >
                   {labeling === "false_positive" ? (
@@ -655,12 +659,15 @@ export default function UserRiskPage() {
                       </div>
                     ))}
                   </div>
-                ) : (
+                ) : detail ? (
                   <div className="rounded-md border p-3 text-sm text-muted-foreground">
                     {t(
                       "securityUserRiskPage.noRecentEvidenceFoundForThisScore",
                     )}
                   </div>
+                ) : (
+                  // Not read: the error above says so, and offers Retry.
+                  <MissingValue reason="unknown" />
                 )}
               </div>
             </div>

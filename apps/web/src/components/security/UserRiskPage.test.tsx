@@ -464,6 +464,29 @@ describe('UserRiskPage shows one person at a time (F1)', () => {
     expect(screen.queryByText('Multiple failed sign-in attempts')).toBeNull();
   });
 
+  it.each([
+    ['failed', response({ error: 'down' }, false, 500), 'user-risk-detail-error'],
+    ['was denied', response({ error: 'no' }, false, 403), 'user-risk-detail-denied'],
+    ['had no record in it', response({}), 'user-risk-detail-error'],
+  ])('says nothing about the evidence and takes no feedback when the read %s', async (_case, answer, testId) => {
+    const { details } = hold();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(details[ALICE]).toBeDefined());
+    details[ALICE](answer);
+    await screen.findByTestId(testId);
+    expect(screen.queryByText('No recent evidence found for this score.')).toBeNull();
+    buttons().forEach((b) => expect(b).toBeDisabled());
+  });
+
+  it('says that there is no recent evidence when the read has none', async () => {
+    const { details } = hold();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(details[ALICE]).toBeDefined());
+    details[ALICE](response({ data: { ...detailPayload.data, recentEvents: [] } }));
+    expect(await screen.findByText('No recent evidence found for this score.')).toBeInTheDocument();
+    buttons().forEach((b) => expect(b).toBeEnabled());
+  });
+
   it('a failed detail of the previous person does not stay under the next one', async () => {
     const { details } = hold();
     render(<UserRiskPage />);
