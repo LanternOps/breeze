@@ -55,6 +55,7 @@ import { FakeSocket } from '../__tests__/fakeSocket';
 import {
   DEFAULT_ROUTES, DOWNGRADE_POLICY, GRANT_VNC, GRANT_WEBRTC, SESSION_ENDED, VNC_EXCHANGE, desktopAccess, sessionRow, type Reply,
 } from '../__tests__/viewerApi';
+import { ClipboardReadRefusedError } from '../clipboardSync';
 import { keyboardModeSupport } from '../keyboardMode';
 import { en } from '../strings/en';
 import { ViewerStringsProvider } from '../strings/StringsContext';
@@ -162,12 +163,12 @@ async function vnc(tunnel: Record<string, unknown> = {}) {
 }
 
 /** The WebSocket fallback, with the real transport over a fake socket. */
-async function webSocket() {
+async function webSocket(over: Parameters<typeof fakeHost>[0] = {}) {
   const { connectWebSocket } = await vi.importActual<typeof import('../transports/websocket')>('../transports/websocket');
   mocks.connectWebSocket.mockImplementation(connectWebSocket);
   mocks.connectWebRTC.mockResolvedValue(null);
   serve({ 'viewer/ws-ticket': { body: { ticket: 't' } } });
-  const view = await renderViewer(DesktopViewer, { connection: deepLink(), host: fakeHost(NATIVE).host });
+  const view = await renderViewer(DesktopViewer, { connection: deepLink(), host: fakeHost({ ...NATIVE, ...over }).host });
   await wait();
   const socket = FakeSocket.all[0] as unknown as Record<'onopen' | 'onerror', () => void> & { onmessage(e: { data: string }): void };
   const message = (body: unknown) => act(async () => { socket.onmessage({ data: JSON.stringify(body) }); });
@@ -283,7 +284,8 @@ const toolbarScenarios: Record<string, Scenario> = {
   },
   'Ctrl+Alt+Del was sent': async () => {
     const before = await toolbar();
-    await click(screen.getByText(catalog.actionSecurityScreen));
+    cleanup();
+    await toolbar({ sasSent: true });
     return added(before);
   },
   'fullscreen': async () => {
@@ -419,6 +421,9 @@ const noticeScenarios: Record<string, Scenario> = {
     return added(s.before);
   },
   'Ctrl+V: the clipboard cannot be read': pasteFails(null),
+  'paste: the browser does not allow a look at the clipboard': notice(async () => {
+    await click(screen.getByText(catalog.pasteText));
+  }, { readPasteText: async () => { throw new ClipboardReadRefusedError(); } }),
   'Ctrl+V: the clipboard is too large': pasteFails('x'.repeat(2000)),
   'Ctrl+V: the clipboard could not be sent': pasteFails('hello', (peer) => {
     peer.clipboard.send = () => { throw new Error('closed'); };
@@ -510,6 +515,78 @@ const noticeScenarios: Record<string, Scenario> = {
     return added(before);
   },
 };
+
+/** A host that shows the picture itself; `picture()` is its first frame. */
+async function beforeThePicture(over: HostOverrides = {}) {
+  let picture = noop;
+  const s = await desktop('windows', { media: { attach: (ctx) => { picture = ctx.markFirstFrame; return noop; } }, ...over });
+  const track = () => act(async () => { s.peers[0].videoTrack(); });
+  await track();
+  return { ...s, track, picture: () => act(async () => { picture(); }) };
+}
+Object.assign(noticeScenarios, {
+  'a click while the picture changes': notice(async (s) => {
+    await receive(s.peers[0], { type: 'monitor_switched', index: 0, reason: 'resolution_change', width: 800, height: 600 });
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
+  }),
+  'a monitor switch that shows no new picture': async () => {
+    const s = await beforeThePicture();
+    await s.picture();
+    await receive(s.peers[0], { type: 'monitor_switched', index: 1, width: 800, height: 600 });
+    await wait(5_000);
+    return added(s.before);
+  },
+  'a mouse button the device does not take': notice((s) => act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); })),
+  'a key the device does not take': notice((s) => act(async () => { fireEvent.keyDown(s.video(), { key: 'F13', code: 'F13' }); })),
+  'a key held since before the picture': async () => {
+    const s = await beforeThePicture();
+    await act(async () => { fireEvent.keyDown(s.video(), { key: 'Alt', code: 'AltLeft', altKey: true }); });
+    await s.picture();
+    await act(async () => { fireEvent.keyDown(s.video(), { key: 'F4', code: 'F4', altKey: true }); });
+    return added(s.before);
+  },
+  'text begun before the picture': async () => {
+    const s = await beforeThePicture();
+    await typesText(s.peers[0]);
+    const input = screen.getByTestId('ime-capture');
+    await act(async () => { fireEvent.compositionStart(input); });
+    await s.picture();
+    await act(async () => { fireEvent.compositionEnd(input, { data: 'é' }); });
+    return added(s.before);
+  },
+  'paste: stopped by a new picture': async () => {
+    let answer!: (text: string) => void;
+    const s = await beforeThePicture({ readPasteText: () => new Promise((r) => { answer = r; }) });
+    await s.picture();
+    await click(screen.getByText(catalog.pasteText));
+    await s.track();
+    await act(async () => { answer('hello'); });
+    await wait(600);
+    return added(s.before);
+  },
+  'some input was refused by the server': async () => {
+    const s = await webSocket();
+    await s.open();
+    await s.message({ type: 'connected', device: { hostname: 'PC-1', osType: 'windows' } });
+    const before = texts();
+    await s.message({ type: 'notice', code: 'INPUT_OVERFLOW', message: 'too fast' });
+    return added(before);
+  },
+  'a paste over the WebSocket was cut short': async () => {
+    const s = await webSocket({ readPasteText: async () => 'x'.repeat(100) });
+    await act(async () => { FakeSocket.all[0]!.open(); });
+    await s.message({ type: 'connected', device: { hostname: 'PC-1', osType: 'windows' } });
+    const before = texts();
+    await click(screen.getByText(catalog.pasteText));
+    await wait(100);
+    await act(async () => { FakeSocket.all[0]!.drop(); });
+    const shown = added(before);
+    await wait(100); // the paste ends, or the next one waits for it
+    return shown;
+  },
+  'Ctrl+Alt+Del did not happen': notice((s) => receive(s.peers[0], { type: 'sas_result', ok: false, error: 'E_AGENT 8' })),
+  'Lock did not happen': notice((s) => receive(s.peers[0], { type: 'lock_result', ok: false, error: 'E_AGENT 8' })),
+} satisfies Record<string, Scenario>);
 
 const RELIABLE = { type: 'input_capabilities', reliableInput: true, releasesHeldInput: true, inputEpoch: 1, geoEpoch: 1 };
 /** A session whose agent takes the reliable input channel. */
@@ -778,6 +855,24 @@ const cardScenarios: Record<string, Scenario> = {
   'the agent could not start, with its reason': card(() => signalling({ 'viewer/session': sessionRow('failed', 'E_AGENT 2') })),
   'not approved on the device': card(() => signalling({ 'viewer/session': sessionRow('denied') })),
   'not approved, with the reason of the API': card(() => signalling({ 'viewer/session': sessionRow('denied', 'E_API 3.') })),
+  'the agent could not start, with a blank reason': card(() => signalling({ 'viewer/session': sessionRow('failed', '  ') })),
+  'not approved, with a blank reason': card(() => signalling({ 'viewer/session': sessionRow('denied', '  ') })),
+  'already ended, with a blank reason': card(() => signalling({
+    'viewer/ice-servers': SESSION_ENDED, 'viewer/session': sessionRow('disconnected', '  '),
+  })),
+  'isolated, with a blank reason': card(() => signalling(
+    { 'viewer/ice-servers': { status: 409, body: { code: 'isolation_relay_not_permitted', error: '  ' } } },
+  )),
+  'WebSocket: an error of the API with a blank text': card(async () => {
+    const s = await webSocket();
+    await s.open();
+    await s.message({ type: 'error', message: '  ' });
+    return s;
+  }),
+  'switch to VNC refused, with a blank reason':
+    card(() => refusedSwitch('vnc', { 'downgrade-to-vnc': { status: 500, body: { error: '  ' } } })),
+  'switch to WebRTC refused, with a blank reason':
+    card(() => refusedSwitch('webrtc', { 'upgrade-to-webrtc': { status: 500, body: { error: '' } } })),
   'already ended': card(() => signalling({ 'viewer/ice-servers': SESSION_ENDED, 'viewer/session': SESSION_ENDED })),
   'already ended, with the code of the API': card(() => signalling({
     'viewer/ice-servers': SESSION_ENDED, 'viewer/session': sessionRow('disconnected', 'revoked:permissions_changed'),

@@ -14,6 +14,8 @@ type AlertCount = {
 type AlertsSummaryProps = {
   alerts: AlertCount[];
   onFilterBySeverity?: (severity: AlertSeverity) => void;
+  /** The severity whose counted alerts the list shows. */
+  activeSeverity?: AlertSeverity;
   className?: string;
 };
 
@@ -30,6 +32,7 @@ function getTrendInfo(count: number, previousCount?: number) {
 export default function AlertsSummary({
   alerts,
   onFilterBySeverity,
+  activeSeverity,
   className
 }: AlertsSummaryProps) {
   const { t } = useTranslation('alerts');
@@ -100,6 +103,7 @@ export default function AlertsSummary({
             <button
               key={alert.severity}
               type="button"
+              aria-pressed={alert.severity === activeSeverity}
               onClick={() => onFilterBySeverity?.(alert.severity)}
               className={cn(
                 'flex flex-1 flex-col items-center justify-center rounded-lg border py-3 transition-all',
@@ -109,6 +113,7 @@ export default function AlertsSummary({
                 isUrgent && 'ring-1 ring-inset',
                 alert.severity === 'critical' && hasAlerts && 'ring-red-500/40',
                 alert.severity === 'high' && hasAlerts && 'ring-orange-500/30',
+                alert.severity === activeSeverity && 'ring-2 ring-inset ring-primary',
                 'cursor-pointer'
               )}
               title={t('alertsSummary.viewSeverityAlerts', { severity: t(/* i18n-dynamic */ `alertsSummary.severity.${alert.severity}`).toLowerCase() })}

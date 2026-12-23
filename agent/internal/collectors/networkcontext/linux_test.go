@@ -52,9 +52,9 @@ func TestResolvConfFallbackIsPartialStub(t *testing.T) {
 	}
 }
 func TestResolvedPerLinkDomains(t *testing.T) {
-	rows, e := parseResolvedDNS([]any{[]any{float64(2), float64(2), []any{float64(192), float64(0), float64(2), float64(53)}}}, []any{[]any{float64(2), "vpn.example.test", true}})
-	if e != nil || len(rows) != 1 || !rows[0].Domains[0].RouteOnly || *rows[0].InterfaceKey != "linux-ifindex:2" {
-		t.Fatal(rows, e)
+	s, e := parseResolvedDNS([]any{[]any{float64(2), float64(2), []any{float64(192), float64(0), float64(2), float64(53)}}}, []any{[]any{float64(2), "vpn.example.test", true}})
+	if e != nil || len(s.Rows) != 1 || !s.Rows[0].Domains[0].RouteOnly || *s.Rows[0].InterfaceKey != "linux-ifindex:2" {
+		t.Fatal(s.Rows, e)
 	}
 }
 

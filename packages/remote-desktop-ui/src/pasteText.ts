@@ -68,7 +68,7 @@ export function pasteFailureMessage(result: { reason?: unknown; error?: unknown 
     case 'input_unavailable':
       return strings.pasteNoInput;
     case 'injection_failed':
-      return typeof result.error === 'string' && result.error
+      return typeof result.error === 'string' && result.error.trim()
         ? formatViewerString(strings.pasteIncompleteReason, { reason: result.error })
         : strings.pasteIncomplete;
     default:

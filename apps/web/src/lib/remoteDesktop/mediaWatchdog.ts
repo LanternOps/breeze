@@ -36,10 +36,17 @@ export const DEFAULT_THRESHOLDS: WatchdogThresholds = {
 export interface MediaWatchdog {
   /** One reading of the counters, about once a second; null when they could not be read. */
   onStats(sample: InboundVideoSample | null): void;
-  onFramePresented(meta: { width: number }): void;
+  onFramePresented(size: { width: number; height: number }): void;
   onTrackReplaced(): void;
   setHidden(hidden: boolean): void;
   dispose(): void;
+}
+
+/** The smallest frame that can be a screen. After a failed connection some browsers show one of 2 x 2 pixels. */
+const MIN_PICTURE_PX = 16;
+
+export function isPicture({ width, height }: { width: number; height: number }): boolean {
+  return width >= MIN_PICTURE_PX && height >= MIN_PICTURE_PX;
 }
 
 /** The most time one reading may account for, so a suspended computer does not read as a stall. */
@@ -157,8 +164,8 @@ export function createMediaWatchdog(io: WatchdogIO, thresholds: Partial<Watchdog
       if (firstFrameSeen) checkStall(sample, step);
       else checkStart(sample);
     },
-    onFramePresented({ width }) {
-      if (done || width <= 0) return;
+    onFramePresented(size) {
+      if (done || !isPicture(size)) return;
       presentedSinceSample = true;
       if (firstFrameSeen) return;
       firstFrameSeen = true;

@@ -64,9 +64,11 @@ var windowsPlaceholderResolvers = map[string]bool{
 //
 // An empty list is a claim that the adapter has no resolver, so every
 // degraded read is "unknown" rather than "empty": an incomplete manifest or
-// interface inventory, any resolver section that is not Complete, except the
-// resolv.conf fallback (always Partial with split_dns_unavailable, and
-// otherwise whole), and any truncated section.
+// interface inventory, any resolver section that is not Complete, except one
+// that is Partial with split_dns_unavailable, and any truncated section. That
+// reason means that every server is listed and only domains, or which server is
+// for which interface, are missing: resolv.conf, and on Linux systemd-resolved
+// or NetworkManager with a domain that the report cannot carry.
 func legacyResolverAddresses(snapshot networkcontext.Snapshot, name string) []string {
 	if snapshot.ContextManifest.Outcome != networkcontext.Complete || len(snapshot.ContextManifest.Contexts) != 1 || len(snapshot.Resolvers) == 0 {
 		return nil

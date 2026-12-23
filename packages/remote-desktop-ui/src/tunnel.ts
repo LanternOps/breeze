@@ -1,7 +1,7 @@
 import { parseClipboardPolicy } from './vncClipboard';
 import type { ClipboardDirectionPolicy } from './clipboardChip';
-import { formatViewerString } from './strings/types';
-import { ViewerTextError, type ViewerText } from './strings/viewerText';
+import { formatViewerString, type ViewerStrings } from './strings/types';
+import { ViewerTextError, serverTextOr, type ViewerText } from './strings/viewerText';
 
 export interface TunnelAuth {
   apiUrl: string;
@@ -45,7 +45,9 @@ export async function createVncTunnel(deviceId: string, auth: TunnelAuth): Promi
   if (!tunnelRes.ok) {
     const err = await tunnelRes.json().catch(() => null) as { error?: string } | null;
     const { status } = tunnelRes;
-    throw new TunnelRequestError(err?.error ?? ((s) => formatViewerString(s.tunnelCreateFailed, { status })), status);
+    throw new TunnelRequestError(
+      serverTextOr(err?.error, (s: ViewerStrings) => formatViewerString(s.tunnelCreateFailed, { status })), status,
+    );
   }
   const tunnelBody = await tunnelRes.json() as { id: string };
   const tunnelId = tunnelBody.id;

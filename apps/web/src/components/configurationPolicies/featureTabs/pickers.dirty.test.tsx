@@ -12,7 +12,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/scriptsFetch', () => ({ fetchAllScripts: m.fetchAllScripts }));
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: m.fetchWithAuth }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: m.fetchWithAuth, registerOrgIdProvider: vi.fn() }));
 
 import FeatureTabShell from './FeatureTabShell';
 import InlineEntityPicker from './InlineEntityPicker';

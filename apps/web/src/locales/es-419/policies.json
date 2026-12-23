@@ -766,7 +766,11 @@
         "noneAvailable": "Ninguno disponible",
         "noMatches": "No hay coincidencias",
         "failedToLoadHttp": "No se pudo cargar (HTTP {{status}})",
-        "partial": "Muestra {{shown}} de {{total}}. La búsqueda solo revisa estos."
+        "partial": "Aquí están los primeros {{shown}} de {{total}}. La búsqueda solo revisa estos.",
+        "shownOfAll": "Muestra {{shown}} de {{total}}. Escriba para buscar en todos.",
+        "shownOfMatches": "Muestra {{shown}} de {{total}} coincidencias.",
+        "listMoved": "La lista cambió mientras se leía. Es posible que falten algunas entradas.",
+        "showMore": "Mostrar más"
       },
       "maintenanceTab": {
         "once": "Una vez",
@@ -970,6 +974,7 @@
         "selectAPolicy": "Seleccione una política...",
         "clearSelection": "Borrar selección",
         "allOrgs": "Todas las orgs",
+        "otherOrg": "otra organización",
         "currentChoiceKept": "Se conserva la selección actual.",
         "partial": "Muestra {{shown}} de {{total}} políticas. Las demás no se pueden elegir aquí."
       },
@@ -1448,6 +1453,7 @@
       },
       "storedChoice": {
         "notInList": "Selección guardada, no está en esta lista",
+        "notInFirst": "Selección guardada {{id}}, no está entre los primeros {{shown}}",
         "nameNotRead": "Selección guardada, no se pudo leer su nombre"
       }
     },

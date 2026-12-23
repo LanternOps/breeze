@@ -5727,6 +5727,9 @@
     "saveTheItemFirstThenAddAProductImage": "Salve o item primeiro e depois adicione uma imagem do produto.",
     "thisItemIsABundle": "Este item é um pacote",
     "groupsOtherCatalogItemsSoldTogether": "Agrupa outros itens do catálogo vendidos juntos.",
+    "taxable": "Tributável",
+    "taxableHint": "As novas linhas usam este valor. As linhas de orçamentos e faturas mantêm o seu; a próxima fatura de um contrato usa o novo valor do item. As peças dos chamados são sempre faturadas como tributáveis.",
+    "taxableBundleHint": "Um pacote adicionado a uma fatura é sempre tributável, seja qual for este valor. As novas linhas usam este valor. As linhas de orçamentos e faturas mantêm o seu; a próxima fatura de um contrato usa o novo valor do item. As peças dos chamados são sempre faturadas como tributáveis.",
     "itemsIncludedInThisBundle": "Itens incluídos neste pacote",
     "addComponent": "Adicionar componente",
     "loadingComponents": "Carregando componentes.",
@@ -5819,6 +5822,7 @@
     "sKU": "SKU",
     "cost": "Custo",
     "bundle": "Pacote",
+    "notTaxable": "Não tributável",
     "loadingComponents": "Carregando componentes.",
     "couldnRsquoTLoadComponents": "Não foi possível carregar os componentes.",
     "retry": "Tentar novamente",
@@ -8495,12 +8499,14 @@
       "title": "Limite do parceiro",
       "description": "A configuração mais ampla que qualquer organização deste parceiro pode usar. Organizações individuais só podem restringi-la.",
       "readOnly": "Somente um administrador do parceiro com acesso total às organizações pode alterar o limite.",
+      "readFailed": "Não foi possível ler o limite do parceiro.",
       "missing": "Seu parceiro ainda não concedeu um limite, portanto o modo sem supervisão não pode ser habilitado aqui."
     },
     "orgCard": {
       "title": "Esta organização",
       "description": "Uma concessão explícita. O modo sem supervisão permanece desativado até que tanto o limite do parceiro quanto esta opção permitam.",
-      "noOrgSelected": "Selecione uma organização para gerenciar suas configurações de criação de scripts."
+      "noOrgSelected": "Selecione uma organização para gerenciar suas configurações de criação de scripts.",
+      "notSavedAfterSwitch": "A organização foi trocada antes de as configurações serem salvas. Nada foi salvo."
     },
     "fields": {
       "proposingEnabled": "Permitir que a IA proponha scripts",
@@ -8890,6 +8896,7 @@
     "limitedOrgs": "Somente {{count}} orgs",
     "catchAll": "Corresponde a todos os tickets",
     "noActions": "Não define nada",
+    "categoryOff": "Categoria desativada: {{name}}",
     "enabledLabel": "Ativar a regra {{name}}",
     "enabledOn": "Regra ativada",
     "enabledOff": "Regra desativada",
@@ -8966,6 +8973,9 @@
       "noChange": "Sem alteração",
       "unavailableUser": "Usuário indisponível",
       "unavailableStatus": "Status indisponível",
+      "unavailableCategory": "Categoria indisponível",
+      "categoryOff": "{{name}} (desativada)",
+      "categoryNotRead": "Categoria armazenada; não foi possível ler o nome",
       "enabled": "Ativada",
       "save": "Salvar",
       "saving": "Salvando...",

@@ -23,6 +23,7 @@ import { pollDesktopAccess } from '../desktopAccess';
 import { endUnusedTunnel } from '../unusedTunnel';
 import { createAttemptGeneration } from '../attemptGeneration';
 import {
+  isNamedKey,
   mapKey,
   getModifiers,
   isModifierOnly,
@@ -38,7 +39,7 @@ import { InputSequencer } from '../inputSequencer';
 import { ReliableInputRouter } from '../reliableInput';
 import { GeometryHold } from '../geometryHold';
 import { DEFAULT_WHEEL_ACCUMULATOR, wheelDeltaToSteps } from '../wheel';
-import { ClipboardSync, type ClipboardSyncState } from '../clipboardSync';
+import { ClipboardReadRefusedError, ClipboardSync, type ClipboardSyncState } from '../clipboardSync';
 import { clipboardFailureMessage, type ClipboardChipInput } from '../clipboardChip';
 import { parseClipboardPolicy, type VncClipboardState } from '../vncClipboard';
 import {
@@ -86,15 +87,31 @@ import {
   shouldLockKeyboard,
   type KeyboardLockController,
 } from '../keyboardLock';
-import { ENGLISH, formatViewerString, type ViewerStrings } from '../strings/types';
-import { ViewerTextError, errorText } from '../strings/viewerText';
-import { ViewerStringsProvider, useViewerStrings } from '../strings/StringsContext';
+import { ENGLISH, formatViewerString, type PlainStringKey, type ViewerStrings } from '../strings/types';
+import { ViewerTextError, errorText, serverTextOr } from '../strings/viewerText';
+import { ViewerStringsProvider, useLiveViewerStrings } from '../strings/StringsContext';
 import ViewerToolbar from './ViewerToolbar';
 import { ImeCaptureInput } from './ImeCaptureInput';
 import CredentialsPromptModal from './CredentialsPromptModal';
 
 const VIEWER_OS = detectViewerOs(typeof navigator === 'undefined' ? '' : navigator.userAgent);
 const INPUT_NOTICE_TTL_MS = 4000;
+/** The server says once that it refuses input, and goes on refusing for a while. */
+const INPUT_REFUSED_TTL_MS = 10_000;
+/** Lines about input that is gone. One about a single click or key does not take their place. */
+const LOST_LINES: ReadonlySet<PlainStringKey | null> = new Set<PlainStringKey | null>(['inputRefused', 'inputLost']);
+const HOLD_LINES: ReadonlySet<PlainStringKey | null> = new Set<PlainStringKey | null>([
+  'inputWaitsForPicture', 'clickWaitsForPicture', 'keyHeldTooEarly', 'textTypedTooEarly',
+]);
+/** Longer than any session: this line goes when it is no longer true. */
+const UNTIL_REMOVED_MS = 2 ** 31 - 1;
+const SAS_SENT_TTL_MS = 2_000;
+
+/** A press worth a notice when it is lost: no repeat, no modifier alone, not the shortcut that works anyway. */
+function isDeliberateKey(e: KeyboardEvent): boolean {
+  return !e.repeat && !isModifierOnly(e) && viewerShortcut(e, VIEWER_OS) !== 'fullscreen'
+    && (mapKey(e) !== null || isNamedKey(e));
+}
 
 function toggleDocumentFullscreen(): void {
   const fs = document.fullscreenElement
@@ -211,9 +228,10 @@ export default function DesktopViewer(props: Props) {
 }
 
 function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, onEnded }: Props) {
-  // One object per host, so it is safe as a dependency of the connect effect.
-  const strings = useViewerStrings();
-  // For the closures that are made once and outlive a change of host.
+  // Always the same object, so it is safe as a dependency of the connect effect:
+  // other texts must not end a session.
+  const strings = useLiveViewerStrings();
+  // For the closures that are made once.
   const stringsRef = useRef(strings);
   stringsRef.current = strings;
   // Effects depend on it: a new callback must not reconnect, least of all a
@@ -325,6 +343,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     onClosing: () => dropPendingInputRef.current(),
     // Sends releases left over from the previous peer.
     onOpened: () => { getInputSenderRef.current(); },
+    onSwitchStalled: (stalled) => {
+      if (stalled) showHeldLine();
+      else if (lineRef.current === 'monitorSwitchStalled') setInputNotice(null);
+    },
     onTerminal: (detail) => endForRef.current({ kind: 'media', detail }),
   });
   const mediaGate = mediaGateRef.current;
@@ -333,6 +355,49 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const inputClosuresRef = useRef(0);
   const unsentKeysRef = useRef(new UnsentKeys());
   const getInputSenderRef = useRef<() => unknown>(() => null);
+  // The line on the screen that sayLost or saySmall put there.
+  const lineRef = useRef<PlainStringKey | null>(null);
+  /** Says that something did not arrive, also over a paste or clipboard line, which would hide it. */
+  const sayLost = useCallback((text: PlainStringKey, ttlMs?: number) => {
+    setPasteNotice(null);
+    setInputNotice(stringsRef.current[text], ttlMs);
+    lineRef.current = text;
+    if (text === 'sasFailed') setSasSent(false);
+  }, []);
+  /** Whether the operator expects input to arrive: not in view only, and not once the session is over. */
+  const expectsInput = useCallback(() => !viewOnlyRef.current && !tornDownRef.current && !userDisconnectRef.current, []);
+  /** Says why one click or key was not sent, unless that would remove a warning about lost text. */
+  const saySmall = useCallback((text: PlainStringKey) => {
+    if (!expectsInput() || pasteWarningRef.current || LOST_LINES.has(lineRef.current)) return;
+    sayLost(text);
+  }, []);
+  /**
+   * A deliberate click or key was dropped because of a hold. The line that is there
+   * is not renewed; once it has gone, the next click or key shows it again.
+   * Without a peer the overlay or the card says why.
+   */
+  const sayHeld = useCallback((text: PlainStringKey) => {
+    if (webrtcRef.current && lineRef.current !== text) saySmall(text);
+  }, []);
+  /** Why input is blocked: no picture yet, or not yet that of the monitor that was asked for. */
+  const heldText = useCallback((): PlainStringKey => {
+    if (mediaGate.isSwitchStalled()) return 'monitorSwitchStalled';
+    return mediaGate.isSwitching() ? 'clickWaitsForPicture' : 'inputWaitsForPicture';
+  }, [mediaGate]);
+  /** The same, for a toolbar action: shown each time, beside a line about a paste. */
+  const showHeldLine = useCallback(() => {
+    const text = heldText();
+    setInputNotice(stringsRef.current[text], text === 'monitorSwitchStalled' ? UNTIL_REMOVED_MS : undefined);
+    if (text !== 'inputWaitsForPicture') lineRef.current = text;
+  }, [heldText]);
+  /** A new hold: its first click or key gets the line for its full time. */
+  const startHold = useCallback(() => {
+    if (HOLD_LINES.has(lineRef.current)) lineRef.current = null;
+  }, []);
+  /** The connection that refused input is gone, and its line with it. */
+  const endRefusal = useCallback(() => {
+    if (lineRef.current === 'inputRefused') setInputNotice(null);
+  }, []);
   const endForRef = useRef<(reason: EndedReason) => void>(() => {});
   /** Whether input must stay local: always false on the native viewer. */
   const inputBlocked = useCallback(
@@ -386,6 +451,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // so an attempt whose handshake the server refused is dead the moment it is
   // refused — anything it reports afterwards must not touch the live attempt.
   const wsAttemptRef = useRef(0);
+  /** The WebSocket attempt that a switch to another transport replaced. */
+  const wsSwitchedAwayRef = useRef<number | null>(null);
   const vncAttemptRef = useRef(0);
 
   // VNC session + tunnel lifecycle
@@ -449,7 +516,17 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // Transient toolbar notice for a paste that did not fully land. Deliberately
   // NOT shownError — that only renders behind the full-screen connection-error
   // overlay, and a failed paste must not tear down a working session.
-  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+  const [pasteNotice, setPasteNoticeText] = useState<string | null>(null);
+  /** Whether that notice is about a paste, so about text that is missing on the remote. */
+  const pasteWarningRef = useRef(false);
+  const setPasteNotice = useCallback((text: string | null) => {
+    pasteWarningRef.current = false;
+    setPasteNoticeText(text);
+  }, []);
+  const warnAboutPaste = useCallback((text: string) => {
+    pasteWarningRef.current = true;
+    setPasteNoticeText(text);
+  }, []);
   // null = follow the viewer/remote OS default. Only a Mac on exactly one side
   // needs the swap; on Windows → Windows it turned a held Ctrl into the Win key.
   const [remapOverride, setRemapOverride] = useState<boolean | null>(null);
@@ -459,7 +536,21 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   optionTypesRef.current = VIEWER_OS === 'macos' && remoteOs === 'windows';
   const remapCmdCtrl = remapOverride ?? defaultRemapCmdCtrl(VIEWER_OS, remoteOs);
   // Transient toolbar notice for input that could not be delivered.
-  const [inputNotice, setInputNotice] = useState<string | null>(null);
+  const [inputNotice, setInputNoticeText] = useState<string | null>(null);
+  const inputNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The same text again keeps the line that is there and gives it its full time.
+  const setInputNotice = useCallback((text: string | null, ttlMs = INPUT_NOTICE_TTL_MS) => {
+    clearTimeout(inputNoticeTimerRef.current);
+    lineRef.current = null;
+    setInputNoticeText(text);
+    if (text) inputNoticeTimerRef.current = setTimeout(() => setInputNotice(null), ttlMs);
+  }, []);
+  const [sasSent, setSasSent] = useState(false);
+  const sasSentTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => {
+    clearTimeout(inputNoticeTimerRef.current);
+    clearTimeout(sasSentTimerRef.current);
+  }, []);
   // Neutral confirmations (screenshot copied/saved); the notices above are errors.
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
@@ -727,7 +818,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
             if (!isStale()) setVncClipboardState(s);
           },
           onPasteFailed: (reason) => {
-            if (!isStale()) setPasteNotice(clipboardFailureMessage(reason, 'paste', strings));
+            if (!isStale()) warnAboutPaste(clipboardFailureMessage(reason, 'paste', strings));
           },
         },
       });
@@ -866,7 +957,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           }));
           if (!res.ok) {
             const body = await res.json().catch(() => null) as { error?: string } | null;
-            throw new ViewerTextError(body?.error ?? ((s) => formatViewerString(s.switchToVncStatus, { status: res.status })));
+            throw new ViewerTextError(serverTextOr(body?.error, (s: ViewerStrings) => formatViewerString(s.switchToVncStatus, { status: res.status })));
           }
           const body = await res.json() as { tunnelId: string; wsUrl: string; accessToken: string };
           return {
@@ -891,7 +982,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null) as { error?: string } | null;
-        throw new ViewerTextError(body?.error ?? ((s) => formatViewerString(s.switchToWebRTCStatus, { status: res.status })));
+        throw new ViewerTextError(serverTextOr(body?.error, (s: ViewerStrings) => formatViewerString(s.switchToWebRTCStatus, { status: res.status })));
       }
       const { sessionId, accessToken } = await res.json() as { sessionId: string; accessToken: string };
       return { auth: { ...auth, sessionId, accessToken } };
@@ -974,6 +1065,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     webrtcAttemptsRef.current.invalidate();
     vncAttemptRef.current += 1;
     vncLoginRef.current = null;
+    wsSwitchedAwayRef.current = wsAttemptRef.current;
+    endRefusal();
     wsAttemptRef.current += 1;
     const prevVnc = vncSessionRef.current;
     vncSessionRef.current = null;
@@ -1211,6 +1304,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       },
       onDisconnected: () => {
         if (isStale()) return;
+        endRefusal();
         setConnectedAt(null);
         if (!userDisconnectRef.current) {
           startReconnectRef.current();
@@ -1222,6 +1316,13 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         if (isStale()) return;
         enterSessionEndedRef.current(strings.endedAgentMoved);
       },
+      onInputRefused: () => {
+        if (!isStale() && expectsInput()) sayLost('inputRefused', INPUT_REFUSED_TTL_MS);
+      },
+      onInputLost: () => {
+        // Also when a switch to another transport cut a paste short: that session goes on.
+        if ((!isStale() || wsSwitchedAwayRef.current === attempt) && expectsInput()) sayLost('inputLost');
+      },
       onError: (rawMessage) => {
         if (isStale()) return;
         // A service-mode agent always refuses the WebSocket relay (#7415) —
@@ -1229,6 +1330,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         const message = isServiceModeRefusal(rawMessage)
           ? serviceModeRefusalMessage(webrtcUsableRef.current, strings)
           : rawMessage;
+        endRefusal();
         setStatus('error');
         setConnectedAt(null);
         setErrorMessage(message);
@@ -1325,6 +1427,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const enterSessionEnded = useCallback((reasonText: string) => {
     if (tornDownRef.current) return;
     userDisconnectRef.current = true;
+    endRefusal();
     cancelSwitch();
     stopReconnect();
     mediaGate.detach();
@@ -1582,6 +1685,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // #11838: a new session, or this window reused for a new deep link.
     iceBudgetRef.current.newSession();
     cameToVncByItselfRef.current = false;
+    wsSwitchedAwayRef.current = null;
+    // What was said was about the session before.
+    setPasteNotice(null);
+    setInputNotice(null);
     userDisconnectRef.current = false;
     // #12129: a hang-up still in flight belongs to the previous session.
     sessionGenerationRef.current += 1;
@@ -2016,23 +2123,33 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
             break;
           case 'monitor_switched':
             if (isCurrentChannel()) setActiveMonitor(msg.index ?? 0);
+            // Before the new epochs: what is held is released under the old ones.
+            if (host.media && isCurrentChannel()) mediaGate.onMonitorSwitched(msg);
             // Carries the new geometry epoch (and reset epoch) for input.
             reliableInput.onControlMessage(msg);
             // A resolution change holds pointer input until the new size
             // is on screen (#11754).
             geometryHold.onControlMessage(msg, performance.now());
+            // The answer to a switch is part of the same hold.
+            if (lineRef.current === 'clickWaitsForPicture' && !mediaGate.isSwitching()) startHold();
             // Request a keyframe so the browser decoder gets a fresh IDR
             // with the new resolution's SPS/PPS immediately.
             ch.send(JSON.stringify({ type: 'request_keyframe' }));
             break;
           case 'sas_result':
-            if (!msg.ok) console.warn('SAS failed:', msg.error);
+            if (!msg.ok) {
+              console.warn('SAS failed:', msg.error);
+              sayLost('sasFailed');
+            }
             if (msg.ok && msg.verificationSupported && !msg.verified) {
               console.warn('SAS request was sent but secure-desktop transition was not observed');
             }
             break;
           case 'lock_result':
-            if (!msg.ok) console.warn('Lock workstation failed:', msg.error);
+            if (!msg.ok) {
+              console.warn('Lock workstation failed:', msg.error);
+              sayLost('lockFailed');
+            }
             break;
           case 'block_local_input_result': {
             const result = parseBlockLocalInputResult(msg);
@@ -2065,7 +2182,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           // completes on send, not on delivery, so without this the operator
           // could not tell a dropped paste from a successful one.
           case 'type_text_result':
-            if (msg.ok === false) setPasteNotice(pasteFailureMessage(msg, stringsRef.current));
+            if (msg.ok === false) warnAboutPaste(pasteFailureMessage(msg, stringsRef.current));
             break;
           // Agent's live WebRTC control-channel event uses `'loginwindow'` (no underscore).
           // The persisted DesktopAccessMode enum uses `'login_window'` (with underscore).
@@ -2129,7 +2246,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 	    // webrtcEpoch: re-attach to the NEW control channel after an
 	    // auto-reconnect — without it this stays bound to the dead channel and
 	    // monitor list / sessions / desktop_state silently stop updating.
-	  }, [transport, webrtcEpoch]);
+	  }, [transport, webrtcEpoch, host, mediaGate]);
 
   // Keep agent cursor streaming in sync with the local Remote Cursor toggle.
   useEffect(() => {
@@ -2353,9 +2470,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const closed = transportRef.current === 'websocket' && wsRef.current?.inputChannel.readyState === 'closed';
     const send = closed ? null : getInputSender();
     if (!send) {
-      // Pointer motion is disposable; a dropped click or keystroke is not, and
-      // the operator should know it went nowhere.
-      if (event.type !== 'mouse_move') {
+      // Pointer motion, a wheel step and the release of a key are disposable; a
+      // dropped click or keystroke is not, and the operator should know it went nowhere.
+      if (event.type !== 'mouse_move' && event.type !== 'mouse_scroll' && event.type !== 'key_up') {
         setInputNotice(strings.inputNotDelivered);
       }
       return false;
@@ -2378,7 +2495,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // view-only is checked here. Never logged.
   const sendComposedText = useCallback((text: string) => {
     if (viewOnlyRef.current) return;
-    if (inputBlocked()) return;
+    if (inputBlocked()) {
+      sayHeld(heldText());
+      return;
+    }
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     const delivered = deliverComposedText(
       text,
@@ -2439,6 +2559,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     webrtcMouseMovePendingRef.current = null;
     pasteCancelRef.current = true;
     inputClosuresRef.current += 1;
+    startHold();
   };
 
   // "Release stuck keys" (toolbar and shortcut). releaseAllKeys only covers
@@ -2449,7 +2570,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // `input` could land after the release on `control` as stray key-ups.
   const handleReleaseStuckKeys = useCallback(() => {
     if (inputBlocked()) {
-      setInputNotice(strings.inputWaitsForPicture);
+      showHeldLine();
       return;
     }
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
@@ -2511,12 +2632,6 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
-
-  useEffect(() => {
-    if (!inputNotice) return;
-    const timer = setTimeout(() => setInputNotice(null), INPUT_NOTICE_TTL_MS);
-    return () => clearTimeout(timer);
-  }, [inputNotice]);
 
   useEffect(() => {
     if (!statusNotice) return;
@@ -2620,16 +2735,23 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // (or the composition input, while IME capture is on).
     focusKeyboardTarget(e.currentTarget as HTMLElement);
     if (viewOnlyRef.current) return;
-    if (inputBlocked()) return;
+    if (inputBlocked()) {
+      sayHeld(heldText());
+      return;
+    }
     // Back/forward only for an agent that injects them (W2c); otherwise they
     // are dropped (they used to arrive as a left click).
     const button = mouseButtonName(e.button, { extraButtons: reliableInput.extended().extraButtons });
-    if (!button) return;
+    if (!button) {
+      saySmall('mouseButtonNotSent');
+      return;
+    }
     // #11754: a press mapped against the old size would land in the wrong
     // place. Drop it (and the pending move); its release then finds no pressed
     // button and is not sent either.
     if (pointerHeldForGeometry()) {
       webrtcMouseMovePendingRef.current = null;
+      sayHeld('clickWaitsForPicture');
       return;
     }
     // Flush any pending RAF mouse_move so the cursor is at the correct
@@ -2723,13 +2845,25 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const handlePasteAsKeystrokes = useCallback(async () => {
     if (viewOnlyRef.current) return;
     if (inputBlocked()) {
-      setPasteNotice(strings.inputWaitsForPicture);
+      setPasteNotice(strings[heldText()]);
       return;
     }
     // Reset before the awaits below: view-only switched on during them sets
     // it, and that must not be undone here.
     pasteCancelRef.current = false;
-    const text = await host.readPasteText();
+    const closures = inputClosuresRef.current;
+    /** Input closed since the paste began, so all or part of it is not sent. */
+    const sayStopped = () => {
+      if (closures !== inputClosuresRef.current && expectsInput()) warnAboutPaste(strings.pasteStopped);
+    };
+    let text: string | null;
+    try {
+      text = await host.readPasteText();
+    } catch (err) {
+      if (!(err instanceof ClipboardReadRefusedError)) throw err;
+      if (expectsInput()) warnAboutPaste(clipboardFailureMessage('refused', 'paste', strings));
+      return;
+    }
     if (!text) return;
 
     // The handshake is sent the moment the control channel opens, but a paste
@@ -2737,7 +2871,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // briefly for it rather than silently dropping to the lossy fallback.
     await inputCapabilitiesRef.current.settled(INPUT_CAPABILITIES_WAIT_MS);
     if (viewOnlyRef.current) return;
-    if (inputBlocked()) return;
+    if (inputBlocked()) {
+      sayStopped();
+      return;
+    }
 
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     setPasteNotice(null);
@@ -2759,13 +2896,14 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         isCancelled: () => pasteCancelRef.current || viewOnlyRef.current,
         yieldToUi: () => new Promise(r => setTimeout(r, 5)),
       });
+      sayStopped();
     } catch (err) {
       // sendPasteText clears the progress indicator before rethrowing, so the
       // toolbar is never left showing a paste that stopped — but the operator
       // still needs to be told, or a half-delivered shell command looks like a
       // finished one.
       console.warn('Paste Text failed:', err);
-      setPasteNotice(strings.pasteNotSent);
+      warnAboutPaste(strings.pasteNotSent);
     }
   }, [host, strings, sendInputFn, inputBlocked]);
 
@@ -2805,14 +2943,16 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       return;
     }
     if (inputBlocked()) {
-      setPasteNotice(strings.inputWaitsForPicture);
+      if (!pasteWarningRef.current) setPasteNotice(strings[heldText()]);
       return;
     }
     const target = activeClipboard();
     if (!target) return;
-    const outcome = await target.sendLocalClipboard();
+    const closures = inputClosuresRef.current;
+    const outcome = await target.sendLocalClipboard(() => closures === inputClosuresRef.current);
     if (tornDownRef.current) return;
-    if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'send', strings));
+    if (outcome.result === 'stopped') setPasteNotice(strings.clickWaitsForPicture);
+    else if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'send', strings));
     else if (outcome.result === 'empty') setPasteNotice(strings.clipboardEmpty);
   }, [activeClipboard, inputBlocked, strings]);
 
@@ -2852,9 +2992,13 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const ne = e.nativeEvent;
     if (inputBlocked()) {
       unsentKeysRef.current.add(ne);
+      if (isDeliberateKey(ne)) sayHeld(heldText());
       return keepKeyLocal(e);
     }
-    if (unsentKeysRef.current.blocks(ne)) return keepKeyLocal(e);
+    if (unsentKeysRef.current.blocks(ne)) {
+      if (isDeliberateKey(ne)) sayHeld('keyHeldTooEarly');
+      return keepKeyLocal(e);
+    }
     // IME / dead-key keystrokes are left to the browser (not prevented, not
     // forwarded): their text is sent once, as type_text, by the capture.
     if (!viewOnlyRef.current && composition.keyDown(ne) === 'capture') return;
@@ -2962,8 +3106,13 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         );
       }
       const closures = inputClosuresRef.current;
+      const maySend = () => closures === inputClosuresRef.current;
+      const sayStopped = () => { if (expectsInput()) warnAboutPaste(strings.pasteStopped); };
       const dispatchPaste = () => {
-        if (closures !== inputClosuresRef.current) return;
+        if (!maySend()) {
+          sayStopped();
+          return;
+        }
         // capsLock is captured from the original event: this dispatches after
         // an await, by which point the live modifier state may have moved on.
         if (!pasteKey) return;
@@ -2990,15 +3139,19 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         dispatchPaste();
         return;
       }
-      void sync.pasteTransaction(dispatchPaste).then((outcome) => {
+      void sync.pasteTransaction(dispatchPaste, maySend).then((outcome) => {
         if (tornDownRef.current) return;
-        if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'paste', strings));
+        if (outcome.result === 'stopped') sayStopped();
+        if (outcome.result === 'failed') warnAboutPaste(clipboardFailureMessage(outcome.reason, 'paste', strings));
       });
       return;
     }
 
     const key = mapKey(ne, keyNameMode);
-    if (!key) return;
+    if (!key) {
+      if (isDeliberateKey(ne)) saySmall('keyNotSent');
+      return;
+    }
     // Not a character (the capture took those): a held-back Option is Alt.
     pressAlt(optionHold.take());
 
@@ -3118,9 +3271,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const handleSwitchMonitor = useCallback((index: number) => {
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
+      if (host.media) mediaGate.requestSwitch(index);
       ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
     }
-  }, []);
+  }, [host, mediaGate]);
 
   // Reconnects over WebRTC unconditionally, and deliberately carries no
   // `webrtcSupported` guard: it is unreachable on a WebView without WebRTC.
@@ -3232,9 +3386,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // For a toolbar action: says why nothing is sent.
   const refuseBlockedInput = useCallback((): boolean => {
     if (!inputBlocked()) return false;
-    setInputNotice(strings.inputWaitsForPicture);
+    showHeldLine();
     return true;
-  }, [strings, inputBlocked]);
+  }, [showHeldLine, inputBlocked]);
 
   const handleSendKeys = useCallback((key: string, modifiers: string[]) => {
     if (viewOnlyRef.current) return;
@@ -3248,10 +3402,15 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'send_sas' }));
-    } else {
-      console.warn('Ctrl+Alt+Del (SAS) requires WebRTC transport');
+      if (lineRef.current === 'sasFailed') setInputNotice(null); // it was about the time before
+      setSasSent(true);
+      clearTimeout(sasSentTimerRef.current);
+      sasSentTimerRef.current = setTimeout(() => setSasSent(false), SAS_SENT_TTL_MS);
+      return;
     }
-  }, [refuseBlockedInput]);
+    console.warn('Ctrl+Alt+Del (SAS) requires WebRTC transport');
+    sayLost('sasFailed');
+  }, [strings, refuseBlockedInput]);
 
   const handleLockWorkstation = useCallback(() => {
     if (viewOnlyRef.current) return;
@@ -3261,8 +3420,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       ch.send(JSON.stringify({ type: 'lock_workstation' }));
     } else {
       console.warn('Lock workstation requires WebRTC transport');
+      sayLost('lockFailed');
     }
-  }, [refuseBlockedInput]);
+  }, [strings, refuseBlockedInput]);
 
   // View-only (#8241). Releases go out before the gate closes: once it is
   // closed only releases could pass anyway, but a held key must not depend on
@@ -3643,6 +3803,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         onToggleAudio={handleToggleAudio}
         onSendKeys={handleSendKeys}
         onSendSAS={handleSendSAS}
+        sasSent={sasSent}
         onLockWorkstation={handleLockWorkstation}
         onPasteAsKeystrokes={handlePasteAsKeystrokes}
         onCancelPaste={handleCancelPaste}
@@ -3694,6 +3855,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
               ref={imeInputRef}
               capture={composition}
               blocked={inputBlocked}
+              onDropped={() => sayHeld(inputBlocked() ? heldText() : 'textTypedTooEarly')}
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               onFocus={handleInputFocus}
