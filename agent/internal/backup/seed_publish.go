@@ -25,8 +25,8 @@ type seedPublishTime struct {
 	Remaining                                         int64
 	ErrorCount                                        int
 	Partial                                           bool
-	EmptyRoot                                         string `json:",omitempty"`
-	FilesCoveredOnly                                  *int64 `json:",omitempty"`
+	Kept                                              []string `json:",omitempty"`
+	FilesCoveredOnly                                  *int64   `json:",omitempty"`
 	Outcomes                                          seedOutcomes
 	Inventoried, InventoryBytes, Unknown, Outstanding int64
 }
@@ -87,9 +87,9 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time,
 		record.Remaining = c.reconcile.remaining
 		record.ErrorCount = c.reconcile.scanErrors + int(c.outstandingCount)
 		if s.CoverageKind == selectionComplete {
-			record.EmptyRoot = c.reconcile.emptyRoot
+			record.Kept = c.reconcile.keptWarnings()
 		}
-		record.Partial = record.EmptyRoot != "" || classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, c.reconcile.entries+c.reconcile.scanErrors) == jobStatusPartial
+		record.Partial = len(record.Kept) > 0 || classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, c.reconcile.entries+c.reconcile.scanErrors) == jobStatusPartial
 	}
 	if c.dispatch != nil {
 		record.StopReason = c.dispatch.reason
@@ -148,7 +148,7 @@ func (r *SeedResult) adopt(state *seedState, s *Snapshot, count int) error {
 		return errors.New("missing seed checkpoint counts")
 	}
 	r.BytesRemaining, r.adoptErrors, r.adoptPartial = record.Remaining, record.ErrorCount, record.Partial
-	r.adoptEmptyRoot = record.EmptyRoot
+	r.adoptKept = record.Kept
 	r.StopReason = record.StopReason
 	r.FilesInventoried, r.BytesInventoried = record.Inventoried, record.InventoryBytes
 	r.UnknownSubtrees, r.OutstandingFiles = record.Unknown, record.Outstanding

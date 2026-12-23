@@ -20,7 +20,10 @@ const selectionComplete = "selection_complete"
 // Keep the evidence for absence separate from the committed entries. A
 // positive walk match protects even an upload that never got admitted.
 type seedReconcile struct {
-	emptyRoot                  string
+	names                      *autoSelection
+	emptyRoot, replacedRoot    string
+	keptSkipped                bool
+	keptSpellings              map[string]bool // spellings without an answer that still have entries
 	volumes                    seedinventory.VolumeLog
 	evidence, emission, folded *extsort.Sorter
 	remaining                  int64
@@ -36,7 +39,7 @@ func (c *seedCheckpoint) startReconcile(dir *extsort.Dir, budget int, layout str
 		// including across spill runs and overlapping roots.
 		order = func(_, _ []byte) bool { return false }
 	}
-	c.reconcile = &seedReconcile{evidence: dir.New(joinSortBudget(budget), walkLess), emission: dir.New(joinSortBudget(budget), order)}
+	c.reconcile = &seedReconcile{names: c.names, evidence: dir.New(joinSortBudget(budget), walkLess), emission: dir.New(joinSortBudget(budget), order)}
 	root, release, err := lockInventoryLayout(c.state, layout)
 	if err != nil {
 		return err
@@ -62,15 +65,19 @@ func (c *seedCheckpoint) holdLayout(root *os.Root, release func()) error {
 }
 
 const (
-	absentPath byte = iota
+	absentPath     byte = iota
+	unansweredPath      // absent, but under a folder name without an answer
 	walkedPath
 	implicitDir
 	unknownExact
 	unknownPrefix
+	skippedExact
+	skippedPrefix
+	respelledPath // the slice holds it under the selected name of its folder
 )
 
 func (r *seedReconcile) mark(name string, kind byte) error {
-	return r.evidence.Add(append(spoolKey(name), kind))
+	return r.evidence.Add(append(spoolKey(r.names.liveKey(name)), kind))
 }
 
 func (c *seedCheckpoint) unknownPath(name string) error {
@@ -78,21 +85,25 @@ func (c *seedCheckpoint) unknownPath(name string) error {
 	if len(c.coverage.UnknownSubtrees) < coverageSampleLimit {
 		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, name)
 	}
-	return c.protectPath(name)
+	return c.protectPath(name, false)
 }
 
-func (c *seedCheckpoint) protectPath(name string) error {
+func (c *seedCheckpoint) protectPath(name string, skipped bool) error {
 	r := c.reconcile
 	if r.folded == nil {
 		r.folded = c.spool.New(c.sortBudget, walkLess)
 	}
+	exact, descendants := unknownExact, unknownPrefix
+	if skipped && c.autoSlice() {
+		exact, descendants = skippedExact, skippedPrefix
+	}
 	name = foldPath(name)
-	if err := r.folded.Add(append(spoolKey(name), unknownExact)); err != nil {
+	if err := r.folded.Add(append(spoolKey(name), exact)); err != nil {
 		return err
 	}
 	// Descendants form one contiguous interval only AFTER the separator.
 	prefix := strings.TrimSuffix(name, string(os.PathSeparator)) + string(os.PathSeparator)
-	return r.folded.Add(append(spoolKey(prefix), unknownPrefix))
+	return r.folded.Add(append(spoolKey(prefix), descendants))
 }
 
 // Base entries and evidence use the same raw live-key order. Retain the
@@ -123,7 +134,11 @@ func (r *seedReconcile) presence(ctx context.Context) (func(string) (byte, error
 			if exact != name {
 				exact, kind = name, absentPath
 			}
-			kind = max(kind, row[len(row)-1])
+			// matchUnanswered marks after the walk. A name that the walk itself
+			// saw is a selected file of its own, even beside such a twin.
+			if found := row[len(row)-1]; found != respelledPath || kind == absentPath {
+				kind = max(kind, found)
+			}
 			if kind == unknownPrefix && (prefix == "" || !strings.HasPrefix(name, prefix)) {
 				prefix = name
 			}
@@ -141,21 +156,24 @@ func (r *seedReconcile) presence(ctx context.Context) (func(string) (byte, error
 
 // Only older junctions whose listing failed survive a complete walk.
 // The current walk supplies replacements in the ordinary junction array.
-func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunction) ([]SnapshotJunction, error) {
+// An interrupted walk drops only those it already found under another name.
+func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunction, complete bool) ([]SnapshotJunction, error) {
 	if len(old) == 0 {
 		return nil, nil
 	}
 	sorted := slices.Clone(old)
-	slices.SortFunc(sorted, func(a, b SnapshotJunction) int { return strings.Compare(junctionKey(a), junctionKey(b)) })
+	slices.SortFunc(sorted, func(a, b SnapshotJunction) int {
+		return strings.Compare(r.names.liveKey(junctionKey(a)), r.names.liveKey(junctionKey(b)))
+	})
 	lookup, stop := r.presence(ctx)
 	defer stop()
 	out := sorted[:0]
 	for _, j := range sorted {
-		kind, err := lookup(junctionKey(j))
+		kind, err := lookup(r.names.liveKey(junctionKey(j)))
 		if err != nil {
 			return nil, err
 		}
-		if kind == unknownExact || kind == unknownPrefix {
+		if kind == unknownExact || kind == unknownPrefix || kind == skippedExact || kind == unansweredPath || !complete && kind != respelledPath {
 			out = append(out, j)
 		}
 	}
@@ -165,7 +183,7 @@ func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunc
 // A closing slice has a fresh walk label for every current entry. A
 // pre-seeding carry under an unknown subtree may predate those labels.
 func (c *seedCheckpoint) stageClosing(f SnapshotFile) error {
-	key := journalEntryKey(f)
+	key := c.names.entryKey(f)
 	// By the configured strings, so that the entries keep the order they have
 	// always had. `C:` matches nothing here, which leaves them by live name.
 	for i, root := range c.selection {
@@ -173,7 +191,7 @@ func (c *seedCheckpoint) stageClosing(f SnapshotFile) error {
 		if f.SeedRoot != "" && f.SeedRoot != label {
 			continue
 		}
-		rel, err := filepath.Rel(root, key)
+		rel, err := c.names.relative(root, key)
 		if err != nil || !filepath.IsLocal(rel) {
 			continue
 		}
