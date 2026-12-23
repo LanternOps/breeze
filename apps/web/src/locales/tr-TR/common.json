@@ -2495,7 +2495,8 @@
           "title": "Başlık",
           "source": "Kaynak",
           "severity": "Önem",
-          "detected": "Algılandı"
+          "detected": "Algılandı",
+          "device": "Cihaz"
         },
         "status": {
           "detected": "algılandı",
@@ -2510,7 +2511,8 @@
         "promoteFromEdr": "EDR görünümünden yükseltme",
         "pagination": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
         "previous": "Önceki",
-        "genericEdrProvider": "EDR sağlayıcısı"
+        "genericEdrProvider": "EDR sağlayıcısı",
+        "firstAffectedDevice": "Etkilenen ilk cihaz"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2556,8 +2558,15 @@
           "empty": "Kanıt toplanmadı.",
           "collectedBy": "Toplayan",
           "hash": "Karma"
+        },
+        "affectedDevices": {
+          "heading": "Etkilenen cihazlar ({{total}})",
+          "none": "Bu olay için etkilenen bir cihaz kaydedilmemiş.",
+          "shownOfTotal": "{{total}} cihazdan {{shown}} tanesi gösteriliyor",
+          "showMore": "Daha fazla göster"
         }
-      }
+      },
+      "deviceNameUnavailable": "Cihaz {{id}} (ad kullanılamıyor)"
     },
     "logs": {
       "LogSearch": {

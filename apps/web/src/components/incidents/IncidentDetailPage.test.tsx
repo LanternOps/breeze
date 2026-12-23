@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => false }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../layout/usePageItemName', () => ({ usePageItemName: () => undefined }));
 import IncidentDetailPage from './IncidentDetailPage';
@@ -20,7 +21,9 @@ function mockDetail(timeline: unknown[], actions: unknown[] = []) {
   } as Response);
 }
 
-beforeEach(() => fetchWithAuth.mockReset());
+beforeEach(() => {
+  fetchWithAuth.mockReset();
+});
 
 describe('IncidentDetailPage actor labels (#9663)', () => {
   it('shows human labels for timeline actors instead of the raw enum', async () => {
@@ -86,5 +89,63 @@ describe('IncidentDetailPage actor labels (#9663)', () => {
     render(<IncidentDetailPage incidentId="inc-1" />);
     expect(await screen.findByText('Real step')).toBeInTheDocument();
     expect(screen.queryByText(/baseline timeline context/)).toBeNull();
+  });
+});
+
+describe('IncidentDetailPage lists the affected devices (F1)', () => {
+  const uuid = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => uuid(i + 1));
+  function route(affectedDevices: string[] | undefined) {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/devices/options')) {
+        const asked = new URL(url, 'http://x').searchParams.get('includeIds')!.split(',');
+        return { ok: true, status: 200, json: async () => ({ data: asked.map((id) => ({ id, hostname: `WS-${Number(id.slice(0, 8))}`, displayName: null })) }) };
+      }
+      if (url.startsWith('/incidents/')) {
+        return { ok: true, status: 200, json: async () => ({ incident: { ...incident, affectedDevices }, timeline: [], actions: [], evidence: [] }) };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+  }
+  const section = () => screen.findByTestId('incident-affected-devices');
+
+  it('links every affected device by name, whether or not it was isolated', async () => {
+    route(ids(2));
+    render(<IncidentDetailPage incidentId="inc-1" />);
+    const el = within(await section());
+    expect(await el.findByRole('link', { name: 'WS-1' })).toHaveAttribute('href', `/devices/${uuid(1)}`);
+    expect(el.getByRole('link', { name: 'WS-2' })).toHaveAttribute('href', `/devices/${uuid(2)}`);
+    expect(await section()).toHaveTextContent('Affected devices (2)');
+    expect(el.queryByRole('button')).toBeNull();
+  });
+
+  it('shows a long list in parts, says how many there are, and asks only for the names on screen', async () => {
+    route(ids(75));
+    render(<IncidentDetailPage incidentId="inc-1" />);
+    const el = within(await section());
+    await el.findByRole('link', { name: 'WS-10' });
+    expect(el.getAllByRole('link')).toHaveLength(10);
+    expect(await section()).toHaveTextContent('Affected devices (75)');
+    expect(await section()).toHaveTextContent('Showing 10 of 75');
+    fireEvent.click(el.getByRole('button', { name: 'Show more' }));
+    await el.findByRole('link', { name: 'WS-60' });
+    expect(el.getAllByRole('link')).toHaveLength(60);
+    fireEvent.click(el.getByRole('button', { name: 'Show more' }));
+    await el.findByRole('link', { name: 'WS-75' });
+    expect(el.queryByRole('button', { name: 'Show more' })).toBeNull();
+    const asked = fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices/options'))
+      .map((url) => new URL(url, 'http://x').searchParams.get('includeIds')!.split(',').length);
+    expect(asked).toEqual([10, 50, 15]);
+  });
+
+  it('says that none is recorded when the answer has an empty list, and nothing when it has no list', async () => {
+    route([]);
+    const { unmount } = render(<IncidentDetailPage incidentId="inc-1" />);
+    expect(await section()).toHaveTextContent('No affected device is recorded for this incident.');
+    unmount();
+    route(undefined);
+    render(<IncidentDetailPage incidentId="inc-1" />);
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByTestId('incident-affected-devices')).toBeNull();
   });
 });

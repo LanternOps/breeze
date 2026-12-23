@@ -2495,7 +2495,8 @@
           "title": "Titolo",
           "source": "Fonte",
           "severity": "Gravità",
-          "detected": "Rilevato"
+          "detected": "Rilevato",
+          "device": "Dispositivo"
         },
         "status": {
           "detected": "rilevato",
@@ -2510,7 +2511,8 @@
         "promoteFromEdr": "Promuovi dalla vista EDR.",
         "pagination": "Pagina {{page}} di {{totalPages}} ({{total}} totale)",
         "previous": "Precedente",
-        "genericEdrProvider": "Provider EDR"
+        "genericEdrProvider": "Provider EDR",
+        "firstAffectedDevice": "Primo dispositivo interessato"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2556,8 +2558,15 @@
           "empty": "Nessuna prova raccolta.",
           "collectedBy": "Raccolto da",
           "hash": "Hash"
+        },
+        "affectedDevices": {
+          "heading": "Dispositivi interessati ({{total}})",
+          "none": "Nessun dispositivo interessato è registrato per questo incidente.",
+          "shownOfTotal": "Mostrati {{shown}} di {{total}}",
+          "showMore": "Mostra altri"
         }
-      }
+      },
+      "deviceNameUnavailable": "Dispositivo {{id}} (nome non disponibile)"
     },
     "logs": {
       "LogSearch": {
