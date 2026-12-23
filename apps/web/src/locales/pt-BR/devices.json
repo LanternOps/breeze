@@ -5901,6 +5901,8 @@
     "agent": "Agente",
     "forbidden": "Você não tem acesso a este dispositivo.",
     "errorTitle": "Não foi possível carregar este dispositivo",
-    "notFoundDetail": "Dispositivo não encontrado. Ele pode ter sido excluído ou o link está desatualizado."
+    "notFoundDetail": "Dispositivo não encontrado. Ele pode ter sido excluído ou o link está desatualizado.",
+    "remoteToolsPolicy": "Ferramentas remotas desativadas por uma política",
+    "remoteToolsPolicyNamed": "Ferramentas remotas desativadas pela política \"{{name}}\""
   }
 }

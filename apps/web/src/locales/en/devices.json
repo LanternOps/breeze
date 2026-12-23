@@ -5901,6 +5901,8 @@
     "agent": "Agent",
     "forbidden": "You do not have access to this device.",
     "errorTitle": "This device could not be loaded",
-    "notFoundDetail": "Device not found. It may have been deleted, or the link is out of date."
+    "notFoundDetail": "Device not found. It may have been deleted, or the link is out of date.",
+    "remoteToolsPolicy": "Remote tools disabled by policy",
+    "remoteToolsPolicyNamed": "Remote tools disabled by policy \"{{name}}\""
   }
 }

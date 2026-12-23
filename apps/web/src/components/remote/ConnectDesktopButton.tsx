@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect, useId } from 'react';
+import { useState, useCallback, useRef, useEffect, useId, type ReactNode } from 'react';
 import { Monitor, MonitorOff, ExternalLink, Download, X, Globe, ChevronDown } from 'lucide-react';
 import * as Sentry from '@sentry/astro';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
@@ -47,6 +47,15 @@ const TOOL_UNAVAILABLE_CODES = new Set([
   'empty_url_template',
 ]);
 
+/** Connect Desktop as an item of a menu that the host draws. */
+export interface ConnectDesktopItem {
+  label: string;
+  hint?: string;
+  /** Why it cannot start now; the item is disabled with it. */
+  reason?: string;
+  start: () => void;
+}
+
 interface Props {
   deviceId: string;
   className?: string;
@@ -74,6 +83,13 @@ interface Props {
   remoteAccessProviders?: RemoteToolOption[] | null;
   /** The tool the primary click launches (null = the built-in viewer). */
   remoteAccessDefaultProviderId?: string | null;
+  /**
+   * Draws a menu that holds Connect Desktop, in place of a button (the device
+   * record at phone width, #14902). That menu closes when the item is chosen,
+   * so the progress and a failure are shown beside it. The cards anchor to the
+   * nearest positioned ancestor of the host.
+   */
+  renderMenu?: (item: ConnectDesktopItem) => ReactNode;
 }
 
 /**
@@ -156,7 +172,7 @@ function desktopAccessUnavailableReason(
   }
 }
 
-export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null }: Props) {
+export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, renderMenu }: Props) {
   const { t } = useTranslation('remote');
   // #11621: every Connect entry point renders this component, so the
   // `remote:access` gate lives here. Grants still loading (undefined) are not
@@ -1160,7 +1176,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     ? t('connectDesktopButton.connectDesktop')
     : t('connectDesktopButton.desktopUnavailable');
 
-  if (lacksRemoteAccess || policyDisabled || isHeadless || desktopAccessUnavailable) {
+  const unavailable = lacksRemoteAccess || policyDisabled || isHeadless || Boolean(desktopAccessUnavailable);
+  if (unavailable && !renderMenu) {
     if (iconOnly) {
       return (
         <div className={`relative ${className}`}>
@@ -1223,6 +1240,34 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       onClose={() => { setPickerOpen(false); setPickerChoice(undefined); }}
     />
   );
+
+  if (renderMenu) {
+    const progress = status === 'creating' ? t('connectDesktopButton.creatingSession')
+      : status === 'launching' ? t('connectDesktopButton.launchingViewer') : undefined;
+    return (
+      <div className="contents">
+        {renderMenu({
+          label: unavailable ? unavailableLabel : t('connectDesktopButton.connectDesktop'),
+          hint: t('connectDesktopButton.opensNewWindow'),
+          reason: unavailable ? unavailableTitle : disabled ? disabledTitle : progress,
+          start: handleClick,
+        })}
+        <p role="status" className="w-full text-xs text-muted-foreground empty:hidden">{progress}</p>
+        {error && (
+          <p role="alert" className="w-full text-xs text-destructive">
+            {t('connectDesktopButton.errors.connectionFailed')}: {error}
+          </p>
+        )}
+        {fallbackContent}
+        {deniedContent}
+        {endingContent}
+        {revokedContent}
+        {loginWindowContent}
+        {startFailedContent}
+        {pickerModal}
+      </div>
+    );
+  }
 
   if (iconOnly) {
     return (

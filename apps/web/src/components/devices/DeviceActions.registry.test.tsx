@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 
 // #13852 W3a3: the device record page reads the device list's action registry
@@ -8,7 +10,7 @@ import type { PermissionAction, PermissionResource } from '@breeze/shared';
 // permission and `appliesTo` reason, so a device in a given state is gated
 // the same way on the record page as in the list (#13116 is what drift does).
 
-const h = vi.hoisted(() => ({ granted: null as Set<string> | null }));
+const h = vi.hoisted(() => ({ granted: null as Set<string> | null, phone: false }));
 const allowed = (r: string, a: string) => h.granted === null || h.granted.has(`${r}:${a}`);
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => allowed(r, a) }),
@@ -18,6 +20,7 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: { tokens: null; user: undefined }) => unknown) => sel({ tokens: null, user: undefined }),
 }));
+vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.phone }));
 vi.mock('@/lib/moveOrgCapability', () => ({ useCanMoveDeviceOrg: () => false }));
 vi.mock('../shared/Toast', async () => {
   const actual = await vi.importActual<typeof import('../shared/Toast')>('../shared/Toast');
@@ -34,7 +37,10 @@ import {
   buildDeviceActions,
   type DeviceAction,
   type DeviceActionId,
+  type DeviceMenuFacts,
 } from './list/deviceActions';
+import { DEVICE_RECORD_ONLY_ACTION_IDS, type DeviceRecordFacts } from './list/deviceRecordActions';
+import { listSourceFiles, stripComments, WEB_SRC } from '@/lib/__tests__/uiCoherenceGuard';
 
 const t = i18n.getFixedT('en', 'devices');
 
@@ -77,6 +83,7 @@ const openPower = () => userEvent.click(screen.getByTestId('device-power-menu'))
 
 beforeEach(() => {
   h.granted = null;
+  h.phone = false;
 });
 
 describe('record surface', () => {
@@ -126,10 +133,11 @@ describe('labels come from the registry', () => {
     expect(screen.getByRole('button', { name: label('wake') })).toBeInTheDocument();
   });
 
-  it('the compact menu reads the same labels', async () => {
-    render(<DeviceActions device={base} compact />);
+  it('the menu at phone width reads the same labels', async () => {
+    h.phone = true;
+    render(<DeviceActions device={base} />);
     await openMore();
-    for (const id of ['run-script', 'reboot', 'reboot-safe-mode', 'deploy-software', 'move-site', 'maintenance-on', 'decommission'] as const) {
+    for (const id of ['reboot', 'reboot-safe-mode', 'deploy-software', 'move-site', 'maintenance-on', 'decommission'] as const) {
       expect(screen.getByRole('menuitem', { name: label(id) }), id).toBeInTheDocument();
     }
   });
@@ -201,5 +209,63 @@ describe('permissions come from the registry', () => {
     expect(screen.getByRole('menuitem', { name: label('move-site') })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: label('deploy-software') })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: label('decommission') })).toBeNull();
+  });
+});
+
+// #14902 (OD-P7): what only this page can do is in the registry too, for the record surface alone.
+describe('the record page\'s own actions', () => {
+  const recordOnly = (can: (r: PermissionResource, a: PermissionAction) => boolean) => new Map(buildDeviceActions({
+    t, can, messagingEnabled: true,
+    handlers: Object.fromEntries([...DEVICE_ACTION_IDS, ...DEVICE_RECORD_ONLY_ACTION_IDS].map((id) => [id, async () => {}])),
+  }).filter((a) => (DEVICE_RECORD_ONLY_ACTION_IDS as readonly string[]).includes(a.id)).map((a) => [a.id, a]));
+  const facts = (status: string, record: Partial<DeviceRecordFacts> = {}): DeviceMenuFacts => ({
+    class: 'agent', status, orgId: 'org-1',
+    record: { os: 'windows', agentVersion: '9.0.0', vendorUpdates: { lane: 'dell', closed: false, observe: false }, ...record },
+  } as DeviceMenuFacts);
+
+  it.each([
+    ['isolation', ['devices:execute'], undefined],
+    ['connect-desktop', [], 'Device is offline'], // disabled, not hidden, without remote:access (#11621)
+    ['remote-tools', ['devices:execute'], 'Device is offline'],
+    ['refresh-inventory', ['devices:execute'], 'Device is offline'],
+    ['vendor-updates', ['devices:execute'], 'Device is offline'],
+    ['install-homebrew', ['devices:execute'], undefined],
+    ['clear-sessions', ['remote:access', 'devices:read'], undefined],
+    ['restart-agent', ['devices:recover_agent'], undefined],
+    ['move-org', ['devices:write', 'organizations:write'], undefined],
+    ['force-reboot', ['devices:execute'], 'Device is offline'],
+  ] as const)('%s: each has the permission and the block reason it has today', (id, needs, offlineReason) => {
+    const has = (grants: readonly string[]) => recordOnly((r, a) => grants.includes(`${r}:${a}`)).has(id);
+    expect(has(needs)).toBe(true);
+    for (const missing of needs) expect(has(needs.filter((p) => p !== missing)), missing).toBe(false);
+    const action = recordOnly(() => true).get(id)!;
+    expect(action.appliesToFacts!(facts('online') as never)).toBe(true);
+    expect(action.appliesToFacts!(facts('offline') as never)).toEqual(offlineReason ? { reason: offlineReason } : true);
+  });
+
+  it('covers every record-only action above', () => {
+    expect([...recordOnly(() => true).keys()].sort()).toEqual([...DEVICE_RECORD_ONLY_ACTION_IDS].sort());
+  });
+
+  it('none appears in a row menu or the bulk bar', () => {
+    for (const action of recordOnly(() => true).values()) expect({ id: action.id, on: action.surfaces }).toEqual({ id: action.id, on: ['record'] });
+    expect(DEVICE_ACTION_IDS.filter((id) => (DEVICE_RECORD_ONLY_ACTION_IDS as readonly string[]).includes(id))).toEqual([]);
+  });
+
+  it('only the record page asks the registry for them', () => {
+    // The command palette, the other device lists and the card do not name them.
+    const users = listSourceFiles(['.ts', '.tsx']).filter((file) => /deviceRecordActions|DEVICE_RECORD_ONLY/.test(
+      stripComments(readFileSync(join(WEB_SRC, file), 'utf8'))));
+    expect(users.sort()).toEqual([
+      'components/devices/DeviceActions.tsx',
+      'components/devices/list/deviceActions.ts',
+      'components/devices/list/deviceRecordActions.ts',
+    ]);
+  });
+
+  it('restart agent stays available on a silent device', async () => {
+    render(<DeviceActions device={{ ...base, status: 'offline', watchdogStatus: 'failover' }} />);
+    await openMore();
+    expect(screen.getByTestId('device-action-restart-agent')).not.toHaveAttribute('aria-disabled');
   });
 });

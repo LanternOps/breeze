@@ -66,7 +66,8 @@ type DeviceDetailPageProps = {
 export default function DeviceDetailPage(props: DeviceDetailPageProps) {
   return (
     <IslandErrorBoundary island="device-detail">
-      <DeviceDetailPageInner {...props} />
+      {/* Another device starts afresh: a question still open here was about this one (#14902). */}
+      <DeviceDetailPageInner key={props.deviceId} {...props} />
     </IslandErrorBoundary>
   );
 }
@@ -78,7 +79,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   // the header shows "—" instead of a stale or defaulted 0.0% (#9026).
   const [metricsSampledAt, setMetricsSampledAt] = useState<string | null>(null);
   const [status, setStatus] = useState<RecordStatus>("loading");
-  const [actionInProgress, setActionInProgress] = useState(false);
+  // A ref, not state: it holds from the first press, before anything is redrawn.
+  const actionInProgress = useRef(false);
   // #3987: Remove has to ask what happens to the agent before it runs.
   // DeviceActions asks in its own dialog and passes the answer down; any
   // caller that fires Remove without an answer gets the page's dialog.
@@ -493,7 +495,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     // #13204: the restart confirm's BitLocker answer, only for a restart.
     opts?: DeviceActionOptions,
   ) => {
-    if (actionInProgress) return;
+    if (actionInProgress.current) return;
 
     // Gate/execute split, mirroring DevicesPage. A `decommission` that carries
     // no agent answer has not been through a dialog yet — open one and come
@@ -512,7 +514,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     }
 
     try {
-      setActionInProgress(true);
+      actionInProgress.current = true;
 
       switch (action) {
         case "reboot":
@@ -825,7 +827,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
             : `Failed to ${action} ${device.hostname}`,
       });
     } finally {
-      setActionInProgress(false);
+      actionInProgress.current = false;
     }
   };
 
@@ -835,10 +837,10 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     parameters?: Record<string, unknown>,
     targetSessionId?: number,
   ) => {
-    if (actionInProgress || !device) return;
+    if (actionInProgress.current || !device) return;
 
     try {
-      setActionInProgress(true);
+      actionInProgress.current = true;
       const result = await executeScript(script.id, [device.id], parameters, runAs, targetSessionId);
       const target = result.targets.find(candidate => candidate.requestedDeviceId === device.id);
       if (target?.admission === "admitted") {
@@ -867,7 +869,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
             : t("deviceDetailPage.failedToQueueScript"),
       });
     } finally {
-      setActionInProgress(false);
+      actionInProgress.current = false;
     }
   };
 

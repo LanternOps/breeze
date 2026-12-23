@@ -23,7 +23,6 @@ components/cisHardening/CisBaselineForm.tsx
 components/configurationPolicies/ConfigurationPoliciesPage.tsx
 components/configurationPolicies/featureTabs/OneDriveLibraryPicker.tsx
 components/configurationPolicies/featureTabs/RemediationScriptPicker.tsx
-components/devices/DeviceActions.tsx
 components/devices/DeviceEdrPanel.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceVulnerabilitiesTab.tsx

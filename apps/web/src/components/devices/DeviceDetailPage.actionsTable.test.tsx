@@ -5,6 +5,7 @@
  * table is `deviceActionsTable.fixture.ts`. It was written against the menus
  * the shared menu replaced; only `MORE_TRIGGER` changed with them.
  */
+import { flushSync } from 'react-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
@@ -77,7 +78,7 @@ vi.mock('./ScriptPickerModal', () => ({
 import DeviceDetailPage from './DeviceDetailPage';
 
 /** How the menu that holds the rest of the actions is opened: the one thing #14902 changed here. */
-const MORE_TRIGGER = { wide: 'device-actions-menu', phone: 'device-actions-sheet-trigger' };
+const MORE_TRIGGER = { wide: 'device-actions-menu', phone: 'device-actions-menu' };
 
 const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const OTHER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -356,7 +357,7 @@ const press = (name: string) => () => {
   const buttons = within(screen.getByRole('dialog')).getAllByRole('button', { name });
   fireEvent.click(buttons.at(-1)!);
 };
-const byTestId = (id: string) => fireEvent.click(screen.getByTestId(id));
+const byTestId = (id: string) => { fireEvent.click(screen.getByTestId(id)); };
 const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
 const command = (type: string): Sent => ({ method: 'POST', path: `/devices/${ID}/commands`, body: { type } });
 
@@ -528,5 +529,73 @@ describe.each(['wide', 'phone'] as const)('%s screen: what each action does', (w
     }
     expect(sent).toEqual([]);
     expect(h.toast).not.toHaveBeenCalled();
+  });
+});
+
+// Two rules of #14902 for actions that reach a real machine.
+async function showOther(view: ReturnType<typeof render>) {
+  view.rerender(<DeviceDetailPage deviceId={OTHER_ID} />);
+  await waitFor(() => expect(h.fetch.mock.calls.some(([url]) => url === `/devices/${OTHER_ID}`)).toBe(true));
+  await settle();
+  await screen.findByTestId('device-header-actions');
+}
+
+describe.each(['wide', 'phone'] as const)('%s screen: one press, one device', (width) => {
+  beforeEach(() => { h.phone = width === 'phone'; });
+
+  describe('a double click', () => {
+    /** Sends every click and submit a second time: React has drawn the first, no answer has come back. */
+    let repeating = false;
+    const again = (event: Event) => {
+      const el = event.target as HTMLElement;
+      if (repeating || el.closest('input, select, textarea, [aria-haspopup="menu"]')) return;
+      repeating = true;
+      flushSync(() => {});
+      if (event.type === 'submit') fireEvent.submit(el);
+      else fireEvent.click(el);
+      repeating = false;
+    };
+    beforeEach(() => { window.addEventListener('click', again); window.addEventListener('submit', again); });
+    afterEach(() => { window.removeEventListener('click', again); window.removeEventListener('submit', again); });
+
+    it.each(RUNS.filter(({ sends }) => sends))('on $label sends one request', async ({ label, state = 'online', os, asks, answer, sends, says }) => {
+      await openPage(state, os);
+      await choose(label);
+      if (asks) await screen.findByRole('dialog');
+      if (says?.type === 'undo') vi.useFakeTimers();
+      await act(async () => { await answer?.(); });
+      if (says?.type === 'undo') {
+        await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+        vi.useRealTimers();
+      }
+      await waitFor(() => expect(sent.length).toBeGreaterThan(0));
+      await settle();
+      expect(sent).toEqual([sends]);
+    });
+
+    it('on Connect Desktop starts one session', async () => {
+      await openPage('online');
+      await choose('Connect Desktop');
+      await settle();
+      expect(sent.filter(({ path }) => path === '/remote/sessions')).toHaveLength(1);
+    });
+  });
+
+  it.each(RUNS.filter(({ asks }) => asks))('$label: the question closes when the page shows another device', async ({ label, state = 'online', os }) => {
+    const view = await openPage(state, os);
+    await choose(label);
+    await screen.findByRole('dialog');
+    await showOther(view);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('an action chosen after the page changed device reaches the device it shows', async () => {
+    const view = await openPage('online');
+    await choose('Reboot');
+    await showOther(view);
+    await choose('Reboot');
+    press('Reboot')();
+    await waitFor(() => expect(sent).toEqual([{ method: 'POST', path: `/devices/${OTHER_ID}/commands`, body: { type: 'reboot' } }]));
   });
 });

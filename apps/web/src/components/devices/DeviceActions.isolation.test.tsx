@@ -13,7 +13,7 @@ beforeEach(() => { mocks.can.mockReturnValue(true); mocks.data.episodes = []; })
 it.each(['feature_disabled', 'partner_not_enabled', 'unsupported_platform', 'device_lifecycle', 'agent_below_gate', 'agent_not_ready', 'trust_restricted', 'isolation_already_active', 'isolation_unacknowledged', 'incident_mismatch', 'site_forbidden', 'device_not_found', 'isolation_not_found', 'relay_unavailable', 'invalid_allowlist', 'isolation_conflict', 'isolation_secret_unavailable', 'approval_mismatch', 'device_offline', 'device_decommissioned', 'device_pending_assignment', 'backup_helper_update_required'])('keeps release enabled under %s', async reason => {
   mocks.data.startEligibility = { allowed: false, reason };
   mocks.data.episodes = [{ id: 'episode-1', state: 'verified', deviceId: device.id, incidentId: null, expiresAt: '' }];
-  render(<DeviceActions device={device} compact />);
+  render(<DeviceActions device={device} />);
   fireEvent.click(screen.getByTestId('device-actions-menu'));
   const release = await screen.findByTestId('device-isolation-release');
   expect(release).not.toBeDisabled();
@@ -24,7 +24,7 @@ it.each(['feature_disabled', 'partner_not_enabled', 'unsupported_platform', 'dev
 });
 it.each([[true, 1], [false, 0], [undefined, 0]])('threads startEligibility.deadManUnsupported=%s into the isolate dialog', (flag, shown) => {
   mocks.data.startEligibility = { allowed: true, reason: null, deadManUnsupported: flag } as never;
-  render(<DeviceActions device={device} compact />);
+  render(<DeviceActions device={device} />);
   fireEvent.click(screen.getByTestId('device-actions-menu'));
   fireEvent.click(screen.getByTestId('device-isolation-start'));
   expect(screen.getByTestId('isolation-dialog')).toBeInTheDocument();
@@ -32,11 +32,11 @@ it.each([[true, 1], [false, 0], [undefined, 0]])('threads startEligibility.deadM
 });
 it('shows a reason for a blocked start and honors execute permission', () => {
   mocks.data.startEligibility = { allowed: false, reason: 'feature_disabled' };
-  const view = render(<DeviceActions device={device} compact />);
+  const view = render(<DeviceActions device={device} />);
   fireEvent.click(screen.getByTestId('device-actions-menu'));
   expect(screen.getByTestId('device-isolation-start')).toHaveAttribute('aria-disabled', 'true');
-  expect(screen.getByTestId('device-isolation-start').getAttribute('title')).toBeTruthy();
+  expect(screen.getByTestId('device-isolation-start')).toHaveAccessibleName(/^Isolate from network….+/);
   mocks.can.mockReturnValue(false);
-  view.rerender(<DeviceActions device={device} compact />);
+  view.rerender(<DeviceActions device={device} />);
   expect(screen.queryByTestId('device-isolation-start')).not.toBeInTheDocument();
 });
