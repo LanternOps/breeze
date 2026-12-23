@@ -164,4 +164,82 @@ describe('DeviceGroupFormDialog static device picker (#14316)', () => {
     fireEvent.click(screen.getByTestId('group-membership-error-retry'));
     await waitFor(() => expect(screen.getByTestId('group-form-submit')).toBeEnabled());
   });
+
+  it('takes the device list of the owner before away at once, before the new one arrives', async () => {
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true,
+      organizations: ['org-1', 'org-2'].map((id) => ({ id, partnerId: 'partner-1', name: `Customer ${id}` }) as never),
+    });
+    const serve = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (url, init) =>
+      String(url).startsWith('/devices/options') && String(url).includes('orgId=org-2') ? new Promise<Response>(() => {}) : serve(url, init));
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.click(screen.getByRole('button', { name: /^Static$/i }));
+    await userEvent.selectOptions(screen.getByTestId('group-form-owner-org'), 'org-1');
+    await screen.findByText('srv-files');
+    fireEvent.change(screen.getByTestId('group-form-owner-org'), { target: { value: 'org-2' } });
+    expect(screen.queryByText('srv-files')).not.toBeInTheDocument();
+  });
+
+  describe('saving the members of an existing group', () => {
+    const memberWrites = () => mockFetch.mock.calls
+      .filter(([url, init]) => String(url).startsWith('/device-groups/g1/devices') && init?.method && init.method !== 'GET')
+      .map(([url, init]) => [init!.method, String(url).split('/').at(-1), init!.body ? JSON.parse(String(init!.body)).deviceIds : null]);
+
+    const editWith = (serveMembers: () => string[], write: (method: string, url: string) => Response) => {
+      answer = (url, init) => {
+        const method = init?.method ?? 'GET';
+        if (url === '/device-groups/g1' && method === 'PATCH') return json({ data: { id: 'g1', orgId: 'org-1', name: 'Servers', type: 'static' } });
+        if (!url.startsWith('/device-groups/g1/devices')) return undefined;
+        if (method === 'GET') return json({ data: serveMembers().map((deviceId) => ({ deviceId })) });
+        return write(method, url);
+      };
+      const onSaved = vi.fn();
+      render(<DeviceGroupFormDialog open mode="edit" group={{ id: 'g1', orgId: 'org-1', name: 'Servers', type: 'static', deviceIds: serveMembers() }} onClose={vi.fn()} onSaved={onSaved} />);
+      return onSaved;
+    };
+    const box = async (name: string) => (await screen.findByText(name)).closest('label')!.querySelector('input')!;
+
+    it('a second Save keeps a member that somebody else added after the first one failed', async () => {
+      let present = ['d1', 'd4'];
+      let fail = true;
+      const onSaved = editWith(() => present, () => fail ? json({ error: 'Group is locked' }, 409) : json({ data: {} }, 201));
+      await userEvent.click(await box('srv-files'));
+      // d2 is ticked; the save fails, and d3 was added by somebody else meanwhile.
+      present = ['d1', 'd4', 'd3'];
+      await userEvent.click(screen.getByTestId('group-form-submit'));
+      await waitFor(async () => expect(await box('lab-mac')).toBeChecked());
+      expect(await box('srv-files')).toBeChecked();
+      fail = false;
+      mockFetch.mockClear();
+      await userEvent.click(screen.getByTestId('group-form-submit'));
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(memberWrites()).toEqual([['POST', 'devices', ['d2']]]);
+    });
+
+    it('a second Save still removes what the person unticked, and nothing else', async () => {
+      let present = ['d1', 'd2', 'd4'];
+      let fail = true;
+      const onSaved = editWith(() => present, () => fail ? json({ error: 'Group is locked' }, 409) : json({ data: {} }));
+      await userEvent.click(await box('srv-files'));
+      present = ['d1', 'd2', 'd4', 'd3'];
+      await userEvent.click(screen.getByTestId('group-form-submit'));
+      await waitFor(async () => expect(await box('lab-mac')).toBeChecked());
+      expect(await box('srv-files')).not.toBeChecked();
+      fail = false;
+      mockFetch.mockClear();
+      await userEvent.click(screen.getByTestId('group-form-submit'));
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(memberWrites()).toEqual([['DELETE', 'd2', null]]);
+    });
+
+    it('an ordinary save of a group with several members removes none of them', async () => {
+      const onSaved = editWith(() => ['d1', 'd2', 'd3', 'd4', 'd5'], () => json({ data: {} }, 201));
+      await waitFor(async () => expect(await box('lab-mac')).toBeChecked());
+      await userEvent.click(screen.getByTestId('group-form-submit'));
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(memberWrites()).toEqual([]);
+    });
+  });
 });

@@ -234,6 +234,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   // baseline would drop rows the user never touched. `undefined` means "not
   // loaded yet" and keeps the chooser disabled (#3615).
   const [baselineDeviceIds, setBaselineDeviceIds] = useState<string[] | undefined>(mode === "create" ? [] : undefined);
+  // The same members for a read that finishes later: what the person ticked and
+  // unticked is told against them.
+  const readMembers = useRef<string[]>([]);
   const [membershipLoading, setMembershipLoading] = useState(false);
   /** The last membership read failed; `message` is the server's own, when it sent one. */
   const [membershipError, setMembershipError] = useState<{ message?: string }>();
@@ -315,9 +318,23 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           .map((member) => member.deviceId)
           .filter((id): id is string => typeof id === "string");
         if (!isCurrent()) return;
+        const before = new Set(seedSelection ? [] : readMembers.current);
+        readMembers.current = memberIds;
         setBaselineDeviceIds(memberIds);
-        // A re-sync after a failed save keeps the user's unsaved picks.
-        if (seedSelection) setForm((prev) => ({ ...prev, deviceIds: memberIds }));
+        // A re-sync after a failed save keeps what the person ticked and
+        // unticked, on top of the members as they are now: one that somebody
+        // else added meanwhile is a member, not a device they unticked.
+        setForm((prev) => {
+          if (seedSelection) return { ...prev, deviceIds: memberIds };
+          const picked = new Set(prev.deviceIds);
+          return {
+            ...prev,
+            deviceIds: [...new Set([
+              ...memberIds.filter((id) => picked.has(id) || !before.has(id)),
+              ...prev.deviceIds.filter((id) => !before.has(id)),
+            ])],
+          };
+        });
       } catch (err) {
         console.error("[DeviceGroupFormDialog] membership read failed", err);
         if (isCurrent()) setMembershipError({});
@@ -338,6 +355,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     setMembershipError(undefined);
     setReviewPrompt(null);
     setRemovalOffer(null);
+    readMembers.current = [];
     if (mode === "create") {
       // The fleet hook is per dialog instance; a prior pick would linger.
       fleet.setOrgId("");
@@ -811,6 +829,8 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                 </p>
               ) : !membershipUnavailable && (
                 <GroupMemberChooser
+                  // Another owner, another list: the one on screen goes at once.
+                  key={formOrgId ?? ""}
                   selectedIds={form.deviceIds}
                   orgId={formOrgId}
                   onChange={(deviceId, checked) => setForm((prev) => ({

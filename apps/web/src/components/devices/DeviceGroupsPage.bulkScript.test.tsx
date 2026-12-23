@@ -205,6 +205,7 @@ describe('DeviceGroupsPage runs a script on groups with the shared dialog (#3429
     expect(screen.getByTestId('group-script-confirm')).toHaveTextContent('4 devices');
     expect(executeCalls()).toHaveLength(0);
 
+    await waitFor(() => expect(screen.getByTestId('group-script-run')).not.toHaveAttribute('aria-disabled', 'true'), { timeout: 3000 });
     confirm();
     await waitFor(() => expect(executeCalls()).toHaveLength(1));
     expect(JSON.parse(String(executeCalls()[0].init?.body)).deviceIds).toHaveLength(4);
@@ -390,5 +391,67 @@ describe('DeviceGroupsPage runs a script on groups with the shared dialog (#3429
     await waitFor(() => expect(listReads()).toBeGreaterThan(before));
     expect(executeCalls()).toHaveLength(1);
     expect(screen.queryByTestId('group-script-confirm')).not.toBeInTheDocument();
+  });
+
+  it('takes no press on the question that came back for about a second, and announces the new number', async () => {
+    const DEV_D = '44444444-4444-4444-8444-444444444444';
+    await chooseScript();
+    // The region is there before its text is, so that the text is read out.
+    const region = screen.getByTestId('group-script-status');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    override = (url, init) =>
+      url === '/device-groups/group-2/devices' ? json(membersOf([DEV_B, DEV_C, DEV_D])) : admitAll(url, init);
+    confirm();
+    await screen.findByTestId('group-script-changed');
+    expect(screen.getByTestId('group-script-status')).toBe(region);
+    expect(region).toHaveTextContent('There are now 4 devices');
+
+    confirm();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    confirm();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(executeCalls()).toHaveLength(0);
+
+    await waitFor(() => expect(screen.getByTestId('group-script-run')).not.toHaveAttribute('aria-disabled', 'true'), { timeout: 3000 });
+    confirm();
+    await waitFor(() => expect(executeCalls()).toHaveLength(1));
+  });
+
+  it.each([
+    ['a plain error', { error: 'Internal Server Error' }, 500],
+    ['an error with a code', { error: 'Queue is down', code: 'QUEUE_UNAVAILABLE' }, 503],
+  ])('a server error with a body (%s) is not known, closes the question and points to the runs', async (_what, body, status) => {
+    override = (url, init) => /\/execute$/.test(url) && init?.method === 'POST' ? json(body, status) : undefined;
+    await chooseScript();
+    confirm();
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning', message: expect.stringMatching(/not known/), action: expect.objectContaining({ label: 'View runs' }),
+    })));
+    expect(mockToast).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('group-script-run')).not.toBeInTheDocument();
+    expect(executeCalls()).toHaveLength(1);
+  });
+
+  it('names the organizations a group reaches, with the devices of each, once per device', async () => {
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true,
+      organizations: [['org-1', 'Customer One'], ['org-2', 'Customer Two']].map(([id, name]) => ({ id, partnerId: 'p-1', name }) as never),
+    });
+    override = (url) => url === '/device-groups/group-1/devices'
+      ? json({ data: [[DEV_A, 'org-1'], [DEV_B, 'org-2'], [DEV_C, 'org-2']].map(([deviceId, orgId]) => ({ deviceId, orgId, osType: 'windows' })), total: 3 })
+      : url === '/device-groups/group-2/devices' ? json({ data: [{ deviceId: DEV_C, orgId: 'org-2', osType: 'windows' }], total: 1 }) : undefined;
+    const question = await chooseScript();
+    const list = within(question).getByTestId('group-script-orgs');
+    expect(list).toHaveTextContent('In 2 organizations');
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Customer One1 device', 'Customer Two2 devices']);
+  });
+
+  it('counts the organizations whose name the page does not have', async () => {
+    override = (url) => /^\/device-groups\/group-[12]\/devices$/.test(url)
+      ? json({ data: [[DEV_A, 'org-1'], [DEV_B, 'org-8'], [DEV_C, 'org-9']].map(([deviceId, orgId]) => ({ deviceId, orgId, osType: 'windows' })), total: 3 })
+      : undefined;
+    const list = within(await chooseScript()).getByTestId('group-script-orgs');
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Customer One1 device', '2 organizations without a known name2 devices']);
   });
 });

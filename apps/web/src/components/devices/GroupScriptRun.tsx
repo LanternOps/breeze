@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ScriptAdmissionResult } from "@breeze/shared";
 import { fetchWithAuth } from "@/stores/auth";
@@ -24,6 +24,9 @@ import "../../lib/i18n";
  */
 const MAX_SCRIPT_TARGETS = 500;
 
+/** How long a question that came back takes no press: the second half of a double click must not confirm it. */
+const CHANGED_QUESTION_HOLD_MS = 1000;
+
 /** A chosen group as the question names it, fixed when Run script is pressed. */
 export type ScriptRunGroup = { id: string; name: string; owner?: string };
 
@@ -32,6 +35,8 @@ type Targets = {
   deviceIds: string[];
   osTypes: OSType[];
   countByGroup: Record<string, number>;
+  /** How many of the devices each organization has. */
+  countByOrg: Record<string, number>;
 };
 
 type Choice = { script: Script; runAs: ScriptRunAsSelection; parameters?: Record<string, unknown> };
@@ -61,9 +66,12 @@ const sameDevices = (a: string[], b: string[]) => {
  * subset would silently skip a group the person explicitly chose.
  */
 export function useGroupScriptRun({
+  organizationName,
   onRan,
   onNotKnown,
 }: {
+  /** The name of an organization, where the page has it. */
+  organizationName: (orgId: string) => string | undefined;
   /** The run was queued on at least one device. */
   onRan: (groupIds: string[]) => void;
   /** No answer came: the page reads its groups again. */
@@ -80,6 +88,7 @@ export function useGroupScriptRun({
   const [run, setRun] = useState<Run | null>(null);
   const [starting, setStarting] = useState(false);
   const [sending, setSending] = useState(false);
+  const [holding, setHolding] = useState(false);
   const [error, setError] = useState<string>();
   // Counts up whenever a run starts or is dropped, so an answer that arrives
   // for an earlier one changes nothing.
@@ -90,8 +99,14 @@ export function useGroupScriptRun({
     setRun(null);
     setStarting(false);
     setSending(false);
+    setHolding(false);
     setError(undefined);
   }, []);
+  useEffect(() => {
+    if (!holding) return;
+    const timer = setTimeout(() => setHolding(false), CHANGED_QUESTION_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [holding]);
   useScopeChange(close);
 
   const readTargets = async (groups: ScriptRunGroup[]): Promise<Targets> => {
@@ -105,8 +120,8 @@ export function useGroupScriptRun({
           const detail = typeof body?.error === "string" ? `: ${body.error}` : "";
           throw new Error(`${t("deviceGroupsPage.bulkScriptMembershipFailed", { group: group.name })}${detail}`);
         }
-        return (body.data as Array<{ deviceId?: unknown; osType?: unknown }>).filter(
-          (member): member is { deviceId: string; osType?: OSType } => typeof member?.deviceId === "string",
+        return (body.data as Array<{ deviceId?: unknown; orgId?: unknown; osType?: unknown }>).filter(
+          (member): member is { deviceId: string; orgId?: string; osType?: OSType } => typeof member?.deviceId === "string",
         );
       }),
     );
@@ -116,8 +131,13 @@ export function useGroupScriptRun({
     if (deviceIds.length > MAX_SCRIPT_TARGETS) {
       throw new Error(t("deviceGroupsPage.bulkScriptTooManyDevices", { count: deviceIds.length, max: MAX_SCRIPT_TARGETS }));
     }
+    const countByOrg: Record<string, number> = {};
+    for (const orgId of new Map(members.map((member) => [member.deviceId, member.orgId ?? ""])).values()) {
+      countByOrg[orgId] = (countByOrg[orgId] ?? 0) + 1;
+    }
     return {
       deviceIds,
+      countByOrg,
       osTypes: [...new Set(members.map((member) => member.osType).filter((os): os is OSType => Boolean(os)))],
       countByGroup: Object.fromEntries(
         groups.map((group, index) => [group.id, new Set(memberLists[index].map((member) => member.deviceId)).size]),
@@ -167,6 +187,7 @@ export function useGroupScriptRun({
         return;
       }
       if (!sameDevices(asked.targets.deviceIds, targets.deviceIds)) {
+        setHolding(true);
         setRun({ ...asked, targets, changed: true });
         return;
       }
@@ -189,9 +210,10 @@ export function useGroupScriptRun({
           if (!Array.isArray(answer?.targets)) throw new Error("no targets in the answer");
           return answer;
         },
-        // A success without the list of targets does not say what was queued.
+        // A server error can come after the script was queued, and a success
+        // without the list of targets does not say what was.
         suppressErrorToast: (status, code, body) =>
-          (unknown = isUnknownOutcome(status, code, body) || (status >= 200 && status < 300 && !code)),
+          (unknown = status >= 500 || isUnknownOutcome(status, code, body) || (status >= 200 && status < 300 && !code)),
       });
 
       const admitted = result.targets.filter((target) => target.admission === "admitted");
@@ -251,6 +273,16 @@ export function useGroupScriptRun({
     ? Object.values(run.targets.countByGroup).reduce((sum, count) => sum + count, 0) > run.targets.deviceIds.length
     : false;
 
+  const orgCounts = Object.entries(run?.targets.countByOrg ?? {});
+  const namedOrgs = orgCounts
+    .flatMap(([orgId, count]) => {
+      const name = organizationName(orgId);
+      return name ? [{ orgId, name, count }] : [];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const unnamedOrgs = orgCounts.length - namedOrgs.length;
+  const unnamedDevices = (run?.targets.deviceIds.length ?? 0) - namedOrgs.reduce((sum, org) => sum + org.count, 0);
+
   const dialogs = run && (
     <>
       <ScriptPickerModal
@@ -276,6 +308,7 @@ export function useGroupScriptRun({
           })}
           confirmLabel={t("common:actions.run")}
           isLoading={sending}
+          confirmDisabled={holding}
           onClose={() => {
             if (!sending) close();
           }}
@@ -283,11 +316,14 @@ export function useGroupScriptRun({
           dialogTestId="group-script-confirm"
           confirmTestId="group-script-run"
         >
-          {run.changed && (
-            <p role="status" data-testid="group-script-changed" className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-              {t("deviceGroupsPage.scriptRun.changed")}
-            </p>
-          )}
+          {/* Always there, so that the text is read out when it appears. */}
+          <div role="status" data-testid="group-script-status">
+            {run.changed && (
+              <p data-testid="group-script-changed" className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                {t("deviceGroupsPage.scriptRun.changed", { count: run.targets.deviceIds.length })}
+              </p>
+            )}
+          </div>
           <ul className="max-h-60 divide-y overflow-y-auto rounded-md border text-sm">
             {run.groups.map((group) => (
               <li key={group.id} data-testid={`group-script-group-${group.id}`} className="flex items-baseline justify-between gap-3 px-3 py-2">
@@ -302,6 +338,29 @@ export function useGroupScriptRun({
             ))}
           </ul>
           {overlap && <p className="mt-2 text-xs text-muted-foreground">{t("deviceGroupsPage.scriptRun.countedOnce")}</p>}
+          <div data-testid="group-script-orgs" className="mt-3 text-sm">
+            <p className="text-xs text-muted-foreground">
+              {t("deviceGroupsPage.scriptRun.organizations", { count: orgCounts.length })}
+            </p>
+            <ul className="mt-1 max-h-40 divide-y overflow-y-auto rounded-md border">
+              {namedOrgs.map((org) => (
+                <li key={org.orgId} className="flex items-baseline justify-between gap-3 px-3 py-2">
+                  <span className="min-w-0 break-words">{org.name}</span>
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                    {t("deviceGroupsPage.deviceCount", { count: org.count })}
+                  </span>
+                </li>
+              ))}
+              {unnamedOrgs > 0 && (
+                <li className="flex items-baseline justify-between gap-3 px-3 py-2">
+                  <span className="min-w-0 break-words">{t("deviceGroupsPage.scriptRun.unnamedOrganizations", { count: unnamedOrgs })}</span>
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                    {t("deviceGroupsPage.deviceCount", { count: unnamedDevices })}
+                  </span>
+                </li>
+              )}
+            </ul>
+          </div>
           {error && (
             <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
               {error}

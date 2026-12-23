@@ -22,6 +22,7 @@ import DeployMonitorDialog from "../monitoring/DeployMonitorDialog";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { asList } from "@/lib/asList";
 import { runAction, ActionError } from "@/lib/runAction";
+import { isUnknownOutcome } from "@/lib/unknownOutcome";
 import { applyAssignments, parseApplyFailure } from "../configurationPolicies/appliesTo/appliesToApi";
 import { showToast } from "../shared/Toast";
 import type { FilterConditionGroup } from "@breeze/shared";
@@ -43,6 +44,7 @@ import { GroupReviewCounts, readReviewSummary } from "./admissions/GroupReviewCo
 import { useGroupScriptRun } from "./GroupScriptRun";
 import { StaticGroupMembers, type GroupMember } from "./StaticGroupMembers";
 import { moveGroupDevice } from "./moveGroupDevice";
+import { addDevicesToGroup, withoutFullStop } from "./reassignGroupDevices";
 import { deviceDisplayLabel } from "@/lib/deviceDisplayLabel";
 import { EntityLink } from "../shared/EntityLink";
 import { usePermissions } from "@/lib/permissions";
@@ -444,6 +446,7 @@ export default function DeviceGroupsPage() {
 
   const { can } = usePermissions();
   const scriptRun = useGroupScriptRun({
+    organizationName: (orgId) => fleet.organizations.find((org) => org.id === orgId)?.name,
     onRan: (groupIds) =>
       setSelectedGroupIds((prev) => new Set([...prev].filter((id) => !groupIds.includes(id)))),
     onNotKnown: () => void reloadGroupsQuietly(),
@@ -476,20 +479,43 @@ export default function DeviceGroupsPage() {
     return getGroupDeviceIds(group).length;
   };
 
+  /**
+   * The groups that can take the devices of the one to delete: static ones of
+   * the same owner. A dynamic group's devices are found by its rule, so it has
+   * none to hand over.
+   */
+  const reassignTargets = selectedGroup?.type === "static" && selectedGroup.ownerScope !== "partner"
+    ? groups.filter((group) =>
+        group.id !== selectedGroup.id && group.type === "static" &&
+        group.ownerScope !== "partner" && group.orgId === selectedGroup.orgId)
+    : [];
+
   const handleConfirmDelete = async () => {
     if (!selectedGroup) return;
+    const target = reassignTargets.find((group) => group.id === deleteReassignGroupId);
     setSubmitting(true);
     setFormError(undefined);
+    let unknown = false;
+    let reassigned = 0;
     try {
+      // The chosen group vanished from the list: deleting now would drop the devices.
+      if (deleteReassignGroupId && !target) throw new Error(t("deviceGroupsPage.reassign.targetGone", { name: selectedGroup.name }));
+      if (target) {
+        const added = await addDevicesToGroup({ ...selectedGroup, deviceCount: getGroupDeviceCount(selectedGroup) }, target);
+        if (added.status === "stopped") {
+          setFormError(added.message);
+          if (added.changed) void reloadGroupsQuietly();
+          return;
+        }
+        reassigned = added.count;
+      }
       await runAction({
-        request: () => fetchWithAuth(`/device-groups/${selectedGroup.id}`, {
-          method: "DELETE",
-          body: JSON.stringify({
-            reassignGroupId: selectedGroup.ownerScope === "partner" ? null : deleteReassignGroupId || null,
-          }),
-        }),
+        request: () => fetchWithAuth(`/device-groups/${selectedGroup.id}`, { method: "DELETE" }),
         errorFallback: t("deviceGroupsPage.failedToDeleteGroup"),
-        successMessage: t("deviceGroupsPage.groupDeleted", { name: selectedGroup.name }),
+        successMessage: target && reassigned > 0
+          ? t("deviceGroupsPage.reassign.done", { name: selectedGroup.name, target: target.name, count: reassigned })
+          : t("deviceGroupsPage.groupDeleted", { name: selectedGroup.name }),
+        suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
         // A 409 names the contracts and quotes that block the delete.
         friendly: (_code, _message, body) => {
           const blocked = body as
@@ -519,14 +545,20 @@ export default function DeviceGroupsPage() {
       await fetchGroups();
       handleCloseModal();
     } catch (err) {
+      if (unknown) {
+        showToast({ type: "warning", message: t("deviceGroupsPage.deleteNotKnown", { name: selectedGroup.name }) });
+        handleCloseModal();
+        void reloadGroupsQuietly();
+        return;
+      }
+      if (reassigned > 0) void reloadGroupsQuietly();
       // A 401 is the auth redirect's; runAction already toasted other
       // ActionErrors, and the dialog keeps the reason beside the confirm.
       if (err instanceof ActionError && err.status === 401) return;
-      setFormError(
-        err instanceof Error
-          ? err.message
-          : t("deviceGroupsPage.failedToDeleteGroup"),
-      );
+      const reason = err instanceof Error ? err.message : t("deviceGroupsPage.failedToDeleteGroup");
+      setFormError(target && reassigned > 0
+        ? t("deviceGroupsPage.reassign.addedNotDeleted", { name: selectedGroup.name, target: target.name, reason: withoutFullStop(reason) })
+        : reason);
     } finally {
       setSubmitting(false);
     }
@@ -1082,9 +1114,10 @@ export default function DeviceGroupsPage() {
           dialogTestId="delete-group-dialog"
           confirmTestId="delete-group-confirm"
         >
-          {selectedGroup.ownerScope === "partner" ? (
+          {selectedGroup.ownerScope === "partner" && (
             <p className="text-sm text-muted-foreground">{t("deviceGroupsPage.partnerDeleteWarning")}</p>
-          ) : <div>
+          )}
+          {reassignTargets.length > 0 && <div>
             <label htmlFor="delete-group-reassign" className="text-sm font-medium">
               {t("deviceGroupsPage.reassignDevicesOptional")}
             </label>
@@ -1099,16 +1132,11 @@ export default function DeviceGroupsPage() {
               <option value="">
                 {t("deviceGroupsPage.leaveUnassigned")}
               </option>
-              {groups
-                .filter(
-                  (group) =>
-                    group.id !== selectedGroup.id && group.type === "static",
-                )
-                .map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                  </option>
-                ))}
+              {reassignTargets.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
             </select>
           </div>}
           <DeviceGroupReportUsage groupId={selectedGroup.id} />
