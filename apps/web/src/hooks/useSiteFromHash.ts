@@ -134,7 +134,8 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
         const hash = currentHash();
         const site = latest.current.parse(hash);
         const kept = site || latest.current.keepWithoutSite ? (latest.current.keepAcrossOrgSwitch?.(hash) ?? null) : null;
-        if (site && kept) keptByUserSwitch = site;
+        // A page may let the site go: then no mount holds it, and a later link to it is an ordinary arrival.
+        if (site && kept && latest.current.parse(kept.replace(/^#/, '')) === site) keptByUserSwitch = site;
         return kept;
       }),
     [],
