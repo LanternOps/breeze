@@ -913,6 +913,14 @@ exports[`notices > a key the device does not take 1`] = `
 ]
 `;
 
+exports[`notices > a monitor switch that shows no new picture 1`] = `
+[
+  "span: 0:05",
+  "span[title]: The picture did not change. Choose the monitor again.",
+  "span: The picture did not change. Choose the monitor again.",
+]
+`;
+
 exports[`notices > a mouse button the device does not take 1`] = `
 [
   "span[title]: This mouse button does not work on the remote.",
@@ -1078,6 +1086,22 @@ exports[`notices > clipboard: view only 1`] = `
 ]
 `;
 
+exports[`notices > fullscreen of the window 1`] = `
+[
+  "span[title]: Press Ctrl+Alt+Shift+F to exit fullscreen.",
+  "span: Press Ctrl+Alt+Shift+F to exit fullscreen.",
+  "button[title]: Exit fullscreen (Ctrl+Alt+Shift+F)",
+]
+`;
+
+exports[`notices > fullscreen of the window, over VNC 1`] = `
+[
+  "span[title]: Exit fullscreen with the button in the toolbar.",
+  "span: Exit fullscreen with the button in the toolbar.",
+  "button[title]: Exit fullscreen (Ctrl+Alt+Shift+F)",
+]
+`;
+
 exports[`notices > input not delivered 1`] = `
 [
   "span[title]: Input not delivered — the connection to the remote is down.",
@@ -1161,6 +1185,13 @@ exports[`notices > paste: stopped by a new picture 1`] = `
 [
   "span[title]: The paste stopped too early. Check the text, then paste again.",
   "span: The paste stopped too early. Check the text, then paste again.",
+]
+`;
+
+exports[`notices > paste: the browser does not allow a look at the clipboard 1`] = `
+[
+  "span[title]: Nothing pasted — the browser does not allow this page to read the clipboard. Allow it with the icon next to the address, then try again.",
+  "span: Nothing pasted — the browser does not allow this page to read the clipboard. Allow it with the icon next to the address, then try again.",
 ]
 `;
 

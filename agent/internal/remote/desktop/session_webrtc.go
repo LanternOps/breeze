@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/rtcp"
@@ -217,9 +218,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	// Drain RTCP so we don't block on backpressure.
 	go rtcguard.Func("RTCP reader", func() {
 		rtcpBuf := make([]byte, 1500)
-		var lastKF time.Time
-		firstKF := true
-		var lastEnc *VideoEncoder
+		var pli pliLimiter
 		for {
 			n, _, readErr := sender.Read(rtcpBuf)
 			if readErr != nil {
@@ -229,29 +228,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			if perr != nil {
 				continue
 			}
-			for _, p := range pkts {
-				switch p.(type) {
-				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
-					enc := session.encoder.Load()
-					// Reset PLI rate-limit when the encoder pointer changes
-					// (e.g. after swapToSoftwareEncoder) so the new encoder
-					// gets an immediate keyframe.
-					if enc != lastEnc {
-						firstKF = true
-						lastEnc = enc
-					}
-					// Allow the first PLI immediately for fast startup,
-					// then rate-limit subsequent ones to 500ms apart.
-					if !firstKF && time.Since(lastKF) < 500*time.Millisecond {
-						continue
-					}
-					firstKF = false
-					lastKF = time.Now()
-					if enc != nil {
-						_ = enc.ForceKeyframe()
-					}
-				}
-			}
+			session.answerPictureLoss(pkts, &pli)
 		}
 	})()
 
@@ -265,6 +242,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	}
 	slog.Info("StartSession: capturer created", "session", sessionID, "elapsed", time.Since(capturerStart))
 	session.capturer = capturer
+	session.cursorSource = capturer
 	session.displayIndex = capConfig.DisplayIndex
 	session.captureConfig = capConfig
 	session.gpuVendor = m.gpuVendor
@@ -849,6 +827,71 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	}
 	slog.Info("StartSession: complete", "session", sessionID, "totalElapsed", time.Since(sessionStart))
 	return ld.SDP, nil
+}
+
+// pliInterval is the least time between two PLI/FIR that are passed on.
+const pliInterval = 500 * time.Millisecond
+
+// pliLimiter spaces the viewer's PLI/FIR. RTCP reader goroutine only.
+type pliLimiter struct {
+	last time.Time
+	enc  *VideoEncoder
+	// idleAt is when a PLI/FIR from the viewer's idle timer was last answered.
+	idleAt time.Time
+}
+
+const (
+	// A viewer that gets no frame for about 3 s sends a PLI by itself (Chrome,
+	// Firefox). A PLI/FIR this long after the last sample is taken for that.
+	idlePictureLoss = 2500 * time.Millisecond
+	// idleAnswerEvery is the least time between two answers to it.
+	idleAnswerEvery = 30 * time.Second
+)
+
+// answersIdle decides about a PLI/FIR from the viewer's idle timer. Each answer
+// starts that timer again, so answering all of them would send a keyframe every
+// few seconds for as long as the screen is still. Only the first one of a still
+// period is answered (the last frame before it may have been lost), and none
+// within idleAnswerEvery of the last such answer. Others are dropped: a viewer
+// that did miss something asks again as soon as it gets the next frame.
+func (l *pliLimiter) answersIdle(now time.Time, answered *atomic.Bool) bool {
+	if !l.idleAt.IsZero() && now.Sub(l.idleAt) < idleAnswerEvery {
+		return false
+	}
+	if !answered.CompareAndSwap(false, true) {
+		return false
+	}
+	l.idleAt = now
+	return true
+}
+
+// due returns when a PLI/FIR that arrived at now may be answered: at once for
+// the first one, for the first one after an encoder swap (so the new encoder
+// gets a keyframe quickly) and after pliInterval; else when the interval is
+// over. It is delayed, not dropped: on a still screen nothing else would bring
+// the viewer a picture.
+func (l *pliLimiter) due(now time.Time, enc *VideoEncoder) time.Time {
+	if !l.last.IsZero() && enc == l.enc && now.Sub(l.last) < pliInterval {
+		return l.last.Add(pliInterval)
+	}
+	l.last, l.enc = now, enc
+	return now
+}
+
+// answerPictureLoss asks for a fresh picture for each PLI/FIR in pkts, except
+// those that only tell that the screen is still.
+func (s *Session) answerPictureLoss(pkts []rtcp.Packet, pli *pliLimiter) {
+	for _, p := range pkts {
+		switch p.(type) {
+		case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+			now := time.Now()
+			if last := s.lastSampleNanos.Load(); last != 0 && now.Sub(time.Unix(0, last)) >= idlePictureLoss &&
+				!pli.answersIdle(now, &s.idleAnswered) {
+				continue
+			}
+			s.requestFreshFrame(pli.due(now, s.encoder.Load()))
+		}
+	}
 }
 
 // buildICEConfiguration preserves the normal ICE defaults and confines isolated

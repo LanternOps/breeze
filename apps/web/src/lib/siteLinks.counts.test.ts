@@ -21,10 +21,12 @@ describe('siteLinks: count destinations (#14524)', () => {
 
   it.each(['critical', 'high'] as const)('siteAlertsBySeverity opens open alerts of the site at severity %s', (severity) => {
     const href = siteAlertsBySeverity(SITE, severity);
-    expect(href).toBe(`/alerts#status=active,acknowledged&severity=${severity}&site=${SITE}`);
+    expect(href).toMatch(/^\/alerts#filters=/);
     expect(parseAlertsHash(hashOf(href))).toMatchObject({
-      status: ['active', 'acknowledged'],
-      severity: [severity],
+      filter: { operator: 'AND', conditions: [
+        { field: 'status', operator: 'in', value: ['active', 'acknowledged'] },
+        { field: 'severity', operator: 'equals', value: severity },
+      ] },
       site: SITE,
     });
   });

@@ -773,7 +773,11 @@
         "noneAvailable": "Nessuno disponibile",
         "noMatches": "Nessuna corrispondenza",
         "failedToLoadHttp": "Impossibile caricare (HTTP {{status}})",
-        "partial": "Mostra {{shown}} di {{total}}. La ricerca riguarda solo questi."
+        "partial": "Qui ci sono i primi {{shown}} di {{total}}. La ricerca riguarda solo questi.",
+        "shownOfAll": "Mostra {{shown}} di {{total}}. Digita per cercare tra tutti.",
+        "shownOfMatches": "Mostra {{shown}} di {{total}} corrispondenze.",
+        "listMoved": "L’elenco è cambiato durante la lettura. Alcune voci potrebbero mancare.",
+        "showMore": "Mostra altri"
       },
       "maintenanceTab": {
         "once": "Una volta",
@@ -977,6 +981,7 @@
         "selectAPolicy": "Seleziona un criterio...",
         "clearSelection": "Cancella selezione",
         "allOrgs": "Tutte le org",
+        "otherOrg": "altra organizzazione",
         "currentChoiceKept": "La scelta attuale viene mantenuta.",
         "partial": "Mostra {{shown}} criteri su {{total}}. Gli altri non possono essere scelti qui."
       },
@@ -1455,6 +1460,7 @@
       },
       "storedChoice": {
         "notInList": "Scelta salvata, non in questo elenco",
+        "notInFirst": "Scelta salvata {{id}}, non tra i primi {{shown}}",
         "nameNotRead": "Scelta salvata, non è stato possibile leggerne il nome"
       }
     },

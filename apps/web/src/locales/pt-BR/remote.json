@@ -1091,7 +1091,8 @@
       "noWebrtc": "A área de trabalho remota no navegador precisa de WebRTC, que está ausente ou bloqueado neste navegador. Permita-o nas configurações e extensões do navegador, ou use outro navegador ou o Breeze Viewer.",
       "decodeTitle": "Conectado, mas este navegador não está decodificando o vídeo",
       "presentTitle": "Conectado, mas o vídeo não pode ser exibido",
-      "afterSession": "A sessão foi encerrada. Use o Chrome, o Edge ou outro navegador baseado em Chromium, ou o Breeze Viewer."
+      "afterSession": "A sessão foi encerrada. Use o Chrome, o Edge ou outro navegador baseado em Chromium, ou o Breeze Viewer.",
+      "pluginLoading": "O navegador ainda pode estar baixando o plug-in de vídeo. Aguarde um minuto e tente novamente, ou use o Chrome ou o Edge."
     },
     "ready": {
       "title": "Área de trabalho remota",

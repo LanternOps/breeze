@@ -116,7 +116,7 @@ export function orgTickets(orgId: string, scope: 'partner' | 'organization' | 's
   return scope === 'organization' ? '/tickets' : `/organizations/${orgId}#tickets`;
 }
 
-/** The open (active and acknowledged) alerts the site owns: `#status=active,acknowledged&site=<id>`. */
+/** The open (active and acknowledged) alerts the site owns: `#filters=<active or acknowledged>&site=<id>`. */
 export function siteAlerts(siteId: string): string | null {
   if (!isOrgIdForHash(siteId)) return null;
   return `/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], site: siteId })}`;
@@ -179,7 +179,7 @@ export function siteDevicesClassTab(site: { id: string; orgId: string }, cls: 'a
   return `${recordPath(site.id)}${hash}`;
 }
 
-/** The site's open alerts of one severity (`#status=active,acknowledged&severity=<s>&site=<id>`). */
+/** The site's open alerts of one severity (`#filters=<open and of that severity>&site=<id>`). */
 export function siteAlertsBySeverity(siteId: string, severity: 'critical' | 'high'): string | null {
   if (!isOrgIdForHash(siteId)) return null;
   return `/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: [severity], site: siteId })}`;

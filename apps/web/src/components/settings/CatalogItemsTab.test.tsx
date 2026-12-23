@@ -115,6 +115,13 @@ describe('CatalogItemsTab', () => {
     expect(screen.getByTestId('catalog-filter-type-service')).toHaveTextContent(/^Service$/);
   });
 
+  it('marks an item that is not taxable', async () => {
+    seed([WIDGET, { ...LAPTOP, taxable: false }]);
+    render(<CatalogItemsTab />);
+    expect(await screen.findByTestId('catalog-not-taxable-l1')).toHaveTextContent('Not taxable');
+    expect(screen.queryByTestId('catalog-not-taxable-w1')).not.toBeInTheDocument();
+  });
+
   it('renders items with type chips and computed margin', async () => {
     render(<CatalogItemsTab />);
     await screen.findByText('Widget Service');

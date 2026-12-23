@@ -3,10 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
 import { fetchWithAuth } from '../../stores/auth';
+import type { FilterConditionGroup } from '@breeze/shared';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) => select({ user: { canManagePartnerWide: true } }),
 }));
 
 const showToast = vi.fn();
@@ -15,12 +18,10 @@ vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 
-// The device filter bar issues its own fetches; stub it out so the page's
-// alert/device fetches are the only traffic under test.
-vi.mock('../filters/DeviceFilterBar', () => ({
-  DeviceFilterBar: ({ onChange }: { onChange: (filter: unknown) => void }) => <button data-testid="apply-device-filter"
-    onClick={() => onChange({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'online' }] })}>Apply</button>
-}));
+// A device filter, as a link or the filter bar sets it.
+const DEVICE_ONLINE = { operator: 'AND', conditions: [{ field: 'device.status', operator: 'equals', value: 'online' }] } as FilterConditionGroup;
+const openHash = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+const applyDeviceFilter = () => openHash(`filters=${encodeListFilter(DEVICE_ONLINE)}`);
 
 // Pin the org-scope selectors so the page doesn't try to read a real store.
 // `mockCurrentOrgId` is mutable so a test can simulate an org switch (a rerender
@@ -54,6 +55,7 @@ vi.mock('../../stores/orgStore', () => ({
 beforeEach(() => {
   mockCurrentOrgId = 'org-1';
   mockOrganizationsLoaded = true;
+  window.location.hash = '';
 });
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -907,9 +909,7 @@ describe('AlertsPage — dismiss', () => {
 
     // Select the Dismissed filter: the row now shows, but with no Dismiss action
     // (it's already dismissed — terminal).
-    fireEvent.click(screen.getByRole('button', { name: /Filters/i }));
-    // The status filter is the first <select> in the filter panel.
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'dismissed' } });
+    openHash('status=dismissed');
 
     expect(await screen.findByText('High CPU on SRV-01')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Dismiss: High CPU on SRV-01/i })).not.toBeInTheDocument();
@@ -943,12 +943,14 @@ describe('AlertsPage complete device filter scope (RMM-QA-153)', () => {
     fireEvent.click(screen.getByRole('button', { name: /bulk actions/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /dismiss/i }));
     expect(screen.getByTestId('bulk-confirm')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('apply-device-filter'));
+    applyDeviceFilter();
     expect(screen.queryByTestId('bulk-confirm')).not.toBeInTheDocument();
     await screen.findByTestId('alert-device-filter-error');
     expect(screen.queryByText(activeAlert.title)).not.toBeInTheDocument();
     expect(screen.queryByText('Organization alert')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('checkbox').every(input => (input as HTMLInputElement).disabled)).toBe(true);
+    // No list, so nothing to select or act on.
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    expect(screen.queryByRole('button', { name: /bulk actions/i })).toBeNull();
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/alerts/bulk'))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText(activeAlert.title);
@@ -969,7 +971,7 @@ describe('AlertsPage complete device filter scope (RMM-QA-153)', () => {
     });
     render(<AlertsPage />);
     await screen.findByText(activeAlert.title);
-    fireEvent.click(screen.getByTestId('apply-device-filter'));
+    applyDeviceFilter();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }));
   });
 });

@@ -501,7 +501,6 @@
     "refreshFailed": "Yenilenemedi — eski veriler gösteriliyor"
   },
   "filters": {
-    "advanced": "Gelişmiş Filtre",
     "collapse": "Daralt",
     "computed": "Bilgisayarlı",
     "match": "Eşleşme",
@@ -514,9 +513,6 @@
     "conditionCount": "{{count}} koşullar",
     "conditionCount_one": "{{count}} durumu",
     "conditionCount_other": "{{count}} koşullar",
-    "activeConditionCount": "{{count}} koşullar etkin",
-    "activeConditionCount_one": "{{count}} koşulu etkin",
-    "activeConditionCount_other": "{{count}} koşullar etkin",
     "selectField": "Alanı seçin",
     "searchFields": "Arama alanları…",
     "noFields": "Aramanızla eşleşen alan yok",

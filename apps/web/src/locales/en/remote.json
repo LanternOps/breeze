@@ -1091,7 +1091,8 @@
       "noWebrtc": "Remote desktop in the browser needs WebRTC, which is missing or blocked in this browser. Allow it in the browser's settings and extensions, or use another browser or Breeze Viewer.",
       "decodeTitle": "Connected, but this browser isn't decoding the video",
       "presentTitle": "Connected, but the video can't be displayed",
-      "afterSession": "The session has ended. Use Chrome, Edge or another Chromium-based browser, or Breeze Viewer."
+      "afterSession": "The session has ended. Use Chrome, Edge or another Chromium-based browser, or Breeze Viewer.",
+      "pluginLoading": "The browser may still be downloading its video plugin. Wait a minute and try again, or use Chrome or Edge."
     },
     "ready": {
       "title": "Remote desktop",

@@ -13,6 +13,7 @@ import type { KeyboardMode, KeyboardModeSupport } from '../keyboardMode';
 import { KeyboardModeControl } from './KeyboardModeControl';
 import { formatViewerString, type PlainStringKey, type ViewerStrings } from '../strings/types';
 import { useViewerStrings } from '../strings/StringsContext';
+import { useFullscreen, type Fullscreen } from '../fullscreen';
 
 const VIEWER_OS = detectViewerOs(typeof navigator === 'undefined' ? '' : navigator.userAgent);
 
@@ -25,6 +26,7 @@ interface MonitorInfo {
 }
 
 interface Props {
+  fullscreen: Fullscreen;
   status: 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'error';
   hostname: string;
   connectedAt: Date | null;
@@ -198,6 +200,7 @@ function sessionLabel(s: { sessionId: number; username: string; state: string; t
 }
 
 export default function ViewerToolbar({
+  fullscreen,
   status,
   hostname,
   connectedAt,
@@ -288,7 +291,7 @@ export default function ViewerToolbar({
     return <span>WS</span>;
   };
 
-  const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement);
+  const isFullscreen = useFullscreen(fullscreen);
   const [duration, setDuration] = useState('0:00');
   const [keysOpen, setKeysOpen] = useState(false);
   const [transportDropdownOpen, setTransportDropdownOpen] = useState(false);
@@ -326,15 +329,6 @@ export default function ViewerToolbar({
     }, 1000);
     return () => clearInterval(interval);
   }, [connectedAt]);
-
-  // Sync fullscreen state with browser (handles Escape key exit, etc.)
-  useEffect(() => {
-    function onFullscreenChange() {
-      setIsFullscreen(!!document.fullscreenElement);
-    }
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
-  }, []);
 
   // Close keys dropdown when clicking outside
   useEffect(() => {
@@ -424,11 +418,7 @@ export default function ViewerToolbar({
 
   const toggleFullscreen = async () => {
     try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
-      }
+      await fullscreen.toggle();
     } catch (err) {
       console.warn('Fullscreen toggle failed:', err);
     }
@@ -864,6 +854,7 @@ export default function ViewerToolbar({
       )}
 
       <button
+        data-testid="toggle-fullscreen"
         onClick={toggleFullscreen}
         className="p-1 text-gray-400 hover:text-white hover:bg-gray-700 rounded"
         title={formatViewerString(isFullscreen ? strings.exitFullscreen : strings.fullscreen, { shortcut: shortcutLabel('F', VIEWER_OS, strings) })}

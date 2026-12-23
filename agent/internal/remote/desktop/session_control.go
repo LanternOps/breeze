@@ -554,10 +554,9 @@ func (s *Session) handleControlMessage(data []byte) {
 			}
 		}
 	case "request_keyframe":
-		// Viewer window regained focus — force IDR so picture is immediately sharp.
-		if enc := s.encoder.Load(); enc != nil {
-			_ = enc.ForceKeyframe()
-		}
+		// Viewer window regained focus, or it has no picture: send a fresh
+		// keyframe, also when the screen is still.
+		s.requestFreshFrame(time.Now())
 	case "list_sessions":
 		detector := sessionbroker.NewSessionDetector()
 		detected, err := detector.ListSessions()
@@ -819,4 +818,7 @@ func (s *Session) switchMonitor(index int) {
 	}
 	// Notify viewer of new resolution and the epochs to use with it. (W2b)
 	s.sendControlJSON(s.monitorSwitchedMessage(index, w, h))
+	// From here on the viewer waits for a frame of the new monitor. The capture
+	// loop repeats the picture for a while, counted from this moment.
+	s.monitorSwitchedAt.Store(time.Now().UnixNano())
 }
