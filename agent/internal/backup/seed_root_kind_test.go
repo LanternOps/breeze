@@ -542,7 +542,8 @@ func TestSeedRootFolderAboveReplaced(t *testing.T) {
 // Outside every other selected folder nothing stands against the old copy of
 // a selected file that cannot be found.
 func TestSeedRootFileBelowReplacedFolder(t *testing.T) {
-	for _, excluded := range []bool{false, true} {
+	for _, mode := range []string{"", "excluded", "fresh helper"} {
+		excluded := mode == "excluded"
 		s := kindSeries(t, "", false, false)
 		outer := filepath.Join(t.TempDir(), "outer")
 		if excluded {
@@ -557,9 +558,12 @@ func TestSeedRootFileBelowReplacedFolder(t *testing.T) {
 		if excluded {
 			s.excludes, s.next.FilterFingerprint = []string{"outer"}, "outer"
 		}
+		if mode == "fresh helper" {
+			s.stage = privateStreamStage(t, t.TempDir())
+		}
 		j, err := s.run(t, 100, "")
 		if closed := autoManifest(t, s, j, err); j.ErrorCount != 1 || entryFor(t, closed, file).Size != 4 || slices.Contains(autoNames(closed), ":"+outer) {
-			t.Errorf("excluded=%t: errors %d files %q", excluded, j.ErrorCount, autoNames(closed))
+			t.Errorf("%s: errors %d files %q", mode, j.ErrorCount, autoNames(closed))
 		}
 	}
 }
@@ -949,4 +953,51 @@ func TestSeedRootInsideKeptFolder(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The folder has an entry of its own beside its files, which a helper without
+// local state must not take for a file.
+func TestSeedRootFolderEntryIsNoFile(t *testing.T) {
+	s := kindSeries(t, "", false, true)
+	name := filepath.Join(t.TempDir(), "outer", "inner")
+	child := newFolder(t, name, "child", "old")
+	mustKind(t, os.Chmod(name, 0700))
+	s.extraRoots = []string{filepath.Dir(name), name}
+	s.startKind(t, false)
+	mustKind(t, os.RemoveAll(name))
+	settledFile(t, filepath.Dir(name), "inner", "one file")
+	s.stage = privateStreamStage(t, t.TempDir())
+	j, err := s.run(t, 100, "")
+	closed := autoManifest(t, s, j, err)
+	assertRestorable(t, closed)
+	if j.Status != jobStatusPartial || !slices.Contains(autoNames(closed), ":"+child) {
+		t.Errorf("status %s files %q", j.Status, autoNames(closed))
+	}
+}
+
+// The result names a few of the replaced folders and counts the others.
+func TestSeedRootFoldersReplaced(t *testing.T) {
+	s := kindSeries(t, "", false, false)
+	s.extraRoots = nil
+	for range 5 {
+		name := filepath.Join(t.TempDir(), "selected")
+		newFolder(t, name, "child", "old")
+		s.extraRoots = append(s.extraRoots, name)
+	}
+	// Fill the sample of scan errors with others.
+	for range maxUploadFailureDetails {
+		s.extraRoots = append([]string{t.TempDir()}, s.extraRoots...)
+	}
+	s.startKind(t, false)
+	for i, name := range s.extraRoots {
+		mustKind(t, os.RemoveAll(name))
+		if i >= maxUploadFailureDetails {
+			settledFile(t, filepath.Dir(name), "selected", "one file")
+		}
+	}
+	j, err := s.run(t, 100, "")
+	mustKind(t, err)
+	if j.Status != jobStatusPartial || strings.Count(j.Warning, "is no longer a folder") != 3 || !strings.Contains(j.Warning, "2 more selected folder(s)") {
+		t.Errorf("status %s warning %q", j.Status, j.Warning)
+	}
 }
