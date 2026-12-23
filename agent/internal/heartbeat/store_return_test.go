@@ -100,6 +100,20 @@ func TestIdleAgentCanAnswerAgainAfterAnyFailedWrite(t *testing.T) {
 // The server ends a tunnel whose agent is away as data comes for it. The reconnect
 // that only brings a session back can wait until nobody uses the connection.
 func TestReconnectForASessionWaitsForAnOpenTunnel(t *testing.T) {
+	t.Run("until it is closed", func(t *testing.T) {
+		testHeldReconnect(t, func(p *intakeAgentProcess, tunnelID string) { p.tunnelMgr.CloseTunnel(tunnelID) })
+	})
+	t.Run("but not for ever", func(t *testing.T) {
+		testHeldReconnect(t, func(p *intakeAgentProcess, _ string) {
+			guard := p.commandJournal.store
+			guard.mu.Lock()
+			defer guard.mu.Unlock()
+			guard.sessionSince = guard.sessionSince.Add(-sessionHoldMax)
+		})
+	})
+}
+
+func testHeldReconnect(t *testing.T, letGo func(p *intakeAgentProcess, tunnelID string)) {
 	p, api := idleAgent(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -122,7 +136,7 @@ func TestReconnectForASessionWaitsForAnOpenTunnel(t *testing.T) {
 	if n := api.connections(); n != 2 {
 		t.Fatalf("%d connections while a tunnel is open", n)
 	}
-	p.tunnelMgr.CloseTunnel(open)
+	letGo(p, open)
 	if hello := api.awaitHello(t, 2); hello.SessionID != p.commandJournal.Session() {
 		t.Fatalf("hello %+v", hello)
 	}

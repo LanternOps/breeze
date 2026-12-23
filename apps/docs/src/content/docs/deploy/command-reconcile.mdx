@@ -37,7 +37,7 @@ For a command the agent never accepted:
 
 The agent can answer only while it can write its record to disk. If the disk fails or fills up on a connection, the server may still ask, and the agent answers that it cannot tell. Those commands end at their timeout.
 
-The agent checks by itself whether the disk works again, at growing intervals of up to about 10 minutes, and needs no command for that. If it failed to record a new command, it also reconnects: once to run commands without a record, and once more after the disk has worked for at least a minute (up to an hour if the disk keeps failing). It holds that second reconnect back while a terminal, a tunnel or a desktop stream uses the connection. Commands from before the failure are not asked about any more and end at their timeout.
+The agent checks by itself whether the disk works again, at growing intervals of up to 10 minutes, or up to an hour if the disk fails again and again. It needs no command for that. If it failed to record a new command, it also reconnects: once to run commands without a record, and once more after the disk has worked for at least a minute (up to an hour if the disk keeps failing). It holds that second reconnect back while a terminal, a tunnel or a desktop stream uses the connection, for at most 8 hours. Commands from before the failure are not asked about any more and end at their timeout.
 
 ## Requirements
 

@@ -110,7 +110,9 @@ type storeGuard struct {
 	trying   bool
 	nextTry  time.Time
 	tryPause time.Duration
-	session  string // the store's, as last seen
+	// session is the store's, as last seen, and sessionSince when it was new.
+	session      string
+	sessionSince time.Time
 }
 
 func newStoreGuard(store commandStore) *storeGuard {
@@ -367,11 +369,21 @@ func (g *storeGuard) noteSession() {
 	current := g.store.Identity().SessionID
 	g.mu.Lock()
 	rotated := current != g.session
-	g.session = current
+	if rotated {
+		g.session, g.sessionSince = current, time.Now()
+	}
 	g.mu.Unlock()
 	if rotated {
 		g.changed()
 	}
+}
+
+// sessionAge is how long the store has had its session, if it took it in this
+// process.
+func (g *storeGuard) sessionAge() time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return time.Since(g.sessionSince)
 }
 
 func (g *storeGuard) changed() {

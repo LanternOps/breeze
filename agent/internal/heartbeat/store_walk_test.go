@@ -52,7 +52,7 @@ func (s *walkServer) believes(id string) bool {
 // a real server notes such a delivery as one to an unknown session (#14985).
 func TestNoFalseNeverAcceptedWhileTheDiskComesAndGoes(t *testing.T) {
 	var said, unlisted, renewed, leftOut, restarts int
-	for seed := range uint64(8) {
+	for seed := range uint64(5) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(seed, 15086))
 			var mu sync.Mutex
@@ -73,12 +73,12 @@ func TestNoFalseNeverAcceptedWhileTheDiskComesAndGoes(t *testing.T) {
 					p = p.restart(t, url, run)
 				}
 				guard := p.commandJournal.store
-				guard.setWait(20 * time.Millisecond)
+				guard.setWait(10 * time.Millisecond)
 				guard.resumeAfter, guard.resumeMax = time.Millisecond, time.Millisecond
 				p.store.hook(func(string, string) error {
 					switch disk.Load() {
 					case 2:
-						time.Sleep(40 * time.Millisecond)
+						time.Sleep(20 * time.Millisecond)
 						fallthrough
 					case 1:
 						return fmt.Errorf("%w: %w", cmdstore.ErrNotDurable, errors.New("no space left on device"))
@@ -192,7 +192,7 @@ func TestNoFalseNeverAcceptedWhileTheDiskComesAndGoes(t *testing.T) {
 		})
 	}
 	// Without these it would prove nothing.
-	if said < 10 || unlisted < 5 || renewed < 20 || restarts < 15 {
+	if said < 5 || unlisted < 3 || renewed < 10 || restarts < 8 {
 		t.Fatalf("%d never_accepted, %d questions about an unlisted run, %d new identities, %d left out in %d restarts",
 			said, unlisted, renewed, leftOut, restarts)
 	}

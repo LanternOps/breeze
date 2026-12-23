@@ -748,6 +748,11 @@ func (h *Heartbeat) awaitPredecessor(tick <-chan time.Time) {
 // client go out before the connection is dropped.
 const sessionAnnounceDelay = time.Second
 
+// sessionHoldMax bounds how long a remote session holds back the reconnect that
+// names a new session. A terminal that was closed while the agent was away stays
+// open here for good.
+const sessionHoldMax = 8 * time.Hour
+
 // announceSession makes the websocket reconnect if the server was told another
 // session than the current one. Heartbeats name the current one anyway.
 //
@@ -756,7 +761,7 @@ const sessionAnnounceDelay = time.Second
 // every command that the store cannot record is refused.
 func (h *Heartbeat) announceSession() {
 	time.AfterFunc(sessionAnnounceDelay, func() {
-		if h.commandJournal.Session() != "" && h.relaysRemoteSession() {
+		if h.commandJournal.Session() != "" && h.relaysRemoteSession() && h.commandJournal.guard().sessionAge() < sessionHoldMax {
 			return
 		}
 		h.mu.Lock()
