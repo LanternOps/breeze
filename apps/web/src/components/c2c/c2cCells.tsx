@@ -57,3 +57,7 @@ export function formatBytes(bytes: number | null): string {
   const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   return `${formatNumber(bytes / 1024 ** exp, { maximumFractionDigits: 1 })} ${units[exp]}`;
 }
+
+/** A labelled action in a table row. `aria-disabled` keeps focus while a request runs. */
+export const ROW_BUTTON =
+  'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent aria-disabled:cursor-not-allowed aria-disabled:opacity-50';

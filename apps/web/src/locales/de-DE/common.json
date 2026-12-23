@@ -1809,8 +1809,54 @@
           "items": "Keine Elemente gefunden. Synchronisierung ausführen, um Sicherungselemente zu laden."
         },
         "jobsLimit": "Diese Liste zeigt höchstens die neuesten {{limit}} Jobs. Es kann ältere geben.",
+        "jobNames": {
+          "connection": "Verbindung: {{name}}",
+          "connectionUnread": "Verbindung {{id}}: Der Name ist nicht bekannt",
+          "configUnread": "Konfiguration {{id}}: Der Name konnte nicht gelesen werden",
+          "configNotListed": "Konfiguration {{id}}: Sie steht nicht in der Liste der Konfigurationen"
+        },
+        "jobReasons": {
+          "none": "Es wurde kein Grund gemeldet",
+          "syncNotImplemented": "Die Synchronisierung ist noch nicht verfügbar, daher wurde nichts gesichert.",
+          "restoreNotImplemented": "Die Wiederherstellung ist noch nicht verfügbar, daher wurde nichts wiederhergestellt."
+        },
         "syncNotImplemented": "Synchronisierungsjobs sind noch nicht implementiert",
+        "connectionActions": {
+          "sync": "Synchronisieren",
+          "syncName": "{{name}} synchronisieren",
+          "test": "Testen",
+          "testName": "{{name}} testen",
+          "testFailed": "Die Verbindung „{{name}}“ konnte nicht getestet werden",
+          "testUnknown": "Für den Test von „{{name}}“ kam keine Antwort. Das Ergebnis ist nicht bekannt.",
+          "testNoMessage": "Der Server hat keine Meldung gesendet.",
+          "resultFailed": "Der Test ist fehlgeschlagen: {{message}}",
+          "triedToken": "Breeze hat geprüft, ob ein gültiges Zugriffstoken von Microsoft vorliegt oder ein neues geholt werden kann. Es wurden kein Postfach und keine Datei gelesen.",
+          "triedStatus": "Breeze hat nur den gespeicherten Status angesehen. Der Anbieter wurde nicht kontaktiert und die Zugangsdaten wurden nicht ausprobiert.",
+          "checkedAt": "Geprüft: {{time}}",
+          "removeName": "{{name}} entfernen",
+          "removeTitle": "Verbindung „{{name}}“ entfernen?",
+          "removeMessage": "Breeze markiert die Verbindung als widerrufen. Sie bleibt in dieser Liste. Breeze entzieht den Zugriff beim Anbieter nicht.",
+          "uses": "Diese Konfigurationen verwenden sie. Sie werden weder geändert noch gelöscht:",
+          "usesNone": "Keine Konfiguration verwendet sie.",
+          "usesLoading": "Es wird gelesen, welche Konfigurationen sie verwenden …",
+          "usesUnknown": "Es ist nicht bekannt, welche Konfigurationen sie verwenden, da die Konfigurationen nicht gelesen werden konnten. Keine wird geändert oder gelöscht.",
+          "removed": "Die Verbindung „{{name}}“ ist als widerrufen markiert",
+          "removeFailed": "Die Verbindung „{{name}}“ konnte nicht entfernt werden",
+          "removeUnknown": "Für „{{name}}“ kam keine Antwort. Ob die Verbindung entfernt wurde, ist nicht bekannt; die Liste wird neu gelesen."
+        },
         "targetUsersCount": "{{count}} Benutzer",
+        "configActions": {
+          "new": "Neue Konfiguration",
+          "needsConnection": "Fügen Sie zuerst eine Verbindung hinzu: Eine Konfiguration braucht eine, die nicht widerrufen ist.",
+          "connectionsUnread": "Die Verbindungen konnten nicht gelesen werden, daher kann jetzt keine Konfiguration erstellt werden.",
+          "editName": "{{name}} bearbeiten",
+          "deleteName": "{{name}} löschen",
+          "deleteTitle": "Konfiguration „{{name}}“ löschen?",
+          "deleteMessage": "Die Konfiguration wird gelöscht und kann nicht wiederhergestellt werden. Hat sie bereits Jobs oder gesicherte Elemente, lehnt der Server ab und es wird nichts gelöscht.",
+          "deleted": "Die Konfiguration „{{name}}“ wurde gelöscht",
+          "deleteFailed": "Die Konfiguration „{{name}}“ konnte nicht gelöscht werden",
+          "deleteUnknown": "Für „{{name}}“ kam keine Antwort. Ob die Konfiguration gelöscht wurde, ist nicht bekannt; die Liste wird neu gelesen."
+        },
         "searchItemsPlaceholder": "Elemente suchen...",
         "filters": {
           "allTypes": "Alle Arten"
@@ -1825,6 +1871,64 @@
         "filterByUserEmail": "Vollständige E-Mail-Adresse des Benutzers",
         "userFilterHint": "Der Benutzerfilter findet nur die vollständige Adresse, nicht einen Teil davon.",
         "restoreSelected": "Ausgewählte wiederherstellen"
+      },
+      "configForm": {
+        "editTitle": "Konfiguration „{{name}}“ bearbeiten",
+        "connection": "Verbindung",
+        "unknownConnection": "Nicht in der Liste der Verbindungen ({{id}})",
+        "choose": "Auswählen …",
+        "notSet": "Nicht festgelegt",
+        "storedOption": "{{value}} (gespeicherter Wert, nicht in der Liste)",
+        "scope": "Was gesichert wird",
+        "scopes": {
+          "mail": "E-Mails",
+          "calendar": "Kalender",
+          "contacts": "Kontakte",
+          "gcalendar": "Google Kalender",
+          "gcontacts": "Google Kontakte"
+        },
+        "parts": {
+          "targetUsers": "Benutzer",
+          "schedule": "Zeitplan",
+          "retention": "Aufbewahrung"
+        },
+        "usersHint": "Eine vollständige E-Mail-Adresse pro Zeile.",
+        "storage": "Speicher",
+        "storageUnread": "Die Liste der Speicher konnte nicht gelesen werden. Die gespeicherte Auswahl bleibt erhalten.",
+        "frequencies": {
+          "hourly": "Stündlich",
+          "daily": "Täglich",
+          "weekly": "Wöchentlich"
+        },
+        "time": "Uhrzeit (UTC)",
+        "day": "Tag",
+        "weekdays": {
+          "0": "Sonntag",
+          "1": "Montag",
+          "2": "Dienstag",
+          "3": "Mittwoch",
+          "4": "Donnerstag",
+          "5": "Freitag",
+          "6": "Samstag"
+        },
+        "keepDays": "Tage aufbewahren",
+        "keepVersions": "Versionen aufbewahren",
+        "keptValue": "Das Formular kann den gespeicherten Wert nicht anzeigen. Er bleibt beim Speichern erhalten:",
+        "setNew": "Neuen Wert festlegen",
+        "problems": {
+          "name": "Geben Sie einen Namen mit höchstens 200 Zeichen ein.",
+          "connectionId": "Wählen Sie eine Verbindung aus.",
+          "backupScope": "Wählen Sie aus, was gesichert wird.",
+          "targetUsers": "„{{value}}“ ist keine vollständige E-Mail-Adresse.",
+          "frequency": "Wählen Sie aus, wie oft sie läuft.",
+          "time": "Geben Sie eine Uhrzeit ein.",
+          "dayOfWeek": "Wählen Sie einen Tag aus.",
+          "wholeNumber": "Geben Sie eine ganze Zahl von 1 bis {{max}} ein oder lassen Sie das Feld leer."
+        },
+        "saved": "Die Konfiguration „{{name}}“ wurde gespeichert",
+        "saveFailed": "Die Konfiguration „{{name}}“ konnte nicht gespeichert werden",
+        "saveUnknown": "Für „{{name}}“ kam keine Antwort. Ob die Konfiguration gespeichert wurde, ist nicht bekannt.",
+        "checkFirst": "Es ist nicht bekannt, ob dies gespeichert wurde. Schließen Sie das Formular und sehen Sie in die Liste, bevor Sie erneut speichern."
       },
       "C2CConnectionWizard": {
         "errors": {
@@ -1866,6 +1970,7 @@
         "useOwnAppRegistration": "Oder nutzen Sie Ihre eigene App-Registrierung",
         "switchToManual": "Wechseln Sie zur manuellen Zugangsdateneingabe",
         "switchToGrantAccess": "Wechseln Sie zu One-Click Grant Access (empfohlen)",
+        "platformCheckFailed": "Es konnte nicht geprüft werden, ob der Ein-Klick-Zugriff auf Microsoft 365 verfügbar ist.",
         "enterCredentials": "Geben Sie Ihre App-Anmeldedaten für {{provider}} ein.",
         "tenantId": "Mieter-ID",
         "clientId": "Kunden-ID",

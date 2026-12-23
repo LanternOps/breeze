@@ -1809,8 +1809,54 @@
           "items": "No se encontraron artículos. Ejecute una sincronización para completar los elementos de la copia de seguridad."
         },
         "jobsLimit": "Esta lista muestra como máximo los {{limit}} trabajos más recientes. Puede haber otros más antiguos.",
+        "jobNames": {
+          "connection": "Conexión: {{name}}",
+          "connectionUnread": "Conexión {{id}}: no se conoce su nombre",
+          "configUnread": "Configuración {{id}}: no se pudo leer su nombre",
+          "configNotListed": "Configuración {{id}}: no está en la lista de configuraciones"
+        },
+        "jobReasons": {
+          "none": "No se informó ningún motivo",
+          "syncNotImplemented": "La sincronización aún no está disponible, por lo que no se respaldó nada.",
+          "restoreNotImplemented": "La restauración aún no está disponible, por lo que no se restauró nada."
+        },
         "syncNotImplemented": "Los trabajos de sincronización aún no están implementados",
+        "connectionActions": {
+          "sync": "Sincronizar",
+          "syncName": "Sincronizar {{name}}",
+          "test": "Probar",
+          "testName": "Probar {{name}}",
+          "testFailed": "No se pudo probar la conexión \"{{name}}\"",
+          "testUnknown": "No llegó respuesta para la prueba de \"{{name}}\". No se conoce el resultado.",
+          "testNoMessage": "El servidor no envió ningún mensaje.",
+          "resultFailed": "La prueba falló: {{message}}",
+          "triedToken": "Breeze comprobó si tiene un token de acceso válido de Microsoft o si puede obtener uno nuevo. No leyó ningún buzón ni archivo.",
+          "triedStatus": "Breeze solo miró el estado guardado. No contactó al proveedor ni probó las credenciales.",
+          "checkedAt": "Comprobado: {{time}}",
+          "removeName": "Quitar {{name}}",
+          "removeTitle": "¿Quitar la conexión \"{{name}}\"?",
+          "removeMessage": "Breeze marca la conexión como revocada. Permanece en esta lista. Breeze no retira el acceso en el proveedor.",
+          "uses": "Estas configuraciones la usan. No se modifican ni se eliminan:",
+          "usesNone": "Ninguna configuración la usa.",
+          "usesLoading": "Leyendo qué configuraciones la usan…",
+          "usesUnknown": "No se sabe qué configuraciones la usan, porque no se pudieron leer las configuraciones. Ninguna se modifica ni se elimina.",
+          "removed": "La conexión \"{{name}}\" está marcada como revocada",
+          "removeFailed": "No se pudo quitar la conexión \"{{name}}\"",
+          "removeUnknown": "No llegó respuesta para \"{{name}}\". No se sabe si la conexión se quitó; la lista se lee de nuevo."
+        },
         "targetUsersCount": "Usuario(s) de {{count}}",
+        "configActions": {
+          "new": "Nueva configuración",
+          "needsConnection": "Agregue primero una conexión: una configuración necesita una que no esté revocada.",
+          "connectionsUnread": "No se pudieron leer las conexiones, por lo que ahora no se puede crear ninguna configuración.",
+          "editName": "Editar {{name}}",
+          "deleteName": "Eliminar {{name}}",
+          "deleteTitle": "¿Eliminar la configuración \"{{name}}\"?",
+          "deleteMessage": "La configuración se elimina y no se puede recuperar. Si ya tiene trabajos o elementos respaldados, el servidor lo rechaza y no se elimina nada.",
+          "deleted": "Se eliminó la configuración \"{{name}}\"",
+          "deleteFailed": "No se pudo eliminar la configuración \"{{name}}\"",
+          "deleteUnknown": "No llegó respuesta para \"{{name}}\". No se sabe si la configuración se eliminó; la lista se lee de nuevo."
+        },
         "searchItemsPlaceholder": "Buscar elementos...",
         "filters": {
           "allTypes": "Todos los tipos"
@@ -1825,6 +1871,64 @@
         "filterByUserEmail": "Correo electrónico completo del usuario",
         "userFilterHint": "El filtro de usuario solo encuentra la dirección completa, no una parte de ella.",
         "restoreSelected": "Restaurar seleccionado"
+      },
+      "configForm": {
+        "editTitle": "Editar la configuración \"{{name}}\"",
+        "connection": "Conexión",
+        "unknownConnection": "No está en la lista de conexiones ({{id}})",
+        "choose": "Elegir…",
+        "notSet": "Sin definir",
+        "storedOption": "{{value}} (valor guardado, no está en la lista)",
+        "scope": "Qué respaldar",
+        "scopes": {
+          "mail": "Correo",
+          "calendar": "Calendario",
+          "contacts": "Contactos",
+          "gcalendar": "Google Calendar",
+          "gcontacts": "Contactos de Google"
+        },
+        "parts": {
+          "targetUsers": "Usuarios",
+          "schedule": "Programación",
+          "retention": "Retención"
+        },
+        "usersHint": "Una dirección de correo completa por línea.",
+        "storage": "Almacenamiento",
+        "storageUnread": "No se pudo leer la lista de almacenamiento. Se conserva la opción guardada.",
+        "frequencies": {
+          "hourly": "Cada hora",
+          "daily": "Diariamente",
+          "weekly": "Semanalmente"
+        },
+        "time": "Hora (UTC)",
+        "day": "Día",
+        "weekdays": {
+          "0": "Domingo",
+          "1": "Lunes",
+          "2": "Martes",
+          "3": "Miércoles",
+          "4": "Jueves",
+          "5": "Viernes",
+          "6": "Sábado"
+        },
+        "keepDays": "Días de conservación",
+        "keepVersions": "Versiones que conservar",
+        "keptValue": "El formulario no puede mostrar el valor guardado. Se conserva al guardar:",
+        "setNew": "Definir un valor nuevo",
+        "problems": {
+          "name": "Escriba un nombre de 200 caracteres como máximo.",
+          "connectionId": "Elija una conexión.",
+          "backupScope": "Elija qué respaldar.",
+          "targetUsers": "\"{{value}}\" no es una dirección de correo completa.",
+          "frequency": "Elija con qué frecuencia se ejecuta.",
+          "time": "Escriba una hora.",
+          "dayOfWeek": "Elija un día.",
+          "wholeNumber": "Escriba un número entero de 1 a {{max}} o deje el campo vacío."
+        },
+        "saved": "Se guardó la configuración \"{{name}}\"",
+        "saveFailed": "No se pudo guardar la configuración \"{{name}}\"",
+        "saveUnknown": "No llegó respuesta para \"{{name}}\". No se sabe si la configuración se guardó.",
+        "checkFirst": "No se sabe si esto se guardó. Cierre el formulario y mire la lista antes de guardar de nuevo."
       },
       "C2CConnectionWizard": {
         "errors": {
@@ -1866,6 +1970,7 @@
         "useOwnAppRegistration": "O utilice su propia aplicación de registro",
         "switchToManual": "Cambiar a entrada manual de credenciales",
         "switchToGrantAccess": "Cambiar a otorgar acceso con un solo clic (recomendado)",
+        "platformCheckFailed": "No se pudo comprobar si el acceso a Microsoft 365 con un clic está disponible.",
         "enterCredentials": "Ingrese las credenciales de su aplicación {{provider}}.",
         "tenantId": "ID del inquilino",
         "clientId": "Cliente ID",

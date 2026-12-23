@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { X, ChevronRight, ChevronLeft, CheckCircle2, Loader2, ExternalLink, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import FeatureGate from '../shared/FeatureGate';
+import ReadFailed from '../shared/ReadFailed';
 
 interface C2CConnectionWizardProps {
+  /** The organization the page showed when it opened the wizard. */
+  orgId: string;
   onClose: () => void;
   onComplete: () => void;
 }
@@ -38,12 +41,14 @@ export default function C2CConnectionWizard(props: C2CConnectionWizardProps) {
   );
 }
 
-function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardProps) {
+function C2CConnectionWizardBody({ orgId, onClose, onComplete }: C2CConnectionWizardProps) {
   const { t } = useTranslation('common');
   const [step, setStep] = useState<Step>(1);
   const [provider, setProvider] = useState<Provider | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>('manual');
+  // null: not known yet, or the check failed (`platformCheckFailed`).
   const [platformAppAvailable, setPlatformAppAvailable] = useState<boolean | null>(null);
+  const [platformCheckFailed, setPlatformCheckFailed] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [tenantId, setTenantId] = useState('');
   const [clientId, setClientId] = useState('');
@@ -54,27 +59,43 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
   const [showManualFallback, setShowManualFallback] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
 
-  // Check if platform multi-tenant app is available
-  useEffect(() => {
-    fetchWithAuth('/c2c/m365/config')
-      .then((res) => res.json())
-      .then((data) => {
-        setPlatformAppAvailable(data?.platformAppAvailable === true);
-      })
-      .catch((err) => {
-        console.error('[C2CWizard] Failed to check platform app availability:', err);
-        setPlatformAppAvailable(false);
-      });
-  }, []);
-
-  // When provider is selected and platform app is available, default to platform auth
-  useEffect(() => {
-    if (provider === 'microsoft_365' && platformAppAvailable) {
-      setAuthMode('platform');
-    } else {
-      setAuthMode('manual');
+  // Check if platform multi-tenant app is available. A check that failed is not
+  // "not available": it is said, and can be repeated.
+  const checkPlatformApp = useCallback(async () => {
+    try {
+      const res = await fetchWithAuth('/c2c/m365/config', { orgIdOverride: orgId });
+      if (res.status === 401) return; // auth redirect handles it
+      const available: unknown = res.ok ? (await res.json())?.platformAppAvailable : undefined;
+      if (typeof available !== 'boolean') throw new Error(`no usable answer (${res.status})`);
+      setPlatformAppAvailable(available);
+      setPlatformCheckFailed(false);
+    } catch (err) {
+      console.error('[C2CWizard] Failed to check platform app availability:', err);
+      setPlatformCheckFailed(true);
     }
+  }, [orgId]);
+  useEffect(() => {
+    void checkPlatformApp();
+  }, [checkPlatformApp]);
+
+  // Platform auth is the default where it is available. An answer that comes once the
+  // person is past the first step changes no form under their hands: step 2 offers the switch.
+  const onFirstStep = useRef(true);
+  onFirstStep.current = step === 1;
+  useEffect(() => {
+    if (!onFirstStep.current) return;
+    setAuthMode(provider === 'microsoft_365' && platformAppAvailable ? 'platform' : 'manual');
   }, [provider, platformAppAvailable]);
+
+  const platformCheckError = provider === 'microsoft_365' && platformCheckFailed && (
+    <ReadFailed
+      variant="warning"
+      message={t('longTail.c2c.C2CConnectionWizard.platformCheckFailed')}
+      onRetry={checkPlatformApp}
+      testId="c2c-platform-check-error"
+      retryTestId="c2c-platform-check-retry"
+    />
+  );
 
   const toggleScope = useCallback((scopeId: string) => {
     setSelectedScopes((prev) =>
@@ -89,7 +110,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
       if (displayName) params.set('displayName', displayName);
       if (selectedScopes.length > 0) params.set('scopes', selectedScopes.join(','));
 
-      const res = await fetchWithAuth(`/c2c/m365/consent-url?${params.toString()}`);
+      const res = await fetchWithAuth(`/c2c/m365/consent-url?${params.toString()}`, { orgIdOverride: orgId });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
         throw new Error(body?.error ?? t('longTail.c2c.C2CConnectionWizard.errors.generateConsentUrl'));
@@ -105,7 +126,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
       setRedirecting(false);
       setSaveError(err instanceof Error ? err.message : t('longTail.c2c.C2CConnectionWizard.errors.initiateConsentFlow'));
     }
-  }, [displayName, selectedScopes, t]);
+  }, [orgId, displayName, selectedScopes, t]);
 
   const handleSave = useCallback(async () => {
     setSaving(true);
@@ -113,6 +134,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
     try {
       const res = await fetchWithAuth('/c2c/connections', {
         method: 'POST',
+        orgIdOverride: orgId,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           provider,
@@ -134,7 +156,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
     } finally {
       setSaving(false);
     }
-  }, [provider, displayName, tenantId, clientId, clientSecret, selectedScopes, onComplete, t]);
+  }, [orgId, provider, displayName, tenantId, clientId, clientSecret, selectedScopes, onComplete, t]);
 
   // For platform auth mode, steps 2+3 are merged: credentials/scopes in one step
   const isPlatformMode = provider === 'microsoft_365' && platformAppAvailable && authMode === 'platform';
@@ -234,6 +256,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
                   <span className="text-sm font-medium">{t('longTail.c2c.C2CConnectionWizard.providers.googleWorkspace')}</span>
                 </button>
               </div>
+              {platformCheckError}
             </div>
           )}
 
@@ -313,6 +336,7 @@ function C2CConnectionWizardBody({ onClose, onComplete }: C2CConnectionWizardPro
           {/* Step 2: Manual mode — Credentials */}
           {step === 2 && !isPlatformMode && (
             <div className="space-y-4">
+              {platformCheckError}
               {provider === 'microsoft_365' && platformAppAvailable && authMode === 'manual' && (
                 <button
                   type="button"

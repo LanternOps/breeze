@@ -10,8 +10,8 @@ vi.mock('@/hooks/useOrgScope', () => ({
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null }),
   getOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null }),
 }));
-vi.mock('../../stores/auth', () => ({
-  registerOrgIdProvider: vi.fn(),
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 

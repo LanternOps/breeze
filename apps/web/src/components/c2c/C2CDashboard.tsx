@@ -125,13 +125,14 @@ function C2CDashboardInner({ orgId }: { orgId: string }) {
         testIdPrefix="c2c-tab-"
       />
 
-      {activeTab === 'connections' && <C2CConnectionsTab connections={connections} />}
-      {activeTab === 'configs' && <C2CConfigsTab configs={configs} />}
-      {activeTab === 'jobs' && <C2CJobsTab jobs={jobs} />}
+      {activeTab === 'connections' && <C2CConnectionsTab orgId={orgId} connections={connections} configs={configs} />}
+      {activeTab === 'configs' && <C2CConfigsTab orgId={orgId} connections={connections} configs={configs} />}
+      {activeTab === 'jobs' && <C2CJobsTab jobs={jobs} configs={configs} connections={connections} />}
       {activeTab === 'items' && <C2CItemsTab items={items} onBrowse={() => setShowRestore(true)} />}
 
       {showWizard && (
         <C2CConnectionWizard
+          orgId={orgId}
           onClose={() => setShowWizard(false)}
           onComplete={handleWizardComplete}
         />

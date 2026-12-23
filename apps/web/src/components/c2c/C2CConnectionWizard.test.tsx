@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
@@ -23,7 +23,7 @@ describe('C2CConnectionWizard (Cloud Backup, a hidden feature)', () => {
 
   it('not previewed: renders nothing and never requests the c2c API', async () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
-    const { container } = render(<C2CConnectionWizard onClose={vi.fn()} onComplete={vi.fn()} />);
+    const { container } = render(<C2CConnectionWizard orgId="org-1" onClose={vi.fn()} onComplete={vi.fn()} />);
 
     expect(container.innerHTML).toBe('');
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -32,8 +32,61 @@ describe('C2CConnectionWizard (Cloud Backup, a hidden feature)', () => {
 
   it('previewed: mounts and checks the platform app configuration', async () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
-    render(<C2CConnectionWizard onClose={vi.fn()} onComplete={vi.fn()} />);
+    render(<C2CConnectionWizard orgId="org-1" onClose={vi.fn()} onComplete={vi.fn()} />);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/c2c/m365/config'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/c2c/m365/config', expect.objectContaining({ orgIdOverride: 'org-1' })));
+  });
+});
+
+describe('C2CConnectionWizard: the check for the platform app', () => {
+  const reply = (body: unknown, status = 200) =>
+    ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(body) }) as unknown as Response;
+  const next = () => fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
+  });
+
+  it.each([
+    ['an error answer', () => Promise.resolve(reply({ error: 'away' }, 500))],
+    ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['an answer without the field', () => Promise.resolve(reply({ hello: 'gateway' }))],
+  ])('says that it failed after %s, and Retry brings Grant Access back', async (_name, failing) => {
+    fetchMock.mockImplementation(failing);
+    render(<C2CConnectionWizard orgId="org-1" onClose={vi.fn()} onComplete={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Microsoft 365/ }));
+    expect((await screen.findByTestId('c2c-platform-check-error')).textContent).toContain('could not be checked');
+
+    fetchMock.mockImplementation(async () => reply({ platformAppAvailable: true }));
+    fireEvent.click(screen.getByTestId('c2c-platform-check-retry'));
+    await waitFor(() => expect(screen.queryByTestId('c2c-platform-check-error')).toBeNull());
+    next();
+    expect(screen.getByText('One-click Microsoft 365 integration')).toBeTruthy();
+  });
+
+  it('keeps the manual form, its text and the error when the check failed, and offers the switch after a Retry', async () => {
+    fetchMock.mockImplementation(async () => reply({ error: 'away' }, 500));
+    render(<C2CConnectionWizard orgId="org-1" onClose={vi.fn()} onComplete={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Microsoft 365/ }));
+    await screen.findByTestId('c2c-platform-check-error');
+    next();
+    fireEvent.change(screen.getByPlaceholderText('Application (client) ID'), { target: { value: 'my-app' } });
+    expect(screen.getByTestId('c2c-platform-check-error')).toBeTruthy();
+
+    fetchMock.mockImplementation(async () => reply({ platformAppAvailable: true }));
+    fireEvent.click(screen.getByTestId('c2c-platform-check-retry'));
+    await screen.findByRole('button', { name: /Switch to one-click Grant Access/ });
+    expect((screen.getByPlaceholderText('Application (client) ID') as HTMLInputElement).value).toBe('my-app');
+  });
+
+  it('says nothing about a failure when the instance has no platform app', async () => {
+    fetchMock.mockImplementation(async () => reply({ platformAppAvailable: false }));
+    render(<C2CConnectionWizard orgId="org-1" onClose={vi.fn()} onComplete={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Microsoft 365/ }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    next();
+    expect(screen.queryByTestId('c2c-platform-check-error')).toBeNull();
+    expect(screen.getByPlaceholderText('Application (client) ID')).toBeTruthy();
   });
 });

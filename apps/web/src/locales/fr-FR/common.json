@@ -1809,8 +1809,54 @@
           "items": "Aucun élément trouvé. Faites une synchronisation pour remplir les éléments de sauvegarde."
         },
         "jobsLimit": "Cette liste affiche au maximum les {{limit}} tâches les plus récentes. Il peut en exister de plus anciennes.",
+        "jobNames": {
+          "connection": "Connexion : {{name}}",
+          "connectionUnread": "Connexion {{id}} : son nom n’est pas connu",
+          "configUnread": "Configuration {{id}} : son nom n’a pas pu être lu",
+          "configNotListed": "Configuration {{id}} : elle ne figure pas dans la liste des configurations"
+        },
+        "jobReasons": {
+          "none": "Aucune raison n’a été indiquée",
+          "syncNotImplemented": "La synchronisation n’est pas encore disponible ; rien n’a été sauvegardé.",
+          "restoreNotImplemented": "La restauration n’est pas encore disponible ; rien n’a été restauré."
+        },
         "syncNotImplemented": "Les jobs de synchronisation ne sont pas encore implémentés",
+        "connectionActions": {
+          "sync": "Synchroniser",
+          "syncName": "Synchroniser {{name}}",
+          "test": "Tester",
+          "testName": "Tester {{name}}",
+          "testFailed": "La connexion « {{name}} » n’a pas pu être testée",
+          "testUnknown": "Aucune réponse n’est parvenue pour le test de « {{name}} ». Le résultat n’est pas connu.",
+          "testNoMessage": "Le serveur n’a envoyé aucun message.",
+          "resultFailed": "Échec du test : {{message}}",
+          "triedToken": "Breeze a vérifié s’il dispose d’un jeton d’accès Microsoft valide ou s’il peut en obtenir un nouveau. Aucune boîte aux lettres ni aucun fichier n’a été lu.",
+          "triedStatus": "Breeze a uniquement consulté l’état enregistré. Il n’a pas contacté le fournisseur ni essayé les identifiants.",
+          "checkedAt": "Vérifié : {{time}}",
+          "removeName": "Supprimer {{name}}",
+          "removeTitle": "Supprimer la connexion « {{name}} » ?",
+          "removeMessage": "Breeze marque la connexion comme révoquée. Elle reste dans cette liste. Breeze ne retire pas l’accès auprès du fournisseur.",
+          "uses": "Ces configurations l’utilisent. Elles ne sont ni modifiées ni supprimées :",
+          "usesNone": "Aucune configuration ne l’utilise.",
+          "usesLoading": "Lecture des configurations qui l’utilisent…",
+          "usesUnknown": "On ignore quelles configurations l’utilisent, car les configurations n’ont pas pu être lues. Aucune n’est modifiée ni supprimée.",
+          "removed": "La connexion « {{name}} » est marquée comme révoquée",
+          "removeFailed": "La connexion « {{name}} » n’a pas pu être supprimée",
+          "removeUnknown": "Aucune réponse n’est parvenue pour « {{name}} ». On ignore si la connexion a été supprimée ; la liste est relue."
+        },
         "targetUsersCount": "{{count}} utilisateur(s)",
+        "configActions": {
+          "new": "Nouvelle configuration",
+          "needsConnection": "Ajoutez d’abord une connexion : une configuration en nécessite une qui n’est pas révoquée.",
+          "connectionsUnread": "Les connexions n’ont pas pu être lues ; aucune configuration ne peut être créée pour le moment.",
+          "editName": "Modifier {{name}}",
+          "deleteName": "Supprimer {{name}}",
+          "deleteTitle": "Supprimer la configuration « {{name}} » ?",
+          "deleteMessage": "La configuration est supprimée et ne peut pas être récupérée. Si elle comporte déjà des tâches ou des éléments sauvegardés, le serveur refuse et rien n’est supprimé.",
+          "deleted": "La configuration « {{name}} » a été supprimée",
+          "deleteFailed": "La configuration « {{name}} » n’a pas pu être supprimée",
+          "deleteUnknown": "Aucune réponse n’est parvenue pour « {{name}} ». On ignore si la configuration a été supprimée ; la liste est relue."
+        },
         "searchItemsPlaceholder": "Rechercher des éléments...",
         "filters": {
           "allTypes": "Tous types"
@@ -1825,6 +1871,64 @@
         "filterByUserEmail": "Adresse e-mail complète de l’utilisateur",
         "userFilterHint": "Le filtre par utilisateur ne trouve que l’adresse complète, pas une partie de celle-ci.",
         "restoreSelected": "Restaurer la sélection"
+      },
+      "configForm": {
+        "editTitle": "Modifier la configuration « {{name}} »",
+        "connection": "Connexion",
+        "unknownConnection": "Absente de la liste des connexions ({{id}})",
+        "choose": "Choisir…",
+        "notSet": "Non défini",
+        "storedOption": "{{value}} (valeur enregistrée, absente de la liste)",
+        "scope": "Éléments à sauvegarder",
+        "scopes": {
+          "mail": "E-mails",
+          "calendar": "Calendrier",
+          "contacts": "Contacts",
+          "gcalendar": "Google Agenda",
+          "gcontacts": "Google Contacts"
+        },
+        "parts": {
+          "targetUsers": "Utilisateurs",
+          "schedule": "Planification",
+          "retention": "Rétention"
+        },
+        "usersHint": "Une adresse e-mail complète par ligne.",
+        "storage": "Stockage",
+        "storageUnread": "La liste des stockages n’a pas pu être lue. Le choix enregistré est conservé.",
+        "frequencies": {
+          "hourly": "Toutes les heures",
+          "daily": "Quotidienne",
+          "weekly": "Hebdomadaire"
+        },
+        "time": "Heure (UTC)",
+        "day": "Jour",
+        "weekdays": {
+          "0": "Dimanche",
+          "1": "Lundi",
+          "2": "Mardi",
+          "3": "Mercredi",
+          "4": "Jeudi",
+          "5": "Vendredi",
+          "6": "Samedi"
+        },
+        "keepDays": "Jours de conservation",
+        "keepVersions": "Versions à conserver",
+        "keptValue": "Le formulaire ne peut pas afficher la valeur enregistrée. Elle est conservée à l’enregistrement :",
+        "setNew": "Définir une nouvelle valeur",
+        "problems": {
+          "name": "Saisissez un nom de 200 caractères au maximum.",
+          "connectionId": "Choisissez une connexion.",
+          "backupScope": "Choisissez les éléments à sauvegarder.",
+          "targetUsers": "« {{value}} » n’est pas une adresse e-mail complète.",
+          "frequency": "Choisissez la fréquence d’exécution.",
+          "time": "Saisissez une heure.",
+          "dayOfWeek": "Choisissez un jour.",
+          "wholeNumber": "Saisissez un nombre entier de 1 à {{max}} ou laissez le champ vide."
+        },
+        "saved": "La configuration « {{name}} » a été enregistrée",
+        "saveFailed": "La configuration « {{name}} » n’a pas pu être enregistrée",
+        "saveUnknown": "Aucune réponse n’est parvenue pour « {{name}} ». On ignore si la configuration a été enregistrée.",
+        "checkFirst": "On ignore si l’enregistrement a eu lieu. Fermez le formulaire et consultez la liste avant d’enregistrer à nouveau."
       },
       "C2CConnectionWizard": {
         "errors": {
@@ -1866,6 +1970,7 @@
         "useOwnAppRegistration": "Ou utilisez votre propre inscription à l’application",
         "switchToManual": "Passer à la saisie manuelle des identifiants",
         "switchToGrantAccess": "Passer à l’octroi d’accès en un clic (recommandé)",
+        "platformCheckFailed": "Impossible de vérifier si l’accès à Microsoft 365 en un clic est disponible.",
         "enterCredentials": "Saisissez vos identifiants de l’application {{provider}}.",
         "tenantId": "Locataire ID",
         "clientId": "ID client",

@@ -1809,8 +1809,54 @@
           "items": "Hiçbir öğe bulunamadı. Yedekleme öğelerini doldurmak için bir senkronizasyon çalıştırın."
         },
         "jobsLimit": "Bu liste en fazla en yeni {{limit}} işi gösterir. Daha eskileri olabilir.",
+        "jobNames": {
+          "connection": "Bağlantı: {{name}}",
+          "connectionUnread": "Bağlantı {{id}}: adı bilinmiyor",
+          "configUnread": "Yapılandırma {{id}}: adı okunamadı",
+          "configNotListed": "Yapılandırma {{id}}: yapılandırma listesinde yok"
+        },
+        "jobReasons": {
+          "none": "Neden bildirilmedi",
+          "syncNotImplemented": "Senkronizasyon henüz kullanılamadığı için hiçbir şey yedeklenmedi.",
+          "restoreNotImplemented": "Geri yükleme henüz kullanılamadığı için hiçbir şey geri yüklenmedi."
+        },
         "syncNotImplemented": "Senkronizasyon işleri henüz uygulanmadı",
+        "connectionActions": {
+          "sync": "Senkronize et",
+          "syncName": "{{name}} bağlantısını senkronize et",
+          "test": "Sına",
+          "testName": "{{name}} bağlantısını sına",
+          "testFailed": "\"{{name}}\" bağlantısı sınanamadı",
+          "testUnknown": "\"{{name}}\" sınaması için yanıt gelmedi. Sonuç bilinmiyor.",
+          "testNoMessage": "Sunucu bir ileti göndermedi.",
+          "resultFailed": "Sınama başarısız oldu: {{message}}",
+          "triedToken": "Breeze, Microsoft’tan geçerli bir erişim belirteci olup olmadığını veya yenisini alıp alamadığını denetledi. Hiçbir posta kutusu veya dosya okunmadı.",
+          "triedStatus": "Breeze yalnızca kayıtlı duruma baktı. Sağlayıcıya bağlanmadı ve kimlik bilgilerini denemedi.",
+          "checkedAt": "Denetlendi: {{time}}",
+          "removeName": "{{name}} bağlantısını kaldır",
+          "removeTitle": "\"{{name}}\" bağlantısı kaldırılsın mı?",
+          "removeMessage": "Breeze bağlantıyı iptal edildi olarak işaretler. Bağlantı bu listede kalır. Breeze sağlayıcıdaki erişimi geri almaz.",
+          "uses": "Bu yapılandırmalar onu kullanıyor. Değiştirilmez ve silinmezler:",
+          "usesNone": "Hiçbir yapılandırma onu kullanmıyor.",
+          "usesLoading": "Onu kullanan yapılandırmalar okunuyor…",
+          "usesUnknown": "Yapılandırmalar okunamadığı için hangilerinin onu kullandığı bilinmiyor. Hiçbiri değiştirilmez veya silinmez.",
+          "removed": "\"{{name}}\" bağlantısı iptal edildi olarak işaretlendi",
+          "removeFailed": "\"{{name}}\" bağlantısı kaldırılamadı",
+          "removeUnknown": "\"{{name}}\" için yanıt gelmedi. Bağlantının kaldırılıp kaldırılmadığı bilinmiyor; liste yeniden okunuyor."
+        },
         "targetUsersCount": "{{count}} kullanıcı(lar)",
+        "configActions": {
+          "new": "Yeni yapılandırma",
+          "needsConnection": "Önce bir bağlantı ekleyin: yapılandırma için iptal edilmemiş bir bağlantı gerekir.",
+          "connectionsUnread": "Bağlantılar okunamadığı için şu anda yapılandırma oluşturulamıyor.",
+          "editName": "{{name}} yapılandırmasını düzenle",
+          "deleteName": "{{name}} yapılandırmasını sil",
+          "deleteTitle": "\"{{name}}\" yapılandırması silinsin mi?",
+          "deleteMessage": "Yapılandırma silinir ve geri getirilemez. Zaten işleri veya yedeklenmiş öğeleri varsa sunucu reddeder ve hiçbir şey silinmez.",
+          "deleted": "\"{{name}}\" yapılandırması silindi",
+          "deleteFailed": "\"{{name}}\" yapılandırması silinemedi",
+          "deleteUnknown": "\"{{name}}\" için yanıt gelmedi. Yapılandırmanın silinip silinmediği bilinmiyor; liste yeniden okunuyor."
+        },
         "searchItemsPlaceholder": "Öğeleri ara...",
         "filters": {
           "allTypes": "Tüm türler"
@@ -1825,6 +1871,64 @@
         "filterByUserEmail": "Kullanıcının tam e-posta adresi",
         "userFilterHint": "Kullanıcı filtresi yalnızca adresin tamamını bulur, bir bölümünü bulmaz.",
         "restoreSelected": "Seçileni Geri Yükle"
+      },
+      "configForm": {
+        "editTitle": "\"{{name}}\" yapılandırmasını düzenle",
+        "connection": "Bağlantı",
+        "unknownConnection": "Bağlantı listesinde yok ({{id}})",
+        "choose": "Seçin…",
+        "notSet": "Ayarlanmadı",
+        "storedOption": "{{value}} (kayıtlı değer, listede yok)",
+        "scope": "Neler yedeklenecek",
+        "scopes": {
+          "mail": "Postalar",
+          "calendar": "Takvim",
+          "contacts": "Kişiler",
+          "gcalendar": "Google Takvim",
+          "gcontacts": "Google Kişiler"
+        },
+        "parts": {
+          "targetUsers": "Kullanıcılar",
+          "schedule": "Zamanlama",
+          "retention": "Saklama"
+        },
+        "usersHint": "Her satıra bir tam e-posta adresi.",
+        "storage": "Depolama",
+        "storageUnread": "Depolama listesi okunamadı. Kayıtlı seçim korunur.",
+        "frequencies": {
+          "hourly": "Saatlik",
+          "daily": "Günlük",
+          "weekly": "Haftalık"
+        },
+        "time": "Saat (UTC)",
+        "day": "Gün",
+        "weekdays": {
+          "0": "Pazar",
+          "1": "Pazartesi",
+          "2": "Salı",
+          "3": "Çarşamba",
+          "4": "Perşembe",
+          "5": "Cuma",
+          "6": "Cumartesi"
+        },
+        "keepDays": "Saklanacak gün sayısı",
+        "keepVersions": "Saklanacak sürüm sayısı",
+        "keptValue": "Form kayıtlı değeri gösteremiyor. Kaydettiğinizde korunur:",
+        "setNew": "Yeni değer ayarla",
+        "problems": {
+          "name": "En fazla 200 karakterlik bir ad girin.",
+          "connectionId": "Bir bağlantı seçin.",
+          "backupScope": "Neyin yedekleneceğini seçin.",
+          "targetUsers": "\"{{value}}\" tam bir e-posta adresi değil.",
+          "frequency": "Ne sıklıkta çalışacağını seçin.",
+          "time": "Bir saat girin.",
+          "dayOfWeek": "Bir gün seçin.",
+          "wholeNumber": "1 ile {{max}} arasında bir tam sayı girin veya boş bırakın."
+        },
+        "saved": "\"{{name}}\" yapılandırması kaydedildi",
+        "saveFailed": "\"{{name}}\" yapılandırması kaydedilemedi",
+        "saveUnknown": "\"{{name}}\" için yanıt gelmedi. Yapılandırmanın kaydedilip kaydedilmediği bilinmiyor.",
+        "checkFirst": "Bunun kaydedilip kaydedilmediği bilinmiyor. Yeniden kaydetmeden önce formu kapatıp listeye bakın."
       },
       "C2CConnectionWizard": {
         "errors": {
@@ -1866,6 +1970,7 @@
         "useOwnAppRegistration": "Veya kendi uygulama kaydınızı kullanın",
         "switchToManual": "Manuel kimlik bilgisi girişine geç",
         "switchToGrantAccess": "Tek tıkla Erişim Verme moduna geçin (önerilir)",
+        "platformCheckFailed": "Microsoft 365’e tek tıkla erişimin kullanılabilir olup olmadığı denetlenemedi.",
         "enterCredentials": "{{provider}} uygulama kimlik bilgilerinizi girin.",
         "tenantId": "Kiracı Kimliği",
         "clientId": "Müşteri Kimliği",
