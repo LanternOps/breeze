@@ -1845,6 +1845,7 @@
           "removeUnknown": "No llegó respuesta para \"{{name}}\". No se sabe si la conexión se quitó; la lista se lee de nuevo."
         },
         "targetUsersCount": "Usuario(s) de {{count}}",
+        "targetUsersUnreadable": "No se puede mostrar",
         "configActions": {
           "new": "Nueva configuración",
           "needsConnection": "Agregue primero una conexión: una configuración necesita una que no esté revocada.",
@@ -1870,15 +1871,18 @@
         },
         "filterByUserEmail": "Correo electrónico completo del usuario",
         "browseItems": "Explorar elementos",
-        "userFilterHint": "El filtro de usuario solo encuentra la dirección completa, no una parte de ella."
+        "userFilterHint": "El filtro de usuario solo encuentra la dirección completa, no una parte de ella.",
+        "olderRows": "Estas filas son de una búsqueda anterior."
       },
       "configForm": {
         "editTitle": "Editar la configuración \"{{name}}\"",
         "connection": "Conexión",
         "unknownConnection": "No está en la lista de conexiones ({{id}})",
+        "unreadConnection": "{{id}} (no se leyeron las conexiones, por lo que no se conoce su nombre)",
         "choose": "Elegir…",
         "notSet": "Sin definir",
         "storedOption": "{{value}} (valor guardado, no está en la lista)",
+        "storedOptionUnread": "{{value}} (valor guardado)",
         "scope": "Qué respaldar",
         "scopes": {
           "mail": "Correo",
@@ -1894,7 +1898,8 @@
         },
         "usersHint": "Una dirección de correo completa por línea.",
         "storage": "Almacenamiento",
-        "storageUnread": "No se pudo leer la lista de almacenamiento. Se conserva la opción guardada.",
+        "storageUnread": "No se pudo leer la lista de almacenamiento.",
+        "storedKept": "Se conserva la opción guardada.",
         "frequencies": {
           "hourly": "Cada hora",
           "daily": "Diariamente",
@@ -1935,7 +1940,8 @@
           "generateConsentUrl": "No se pudo generar el consentimiento URL",
           "noConsentUrl": "No se devolvió ningún consentimiento URL",
           "initiateConsentFlow": "No se pudo iniciar el flujo de consentimiento",
-          "saveConnection": "No se pudo guardar la conexión"
+          "saveConnection": "No se pudo guardar la conexión",
+          "saveUnknown": "No llegó respuesta. No se sabe si la conexión se guardó. Mire la lista antes de guardar de nuevo."
         },
         "steps": {
           "provider": "Proveedor",

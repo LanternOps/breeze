@@ -120,6 +120,49 @@ describe('Cloud Backup: the page stays while you search', () => {
   });
 });
 
+describe('Cloud Backup: rows of an earlier search', () => {
+  it('keeps the range of the rows that are shown when the next page fails, and says that they are older', async () => {
+    const page = Array.from({ length: 50 }, (_, i) => item(`p${i}`));
+    handlers.items = (url) => (itemParams(url).get('offset') ? answer({ error: 'away' }, 500) : answer({ data: page, total: 120 }));
+    render(<C2CDashboard />);
+    await screen.findByText('Head office mail');
+    openTab('items');
+    await screen.findByText('Item p0');
+    const pager = () => screen.getByTestId('c2c-items-pager-range');
+    const next = () => fireEvent.click(screen.getByTestId('c2c-items-pager-next'));
+    expect(pager().textContent).toMatch(/1\D+50\D+120/);
+    next();
+    const error = await screen.findByTestId('c2c-items-error');
+    expect(pager().textContent).toMatch(/1\D+50\D+120/);
+    expect(pager().textContent).not.toContain('51');
+    expect(screen.getByTestId('c2c-items-older').textContent).toContain('earlier search');
+    expect(error).toBeTruthy();
+    // Next asks for the page that failed once more.
+    const before = calls('/c2c/items').length;
+    next();
+    await waitFor(() => expect(calls('/c2c/items')).toHaveLength(before + 1));
+    expect(itemParams(calls('/c2c/items').at(-1)!).get('offset')).toBe('50');
+  });
+});
+
+describe('Cloud Backup: a read that gets no answer', () => {
+  it('ends after 30 seconds with an error and Retry', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation((_url, options) => new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(options.signal!.reason));
+      }));
+      render(<C2CDashboard />);
+      await act(async () => vi.advanceTimersByTimeAsync(29_000));
+      expect(screen.queryByTestId('c2c-connections-error')).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      expect(within(screen.getByTestId('c2c-connections-error')).getByRole('button')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('Cloud Backup: the way to the items dialog', () => {
   it('does not promise a restore', async () => {
     await openItems();

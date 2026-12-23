@@ -603,7 +603,8 @@
     "discoveryFound_one": "Detección terminada: se encontró {{count}} instancia de SQL Server.",
     "discoveryFound_other": "Detección terminada: se encontraron {{count}} instancias de SQL Server.",
     "discoveryNoAnswer": "El dispositivo no respondió a tiempo. La lista no se actualizó.",
-    "discoveryUnknown": "No llegó respuesta, por lo que el resultado no se conoce. La lista se leyó de nuevo."
+    "discoveryUnknown": "No llegó respuesta, por lo que el resultado no se conoce. La lista se leyó de nuevo.",
+    "discoveryUnknownUnread": "No llegó respuesta, por lo que el resultado no se conoce. No se pudo leer la lista de nuevo."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Cargando herramientas de arranque de recuperación...",

@@ -90,3 +90,57 @@ describe('C2CConnectionWizard: the check for the platform app', () => {
     expect(screen.getByPlaceholderText('Application (client) ID')).toBeTruthy();
   });
 });
+
+describe('C2CConnectionWizard: Save', () => {
+  const reply = (body: unknown, status = 200) =>
+    ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(body) }) as unknown as Response;
+  let save: () => Promise<Response>;
+  const posts = () => fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST');
+  const toSave = async () => {
+    const onComplete = vi.fn();
+    const onUnknown = vi.fn();
+    render(<C2CConnectionWizard orgId="org-1" onClose={vi.fn()} onComplete={onComplete} onUnknown={onUnknown} />);
+    const next = () => fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Google/ }));
+    next();
+    for (const box of Array.from(document.querySelectorAll('input'))) fireEvent.change(box, { target: { value: 'abc' } });
+    next();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    next();
+    const button = screen.getByRole('button', { name: /Save/ });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    return { onComplete, onUnknown };
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
+    fetchMock.mockImplementation((_url, options) =>
+      (options?.method === 'POST' ? save() : Promise.resolve(reply({ platformAppAvailable: false }))));
+  });
+
+  it('sends one request and closes', async () => {
+    save = async () => reply({ id: 'c' }, 201);
+    const { onComplete } = await toSave();
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('shows the message of the server after a refusal', async () => {
+    save = async () => reply({ error: 'The secret is too short' }, 400);
+    const { onComplete, onUnknown } = await toSave();
+    expect(await screen.findByText('The secret is too short')).toBeTruthy();
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onUnknown).not.toHaveBeenCalled();
+  });
+
+  it('says that the result is not known when no answer came, and has the list read again', async () => {
+    save = () => Promise.reject(new TypeError('Failed to fetch'));
+    const { onComplete, onUnknown } = await toSave();
+    expect(await screen.findByText(/is not known/)).toBeTruthy();
+    expect(screen.queryByText('Failed to fetch')).toBeNull();
+    expect(onUnknown).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(posts()).toHaveLength(1);
+  });
+});

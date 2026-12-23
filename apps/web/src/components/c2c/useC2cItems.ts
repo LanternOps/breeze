@@ -12,7 +12,10 @@ export interface C2cItems {
   setItemType(value: string): void;
   userEmail: string;
   setUserEmail(value: string): void;
+  /** The page and its size as the rows on screen have them: after a failed read, those of the read before. */
   page: number;
+  /** The rows on screen belong to an earlier search or page, because the latest read failed. */
+  older: boolean;
   setPage(page: number): void;
   pageSize: ListPageSize;
   setPageSize(size: ListPageSize): void;
@@ -54,9 +57,16 @@ export function useC2cItems(request: (query: string, signal: AbortSignal) => Pro
     reload();
   }, [reload]);
 
+  const older = !!list.error && list.rowsKey !== null && list.rowsKey !== query;
+  const shown = new URLSearchParams(older && list.rowsKey !== null ? list.rowsKey : query);
+  const shownSize = Number(shown.get('limit')) as ListPageSize;
+
   return {
-    list, search, setSearch, itemType, setItemType, userEmail, setUserEmail, page, pageSize, reset,
-    setPage: (next) => setPaging({ filters, page: next }),
+    list, search, setSearch, itemType, setItemType, userEmail, setUserEmail, older, reset,
+    page: Number(shown.get('offset') ?? 0) / shownSize + 1,
+    pageSize: shownSize,
+    // The page that failed can be asked for again.
+    setPage: (next) => (next === page ? reload() : setPaging({ filters, page: next })),
     setPageSize: setSize,
   };
 }

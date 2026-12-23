@@ -603,7 +603,8 @@
     "discoveryFound_one": "Détection terminée : {{count}} instance SQL Server trouvée.",
     "discoveryFound_other": "Détection terminée : {{count}} instances SQL Server trouvées.",
     "discoveryNoAnswer": "L’appareil n’a pas répondu à temps. La liste n’a pas été mise à jour.",
-    "discoveryUnknown": "Aucune réponse n’est parvenue ; le résultat n’est donc pas connu. La liste a été relue."
+    "discoveryUnknown": "Aucune réponse n’est parvenue ; le résultat n’est donc pas connu. La liste a été relue.",
+    "discoveryUnknownUnread": "Aucune réponse n’est parvenue ; le résultat n’est donc pas connu. La liste n’a pas pu être relue."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Chargement des outils de récupération pour le bootstrap...",

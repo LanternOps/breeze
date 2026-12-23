@@ -1845,6 +1845,7 @@
           "removeUnknown": "Aucune réponse n’est arrivée pour « {{name}} ». On ne sait pas si la connexion a été retirée; la liste est relue."
         },
         "targetUsersCount": "{{count}} utilisateur(s)",
+        "targetUsersUnreadable": "Impossible à afficher",
         "configActions": {
           "new": "Nouvelle configuration",
           "needsConnection": "Ajoutez d’abord une connexion : une configuration en exige une qui n’est pas révoquée.",
@@ -1870,15 +1871,18 @@
         },
         "filterByUserEmail": "Adresse courriel complète de l’utilisateur",
         "browseItems": "Parcourir les éléments",
-        "userFilterHint": "Le filtre par utilisateur trouve seulement l’adresse complète, pas une partie de celle-ci."
+        "userFilterHint": "Le filtre par utilisateur trouve seulement l’adresse complète, pas une partie de celle-ci.",
+        "olderRows": "Ces lignes proviennent d’une recherche antérieure."
       },
       "configForm": {
         "editTitle": "Modifier la configuration « {{name}} »",
         "connection": "Connexion",
         "unknownConnection": "Absente de la liste des connexions ({{id}})",
+        "unreadConnection": "{{id}} (les connexions n’ont pas été lues; son nom est donc inconnu)",
         "choose": "Choisir…",
         "notSet": "Non défini",
         "storedOption": "{{value}} (valeur enregistrée, absente de la liste)",
+        "storedOptionUnread": "{{value}} (valeur enregistrée)",
         "scope": "Éléments à sauvegarder",
         "scopes": {
           "mail": "Courriels",
@@ -1894,7 +1898,8 @@
         },
         "usersHint": "Une adresse courriel complète par ligne.",
         "storage": "Stockage",
-        "storageUnread": "La liste des stockages n’a pas pu être lue. Le choix enregistré est conservé.",
+        "storageUnread": "La liste des stockages n’a pas pu être lue.",
+        "storedKept": "Le choix enregistré est conservé.",
         "frequencies": {
           "hourly": "Toutes les heures",
           "daily": "Quotidien",
@@ -1935,7 +1940,8 @@
           "generateConsentUrl": "Impossible de générer une URL de consentement",
           "noConsentUrl": "Aucune URL de consentement n’a été retournée",
           "initiateConsentFlow": "Impossible d’initier le flux de consentement",
-          "saveConnection": "Impossible d’enregistrer la connexion"
+          "saveConnection": "Impossible d’enregistrer la connexion",
+          "saveUnknown": "Aucune réponse n’est arrivée. On ne sait pas si la connexion a été enregistrée. Regardez la liste avant d’enregistrer de nouveau."
         },
         "steps": {
           "provider": "Fournisseur",

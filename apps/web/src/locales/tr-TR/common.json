@@ -1845,6 +1845,7 @@
           "removeUnknown": "\"{{name}}\" için yanıt gelmedi. Bağlantının kaldırılıp kaldırılmadığı bilinmiyor; liste yeniden okunuyor."
         },
         "targetUsersCount": "{{count}} kullanıcı(lar)",
+        "targetUsersUnreadable": "Gösterilemiyor",
         "configActions": {
           "new": "Yeni yapılandırma",
           "needsConnection": "Önce bir bağlantı ekleyin: yapılandırma için iptal edilmemiş bir bağlantı gerekir.",
@@ -1870,15 +1871,18 @@
         },
         "filterByUserEmail": "Kullanıcının tam e-posta adresi",
         "browseItems": "Öğelere göz at",
-        "userFilterHint": "Kullanıcı filtresi yalnızca adresin tamamını bulur, bir bölümünü bulmaz."
+        "userFilterHint": "Kullanıcı filtresi yalnızca adresin tamamını bulur, bir bölümünü bulmaz.",
+        "olderRows": "Bu satırlar önceki bir aramaya ait."
       },
       "configForm": {
         "editTitle": "\"{{name}}\" yapılandırmasını düzenle",
         "connection": "Bağlantı",
         "unknownConnection": "Bağlantı listesinde yok ({{id}})",
+        "unreadConnection": "{{id}} (bağlantılar okunmadığı için adı bilinmiyor)",
         "choose": "Seçin…",
         "notSet": "Ayarlanmadı",
         "storedOption": "{{value}} (kayıtlı değer, listede yok)",
+        "storedOptionUnread": "{{value}} (kayıtlı değer)",
         "scope": "Neler yedeklenecek",
         "scopes": {
           "mail": "Postalar",
@@ -1894,7 +1898,8 @@
         },
         "usersHint": "Her satıra bir tam e-posta adresi.",
         "storage": "Depolama",
-        "storageUnread": "Depolama listesi okunamadı. Kayıtlı seçim korunur.",
+        "storageUnread": "Depolama listesi okunamadı.",
+        "storedKept": "Kayıtlı seçim korunur.",
         "frequencies": {
           "hourly": "Saatlik",
           "daily": "Günlük",
@@ -1935,7 +1940,8 @@
           "generateConsentUrl": "İzin URL'si oluşturulamadı",
           "noConsentUrl": "İzin URL'si döndürülmedi",
           "initiateConsentFlow": "İzin akışı başlatılamadı",
-          "saveConnection": "Bağlantı kaydedilemedi"
+          "saveConnection": "Bağlantı kaydedilemedi",
+          "saveUnknown": "Yanıt gelmedi. Bağlantının kaydedilip kaydedilmediği bilinmiyor. Yeniden kaydetmeden önce listeye bakın."
         },
         "steps": {
           "provider": "Sağlayıcı",

@@ -1845,6 +1845,7 @@
           "removeUnknown": "Für „{{name}}“ kam keine Antwort. Ob die Verbindung entfernt wurde, ist nicht bekannt; die Liste wird neu gelesen."
         },
         "targetUsersCount": "{{count}} Benutzer",
+        "targetUsersUnreadable": "Kann nicht angezeigt werden",
         "configActions": {
           "new": "Neue Konfiguration",
           "needsConnection": "Fügen Sie zuerst eine Verbindung hinzu: Eine Konfiguration braucht eine, die nicht widerrufen ist.",
@@ -1870,15 +1871,18 @@
         },
         "filterByUserEmail": "Vollständige E-Mail-Adresse des Benutzers",
         "browseItems": "Elemente durchsuchen",
-        "userFilterHint": "Der Benutzerfilter findet nur die vollständige Adresse, nicht einen Teil davon."
+        "userFilterHint": "Der Benutzerfilter findet nur die vollständige Adresse, nicht einen Teil davon.",
+        "olderRows": "Diese Zeilen stammen aus einer früheren Suche."
       },
       "configForm": {
         "editTitle": "Konfiguration „{{name}}“ bearbeiten",
         "connection": "Verbindung",
         "unknownConnection": "Nicht in der Liste der Verbindungen ({{id}})",
+        "unreadConnection": "{{id}} (die Verbindungen wurden nicht gelesen, daher ist der Name nicht bekannt)",
         "choose": "Auswählen …",
         "notSet": "Nicht festgelegt",
         "storedOption": "{{value}} (gespeicherter Wert, nicht in der Liste)",
+        "storedOptionUnread": "{{value}} (gespeicherter Wert)",
         "scope": "Was gesichert wird",
         "scopes": {
           "mail": "E-Mails",
@@ -1894,7 +1898,8 @@
         },
         "usersHint": "Eine vollständige E-Mail-Adresse pro Zeile.",
         "storage": "Speicher",
-        "storageUnread": "Die Liste der Speicher konnte nicht gelesen werden. Die gespeicherte Auswahl bleibt erhalten.",
+        "storageUnread": "Die Liste der Speicher konnte nicht gelesen werden.",
+        "storedKept": "Die gespeicherte Auswahl bleibt erhalten.",
         "frequencies": {
           "hourly": "Stündlich",
           "daily": "Täglich",
@@ -1935,7 +1940,8 @@
           "generateConsentUrl": "Einwilligung konnte nicht generiert werden URL",
           "noConsentUrl": "Keine Einwilligung URL zurückgegeben",
           "initiateConsentFlow": "Der Zustimmungsfluss konnte nicht gestartet werden",
-          "saveConnection": "Die Verbindung konnte nicht gespeichert werden"
+          "saveConnection": "Die Verbindung konnte nicht gespeichert werden",
+          "saveUnknown": "Es kam keine Antwort. Ob die Verbindung gespeichert wurde, ist nicht bekannt. Sehen Sie in die Liste, bevor Sie erneut speichern."
         },
         "steps": {
           "provider": "Anbieter",

@@ -603,7 +603,8 @@
     "discoveryFound_one": "Erkennung abgeschlossen: {{count}} SQL Server-Instanz gefunden.",
     "discoveryFound_other": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
     "discoveryNoAnswer": "Das Gerät hat nicht rechtzeitig geantwortet. Die Liste wurde nicht aktualisiert.",
-    "discoveryUnknown": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Liste wurde neu gelesen."
+    "discoveryUnknown": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Liste wurde neu gelesen.",
+    "discoveryUnknownUnread": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Liste konnte nicht neu gelesen werden."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Wiederherstellungs-Bootstrap-Tools werden geladen...",

@@ -305,6 +305,31 @@ describe('MssqlDashboard', () => {
       expect(calls('/discover/')).toHaveLength(1);
     });
 
+    it('still says that the result is not known when the list could not be read again, without any instance', async () => {
+      let broken = false;
+      discover = async () => { broken = true; throw new TypeError('Failed to fetch'); };
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url === '/backup/mssql/instances') return broken ? makeJsonResponse({ error: 'x' }, false, 500) : makeJsonResponse({ data: [] });
+        return served(input, init);
+      });
+      render(<MssqlDashboard orgId="org-1" />);
+      fireEvent.click(await screen.findByRole('button', { name: /Run discovery/ }));
+      const notice = await screen.findByTestId('mssql-discovery-result');
+      expect(notice).toHaveTextContent('result is not known');
+      expect(notice).toHaveTextContent('could not be read again');
+      expect(notice).not.toHaveTextContent('was read again');
+    });
+
+    it('offers no other discovery while one runs', async () => {
+      discover = () => new Promise(() => {});
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      fireEvent.click(button());
+      expect(screen.getByRole('button', { name: 'Discover' })).toBeDisabled();
+    });
+
     it('shows the server\'s message when the discovery failed', async () => {
       discover = async () => makeJsonResponse({ error: 'The SQL Browser service is off' }, false, 500);
       render(<MssqlDashboard orgId="org-1" />);

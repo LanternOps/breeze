@@ -603,7 +603,8 @@
     "discoveryFound_one": "Discovery finished: {{count}} SQL Server instance found.",
     "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found.",
     "discoveryNoAnswer": "The device did not answer in time. The list was not updated.",
-    "discoveryUnknown": "No answer came, so the result is not known. The list was read again."
+    "discoveryUnknown": "No answer came, so the result is not known. The list was read again.",
+    "discoveryUnknownUnread": "No answer came, so the result is not known. The list could not be read again."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Loading recovery bootstrap tools...",

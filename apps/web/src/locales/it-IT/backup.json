@@ -603,7 +603,8 @@
     "discoveryFound_one": "Rilevamento terminato: {{count}} istanza di SQL Server trovata.",
     "discoveryFound_other": "Rilevamento terminato: {{count}} istanze di SQL Server trovate.",
     "discoveryNoAnswer": "Il dispositivo non ha risposto in tempo. L’elenco non è stato aggiornato.",
-    "discoveryUnknown": "Non è arrivata alcuna risposta, quindi il risultato non è noto. L’elenco è stato riletto."
+    "discoveryUnknown": "Non è arrivata alcuna risposta, quindi il risultato non è noto. L’elenco è stato riletto.",
+    "discoveryUnknownUnread": "Non è arrivata alcuna risposta, quindi il risultato non è noto. Impossibile rileggere l’elenco."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Caricamento strumenti di bootstrap ripristino...",

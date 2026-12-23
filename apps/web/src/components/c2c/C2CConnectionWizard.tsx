@@ -5,12 +5,15 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import FeatureGate from '../shared/FeatureGate';
 import ReadFailed from '../shared/ReadFailed';
+import { runC2cAction } from './c2cAction';
 
 interface C2CConnectionWizardProps {
   /** The organization the page showed when it opened the wizard. */
   orgId: string;
   onClose: () => void;
   onComplete: () => void;
+  /** No answer says whether the connection was saved: the list must be read again. */
+  onUnknown?: () => void;
 }
 
 type Provider = 'microsoft_365' | 'google_workspace';
@@ -41,7 +44,7 @@ export default function C2CConnectionWizard(props: C2CConnectionWizardProps) {
   );
 }
 
-function C2CConnectionWizardBody({ orgId, onClose, onComplete }: C2CConnectionWizardProps) {
+function C2CConnectionWizardBody({ orgId, onClose, onComplete, onUnknown }: C2CConnectionWizardProps) {
   const { t } = useTranslation('common');
   const [step, setStep] = useState<Step>(1);
   const [provider, setProvider] = useState<Provider | null>(null);
@@ -128,11 +131,14 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete }: C2CConnectionWi
     }
   }, [orgId, displayName, selectedScopes, t]);
 
+  const inFlight = useRef(false);
   const handleSave = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
     setSaveError(undefined);
-    try {
-      const res = await fetchWithAuth('/c2c/connections', {
+    const outcome = await runC2cAction({
+      request: () => fetchWithAuth('/c2c/connections', {
         method: 'POST',
         orgIdOverride: orgId,
         headers: { 'Content-Type': 'application/json' },
@@ -145,18 +151,19 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete }: C2CConnectionWi
           scopes: selectedScopes.join(','),
           authMethod: 'manual',
         }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.error ?? t('longTail.c2c.C2CConnectionWizard.errors.saveConnection'));
-      }
-      onComplete();
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : t('longTail.c2c.C2CConnectionWizard.errors.saveConnection'));
-    } finally {
-      setSaving(false);
+      }),
+      errorFallback: t('longTail.c2c.C2CConnectionWizard.errors.saveConnection'),
+      unknownMessage: t('longTail.c2c.C2CConnectionWizard.errors.saveUnknown'),
+    });
+    inFlight.current = false;
+    setSaving(false);
+    if (outcome.kind === 'done') onComplete();
+    else if (outcome.kind === 'refused') setSaveError(outcome.message);
+    else if (outcome.kind === 'unknown') {
+      setSaveError(t('longTail.c2c.C2CConnectionWizard.errors.saveUnknown'));
+      onUnknown?.();
     }
-  }, [orgId, provider, displayName, tenantId, clientId, clientSecret, selectedScopes, onComplete, t]);
+  }, [orgId, provider, displayName, tenantId, clientId, clientSecret, selectedScopes, onComplete, onUnknown, t]);
 
   // For platform auth mode, steps 2+3 are merged: credentials/scopes in one step
   const isPlatformMode = provider === 'microsoft_365' && platformAppAvailable && authMode === 'platform';

@@ -125,6 +125,47 @@ describe('a connection: Test', () => {
   });
 });
 
+describe('a connection: a test that outlives its tab', () => {
+  it('shows the result after a look at another tab, and is not sent twice', async () => {
+    const wait = deferred<Response>();
+    routes['POST /c2c/connections/conn-1/test'] = () => wait.promise;
+    await open();
+    fireEvent.click(button('Test Head office mail'));
+    openTab('jobs');
+    openTab('connections');
+    fireEvent.click(button('Test Head office mail'));
+    expect(sent()).toHaveLength(1);
+    await act(async () => wait.resolve(answer({ status: 'success', message: 'Platform app token is valid', checkedAt: null })));
+    expect(screen.getByTestId('c2c-connection-test-conn-1').textContent).toContain('Platform app token is valid');
+  });
+});
+
+describe('a question whose request runs', () => {
+  it('cannot be closed with Escape, so its end closes no other question', async () => {
+    const wait = deferred<Response>();
+    routes['DELETE /c2c/connections/conn-1'] = () => wait.promise;
+    await open();
+    fireEvent.click(button('Remove Head office mail'));
+    fireEvent.click(button('Remove', dialog()));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog').textContent).toContain('Head office mail');
+    await act(async () => wait.resolve(answer({ deleted: true })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('is the same for a configuration', async () => {
+    const wait = deferred<Response>();
+    routes['DELETE /c2c/configs/cfg-1'] = () => wait.promise;
+    await open('configs');
+    fireEvent.click(button('Delete Nightly mail'));
+    fireEvent.click(button('Delete', dialog()));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog').textContent).toContain('Nightly mail');
+    await act(async () => wait.resolve(answer({ deleted: true })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
 describe('a connection: Remove', () => {
   const REMOVE = 'DELETE /c2c/connections/conn-1';
 
@@ -192,7 +233,7 @@ describe('who sees the actions', () => {
   it('offers no write to a person without the permission of the routes', async () => {
     signIn([{ resource: 'organizations', action: 'read' }]);
     await open();
-    for (const name of ['Test Head office mail', 'Remove Head office mail']) {
+    for (const name of ['Test Head office mail', 'Remove Head office mail', 'Add Connection']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
     openTab('configs');
@@ -322,6 +363,50 @@ describe('a configuration: edit', () => {
     fireEvent.change(dialog().getByLabelText('Name'), { target: { value: 'Mail' } });
     fireEvent.click(button('Save', dialog()));
     expect(sent()[0]!.url).toBe('/c2c/configs/cfg-1');
+  });
+});
+
+describe('a configuration: lists that were not read', () => {
+  it('does not say "not in the list" of a connection whose list failed, and offers only the stored scope', async () => {
+    routes['GET /c2c/connections'] = () => answer({ error: 'away' }, 500);
+    render(<C2CDashboard />);
+    await screen.findByTestId('c2c-connections-error');
+    openTab('configs');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Nightly mail' }));
+    const form = dialog();
+    expect(screen.getByRole('dialog').textContent).toContain('its name is not known');
+    expect(screen.getByRole('dialog').textContent).not.toContain('Not in the list');
+    expect(Array.from((form.getByLabelText('What to back up') as HTMLSelectElement).options, (o) => o.textContent)).toEqual(['Mail']);
+  });
+
+  it('names a stored storage without a claim about a list that is still read, or failed', async () => {
+    const wait = deferred<Response>();
+    routes['GET /c2c/configs'] = () => answer({ data: [{ ...CONFIG, storageConfigId: 'st-1' }] });
+    routes['GET /backup/configs'] = () => wait.promise;
+    await open('configs');
+    fireEvent.click(button('Edit Nightly mail'));
+    const chosen = () => (dialog().getByLabelText('Storage') as HTMLSelectElement).selectedOptions[0]!.textContent;
+    expect(chosen()).toBe('st-1 (stored value)');
+    await act(async () => wait.resolve(answer({ error: 'away' }, 500)));
+    expect((await screen.findByTestId('c2c-config-storage-error')).textContent).toContain('The stored choice is kept.');
+    expect(chosen()).toBe('st-1 (stored value)');
+  });
+
+  it('claims no stored choice for a new configuration', async () => {
+    routes['GET /backup/configs'] = () => answer({ error: 'away' }, 500);
+    await open('configs');
+    fireEvent.click(button('New configuration'));
+    const error = await screen.findByTestId('c2c-config-storage-error');
+    expect(error.textContent).toContain('could not be read');
+    expect(error.textContent).not.toContain('stored choice');
+  });
+
+  it('does not count users that it cannot read as none', async () => {
+    routes['GET /c2c/configs'] = () => answer({ data: [{ ...CONFIG, targetUsers: { group: 'all' } }] });
+    await open('configs');
+    const row = button('Edit Nightly mail').closest('tr')!;
+    expect(row.textContent).toContain('Cannot be shown');
+    expect(row.textContent).not.toContain('0 user');
   });
 });
 

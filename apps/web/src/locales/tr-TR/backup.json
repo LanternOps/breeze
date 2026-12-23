@@ -603,7 +603,8 @@
     "discoveryFound_one": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
     "discoveryFound_other": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
     "discoveryNoAnswer": "Cihaz zamanında yanıt vermedi. Liste güncellenmedi.",
-    "discoveryUnknown": "Yanıt gelmedi, bu yüzden sonuç bilinmiyor. Liste yeniden okundu."
+    "discoveryUnknown": "Yanıt gelmedi, bu yüzden sonuç bilinmiyor. Liste yeniden okundu.",
+    "discoveryUnknownUnread": "Yanıt gelmedi, bu yüzden sonuç bilinmiyor. Liste yeniden okunamadı."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Kurtarma önyükleme araçları yükleniyor...",

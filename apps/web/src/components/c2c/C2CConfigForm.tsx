@@ -13,13 +13,13 @@ import {
 } from './c2cConfigDraft';
 import { useProviderLabel } from './c2cCells';
 import type { C2CConfig, C2CConnection } from './c2cTypes';
-import { useKeptList } from './useKeptList';
+import { useKeptList, type KeptList } from './useKeptList';
 
 interface C2CConfigFormProps {
   orgId: string;
   /** The configuration to edit, as it was when the form opened; null creates one. */
   config: C2CConfig | null;
-  connections: C2CConnection[];
+  connections: KeptList<C2CConnection>;
   onClose(): void;
   /** A request ended, however it ended: the list must be read again. */
   onSettled(): void;
@@ -80,10 +80,17 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
   const problems = problemsOf(draft, changes, replaced);
   const nothingToSave = config !== null && Object.keys(changes).length === 0 && problems.length === 0;
 
-  const connection = connections.find((row) => row.id === draft.connectionId);
-  const scopes = scopesFor(connection);
+  const connectionRows = connections.rows ?? [];
+  const connection = connectionRows.find((row) => row.id === draft.connectionId);
+  // Without the connection its provider is not known, so an edit offers only what is stored.
+  const scopes = config && !connection ? ALL_SCOPES.filter((scope) => scope === stored.backupScope) : scopesFor(connection);
   const storageRows = storage.rows ?? [];
   const storageListed = storageRows.some((row) => row.id === draft.storageConfigId);
+
+  const storageUnread = [
+    t('longTail.c2c.configForm.storageUnread'),
+    ...(stored.storageConfigId ? [t('longTail.c2c.configForm.storedKept')] : []),
+  ].join(' ');
 
   const errorOf = (field: DraftProblem['field']): string | undefined => {
     const problem = tried ? problems.find((entry) => entry.field === field) : undefined;
@@ -165,7 +172,9 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
         {config ? (
           <p className="text-sm">
             <span className="font-medium">{t('longTail.c2c.configForm.connection')}: </span>
-            {connection?.displayName ?? t('longTail.c2c.configForm.unknownConnection', { id: config.connectionId })}
+            {connection?.displayName ?? (connections.rows === null
+              ? t('longTail.c2c.configForm.unreadConnection', { id: config.connectionId })
+              : t('longTail.c2c.configForm.unknownConnection', { id: config.connectionId }))}
           </p>
         ) : (
           <Field id="c2c-config-connection" label={t('longTail.c2c.configForm.connection')} error={errorOf('connectionId')}>
@@ -174,7 +183,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
               className={FIELD}
               value={draft.connectionId}
               onChange={(e) => {
-                const next = connections.find((row) => row.id === e.target.value);
+                const next = connectionRows.find((row) => row.id === e.target.value);
                 set({
                   connectionId: e.target.value,
                   // Another provider backs up other things.
@@ -183,7 +192,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
               }}
             >
               <option value="">{t('longTail.c2c.configForm.choose')}</option>
-              {connections.filter((row) => row.status.toLowerCase() !== 'revoked').map((row) => (
+              {connectionRows.filter((row) => row.status.toLowerCase() !== 'revoked').map((row) => (
                 <option key={row.id} value={row.id}>{`${row.displayName} · ${providerLabel(row.provider)}`}</option>
               ))}
             </select>
@@ -224,20 +233,24 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
           <select id="c2c-config-storage" className={FIELD} value={draft.storageConfigId} onChange={(e) => set({ storageConfigId: e.target.value })}>
             <option value="">{t('longTail.c2c.configForm.notSet')}</option>
             {draft.storageConfigId && !storageListed && (
-              <option value={draft.storageConfigId}>{t('longTail.c2c.configForm.storedOption', { value: draft.storageConfigId })}</option>
+              <option value={draft.storageConfigId}>
+                {storage.rows === null
+                  ? t('longTail.c2c.configForm.storedOptionUnread', { value: draft.storageConfigId })
+                  : t('longTail.c2c.configForm.storedOption', { value: draft.storageConfigId })}
+              </option>
             )}
             {storageRows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
           {storage.error && (storage.error.retryable ? (
             <ReadFailed
-              message={t('longTail.c2c.configForm.storageUnread')}
+              message={storageUnread}
               onRetry={storage.reload}
               retrying={storage.loading}
               testId="c2c-config-storage-error"
             />
           ) : (
             <p role="alert" className="mt-1 text-xs text-destructive" data-testid="c2c-config-storage-error">
-              {t('longTail.c2c.configForm.storageUnread')}
+              {storageUnread}
             </p>
           ))}
         </Field>

@@ -105,7 +105,9 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
                       <td className="px-4 py-3 font-medium">{cfg.name}</td>
                       <td className="px-4 py-3">{cfg.backupScope}</td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {t('longTail.c2c.C2CDashboard.targetUsersCount', { count: Array.isArray(cfg.targetUsers) ? cfg.targetUsers.length : 0 })}
+                        {cfg.targetUsers == null || Array.isArray(cfg.targetUsers)
+                          ? t('longTail.c2c.C2CDashboard.targetUsersCount', { count: cfg.targetUsers?.length ?? 0 })
+                          : t('longTail.c2c.C2CDashboard.targetUsersUnreadable')}
                       </td>
                       <td className="px-4 py-3">
                         {cfg.isActive
@@ -148,7 +150,7 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
         <C2CConfigForm
           orgId={orgId}
           config={form.config}
-          connections={connections.rows ?? []}
+          connections={connections}
           onClose={() => setForm(null)}
           onSettled={configs.reload}
         />
@@ -156,7 +158,10 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
       {deleting && (
         <ConfirmDialog
           open
-          onClose={() => setDeleting(null)}
+          // Escape also closes, and the end of the request would then close the next question.
+          onClose={() => {
+            if (!deleteBusy) setDeleting(null);
+          }}
           onConfirm={() => void remove(deleting)}
           isLoading={deleteBusy}
           title={t('longTail.c2c.C2CDashboard.configActions.deleteTitle', { name: deleting.name })}

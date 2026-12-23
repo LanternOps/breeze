@@ -1845,6 +1845,7 @@
           "removeUnknown": "No answer came for \"{{name}}\". Whether the connection was removed is not known; the list is read again."
         },
         "targetUsersCount": "{{count}} user(s)",
+        "targetUsersUnreadable": "Cannot be shown",
         "configActions": {
           "new": "New configuration",
           "needsConnection": "Add a connection first: a configuration needs one that is not revoked.",
@@ -1870,15 +1871,18 @@
         },
         "filterByUserEmail": "Whole email address of the user",
         "browseItems": "Browse items",
-        "userFilterHint": "The user filter finds only the whole address, not a part of it."
+        "userFilterHint": "The user filter finds only the whole address, not a part of it.",
+        "olderRows": "These rows are from an earlier search."
       },
       "configForm": {
         "editTitle": "Edit the configuration \"{{name}}\"",
         "connection": "Connection",
         "unknownConnection": "Not in the list of connections ({{id}})",
+        "unreadConnection": "{{id}} (the connections were not read, so its name is not known)",
         "choose": "Choose…",
         "notSet": "Not set",
         "storedOption": "{{value}} (stored value, not in the list)",
+        "storedOptionUnread": "{{value}} (stored value)",
         "scope": "What to back up",
         "scopes": {
           "mail": "Mail",
@@ -1894,7 +1898,8 @@
         },
         "usersHint": "One whole email address per line.",
         "storage": "Storage",
-        "storageUnread": "The list of storage could not be read. The stored choice is kept.",
+        "storageUnread": "The list of storage could not be read.",
+        "storedKept": "The stored choice is kept.",
         "frequencies": {
           "hourly": "Hourly",
           "daily": "Daily",
@@ -1935,7 +1940,8 @@
           "generateConsentUrl": "Failed to generate consent URL",
           "noConsentUrl": "No consent URL returned",
           "initiateConsentFlow": "Failed to initiate consent flow",
-          "saveConnection": "Failed to save connection"
+          "saveConnection": "Failed to save connection",
+          "saveUnknown": "No answer came. Whether the connection was saved is not known. Look at the list before you save again."
         },
         "steps": {
           "provider": "Provider",

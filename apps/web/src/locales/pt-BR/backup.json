@@ -603,7 +603,8 @@
     "discoveryFound_one": "Descoberta concluída: {{count}} instância do SQL Server encontrada.",
     "discoveryFound_other": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas.",
     "discoveryNoAnswer": "O dispositivo não respondeu a tempo. A lista não foi atualizada.",
-    "discoveryUnknown": "Não houve resposta, portanto o resultado não é conhecido. A lista foi lida novamente."
+    "discoveryUnknown": "Não houve resposta, portanto o resultado não é conhecido. A lista foi lida novamente.",
+    "discoveryUnknownUnread": "Não houve resposta, portanto o resultado não é conhecido. Não foi possível ler a lista novamente."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Carregando ferramentas de bootstrap de recuperação...",

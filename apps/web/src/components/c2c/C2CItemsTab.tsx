@@ -76,6 +76,11 @@ export function C2CItemsTab({ items, onBrowse }: { items: C2cItems; onBrowse(): 
       >
         {(rows, emptyText) => (
           <div className="rounded-lg border">
+            {items.older && (
+              <p className="border-b px-4 py-2 text-xs text-muted-foreground" data-testid="c2c-items-older">
+                {t('longTail.c2c.C2CDashboard.olderRows')}
+              </p>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>

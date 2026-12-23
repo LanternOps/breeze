@@ -131,7 +131,8 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
   const discoveryInFlight = useRef(false);
   const latestRead = useRef(0);
 
-  const fetchData = useCallback(async () => {
+  /** True when the instances were read; a read that a newer one replaced counts as that. */
+  const fetchData = useCallback(async (): Promise<boolean> => {
     const read = ++latestRead.current;
     try {
       setLoading(true);
@@ -143,7 +144,7 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
       ]);
 
       // A newer read has begun: its answer counts, not this one.
-      if (read !== latestRead.current) return;
+      if (read !== latestRead.current) return true;
 
       if (instRes.ok) {
         const payload = await instRes.json();
@@ -175,10 +176,12 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
       if (failures.length > 0) {
         setError(`Failed to load: ${failures.join(', ')}`);
       }
+      return instRes.ok;
     } catch (err) {
-      if (read !== latestRead.current) return;
+      if (read !== latestRead.current) return true;
       console.error('[MssqlDashboard] fetchData:', err);
       setError(err instanceof Error ? err.message : 'An error occurred');
+      return false;
     } finally {
       if (read === latestRead.current) setLoading(false);
     }
@@ -221,8 +224,8 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
       else notify('success', t('mssqlDashboard.discoveryFound', { count: found }));
     } catch (err) {
       if (err instanceof ActionError && isDiscoveryUnknown(err.status, err.code, err.body)) {
-        await fetchData();
-        notify('warning', t('mssqlDashboard.discoveryUnknown'));
+        const readAgain = await fetchData();
+        notify('warning', readAgain ? t('mssqlDashboard.discoveryUnknown') : t('mssqlDashboard.discoveryUnknownUnread'));
       } else handleActionError(err, t('mssqlDashboard.discoveryFailed'));
     } finally {
       discoveryInFlight.current = false;
@@ -327,6 +330,7 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
         <p className="text-sm text-destructive">{error}</p>
+        {discoveryResult && <div className="mt-4 text-left">{discoveryResult}</div>}
         <button
           type="button"
           onClick={fetchData}
@@ -496,6 +500,7 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
                     isExpanded={isExpanded}
                     onToggle={() => toggleExpand(inst.id)}
                     onDiscover={() => handleDiscover(inst.deviceId)}
+                    discoverDisabled={discoveringDeviceId !== null}
                     discovering={discoveringDeviceId === inst.deviceId}
                     onBackupDb={(dbName) => handleBackupDb(inst, dbName)}
                     backingUpDb={backingUpDb}
@@ -562,6 +567,8 @@ type InstanceRowProps = {
   onToggle: () => void;
   onDiscover: () => void;
   discovering: boolean;
+  /** One discovery runs at a time, for whichever device. */
+  discoverDisabled: boolean;
   onBackupDb: (dbName: string) => void;
   backingUpDb: string | null;
   instanceId: string;
@@ -574,6 +581,7 @@ function InstanceRow({
   onToggle,
   onDiscover,
   discovering,
+  discoverDisabled,
   onBackupDb,
   backingUpDb,
   instanceId,
@@ -621,7 +629,7 @@ function InstanceRow({
             <button
               type="button"
               onClick={onDiscover}
-              disabled={discovering}
+              disabled={discoverDisabled}
               className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent disabled:opacity-50"
             >
               {discovering ? (

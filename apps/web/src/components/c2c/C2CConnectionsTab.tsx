@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type JSX } from 'react';
+import { Fragment, useState, type JSX } from 'react';
 import { Activity, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -10,26 +10,14 @@ import { runC2cAction } from './c2cAction';
 import { C2CStatus, DateCell, ROW_BUTTON, useProviderLabel } from './c2cCells';
 import type { C2CConfig, C2CConnection } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';
+import type { ConnectionTests } from './useConnectionTests';
 import type { KeptList } from './useKeptList';
 
 interface C2CConnectionsTabProps {
   orgId: string;
   connections: KeptList<C2CConnection>;
   configs: KeptList<C2CConfig>;
-}
-
-interface TestAnswer {
-  status?: unknown;
-  message?: unknown;
-  checkedAt?: unknown;
-}
-
-interface TestResult {
-  tone: 'success' | 'neutral' | 'failed';
-  message: string;
-  checkedAt: string | null;
-  /** The route asks Microsoft for a token only for these; for the rest it looks at the stored status. */
-  askedForToken: boolean;
+  tests: ConnectionTests;
 }
 
 const TONES = {
@@ -49,45 +37,13 @@ export function C2CConnectionsTab(props: C2CConnectionsTabProps): JSX.Element {
   );
 }
 
-function ConnectionsTable({ orgId, connections, configs }: C2CConnectionsTabProps): JSX.Element {
+function ConnectionsTable({ orgId, connections, configs, tests }: C2CConnectionsTabProps): JSX.Element {
   const { t } = useTranslation('common');
   const canWrite = usePermissions().can('organizations', 'write');
   const providerLabel = useProviderLabel();
-  // What is being tested, read at the press: a second press comes before the next render.
-  const inTest = useRef(new Set<string>());
-  const [testing, setTesting] = useState<ReadonlySet<string>>(new Set());
-  const [results, setResults] = useState<Record<string, TestResult>>({});
   // The record as it was when the question opened: the request goes to it, whatever the list holds by then.
   const [removing, setRemoving] = useState<C2CConnection | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
-
-  const setResult = (id: string, result: TestResult | null) =>
-    setResults(({ [id]: _old, ...rest }) => (result ? { ...rest, [id]: result } : rest));
-
-  const test = async (connection: C2CConnection) => {
-    const { id, displayName: name } = connection;
-    if (inTest.current.has(id)) return;
-    inTest.current.add(id);
-    setTesting(new Set(inTest.current));
-    setResult(id, null);
-    const outcome = await runC2cAction<TestAnswer>({
-      request: () => fetchWithAuth(`/c2c/connections/${id}/test`, { method: 'POST', orgIdOverride: orgId }),
-      errorFallback: t('longTail.c2c.C2CDashboard.connectionActions.testFailed', { name }),
-      unknownMessage: t('longTail.c2c.C2CDashboard.connectionActions.testUnknown', { name }),
-    });
-    inTest.current.delete(id);
-    setTesting(new Set(inTest.current));
-    if (outcome.kind === 'done') {
-      const { status, message, checkedAt } = outcome.data;
-      const askedForToken = connection.authMethod === 'platform_app' && !!connection.tenantId;
-      setResult(id, {
-        tone: status !== 'success' ? 'failed' : askedForToken ? 'success' : 'neutral',
-        message: typeof message === 'string' ? message : t('longTail.c2c.C2CDashboard.connectionActions.testNoMessage'),
-        checkedAt: typeof checkedAt === 'string' ? checkedAt : null,
-        askedForToken,
-      });
-    } else if (outcome.kind !== 'signedOut') connections.reload();
-  };
 
   const remove = async (connection: C2CConnection) => {
     const { id, displayName: name } = connection;
@@ -101,7 +57,7 @@ function ConnectionsTable({ orgId, connections, configs }: C2CConnectionsTabProp
     setRemoveBusy(false);
     setRemoving(null);
     if (outcome.kind === 'signedOut') return;
-    if (outcome.kind === 'done') setResult(id, null);
+    if (outcome.kind === 'done') tests.forget(id);
     connections.reload();
   };
 
@@ -137,8 +93,8 @@ function ConnectionsTable({ orgId, connections, configs }: C2CConnectionsTabProp
                   ) : (
                     rows.map((conn) => {
                       const name = conn.displayName;
-                      const busy = testing.has(conn.id);
-                      const result = results[conn.id];
+                      const busy = tests.running.has(conn.id);
+                      const result = tests.results[conn.id];
                       return (
                         <Fragment key={conn.id}>
                           <tr className="border-b last:border-0 hover:bg-muted/30">
@@ -165,7 +121,7 @@ function ConnectionsTable({ orgId, connections, configs }: C2CConnectionsTabProp
                                       className={ROW_BUTTON}
                                       aria-label={t('longTail.c2c.C2CDashboard.connectionActions.testName', { name })}
                                       aria-disabled={busy || undefined}
-                                      onClick={() => void test(conn)}
+                                      onClick={() => void tests.run(conn)}
                                     >
                                       {busy
                                         ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -232,7 +188,10 @@ function ConnectionsTable({ orgId, connections, configs }: C2CConnectionsTabProp
       {removing && (
         <ConfirmDialog
           open
-          onClose={() => setRemoving(null)}
+          // Escape also closes, and the end of the request would then close the next question.
+          onClose={() => {
+            if (!removeBusy) setRemoving(null);
+          }}
           onConfirm={() => void remove(removing)}
           isLoading={removeBusy}
           title={t('longTail.c2c.C2CDashboard.connectionActions.removeTitle', { name: removing.displayName })}

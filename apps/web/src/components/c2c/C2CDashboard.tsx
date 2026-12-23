@@ -13,9 +13,11 @@ import { C2CJobsTab } from './C2CJobsTab';
 import C2CRestoreDialog from './C2CRestoreDialog';
 import type { C2CConfig, C2CConnection, C2CJob } from './c2cTypes';
 import { useC2cItems } from './useC2cItems';
+import { useConnectionTests } from './useConnectionTests';
 import { useKeptList } from './useKeptList';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
+import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '../../lib/replaceUrl';
 
@@ -34,6 +36,11 @@ function C2CDashboardInner({ orgId }: { orgId: string }) {
     fetchWithAuth('/c2c/jobs', { orgIdOverride: orgId, signal }));
   const items = useC2cItems((query, signal) =>
     fetchWithAuth(`/c2c/items?${query}`, { orgIdOverride: orgId, signal }));
+  const tests = useConnectionTests(
+    (id) => fetchWithAuth(`/c2c/connections/${id}/test`, { method: 'POST', orgIdOverride: orgId }),
+    connections.reload,
+  );
+  const canWrite = usePermissions().can('organizations', 'write');
   const [showWizard, setShowWizard] = useState(false);
   const [showRestore, setShowRestore] = useState(false);
   const [consentSuccess, setConsentSuccess] = useState<string>();
@@ -105,13 +112,15 @@ function C2CDashboardInner({ orgId }: { orgId: string }) {
             {t('longTail.c2c.C2CDashboard.description')}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowWizard(true)}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" /> {t('longTail.c2c.C2CDashboard.addConnection')}
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => setShowWizard(true)}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" /> {t('longTail.c2c.C2CDashboard.addConnection')}
+          </button>
+        )}
       </div>
 
       <OverflowTabs
@@ -125,7 +134,7 @@ function C2CDashboardInner({ orgId }: { orgId: string }) {
         testIdPrefix="c2c-tab-"
       />
 
-      {activeTab === 'connections' && <C2CConnectionsTab orgId={orgId} connections={connections} configs={configs} />}
+      {activeTab === 'connections' && <C2CConnectionsTab orgId={orgId} connections={connections} configs={configs} tests={tests} />}
       {activeTab === 'configs' && <C2CConfigsTab orgId={orgId} connections={connections} configs={configs} />}
       {activeTab === 'jobs' && <C2CJobsTab jobs={jobs} configs={configs} connections={connections} />}
       {activeTab === 'items' && <C2CItemsTab items={items} onBrowse={() => setShowRestore(true)} />}
@@ -135,6 +144,7 @@ function C2CDashboardInner({ orgId }: { orgId: string }) {
           orgId={orgId}
           onClose={() => setShowWizard(false)}
           onComplete={handleWizardComplete}
+          onUnknown={reloadConnections}
         />
       )}
 

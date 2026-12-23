@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import C2CDashboard from './C2CDashboard';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
@@ -35,6 +35,7 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 
 describe('C2CDashboard', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'organizations', action: 'write' }] } as never });
     vi.clearAllMocks();
     // Cloud Backup is a hidden feature in the feature maturity registry; these tests preview it.
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });

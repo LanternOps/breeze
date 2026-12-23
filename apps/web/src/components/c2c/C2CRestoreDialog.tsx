@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  CheckCircle2,
   Cloud,
   Loader2,
   RefreshCw,
@@ -181,6 +180,11 @@ function C2CRestoreDialogBody({
           >
             {(shown, emptyText) => (
               <div>
+            {items.older && (
+              <p className="border-b px-4 py-2 text-xs text-muted-foreground" data-testid="c2c-restore-items-older">
+                {t('longTail.c2c.C2CDashboard.olderRows')}
+              </p>
+            )}
               <div className="max-h-[320px] overflow-auto rounded-lg border">
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 bg-background">
@@ -326,12 +330,10 @@ function C2CRestoreDialogBody({
 
           <div className="space-y-3 rounded-lg border bg-muted/20 p-4">
             <div className="flex items-center gap-2 text-sm font-medium text-primary">
-              <CheckCircle2 className="h-4 w-4" />
-              {t('common:actions.confirm')}
+              {t('longTail.c2c.C2CRestoreDialog.selectedItems')}
             </div>
             <div className="rounded-md border bg-background px-3 py-2">
-              <p className="text-xs text-muted-foreground">{t('longTail.c2c.C2CRestoreDialog.selectedItems')}</p>
-              <p className="mt-1 text-lg font-semibold text-foreground">{selectedCount}</p>
+              <p className="text-lg font-semibold text-foreground">{selectedCount}</p>
             </div>
             <div className="rounded-md border bg-background px-3 py-2">
               <p className="text-xs text-muted-foreground">{t('longTail.c2c.C2CRestoreDialog.restoreTarget')}</p>
