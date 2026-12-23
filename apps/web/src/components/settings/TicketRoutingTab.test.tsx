@@ -575,3 +575,66 @@ describe('buildInboundPayload (the one serializer of ticketing.inbound)', () => 
     });
   });
 });
+
+describe('TicketRoutingTab — a rule whose category is switched off', () => {
+  const OFF = { id: 'c-off', name: 'Printers', isActive: false };
+  const withCategories = (answer: () => Promise<Response>) => {
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      url === '/ticket-categories' ? answer() : base(url, init));
+  };
+  const openRule = async (over: Partial<TicketRoutingRule>) => {
+    rules = [rule({ id: 'a1', ...over }), ORG_B];
+    render(<TicketRoutingTab />);
+    fireEvent.click(await screen.findByTestId('routing-rule-open-a1'));
+    await screen.findByTestId('routing-rule-drawer');
+  };
+  const select = (which: 'match' | 'set') => screen.getByTestId<HTMLSelectElement>(`routing-rule-${which}-category`);
+  const shown = (which: 'match' | 'set') => select(which).selectedOptions[0]!.textContent;
+  const offered = (which: 'match' | 'set') => [...select(which).options].map((o) => o.textContent);
+
+  it('shows it by its name as switched off, in the condition and in the action, and offers only active ones elsewhere', async () => {
+    withCategories(() => Promise.resolve(res({ data: [{ id: 'c-1', name: 'Network', isActive: true }, OFF] })));
+    await openRule({ matchCategoryId: 'c-off', setCategoryId: 'c-1' });
+    await waitFor(() => expect(shown('match')).toBe('Printers (switched off)'));
+    expect(shown('set')).toBe('Network');
+    expect(offered('set')).toEqual(['No change', 'Network']);
+  });
+
+  it('says "Unavailable category" when it no longer exists', async () => {
+    await openRule({ setCategoryId: 'gone' });
+    await waitFor(() => expect(shown('set')).toBe('Unavailable category'));
+  });
+
+  it('saves another field without changing the category', async () => {
+    withCategories(() => Promise.resolve(res({ data: [OFF] })));
+    await openRule({ matchCategoryId: 'c-off', setCategoryId: 'gone' });
+    fireEvent.change(screen.getByTestId('routing-rule-name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('routing-rule-save'));
+    await waitFor(() => expect(callsTo('/ticket-routing-rules/a1', 'PATCH')).toHaveLength(1));
+    expect(bodyOf(callsTo('/ticket-routing-rules/a1', 'PATCH')[0]!)).toMatchObject({
+      name: 'Renamed', matchCategoryId: 'c-off', setCategoryId: 'gone',
+    });
+  });
+
+  it('does not call a category unavailable that could not be read', async () => {
+    withCategories(() => Promise.resolve(res({ error: 'boom' }, 500)));
+    await openRule({ matchCategoryId: 'c-off' });
+    await screen.findByTestId('routing-lookups-error');
+    expect(shown('match')).toBe('Stored category, its name could not be read');
+    expect(screen.queryByTestId('routing-rule-category-a1')).not.toBeInTheDocument();
+  });
+
+  it('marks the rule in the list, once per category', async () => {
+    withCategories(() => Promise.resolve(res({ data: [{ id: 'c-1', name: 'Network', isActive: true }, OFF] })));
+    rules = [
+      rule({ id: 'a1', matchCategoryId: 'c-off', setCategoryId: 'c-off' }),
+      rule({ id: 'a2', matchCategoryId: 'c-1', setCategoryId: 'gone' }),
+      rule({ id: 'a3', matchCategoryId: 'c-1' }),
+    ];
+    render(<TicketRoutingTab />);
+    expect(await screen.findByTestId('routing-rule-category-a1')).toHaveTextContent(/^Category switched off: Printers$/);
+    expect(screen.getByTestId('routing-rule-category-a2')).toHaveTextContent('Unavailable category');
+    expect(screen.queryByTestId('routing-rule-category-a3')).not.toBeInTheDocument();
+  });
+});

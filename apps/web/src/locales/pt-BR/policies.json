@@ -766,7 +766,10 @@
         "noneAvailable": "Nenhum disponível",
         "noMatches": "Nenhuma correspondência",
         "failedToLoadHttp": "Falha ao carregar (HTTP {{status}})",
-        "partial": "Mostra {{shown}} de {{total}}. A pesquisa abrange apenas estes."
+        "partial": "Aqui estão os primeiros {{shown}} de {{total}}. A pesquisa abrange apenas estes.",
+        "shownOfAll": "Mostra {{shown}} de {{total}}. Digite para pesquisar em todos.",
+        "shownOfMatches": "Mostra {{shown}} de {{total}} correspondências.",
+        "showMore": "Mostrar mais"
       },
       "maintenanceTab": {
         "once": "Uma vez",

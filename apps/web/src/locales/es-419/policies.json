@@ -766,7 +766,10 @@
         "noneAvailable": "Ninguno disponible",
         "noMatches": "No hay coincidencias",
         "failedToLoadHttp": "No se pudo cargar (HTTP {{status}})",
-        "partial": "Muestra {{shown}} de {{total}}. La búsqueda solo revisa estos."
+        "partial": "Aquí están los primeros {{shown}} de {{total}}. La búsqueda solo revisa estos.",
+        "shownOfAll": "Muestra {{shown}} de {{total}}. Escriba para buscar en todos.",
+        "shownOfMatches": "Muestra {{shown}} de {{total}} coincidencias.",
+        "showMore": "Mostrar más"
       },
       "maintenanceTab": {
         "once": "Una vez",

@@ -766,7 +766,10 @@
         "noneAvailable": "None available",
         "noMatches": "No matches",
         "failedToLoadHttp": "Failed to load (HTTP {{status}})",
-        "partial": "Shows {{shown}} of {{total}}. The search looks only at these."
+        "partial": "The first {{shown}} of {{total}} are here. The search looks only at these.",
+        "shownOfAll": "Shows {{shown}} of {{total}}. Type to search all of them.",
+        "shownOfMatches": "Shows {{shown}} of {{total}} matches.",
+        "showMore": "Show more"
       },
       "maintenanceTab": {
         "once": "Once",

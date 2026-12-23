@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '@/components/shared/MaturityBadge';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Save, ShieldAlert } from 'lucide-react';
 import type {
   EffectiveScriptPolicyDto,
@@ -22,6 +22,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { ErrorState, StateRegion } from '../shared/states';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '../../lib/mfaStepUp';
 import StepUpPrompt, { type ReauthTier } from './StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
@@ -151,6 +152,9 @@ interface PartnerGetResponse {
   partnerId?: string | null;
 }
 
+/** Whether the caller may change the partner ceiling. `notRead`: nobody said, so the page says nothing about rights. */
+type PartnerAccess = 'manage' | 'readOnly' | 'notRead';
+
 type LaneGrantOperation = 'ai_script_lane_grant' | 'ai_partner_script_ceiling_grant' | 'ai_partner_mcp_proposal_ceiling';
 
 /** A save the server refused because it needs a step-up grant the request did
@@ -224,8 +228,9 @@ export default function ScriptAuthoringPage() {
   const [orgWideningStepUpOpen, setOrgWideningStepUpOpen] = useState(false);
 
   const [partnerPolicy, setPartnerPolicy] = useState<ScriptPolicyDto | null>(null);
-  const [partnerCanManage, setPartnerCanManage] = useState(false);
-  const [partnerFetchFailed, setPartnerFetchFailed] = useState(false);
+  const [partnerAccess, setPartnerAccess] = useState<PartnerAccess>('notRead');
+  const [partnerReading, setPartnerReading] = useState(true);
+  const partnerCanManage = partnerAccess === 'manage';
   const [partnerDraft, setPartnerDraft] = useState<PartnerDraft | null>(null);
   const [partnerSaving, setPartnerSaving] = useState(false);
   const [partnerId, setPartnerId] = useState<string | null>(null);
@@ -235,56 +240,65 @@ export default function ScriptAuthoringPage() {
   const [partnerStepUpOpen, setPartnerStepUpOpen] = useState(false);
   const [partnerCode, setPartnerCode] = useState('');
 
+  const loadOrg = useCallback(async () => {
+    if (!orgId) return;
+    try {
+      const res = await fetchWithAuth('/ai/script-policy');
+      if (!res.ok) {
+        setError(stableT('scriptAuthoringPage.loadFailed'));
+        return;
+      }
+      const body = (await res.json()) as OrgGetResponse;
+      setOrgPolicy(body.policy);
+      setEffective(body.effective);
+      setPartnerCeilingPresent(body.partnerCeilingPresent);
+      setLaneState(body.laneState);
+      setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
+    } catch {
+      setError(stableT('scriptAuthoringPage.loadFailed'));
+    }
+  }, [orgId, stableT]);
+
+  // On its own, so that its Retry leaves the organization's unsaved edits alone.
+  const partnerReadSeq = useRef(0);
+  const loadPartner = useCallback(async () => {
+    const seq = ++partnerReadSeq.current;
+    setPartnerReading(true);
+    let body: PartnerGetResponse | null = null;
+    let access: PartnerAccess = 'notRead';
+    try {
+      const res = await fetchWithAuth('/partner/ai/script-policy');
+      if (res.ok) {
+        body = (await res.json()) as PartnerGetResponse;
+        access = body.canManage ? 'manage' : 'readOnly';
+      } else if (res.status === 403) {
+        // EXPECTED for an org-scoped token: the card then shows the ceiling
+        // from the organization's own answer, read-only.
+        access = 'readOnly';
+      }
+    } catch (err) {
+      console.error('[ScriptAuthoringPage] the partner ceiling could not be read:', err);
+    }
+    if (seq !== partnerReadSeq.current) return;
+    setPartnerAccess(access);
+    setPartnerPolicy(body?.policy ?? null);
+    setPartnerId(body?.partnerId ?? null);
+    setPartnerDraft(body ? partnerDraftFromPolicy(body.policy) : null);
+    setPartnerReading(false);
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    try {
-      const [orgRes, partnerRes] = await Promise.all([
-        orgId ? fetchWithAuth('/ai/script-policy') : Promise.resolve(null),
-        fetchWithAuth('/partner/ai/script-policy'),
-      ]);
-
-      if (orgRes && orgRes.ok) {
-        const body = (await orgRes.json()) as OrgGetResponse;
-        setOrgPolicy(body.policy);
-        setEffective(body.effective);
-        setPartnerCeilingPresent(body.partnerCeilingPresent);
-        setLaneState(body.laneState);
-        setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
-      } else if (orgRes) {
-        setError(stableT('scriptAuthoringPage.loadFailed'));
-      }
-
-      // A 403 here is EXPECTED for an org-scoped token — it never means
-      // "management access" for this session, so the partner card renders
-      // read-only from the org response's effective/ceiling data instead of
-      // surfacing an error.
-      if (partnerRes.ok) {
-        const body = (await partnerRes.json()) as PartnerGetResponse;
-        setPartnerPolicy(body.policy);
-        setPartnerCanManage(body.canManage);
-        setPartnerFetchFailed(false);
-        setPartnerId(body.partnerId ?? null);
-        setPartnerDraft(partnerDraftFromPolicy(body.policy));
-      } else {
-        setPartnerFetchFailed(true);
-        setPartnerCanManage(false);
-        setPartnerPolicy(null);
-        setPartnerId(null);
-        setPartnerDraft(null);
-      }
-    } catch {
-      setError(stableT('scriptAuthoringPage.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [orgId, orgScope.scope, stableT]);
+    await Promise.all([loadOrg(), loadPartner()]);
+    setLoading(false);
+  }, [loadOrg, loadPartner]);
 
   useEffect(() => {
     void load();
-    // `load` is itself memoized on [orgId, orgScope.scope, stableT], and
-    // `stableT` never changes identity (#3632), so this re-runs only when the
-    // org or scope actually changes, not on a locale switch.
+    // `load` is itself memoized on [orgId, stableT], and `stableT` never
+    // changes identity (#3632), so this re-runs only when the org actually
+    // changes, not on a locale switch.
   }, [load]);
 
   const ensureReauthTier = useCallback(async (): Promise<ReauthTier | null> => {
@@ -591,22 +605,30 @@ export default function ScriptAuthoringPage() {
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.partnerCard.description')}</p>
         </div>
 
-        {!partnerCanManage && (
+        {partnerAccess === 'readOnly' && (
           <p className="text-xs text-muted-foreground italic">{t('scriptAuthoringPage.partnerCard.readOnly')}</p>
         )}
 
-        {partnerFetchFailed || !partnerDraft ? (
-          effective && (
-            <PartnerCeilingSummary effective={effective} t={t} />
-          )
-        ) : (
-          <PartnerForm
-            draft={partnerDraft}
-            onChange={setPartnerDraft}
-            disabled={!partnerCanManage || partnerSaving}
-            t={t}
-          />
-        )}
+        <StateRegion className="space-y-4" label={t('scriptAuthoringPage.partnerCard.title')}>
+          {partnerAccess === 'notRead' && (
+            <ErrorState
+              title={t('scriptAuthoringPage.partnerCard.readFailed')}
+              onRetry={() => void loadPartner()}
+              busy={partnerReading}
+              testId="script-partner-read-error"
+            />
+          )}
+          {partnerDraft ? (
+            <PartnerForm
+              draft={partnerDraft}
+              onChange={setPartnerDraft}
+              disabled={!partnerCanManage || partnerSaving}
+              t={t}
+            />
+          ) : (
+            effective && <PartnerCeilingSummary effective={effective} t={t} />
+          )}
+        </StateRegion>
 
         {partnerCanManage && partnerDraft && showPartnerStepUp && (
           <div className="space-y-2 rounded-md border p-3" data-testid="script-partner-stepup">
@@ -640,7 +662,7 @@ export default function ScriptAuthoringPage() {
         )}
       </div>
 
-      {!partnerFetchFailed && partnerDraft && (
+      {partnerDraft && (
         <McpProposalCeilingCard
           value={partnerPolicy?.mcpUnattendedProposalMaxRisk ?? 'none'}
           canManage={partnerCanManage}

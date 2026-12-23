@@ -766,7 +766,10 @@
         "noneAvailable": "Mevcut değil",
         "noMatches": "Eşleşme yok",
         "failedToLoadHttp": "yüklenemedi (HTTP {{status}})",
-        "partial": "{{total}} öğeden {{shown}} tanesi gösteriliyor. Arama yalnızca bunlara bakar."
+        "partial": "{{total}} öğenin ilk {{shown}} tanesi burada. Arama yalnızca bunlara bakar.",
+        "shownOfAll": "{{total}} öğeden {{shown}} tanesi gösteriliyor. Tümünde aramak için yazın.",
+        "shownOfMatches": "{{total}} eşleşmeden {{shown}} tanesi gösteriliyor.",
+        "showMore": "Daha fazla göster"
       },
       "maintenanceTab": {
         "once": "Bir kez",

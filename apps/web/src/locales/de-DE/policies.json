@@ -766,7 +766,10 @@
         "noneAvailable": "Keine verfügbar",
         "noMatches": "Keine Übereinstimmungen",
         "failedToLoadHttp": "Laden fehlgeschlagen (HTTP {{status}})",
-        "partial": "Zeigt {{shown}} von {{total}}. Die Suche durchsucht nur diese."
+        "partial": "Hier sind die ersten {{shown}} von {{total}}. Die Suche durchsucht nur diese.",
+        "shownOfAll": "Zeigt {{shown}} von {{total}}. Tippen Sie, um alle zu durchsuchen.",
+        "shownOfMatches": "Zeigt {{shown}} von {{total}} Treffern.",
+        "showMore": "Mehr anzeigen"
       },
       "maintenanceTab": {
         "once": "Einmal",

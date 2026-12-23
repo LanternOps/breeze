@@ -766,7 +766,10 @@
         "noneAvailable": "Aucune disponible",
         "noMatches": "Pas de matchs",
         "failedToLoadHttp": "Impossible de charger (HTTP {{status}})",
-        "partial": "Affiche {{shown}} sur {{total}}. La recherche ne porte que sur ces éléments."
+        "partial": "Les {{shown}} premiers éléments sur {{total}} sont ici. La recherche ne porte que sur ceux-ci.",
+        "shownOfAll": "Affiche {{shown}} sur {{total}}. Saisissez du texte pour chercher parmi tous.",
+        "shownOfMatches": "Affiche {{shown}} résultats sur {{total}}.",
+        "showMore": "Afficher plus"
       },
       "maintenanceTab": {
         "once": "Une fois",

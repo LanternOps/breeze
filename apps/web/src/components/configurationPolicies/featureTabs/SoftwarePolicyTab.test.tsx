@@ -25,6 +25,7 @@ const { fetchWithAuthMock } = vi.hoisted(() => ({
   fetchWithAuthMock: vi.fn(async () => ({ ok: false, json: async () => ({}) })),
 }));
 vi.mock('../../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: fetchWithAuthMock,
 }));
 
@@ -96,13 +97,13 @@ describe('SoftwarePolicyTab — a linked policy outside of the list', () => {
       json: async () =>
         url === '/software-policies/far-away'
           ? { data: { id: 'far-away', name: 'Policy 120', mode: 'allowlist' } }
-          : { data: [{ id: 'p1', name: 'Policy 1' }], pagination: { page: 1, limit: 50, total: 120 } },
+          : { data: [{ id: 'p1', name: 'Policy 1' }], pagination: { page: 1, limit: 50, total: 1 } },
     })) as never);
     render(<SoftwarePolicyTab {...baseProps} existingLink={{ ...parentLink('far-away'), id: 'link-own' }} />);
 
     const select = await screen.findByTestId<HTMLSelectElement>('policy-link-selector');
     await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('Policy 120'));
-    expect(screen.getByTestId('policy-link-selector-partial')).toHaveTextContent('1 of 120');
+    expect(screen.queryByTestId('policy-link-selector-partial')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalledWith('link-own', { featureType: 'software_policy', featurePolicyId: 'far-away' }));

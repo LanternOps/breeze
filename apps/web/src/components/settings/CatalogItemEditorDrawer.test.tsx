@@ -579,3 +579,76 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
     expect((screen.getByTestId('catalog-form-commitment-term') as HTMLInputElement).value).toBe('24');
   });
 });
+
+describe('CatalogItemEditorDrawer — taxable', () => {
+  const createMock = vi.mocked(catalogApi.createCatalogItem);
+  const updateMock = vi.mocked(catalogApi.updateCatalogItem);
+
+  beforeEach(() => {
+    resetPartnerCurrencyCache();
+    vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
+    seedPartner('EUR');
+    claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    getMock.mockResolvedValue(detail([]));
+    createMock.mockResolvedValue(json({ data: item({ id: 'new-1' }) }));
+    updateMock.mockResolvedValue(json({ data: item() }));
+  });
+
+  const open = async (edited: CatalogItem | null) => {
+    render(<CatalogItemEditorDrawer open item={edited} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    return screen.getByTestId<HTMLInputElement>('catalog-form-taxable');
+  };
+  const save = async (mock: typeof createMock | typeof updateMock) => {
+    await waitFor(() => expect(screen.getByTestId('catalog-form-save')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('catalog-form-save'));
+    await waitFor(() => expect(mock).toHaveBeenCalled());
+    return mock.mock.calls[0]!.at(-1) as Record<string, unknown>;
+  };
+  const fillNew = () => {
+    fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: 'Widget' } });
+    fireEvent.change(screen.getByTestId('catalog-form-price-0'), { target: { value: '10' } });
+  };
+
+  it.each([true, false])('shows the stored value (%s), and an edit of another field does not send it', async (taxable) => {
+    const box = await open(item({ taxable }));
+    expect(box.checked).toBe(taxable);
+    fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: 'Renamed' } });
+    expect(await save(updateMock)).not.toHaveProperty('taxable');
+  });
+
+  it('sends it when it was changed', async () => {
+    const box = await open(item({ taxable: true }));
+    fireEvent.click(box);
+    expect((await save(updateMock)).taxable).toBe(false);
+  });
+
+  it('does not send a value that was changed back', async () => {
+    const box = await open(item({ taxable: true }));
+    fireEvent.click(box);
+    fireEvent.click(box);
+    expect(await save(updateMock)).not.toHaveProperty('taxable');
+  });
+
+  it('starts a new item as the API does, and sends only another choice', async () => {
+    const box = await open(null);
+    expect(box.checked).toBe(true);
+    fillNew();
+    expect(await save(createMock)).not.toHaveProperty('taxable');
+  });
+
+  it('creates an item that is not taxable', async () => {
+    const box = await open(null);
+    fillNew();
+    fireEvent.click(box);
+    expect((await save(createMock)).taxable).toBe(false);
+  });
+
+  it('says where it is used, and what a bundle does with it', async () => {
+    await open(item());
+    expect(screen.getByTestId('catalog-form-taxable-hint')).toHaveTextContent(/new lines on quotes and invoices/i);
+    fireEvent.click(screen.getByTestId('catalog-form-bundle'));
+    expect(screen.getByTestId('catalog-form-taxable-hint')).toHaveTextContent(/always taxable/i);
+  });
+});

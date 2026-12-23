@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, within, waitFor, fireEvent } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
+}));
 
 const orgScopeState: { scope: 'org' | 'all'; orgId: string | null } = { scope: 'org', orgId: 'org-1' };
 vi.mock('@/hooks/useOrgScope', () => ({
@@ -446,6 +449,49 @@ describe('ScriptAuthoringPage', () => {
     const { getByTestId, queryByTestId } = renderPage();
     await waitFor(() => expect(getByTestId('script-authoring-partner-card')).toBeInTheDocument());
     expect(queryByTestId('script-partner-save')).toBeNull();
+  });
+
+  describe('when the partner ceiling cannot be read', () => {
+    const RIGHTS = /Only a partner administrator/;
+    it.each([
+      ['an error answer', () => Promise.resolve(jsonRes({ error: 'boom' }, 500))],
+      ['no answer', () => Promise.reject(new Error('network'))],
+    ])('says so with Retry and no words about rights (%s), and keeps what was typed for the organization', async (_why, failure) => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const base = fetchWithAuth.getMockImplementation()!;
+      let broken = true;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+        broken && url === '/partner/ai/script-policy' ? failure() : base(url, init));
+      const { findByTestId, getByTestId, queryByTestId, queryByText } = renderPage();
+      expect(await findByTestId('script-partner-read-error')).toHaveTextContent('The partner ceiling could not be read.');
+      expect(queryByText(RIGHTS)).toBeNull();
+      expect(queryByTestId('script-authoring-error')).toBeNull();
+
+      fireEvent.change(getByTestId('script-max-per-hour'), { target: { value: '3' } });
+      broken = false;
+      fireEvent.click(getByTestId('script-partner-read-error-retry'));
+      expect(await findByTestId('script-partner-save')).toBeInTheDocument();
+      expect(queryByTestId('script-partner-read-error')).toBeNull();
+      expect(getByTestId('script-max-per-hour')).toHaveValue(3);
+      expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/ai/script-policy')).toHaveLength(1);
+    });
+
+    it.each([
+      ['the server refuses the read', { partnerStatus: 403, partner: { error: 'forbidden' } }],
+      ['the server says that the caller may not change it', { partner: partnerGetBody(false) }],
+    ])('speaks of rights only when %s', async (_why, routes) => {
+      mockRoutes(routes);
+      const { findByText, queryByTestId } = renderPage();
+      expect(await findByText(RIGHTS)).toBeInTheDocument();
+      expect(queryByTestId('script-partner-read-error')).toBeNull();
+    });
+
+    it('says nothing about rights to somebody who may change it', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const { findByTestId, queryByText } = renderPage();
+      await findByTestId('script-partner-save');
+      expect(queryByText(RIGHTS)).toBeNull();
+    });
   });
 
   it('replaces both reviewer model fields with the script_reviewer pointer', async () => {

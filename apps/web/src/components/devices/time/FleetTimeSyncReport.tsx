@@ -12,6 +12,7 @@ import { useHashState } from '../../../lib/useHashState';
 import { fetchAllSites } from '../../../lib/fetchAllSites';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import {
+  fleetHash,
   fleetQuery,
   INITIAL_FLEET_STATE,
   readFleetHash,
@@ -45,20 +46,14 @@ export default function FleetTimeSyncReport() {
   const change = (patch: Partial<FleetState>) => {
     const next = { ...state, ...patch };
     setState(next);
-    const hash = new URLSearchParams();
-    for (const [key, value] of Object.entries(next))
-      if (value !== '') hash.set(key, String(value));
-    window.location.hash = hash.toString();
+    window.location.hash = fleetHash(next);
   };
   useEffect(() => {
     if (previousOrg.current === currentOrgId) return;
     previousOrg.current = currentOrgId;
-    const next = { ...state, orgId: currentOrgId ?? '', siteId: '', page: 1 };
+    const next = { ...state, orgId: currentOrgId ?? '', siteId: '', domain: '', page: 1 };
     setState(next);
-    const hash = new URLSearchParams();
-    for (const [key, value] of Object.entries(next))
-      if (value !== '') hash.set(key, String(value));
-    window.location.hash = hash.toString();
+    window.location.hash = fleetHash(next);
   }, [currentOrgId, state, setState]);
   useEffect(() => {
     const end = new Date();
@@ -210,7 +205,7 @@ export default function FleetTimeSyncReport() {
             disabled={Boolean(currentOrgId)}
             data-testid="time-filter-org"
             onChange={(e) =>
-              change({ orgId: e.target.value, siteId: '', page: 1 })
+              change({ orgId: e.target.value, siteId: '', domain: '', page: 1 })
             }
           >
             <option value="">{t('timeFleet.all')}</option>
@@ -237,6 +232,19 @@ export default function FleetTimeSyncReport() {
             ))}
           </select>
         </label>
+        {state.domain && (
+          <p className="text-sm" data-testid="time-filter-domain">
+            {t('timeFleet.domain')}: <span className="font-medium">{state.domain}</span>
+            <button
+              type="button"
+              className="ml-2 rounded border border-border px-3 py-2"
+              data-testid="time-clear-domain"
+              onClick={() => change({ domain: '', page: 1 })}
+            >
+              {t('timeFleet.clearDomain')}
+            </button>
+          </p>
+        )}
         <button
           type="button"
           className="rounded border border-border px-3 py-2 text-sm"
@@ -339,7 +347,13 @@ export default function FleetTimeSyncReport() {
           {result.data.length === 0 ? (
             <p data-testid="time-empty">{t('timeFleet.empty')}</p>
           ) : state.view === 'domain' ? (
-            <DomainGroupView result={result} />
+            <DomainGroupView
+              result={result}
+              // The other filters stay: they are in view above the list.
+              devicesHref={(orgId, domain) =>
+                `#${fleetHash({ ...state, view: 'list', orgId, domain, page: 1 })}`
+              }
+            />
           ) : (
             <TimeRows rows={result.data} />
           )}
