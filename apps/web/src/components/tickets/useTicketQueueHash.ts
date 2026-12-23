@@ -121,7 +121,7 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     if (push) {
       // Back returns to a board with the search as it was typed.
       if (now.searchText !== now.hash.search) replaceUrl(urlOf({ ...next, selection: now.focusKey }));
-      pushUrl(urlOf(next), { [FOCUS_ENTRY_MARK]: true, [LEFT_VIEW_MARK]: null });
+      pushUrl(urlOf(next), { [FOCUS_ENTRY_MARK]: true, ...(LEFT_VIEW_MARK in entryState() && { [LEFT_VIEW_MARK]: null }) });
     } else {
       replaceUrl(urlOf(next));
       if (forgets && LEFT_VIEW_MARK in entryState()) markHistoryEntry({ [LEFT_VIEW_MARK]: null });
