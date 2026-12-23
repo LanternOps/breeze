@@ -211,7 +211,7 @@ export function __resetAgentWsMessageBudgetMetricsForTest(): void {
  *
  * A tunnel carries a byte stream, and one with a gap is of no use. So nothing
  * is ever dropped in the middle: over the limit the tunnel ENDS (verdict
- * 'end', given once), and the agent's connection stays.
+ * 'end'), and the agent's connection stays.
  *
  * The numbers are for agents that send one message per read from the target.
  * Such reads can be tens of bytes, and a screen update is hundreds or thousands
@@ -226,10 +226,13 @@ const TUNNEL_MESSAGE_REFILL_PER_SECOND = envInt('AGENT_WS_TUNNEL_MESSAGE_BUDGET_
 const TUNNEL_BYTE_CAPACITY = envInt('AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY', 64 * 1024 * 1024);
 const TUNNEL_BYTE_REFILL_PER_SECOND = envInt('AGENT_WS_TUNNEL_BYTE_BUDGET_REFILL_PER_SECOND', 32 * 1024 * 1024);
 
+/** The server takes no larger frame of tunnel data (`onMessage` in routes/agentWs.ts). */
+const TUNNEL_MAX_FRAME_BYTES = 1_000_000;
+
 /**
  * After a tunnel ended, whatever the reason, its agent goes on sending until it
- * hears of it. For this long, and up to one burst of the lane, such frames are
- * dropped without counting against the connection.
+ * hears of it. For this long from the first such frame, and up to one burst of
+ * the lane, they are dropped without counting against the connection.
  */
 const TUNNEL_LATE_FRAMES_MS = 10_000;
 /** A lane not used for this long is full again, so it can be forgotten. */
@@ -252,6 +255,23 @@ interface TunnelLane {
 
 const TUNNEL_LANES = new WeakMap<object, Map<string, TunnelLane>>();
 
+/**
+ * Tunnels that went over their limit, oldest first. An agent that reconnects
+ * before the end is through has a new socket, and its data still has the gap:
+ * there the tunnel is ended again.
+ */
+const OVER_LIMIT_TUNNELS = new Set<string>();
+const MAX_OVER_LIMIT_TUNNELS = 1_000;
+
+function rememberOverLimit(tunnelId: string): void {
+  OVER_LIMIT_TUNNELS.add(tunnelId);
+  if (OVER_LIMIT_TUNNELS.size <= MAX_OVER_LIMIT_TUNNELS) return;
+  for (const oldest of OVER_LIMIT_TUNNELS) {
+    OVER_LIMIT_TUNNELS.delete(oldest);
+    return;
+  }
+}
+
 export interface AgentWsTunnelFrame {
   tunnelId: string;
   /** Length of the whole frame. */
@@ -271,7 +291,7 @@ export function readTunnelFrame(data: unknown): AgentWsTunnelFrame | null {
  * for a short time after a tunnel it used on this socket has ended.
  *
  * On top of the general verdicts: 'end' — the tunnel is over its limit, end it
- * (returned once per tunnel); 'late' — drop the frame, it is no abuse.
+ * (returned once per tunnel and socket); 'late' — drop the frame, it is no abuse.
  */
 export function checkAgentWsTunnelBudget(
   socketKey: object,
@@ -302,16 +322,18 @@ export function checkAgentWsTunnelBudget(
     lane.messages = Math.min(TUNNEL_MESSAGE_CAPACITY, lane.messages + seconds * TUNNEL_MESSAGE_REFILL_PER_SECOND);
     lane.bytes = Math.min(TUNNEL_BYTE_CAPACITY, lane.bytes + seconds * TUNNEL_BYTE_REFILL_PER_SECOND);
     lane.lastFrameAt = now;
-    if (lane.messages >= 1 && lane.bytes >= frame.bytes) {
+    const fits = lane.messages >= 1 && lane.bytes >= frame.bytes && frame.bytes <= TUNNEL_MAX_FRAME_BYTES;
+    if (fits && !OVER_LIMIT_TUNNELS.has(frame.tunnelId)) {
       lane.messages -= 1;
       lane.bytes -= frame.bytes;
       return 'allow';
     }
     lane.ended = true;
     lane.lateSince = now;
+    rememberOverLimit(frame.tunnelId);
     console.warn(
-      `[AgentWs] Tunnel ${frame.tunnelId.slice(0, 12)} of agent ${agentId} is over its `
-      + `${lane.messages < 1 ? 'message' : 'byte'} limit; ending it`,
+      `[AgentWs] Tunnel ${frame.tunnelId.slice(0, 12)} of agent ${agentId} is over its limit; ending it `
+      + `(frame of ${frame.bytes} bytes, room for ${Math.floor(lane.messages)} messages and ${Math.floor(lane.bytes)} bytes)`,
     );
     return 'end';
   }

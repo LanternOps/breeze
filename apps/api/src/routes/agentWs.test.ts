@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { resetUnmatchedBackupProgressCache } from '../services/backupProgress';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 // #3409 PR4a: sealing a secret envelope requires v3 (AAD-bound) encryption,
 // which only happens when a key id and keyring are configured. Set before the
@@ -9998,8 +9998,8 @@ describe('message-rate budget — terminal-state exemption and drop signalling',
 // Tunnel data is a byte stream: it has a lane of its own, and one that is over
 // its limit ends instead of getting a gap (#15164).
 describe('message-rate budget — tunnel data', () => {
-  const TUNNEL_A = '44444444-4444-4444-8444-444444444444';
-  const TUNNEL_B = '55555555-5555-4555-8555-555555555555';
+  let TUNNEL_A = '';
+  let TUNNEL_B = '';
   const agent = { deviceId: 'device-tunnel', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-tunnel', partnerId: 'partner-tunnel' };
   const tunnelFrame = (tunnelId: string, n: number) => ({
     data: Buffer.concat([Buffer.from([0x03]), Buffer.from(tunnelId), Buffer.from(String(n))]),
@@ -10010,6 +10010,7 @@ describe('message-rate budget — tunnel data', () => {
   let rowSet: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    [TUNNEL_A, TUNNEL_B] = [randomUUID(), randomUUID()]; // an ended tunnel is remembered
     vi.useFakeTimers();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(handleTunnelDataFromAgent).mockReset();
@@ -10074,6 +10075,23 @@ describe('message-rate budget — tunnel data', () => {
     expect(teardownDisconnectedTunnels).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith(expect.stringContaining(TUNNEL_A), expect.any(Error));
     error.mockRestore();
+  });
+
+  it('asks for the authorization before it ends a tunnel', async () => {
+    const handlers = createAgentWsHandlers('agent-tunnel-6', { ...agent, credentialTokenHash: 'hash' });
+    const ws = wsMock();
+    await connectAgentSocket(handlers, ws, [{
+      status: 'online', agentTokenSuspendedAt: null, agentTokenHash: 'hash', previousTokenHash: null, previousTokenExpiresAt: null,
+      ...ACTIVE_TENANT_COLUMNS,
+    }]);
+    vi.mocked(db.update).mockReturnValue({ set: rowSet } as never);
+    await Promise.all(upTo(10_000).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never)));
+    // The next frame is the first over the limit, and its socket is not authorized any more.
+    expect(relayed(TUNNEL_A)).toHaveLength(10_000);
+    expect(disconnectAgentCredentialGeneration('agent-tunnel-6', ['hash'], 'Agent credentials revoked')).toBe('closed');
+    await handlers.onMessage(tunnelFrame(TUNNEL_A, 10_000) as never, ws as never);
+    expect(rowSet).not.toHaveBeenCalled();
+    expect(teardownDisconnectedTunnels).not.toHaveBeenCalled();
   });
 
   it('counts frames for a tunnel of another agent in the general lane', async () => {
