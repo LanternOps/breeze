@@ -2154,6 +2154,11 @@
       "message": "This issues the invoice and emails it to {{customer}} for {{amount}}. This can't be undone.",
       "title": "Issue and send this invoice?"
     },
+    "issueConfirm": {
+      "title": "Issue this invoice?",
+      "message": "The invoice for {{customer}} ({{amount}}) gets its invoice number and can no longer be edited, except for its due date. It is not emailed. After this it can only be voided.",
+      "confirm": "Issue invoice"
+    },
     "issueSendError": "Invoice issued, but sending failed.",
     "issueSentSuccess": "Invoice issued and sent",
     "issueSuccess": "Invoice issued",
@@ -2412,6 +2417,12 @@
     "bulkDelete": {
       "message": "Delete {{count}} selected invoice(s)? Only DRAFT invoices will be deleted; this cannot be undone.",
       "title": "Delete draft invoices"
+    },
+    "bulkIssue": {
+      "title": "Issue the selected invoices?",
+      "message_one": "{{count}} invoice is selected. A draft gets its invoice number and can no longer be edited, except for its due date. It is not emailed, and after this it can only be voided. An invoice that is not a draft is skipped.",
+      "message_other": "{{count}} invoices are selected. Each draft gets its invoice number and can no longer be edited, except for its due date. Nothing is emailed, and after this they can only be voided. Invoices that are not drafts are skipped.",
+      "confirm": "Issue invoices"
     },
     "bulkVoid": {
       "description": "Voiding releases billed work so it can be re-invoiced. This cannot be undone.",
@@ -2869,6 +2880,14 @@
     "chargeDate": "Charge on or around {{date}}",
     "excludeInvoice": "Exclude this invoice from automatic payments",
     "excludeRefusedProcessing": "This invoice's payment is already processing and can't be stopped. You can exclude the invoice once the payment completes or fails.",
+    "excludeBlocked": {
+      "permission": "You don't have permission to change this.",
+      "closed": "This can't be changed: the invoice is no longer open.",
+      "processing": "This can't be changed while a payment is being processed.",
+      "unapplied": "This can't be changed: a payment was taken but is not applied to the invoice yet.",
+      "pending": "This can't be changed until the earlier change is finished.",
+      "other": "This cannot be changed now."
+    },
     "excludeContract": "Exclude invoices containing this contract",
     "failed": "Could not update automatic payment. Please try again.",
     "states": {

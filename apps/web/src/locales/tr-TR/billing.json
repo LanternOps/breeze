@@ -2154,6 +2154,11 @@
       "message": "Bu, faturayı düzenler ve {{amount}} için {{customer}} adresine e-postayla gönderir. Bu geri alınamaz.",
       "title": "Bu fatura düzenlenip gönderilsin mi?"
     },
+    "issueConfirm": {
+      "title": "Bu fatura düzenlensin mi?",
+      "message": "{{customer}} faturası ({{amount}}) numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. E-postayla gönderilmez. Bundan sonra yalnızca geçersiz kılınabilir.",
+      "confirm": "Faturayı kes"
+    },
     "issueSendError": "Fatura düzenlendi, ancak gönderim başarısız oldu.",
     "issueSentSuccess": "Fatura düzenlendi ve gönderildi",
     "issueSuccess": "Fatura düzenlendi",
@@ -2412,6 +2417,12 @@
     "bulkDelete": {
       "message": "Seçilen {{count}} fatura(lar) silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",
       "title": "Taslak faturaları sil"
+    },
+    "bulkIssue": {
+      "title": "Seçilen faturalar düzenlensin mi?",
+      "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. E-postayla gönderilmez ve bundan sonra yalnızca geçersiz kılınabilir. Taslak olmayan fatura atlanır.",
+      "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Hiçbir şey e-postayla gönderilmez ve bundan sonra yalnızca geçersiz kılınabilirler. Taslak olmayan faturalar atlanır.",
+      "confirm": "Faturaları kes"
     },
     "bulkVoid": {
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
@@ -2869,6 +2880,14 @@
     "chargeDate": "{{date}} tarihinde veya yakınında tahsil edilir",
     "excludeInvoice": "Bu faturayı otomatik ödemelerden hariç tut",
     "excludeRefusedProcessing": "Bu faturanın ödemesi zaten işleniyor ve durdurulamaz. Ödeme tamamlandığında veya başarısız olduğunda faturayı hariç tutabilirsiniz.",
+    "excludeBlocked": {
+      "permission": "Bunu değiştirme izniniz yok.",
+      "closed": "Bu değiştirilemez: fatura artık açık değil.",
+      "processing": "Bir ödeme işlenirken bu değiştirilemez.",
+      "unapplied": "Bu değiştirilemez: bir ödeme alındı ancak henüz faturaya uygulanmadı.",
+      "pending": "Önceki değişiklik tamamlanana kadar bu değiştirilemez.",
+      "other": "Bu şu anda değiştirilemez."
+    },
     "excludeContract": "Bu sözleşmeyi içeren faturaları hariç tut",
     "failed": "Otomatik ödeme güncellenemedi. Lütfen tekrar deneyin.",
     "states": {

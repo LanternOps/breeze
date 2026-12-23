@@ -2154,6 +2154,11 @@
       "message": "Dieser stellt die Rechnung aus und sendet sie per E-Mail an {{customer}} für {{amount}}. Dies kann nicht rückgängig gemacht werden.",
       "title": "Diese Rechnung ausstellen und versenden?"
     },
+    "issueConfirm": {
+      "title": "Diese Rechnung ausstellen?",
+      "message": "Die Rechnung für {{customer}} ({{amount}}) erhält ihre Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Sie wird nicht per E-Mail gesendet. Danach kann sie nur noch storniert werden.",
+      "confirm": "Rechnung ausstellen"
+    },
     "issueSendError": "Rechnung ausgestellt, aber der Versand ist fehlgeschlagen.",
     "issueSentSuccess": "Rechnung ausgestellt und verschickt",
     "issueSuccess": "Rechnung ausgestellt",
@@ -2412,6 +2417,12 @@
     "bulkDelete": {
       "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur DRAFT-Rechnungen gelöscht; Dies kann nicht rückgängig gemacht werden.",
       "title": "Rechnungsentwürfe löschen"
+    },
+    "bulkIssue": {
+      "title": "Ausgewählte Rechnungen ausstellen?",
+      "message_one": "{{count}} Rechnung ist ausgewählt. Ein Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Er wird nicht per E-Mail gesendet und kann danach nur noch storniert werden. Eine Rechnung, die kein Entwurf ist, wird übersprungen.",
+      "message_other": "{{count}} Rechnungen sind ausgewählt. Jeder Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Es wird nichts per E-Mail gesendet, und danach können sie nur noch storniert werden. Rechnungen, die keine Entwürfe sind, werden übersprungen.",
+      "confirm": "Rechnungen ausstellen"
     },
     "bulkVoid": {
       "description": "Durch das Stornieren werden abgerechnete Leistungen wieder freigegeben, sodass sie erneut in Rechnung gestellt werden können. Dies kann nicht rückgängig gemacht werden.",
@@ -2869,6 +2880,14 @@
     "chargeDate": "Abbuchung am oder um den {{date}}",
     "excludeInvoice": "Diese Rechnung von automatischen Zahlungen ausschließen",
     "excludeRefusedProcessing": "Die Zahlung für diese Rechnung wird bereits verarbeitet und kann nicht gestoppt werden. Sie können die Rechnung ausschließen, sobald die Zahlung abgeschlossen oder fehlgeschlagen ist.",
+    "excludeBlocked": {
+      "permission": "Sie haben keine Berechtigung, dies zu ändern.",
+      "closed": "Dies kann nicht geändert werden: Die Rechnung ist nicht mehr offen.",
+      "processing": "Dies kann nicht geändert werden, solange eine Zahlung verarbeitet wird.",
+      "unapplied": "Dies kann nicht geändert werden: Eine Zahlung wurde eingezogen, aber der Rechnung noch nicht zugeordnet.",
+      "pending": "Dies kann erst geändert werden, wenn die vorherige Änderung abgeschlossen ist.",
+      "other": "Dies kann derzeit nicht geändert werden."
+    },
     "excludeContract": "Rechnungen mit diesem Vertrag ausschließen",
     "failed": "Automatische Zahlung konnte nicht aktualisiert werden. Bitte erneut versuchen.",
     "states": {

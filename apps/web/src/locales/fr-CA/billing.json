@@ -2154,6 +2154,11 @@
       "message": "Cette action émet la facture et l'envoie par courriel à {{customer}} pour {{amount}}. Elle est irréversible.",
       "title": "Émettre et envoyer cette facture ?"
     },
+    "issueConfirm": {
+      "title": "Émettre cette facture ?",
+      "message": "La facture pour {{customer}} ({{amount}}) reçoit son numéro et ne peut plus être modifiée, sauf sa date d'échéance. Elle n'est pas envoyée par courriel. Ensuite, elle peut seulement être annulée.",
+      "confirm": "Émettre la facture"
+    },
     "issueSendError": "Facture émise, mais l'envoi a échoué.",
     "issueSentSuccess": "Facture émise et envoyée",
     "issueSuccess": "Facture émise",
@@ -2412,6 +2417,12 @@
     "bulkDelete": {
       "message": "Supprimer {{count}} facture(s) sélectionnée(s) ? Seules les factures DRAFT seront supprimées ; cette action est irréversible.",
       "title": "Supprimer les factures brouillon"
+    },
+    "bulkIssue": {
+      "title": "Émettre les factures sélectionnées ?",
+      "message_one": "{{count}} facture est sélectionnée. Un brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Il n'est pas envoyé par courriel et peut ensuite seulement être annulé. Une facture qui n'est pas un brouillon est ignorée.",
+      "message_other": "{{count}} factures sont sélectionnées. Chaque brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Rien n'est envoyé par courriel et elles peuvent ensuite seulement être annulées. Les factures qui ne sont pas des brouillons sont ignorées.",
+      "confirm": "Émettre les factures"
     },
     "bulkVoid": {
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
@@ -2869,6 +2880,14 @@
     "chargeDate": "Prélèvement vers le {{date}}",
     "excludeInvoice": "Exclure cette facture des paiements automatiques",
     "excludeRefusedProcessing": "Le paiement de cette facture est déjà en cours de traitement et ne peut pas être arrêté. Vous pourrez exclure la facture une fois le paiement réussi ou échoué.",
+    "excludeBlocked": {
+      "permission": "Vous n'avez pas l'autorisation de modifier cette option.",
+      "closed": "Cette option ne peut pas être modifiée : la facture n'est plus ouverte.",
+      "processing": "Cette option ne peut pas être modifiée pendant le traitement d'un paiement.",
+      "unapplied": "Cette option ne peut pas être modifiée : un paiement a été prélevé, mais n'est pas encore imputé à la facture.",
+      "pending": "Cette option ne peut pas être modifiée avant la fin de la modification précédente.",
+      "other": "Cette option ne peut pas être modifiée pour le moment."
+    },
     "excludeContract": "Exclure les factures comprenant ce contrat",
     "failed": "Impossible de mettre à jour le paiement automatique. Veuillez réessayer.",
     "states": {

@@ -4,6 +4,7 @@ import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { getDeviceRoleLabel } from '../../lib/deviceRoles';
 import { useHashState } from '../../lib/useHashState';
+import { EntityLink } from '../shared/EntityLink';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
 import type { InvoiceLine, InvoiceLineDevice } from './invoiceTypes';
@@ -120,7 +121,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
   const rows = (devices: InvoiceLineDevice[]) => devices.map((d) => (
     <tr key={d.id} data-testid={`invoice-line-device-${d.id}`} className="border-t">
       <td className="px-2 py-1.5">
-        {d.hostname}
+        {d.deviceId === null ? d.hostname : <EntityLink kind="device" id={d.deviceId} name={d.hostname} />}
         {d.deviceId === null && (
           <span className="ml-2 text-muted-foreground" data-testid={`invoice-line-device-removed-${d.id}`}>
             {t('invoiceDetail.devices.removed')}

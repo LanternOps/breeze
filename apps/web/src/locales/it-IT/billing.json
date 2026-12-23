@@ -2154,6 +2154,11 @@
       "message": "La fattura verrà emessa e inviata via email a {{customer}} per {{amount}}. L'operazione non può essere annullata.",
       "title": "Emettere e inviare questa fattura?"
     },
+    "issueConfirm": {
+      "title": "Emettere questa fattura?",
+      "message": "La fattura per {{customer}} ({{amount}}) riceve il suo numero e non può più essere modificata, tranne la data di scadenza. Non viene inviata via email. In seguito può solo essere stornata.",
+      "confirm": "Emetti fattura"
+    },
     "issueSendError": "Fattura emessa, ma l'invio non è riuscito.",
     "issueSentSuccess": "Fattura emessa e inviata",
     "issueSuccess": "Fattura emessa",
@@ -2412,6 +2417,12 @@
     "bulkDelete": {
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
       "title": "Elimina fatture in bozza"
+    },
+    "bulkIssue": {
+      "title": "Emettere le fatture selezionate?",
+      "message_one": "È selezionata {{count}} fattura. Una bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. Non viene inviata via email e in seguito può solo essere stornata. Una fattura che non è una bozza viene ignorata.",
+      "message_other": "Sono selezionate {{count}} fatture. Ogni bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. Non viene inviato nulla via email e in seguito possono solo essere stornate. Le fatture che non sono bozze vengono ignorate.",
+      "confirm": "Emetti fatture"
     },
     "bulkVoid": {
       "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
@@ -2869,6 +2880,14 @@
     "chargeDate": "Addebito intorno al {{date}}",
     "excludeInvoice": "Escludi questa fattura dai pagamenti automatici",
     "excludeRefusedProcessing": "Il pagamento di questa fattura è già in elaborazione e non può essere interrotto. Puoi escludere la fattura quando il pagamento sarà completato o non riuscito.",
+    "excludeBlocked": {
+      "permission": "Non hai l'autorizzazione per modificare questa opzione.",
+      "closed": "Non può essere modificata: la fattura non è più aperta.",
+      "processing": "Non può essere modificata mentre è in corso l'elaborazione di un pagamento.",
+      "unapplied": "Non può essere modificata: un pagamento è stato prelevato ma non è ancora applicato alla fattura.",
+      "pending": "Non può essere modificata finché la modifica precedente non è terminata.",
+      "other": "Al momento non può essere modificata."
+    },
     "excludeContract": "Escludi le fatture che contengono questo contratto",
     "failed": "Impossibile aggiornare il pagamento automatico. Riprova.",
     "states": {

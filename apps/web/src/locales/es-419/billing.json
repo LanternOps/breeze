@@ -2154,6 +2154,11 @@
       "message": "Esto emite la factura y la envía por correo electrónico a {{customer}} para {{amount}}. Esto no se puede deshacer.",
       "title": "¿Emitir y enviar esta factura?"
     },
+    "issueConfirm": {
+      "title": "¿Emitir esta factura?",
+      "message": "La factura para {{customer}} ({{amount}}) recibe su número y ya no se puede editar, salvo la fecha de vencimiento. No se envía por correo electrónico. Después solo se puede anular.",
+      "confirm": "Emitir factura"
+    },
     "issueSendError": "Factura emitida, pero el envío falló.",
     "issueSentSuccess": "Factura emitida y enviada",
     "issueSuccess": "Factura emitida",
@@ -2412,6 +2417,12 @@
     "bulkDelete": {
       "message": "¿Eliminar las facturas seleccionadas {{count}}? Sólo se eliminarán las facturas DRAFT; esto no se puede deshacer.",
       "title": "Eliminar borradores de facturas"
+    },
+    "bulkIssue": {
+      "title": "¿Emitir las facturas seleccionadas?",
+      "message_one": "Hay {{count}} factura seleccionada. Un borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. No se envía por correo electrónico y después solo se puede anular. Una factura que no es borrador se omite.",
+      "message_other": "Hay {{count}} facturas seleccionadas. Cada borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. No se envía nada por correo electrónico y después solo se pueden anular. Las facturas que no son borradores se omiten.",
+      "confirm": "Emitir facturas"
     },
     "bulkVoid": {
       "description": "La anulación de liberaciones libera el trabajo facturado para que pueda volver a facturarse. Esto no se puede deshacer.",
@@ -2869,6 +2880,14 @@
     "chargeDate": "Cobro el {{date}} o cerca de esa fecha",
     "excludeInvoice": "Excluir esta factura de los pagos automáticos",
     "excludeRefusedProcessing": "El pago de esta factura ya se está procesando y no se puede detener. Puede excluir la factura cuando el pago se complete o falle.",
+    "excludeBlocked": {
+      "permission": "No tiene permiso para cambiar esto.",
+      "closed": "No se puede cambiar: la factura ya no está abierta.",
+      "processing": "No se puede cambiar mientras se procesa un pago.",
+      "unapplied": "No se puede cambiar: se cobró un pago que todavía no se aplicó a la factura.",
+      "pending": "No se puede cambiar hasta que termine el cambio anterior.",
+      "other": "No se puede cambiar en este momento."
+    },
     "excludeContract": "Excluir las facturas que incluyan este contrato",
     "failed": "No se pudo actualizar el pago automático. Inténtalo de nuevo.",
     "states": {

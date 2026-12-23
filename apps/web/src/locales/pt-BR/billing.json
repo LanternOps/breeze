@@ -2154,6 +2154,11 @@
       "message": "Esta ação emite a fatura e a envia por e-mail para {{customer}} no valor de {{amount}}. Não é possível desfazê-la.",
       "title": "Emitir e enviar esta fatura?"
     },
+    "issueConfirm": {
+      "title": "Emitir esta fatura?",
+      "message": "A fatura para {{customer}} ({{amount}}) recebe seu número e não pode mais ser editada, exceto a data de vencimento. Ela não é enviada por e-mail. Depois disso, só pode ser anulada.",
+      "confirm": "Emitir fatura"
+    },
     "issueSendError": "Fatura emitida, mas houve falha no envio.",
     "issueSentSuccess": "Fatura emitida e enviada",
     "issueSuccess": "Fatura emitida",
@@ -2412,6 +2417,12 @@
     "bulkDelete": {
       "message": "Excluir {{count}} fatura(s) selecionada(s)? Somente faturas em RASCUNHO serão excluídas; esta ação não pode ser desfeita.",
       "title": "Excluir faturas em rascunho"
+    },
+    "bulkIssue": {
+      "title": "Emitir as faturas selecionadas?",
+      "message_one": "{{count}} fatura está selecionada. Um rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Ele não é enviado por e-mail e depois só pode ser anulado. Uma fatura que não é rascunho é ignorada.",
+      "message_other": "{{count}} faturas estão selecionadas. Cada rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Nada é enviado por e-mail e depois elas só podem ser anuladas. Faturas que não são rascunhos são ignoradas.",
+      "confirm": "Emitir faturas"
     },
     "bulkVoid": {
       "description": "A anulação libera o trabalho faturado para que possa ser faturado novamente. Não é possível desfazer esta ação.",
@@ -2869,6 +2880,14 @@
     "chargeDate": "Cobrança por volta de {{date}}",
     "excludeInvoice": "Excluir esta fatura dos pagamentos automáticos",
     "excludeRefusedProcessing": "O pagamento desta fatura já está em processamento e não pode ser interrompido. Você pode excluir a fatura quando o pagamento for concluído ou falhar.",
+    "excludeBlocked": {
+      "permission": "Você não tem permissão para alterar isto.",
+      "closed": "Isto não pode ser alterado: a fatura não está mais em aberto.",
+      "processing": "Isto não pode ser alterado enquanto um pagamento é processado.",
+      "unapplied": "Isto não pode ser alterado: um pagamento foi cobrado, mas ainda não foi aplicado à fatura.",
+      "pending": "Isto não pode ser alterado até que a alteração anterior termine.",
+      "other": "Isto não pode ser alterado agora."
+    },
     "excludeContract": "Excluir faturas que contenham este contrato",
     "failed": "Não foi possível atualizar o pagamento automático. Tente novamente.",
     "states": {
