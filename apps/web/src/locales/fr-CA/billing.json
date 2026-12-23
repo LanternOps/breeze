@@ -2192,7 +2192,7 @@
       "title": "Émettre cette facture ?",
       "message": "La facture pour {{customer}} ({{amount}}) reçoit son numéro et ne peut plus être modifiée, sauf sa date d'échéance. La facture n'est pas envoyée par courriel, mais un client en paiement automatique reçoit l'avis du prélèvement à venir. Ensuite, elle peut seulement être annulée.",
       "beforeTax": "{{amount}} avant taxes",
-      "taxAtIssue": "Les taxes sont calculées à l'émission de la facture.",
+      "taxAtIssue": "Les taxes éventuelles sont calculées à l'émission de la facture.",
       "confirm": "Émettre la facture"
     },
     "issueSendError": "Facture émise, mais l'envoi a échoué.",

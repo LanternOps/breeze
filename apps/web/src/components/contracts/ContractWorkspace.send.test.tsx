@@ -27,7 +27,7 @@ vi.mock('../agreements/SendAgreementDialog', () => ({
   default: (p: { open: boolean; lockedOrgId?: string; lockedContractId?: string; onSent: () => void }) =>
     p.open ? (
       <div data-testid="agreements-send-dialog" data-org={p.lockedOrgId} data-contract={p.lockedContractId}>
-        <button type="button" data-testid="stub-sent" onClick={p.onSent} />
+        <button type="button" data-testid="stub-sent" onClick={() => p.onSent()} />
       </div>
     ) : null,
 }));

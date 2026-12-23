@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ContractWorkspace from './ContractWorkspace';
@@ -24,7 +24,7 @@ vi.mock('../agreements/RecordSignedAgreementDialog', () => ({
   default: (p: { open: boolean; onRecorded: () => void }) => (p.open ? <button type="button" data-testid="stub-recorded" onClick={p.onRecorded} /> : null),
 }));
 vi.mock('../agreements/SendAgreementDialog', () => ({
-  default: (p: { open: boolean; onSent: () => void }) => (p.open ? <button type="button" data-testid="stub-sent" onClick={p.onSent} /> : null),
+  default: (p: { open: boolean; onSent: () => void }) => (p.open ? <button type="button" data-testid="stub-sent" onClick={() => p.onSent()} /> : null),
 }));
 const api = vi.hoisted(() => ({ listAgreementRequests: vi.fn(), listContractDocuments: vi.fn(), getContract: vi.fn(), getContractEstimate: vi.fn() }));
 vi.mock('../../lib/api/agreementRequests', async (o) => ({
@@ -50,7 +50,11 @@ const show = (status: string) => api.getContract.mockResolvedValue(resp({ data: 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.listContractDocuments.mockResolvedValue(resp({ data: [] }));
+  window.location.hash = '';
+  api.listContractDocuments.mockResolvedValue(resp({ data: [{
+    id: 'd1', orgId: 'org-1', contractId: 'ct-1', templateId: 't1', templateVersionId: 'v1', templateName: 'MSA', templateVersionNumber: 3,
+    source: 'agreement', quoteId: null, quoteNumber: null, signerName: 'Dana Buyer', signedAt: '2026-10-01T00:00:00Z', createdAt: '2026-10-01T00:00:00Z',
+  }] }));
   api.getContractEstimate.mockResolvedValue(resp({ data: { currencyCode: 'USD', periodTotal: '0.00', lines: [], uncoveredDevices: null, overages: [] } }));
   api.listAgreementRequests.mockResolvedValue(resp({ data: [{
     id: 'r1', orgId: 'org-1', status: 'sent', templateId: 't1', templateVersionId: 'v1', contractId: 'ct-1', label: null, coverMessage: null,
@@ -73,6 +77,23 @@ describe.each(['active', 'draft'])('agreements in the page of a %s contract', (s
     expect(screen.getByTestId('agreements-status-pending')).toHaveAttribute('aria-pressed', 'true');
     expect(api.listAgreementRequests).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending', contractId: 'ct-1' }));
 
+    // Something else on the page writes the hash: the view that was chosen stays.
+    const chosen = (view: string) => expect(screen.getByTestId(`agreements-status-${view}`)).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('agreements-status-closed'));
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    chosen('closed');
+    // "Under agreement" names a signed one, so it leads to "Signed".
+    const mark = await screen.findByTestId('contract-under-agreement-pill');
+    fireEvent.click(mark);
+    await waitFor(() => chosen('signed'));
+    // Again, now that the address already ends in it, also after sending another one.
+    fireEvent.click(screen.getByTestId('contract-send-agreement-open'));
+    fireEvent.click(await screen.findByTestId('stub-sent'));
+    await waitFor(() => chosen('pending'));
+    fireEvent.click(await screen.findByTestId('contract-under-agreement-pill'));
+    await waitFor(() => chosen('signed'));
+
+    fireEvent.click(screen.getByTestId('agreements-status-pending'));
     fireEvent.click(screen.getByTestId('contract-record-signed-open'));
     fireEvent.click(await screen.findByTestId('stub-recorded'));
     await waitFor(() => expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true'));

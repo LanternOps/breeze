@@ -2192,7 +2192,7 @@
       "title": "¿Emitir esta factura?",
       "message": "La factura para {{customer}} ({{amount}}) recibe su número y ya no se puede editar, salvo la fecha de vencimiento. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Después solo se puede anular.",
       "beforeTax": "{{amount}} antes de impuestos",
-      "taxAtIssue": "El impuesto se calcula al emitir la factura.",
+      "taxAtIssue": "El impuesto, si corresponde, se calcula al emitir la factura.",
       "confirm": "Emitir factura"
     },
     "issueSendError": "Factura emitida, pero el envío falló.",

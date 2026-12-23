@@ -196,6 +196,8 @@ describe('AgreementTemplateEditor', () => {
       api.getContractTemplate.mockResolvedValue(resp({}, 500));
       fireEvent.click(screen.getByTestId('template-save-draft-btn'));
       await answerLate(activeTemplate());
+      // Its versions are from before the save: they must not count as read again.
+      expect(screen.getByTestId('agreement-template-stale')).toBeInTheDocument();
       await act(async () => { saved(resp({ data: v2 })); });
       expect(editor()).toHaveValue('<p>Text of v2</p>');
       // Version 1 is not what the editor shows, so it must not be offered.

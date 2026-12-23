@@ -429,10 +429,11 @@ describe('SendAgreementDialog', () => {
         return fns;
       };
 
-      it.each(['sent', 'viewed', 'signed'])('reads that request and leaves for the list when the server says %s', async (status) => {
+      it.each([['sent', 'pending'], ['viewed', 'pending'], ['signed', 'signed'], ['declined', 'closed']])('reads that request and leaves for the list that holds it when the server says %s', async (status, view) => {
         api.getAgreementRequest.mockResolvedValue(resp({ data: { id: 'r-1', status } }));
         const { onSent } = await lost();
         await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+        expect(onSent).toHaveBeenCalledWith(view);
         expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringMatching(/was sent/i) }));
         expect(api.sendAgreementRequest).toHaveBeenCalledTimes(1);
         expect(api.deleteAgreementRequest).not.toHaveBeenCalled();
@@ -471,6 +472,29 @@ describe('SendAgreementDialog', () => {
         await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
         expect(onClose).not.toHaveBeenCalled();
         expect(api.deleteAgreementRequest).not.toHaveBeenCalled();
+      });
+
+      it('says that it is still a draft when the server refuses the next press for another reason', async () => {
+        api.getAgreementRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await lost();
+        await screen.findByTestId('agreements-send-unknown');
+        api.sendAgreementRequest.mockResolvedValue(resp({ error: 'Template is archived', code: 'TEMPLATE_ARCHIVED' }, 422));
+        api.getAgreementRequest.mockResolvedValue(resp({ data: { id: 'r-1', status: 'draft' } }));
+        await waitFor(() => expect(screen.getByTestId('agreements-send-submit')).toBeEnabled());
+        fireEvent.click(screen.getByTestId('agreements-send-submit'));
+        expect(await screen.findByTestId('agreements-send-still-draft')).toBeInTheDocument();
+        expect(screen.queryByTestId('agreements-send-unknown')).toBeNull();
+      });
+
+      it('shows the list when the draft can no longer be discarded, because the send had worked after all', async () => {
+        api.getAgreementRequest.mockResolvedValue(resp({ data: { id: 'r-1', status: 'draft' } }));
+        const { onSent, onClose } = await lost();
+        await screen.findByTestId('agreements-send-still-draft');
+        api.deleteAgreementRequest.mockResolvedValue(resp({ error: 'Only a draft can be deleted', code: 'INVALID_STATE' }, 409));
+        await waitFor(() => expect(screen.getByTestId('agreements-send-cancel')).toBeEnabled());
+        fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+        await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+        expect(onClose).not.toHaveBeenCalled();
       });
 
       it('reads the request again when the server refuses a second send of it', async () => {

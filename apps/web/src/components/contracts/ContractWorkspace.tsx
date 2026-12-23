@@ -7,6 +7,7 @@ import '@/lib/i18n';
 import ContractEditor from './ContractEditor';
 import ContractDetail from './ContractDetail';
 import { usePermissions } from '../../lib/permissions';
+import type { StatusView } from '../agreements/SignedAgreementsPage';
 import RecordSignedAgreementDialog from '../agreements/RecordSignedAgreementDialog';
 import SendAgreementDialog from '../agreements/SendAgreementDialog';
 import {
@@ -126,7 +127,7 @@ export default function ContractWorkspace({ contractId }: Props) {
   // Bumped after a recording or a sending, so that the pill and the section read again.
   const [recordedTick, setRecordedTick] = useState(0);
   // A request that was just sent stands under "Awaiting signature", a recorded one under "Signed".
-  const [agreementsView, setAgreementsView] = useState<'signed' | 'pending'>('signed');
+  const [agreementsView, setAgreementsView] = useState<StatusView>('signed');
   useEffect(() => {
     if (isNew || !contractId) return;
     let cancelled = false;
@@ -186,9 +187,14 @@ export default function ContractWorkspace({ contractId }: Props) {
   }
 
   const { contract } = detail;
+  // The mark's link opens the signed view (SignedAgreementsPage follows the hash), but
+  // a browser reports no change when the page's address already ends in it.
+  const showSignedAgain = () => {
+    if (window.location.hash === '#signed-agreements') window.dispatchEvent(new HashChangeEvent('hashchange'));
+  };
   // An agreement was recorded or sent, or no answer came: both dialogs close, and the
   // contract and its agreements are read again, so the page shows what is true.
-  const readAgreementsAgain = (view: 'signed' | 'pending') => {
+  const readAgreementsAgain = (view: StatusView) => {
     setAgreementsView(view);
     setRecordOpen(false);
     setSendOpen(false);
@@ -219,7 +225,7 @@ export default function ContractWorkspace({ contractId }: Props) {
               className={CONTRACT_STATUS_ROLES[contract.status].className}
             />
             {firstAgreement && (
-              <HashLink hash="signed-agreements" data-testid="contract-under-agreement-pill"
+              <HashLink hash="signed-agreements" onClick={showSignedAgain} data-testid="contract-under-agreement-pill"
                  className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted/70">
                 {t('agreements.contractPill.under', {
                   template: firstAgreement.templateName,
@@ -290,7 +296,7 @@ export default function ContractWorkspace({ contractId }: Props) {
           onClose={() => setSendOpen(false)}
           lockedOrgId={contract.orgId}
           lockedContractId={contract.id}
-          onSent={() => readAgreementsAgain('pending')}
+          onSent={(view = 'pending') => readAgreementsAgain(view)}
         />
       )}
       {showEditor ? (

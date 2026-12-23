@@ -2192,7 +2192,7 @@
       "title": "Issue this invoice?",
       "message": "The invoice for {{customer}} ({{amount}}) gets its invoice number and can no longer be edited, except for its due date. This does not email the invoice, but a customer on automatic payment gets the notice of the coming charge. After this it can only be voided.",
       "beforeTax": "{{amount}} before tax",
-      "taxAtIssue": "Tax is worked out when the invoice is issued.",
+      "taxAtIssue": "Any tax is worked out when the invoice is issued.",
       "confirm": "Issue invoice"
     },
     "issueSendError": "Invoice issued, but sending failed.",

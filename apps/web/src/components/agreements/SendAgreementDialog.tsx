@@ -25,6 +25,7 @@ import {
   AGREEMENT_EMAIL_REASONS,
   type AgreementEmailReason,
   type AgreementRequestPreview,
+  type AgreementRequestBucket,
   type AgreementRequestRow,
   type SendAgreementRequestResult,
 } from '../../lib/api/agreementRequests';
@@ -76,8 +77,9 @@ interface Props {
   /** Contract embed / contract workspace: the contract is fixed. */
   lockedContractId?: string;
   /** Sent, or no answer came to creating or discarding: the page closes
-   *  the dialog and reads its list of requests, which shows what is true. */
-  onSent: () => void;
+   *  the dialog and reads its list of requests, which shows what is true. `view`:
+   *  the list that holds the request, when that is known; else the waiting ones. */
+  onSent: (view?: AgreementRequestBucket) => void;
 }
 
 const inputCls =
@@ -399,7 +401,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     if (request.status === 'draft') { setSendCheck('draft'); return; }
     setDraftId(null);
     showToast({ type: 'warning', message: t('agreements.send.check.sent') });
-    onSent();
+    onSent(request.status === 'signed' ? 'signed' : ['sent', 'viewed'].includes(request.status) ? 'pending' : 'closed');
   };
 
   const checkAgain = async () => {
@@ -439,9 +441,9 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
       onSent();
     } catch (err) {
       // It may have been sent: keep the draft and ask the server what became of it.
-      // The same when it refuses a second press, because the first one had worked.
+      // The same when it refuses a second press: the first one may have worked.
       const unknown = fail(err, t('agreements.send.sendError'));
-      if (unknown || (sendCheck && err instanceof ActionError && err.status === 409)) await checkSent(draftId);
+      if (unknown || (sendCheck && err instanceof ActionError && err.status !== 401)) await checkSent(draftId);
     } finally {
       setBusy(false);
     }

@@ -13,6 +13,7 @@ import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { listAllContracts } from '../../lib/listAllContracts';
 import { listContractDocuments, contractDocumentPdfPath, linkContractDocument, signedAgreementFilename, type ContractDocument, type SignedAgreementCopy } from '../../lib/api/contractDocuments';
 import type { ContractSummary } from '../../lib/api/contracts';
+import type { AgreementRequestBucket } from '../../lib/api/agreementRequests';
 import { usePdfDownload } from '../billing/shared/usePdfDownload';
 import { formatDate } from '../billing/invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -23,7 +24,7 @@ import RecordSignedAgreementDialog from './RecordSignedAgreementDialog';
 import SendAgreementDialog from './SendAgreementDialog';
 import AgreementRequestsTable from './AgreementRequestsTable';
 
-export type StatusView = 'pending' | 'signed' | 'closed';
+export type StatusView = AgreementRequestBucket;
 const STATUS_VIEWS: readonly StatusView[] = ['pending', 'signed', 'closed'];
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -113,18 +114,26 @@ export default function SignedAgreementsPage({
 
   // CLAUDE.md: hash for transient UI state, never query params. Embeds do NOT
   // read the hash — two lists on one page (org record) would fight over it.
+  // They keep the view that is shown when something else on the page writes it.
+  const shownRef = useRef({ unlinkedOnly: defaultUnlinkedOnly, status: defaultStatus });
+  const mountedRef = useRef(false);
+  useEffect(() => { mountedRef.current = true; }, []);
   const [unlinkedOnly, setUnlinkedOnly] = useHashState<boolean>(
     defaultUnlinkedOnly,
-    (h) => (locked ? undefined : new URLSearchParams(h).get('unlinked') === '1' || undefined),
+    (h) => (locked ? shownRef.current.unlinkedOnly : new URLSearchParams(h).get('unlinked') === '1' || undefined),
   );
   // `#status=pending|closed` (omitted for the default signed view), combined
   // with `unlinked=1`, which only applies to the signed view. Embeds keep the
   // chip state local for the same two-lists-fight-over-the-hash reason.
   const [status, setStatus] = useHashState<StatusView>(defaultStatus, (h) => {
-    if (locked) return undefined;
+    // The "under agreement" mark of the contract page names a signed one. Only a click
+    // counts, not an address that still ends in it when this list is mounted again.
+    if (lockedContractId && mountedRef.current && h === 'signed-agreements') return 'signed';
+    if (locked) return shownRef.current.status;
     const v = new URLSearchParams(h).get('status');
     return STATUS_VIEWS.includes(v as StatusView) ? (v as StatusView) : undefined;
   });
+  shownRef.current = { unlinkedOnly, status };
   const writeHash = (nextStatus: StatusView, nextUnlinked: boolean) => {
     if (locked) return;
     const params = new URLSearchParams();
@@ -523,9 +532,9 @@ export default function SignedAgreementsPage({
           onClose={() => setSendOpen(false)}
           lockedOrgId={lockedOrgId}
           lockedContractId={lockedContractId}
-          onSent={() => {
+          onSent={(view = 'pending') => {
             setSendOpen(false);
-            selectStatus('pending');
+            selectStatus(view);
             setRequestsReload((n) => n + 1);
           }}
         />

@@ -115,7 +115,7 @@ describe('InvoiceActions — issue flows', () => {
       it.each([['Issue', issueText], ['Issue & send', sendText]])('%s: says that tax is worked out later when the rate is not known', async (_n, open) => {
         const dialog = await open(withRate([taxable], null));
         expect(dialog).toHaveTextContent(/\$100\.00 before tax/i);
-        expect(dialog).toHaveTextContent(/tax is worked out when the invoice is issued/i);
+        expect(dialog).toHaveTextContent(/any tax is worked out when the invoice is issued/i);
       });
 
       it('needs no rate when no line is taxed', async () => {
