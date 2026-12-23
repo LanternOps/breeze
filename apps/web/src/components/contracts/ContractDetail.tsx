@@ -220,8 +220,8 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
         return;
       }
       const invoiceId = result?.data?.invoiceId;
-      // The invoice was made, but issuing or mailing it failed: the question
-      // promised both, so say that it did not happen.
+      // The invoice was made, but issuing or mailing it failed. (No recipient is no
+      // failure for the server: it answers true then, and the question said so.)
       if (result?.data?.emailSent === false) {
         showToast({ type: 'warning', message: t('contracts.contractDetail.toast.notEmailed') });
       }

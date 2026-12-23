@@ -101,13 +101,15 @@ describe('RecordSignedAgreementDialog', () => {
     expect(submit).toBeEnabled();
   });
 
-  it('says that the result is not known when no answer came, and keeps the form (F9)', async () => {
+  it('says that the result is not known when no answer came, and tells the page to read again (F9)', async () => {
     requestsApi.recordSignedAgreement.mockRejectedValue(new TypeError('Failed to fetch'));
-    const { onRecorded } = renderDialog();
+    const onResultUnknown = vi.fn();
+    const { onRecorded } = renderDialog({ onResultUnknown });
     await pickTemplate();
     fill();
     fireEvent.click(screen.getByTestId('agreements-record-submit'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+    expect(onResultUnknown).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(onRecorded).not.toHaveBeenCalled();
     expect(requestsApi.recordSignedAgreement).toHaveBeenCalledTimes(1);

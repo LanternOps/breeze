@@ -65,8 +65,9 @@ interface Props {
   /** Contract embed / contract workspace: the contract is fixed. */
   lockedContractId?: string;
   onRecorded: (signedAgreementId: string) => void;
-  /** No answer came: the agreement may be recorded, so the list behind reads again. */
-  onResultUnknown?: () => void;
+  /** No answer came: the agreement may be recorded, and one cannot be deleted. The
+   *  page closes the dialog and reads its list again, so nobody records it twice. */
+  onResultUnknown: () => void;
 }
 
 const inputCls =
@@ -314,7 +315,7 @@ export default function RecordSignedAgreementDialog({
       });
       onRecorded(signedAgreementId);
     } catch (err) {
-      if (reportActionError(err, t('agreements.recordSigned.error'))) onResultUnknown?.();
+      if (reportActionError(err, t('agreements.recordSigned.error'))) onResultUnknown();
     } finally {
       setSubmitting(false);
     }

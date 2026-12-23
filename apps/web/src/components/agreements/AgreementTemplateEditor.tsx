@@ -173,6 +173,8 @@ function TemplateEditorBody({ templateId }: Props) {
     return () => { cancelled = true; };
   }, [ownerOrgId]);
 
+  // The text was begun with "New version", so it comes from no saved version.
+  const [startedEmpty, setStartedEmpty] = useState(false);
   const busyRef = useRef(false);
   /** Runs one change at a time (a second press before the page draws sends
    *  nothing). Without an answer it says so and reads the template again. */
@@ -225,6 +227,7 @@ function TemplateEditorBody({ templateId }: Props) {
   // screen leaves it, and what was not saved is lost.
   const confirmNewVersion = () => {
     setBody('');
+    setStartedEmpty(true);
     setNewVersionConfirmOpen(false);
   };
 
@@ -232,7 +235,7 @@ function TemplateEditorBody({ templateId }: Props) {
   // What the text in the editor is, and what saving does with it.
   const bodySource = !hasText
     ? t('contracts.templateEditor.bodySource.empty')
-    : bodyVersion
+    : bodyVersion && !(startedEmpty && dirty)
       ? t('contracts.templateEditor.bodySource.version', { number: bodyVersion.versionNumber })
       : t('contracts.templateEditor.bodySource.new');
 
@@ -283,6 +286,7 @@ function TemplateEditorBody({ templateId }: Props) {
       });
       // Stored now: also when the read below fails, this text is no longer unsaved.
       lastLoaded.current = body;
+      setStartedEmpty(false);
       await load();
     });
   };
@@ -409,8 +413,10 @@ function TemplateEditorBody({ templateId }: Props) {
             <button
               type="button"
               onClick={() => setArchiveConfirmOpen(true)}
+              // One change runs at a time: a question answered during another would do nothing.
+              disabled={busy}
               data-testid="agreement-template-archive"
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
             >
               {t('contracts.templatesTab.archive')}
             </button>

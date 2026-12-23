@@ -392,6 +392,42 @@ describe('SendAgreementDialog', () => {
     expect(screen.getByTestId('agreements-send-dialog')).toBeInTheDocument();
   });
 
+  describe('when no answer came', () => {
+    const unknown = () => waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+
+    it('to creating the draft: leaves for the list, which shows whether it exists', async () => {
+      api.createAgreementRequest.mockRejectedValue(new TypeError('Failed to fetch'));
+      const { onSent } = renderDialog();
+      await fillAndCreate();
+      await unknown();
+      expect(onSent).toHaveBeenCalledTimes(1);
+      expect(api.createAgreementRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('to saving the values: reads the preview again', async () => {
+      api.previewAgreementRequest.mockResolvedValue(resp({ data: preview({ unresolved: ['fee'] }) }));
+      renderDialog();
+      await fillAndCreate();
+      const update = await screen.findByTestId('agreements-send-update-preview');
+      api.updateAgreementRequest.mockRejectedValue(new TypeError('Failed to fetch'));
+      fireEvent.click(update);
+      await unknown();
+      await waitFor(() => expect(api.previewAgreementRequest).toHaveBeenCalledTimes(2));
+      expect(api.updateAgreementRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('to discarding the draft: leaves for the list, which shows whether it is still there', async () => {
+      const { onSent, onClose } = renderDialog();
+      await fillAndCreate();
+      api.deleteAgreementRequest.mockRejectedValue(new TypeError('Failed to fetch'));
+      fireEvent.click(await screen.findByTestId('agreements-send-cancel'));
+      await unknown();
+      expect(onSent).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(api.deleteAgreementRequest).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('a second rapid click on Send calls sendAgreementRequest once', async () => {
     let release: (r: Response) => void = () => {};
     api.sendAgreementRequest.mockImplementation(() => new Promise<Response>((r) => { release = r; }));

@@ -234,14 +234,27 @@ describe('TemplatesPage — agreement template library', () => {
       const question = await ask();
       await waitFor(() => expect(question).toHaveTextContent(/couldn.t check what this template is used by/i));
       expect(question).not.toHaveTextContent(/0 quotes/);
-      expect(screen.getByTestId('agreement-template-archive-confirm')).toBeEnabled();
+      expect(screen.getByTestId('agreement-template-archive-confirm')).toHaveAttribute('aria-disabled', 'false');
+    });
+
+    it('cannot be confirmed while it still reads what uses the template', async () => {
+      let answer: (r: Response) => void = () => {};
+      api.getTemplateUsage.mockImplementation(() => new Promise<Response>((r) => { answer = r; }));
+      render(<TemplatesPage />);
+      await ask();
+      const confirm = screen.getByTestId('agreement-template-archive-confirm');
+      expect(confirm).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(confirm);
+      expect(api.archiveContractTemplate).not.toHaveBeenCalled();
+      answer(resp({ data: { quoteCount: 0, signedCount: 0 } }));
+      await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
     });
 
     it('archives the template that the question named, once, and reads the list again', async () => {
       render(<TemplatesPage />);
       await ask();
       const confirm = screen.getByTestId('agreement-template-archive-confirm');
-      await waitFor(() => expect(confirm).toBeEnabled());
+      await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
       act(() => { confirm.click(); confirm.click(); });
       await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
       expect(api.archiveContractTemplate.mock.calls).toEqual([[ORG_TEMPLATE.id]]);
@@ -252,7 +265,7 @@ describe('TemplatesPage — agreement template library', () => {
       render(<TemplatesPage />);
       await ask();
       const confirm = screen.getByTestId('agreement-template-archive-confirm');
-      await waitFor(() => expect(confirm).toBeEnabled());
+      await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
       fireEvent.click(confirm);
       await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) }));

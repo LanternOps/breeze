@@ -161,7 +161,7 @@
       "generateConfirm": {
         "title": "¿Generar una factura ahora?",
         "draft": "Esto crea un borrador de factura para «{{name}}» por el período {{start}} – {{end}}. No se envía nada al cliente.",
-        "issue": "Esto crea una factura para «{{name}}» por el período {{start}} – {{end}}, la emite y la envía por correo electrónico al cliente.",
+        "issue": "Esto crea una factura para «{{name}}» por el período {{start}} – {{end}}, la emite y la envía por correo electrónico al cliente. Sin un contacto de facturación, o si el correo electrónico no está configurado, se emite pero no se envía. Con pago automático, el cliente recibe en su lugar el aviso de pago.",
         "notDue": "«{{name}}» se factura la próxima vez el {{date}}. No se crea ninguna factura antes de ese día.",
         "renewal": "«{{name}}» llegó a su fecha de finalización, {{date}}, y espera su renovación. No se crea ninguna factura hasta que se renueve.",
         "expires": "«{{name}}» llegó a su fecha de finalización, {{date}}, y no queda ningún período por facturar. No se crea ninguna factura y el contrato queda marcado como vencido.",
@@ -2183,7 +2183,7 @@
     },
     "issueConfirm": {
       "title": "¿Emitir esta factura?",
-      "message": "La factura para {{customer}} ({{amount}}) recibe su número y ya no se puede editar, salvo la fecha de vencimiento. No se envía por correo electrónico. Después solo se puede anular.",
+      "message": "La factura para {{customer}} ({{amount}}) recibe su número y ya no se puede editar, salvo la fecha de vencimiento. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Después solo se puede anular.",
       "confirm": "Emitir factura"
     },
     "issueSendError": "Factura emitida, pero el envío falló.",
@@ -2447,8 +2447,8 @@
     },
     "bulkIssue": {
       "title": "¿Emitir las facturas seleccionadas?",
-      "message_one": "Hay {{count}} factura seleccionada. Un borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. No se envía por correo electrónico y después solo se puede anular. Una factura que no es borrador se omite.",
-      "message_other": "Hay {{count}} facturas seleccionadas. Cada borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. No se envía nada por correo electrónico y después solo se pueden anular. Las facturas que no son borradores se omiten.",
+      "message_one": "Hay {{count}} factura seleccionada. Un borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se puede anular. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Una factura que no es borrador o que no se puede emitir se omite.",
+      "message_other": "Hay {{count}} facturas seleccionadas. Cada borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se pueden anular. Esto no envía las facturas por correo electrónico, pero los clientes con pago automático reciben el aviso del próximo cargo. Las facturas que no son borradores o que no se pueden emitir se omiten.",
       "confirm": "Emitir facturas"
     },
     "bulkVoid": {

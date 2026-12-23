@@ -132,6 +132,8 @@ describe('InvoicesPage bulk actions', () => {
     it('asks first and says what becomes of the invoices', async () => {
       const question = await ask();
       expect(question).toHaveTextContent('2');
+      expect(question).toHaveTextContent(/automatic payment .* notice/i);
+      expect(question).toHaveTextContent(/cannot be issued, are skipped/i);
       expect(question).toHaveTextContent(/invoice number/i);
       expect(question).toHaveTextContent(/no longer be edited/i);
       expect(question).toHaveTextContent(/skipped/i);

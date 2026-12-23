@@ -159,6 +159,28 @@ describe('ContractWorkspace, a new contract', () => {
     expect(screen.getByTestId('contract-form-name')).toHaveValue('Typed');
   });
 
+  it('says that the organizations could not be read, and reads them again', async () => {
+    window.location.hash = '#orgId=org-1';
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      (String(url).startsWith('/orgs/organizations') ? resp({}, 500) : resp({ data: [] })));
+    render(<ContractWorkspace contractId="new" />);
+    const failed = await screen.findByTestId('contract-form-org-error');
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      resp({ data: String(url).startsWith('/orgs/organizations') ? [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-2', name: 'Globex' }] : [] }));
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    expect(await orgSelect()).toHaveValue('org-1');
+    expect(screen.queryByTestId('contract-form-org-error')).toBeNull();
+  });
+
+  it('does not ask for an organization while the list is still being read', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation((url: string) =>
+      (String(url).startsWith('/orgs/organizations') ? new Promise<Response>(() => {}) : Promise.resolve(resp({ data: [] }))));
+    render(<ContractWorkspace contractId="new" />);
+    expect(await screen.findByTestId('contract-create-missing')).toHaveTextContent('Name');
+    expect(screen.getByTestId('contract-create-missing')).not.toHaveTextContent('Organization');
+    expect(screen.getByTestId('save-contract-btn')).toBeDisabled();
+  });
+
   it('says what is missing beside "Create contract" (F12)', async () => {
     render(<ContractWorkspace contractId="new" />);
     const select = await orgSelect();

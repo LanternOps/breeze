@@ -161,7 +161,7 @@
       "generateConfirm": {
         "title": "Jetzt eine Rechnung erstellen?",
         "draft": "Dadurch wird ein Rechnungsentwurf für „{{name}}“ für den Zeitraum {{start}} – {{end}} erstellt. Dem Kunden wird nichts gesendet.",
-        "issue": "Dadurch wird eine Rechnung für „{{name}}“ für den Zeitraum {{start}} – {{end}} erstellt, ausgestellt und per E-Mail an den Kunden gesendet.",
+        "issue": "Dadurch wird eine Rechnung für „{{name}}“ für den Zeitraum {{start}} – {{end}} erstellt, ausgestellt und per E-Mail an den Kunden gesendet. Ohne Rechnungskontakt oder ohne eingerichteten E-Mail-Versand wird sie ausgestellt, aber nicht gesendet. Bei automatischer Zahlung erhält der Kunde stattdessen die Zahlungsankündigung.",
         "notDue": "„{{name}}“ wird das nächste Mal am {{date}} abgerechnet. Vor diesem Tag wird keine Rechnung erstellt.",
         "renewal": "„{{name}}“ hat sein Enddatum ({{date}}) erreicht und wartet auf die Verlängerung. Bis zur Verlängerung wird keine Rechnung erstellt.",
         "expires": "„{{name}}“ hat sein Enddatum ({{date}}) erreicht, daher ist kein Zeitraum mehr abzurechnen. Es wird keine Rechnung erstellt, und der Vertrag wird als abgelaufen markiert.",
@@ -2183,7 +2183,7 @@
     },
     "issueConfirm": {
       "title": "Diese Rechnung ausstellen?",
-      "message": "Die Rechnung für {{customer}} ({{amount}}) erhält ihre Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Sie wird nicht per E-Mail gesendet. Danach kann sie nur noch storniert werden.",
+      "message": "Die Rechnung für {{customer}} ({{amount}}) erhält ihre Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Die Rechnung wird dabei nicht per E-Mail gesendet; ein Kunde mit automatischer Zahlung erhält aber die Ankündigung der Abbuchung. Danach kann sie nur noch storniert werden.",
       "confirm": "Rechnung ausstellen"
     },
     "issueSendError": "Rechnung ausgestellt, aber der Versand ist fehlgeschlagen.",
@@ -2447,8 +2447,8 @@
     },
     "bulkIssue": {
       "title": "Ausgewählte Rechnungen ausstellen?",
-      "message_one": "{{count}} Rechnung ist ausgewählt. Ein Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Er wird nicht per E-Mail gesendet und kann danach nur noch storniert werden. Eine Rechnung, die kein Entwurf ist, wird übersprungen.",
-      "message_other": "{{count}} Rechnungen sind ausgewählt. Jeder Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Es wird nichts per E-Mail gesendet, und danach können sie nur noch storniert werden. Rechnungen, die keine Entwürfe sind, werden übersprungen.",
+      "message_one": "{{count}} Rechnung ist ausgewählt. Ein Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach kann er nur noch storniert werden. Die Rechnung wird dabei nicht per E-Mail gesendet; ein Kunde mit automatischer Zahlung erhält aber die Ankündigung der Abbuchung. Eine Rechnung, die kein Entwurf ist oder nicht ausgestellt werden kann, wird übersprungen.",
+      "message_other": "{{count}} Rechnungen sind ausgewählt. Jeder Entwurf erhält seine Rechnungsnummer und kann nicht mehr bearbeitet werden, außer dem Fälligkeitsdatum. Danach können sie nur noch storniert werden. Die Rechnungen werden dabei nicht per E-Mail gesendet; Kunden mit automatischer Zahlung erhalten aber die Ankündigung der Abbuchung. Rechnungen, die keine Entwürfe sind oder nicht ausgestellt werden können, werden übersprungen.",
       "confirm": "Rechnungen ausstellen"
     },
     "bulkVoid": {

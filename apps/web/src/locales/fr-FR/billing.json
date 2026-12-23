@@ -161,7 +161,7 @@
       "generateConfirm": {
         "title": "Générer une facture maintenant ?",
         "draft": "Cette action crée une facture brouillon pour « {{name}} » pour la période {{start}} – {{end}}. Rien n'est envoyé au client.",
-        "issue": "Cette action crée une facture pour « {{name}} » pour la période {{start}} – {{end}}, l'émet et l'envoie au client par e-mail.",
+        "issue": "Cette action crée une facture pour « {{name}} » pour la période {{start}} – {{end}}, l'émet et l'envoie au client par e-mail. Sans contact de facturation, ou si l'envoi d'e-mails n'est pas configuré, elle est émise mais pas envoyée. En paiement automatique, le client reçoit à la place l'avis de paiement.",
         "notDue": "« {{name}} » sera facturé la prochaine fois le {{date}}. Aucune facture n'est créée avant ce jour.",
         "renewal": "« {{name}} » a atteint sa date de fin, le {{date}}, et attend son renouvellement. Aucune facture n'est créée avant le renouvellement.",
         "expires": "« {{name}} » a atteint sa date de fin, le {{date}} : il ne reste aucune période à facturer. Aucune facture n'est créée et le contrat est marqué comme expiré.",
@@ -2183,7 +2183,7 @@
     },
     "issueConfirm": {
       "title": "Émettre cette facture ?",
-      "message": "La facture pour {{customer}} ({{amount}}) reçoit son numéro et ne peut plus être modifiée, sauf sa date d'échéance. Elle n'est pas envoyée par e-mail. Ensuite, elle peut seulement être annulée.",
+      "message": "La facture pour {{customer}} ({{amount}}) reçoit son numéro et ne peut plus être modifiée, sauf sa date d'échéance. La facture n'est pas envoyée par e-mail, mais un client en paiement automatique reçoit l'avis du prélèvement à venir. Ensuite, elle peut seulement être annulée.",
       "confirm": "Émettre la facture"
     },
     "issueSendError": "Facture émise, mais l'envoi a échoué.",
@@ -2447,8 +2447,8 @@
     },
     "bulkIssue": {
       "title": "Émettre les factures sélectionnées ?",
-      "message_one": "{{count}} facture est sélectionnée. Un brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Il n'est pas envoyé par e-mail et peut ensuite seulement être annulé. Une facture qui n'est pas un brouillon est ignorée.",
-      "message_other": "{{count}} factures sont sélectionnées. Chaque brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Rien n'est envoyé par e-mail et elles peuvent ensuite seulement être annulées. Les factures qui ne sont pas des brouillons sont ignorées.",
+      "message_one": "{{count}} facture est sélectionnée. Un brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Ensuite, il peut seulement être annulé. La facture n'est pas envoyée par e-mail, mais un client en paiement automatique reçoit l'avis du prélèvement à venir. Une facture qui n'est pas un brouillon ou qui ne peut pas être émise est ignorée.",
+      "message_other": "{{count}} factures sont sélectionnées. Chaque brouillon reçoit son numéro de facture et ne peut plus être modifié, sauf sa date d'échéance. Ensuite, elles peuvent seulement être annulées. Les factures ne sont pas envoyées par e-mail, mais les clients en paiement automatique reçoivent l'avis du prélèvement à venir. Les factures qui ne sont pas des brouillons ou qui ne peuvent pas être émises sont ignorées.",
       "confirm": "Émettre les factures"
     },
     "bulkVoid": {

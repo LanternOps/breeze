@@ -94,7 +94,11 @@ describe('ContractDetail — generate now asks first (F7)', () => {
   it('says that an auto-issue contract issues the invoice and emails the customer', async () => {
     render(<ContractDetail detail={withContract({ autoIssue: true })} onChanged={vi.fn()} />);
     fireEvent.click(await screen.findByTestId('generate-now-btn'));
-    expect(await screen.findByTestId('contract-generate-question')).toHaveTextContent(/issues it and emails it to the customer/i);
+    const question = await screen.findByTestId('contract-generate-question');
+    expect(question).toHaveTextContent(/issues it and emails it to the customer/i);
+    // The server issues it also when it can mail nobody, and answers as if all went well.
+    expect(question).toHaveTextContent(/without a billing contact, .* not emailed/i);
+    expect(question).toHaveTextContent(/automatic payment .* notice/i);
   });
 
   it('names the period that just ended for a contract billed in arrears', async () => {

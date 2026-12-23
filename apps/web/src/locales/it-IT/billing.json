@@ -161,7 +161,7 @@
       "generateConfirm": {
         "title": "Generare una fattura ora?",
         "draft": "Viene creata una fattura in bozza per “{{name}}” per il periodo {{start}} – {{end}}. Al cliente non viene inviato nulla.",
-        "issue": "Viene creata una fattura per “{{name}}” per il periodo {{start}} – {{end}}, che viene emessa e inviata al cliente via email.",
+        "issue": "Viene creata una fattura per “{{name}}” per il periodo {{start}} – {{end}}, che viene emessa e inviata al cliente via email. Senza un contatto di fatturazione, o se l'email non è configurata, viene emessa ma non inviata. Con il pagamento automatico il cliente riceve invece l'avviso di pagamento.",
         "notDue": "“{{name}}” verrà fatturato la prossima volta il {{date}}. Prima di quel giorno non viene creata alcuna fattura.",
         "renewal": "“{{name}}” ha raggiunto la data di fine, {{date}}, ed è in attesa di rinnovo. Non viene creata alcuna fattura finché non è rinnovato.",
         "expires": "“{{name}}” ha raggiunto la data di fine, {{date}}, quindi non restano periodi da fatturare. Non viene creata alcuna fattura e il contratto viene contrassegnato come scaduto.",
@@ -2183,7 +2183,7 @@
     },
     "issueConfirm": {
       "title": "Emettere questa fattura?",
-      "message": "La fattura per {{customer}} ({{amount}}) riceve il suo numero e non può più essere modificata, tranne la data di scadenza. Non viene inviata via email. In seguito può solo essere stornata.",
+      "message": "La fattura per {{customer}} ({{amount}}) riceve il suo numero e non può più essere modificata, tranne la data di scadenza. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. In seguito può solo essere stornata.",
       "confirm": "Emetti fattura"
     },
     "issueSendError": "Fattura emessa, ma l'invio non è riuscito.",
@@ -2447,8 +2447,8 @@
     },
     "bulkIssue": {
       "title": "Emettere le fatture selezionate?",
-      "message_one": "È selezionata {{count}} fattura. Una bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. Non viene inviata via email e in seguito può solo essere stornata. Una fattura che non è una bozza viene ignorata.",
-      "message_other": "Sono selezionate {{count}} fatture. Ogni bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. Non viene inviato nulla via email e in seguito possono solo essere stornate. Le fatture che non sono bozze vengono ignorate.",
+      "message_one": "È selezionata {{count}} fattura. Una bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito può solo essere stornata. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. Una fattura che non è una bozza o che non può essere emessa viene ignorata.",
+      "message_other": "Sono selezionate {{count}} fatture. Ogni bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito possono solo essere stornate. Le fatture non vengono inviate via email, ma i clienti con pagamento automatico ricevono l'avviso del prossimo addebito. Le fatture che non sono bozze o che non possono essere emesse vengono ignorate.",
       "confirm": "Emetti fatture"
     },
     "bulkVoid": {

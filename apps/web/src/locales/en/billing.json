@@ -161,7 +161,7 @@
       "generateConfirm": {
         "title": "Generate an invoice now?",
         "draft": "This makes a draft invoice for “{{name}}” for the period {{start}} – {{end}}. Nothing is sent to the customer.",
-        "issue": "This makes an invoice for “{{name}}” for the period {{start}} – {{end}}, issues it and emails it to the customer.",
+        "issue": "This makes an invoice for “{{name}}” for the period {{start}} – {{end}}, issues it and emails it to the customer. Without a billing contact, or when email is not set up, it is issued but not emailed. With automatic payment the customer gets the payment notice instead.",
         "notDue": "“{{name}}” is next billed on {{date}}. No invoice is made before that day.",
         "renewal": "“{{name}}” reached its end date, {{date}}, and is waiting for its renewal. No invoice is made until it is renewed.",
         "expires": "“{{name}}” reached its end date, {{date}}, so no period is left to bill. No invoice is made, and this marks the contract as expired.",
@@ -2183,7 +2183,7 @@
     },
     "issueConfirm": {
       "title": "Issue this invoice?",
-      "message": "The invoice for {{customer}} ({{amount}}) gets its invoice number and can no longer be edited, except for its due date. It is not emailed. After this it can only be voided.",
+      "message": "The invoice for {{customer}} ({{amount}}) gets its invoice number and can no longer be edited, except for its due date. This does not email the invoice, but a customer on automatic payment gets the notice of the coming charge. After this it can only be voided.",
       "confirm": "Issue invoice"
     },
     "issueSendError": "Invoice issued, but sending failed.",
@@ -2447,8 +2447,8 @@
     },
     "bulkIssue": {
       "title": "Issue the selected invoices?",
-      "message_one": "{{count}} invoice is selected. A draft gets its invoice number and can no longer be edited, except for its due date. It is not emailed, and after this it can only be voided. An invoice that is not a draft is skipped.",
-      "message_other": "{{count}} invoices are selected. Each draft gets its invoice number and can no longer be edited, except for its due date. Nothing is emailed, and after this they can only be voided. Invoices that are not drafts are skipped.",
+      "message_one": "{{count}} invoice is selected. A draft gets its invoice number and can no longer be edited, except for its due date. After this it can only be voided. This does not email the invoice, but a customer on automatic payment gets the notice of the coming charge. An invoice that is not a draft, or a draft that cannot be issued, is skipped.",
+      "message_other": "{{count}} invoices are selected. Each draft gets its invoice number and can no longer be edited, except for its due date. After this they can only be voided. This does not email the invoices, but customers on automatic payment get the notice of the coming charge. Invoices that are not drafts, and drafts that cannot be issued, are skipped.",
       "confirm": "Issue invoices"
     },
     "bulkVoid": {

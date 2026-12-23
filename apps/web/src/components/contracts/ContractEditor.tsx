@@ -304,6 +304,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
 
   // ---- reference data ------------------------------------------------------
   const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [orgsStatus, setOrgsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [sites, setSites] = useState<Site[]>([]);
   // With an unread list "All sites" is the only option, and the line would count
   // every device: the choice stays blocked until the sites were read.
@@ -422,13 +423,17 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   );
 
   const loadOrgs = useCallback(async () => {
+    setOrgsStatus('loading');
     try {
       setOrgs(await fetchAllOrganizationsFrom<Organization>('/orgs/organizations'));
+      setOrgsStatus('ready');
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      handleActionError(err, stableT('contracts.contractEditor.errors.loadOrganizations'));
+      setOrgsStatus('error');
+      // The create form says it beside the picker, with a retry.
+      if (!isCreate) handleActionError(err, stableT('contracts.contractEditor.errors.loadOrganizations'));
     }
-  }, [stableT]);
+  }, [stableT, isCreate]);
 
   const loadCatalog = useCallback(async () => {
     try {
@@ -567,14 +572,16 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   const intervalError = intervalCustom && !intervalValid ? t('contracts.contractEditor.validation.enterMonths') : null;
   // What "Create contract" still needs, by the labels of the form. An organization
   // that the list does not offer is not chosen: the select shows none for it.
+  // While the list is not read, that is not something the person left out.
+  const orgKnown = orgs.some((o) => o.id === orgId);
   const missingFields = [
-    ...(orgs.some((o) => o.id === orgId) ? [] : [t('common:labels.organization')]),
+    ...(orgKnown || orgsStatus !== 'ready' ? [] : [t('common:labels.organization')]),
     ...(name.trim() ? [] : [t('common:labels.name')]),
     ...(startDate ? [] : [t('contracts.contractEditor.schedule.startDate')]),
     ...(intervalValid ? [] : [t('contracts.contractEditor.schedule.intervalMonths')]),
     ...(autoRenew && !renewalTermMonths ? [t('contracts.contractEditor.renewal.renewalTermMonths')] : []),
   ];
-  const canSaveHeader = missingFields.length === 0;
+  const canSaveHeader = orgKnown && missingFields.length === 0;
   const orgName = orgs.find((o) => o.id === orgId)?.name ?? orgId;
 
   // ---- live "Estimated this period" ----------------------------------------
@@ -1001,7 +1008,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
               <legend className={legendCls}>{t('contracts.contractEditor.schedule.title')}</legend>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {isCreate ? (
-                  <label className="flex flex-col gap-1 text-xs text-muted-foreground sm:col-span-2">
+                  <div className="space-y-2 sm:col-span-2">
+                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                     {t('common:labels.organization')}
                     <select
                       value={orgId}
@@ -1013,6 +1021,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                       {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                     </select>
                   </label>
+                  {orgsStatus === 'error' && <ReadFailed testId="contract-form-org-error" message={t('contracts.contractEditor.errors.loadOrganizations')} onRetry={() => loadOrgs()} />}
+                  </div>
                 ) : (
                   // Org is fixed at creation — the API never re-parents a contract,
                   // so it's a read-only display here.
@@ -2102,7 +2112,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                 <>
                 <button
                   type="button" onClick={() => void saveCreate()} disabled={busy || !canSaveHeader}
-                  aria-describedby={canSaveHeader ? undefined : 'contract-create-missing'}
+                  aria-describedby={missingFields.length > 0 ? 'contract-create-missing' : undefined}
                   data-testid="save-contract-btn"
                   className="inline-flex w-full items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                 >

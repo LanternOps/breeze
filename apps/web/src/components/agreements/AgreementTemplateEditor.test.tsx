@@ -167,12 +167,23 @@ describe('AgreementTemplateEditor', () => {
     fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed text</p>' } });
     fireEvent.click(screen.getByTestId('agreement-template-archive'));
     expect(await screen.findByTestId('agreement-template-archive-unsaved')).toHaveTextContent('will be lost');
-    await waitFor(() => expect(screen.getByTestId('agreement-template-archive-confirm')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('agreement-template-archive-confirm')).toHaveAttribute('aria-disabled', 'false'));
     fireEvent.click(screen.getByTestId('agreement-template-archive-confirm'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/agreements/templates'));
     expect(confirm).not.toHaveBeenCalled();
     confirm.mockRestore();
     vi.mocked(navigateTo).mockReset();
+  });
+
+  it('offers no archive while a save is still running, so a confirmed one is never dropped', async () => {
+    let saved: (r: Response) => void = () => {};
+    api.createTemplateVersion.mockImplementation(() => new Promise<Response>((r) => { saved = r; }));
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed text</p>' } });
+    fireEvent.click(screen.getByTestId('template-save-draft-btn'));
+    expect(screen.getByTestId('agreement-template-archive')).toBeDisabled();
+    saved(resp({ data: { ...draftVersion, id: 'ver-2' } }));
+    await waitFor(() => expect(screen.getByTestId('agreement-template-archive')).toBeEnabled());
   });
 
   it('does not ask about an empty new version', async () => {
@@ -445,6 +456,26 @@ describe('AgreementTemplateEditor', () => {
       fireEvent.click(screen.getByTestId('template-add-version-btn'));
       fireEvent.click(await screen.findByTestId('template-new-version-confirm'));
       expect(screen.getByTestId('template-body-source')).toHaveTextContent(/empty text/i);
+      // What is typed now did not start from the text of version 1.
+      fireEvent.change(screen.getByTestId('template-body-editor'), { target: { value: '<p>From scratch</p>' } });
+      expect(screen.getByTestId('template-body-source')).not.toHaveTextContent(/version 1/i);
+      expect(screen.getByTestId('template-body-source')).toHaveTextContent(/new text/i);
+    });
+
+    it('names the saved version again once the new text is saved', async () => {
+      api.createTemplateVersion.mockResolvedValue(resp({ data: { ...draftVersion, id: 'ver-2', versionNumber: 2 } }));
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      fireEvent.click(await screen.findByTestId('template-add-version-btn'));
+      fireEvent.click(await screen.findByTestId('template-new-version-confirm'));
+      const editor = screen.getByTestId('template-body-editor');
+      fireEvent.change(editor, { target: { value: '<p>From scratch</p>' } });
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({
+        versions: [{ ...draftVersion, id: 'ver-2', versionNumber: 2, bodyHtml: '<p>From scratch</p>' }, draftVersion],
+      }) }));
+      fireEvent.click(screen.getByTestId('template-save-draft-btn'));
+      await waitFor(() => expect(screen.getByTestId('template-body-source')).toHaveTextContent(/text of version 2/i));
+      fireEvent.change(editor, { target: { value: '<p>From scratch, edited</p>' } });
+      expect(screen.getByTestId('template-body-source')).toHaveTextContent(/text of version 2/i);
     });
   });
 

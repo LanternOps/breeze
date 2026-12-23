@@ -272,6 +272,17 @@ export default function SignedAgreementsPage({
     }
   };
 
+  /** After recording: the new agreement is on the signed view, and the unlinked
+   *  filter would hide one that was filed against a contract. Without an answer
+   *  the same view says whether it was recorded. */
+  const showSigned = () => {
+    setRecordOpen(false);
+    setStatus('signed');
+    setUnlinkedOnly(false);
+    writeHash('signed', false);
+    setSignedReload((n) => n + 1);
+  };
+
   return (
     <div className="space-y-4" data-testid="signed-agreements-tab">
       {/* Inside an embed the surrounding section already names this list (the
@@ -498,16 +509,8 @@ export default function SignedAgreementsPage({
           onClose={() => setRecordOpen(false)}
           lockedOrgId={lockedOrgId}
           lockedContractId={lockedContractId}
-          onRecorded={() => {
-            setRecordOpen(false);
-            // Show the new agreement: it is on the signed view, and the unlinked
-            // filter would hide one that was filed against a contract.
-            setStatus('signed');
-            setUnlinkedOnly(false);
-            writeHash('signed', false);
-            setSignedReload((n) => n + 1);
-          }}
-          onResultUnknown={() => setSignedReload((n) => n + 1)}
+          onRecorded={showSigned}
+          onResultUnknown={showSigned}
         />
       )}
 

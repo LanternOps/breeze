@@ -83,7 +83,9 @@ describe('InvoiceActions — issue flows', () => {
       expect(question).toHaveTextContent('$100.00');
       expect(question).toHaveTextContent(/invoice number/i);
       expect(question).toHaveTextContent(/no longer be edited/i);
-      expect(question).toHaveTextContent(/not emailed/i);
+      expect(question).toHaveTextContent(/does not email the invoice/i);
+      // Issuing queues the notice of an automatic payment, which is a mail.
+      expect(question).toHaveTextContent(/automatic payment .* notice/i);
       expect(issues()).toEqual([]);
     });
 

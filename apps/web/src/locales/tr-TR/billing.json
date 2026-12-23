@@ -161,7 +161,7 @@
       "generateConfirm": {
         "title": "Şimdi fatura oluşturulsun mu?",
         "draft": "Bu işlem, “{{name}}” için {{start}} – {{end}} dönemine ait bir taslak fatura oluşturur. Müşteriye hiçbir şey gönderilmez.",
-        "issue": "Bu işlem, “{{name}}” için {{start}} – {{end}} dönemine ait bir fatura oluşturur, düzenler ve müşteriye e-postayla gönderir.",
+        "issue": "Bu işlem, “{{name}}” için {{start}} – {{end}} dönemine ait bir fatura oluşturur, düzenler ve müşteriye e-postayla gönderir. Fatura ilgili kişisi yoksa veya e-posta ayarlanmamışsa düzenlenir ancak gönderilmez. Otomatik ödemede müşteri bunun yerine ödeme bildirimini alır.",
         "notDue": "“{{name}}” bir sonraki kez {{date}} tarihinde faturalandırılacak. O günden önce fatura oluşturulmaz.",
         "renewal": "“{{name}}” bitiş tarihine ({{date}}) ulaştı ve yenilenmeyi bekliyor. Yenilenene kadar fatura oluşturulmaz.",
         "expires": "“{{name}}” bitiş tarihine ({{date}}) ulaştı, bu nedenle faturalandırılacak dönem kalmadı. Fatura oluşturulmaz ve sözleşme süresi dolmuş olarak işaretlenir.",
@@ -2183,7 +2183,7 @@
     },
     "issueConfirm": {
       "title": "Bu fatura düzenlensin mi?",
-      "message": "{{customer}} faturası ({{amount}}) numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. E-postayla gönderilmez. Bundan sonra yalnızca geçersiz kılınabilir.",
+      "message": "{{customer}} faturası ({{amount}}) numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Bundan sonra yalnızca geçersiz kılınabilir.",
       "confirm": "Faturayı kes"
     },
     "issueSendError": "Fatura düzenlendi, ancak gönderim başarısız oldu.",
@@ -2447,8 +2447,8 @@
     },
     "bulkIssue": {
       "title": "Seçilen faturalar düzenlensin mi?",
-      "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. E-postayla gönderilmez ve bundan sonra yalnızca geçersiz kılınabilir. Taslak olmayan fatura atlanır.",
-      "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Hiçbir şey e-postayla gönderilmez ve bundan sonra yalnızca geçersiz kılınabilirler. Taslak olmayan faturalar atlanır.",
+      "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilir. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen fatura atlanır.",
+      "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilirler. Bu işlem faturaları e-postayla göndermez; ancak otomatik ödeme kullanan müşteriler yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen faturalar atlanır.",
       "confirm": "Faturaları kes"
     },
     "bulkVoid": {

@@ -123,7 +123,7 @@ export default function ContractWorkspace({ contractId }: Props) {
   const [sourceQuote, setSourceQuote] = useState<{ id: string; number: string } | null>(null);
   const [recordOpen, setRecordOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
-  // Bumped after a recording so the pill below re-reads the agreement list.
+  // Bumped after a recording or a sending, so that the pill and the section read again.
   const [recordedTick, setRecordedTick] = useState(0);
   useEffect(() => {
     if (isNew || !contractId) return;
@@ -184,6 +184,14 @@ export default function ContractWorkspace({ contractId }: Props) {
   }
 
   const { contract } = detail;
+  // An agreement was recorded or sent, or no answer came: both dialogs close, and the
+  // contract and its agreements are read again, so the page shows what is true.
+  const readAgreementsAgain = () => {
+    setRecordOpen(false);
+    setSendOpen(false);
+    setRecordedTick((n) => n + 1);
+    void load();
+  };
   // #10361: a quote with no agreement block files no executed document, so the
   // agreement-derived link above is absent; fall back to the contract's own
   // source_quote_id link (named by GET /contracts/:id). Same pill, same rule:
@@ -269,11 +277,8 @@ export default function ContractWorkspace({ contractId }: Props) {
           onClose={() => setRecordOpen(false)}
           lockedOrgId={contract.orgId}
           lockedContractId={contract.id}
-          onRecorded={() => {
-            setRecordOpen(false);
-            setRecordedTick((n) => n + 1);
-            void load();
-          }}
+          onRecorded={readAgreementsAgain}
+          onResultUnknown={readAgreementsAgain}
         />
       )}
       {canSendAgreement && (
@@ -282,10 +287,7 @@ export default function ContractWorkspace({ contractId }: Props) {
           onClose={() => setSendOpen(false)}
           lockedOrgId={contract.orgId}
           lockedContractId={contract.id}
-          onSent={() => {
-            setSendOpen(false);
-            void load();
-          }}
+          onSent={readAgreementsAgain}
         />
       )}
       {showEditor ? (

@@ -18,8 +18,11 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('./ContractEditor', () => ({ default: () => <div /> }));
-vi.mock('./ContractDetail', () => ({ default: () => <div /> }));
-vi.mock('../agreements/RecordSignedAgreementDialog', () => ({ default: () => null }));
+vi.mock('./ContractDetail', () => ({ default: (p: { agreementsVersion: number }) => <div data-testid="stub-agreements-version">{p.agreementsVersion}</div> }));
+vi.mock('../agreements/RecordSignedAgreementDialog', () => ({
+  default: (p: { open: boolean; onResultUnknown: () => void }) =>
+    p.open ? <button type="button" data-testid="stub-record-unknown" onClick={p.onResultUnknown} /> : null,
+}));
 vi.mock('../agreements/SendAgreementDialog', () => ({
   default: (p: { open: boolean; lockedOrgId?: string; lockedContractId?: string; onSent: () => void }) =>
     p.open ? (
@@ -71,5 +74,17 @@ describe('ContractWorkspace Send for signature (#9075 W2c)', () => {
     fireEvent.click(screen.getByTestId('stub-sent'));
     expect(screen.queryByTestId('agreements-send-dialog')).toBeNull();
     await vi.waitFor(() => expect(vi.mocked(getContract).mock.calls.length).toBeGreaterThan(before));
+    expect(screen.getByTestId('stub-agreements-version')).toHaveTextContent('1');
+  });
+
+  it('closes the record dialog and reads again when no answer came, so that nothing is recorded twice', async () => {
+    state.permissions = [{ resource: 'agreements', action: 'send' }];
+    render(<ContractWorkspace contractId="c1" />);
+    fireEvent.click(await screen.findByTestId('contract-record-signed-open'));
+    const before = vi.mocked(getContract).mock.calls.length;
+    fireEvent.click(await screen.findByTestId('stub-record-unknown'));
+    expect(screen.queryByTestId('stub-record-unknown')).toBeNull();
+    await vi.waitFor(() => expect(vi.mocked(getContract).mock.calls.length).toBeGreaterThan(before));
+    expect(screen.getByTestId('stub-agreements-version')).toHaveTextContent('1');
   });
 });

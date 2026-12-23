@@ -52,10 +52,11 @@ vi.mock('../../lib/permissions', () => ({
 // The dialog has its own suite; here it is a stub that exposes the props the
 // page passes and a way to fire onRecorded.
 vi.mock('./RecordSignedAgreementDialog', () => ({
-  default: (p: { open: boolean; lockedOrgId?: string; lockedContractId?: string; onRecorded: (id: string) => void }) =>
+  default: (p: { open: boolean; lockedOrgId?: string; lockedContractId?: string; onRecorded: (id: string) => void; onResultUnknown: () => void }) =>
     p.open ? (
       <div data-testid="agreements-record-dialog" data-org={p.lockedOrgId ?? ''} data-contract={p.lockedContractId ?? ''}>
         <button type="button" data-testid="stub-recorded" onClick={() => p.onRecorded('sa-1')} />
+        <button type="button" data-testid="stub-record-unknown" onClick={() => p.onResultUnknown()} />
       </div>
     ) : null,
 }));
@@ -495,7 +496,7 @@ describe('SignedAgreementsPage', () => {
       expect(screen.queryByTestId('agreements-record-dialog')).not.toBeInTheDocument();
     });
 
-    it('goes to the signed view without the unlinked filter, so that the new agreement is on screen (F2)', async () => {
+    it.each(['stub-recorded', 'stub-record-unknown'])('%s goes to the signed view without the unlinked filter, so that the new agreement is on screen (F2)', async (outcome) => {
       perms.granted = new Set(['agreements:send']);
       window.location.hash = '#unlinked=1';
       requestsApi.listAgreementRequests.mockResolvedValue(resp({ data: [] }));
@@ -505,7 +506,8 @@ describe('SignedAgreementsPage', () => {
       await screen.findByTestId('agreement-requests-empty');
       docsApi.listContractDocuments.mockClear();
       fireEvent.click(screen.getByTestId('agreements-record-open'));
-      fireEvent.click(await screen.findByTestId('stub-recorded'));
+      fireEvent.click(await screen.findByTestId(outcome));
+      expect(screen.queryByTestId('agreements-record-dialog')).toBeNull();
       expect(await screen.findAllByTestId('contract-document-row')).toHaveLength(1);
       expect(screen.getByTestId('agreements-status-signed')).toHaveAttribute('aria-pressed', 'true');
       expect(docsApi.listContractDocuments).toHaveBeenLastCalledWith(expect.objectContaining({ linked: 'all' }));

@@ -161,7 +161,7 @@
       "generateConfirm": {
         "title": "Gerar uma fatura agora?",
         "draft": "Isso cria uma fatura em rascunho para “{{name}}” referente ao período {{start}} – {{end}}. Nada é enviado ao cliente.",
-        "issue": "Isso cria uma fatura para “{{name}}” referente ao período {{start}} – {{end}}, emite-a e a envia ao cliente por e-mail.",
+        "issue": "Isso cria uma fatura para “{{name}}” referente ao período {{start}} – {{end}}, emite-a e a envia ao cliente por e-mail. Sem um contato de faturamento, ou se o e-mail não estiver configurado, ela é emitida, mas não enviada. Com pagamento automático, o cliente recebe o aviso de pagamento no lugar dela.",
         "notDue": "“{{name}}” será faturado novamente em {{date}}. Nenhuma fatura é criada antes desse dia.",
         "renewal": "“{{name}}” chegou à data de término, {{date}}, e aguarda a renovação. Nenhuma fatura é criada até a renovação.",
         "expires": "“{{name}}” chegou à data de término, {{date}}, e não resta período a faturar. Nenhuma fatura é criada e o contrato é marcado como expirado.",
@@ -2183,7 +2183,7 @@
     },
     "issueConfirm": {
       "title": "Emitir esta fatura?",
-      "message": "A fatura para {{customer}} ({{amount}}) recebe seu número e não pode mais ser editada, exceto a data de vencimento. Ela não é enviada por e-mail. Depois disso, só pode ser anulada.",
+      "message": "A fatura para {{customer}} ({{amount}}) recebe seu número e não pode mais ser editada, exceto a data de vencimento. Isso não envia a fatura por e-mail, mas um cliente com pagamento automático recebe o aviso da próxima cobrança. Depois disso, só pode ser anulada.",
       "confirm": "Emitir fatura"
     },
     "issueSendError": "Fatura emitida, mas houve falha no envio.",
@@ -2447,8 +2447,8 @@
     },
     "bulkIssue": {
       "title": "Emitir as faturas selecionadas?",
-      "message_one": "{{count}} fatura está selecionada. Um rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Ele não é enviado por e-mail e depois só pode ser anulado. Uma fatura que não é rascunho é ignorada.",
-      "message_other": "{{count}} faturas estão selecionadas. Cada rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Nada é enviado por e-mail e depois elas só podem ser anuladas. Faturas que não são rascunhos são ignoradas.",
+      "message_one": "{{count}} fatura está selecionada. Um rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Depois disso, só pode ser anulado. Isso não envia a fatura por e-mail, mas um cliente com pagamento automático recebe o aviso da próxima cobrança. Uma fatura que não é rascunho ou que não pode ser emitida é ignorada.",
+      "message_other": "{{count}} faturas estão selecionadas. Cada rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Depois disso, só podem ser anuladas. Isso não envia as faturas por e-mail, mas clientes com pagamento automático recebem o aviso da próxima cobrança. Faturas que não são rascunhos ou que não podem ser emitidas são ignoradas.",
       "confirm": "Emitir faturas"
     },
     "bulkVoid": {

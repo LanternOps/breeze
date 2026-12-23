@@ -73,6 +73,8 @@ interface Props {
   lockedOrgId?: string;
   /** Contract embed / contract workspace: the contract is fixed. */
   lockedContractId?: string;
+  /** Sent, or no answer came to creating, sending or discarding: the page closes
+   *  the dialog and reads its list of requests, which shows what is true. */
   onSent: () => void;
 }
 
@@ -341,7 +343,8 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
       setDraftId(id);
       await loadPreview(id);
     } catch (err) {
-      fail(err, t('agreements.send.createError'));
+      // A draft may exist now; a second press here would make another one.
+      if (fail(err, t('agreements.send.createError'))) onSent();
     } finally {
       setBusy(false);
     }
@@ -363,7 +366,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
       });
       await loadPreview(draftId);
     } catch (err) {
-      fail(err, t('agreements.send.updateError'));
+      if (fail(err, t('agreements.send.updateError'))) await loadPreview(draftId);
     } finally {
       setBusy(false);
     }
@@ -422,7 +425,11 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
         });
       } catch (err) {
         // 404 = already deleted elsewhere; closing wanted exactly that.
-        if (!(err instanceof ActionError && err.status === 404)) fail(err, t('agreements.send.discardError'));
+        if (!(err instanceof ActionError && err.status === 404) && fail(err, t('agreements.send.discardError'))) {
+          setDraftId(null);
+          onSent();
+          return;
+        }
       } finally {
         setBusy(false);
       }
