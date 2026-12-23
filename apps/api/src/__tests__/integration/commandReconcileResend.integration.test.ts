@@ -127,6 +127,17 @@ describe('a command the agent proves it never accepted', () => {
     expect(deliveries[1]).toMatchObject({ sessionId: session, transport: 'ws', claimedAtMs: before.executedAt!.getTime() });
   });
 
+  // The rule of the claim (#15086) would hold this one: an older setting was claimed a moment ago. A re-send is not a claim.
+  it.each(['sent', 'pending'] as const)('is delivered once more while an older one of its type is open (%s)', async (status) => {
+    const { id, socket, request, before } = await asking('set_auto_update');
+    await getTestDb().insert(deviceCommands).values({
+      deviceId: device.deviceId, type: 'set_auto_update', payload: {}, status,
+      createdAt: new Date(before.createdAt.getTime() - 60_000), executedAt: status === 'sent' ? new Date() : null,
+    });
+    await socket.answer(request, 'never_accepted');
+    expect(socket.commands().map((frame) => frame.id)).toEqual([id]);
+  });
+
   it('is not asked about again, on this connection or the next, and a second "never accepted" changes nothing', async () => {
     const { id, socket, request } = await asking();
     await socket.answer(request, 'never_accepted');

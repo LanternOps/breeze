@@ -129,11 +129,12 @@ describe('commandQueue — every CommandResult return carries provenance (#12956
     const sites = inventory();
     // An executeCommand* entry point's final `return dispatchPreparedCommand(...)`
     // hands back a result whose returns are all checked above.
-    // The same holds for what the push answered; its `null` means "poll the row".
+    // The same holds for what the push answered; its `null` and
+    // `'behind_older'` mean "poll the row".
     const missing = sites.filter((s) => !s.ok
       && !/^return dispatchPreparedCommand\(/.test(s.text)
       && !(s.fn === 'dispatchPreparedCommand' && s.text === 'return pushAnswer;')
-      && !(s.fn === 'claimAndPushCommand' && s.text === 'return null;'));
+      && !(s.fn === 'claimAndPushCommand' && ["return null;", "return 'behind_older';"].includes(s.text)));
     expect(missing.map((s) => `${s.fn} (commandQueue.ts:${s.line}): ${s.text}`)).toEqual([]);
   });
 });
