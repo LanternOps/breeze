@@ -467,6 +467,44 @@ func TestFirstFrameAfterMonitorSwitchIsNotASecondTransition(t *testing.T) {
 	}
 }
 
+// Choosing the display the session is already on answers with that display and
+// opens nothing: Windows refuses a second capture of one display, and the
+// stand-in for it has the size and the place of the main display.
+func TestSwitchToTheCurrentMonitorOnlyAnswers(t *testing.T) {
+	s, _, _, si := newGeometryTestSession(t, 1600, 900, "mft")
+	s.displayIndex = 1
+	s.cursorOffsetX.Store(1920) // set together with the input offset
+	stubMonitorOpen(t, func() ScreenCapturer {
+		t.Error("a second capturer was opened for the current display")
+		return &resizingCapturer{w: 1920, h: 1080}
+	})
+	announced := recordAnnouncements(t)
+	before := s.capturer
+	epoch, geo := si.Epochs()
+
+	s.handleControlMessage([]byte(switchMonitorMsg))
+
+	if s.capturer != before || s.capturerSwapped.Load() || len(s.oldCapturers) != 0 {
+		t.Error("the capturer was replaced")
+	}
+	if x := s.cursorOffsetX.Load(); x != 1920 {
+		t.Errorf("the offset moved to %d, want 1920", x)
+	}
+	if e, g := si.Epochs(); e != epoch || g != geo {
+		t.Errorf("epochs moved from %d/%d to %d/%d", epoch, geo, e, g)
+	}
+	got := announced()
+	if len(got) != 1 {
+		t.Fatalf("%d answers, want one: %v", len(got), got)
+	}
+	if a := got[0]; a["index"] != 1 || a["width"] != 1600 || a["height"] != 900 || a["reason"] != nil {
+		t.Errorf("answer = %v, want display 1 at 1600x900 without a reason", a)
+	}
+	if s.monitorSwitchedAt.Load() == 0 {
+		t.Error("the picture is not sent again: a viewer that still waits for it on a still screen gets none")
+	}
+}
+
 // Review fix + coverage: a hardware encoder that cannot run at the new size is
 // replaced by software. When the software encoder is sized from bounds that
 // differ from the real frame size, the next frame corrects it at once; the
