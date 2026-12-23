@@ -85,13 +85,13 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/devices/DeviceActions.tsx:767`; Refresh at `:1365-1377`. The phone sheet shows the reason as text at `:1033`, verified in code.
 - Cost: C. Size: M.
-- Fix: `ActionMenu`, which shows the reason as text. Filed: . Fixed: .
+- Fix: `ActionMenu`, which shows the reason as text. Filed: . Fixed: #14902.
 
 ### F5. The More menu and the phone sheet are built by hand beside `ActionMenu`.
 - Rule: 14. Mark: Partial.
 - Evidence: `components/devices/DeviceActions.tsx:1343-1362` and `:1102-1112`, with its own `fixed inset-0` backdrop at `:1104`, verified in code.
 - Cost: C. Size: M.
-- Fix: `ActionMenu` for both widths. Filed: . Fixed: .
+- Fix: `ActionMenu` for both widths. Filed: . Fixed: #14902.
 
 ### F6. When the record does not load, the only way on is Go back: there is no Retry, and no access reads the same as a server fault.
 - Rule: 15. Mark: Partial.

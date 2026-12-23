@@ -35,6 +35,11 @@
     "confirm": "Risolvi comunque",
     "cancel": "Torna indietro"
   },
+  "deleteConfirm": {
+    "title": "Eliminare il passaggio?",
+    "message": "“{{step}}” verrà rimosso definitivamente dalla checklist. L’operazione non può essere annullata.",
+    "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se il passaggio è stato eliminato. La checklist viene ricaricata."
+  },
   "errors": {
     "loadFailed": "Impossibile caricare la checklist.",
     "saveFailed": "Impossibile salvare il passaggio della checklist.",
