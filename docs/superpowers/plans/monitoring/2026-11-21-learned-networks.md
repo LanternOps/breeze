@@ -488,16 +488,17 @@ var ErrNoNameserver error                                       // a lookup thro
 Go refuses a TCP local address on a UDP dial, hence two dialers. Both set `Resolver`, so no name goes to
 the system resolver.
 
-One process-wide change watcher fans out to sessions (`networkcontext.WatchChanges` is started once;
+One process-wide change watcher fans out to sessions (`networkcontext.WatchReports` is started once;
 on Windows each start allocates a callback slot that is never freed, so there are at most 3 per
-process). It keeps running after the last session. `WatchChanges` names no interface, so the watcher
+process). It keeps running after the last session. A report names no interface, so the watcher
 compares a fresh read with what `Begin` saw: **the watch compares state, not events**. An address or a
 route that is back by the time of the read counts as unchanged; a link that went down does not, on Linux
 also when it is up again. The re-proves before credentials and before posting
 are required regardless. A missing neighbour entry is not a change, a different gateway MAC is.
 When the guard itself fails (the watcher ended, a table was too large, a read did not end within 3 s) the
-cause wraps `ErrNetworkChanged` and its text says which. Work that sends through a binding calls
-`AwaitProof` before each send; the resolver does so by itself.
+cause wraps `ErrNetworkChanged` and its text says which. A report stops the sending until the gateway has
+answered again. Work that sends through a binding calls `AwaitProof` before each send and `MaySend`
+directly before the write; the resolver and `DialTCP` do so by themselves.
 
 **D5. `agent/internal/discovery`** (W02c): `ScanConfig` gains `Bind *netguard.Binding` (or an
 equivalent local type if the import would cycle), and `Scanner` gains

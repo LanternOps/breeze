@@ -66,9 +66,11 @@ var allowedOpens = map[string][]string{
 	"../snmppoll/client.go":  {"gosnmp.GoSNMP"},
 	// The session, and the dialers of the binding.
 	"../heartbeat/handlers_network_guarded.go": {"netguard.Begin"},
-	"../netguard/binding.go":                   {"net.Dialer", "net.ListenConfig", "net.Resolver", "net.TCPConn", "net.UDPConn"},
+	"../netguard/binding.go":                   {"net.Dialer", "net.ListenConfig", "net.Resolver", "net.UDPConn"},
 	"../netguard/hub.go":                       {"netattach.Current"},
 	"../netguard/proof.go":                     {"gatewayproof.Prove"},
+	"../netguard/linger_unix.go":               {"syscall.Linger", "syscall.SOL_SOCKET", "syscall.SO_LINGER", "syscall.SetsockoptLinger"},
+	"../netguard/linger_windows.go":            {"syscall.Handle", "syscall.Linger", "syscall.SOL_SOCKET", "syscall.SO_LINGER", "syscall.SetsockoptLinger"},
 	// The socket options that bind.
 	"../netbind/bind_darwin.go":  {"import syscall"},
 	"../netbind/bind_linux.go":   {"import syscall"},

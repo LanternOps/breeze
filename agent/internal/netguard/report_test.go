@@ -183,6 +183,9 @@ func TestReport_DuringAProofThatProofDoesNotCount(t *testing.T) {
 					w.mark(t) // and nobody tells the hub yet
 				}
 				if calls == 2 {
+					if s.Binding().MaySend("probe") { // one that comes along just now
+						t.Error("the first proof counts")
+					}
 					w.setProof(4, otherMAC)
 				}
 			}

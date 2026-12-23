@@ -2,6 +2,9 @@ package netguard
 
 import (
 	"context"
+	"errors"
+	"io"
+	"net"
 	"net/netip"
 	"sync/atomic"
 	"syscall"
@@ -86,5 +89,50 @@ func TestDialTCP_ReportClosesAConnectThatWaits(t *testing.T) {
 	case <-closed:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the connect goes on after the report")
+	}
+}
+
+// A report can come in at the moment in which the connect succeeds: Go then closes
+// the socket itself. That must send a reset as well, and not a FIN, which the
+// system would repeat.
+func TestDialTCP_ReportAtTheMomentOfSuccessResets(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	var ended atomic.Int32
+	accepted := make(chan struct{})
+	go func() {
+		defer close(accepted)
+		for {
+			peer, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = peer.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, err := peer.Read(make([]byte, 1)); errors.Is(err, io.EOF) {
+				ended.Add(1)
+			}
+			_ = peer.Close()
+		}
+	}()
+	b := loopbackBinding(t)
+	cut := 0
+	for i := range 3000 {
+		a := newAlarm()
+		b.Reported = func() (bool, context.Context) { return false, a.ctx }
+		b.Sending = func(string) { time.AfterFunc(time.Duration(i%60)*time.Microsecond, a.ring) }
+		conn, err := b.dialUntilReport(t.Context(), "tcp", ln.Addr().String(), 5*time.Second)
+		if err != nil {
+			cut++
+			continue
+		}
+		_ = conn.Close()
+	}
+	_ = ln.Close()
+	<-accepted
+	if cut == 0 || ended.Load() != 0 {
+		t.Fatalf("%d of the connects were cut off, %d connections ended with a FIN", cut, ended.Load())
 	}
 }

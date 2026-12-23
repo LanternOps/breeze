@@ -178,11 +178,11 @@ func (s *Session) renewProof(over chan struct{}, renewal uint64) {
 	last := s.proof.last.Load()
 	reported := last != nil && last.reports != s.hub.reports.Count()
 	defer func() {
+		if s.observer != nil { // before the cancel, after which nobody waits for it
+			s.observer.Hold(from, time.Now(), reported, failure == nil)
+		}
 		if failure != nil {
 			s.cancel(failure)
-		}
-		if s.observer != nil {
-			s.observer.Hold(from, time.Now(), reported, failure == nil)
 		}
 		s.proof.mu.Lock()
 		defer s.proof.mu.Unlock()

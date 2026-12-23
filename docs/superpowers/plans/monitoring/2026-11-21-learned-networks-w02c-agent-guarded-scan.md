@@ -57,7 +57,26 @@ review-focus item 3.
   15 s, because the system repeats an unanswered SYN. What is left: a change without a link event is
   noticed up to 5 s (credentials) or 15 s (other probes) late, and the right MAC proves the gateway's
   address, not the place.
-- **What it costs.** A /24 where nothing answers, with ARP, ping, 8 ports and two SNMP credentials: the 3
+- **A report stops the sending until the gateway has answered again (round 3).** The watcher counts each
+  report of the system in an atomic number before anything else happens: on Windows inside the callback of
+  the notification, on Linux and macOS right after the read of the message. A sender compares that number,
+  without a lock, with the one its proof began at. After a report it waits for a recheck that knew of it
+  and then for a new proof; a proof during which another report comes in does not count. A TCP connect that
+  waits is closed at once, and tried again after the proof for the time that is left. When there was no
+  moment to send in for 15 s, the session ends with "the network does not settle". On Linux a sender also
+  looks at the kernel's own count of link changes, because the kernel may send its report of a lost link
+  late. On macOS neighbour entries are routing messages, which a scan and a proof make themselves:
+  messages with `RTF_LLINFO` or `RTF_WASCLONED` are no report, and neither are lookups; everything else,
+  and what cannot be read, is.
+- **Between the last look and the packet.** `Binding.MaySend` is the last look, directly before the write;
+  for a TCP connect it runs once the socket is open and held to the interface, before Go binds the source
+  address and connects. What remains: a packet that the system already has cannot be taken back, such as
+  one that waits for a neighbour entry or in the driver; a thread that loses its processor between the
+  look and the write sends when it runs again; and a new link that is up before the system reports the
+  old one lost is not seen in time. A change that no report tells of is seen by the age of the proof (5 s
+  and 15 s), as before.
+- **What it costs.** A report, also one of another interface, costs one recheck (at once, or up to 50 ms
+  after the last one, plus the read) and one proof. A /24 where nothing answers, with ARP, ping, 8 ports and two SNMP credentials: the 3
   fixed proofs, 2 more in the host scan (38 s) and 2 more in the SNMP pass (16 s), on a simulated clock
   (`TestBoundScan_ProofsOfASlash24`). The physical collection adds at most one per 5 s while it sends. On
   Windows each proof deletes the gateway's neighbour entry for a moment: accepted at this rate.

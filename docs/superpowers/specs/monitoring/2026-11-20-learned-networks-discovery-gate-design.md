@@ -538,6 +538,10 @@ Ignored (4)  ▸
   than 5 seconds, and no other probe when it is older than 15 seconds; a new proof runs first, and
   sending waits for it. What is left: for up to 5 seconds a request with credentials, and for up to 15
   seconds another probe, can still go to the new network.
+- **A report stops the sending until the gateway has answered again.** A change that the system reports is
+  held to that moment and not to the age of the proof. What is left: a packet that the system already has
+  cannot be taken back, and a new link that is up before the system reports the old one lost is not seen
+  in time.
 - **An answer with the right MAC proves the gateway's address, not the place.** Another device that
   answers with that address and that MAC passes every proof.
 - A host with no default route, or behind a virtual NAT switch whose MAC changes on reboot, cannot be a

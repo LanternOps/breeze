@@ -364,3 +364,26 @@ func TestHub_WatcherEndIsLoggedOnce(t *testing.T) {
 		t.Fatalf("logged %d times: %s", n, out.String())
 	}
 }
+
+// The sending stops before the end of the watcher is logged, however long that
+// takes.
+func TestHub_WatcherEndStopsTheSendingFirst(t *testing.T) {
+	w := ethernet(t)
+	s := begin(t)
+	prev := slog.Default()
+	defer slog.SetDefault(prev)
+	sent := make(chan bool, 1)
+	slog.SetDefault(slog.New(logHook{func() { sent <- s.Binding().MaySend("probe") || s.Context().Err() == nil }}))
+	w.exit <- errors.New("socket closed")
+	if <-sent {
+		t.Error("still sending while it is logged")
+	}
+	waitFor(t, "the watcher to end", func() bool { return !hubWatching() })
+}
+
+type logHook struct{ called func() }
+
+func (logHook) Enabled(context.Context, slog.Level) bool    { return true }
+func (l logHook) Handle(context.Context, slog.Record) error { l.called(); return nil }
+func (l logHook) WithAttrs([]slog.Attr) slog.Handler        { return l }
+func (l logHook) WithGroup(string) slog.Handler             { return l }

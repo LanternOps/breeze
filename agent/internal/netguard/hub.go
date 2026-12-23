@@ -141,11 +141,13 @@ func (h *hub) cancelAll(cause error) {
 func (h *hub) watch() {
 	err := errors.New("the watcher stopped unexpectedly") // stays if it panics
 	defer func() {
+		h.reports.Mark() // what it missed, nobody knows: stop the sending first
+		h.ring()
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.watching, h.endedAt, h.endedBy = false, time.Now(), err
-		slog.Warn("the network change watcher ended", "error", err, "starts", h.starts, "mayStartAgain", maxWatchStarts == 0 || h.starts < maxWatchStarts)
 		h.cancelAll(&blindError{text: "the change watcher ended", cause: err})
+		slog.Warn("the network change watcher ended", "error", err, "starts", h.starts, "mayStartAgain", maxWatchStarts == 0 || h.starts < maxWatchStarts)
 	}()
 	defer observability.Recoverer("netguard.watch")
 	if e := watchChanges(context.Background(), &h.reports, h.notify); e != nil {

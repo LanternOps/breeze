@@ -96,6 +96,12 @@ func (b Binding) plainDialer(protocol string, timeout time.Duration) *net.Dialer
 			if err := bind(network, address, c); err != nil {
 				return err
 			}
+			// However it is closed, that then sends at most one reset, which the
+			// system does not repeat. Go itself closes a connect that a report ends.
+			var lingerErr error
+			if err := c.Control(func(fd uintptr) { lingerErr = lingerNone(fd) }); err != nil || lingerErr != nil {
+				return errors.Join(err, lingerErr)
+			}
 			if !b.MaySend("tcp") {
 				return errReported
 			}
@@ -146,10 +152,6 @@ func (b Binding) dialUntilReport(ctx context.Context, network, address string, t
 		}
 		return nil, err
 	}
-	// Closing it then sends one reset, which the system does not repeat.
-	if tcp, ok := conn.(*net.TCPConn); ok {
-		_ = tcp.SetLinger(0)
-	}
 	return conn, nil
 }
 
@@ -183,11 +185,12 @@ func (b Binding) Resolver() *net.Resolver {
 				}
 				// The system repeats what is not acknowledged.
 				held, next := b.Reported()
-				context.AfterFunc(next, func() { _ = conn.Close() })
+				open := conn
+				stop := context.AfterFunc(next, func() { _ = open.Close() })
 				if held {
-					_ = conn.Close()
+					_ = open.Close()
 				}
-				conn = &gatedTCP{Conn: conn, await: await, b: b}
+				conn = &gatedTCP{Conn: open, await: await, b: b, stop: stop}
 			} else {
 				if conn, err = b.plainDialer("udp", 0).DialContext(ctx, network, server.String()); err != nil {
 					return nil, err
@@ -226,6 +229,12 @@ type gatedTCP struct {
 	net.Conn
 	await func() error
 	b     Binding
+	stop  func() bool // forgets the connection at the hub's alarm
+}
+
+func (c *gatedTCP) Close() error {
+	c.stop()
+	return c.Conn.Close()
 }
 
 func (c *gatedTCP) Write(p []byte) (int, error) {

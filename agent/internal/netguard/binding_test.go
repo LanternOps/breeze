@@ -299,7 +299,11 @@ func TestBinding_ReportBeforeAQuestionHoldsIt(t *testing.T) {
 			if _, err := conn.Write([]byte("question")); err != nil || awaited != before+1 {
 				t.Fatal(err, awaited-before)
 			}
-			b.Proven = nil
+			if network == "tcp" { // closing it leaves nothing at the hub
+				if _ = conn.Close(); conn.(*gatedTCP).stop() {
+					t.Fatal("the hub still knew the connection")
+				}
+			}
 		})
 	}
 }
