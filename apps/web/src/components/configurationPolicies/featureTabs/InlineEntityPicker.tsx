@@ -84,6 +84,8 @@ export default function InlineEntityPicker({
     const here = new Set(matches.map((o) => o.id));
     return [...matches, ...foundOptions.filter((o) => !here.has(o.id))];
   }, [answered, matches, foundOptions]);
+  // Which of the matches here the server counts as well is known once its answer reaches as far.
+  const countKnown = !askServer || !found.more || found.received >= base.received;
   /** The list that "Show more", Retry and the count are about. */
   const list = askServer ? found : base;
   const loading = base.loading || (askServer && !answered);
@@ -305,7 +307,7 @@ export default function InlineEntityPicker({
               </div>
             )}
           </StateRegion>
-          {!loading && !readingOn && !(askServer && baseUnread) && list.partial && (
+          {!loading && !readingOn && !(askServer && baseUnread) && countKnown && list.partial && (
             <div className="flex items-center justify-between gap-2 border-t px-2 py-1.5 text-xs text-muted-foreground">
               <p data-testid="inline-entity-picker-partial">{partialText()}</p>
               {serverSearch && list.more && !list.error && (

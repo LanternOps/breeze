@@ -156,13 +156,14 @@ export function usePickerRows(
     () => new Set<string>(round === 2 && pages > 0 && !more && !moved ? rows.filter((row) => !seen.has(row.id)).map((row) => row.id) : []),
     [round, pages, more, moved, rows, seen],
   );
-  const held = rows.length - gone.size;
+  // Round 2 can stop before the end: a row that it has not met yet may be deleted, and is not counted.
+  const held = round === 2 && pages > 0 ? seen.size : rows.length;
 
   return {
     rows,
     /** Rows that were deleted while the list was read. They keep their place, but cannot be chosen. */
     gone,
-    /** How many rows are here, without the deleted ones. */
+    /** How many of the rows the server still has, as far as it was read. */
     held,
     /** How many rows the server sent in answer to this url. */
     received: list.received,
@@ -179,7 +180,7 @@ export function usePickerRows(
     /** The list moved in both rounds: nobody can say that it is complete. */
     moved,
     /** Rows of the server are missing here, or may be. */
-    partial: moved || (list.total !== null && held < list.total),
+    partial: moved || more || (list.total !== null && held < list.total),
     /** Counts the answers, failures included. */
     answers: list.answers,
     /** Reads the next page, or the one that failed. */

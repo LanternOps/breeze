@@ -8505,7 +8505,8 @@
     "orgCard": {
       "title": "Bu kuruluş",
       "description": "Açık bir izin. Hem iş ortağı üst sınırı hem de bu anahtar izin verene kadar gözetimsiz kanal kapalı kalır.",
-      "noOrgSelected": "Betik yazımı ayarlarını yönetmek için bir kuruluş seçin."
+      "noOrgSelected": "Betik yazımı ayarlarını yönetmek için bir kuruluş seçin.",
+      "notSavedAfterSwitch": "Ayarlar kaydedilmeden önce kuruluş değiştirildi. Hiçbir şey kaydedilmedi."
     },
     "fields": {
       "proposingEnabled": "Yapay zekânın betik önermesine izin ver",

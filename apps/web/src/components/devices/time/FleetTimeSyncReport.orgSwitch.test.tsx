@@ -57,4 +57,18 @@ describe('FleetTimeSyncReport and the organization of the header', () => {
     expect(screen.queryByTestId('time-filter-domain')).toBeNull();
     expect(window.location.hash).not.toContain('domain');
   });
+
+  it('names the organization in the address of a filter, and drops it when Back brings it to another one', async () => {
+    render(<FleetTimeSyncReport />);
+    await choose({ currentOrgId: B });
+    window.location.hash = `${FILTERS}&orgId=${B}`;
+    await waitFor(() => expect(lastQuery().siteId).toBe(SITE));
+    const entries = window.history.length;
+    await choose({ currentOrgId: A });
+    await waitFor(() => expect(lastQuery()).toEqual({ page: '1', limit: '50', orgId: A }));
+    expect(window.history.length).toBe(entries);
+    window.location.hash = `${FILTERS}&orgId=${B}`;
+    await waitFor(() => expect(window.location.hash).toContain(`orgId=${A}`));
+    await waitFor(() => expect(lastQuery()).toEqual({ page: '1', limit: '50', orgId: A }));
+  });
 });

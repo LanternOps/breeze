@@ -701,6 +701,22 @@ describe('CatalogItemEditorDrawer — taxable', () => {
     expect(box.checked).toBe(false);
   });
 
+  it('does not take a saved choice back when the detail was read before the save', async () => {
+    let answer!: (r: Response) => void;
+    getMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    vi.mocked(catalogApi.setItemPrice).mockResolvedValue(json({ error: 'no' }, false));
+    const box = await open(item({ taxable: true }), null);
+    fireEvent.click(box);
+    fireEvent.change(screen.getByTestId('catalog-form-price-0'), { target: { value: '55.00' } });
+    expect((await save(updateMock)).taxable).toBe(false);
+    await waitFor(() => expect(catalogApi.setItemPrice).toHaveBeenCalled());
+    await act(async () => answer(stands(item({ taxable: true }))));
+    fireEvent.click(box);
+    fireEvent.click(screen.getByTestId('catalog-form-save'));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1]![1]).toHaveProperty('taxable', true);
+  });
+
   it('starts a new item from the default after an item that is not taxable', async () => {
     const props = { onClose: vi.fn(), onSaved: vi.fn() };
     const { rerender } = render(<CatalogItemEditorDrawer open item={item({ taxable: false })} {...props} />);

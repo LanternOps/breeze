@@ -62,7 +62,7 @@ interface Props {
   /** The item being edited, or null to create a new one. */
   item: CatalogItem | null;
   onClose: () => void;
-  /** Called after a fully-successful save (item + components) so the host reloads. */
+  /** Called once the item is stored, and again after its prices and components, so the host reloads. */
   onSaved: () => void;
 }
 
@@ -159,8 +159,9 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   // `baseTaxable` is what the server has, or would give a new item: only another value is sent.
   const [taxable, setTaxable] = useState(NEW_ITEM_TAXABLE);
   const [baseTaxable, setBaseTaxable] = useState(NEW_ITEM_TAXABLE);
-  const baseTaxableRef = useRef(baseTaxable);
-  baseTaxableRef.current = baseTaxable;
+  // Since the drawer opened: whether the box was used, and whether the item was saved.
+  const taxableTouched = useRef(false);
+  const itemSaved = useRef(false);
   const [components, setComponents] = useState<ComponentDraft[]>([]);
   const [componentNames, setComponentNames] = useState<Record<string, string>>({});
   const [detailLoading, setDetailLoading] = useState(false);
@@ -229,10 +230,10 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       // A retry must not take back a price typed while the detail was missing.
       setPriceRows((rows) => (samePrices(rows, basePricesRef.current) ? detailPrices : rows));
       setBasePrices(detailPrices);
-      // The row of the list can be older than the item. A choice made meanwhile stays.
+      // The row of the list can be older than the item, and this answer older than a save.
       const storedTaxable = body.data.item?.taxable;
-      if (storedTaxable !== undefined) {
-        setTaxable((shown) => (shown === baseTaxableRef.current ? storedTaxable : shown));
+      if (storedTaxable !== undefined && !itemSaved.current) {
+        if (!taxableTouched.current) setTaxable(storedTaxable);
         setBaseTaxable(storedTaxable);
       }
       setDetailError(null);
@@ -246,6 +247,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   // ---- hydrate form when opened -------------------------------------------
   useEffect(() => {
     if (!open) return;
+    taxableTouched.current = false;
+    itemSaved.current = false;
     setCommittedId(null);
     setSaving(false);
     setEnrichment(null);
@@ -619,6 +622,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       // Remember the id so a component-step retry edits rather than re-creates.
       if (!editId) setCommittedId(savedId);
       setBaseTaxable(taxable);
+      itemSaved.current = true;
       // The item is stored now, whatever becomes of its prices and components.
       onSaved();
 
@@ -1016,7 +1020,10 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             <input
               type="checkbox"
               checked={taxable}
-              onChange={(e) => setTaxable(e.target.checked)}
+              onChange={(e) => {
+                taxableTouched.current = true;
+                setTaxable(e.target.checked);
+              }}
               aria-describedby="catalog-form-taxable-hint"
               className="h-4 w-4"
               data-testid="catalog-form-taxable"

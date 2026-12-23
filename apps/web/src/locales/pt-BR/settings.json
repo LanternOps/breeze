@@ -8505,7 +8505,8 @@
     "orgCard": {
       "title": "Esta organização",
       "description": "Uma concessão explícita. O modo sem supervisão permanece desativado até que tanto o limite do parceiro quanto esta opção permitam.",
-      "noOrgSelected": "Selecione uma organização para gerenciar suas configurações de criação de scripts."
+      "noOrgSelected": "Selecione uma organização para gerenciar suas configurações de criação de scripts.",
+      "notSavedAfterSwitch": "A organização foi trocada antes de as configurações serem salvas. Nada foi salvo."
     },
     "fields": {
       "proposingEnabled": "Permitir que a IA proponha scripts",

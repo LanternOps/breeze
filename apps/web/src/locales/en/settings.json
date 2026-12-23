@@ -8500,7 +8500,8 @@
     "orgCard": {
       "title": "This organization",
       "description": "An explicit grant. The unattended lane stays off until both the partner ceiling and this switch allow it.",
-      "noOrgSelected": "Select an organization to manage its script authoring settings."
+      "noOrgSelected": "Select an organization to manage its script authoring settings.",
+      "notSavedAfterSwitch": "The organization was changed before the settings were saved. Nothing was saved."
     },
     "fields": {
       "proposingEnabled": "Allow the AI to propose scripts",

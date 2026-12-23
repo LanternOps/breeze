@@ -563,23 +563,68 @@ describe('ScriptAuthoringPage', () => {
       expect(queryByText(/select an organization/i)).toBeNull();
     });
 
-    it('takes the form away when the read after a save fails', async () => {
+    it('keeps the edits of the same organization when the read after a partner save fails', async () => {
       mockRoutes({ partner: partnerGetBody(true) });
-      const { findByTestId, queryByTestId } = renderPage();
-      const save = await findByTestId('script-authoring-save');
+      const { findByTestId } = renderPage();
+      fireEvent.change(await findByTestId('script-max-per-hour'), { target: { value: '3' } });
       answerInTurn('/ai/script-policy', async () => jsonRes({}, 500));
-      fireEvent.click(save);
+      fireEvent.click(await findByTestId('script-partner-save'));
       await findByTestId('script-authoring-error');
-      expect(queryByTestId('script-authoring-save')).toBeNull();
+      expect(await findByTestId('script-max-per-hour')).toHaveValue(3);
     });
 
-    it('names the organization of the form in its save, whatever the header says by then', async () => {
-      mockRoutes({ partner: partnerGetBody(true) });
+    it('names the organization of the form in its read, its save and its reset', async () => {
+      mockRoutes({ partner: partnerGetBody(true), org: orgGetBody({ laneState: LANE_OPEN }) });
       const { findByTestId } = renderPage();
       fireEvent.click(await findByTestId('script-authoring-save'));
       await waitFor(() => expect(putCalls('/ai/script-policy')).toHaveLength(1));
-      const [, init] = fetchWithAuth.mock.calls.find(([, i]) => i?.method === 'PUT')!;
-      expect(init).toMatchObject({ orgIdOverride: 'org-1' });
+      fireEvent.click(await findByTestId('script-lane-reset'));
+      await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => u === '/ai/script-lane/reset')).toBe(true));
+      const calls = fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/ai/script-'));
+      for (const [, init] of calls) expect(init).toMatchObject({ orgIdOverride: 'org-1' });
+    });
+
+    /** Holds the PUT of `url` back until the returned function is called. */
+    const holdPut = (url: string, res: () => Response) => {
+      const base = fetchWithAuth.getMockImplementation()!;
+      let answer: (() => void) | undefined;
+      fetchWithAuth.mockImplementation((u: string, init?: RequestInit) =>
+        u === url && init?.method === 'PUT' ? new Promise((resolve) => { answer = () => resolve(res()); }) : base(u, init));
+      return async () => {
+        await waitFor(() => expect(answer).toBeDefined());
+        await act(async () => answer!());
+      };
+    };
+
+    it('reads the organization chosen by then when a partner save ends after the change', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const answer = holdPut('/partner/ai/script-policy', () => jsonRes({ policy: null }));
+      const { findByTestId, rerender } = renderPage();
+      fireEvent.click(await findByTestId('script-partner-save'));
+      answerInTurn('/ai/script-policy', async () => jsonRes({}, 500));
+      switchOrg(rerender, 'org-2');
+      await findByTestId('script-authoring-error');
+      await answer();
+      expect(await findByTestId('script-authoring-save')).toBeInTheDocument();
+      const reads = fetchWithAuth.mock.calls.filter(([u, i]) => u === '/ai/script-policy' && i?.method === undefined);
+      expect(reads.at(-1)![1]).toMatchObject({ orgIdOverride: 'org-2' });
+    });
+
+    it('opens no step-up for the next organization, and says that nothing was saved', async () => {
+      mockRoutes({ partner: partnerGetBody(true), usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      const answer = holdPut('/ai/script-policy', () => jsonRes(STEP_UP_403, 403));
+      let factor!: () => void;
+      answerInTurn('/users/me', () => new Promise((resolve) => { factor = () => resolve(jsonRes({ mfaMethod: 'totp' })); }));
+      const { findByTestId, queryByTestId, rerender } = renderPage();
+      fireEvent.click(await findByTestId('script-authoring-save'));
+      await answer();
+      await waitFor(() => expect(factor).toBeDefined());
+      switchOrg(rerender, 'org-2');
+      await act(async () => factor());
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: expect.stringMatching(/nothing was saved/i), type: 'warning' }));
+      await findByTestId('script-authoring-save');
+      expect(queryByTestId('script-org-stepup')).toBeNull();
+      expect(putCalls('/ai/script-policy')).toHaveLength(1);
     });
 
     it('does not save the values of the earlier one when it changes during the step-up', async () => {

@@ -262,8 +262,6 @@ export default function ScriptAuthoringPage() {
   // An answer for the organization chosen before must not fill the form of the current one.
   const orgReadSeq = useRef(0);
   const loadOrg = useCallback(async () => {
-    // A save that ends after a switch: the current organization is read already.
-    if (currentOrg.current !== orgId) return;
     const seq = ++orgReadSeq.current;
     if (formOrg.current !== orgId) clearOrg();
     if (!orgId) return;
@@ -272,7 +270,6 @@ export default function ScriptAuthoringPage() {
       const body = res.ok ? ((await res.json()) as OrgGetResponse) : null;
       if (seq !== orgReadSeq.current) return;
       if (!body) {
-        clearOrg();
         setError(stableT('scriptAuthoringPage.loadFailed'));
         return;
       }
@@ -284,7 +281,6 @@ export default function ScriptAuthoringPage() {
       setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
     } catch {
       if (seq !== orgReadSeq.current) return;
-      clearOrg();
       setError(stableT('scriptAuthoringPage.loadFailed'));
     }
   }, [orgId, clearOrg, stableT]);
@@ -326,6 +322,9 @@ export default function ScriptAuthoringPage() {
     await Promise.all([loadOrg(), loadPartner()]);
     if (seq === loadSeq.current) setLoading(false);
   }, [loadOrg, loadPartner]);
+  // For a save that ends after a switch: it reads the organization that is chosen by then.
+  const newestLoad = useRef(load);
+  newestLoad.current = load;
 
   useEffect(() => {
     void load();
@@ -406,6 +405,7 @@ export default function ScriptAuthoringPage() {
         ? scriptLaneWideningGrantResource(orgId, orgPolicy, values)
         : null;
     if (resource && !isEnabling && reauthTier === 'totp' && reauthCode.length === 0) return;
+    const notSaved = () => showToast({ message: t('scriptAuthoringPage.orgCard.notSavedAfterSwitch'), type: 'warning' });
     setOrgSaving(true);
     setOrgError(null);
     let stepUpGrant: string | undefined;
@@ -421,7 +421,10 @@ export default function ScriptAuthoringPage() {
           setReauthCode('');
           return;
         }
-        if (currentOrg.current !== orgId) return;
+        if (currentOrg.current !== orgId) {
+          notSaved();
+          return;
+        }
       }
       const body: Record<string, unknown> = {
         ...values,
@@ -447,12 +450,20 @@ export default function ScriptAuthoringPage() {
       await load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
-      if (currentOrg.current !== orgId) return;
+      if (currentOrg.current !== orgId) {
+        // Every other failure had its toast.
+        if (!stepUpGrant && isStepUpRequired(err)) notSaved();
+        return;
+      }
       // Only the FIRST grant-less 403 opens the prompt. A repeat one means the
       // page could not build a grant the server accepts (e.g. its copy of the
       // saved row is stale) — re-opening the same prompt would loop silently.
       if (!stepUpGrant && !isEnabling && !orgWideningStepUpOpen && isStepUpRequired(err)) {
-        await revealStepUp(() => setOrgWideningStepUpOpen(true), setOrgError);
+        const chosen = () => currentOrg.current === orgId;
+        await revealStepUp(
+          () => (chosen() ? setOrgWideningStepUpOpen(true) : notSaved()),
+          (message) => (chosen() ? setOrgError(message) : notSaved()),
+        );
         return;
       }
       if (isStepUpRequired(err) && !stepUpGrant) showToast({ message: t('scriptAuthoringPage.saveFailed'), type: 'error' });
@@ -510,7 +521,7 @@ export default function ScriptAuthoringPage() {
       });
       setPartnerCode('');
       setPartnerStepUpOpen(false);
-      await load();
+      await newestLoad.current();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       // Only the FIRST grant-less 403 opens the prompt; see handleOrgSave.
@@ -525,7 +536,7 @@ export default function ScriptAuthoringPage() {
     } finally {
       setPartnerSaving(false);
     }
-  }, [partnerDraft, partnerPolicy, partnerId, partnerStepUpOpen, reauthTier, partnerCode, mintLaneGrant, revealStepUp, load, t]);
+  }, [partnerDraft, partnerPolicy, partnerId, partnerStepUpOpen, reauthTier, partnerCode, mintLaneGrant, revealStepUp, t]);
 
   const handleReset = useCallback(async () => {
     if (!orgId) return;
@@ -536,6 +547,7 @@ export default function ScriptAuthoringPage() {
     // A passkey approver needs no typed input — the browser ceremony is the
     // proof — so that tier goes straight through.
     const tier = await ensureReauthTier();
+    if (currentOrg.current !== orgId) return;
     if (tier === 'totp' && resetCode.length === 0) {
       setResetStepUpOpen(true);
       return;
@@ -712,7 +724,7 @@ export default function ScriptAuthoringPage() {
           reauthTier={reauthTier}
           mintGrant={(resource, code) => mintLaneGrant(resource, code, 'ai_partner_mcp_proposal_ceiling')}
           revealStepUp={revealStepUp}
-          onSaved={load}
+          onSaved={() => newestLoad.current()}
         />
       )}
 

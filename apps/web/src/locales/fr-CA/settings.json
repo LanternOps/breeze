@@ -8505,7 +8505,8 @@
     "orgCard": {
       "title": "Cette organisation",
       "description": "Une autorisation explicite. La voie non supervisée reste désactivée tant que le plafond du partenaire et cet interrupteur ne l'autorisent pas tous les deux.",
-      "noOrgSelected": "Sélectionnez une organisation pour gérer ses paramètres de rédaction de scripts."
+      "noOrgSelected": "Sélectionnez une organisation pour gérer ses paramètres de rédaction de scripts.",
+      "notSavedAfterSwitch": "L’organisation a été changée avant l’enregistrement des paramètres. Rien n’a été enregistré."
     },
     "fields": {
       "proposingEnabled": "Autoriser l'IA à proposer des scripts",

@@ -380,6 +380,36 @@ describe('InlineEntityPicker finds what the rows show', () => {
     expect(screen.queryByTestId('inline-entity-picker-partial')).toBeNull();
   });
 
+  it('still asks the server when the list moved and pages of it are not read', async () => {
+    const before = rowsOf(210, 'Tool');
+    listRoute(before);
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Tool 1');
+    // Eight rows of the first page are deleted: 202 are left, and two pages of them are read again.
+    listRoute(before.slice(8));
+    fireEvent.click(screen.getByTestId('inline-entity-picker-more'));
+    await waitFor(() => expect(screen.getByTestId('inline-entity-picker-partial')).toHaveTextContent('Shows 200 of 202'));
+    type('Tool 210');
+    expect(await screen.findByText('Tool 210')).toBeInTheDocument();
+  });
+
+  it('gives no count when a page of the search failed that could change it', async () => {
+    listRoute(rowsOf(350, 'chrome'));
+    const base = m.fetchWithAuth.getMockImplementation()!;
+    m.fetchWithAuth.mockImplementation((url: string) =>
+      url.includes('search=') && url.includes('page=2') ? Promise.resolve(json({}, 500)) : base(url));
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('chrome 1');
+    fireEvent.click(screen.getByTestId('inline-entity-picker-more'));
+    await screen.findByText('chrome 200');
+    type('chrome');
+    expect(await screen.findByTestId('inline-entity-picker-error-retry')).toBeInTheDocument();
+    expect(listed()).toHaveLength(200);
+    expect(screen.queryByTestId('inline-entity-picker-partial')).toBeNull();
+  });
+
   it('counts right after more pages of the list were read than of the search', async () => {
     listRoute(rowsOf(350, 'chrome'));
     mount();

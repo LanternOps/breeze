@@ -46,24 +46,27 @@ export default function FleetTimeSyncReport() {
   // The organization of the header; undefined until the store knows it.
   const previousOrg = useRef<string | null | undefined>(undefined);
   const change = (patch: Partial<FleetState>) => {
-    const next = { ...state, ...patch };
+    // The address names its organization, so that its filters are not taken for those of another.
+    const next = { ...state, orgId: org, ...patch };
     setState(next);
     window.location.hash = fleetHash(next);
   };
   useEffect(() => {
     // Until the store is filled, "no organization" says nothing.
     if (previousOrg.current === undefined && !currentOrgId && !allOrgs) return;
-    const known = previousOrg.current;
+    // The first organization that is known is no switch.
+    const switched = previousOrg.current !== undefined && previousOrg.current !== currentOrgId;
     previousOrg.current = currentOrgId;
-    if (known === currentOrgId) return;
     // The address, not `state`: at the first run, `state` does not hold it yet.
     const address = readFleetHash(window.location.hash.replace(/^#/, ''));
-    // The first organization is no switch, unless the address was made for another one.
-    if (known === undefined && (!currentOrgId || !address.orgId || address.orgId === currentOrgId)) return;
+    const foreign = !!currentOrgId && !!address.orgId && address.orgId !== currentOrgId;
+    if (!switched && !foreign) return;
     const next = { ...address, orgId: currentOrgId ?? '', siteId: '', domain: '', page: 1 };
     setState(next);
-    window.location.hash = fleetHash(next);
-  }, [currentOrgId, allOrgs, setState]);
+    // In place of the entry, or Back would bring the filters of the other organization back.
+    window.history.replaceState(window.history.state, '', `#${fleetHash(next)}`);
+    // `state.orgId`: Back and Forward can bring an address of another organization.
+  }, [currentOrgId, allOrgs, state.orgId, setState]);
   useEffect(() => {
     const end = new Date();
     setTo(localDateInputValue(end));

@@ -8505,7 +8505,8 @@
     "orgCard": {
       "title": "Questa organizzazione",
       "description": "Un'autorizzazione esplicita. La modalità non presidiata resta disattivata finché sia il limite del partner sia questo interruttore non lo consentono.",
-      "noOrgSelected": "Seleziona un'organizzazione per gestirne le impostazioni di creazione script."
+      "noOrgSelected": "Seleziona un'organizzazione per gestirne le impostazioni di creazione script.",
+      "notSavedAfterSwitch": "L’organizzazione è stata cambiata prima del salvataggio delle impostazioni. Non è stato salvato nulla."
     },
     "fields": {
       "proposingEnabled": "Consenti all'IA di proporre script",

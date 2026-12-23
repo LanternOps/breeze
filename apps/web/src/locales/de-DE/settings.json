@@ -8505,7 +8505,8 @@
     "orgCard": {
       "title": "Diese Organisation",
       "description": "Eine ausdrückliche Freigabe. Die unbeaufsichtigte Ausführung bleibt deaktiviert, bis sowohl die Partner-Obergrenze als auch dieser Schalter es erlauben.",
-      "noOrgSelected": "Wählen Sie eine Organisation aus, um deren Einstellungen für die Skripterstellung zu verwalten."
+      "noOrgSelected": "Wählen Sie eine Organisation aus, um deren Einstellungen für die Skripterstellung zu verwalten.",
+      "notSavedAfterSwitch": "Die Organisation wurde gewechselt, bevor die Einstellungen gespeichert waren. Es wurde nichts gespeichert."
     },
     "fields": {
       "proposingEnabled": "Der KI erlauben, Skripte vorzuschlagen",

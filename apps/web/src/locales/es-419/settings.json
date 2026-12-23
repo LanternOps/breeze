@@ -8505,7 +8505,8 @@
     "orgCard": {
       "title": "Esta organización",
       "description": "Una autorización explícita. La ejecución sin supervisión permanece desactivada hasta que tanto el límite del partner como este interruptor lo permitan.",
-      "noOrgSelected": "Seleccione una organización para administrar su configuración de creación de scripts."
+      "noOrgSelected": "Seleccione una organización para administrar su configuración de creación de scripts.",
+      "notSavedAfterSwitch": "Se cambió de organización antes de guardar la configuración. No se guardó nada."
     },
     "fields": {
       "proposingEnabled": "Permitir que la IA proponga scripts",
