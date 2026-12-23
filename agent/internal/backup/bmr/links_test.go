@@ -14,6 +14,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
 // linkFile is one manifest entry: content for a file, link for a symlink,
@@ -23,6 +24,12 @@ type linkFile struct{ path, content, link string }
 // recoverLinks stores a snapshot with entries in the given order and runs a
 // whole recovery of it.
 func recoverLinks(t *testing.T, attested bool, targets map[string]string, junctions []backup.SnapshotJunction, entries ...linkFile) *RecoveryResult {
+	t.Helper()
+	return recoverLinksFrom(t, attested, targets, junctions, func(p providers.BackupProvider) providers.BackupProvider { return p }, entries...)
+}
+
+// recoverLinksFrom is recoverLinks with a provider around the store.
+func recoverLinksFrom(t *testing.T, attested bool, targets map[string]string, junctions []backup.SnapshotJunction, around func(providers.BackupProvider) providers.BackupProvider, entries ...linkFile) *RecoveryResult {
 	t.Helper()
 	const id = "snap-links"
 	fx := &recoveryFixture{baseDir: t.TempDir(), snapshotID: id}
@@ -54,7 +61,7 @@ func recoverLinks(t *testing.T, attested bool, targets map[string]string, juncti
 	orig := newRestorerFunc
 	newRestorerFunc = func() Restorer { return &fakeStateRestorer{} }
 	t.Cleanup(func() { newRestorerFunc = orig })
-	res, err := RunRecoveryContext(context.Background(), cfg, fx.provider)
+	res, err := RunRecoveryContext(context.Background(), cfg, around(fx.provider))
 	if err != nil {
 		t.Fatalf("recovery: %v (%+v)", err, res)
 	}

@@ -26,6 +26,9 @@ type recoveryLinks struct {
 	each func(visit func(l recordedLink) error) error
 	// carriers holds the links that carry the content below them.
 	carriers map[string]*carrier
+	// pending holds the links not in place yet, by where they belong. nil
+	// means unknown (findPending).
+	pending map[string]*recordedLink
 	// standing maps the destination of every link that gives way, or may, to
 	// where the recorded link leads. Such a link can already be on the disk.
 	standing map[string]string
@@ -230,6 +233,20 @@ func (r *recoveryLinks) leftOut(f manifestFile) bool {
 	return ok && r.gone(e, rt.path, restoreSourcePath(f))
 }
 
+// keepsJunction reports whether the junction a stood in its place or was put
+// there with its content.
+func (r *recoveryLinks) keepsJunction(a junctionAction) bool {
+	if r == nil {
+		return false
+	}
+	c := r.carriers[r.key(a.base+a.relative)]
+	if c == nil || c.state != carries {
+		return false
+	}
+	info, err := os.Lstat(c.dest)
+	return err == nil && c.stands(info)
+}
+
 // leftOutJunction reports whether the junction a gives way to content.
 func (r *recoveryLinks) leftOutJunction(a junctionAction) bool {
 	if r == nil {
@@ -291,8 +308,8 @@ func (r *recoveryLinks) notes() []string {
 
 // wrongLink returns a link that already stands on the disk where this
 // recovery puts content instead, at or above target, and that would carry
-// the write to another place. In place, the link the backup recorded is
-// fine. A mapped destination has no link of its own.
+// the write to another place. In place, a link to the folder the backup
+// recorded is fine. A mapped destination has no link of its own.
 func (r *recoveryLinks) wrongLink(target, kind string, mapped bool) (string, bool) {
 	if r == nil || len(r.standing) == 0 {
 		return "", false
@@ -312,7 +329,7 @@ func (r *recoveryLinks) wrongLink(target, kind string, mapped bool) (string, boo
 			continue
 		}
 		leads, err := os.Readlink(cur)
-		if mapped || err != nil || !sameHostPath(linkDestination(cur, leads), recorded) {
+		if mapped || err != nil || !sameHostPath(linkDestination(cur, leads), recorded) && !sameFolder(linkDestination(cur, leads), recorded) {
 			return cur, true
 		}
 	}
@@ -376,4 +393,15 @@ func sameHostPath(a, b string) bool {
 		return strings.EqualFold(a, b)
 	}
 	return a == b
+}
+
+// sameFolder reports whether two paths lead to one folder, for example
+// because they differ only by case.
+func sameFolder(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && x.IsDir() && os.SameFile(x, y)
 }

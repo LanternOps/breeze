@@ -2,12 +2,14 @@ package bmr
 
 import (
 	"errors"
+	"fmt"
 	"iter"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/breeze-rmm/agent/internal/backup/integrity"
 )
 
 // carrier is a link that a recovery in place restores before the content
@@ -17,18 +19,25 @@ import (
 // links that belong to them, then the content below one carrier, and so on.
 // Neither the order of the entries in the snapshot nor what stood on the
 // machine changes the result.
+//
+// A link gives way to an ordinary folder only if it can never carry: it
+// loops, leads to a file, or cannot be put at its path. If only its folder
+// is missing and cannot be created, a volume may be away. Then the link
+// stays, and its content fails and is reported. A folder in its place would
+// hide what the volume holds.
 type carrier struct {
 	recordedLink
 	// spelling is the path of the link as the content below it spells it.
 	spelling string
 	state    carrierState
+	never    bool // it loops or leads to a file
 }
 
 type carrierState byte
 
 const (
 	notReached carrierState = iota
-	carries                 // the link stands and leads to a folder
+	carries                 // the link stands, and the content goes through it
 	gaveWay                 // the content goes into an ordinary folder
 )
 
@@ -150,12 +159,15 @@ func (r *recoveryLinks) depth(path string) int {
 // carry. last is true when no carrier lies deeper.
 func (r *recoveryLinks) raise(layer int) (last bool) {
 	last = true
+	r.pending = nil
 	var standing []*carrier
 	for _, c := range r.carriers {
 		switch n := r.depth(c.dest); {
 		case n > layer:
 			last = false
 		case n < layer:
+		case r.refused(c.dest):
+			c.state = carries // The link and its content are refused in their turn.
 		case c.create() != nil:
 			r.giveWay(c)
 		case !c.meetsContent():
@@ -164,46 +176,76 @@ func (r *recoveryLinks) raise(layer int) (last bool) {
 			standing = append(standing, c)
 		}
 	}
-	// One link can lead through another, which must reach its folder first.
-	for progress := true; progress; {
-		progress = false
+	slices.SortFunc(standing, func(a, b *carrier) int { return strings.Compare(a.dest, b.dest) })
+	for len(standing) > 0 {
+		// One link can lead through another, which must reach its folder
+		// first.
+		for progress := true; progress; {
+			progress = false
+			standing = slices.DeleteFunc(standing, func(c *carrier) bool {
+				if c.never = false; !r.leadsToFolder(c) {
+					return false
+				}
+				c.state, progress = carries, true
+				return true
+			})
+		}
+		// A link that gives way becomes a folder, which another can lead to.
+		before := len(standing)
 		standing = slices.DeleteFunc(standing, func(c *carrier) bool {
-			if !c.leadsToFolder() {
-				return false
+			if c.never {
+				r.giveWay(c)
 			}
-			c.state, progress = carries, true
-			return true
+			return c.never
 		})
+		if len(standing) == before {
+			break
+		}
 	}
 	for _, c := range standing {
-		r.giveWay(c)
+		c.state = carries
 	}
 	return last
 }
 
+// refused reports whether the ordinary path refuses every entry at dest, so
+// that nothing there may change.
+func (r *recoveryLinks) refused(dest string) bool {
+	if recoverHostGOOS == "windows" && windowsRestorePathError(dest) != nil {
+		return true
+	}
+	_, wrong := r.wrongLink(dest, "symlink", false)
+	return wrong
+}
+
 // create puts the link at its path: over another link, a file or an empty
-// folder, never over a folder with content.
-func (c *carrier) create() error {
-	if info, err := os.Lstat(c.dest); err == nil && info.Mode()&os.ModeIrregular != 0 && !isLink(c.dest, info) {
+// folder, never over a folder with content. A link that is there already is
+// not touched.
+func (l *recordedLink) create() error {
+	info, err := os.Lstat(l.dest)
+	if err == nil && l.stands(info) {
+		return nil
+	}
+	if err == nil && info.Mode()&os.ModeIrregular != 0 && !isLink(l.dest, info) {
 		return errors.New("a volume or another special folder stands there")
 	}
-	if c.junction == nil {
-		return restoreContentlessEntry(c.dest, *c.file)
+	if l.junction == nil {
+		return restoreContentlessEntry(l.dest, *l.file)
 	}
-	if info, err := os.Lstat(c.dest); err == nil && !c.stands(info) && (info.IsDir() || isLink(c.dest, info)) {
-		if err := os.Remove(c.dest); err != nil {
+	if err == nil && (info.IsDir() || isLink(l.dest, info)) {
+		if err := os.Remove(l.dest); err != nil {
 			return err
 		}
 	}
-	a := c.junction
-	_, err := installJunctionFn(a.base, a.relative, a.target, a.winAttrs)
+	a := l.junction
+	_, err = installJunctionFn(a.base, a.relative, a.target, a.winAttrs)
 	return err
 }
 
-// stands reports whether the recorded junction is already there.
-func (c *carrier) stands(info os.FileInfo) bool {
-	leads, err := os.Readlink(c.dest)
-	return err == nil && isLink(c.dest, info) && sameHostPath(linkDestination(c.dest, leads), linkDestination(c.dest, c.target))
+// stands reports whether the recorded link is already there.
+func (l *recordedLink) stands(info os.FileInfo) bool {
+	leads, err := os.Readlink(l.dest)
+	return err == nil && isLink(l.dest, info) && sameHostPath(linkDestination(l.dest, leads), linkDestination(l.dest, l.target))
 }
 
 // meetsContent reports whether the content below the link's path, as it is
@@ -231,49 +273,172 @@ func (r *recoveryLinks) giveWay(c *carrier) {
 	}
 }
 
+// leadsToFolder reports whether the link leads to a folder, and creates the
+// folder if only that is missing. It sets c.never when the link can never
+// lead to one.
+func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
+	place, followErr := follow(c.dest, r.putLinkAt)
+	info, err := os.Stat(c.dest)
+	if err != nil {
+		switch {
+		case errors.Is(followErr, errLinkLoop):
+			c.never = true
+			return false
+		case followErr != nil,
+			recoverHostGOOS == "windows" && windowsRestorePathError(place) != nil,
+			mkdirAllFn(place, 0o750) != nil:
+			return false
+		}
+		if info, err = os.Stat(c.dest); err != nil {
+			return false
+		}
+	}
+	if !info.IsDir() {
+		c.never = true
+		return false
+	}
+	return c.junction != nil || linkOpensFolder(c.dest) || c.remake() == nil
+}
+
+// remake creates the symlink anew now that it leads to a folder: Windows
+// fixes at its creation whether a link does. The old one stays until the new
+// one is there.
+func (c *carrier) remake() error {
+	aside, err := integrity.StagingPath(filepath.Dir(c.dest))
+	if err != nil {
+		return err
+	}
+	if err := symlinkFile(c.target, aside); err != nil {
+		return err
+	}
+	if err := os.Remove(c.dest); err != nil {
+		_ = os.Remove(aside)
+		return err
+	}
+	return os.Rename(aside, c.dest)
+}
+
+// putLinkAt puts the recorded link that belongs at place there, if one does
+// and is still missing: no folder may take its place. Its own turn comes
+// later and finds it done.
+func (r *recoveryLinks) putLinkAt(place string) error {
+	if r.pending == nil {
+		r.findPending()
+	}
+	l := r.pending[r.key(place)]
+	if l == nil {
+		return nil
+	}
+	if info, err := os.Lstat(l.dest); err == nil && l.stands(info) {
+		return nil // Put there since.
+	}
+	if r.refused(l.dest) {
+		return fmt.Errorf("the link at %s is refused", l.dest)
+	}
+	err := mkdirAllFn(filepath.Dir(place), 0o750)
+	if err == nil {
+		err = l.create()
+	}
+	if err != nil {
+		if info, statErr := os.Lstat(place); statErr == nil && !isLink(place, info) {
+			return nil // Something else stands there and stays.
+		}
+		return err
+	}
+	r.pending = nil // Other links can lie behind this one.
+	return nil
+}
+
+// findPending lists the recorded links that are not in place yet, by the
+// place where each really belongs.
+func (r *recoveryLinks) findPending() {
+	r.pending = map[string]*recordedLink{}
+	folders := map[string]string{}
+	_ = r.each(func(l recordedLink) error {
+		if l.mapped {
+			return nil
+		}
+		if c := r.carriers[r.key(l.dest)]; c != nil && c.state == gaveWay {
+			return nil
+		} else if c == nil {
+			if certain, possible, _ := r.found.Lookup(l.Group, l.Path); certain || possible {
+				return nil // A file belongs there, or can.
+			}
+		}
+		if info, err := os.Lstat(l.dest); err == nil && l.stands(info) {
+			return nil
+		}
+		parent := filepath.Dir(filepath.Clean(l.dest))
+		folder, known := folders[parent]
+		if !known {
+			folder, _ = follow(parent, nil) // As far as it goes.
+			folders[parent] = folder
+		}
+		r.pending[r.key(filepath.Join(folder, filepath.Base(l.dest)))] = &l
+		return nil
+	})
+}
+
 // maxLinkHops bounds a chain of links, as the system does.
 const maxLinkHops = 40
 
-// leadsToFolder reports whether the link leads to a folder, and creates the
-// folder if only that is missing.
-func (c *carrier) leadsToFolder() bool {
-	path := c.dest
-	for range maxLinkHops {
-		info, err := os.Lstat(path)
-		if os.IsNotExist(err) {
-			if os.MkdirAll(path, 0o750) != nil {
-				return false
+var errLinkLoop = errors.New("the links lead in a circle")
+
+// follow returns the place that path really names, also when it or folders on
+// the way are missing. It goes name by name, so a mounted volume counts as a
+// folder. at, if not nil, is called for every place on the way before it is
+// looked at.
+func follow(path string, at func(place string) error) (string, error) {
+	separator := string(filepath.Separator)
+	split := func(p string) (string, []string) {
+		volume := filepath.VolumeName(p)
+		return volume + separator, strings.Split(p[len(volume):], separator)
+	}
+	place, names := split(path)
+	for hops := 0; len(names) > 0; {
+		name := names[0]
+		names = names[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			place = filepath.Dir(place)
+			continue
+		}
+		next := filepath.Join(place, name)
+		if at != nil {
+			if err := at(next); err != nil {
+				return next, err
 			}
-			break
 		}
-		if err != nil {
-			return false
-		}
-		if !isLink(path, info) {
-			break
-		}
-		target, err := os.Readlink(path)
-		if err != nil {
-			return false
-		}
-		if !filepath.IsAbs(target) {
-			// Relative to the real folder of the link, not to its name.
-			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+		info, err := os.Lstat(next)
+		switch {
+		case os.IsNotExist(err):
+		case err != nil:
+			return next, err
+		case isLink(next, info):
+			if hops++; hops > maxLinkHops {
+				return next, errLinkLoop
+			}
+			target, err := os.Readlink(next)
 			if err != nil {
-				return false
+				return next, err
 			}
-			target = filepath.Join(dir, target)
+			target = filepath.FromSlash(target)
+			if filepath.IsAbs(target) {
+				var more []string
+				place, more = split(target)
+				names = append(more, names...)
+			} else {
+				names = append(strings.Split(target, separator), names...)
+			}
+			continue
+		case info.Mode().IsRegular() && len(names) > 0:
+			return next, fmt.Errorf("%s is a file", next)
 		}
-		path = target
+		place = next
 	}
-	if runtime.GOOS == "windows" && c.junction == nil {
-		// Windows fixes at its creation whether a link leads to a folder.
-		if os.Remove(c.dest) != nil || c.create() != nil {
-			return false
-		}
-	}
-	info, err := os.Stat(c.dest)
-	return err == nil && info.IsDir()
+	return place, nil
 }
 
 // isLink reports whether path is a symlink or junction. A volume mount

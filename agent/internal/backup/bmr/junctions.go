@@ -290,6 +290,10 @@ func (jp *junctionPlan) install(ctx context.Context) junctionOutcome {
 		if jp.links.leftOutJunction(a) {
 			continue
 		}
+		if jp.links.keepsJunction(a) {
+			out.restored++
+			continue
+		}
 		if a.walkRelative != "" {
 			err := reparseWalkFn(a.walkBase, a.walkRelative)
 			switch {

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
@@ -43,6 +44,7 @@ const (
 // applyArtifactMetadata (system-state artifacts) — see its doc comment for
 // why ownership is best-effort (EPERM is common when not running as root).
 var (
+	mkdirAllFn  = os.MkdirAll
 	chmodFile   = os.Chmod
 	chtimesFile = os.Chtimes
 	// applyWinAttrsFile reapplies the manifest's captured Windows file
@@ -1178,11 +1180,21 @@ func restoreFiles(
 
 	// addRefusal records an entry that failed for a local reason: a place
 	// that may not or cannot be written. It counts as a failed file, but the
-	// circuit breaker is for a server that no longer answers.
+	// circuit breaker is for a server that no longer answers, or a full disk.
 	addRefusal := func(format string, args ...any) {
 		inARow := consecutiveFailures
 		addFailure(format, args...)
 		consecutiveFailures = inARow
+	}
+	// addLocalFailure records why nothing could be created for an entry, and
+	// reports whether the recovery stops: a full disk will not take the rest.
+	addLocalFailure := func(err error, format string, args ...any) (stop bool) {
+		if !extsort.IsFull(err) {
+			addRefusal(format, args...)
+			return false
+		}
+		addFailure(format, args...)
+		return consecutiveFailures >= maxConsecutiveDownloadFailures
 	}
 
 	// addFidelityFailure records a post-restore metadata (chmod/chtimes)
@@ -1300,7 +1312,10 @@ func restoreFiles(
 		// below).
 		if !file.HasContent() {
 			if err := restoreContentlessEntry(targetPath, file); err != nil {
-				addRefusal("recreate failed for %s: %s", origPath, err.Error())
+				if addLocalFailure(err, "recreate failed for %s: %s", origPath, err.Error()) {
+					breakerTripped = true
+					break
+				}
 				continue
 			}
 			consecutiveFailures = 0
@@ -1309,8 +1324,11 @@ func restoreFiles(
 		}
 
 		dir := filepath.Dir(targetPath)
-		if mkErr := os.MkdirAll(dir, 0o750); mkErr != nil {
-			addRefusal("mkdir failed for %s: %s", dir, mkErr.Error())
+		if mkErr := mkdirAllFn(dir, 0o750); mkErr != nil {
+			if addLocalFailure(mkErr, "mkdir failed for %s: %s", dir, mkErr.Error()) {
+				breakerTripped = true
+				break
+			}
 			continue
 		}
 
@@ -1479,8 +1497,11 @@ func restoreFiles(
 
 // isLocalFailure reports whether err says that the file at targetPath, or its
 // staging file, could not be opened or put in place: a file in use or a
-// missing permission, not a server that no longer answers.
+// missing permission, not a server that no longer answers, nor a full disk.
 func isLocalFailure(err error, targetPath string) bool {
+	if extsort.IsFull(err) {
+		return false
+	}
 	if pathErr, ok := errors.AsType[*os.PathError](err); ok && (pathErr.Op == "open" || pathErr.Op == "create") {
 		return pathErr.Path == targetPath ||
 			filepath.Dir(pathErr.Path) == filepath.Dir(targetPath) && strings.HasPrefix(filepath.Base(pathErr.Path), integrity.StagingPrefix)
@@ -1637,7 +1658,7 @@ func symlinkAncestorBase(origPath, targetPath string) string {
 func restoreContentlessEntry(targetPath string, file manifestFile) error {
 	switch file.Kind {
 	case "symlink":
-		if mkErr := os.MkdirAll(filepath.Dir(targetPath), 0o750); mkErr != nil {
+		if mkErr := mkdirAllFn(filepath.Dir(targetPath), 0o750); mkErr != nil {
 			return mkErr
 		}
 		if existing, statErr := os.Lstat(targetPath); statErr == nil {
@@ -1662,7 +1683,7 @@ func restoreContentlessEntry(targetPath string, file manifestFile) error {
 				return nil
 			}
 		}
-		if mkErr := os.MkdirAll(targetPath, 0o750); mkErr != nil {
+		if mkErr := mkdirAllFn(targetPath, 0o750); mkErr != nil {
 			return mkErr
 		}
 		if file.ModeBits != 0 {

@@ -631,6 +631,23 @@ func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string, ma
 		req.URL = requestURL
 	}
 
+	// Opened before the request: a file that cannot be opened here costs the
+	// server nothing. What it holds stays until the answer is there.
+	file, created, err := openDownloadTarget(localPath)
+	if err != nil {
+		return fmt.Errorf("bmr: create local destination file: %w", err)
+	}
+	answered := false
+	defer func() {
+		if answered {
+			return
+		}
+		_ = file.Close()
+		if created {
+			_ = os.Remove(localPath)
+		}
+	}()
+
 	resp, err := noAuthRedirectClient.Do(req)
 	if err != nil {
 		return &downloadTransportError{stage: "request", cause: err}
@@ -656,9 +673,12 @@ func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string, ma
 		return statusErr
 	}
 
-	file, err := os.Create(localPath)
-	if err != nil {
-		return fmt.Errorf("bmr: create local destination file: %w", err)
+	answered = true
+	if !created {
+		if err := file.Truncate(0); err != nil {
+			_ = file.Close()
+			return fmt.Errorf("bmr: empty local destination file: %w", err)
+		}
 	}
 	// Report each chunk to a download-progress callback on p.ctx, if any:
 	// the bare_metal_rebuild helper's stall watchdog counts body bytes as
@@ -692,6 +712,17 @@ func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string, ma
 		return fmt.Errorf("bmr: close downloaded file: %w", closeErr)
 	}
 	return nil
+}
+
+// openDownloadTarget opens path for writing and leaves what it holds. created
+// reports that nothing was there.
+func openDownloadTarget(path string) (file *os.File, created bool, err error) {
+	file, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	if err == nil || !os.IsExist(err) {
+		return file, err == nil, err
+	}
+	file, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o666)
+	return file, false, err
 }
 
 func formatRecoveryTokenHeader(format, token string) string {
