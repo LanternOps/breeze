@@ -24,6 +24,7 @@ import {
 } from './desktopWs';
 import { handleTunnelDataFromAgent, isTunnelOwnedByAgent, registerTunnelOwnership } from './tunnelWs';
 import {
+  endTunnelWithoutViewer,
   noteTunnelAgentDisconnected,
   noteTunnelAgentReconnected,
   releaseTunnelRelayState,
@@ -189,7 +190,8 @@ import {
   loadTrustState,
   partnerIdForDevice,
 } from '../services/partnerTrust';
-import { checkAgentWsMessageBudget } from '../services/agentWsMessageBudget';
+import { checkAgentWsMessageBudget, checkAgentWsTunnelBudget, readTunnelFrame, rememberTunnelOverLimit } from '../services/agentWsMessageBudget';
+import { teardownDisconnectedTunnels } from '../services/remoteSessionTeardown';
 import {
   agentIceCandidateMessageSchema,
   appendAgentIceCandidate,
@@ -315,6 +317,29 @@ async function isEndedTunnelOfDevice(tunnelId: string, authenticatedDeviceId: st
       .limit(1)
   );
   return row !== undefined && !(OPEN_TUNNEL_STATUSES as readonly string[]).includes(row.status);
+}
+
+const TUNNEL_OVER_BUDGET_REASON =
+  'The device sent more data than the server accepts for one session. Start the session again.';
+
+/**
+ * End a tunnel whose agent sent more than its lane takes: a piece was refused,
+ * and a stream with a gap is of no use. The reason goes on the row first, so the
+ * teardown, which closes the viewer and the agent's side, does not write its own.
+ */
+async function endTunnelOverBudget(tunnelId: string, authenticatedDeviceId: string): Promise<void> {
+  rememberTunnelOverLimit(tunnelId);
+  if (await endTunnelWithoutViewer(tunnelId, TUNNEL_OVER_BUDGET_REASON)) return;
+  try {
+    await updateTunnelSessionForAuthenticatedDevice(tunnelId, authenticatedDeviceId, {
+      status: 'disconnected',
+      endedAt: new Date(),
+      errorMessage: TUNNEL_OVER_BUDGET_REASON,
+    }, FIRST_VERDICT_ONLY);
+  } catch (err) {
+    console.error(`[AgentWs] Failed to record why tunnel ${tunnelId} ended:`, err);
+  }
+  await teardownDisconnectedTunnels([{ id: tunnelId, type: 'tunnel', deviceId: authenticatedDeviceId }]);
 }
 
 function extractDesktopSessionId(commandId: string, prefix: 'desk-disconnect-' | 'desk-clipsum-' | 'desk-userend-'): string | null {
@@ -3970,7 +3995,12 @@ function buildAgentWsHandlers(
         const rawFrameText = typeof event.data === 'string' ? event.data : null;
         const terminalMessageType = rawFrameText ? sniffTerminalMessageType(rawFrameText) : null;
         const budgetKind = terminalMessageType ?? 'general';
-        const budgetVerdict = checkAgentWsMessageBudget(ws, agentId, Date.now(), budgetKind);
+        // The data of a tunnel the agent owns has a lane of its own as well.
+        const tunnelFrame = readTunnelFrame(event.data);
+        const budgetVerdict = tunnelFrame
+          ? checkAgentWsTunnelBudget(ws, agentId, tunnelFrame, isTunnelOwnedByAgent(tunnelFrame.tunnelId, agentId))
+          : checkAgentWsMessageBudget(ws, agentId, Date.now(), budgetKind);
+        if (budgetVerdict === 'late') return;
         if (budgetVerdict === 'close') {
           if (terminalMessageType) {
             // Sustained abuse dressed up as terminal-status frames is still
@@ -4015,6 +4045,10 @@ function buildAgentWsHandlers(
         // This is deliberately the first frame operation: stale oversized or
         // malformed input must not allocate/convert/parse, log, or reach a sink.
         if (!(await reauthorizeCredentialGeneration(ws))) return;
+        if (budgetVerdict === 'end') {
+          if (tunnelFrame) await endTunnelOverBudget(tunnelFrame.tunnelId, agentDb.deviceId);
+          return;
+        }
 
         // Binary fast-path for desktop frames: [0x02][36-byte sessionId][JPEG data]
         if (event.data instanceof ArrayBuffer || Buffer.isBuffer(event.data)) {
