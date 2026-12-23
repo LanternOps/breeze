@@ -73,7 +73,7 @@ describe('InlineEntityPicker when its list holds only a part', () => {
 
 /** A stand-in for a list route: pages of 100, and a search when the route has one. */
 const rowsOf = (total: number, name: string) => Array.from({ length: total }, (_, i) => ({ id: `r${i + 1}`, name: `${name} ${i + 1}` }));
-const listRoute = (all: { id: string; name: string }[], fail?: (url: string) => boolean) =>
+const listRoute = (all: { id: string; name: string; description?: string }[], fail?: (url: string) => boolean) =>
   m.fetchWithAuth.mockImplementation(async (url: string) => {
     if (fail?.(url)) return json({}, 500);
     const q = new URLSearchParams(url.split('?')[1]);
