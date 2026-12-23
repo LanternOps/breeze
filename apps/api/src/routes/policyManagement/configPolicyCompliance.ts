@@ -113,17 +113,17 @@ export async function configPolicyCompliance(request: ComplianceRequest) {
     .select({
       id: configPolicyEffectiveFeatureLinks.id,
       inherited: configPolicyEffectiveFeatureLinks.inherited,
-      rules: sql<number>`count(${configPolicyComplianceRules.id})`,
+      // The outer id is spelled out: in a select list of one table Drizzle
+      // leaves the table off, and `id` would then be the rule's own.
+      hasRules: sql<boolean>`exists (
+        select 1 from ${configPolicyComplianceRules} r
+        where r.feature_link_id = config_policy_effective_feature_links.id
+      )`,
     })
     .from(configPolicyEffectiveFeatureLinks)
-    .leftJoin(
-      configPolicyComplianceRules,
-      eq(configPolicyComplianceRules.featureLinkId, configPolicyEffectiveFeatureLinks.id)
-    )
-    .where(eq(configPolicyEffectiveFeatureLinks.configPolicyId, id))
-    .groupBy(configPolicyEffectiveFeatureLinks.id, configPolicyEffectiveFeatureLinks.inherited);
+    .where(eq(configPolicyEffectiveFeatureLinks.configPolicyId, id));
   const featureLinkIds = featureLinks.map((link) => link.id);
-  const ruleLinks = featureLinks.filter((link) => Number(link.rules) > 0);
+  const ruleLinks = featureLinks.filter((link) => link.hasRules);
 
   const answer = (
     results: Pick<ReturnType<typeof buildComplianceSummary>, 'total' | 'compliant' | 'nonCompliant' | 'unknown'>,
