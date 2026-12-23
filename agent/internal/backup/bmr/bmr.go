@@ -1741,7 +1741,7 @@ func recreateSymlink(linkTarget, targetPath string, create func(target, path str
 	}
 	if existing, err := os.Lstat(targetPath); err == nil {
 		if existing.Mode()&os.ModeSymlink != 0 {
-			if cur, err := os.Readlink(targetPath); err == nil && cur == linkTarget {
+			if cur, err := os.Readlink(targetPath); err == nil && cur == filepath.FromSlash(linkTarget) { // As os.Symlink writes it.
 				return nil // already correct (resume / idempotent replay)
 			}
 		}

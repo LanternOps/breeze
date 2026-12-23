@@ -32,6 +32,9 @@ func setSecurity(t *testing.T, path, sddl string) {
 	}
 	defer enableRestorePrivilege()()
 	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, what, owner, nil, dacl, nil); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal(err)
+		}
 		t.Skipf("this account cannot set an owner: %v", err)
 	}
 }
