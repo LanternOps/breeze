@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The last step says what the deployment does: when it starts and how many devices it covers.
@@ -29,7 +29,7 @@ import { showToast } from '../shared/Toast';
 import DeploymentWizard from './DeploymentWizard';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { next, openConfigure, ORG, reply, serveWizard } from './DeploymentWizard.trueSteps.testkit';
+import { DEVICE_A, next, openConfigure, ORG, reply, sentDeployment, serveWizard } from './DeploymentWizard.trueSteps.testkit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -74,6 +74,77 @@ describe('DeploymentWizard review step', () => {
     fireEvent.change(container.querySelector('input[type="datetime-local"]')!, { target: { value: '2027-03-04T21:30' } });
     next();
     expect(screen.getByTestId('deployment-review-schedule')).toHaveTextContent(`Starts at ${formatDateTime(new Date('2027-03-04T21:30'))}.`);
+  });
+
+  it('shows the forced reinstall when it is on, and does not keep it for the next deployment', async () => {
+    serveWizard(fetchMock);
+    await openConfigure();
+    next();
+    expect(screen.queryByTestId('deployment-review-force-reinstall')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Reinstall even if already present/ }));
+    next();
+    expect(screen.getByTestId('deployment-review-force-reinstall')).toHaveTextContent('Reinstall even if already present');
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start New Deployment' }));
+    expect(sentDeployment(fetchMock)).toMatchObject({ options: { forceReinstall: true } });
+
+    fetchMock.mockClear();
+    next();
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    h.target = { type: 'all' };
+    fireEvent.click(screen.getByTestId('pick-target'));
+    next();
+    expect(screen.getByRole('checkbox', { name: /Reinstall even if already present/ })).not.toBeChecked();
+    next();
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    await waitFor(() => expect(sentDeployment(fetchMock)).not.toBeNull());
+    expect(sentDeployment(fetchMock)).not.toHaveProperty('options');
+  });
+
+  it('names the devices that were chosen', async () => {
+    serveWizard(fetchMock);
+    await openConfigure();
+    next();
+    expect(within(screen.getByTestId('deployment-review-chosen')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['pc-a', 'pc-b']);
+  });
+
+  it('names devices chosen in advanced targeting, and counts those whose names are not known', async () => {
+    serveWizard(fetchMock);
+    const targets = await reviewAdvanced({ type: 'devices', deviceIds: [DEVICE_A, 'gone'] });
+    await waitFor(() => expect(targets).toHaveTextContent('The name of 1 device could not be read.'));
+    expect(within(targets).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['pc-a']);
+  });
+
+  it('names the groups that were chosen, also after a read that failed at first', async () => {
+    let refuse = true;
+    serveWizard(fetchMock, (url) => {
+      if (url === '/groups/execution-verdicts') return reply({ data: [] });
+      if (url !== `/device-groups?orgId=${ORG}`) return undefined;
+      return refuse ? reply({}, 500) : reply({ data: [{ id: 'g2', name: 'Servers' }, { id: 'g1', name: 'Laptops' }, { id: 'g3', name: 'Other' }] });
+    });
+    const targets = await reviewAdvanced({ type: 'groups', groupIds: ['g1', 'g2'] });
+    refuse = false;
+    fireEvent.click(await within(targets).findByTestId('deployment-review-chosen-retry'));
+    await waitFor(() => expect(within(targets).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Laptops', 'Servers']));
+  });
+
+  it('writes out the conditions of a filter, with the names of sites', async () => {
+    serveWizard(fetchMock, (url) => {
+      if (url.startsWith('/filters/preview')) return reply({ data: { totalCount: 5, devices: [] } });
+      if (url.startsWith('/orgs/sites?')) return reply({ data: [{ id: 's1', name: 'Main Office' }], pagination: { page: 1, limit: 100, total: 1 } });
+      return undefined;
+    });
+    const targets = await reviewAdvanced({ type: 'filter', filter: { operator: 'AND', conditions: [
+      { field: 'hostname', operator: 'contains', value: 'lab' }, { field: 'siteId', operator: 'equals', value: 's1' },
+      { field: 'orgId', operator: 'equals', value: ORG },
+    ] } });
+    await waitFor(() => expect(within(targets).getAllByRole('listitem')).toHaveLength(3));
+    const [host, site, org] = within(targets).getAllByRole('listitem');
+    expect(host).toHaveTextContent(/hostname contains lab/i);
+    expect(site).toHaveTextContent(/site .*Main Office/i);
+    expect(org).toHaveTextContent(/organization .*Acme/i);
+    expect(targets).toHaveTextContent('All of these must apply:');
   });
 
   it('counts all devices of the organization', async () => {
@@ -140,5 +211,32 @@ describe('DeploymentWizard review step', () => {
     next();
     fireEvent.click(screen.getByTestId('deployment-create-button'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Deployment started', type: 'success' }));
+  });
+});
+
+describe('words of the wizard', () => {
+  it('says organization, not customer, and offers groups only where they can be chosen', async () => {
+    serveWizard(fetchMock);
+    render(<DeploymentWizard initialCatalogId="cat-a" initialDeviceIds={[DEVICE_A]} />);
+    await waitFor(() => expect(screen.getAllByText('Alpha App').length).toBeGreaterThan(1));
+    next();
+    // The device list of this step has no groups; Advanced has.
+    expect(screen.getByText('Select devices for deployment.')).toBeInTheDocument();
+    expect(screen.getByText(/to deploy to a group, choose Advanced/i)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Selecting a group/);
+    next();
+    next();
+    expect(screen.getByTestId('deployment-review-organization')).toHaveTextContent('Acme');
+    expect(document.body).toHaveTextContent('All selected targets belong to this organization.');
+    expect(document.body).not.toHaveTextContent(/customer/i);
+  });
+
+  it('asks for an organization when all of them are in view', async () => {
+    h.scope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
+    serveWizard(fetchMock);
+    render(<DeploymentWizard />);
+    const notice = await screen.findByTestId('deployment-all-orgs-notice');
+    expect(notice).toHaveTextContent('Pick an organization');
+    expect(notice).not.toHaveTextContent(/customer/i);
   });
 });

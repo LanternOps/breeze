@@ -140,6 +140,7 @@ describe('PatchesPage approvals follow devices:execute (#14309)', () => {
     fireEvent.click(desktop().getByTestId('patch-row-patch-1-review'));
     expect(await screen.findByTestId('patch-approval-submit')).toBeEnabled();
     fireEvent.click(approve);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/patches/bulk-approve', expect.objectContaining({ method: 'POST' })),
     );

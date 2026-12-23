@@ -2005,7 +2005,9 @@
     },
     "messages": {
       "triggerScanFailed": "Falha ao acionar verificação",
-      "triggerScanQueued": "Verificação na fila para {{name}}"
+      "triggerScanQueued": "Verificação na fila para {{name}}",
+      "scanNoneEligible": "Nenhuma verificação foi iniciada para {{name}}: nenhum dispositivo é elegível para esta linha de base.",
+      "scanUnknown": "A resposta não informa se uma verificação foi colocada na fila para {{name}}."
     },
     "table": {
       "name": "Nome",
@@ -2374,7 +2376,12 @@
       "createApprovalFailed": "Falha ao criar solicitação de aprovação",
       "processDecisionFailed": "Falha ao processar decisão",
       "applyFailed": "Falha ao aplicar baseline",
-      "genericError": "Ocorreu um erro"
+      "genericError": "Ocorreu um erro",
+      "approved": "A solicitação foi aprovada.",
+      "rejected": "A solicitação foi rejeitada.",
+      "executed": "Dispositivos solicitados a aplicar a baseline: {{asked}}. Deixados de fora: {{leftOut}}. Com falha: {{failed}}.",
+      "executedNone": "Nenhum dispositivo foi solicitado a aplicar a baseline. Deixados de fora: {{leftOut}}. Com falha: {{failed}}.",
+      "executedUnknown": "O servidor aceitou a solicitação, mas a resposta não informa quantos dispositivos foram solicitados."
     },
     "steps": {
       "select": "1. Selecionar dispositivos",
@@ -2890,5 +2897,9 @@
     "secretHidden": "oculto (segredo)",
     "variableWithheld": "definido pela variável do locatário",
     "stale": "Esta solicitação não corresponde mais à sugestão, ao script ou a um valor que ele lê. Aprová-la não permitirá que seja executada; peça uma nova solicitação."
+  },
+  "cisHardeningListCap": {
+    "notice": "Mostrando {{shown}} de {{total}} linhas.",
+    "searchHint": "A pesquisa e a ordem abrangem apenas estas linhas."
   }
 }
