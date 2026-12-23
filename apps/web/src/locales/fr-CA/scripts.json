@@ -139,7 +139,6 @@
         "label": "Arrêter et notifier",
         "description": "Si une action ne peut pas être lancée sur un appareil, les actions restantes ne s’exécutent pas sur cet appareil et le canal ci-dessous est averti.",
         "alsoNotified": "Également notifiés :",
-        "unknownChannel": "Canal inconnu ({{id}})",
         "removeChannel": "Ne plus notifier {{name}}"
       },
       "meaning": "Seule une action qui ne peut pas être lancée ou envoyée compte comme un échec ; une action ignorée à cause d’une fenêtre de maintenance, d’un système non pris en charge ou d’une version déjà à jour ne compte pas, et ce qu’une action fait ensuite sur l’appareil n’arrête rien et n’avertit personne."
@@ -225,7 +224,8 @@
     "groupsTargetEmpty": "Sélectionnez au moins un groupe d'appareils ou remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer.",
     "channels": {
       "loadFailed": "Impossible de charger les canaux de notification."
-    }
+    },
+    "notInList": "{{name}} (absent de la liste)"
   },
   "automationList": {
     "elevated": "Privilèges élevés",

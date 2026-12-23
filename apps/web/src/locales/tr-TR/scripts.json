@@ -139,7 +139,6 @@
         "label": "Durdur ve Bildir",
         "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda çalışmaz ve aşağıdaki kanala haber verilir.",
         "alsoNotified": "Ayrıca bildirim gönderilenler:",
-        "unknownChannel": "Bilinmeyen kanal ({{id}})",
         "removeChannel": "{{name}} kanalına bildirimi durdur"
       },
       "meaning": "Yalnızca başlatılamayan veya gönderilemeyen bir işlem başarısız sayılır; bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir işlem sayılmaz ve bir işlemin sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
@@ -225,7 +224,8 @@
     "groupsTargetEmpty": "Kaydetmeden önce en az bir cihaz grubu seçin ya da hedefi Tüm Cihazlar veya Gelişmiş Filtre olarak değiştirin.",
     "channels": {
       "loadFailed": "Bildirim kanalları yüklenemedi."
-    }
+    },
+    "notInList": "{{name}} (listede yok)"
   },
   "automationList": {
     "elevated": "Yükseltilmiş yetkiler",

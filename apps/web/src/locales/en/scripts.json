@@ -139,7 +139,6 @@
         "label": "Stop & Notify",
         "description": "If an action cannot be started on a device, the remaining actions do not run on that device, and the channel below is told.",
         "alsoNotified": "Also notified:",
-        "unknownChannel": "Unknown channel ({{id}})",
         "removeChannel": "Stop notifying {{name}}"
       },
       "meaning": "Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody."
@@ -225,7 +224,8 @@
     "groupsTargetEmpty": "Select at least one device group, or change the target to All Devices or an Advanced Filter, before saving.",
     "channels": {
       "loadFailed": "The notification channels could not be loaded."
-    }
+    },
+    "notInList": "{{name}} (not in the list)"
   },
   "automationList": {
     "elevated": "Elevated",

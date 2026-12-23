@@ -139,7 +139,6 @@
         "label": "Stoppen und benachrichtigen",
         "description": "Wenn eine Aktion auf einem Gerät nicht gestartet werden kann, laufen die übrigen Aktionen auf diesem Gerät nicht, und der Kanal unten wird informiert.",
         "alsoNotified": "Ebenfalls benachrichtigt:",
-        "unknownChannel": "Unbekannter Kanal ({{id}})",
         "removeChannel": "{{name}} nicht mehr benachrichtigen"
       },
       "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird eine Aktion wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt sie nicht als fehlgeschlagen, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
@@ -225,7 +224,8 @@
     "groupsTargetEmpty": "Wählen Sie mindestens eine Gerätegruppe aus oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte oder einen erweiterten Filter.",
     "channels": {
       "loadFailed": "Die Benachrichtigungskanäle konnten nicht geladen werden."
-    }
+    },
+    "notInList": "{{name}} (nicht in der Liste)"
   },
   "automationList": {
     "elevated": "Erhöhte Rechte",

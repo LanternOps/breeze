@@ -139,7 +139,6 @@
         "label": "Interrompi e notifica",
         "description": "Se un’azione non può essere avviata su un dispositivo, le azioni rimanenti non vengono eseguite su quel dispositivo e viene avvisato il canale qui sotto.",
         "alsoNotified": "Notificati anche:",
-        "unknownChannel": "Canale sconosciuto ({{id}})",
         "removeChannel": "Non notificare più {{name}}"
       },
       "meaning": "Conta come non riuscita solo un’azione che non può essere avviata o inviata; un’azione saltata per una finestra di manutenzione, un sistema non supportato o una versione già aggiornata non conta, e ciò che un’azione fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno."
@@ -225,7 +224,8 @@
     "groupsTargetEmpty": "Seleziona almeno un gruppo di dispositivi o cambia la destinazione in Tutti i dispositivi o in un filtro avanzato prima di salvare.",
     "channels": {
       "loadFailed": "Impossibile caricare i canali di notifica."
-    }
+    },
+    "notInList": "{{name}} (non in elenco)"
   },
   "automationList": {
     "elevated": "Privilegi elevati",
