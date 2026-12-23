@@ -115,13 +115,14 @@ describe('DeploymentWizard fleet mode', () => {
     expect(screen.getByRole('button', { name: 'Next' })).not.toBeDisabled();
   });
 
-  it('offers no maintenance option and shows the preview per organization', async () => {
+  it('disables the maintenance option with the reason and shows the preview per organization', async () => {
     render(<DeploymentWizard />);
     await toTargets();
     fireEvent.click(screen.getByTestId('pick-groups'));
     next();
-    expect(screen.queryByText('Next Maintenance Window')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    expect(screen.getByRole('radio', { name: /Maintenance window/ })).toBeDisabled();
+    expect(screen.getByTestId('deployment-window-status')).toHaveTextContent('A maintenance window belongs to one organization.');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/maintenance'))).toBe(false);
     next();
     expect(await screen.findByTestId('deployment-fleet-preview-org-o1')).toHaveTextContent('Acme');
     expect(screen.getByTestId('deployment-fleet-preview-org-o2')).toHaveTextContent('Globex');

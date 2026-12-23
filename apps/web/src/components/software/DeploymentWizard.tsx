@@ -39,6 +39,8 @@ import FleetDeploymentReview, { type FleetPreviewState } from "./fleetDeployment
 import FleetDeploymentOutcome from "./fleetDeployment/FleetDeploymentOutcome";
 import { fleetErrorMessage, MAX_FLEET_DEPLOYMENT_DEVICES } from "./fleetDeployment/fleetErrorMessage";
 import { useTargetDeviceCount } from "./deploymentWizard/useTargetDeviceCount";
+import { useDeploymentWindows, windowHasEnded } from "./deploymentWizard/useDeploymentWindows";
+import { MaintenanceWindowSelect, MaintenanceWindowStatus } from "./deploymentWizard/MaintenanceWindowPicker";
 import { TargetDeviceCountLine } from "./deploymentWizard/TargetDeviceCountLine";
 type WizardStep = "software" | "targets" | "configure" | "review";
 type SoftwareVersionOption = {
@@ -156,6 +158,8 @@ const createSteps = (): {
     icon: CheckCircle,
   },
 ];
+/** Position of "configure" in createSteps(). */
+const CONFIGURE_STEP_INDEX = 2;
 const createScheduleOptions = () => [
   {
     id: "immediate",
@@ -173,9 +177,9 @@ const createScheduleOptions = () => [
   },
   {
     id: "maintenance",
-    label: i18n.t("policies:software.deploymentWizard.nextMaintenanceWindow"),
+    label: i18n.t("policies:software.deploymentWizard.maintenanceWindow"),
     description: i18n.t(
-      "policies:software.deploymentWizard.queueForTheNextMaintenanceWindow",
+      "policies:software.deploymentWizard.startsWhenWindowOpens",
     ),
   },
 ];
@@ -362,6 +366,7 @@ export default function DeploymentWizard({
     "immediate" | "scheduled" | "maintenance"
   >("immediate");
   const [scheduledAt, setScheduledAt] = useState("");
+  const [maintenanceWindowId, setMaintenanceWindowId] = useState("");
   // When true, the agent installs even if the package's detection rule already
   // matches (i.e. bypasses skip-if-already-installed). Default off (#2022).
   const [forceReinstall, setForceReinstall] = useState(false);
@@ -541,10 +546,23 @@ export default function DeploymentWizard({
     setFleetOutcome(null);
     fleetRequestRef.current = null;
   }, [fleetActive]);
-  // Fleet mode offers immediate and scheduled only.
+  // A maintenance window belongs to one organization, so a fleet deployment and
+  // "All organizations" cannot use one.
+  const maintenanceWindows = useDeploymentWindows(
+    !fleetActive && orgScope.scope === "org" ? orgScope.orgId : null,
+    activeStep === "configure" || activeStep === "review",
+  );
+  const selectedWindow =
+    maintenanceWindows.state.status === "ready"
+      ? (maintenanceWindows.state.windows.find((item) => item.id === maintenanceWindowId) ?? null)
+      : null;
+  // The organization changed under the review step and took the window with it:
+  // back to the schedule. Never fall back to an immediate start on our own.
   useEffect(() => {
-    if (fleetActive && scheduleType === "maintenance") setScheduleType("immediate");
-  }, [fleetActive, scheduleType]);
+    if (activeStep === "review" && scheduleType === "maintenance" && !selectedWindow && !deploying && !deploymentComplete) {
+      setActiveStepIndex(CONFIGURE_STEP_INDEX);
+    }
+  }, [activeStep, deploying, deploymentComplete, scheduleType, selectedWindow]);
   const selectedSoftware = useMemo(
     () => softwareOptions.find((item) => item.id === selectedSoftwareId),
     [selectedSoftwareId, softwareOptions],
@@ -708,8 +726,11 @@ export default function DeploymentWizard({
       }
       return deviceOptions.canSubmit && selectedDevices.size > 0;
     }
-    if (activeStep === "configure")
-      return scheduleType !== "scheduled" || Boolean(scheduledAt);
+    if (activeStep === "configure") {
+      if (scheduleType === "scheduled") return Boolean(scheduledAt);
+      if (scheduleType === "maintenance") return selectedWindow !== null;
+      return true;
+    }
     return true;
   }, [
     activeStep,
@@ -724,6 +745,7 @@ export default function DeploymentWizard({
     selectedDevices.size,
     selectedSoftwareId,
     selectedVersionId,
+    selectedWindow,
     targetConfig,
     targetMode,
     versionMode,
@@ -743,6 +765,7 @@ export default function DeploymentWizard({
   const fleetBody = useMemo<FleetRequestBody | null>(() => {
     if (!fleetActive || !selectedSoftware || fleetGroupIds.length === 0) return null;
     if (!isManagerDeploy && !selectedVersionId) return null;
+    if (scheduleType === "maintenance") return null;
     let scheduledIso: string | undefined;
     if (scheduleType === "scheduled") {
       const when = new Date(scheduledAt);
@@ -887,6 +910,9 @@ export default function DeploymentWizard({
           ),
         );
       }
+      if (scheduleType === "maintenance" && (!selectedWindow || windowHasEnded(selectedWindow))) {
+        throw new Error(i18n.t("policies:software.deploymentWizard.windowEnded"));
+      }
       setDeploying(true);
       setError(undefined);
       // Exactly one of softwareVersionId / catalogId — the API rejects both.
@@ -926,6 +952,8 @@ export default function DeploymentWizard({
                 scheduleType === "scheduled"
                   ? new Date(scheduledAt).toISOString()
                   : undefined,
+              maintenanceWindowId:
+                scheduleType === "maintenance" ? selectedWindow?.id : undefined,
               options: forceReinstall ? { forceReinstall: true } : undefined,
             }
           : {
@@ -939,6 +967,8 @@ export default function DeploymentWizard({
                 scheduleType === "scheduled"
                   ? new Date(scheduledAt).toISOString()
                   : undefined,
+              maintenanceWindowId:
+                scheduleType === "maintenance" ? selectedWindow?.id : undefined,
               options: forceReinstall ? { forceReinstall: true } : undefined,
             };
       const result = await runAction<{
@@ -1033,6 +1063,7 @@ export default function DeploymentWizard({
     setRequestedVersion("");
     setScheduleType("immediate");
     setScheduledAt("");
+    setMaintenanceWindowId("");
     setTargetMode("tree");
     setTargetConfig({ type: "devices", deviceIds: [] });
     // The next deployment starts with no preselection, so nothing was left out of it.
@@ -1521,9 +1552,7 @@ export default function DeploymentWizard({
             </h3>
           </div>
           <div className="mt-4 space-y-4">
-            {scheduleOptions
-              .filter((option) => !(fleetActive && option.id === "maintenance"))
-              .map((option) => (
+            {scheduleOptions.map((option) => (
               <label
                 key={option.id}
                 className="flex items-start gap-3 rounded-md border p-4 text-sm"
@@ -1533,6 +1562,7 @@ export default function DeploymentWizard({
                   name="schedule"
                   value={option.id}
                   checked={scheduleType === option.id}
+                  disabled={option.id === "maintenance" && maintenanceWindows.state.status !== "ready"}
                   onChange={() =>
                     setScheduleType(option.id as typeof scheduleType)
                   }
@@ -1543,6 +1573,9 @@ export default function DeploymentWizard({
                   <p className="text-xs text-muted-foreground">
                     {option.description}
                   </p>
+                  {option.id === "maintenance" && (
+                    <MaintenanceWindowStatus state={maintenanceWindows.state} onRetry={maintenanceWindows.retry} />
+                  )}
                 </div>
               </label>
             ))}
@@ -1560,12 +1593,12 @@ export default function DeploymentWizard({
               />
             </div>
           )}
-          {scheduleType === "maintenance" && (
-            <div className="mt-4 rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
-              {i18n.t(
-                "policies:software.deploymentWizard.devicesWillBeQueuedForTheNext",
-              )}
-            </div>
+          {scheduleType === "maintenance" && maintenanceWindows.state.status === "ready" && (
+            <MaintenanceWindowSelect
+              windows={maintenanceWindows.state.windows}
+              value={selectedWindow?.id ?? ""}
+              onChange={setMaintenanceWindowId}
+            />
           )}
           <label
             className="mt-4 flex items-start gap-2 text-sm"
@@ -1673,10 +1706,12 @@ export default function DeploymentWizard({
                       time: formatDateTime(new Date(scheduledAt)),
                     })
                   : ""}
-                {scheduleType === "maintenance"
-                  ? i18n.t(
-                      "policies:software.deploymentWizard.nextAvailableMaintenanceWindow",
-                    )
+                {scheduleType === "maintenance" && selectedWindow
+                  ? i18n.t("policies:software.deploymentWizard.windowOption", {
+                      name: selectedWindow.name,
+                      start: formatDateTime(selectedWindow.startTime),
+                      end: formatDateTime(selectedWindow.endTime),
+                    })
                   : ""}
                 {scheduleType === "immediate"
                   ? i18n.t("policies:software.deploymentWizard.startsWhenCreated")

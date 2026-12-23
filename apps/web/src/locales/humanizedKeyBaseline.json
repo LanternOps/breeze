@@ -2447,8 +2447,6 @@
   "policies.software.deploymentWizard.deploymentWizard",
   "policies.software.deploymentWizard.dynamicFilter",
   "policies.software.deploymentWizard.maintenanceWindow",
-  "policies.software.deploymentWizard.nextAvailableMaintenanceWindow",
-  "policies.software.deploymentWizard.nextMaintenanceWindow",
   "policies.software.deploymentWizard.noVersions",
   "policies.software.deploymentWizard.notificationsEnabled",
   "policies.software.deploymentWizard.organizationTargets",
