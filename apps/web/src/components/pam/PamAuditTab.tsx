@@ -38,7 +38,7 @@ import {
 import { useStableT } from '@/lib/i18n/useStableT';
 import { DeviceCell } from '../shared/list';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
-import { endOfLocalDayIso } from '../../lib/localDate';
+import { endOfLocalDayIso, localDateInputValue } from '../../lib/localDate';
 import { formatNumber } from '../../lib/utils';
 import { showToast } from '../shared/Toast';
 
@@ -244,7 +244,7 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
       const link = document.createElement('a');
       link.href = url;
       // The file travels without this page, so its name says that it is a part.
-      link.download = `pam-audit-${new Date().toISOString().slice(0, 10)}${isPartial ? `-newest-${exported.length}` : ''}.csv`;
+      link.download = `pam-audit-${localDateInputValue()}${isPartial ? `-newest-${exported.length}` : ''}.csv`;
       link.click();
       URL.revokeObjectURL(url);
       if (isPartial) {

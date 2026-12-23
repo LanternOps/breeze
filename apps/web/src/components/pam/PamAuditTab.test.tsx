@@ -369,6 +369,24 @@ describe('PamAuditTab export limit (F3)', () => {
     });
   });
 
+  it("names the file after the person's own day, like the filters", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    // 9 March in the evening there, already 10 March in UTC.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-10T02:00:00Z') });
+    try {
+      serve(1);
+      render(<PamAuditTab liveTick={0} />);
+      await screen.findByTestId('pam-audit-row-r-1-0');
+      fireEvent.click(screen.getByTestId('pam-audit-export-btn'));
+      await waitFor(() => expect(download).toBe('pam-audit-2026-03-09.csv'));
+    } finally {
+      vi.useRealTimers();
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
   it('says nothing about a limit when every matching row fits', async () => {
     serve(1000);
     render(<PamAuditTab liveTick={0} />);
