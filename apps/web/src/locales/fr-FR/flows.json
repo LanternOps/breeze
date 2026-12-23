@@ -842,6 +842,7 @@
     "owner": {
       "title": "Propriétaire",
       "organization": "Cette organisation uniquement",
+      "oneOrganization": "Une organisation",
       "partner": "Toutes les organisations"
     },
     "enabledReadOnly": "Ce flux est activé, il ne peut donc pas être modifié. Désactivez-le pour apporter des changements, puis réactivez-le.",
@@ -986,6 +987,7 @@
     "shadowLine": "Ce flux est en mode fantôme pour une tâche. Il passe en production depuis la bascule de la tâche, pas d'ici.",
     "triggersInvalid": "Corrigez les déclencheurs signalés ci-dessus avant d'enregistrer.",
     "targetUnset": "Choisissez les appareils dans la section Appareils avant d’enregistrer.",
+    "orgUnset": "Choisissez l’organisation à laquelle appartient ce flux avant d’enregistrer.",
     "validation": {
       "name": "Donnez un nom au flux (120 caractères au plus).",
       "steps": "Un flux a besoin d'au moins une action, sans dépasser la limite.",

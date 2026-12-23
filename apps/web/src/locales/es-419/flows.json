@@ -842,6 +842,7 @@
     "owner": {
       "title": "Propietario",
       "organization": "Solo esta organización",
+      "oneOrganization": "Una organización",
       "partner": "Todas las organizaciones"
     },
     "enabledReadOnly": "Este flujo está habilitado, por lo que no se puede editar. Deshabilítalo para hacer cambios y vuelve a habilitarlo después.",
@@ -986,6 +987,7 @@
     "shadowLine": "Este flujo está en modo sombra para un trabajo. Entra en vivo desde el cambio del trabajo, no desde aquí.",
     "triggersInvalid": "Corrige los desencadenadores marcados arriba antes de guardar.",
     "targetUnset": "Elige los dispositivos en la sección Dispositivos antes de guardar.",
+    "orgUnset": "Elige la organización a la que pertenece este flujo antes de guardar.",
     "validation": {
       "name": "Ponle un nombre al flujo (hasta 120 caracteres).",
       "steps": "Un flujo necesita al menos una acción y no más que el límite.",

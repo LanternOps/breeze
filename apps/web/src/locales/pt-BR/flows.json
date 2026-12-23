@@ -842,6 +842,7 @@
     "owner": {
       "title": "Proprietário",
       "organization": "Somente esta organização",
+      "oneOrganization": "Uma organização",
       "partner": "Todas as organizações"
     },
     "enabledReadOnly": "Este fluxo está ativado, então não pode ser editado. Desative-o para fazer alterações e ative-o novamente depois.",
@@ -986,6 +987,7 @@
     "shadowLine": "Este fluxo está em modo sombra para um job. Ele entra em produção pela troca do job, não por aqui.",
     "triggersInvalid": "Corrija os gatilhos marcados acima antes de salvar.",
     "targetUnset": "Escolha os dispositivos na seção Dispositivos antes de salvar.",
+    "orgUnset": "Escolha a organização à qual este fluxo pertence antes de salvar.",
     "validation": {
       "name": "Dê um nome ao fluxo (até 120 caracteres).",
       "steps": "Um fluxo precisa de pelo menos uma ação, sem passar do limite.",

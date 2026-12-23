@@ -842,6 +842,7 @@
     "owner": {
       "title": "Owner",
       "organization": "This organization only",
+      "oneOrganization": "One organization",
       "partner": "All organizations"
     },
     "enabledReadOnly": "This flow is enabled, so it can't be edited. Disable it to make changes, then enable it again.",
@@ -986,6 +987,7 @@
     "shadowLine": "This flow is shadowing a job. It goes live from the job's Switch, not from here.",
     "triggersInvalid": "Fix the triggers marked above before saving.",
     "targetUnset": "Choose the devices in the Devices section before saving.",
+    "orgUnset": "Choose the organization this flow belongs to before saving.",
     "validation": {
       "name": "Give the flow a name (up to 120 characters).",
       "steps": "A flow needs at least one action, and no more than the limit.",

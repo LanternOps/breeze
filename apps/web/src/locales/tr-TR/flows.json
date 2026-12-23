@@ -842,6 +842,7 @@
     "owner": {
       "title": "Sahip",
       "organization": "Yalnızca bu kuruluş",
+      "oneOrganization": "Tek bir kuruluş",
       "partner": "Tüm kuruluşlar"
     },
     "enabledReadOnly": "Bu akış etkin olduğundan düzenlenemez. Değişiklik yapmak için devre dışı bırakın, ardından yeniden etkinleştirin.",
@@ -986,6 +987,7 @@
     "shadowLine": "Bu akış bir işi gölge modunda izliyor. Buradan değil, işin Geçiş düğmesinden canlıya alınır.",
     "triggersInvalid": "Kaydetmeden önce yukarıda işaretlenen tetikleyicileri düzeltin.",
     "targetUnset": "Kaydetmeden önce Cihazlar bölümünde cihazları seçin.",
+    "orgUnset": "Kaydetmeden önce bu akışın ait olduğu kuruluşu seçin.",
     "validation": {
       "name": "Akışa bir ad verin (en fazla 120 karakter).",
       "steps": "Bir akışta en az bir eylem olmalı ve sınırı aşmamalıdır.",

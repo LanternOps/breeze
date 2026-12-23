@@ -842,6 +842,7 @@
     "owner": {
       "title": "Eigentümer",
       "organization": "Nur diese Organisation",
+      "oneOrganization": "Eine Organisation",
       "partner": "Alle Organisationen"
     },
     "enabledReadOnly": "Dieser Ablauf ist aktiviert und kann daher nicht bearbeitet werden. Deaktivieren Sie ihn, um Änderungen vorzunehmen, und aktivieren Sie ihn danach wieder.",
@@ -986,6 +987,7 @@
     "shadowLine": "Dieser Ablauf läuft im Schattenmodus für einen Auftrag. Live geht er über den Wechsel des Auftrags, nicht von hier aus.",
     "triggersInvalid": "Korrigieren Sie vor dem Speichern die oben markierten Auslöser.",
     "targetUnset": "Wählen Sie vor dem Speichern die Geräte im Abschnitt „Geräte“ aus.",
+    "orgUnset": "Wählen Sie vor dem Speichern die Organisation aus, zu der dieser Flow gehört.",
     "validation": {
       "name": "Geben Sie dem Ablauf einen Namen (bis zu 120 Zeichen).",
       "steps": "Ein Ablauf braucht mindestens eine Aktion, aber nicht mehr als das Limit.",

@@ -51,11 +51,12 @@ vi.mock('../../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: unknown) => unknown) => (sel ? sel(orgs.value) : orgs.value),
 }));
 vi.mock('./FlowFormView', () => ({
-  FlowFormView: ({ values, onChange, readOnly }: { values: FlowFormValues; onChange: (v: FlowFormValues) => void; readOnly?: boolean }) => (
-    <div data-testid="mock-form" data-readonly={String(!!readOnly)}>
+  FlowFormView: ({ values, onChange, readOnly, orgId }: { values: FlowFormValues; onChange: (v: FlowFormValues) => void; readOnly?: boolean; orgId?: string }) => (
+    <div data-testid="mock-form" data-readonly={String(!!readOnly)} data-org={orgId ?? ''} data-target={JSON.stringify(values.target)}>
       <span data-testid="mock-form-name">{values.name}</span>
       <button type="button" data-testid="mock-form-rename" onClick={() => onChange({ ...values, name: `${values.name}!` })}>rename</button>
       <button type="button" data-testid="mock-form-pick-all" onClick={() => onChange({ ...values, target: { kind: 'target', target: { type: 'all' } } })}>all devices</button>
+      <button type="button" data-testid="mock-form-pick-device" onClick={() => onChange({ ...values, target: { kind: 'target', target: { type: 'devices', deviceIds: ['66666666-6666-4666-8666-666666666666'] } } })}>one device</button>
       <button type="button" data-testid="mock-form-bad-cron" onClick={() => onChange({ ...values, triggers: [{ kind: 'schedule', cron: 'nope', timezone: 'UTC' }] })}>bad cron</button>
     </div>
   ),
@@ -849,5 +850,98 @@ describe('FlowEditorPage: leaving with unsaved edits', () => {
     fireEvent.click(screen.getByTestId('mock-form-rename'));
     fireEvent.click(screen.getByTestId('flow-editor-save'));
     await waitFor(() => expect(screen.getByTestId('mock-form')).toHaveAttribute('data-readonly', 'true'));
+  });
+});
+
+describe('FlowEditorPage: a new flow with all organizations in view', () => {
+  const two = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
+  const inAllOrgs = (organizations = two, over: Partial<typeof orgs.value> = {}) => {
+    orgs.value = { ...orgs.value, currentOrgId: null, organizations, ...over };
+  };
+  const fill = async () => {
+    fireEvent.click(await screen.findByTestId('mock-form-pick-all'));
+    fireEvent.click(screen.getByTestId('mock-form-rename'));
+  };
+  const choose = (id: string) => fireEvent.change(screen.getByTestId('flow-editor-org'), { target: { value: id } });
+  const save = () => fireEvent.click(screen.getByTestId('flow-editor-save'));
+
+  it('asks for the organization and sends the choice, in the checks too', async () => {
+    inAllOrgs();
+    api.createFlowDraft.mockResolvedValue({ flow: flow(), validation });
+    render(<FlowEditorPage />);
+    await fill();
+    expect(screen.getByLabelText('Organization')).toBe(screen.getByTestId('flow-editor-org'));
+    choose('org-2');
+    expect(screen.getByTestId('mock-form')).toHaveAttribute('data-org', 'org-2');
+    await waitFor(() => expect(api.validateFlowDraftDocument).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-2' })));
+    save();
+    await waitFor(() => expect(api.createFlowDraft).toHaveBeenCalledTimes(1));
+    expect(api.createFlowDraft.mock.calls[0]![0]).toMatchObject({ orgId: 'org-2' });
+  });
+
+  it('holds Save, and says why, until one is chosen', async () => {
+    inAllOrgs();
+    render(<FlowEditorPage />);
+    await fill();
+    save();
+    expect(await screen.findByTestId('flow-editor-org-unset')).toHaveTextContent(/choose the organization/i);
+    expect(screen.getByTestId('flow-editor-org')).toHaveFocus();
+    expect(api.createFlowDraft).not.toHaveBeenCalled();
+    choose('org-1');
+    expect(screen.queryByTestId('flow-editor-org-unset')).toBeNull();
+  });
+
+  it('takes the only organization there is', async () => {
+    inAllOrgs([two[0]!]);
+    api.createFlowDraft.mockResolvedValue({ flow: flow(), validation });
+    render(<FlowEditorPage />);
+    await fill();
+    expect(screen.getByTestId('flow-editor-org')).toHaveValue('org-1');
+    save();
+    await waitFor(() => expect(api.createFlowDraft.mock.calls[0]?.[0]).toMatchObject({ orgId: 'org-1' }));
+  });
+
+  it('one who may make a flow for all starts there, and can choose one organization instead', async () => {
+    inAllOrgs();
+    authState.user = { canManagePartnerWide: true };
+    render(<FlowEditorPage />);
+    expect(await screen.findByTestId('flow-editor-owner-partner')).toBeChecked();
+    expect(screen.queryByTestId('flow-editor-org')).toBeNull();
+    fireEvent.click(screen.getByLabelText('One organization'));
+    expect(screen.getByTestId('flow-editor-org')).toBeInTheDocument();
+  });
+
+  it('another organization drops the devices of the one before', async () => {
+    inAllOrgs();
+    render(<FlowEditorPage />);
+    await screen.findByTestId('mock-form');
+    choose('org-1');
+    fireEvent.click(screen.getByTestId('mock-form-pick-device'));
+    choose('org-2');
+    expect(screen.getByTestId('mock-form')).toHaveAttribute('data-target', JSON.stringify({ kind: 'unset' }));
+  });
+
+  it('says so when the organizations could not be read, with Retry', async () => {
+    inAllOrgs([], { organizationsLoaded: false, error: 'boom' });
+    render(<FlowEditorPage />);
+    expect(await screen.findByTestId('flow-editor-org-failed')).toHaveTextContent(/couldn't load your organizations/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(orgs.value.fetchOrganizations).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nothing of a viewer who belongs to one organization, nor while one is in view, nor for a stored flow', async () => {
+    const { unmount } = render(<FlowEditorPage />);
+    await screen.findByTestId('mock-form');
+    expect(screen.queryByTestId('flow-editor-org')).toBeNull();
+    unmount();
+    inAllOrgs();
+    const stored = render(<FlowEditorPage flowId={ID} />);
+    await screen.findByTestId('mock-form');
+    expect(screen.queryByTestId('flow-editor-org')).toBeNull();
+    stored.unmount();
+    jwt.value = { status: 'resolved', claims: { scope: 'organization', partnerId: 'p1', orgId: 'org-1' } };
+    render(<FlowEditorPage />);
+    await screen.findByTestId('mock-form');
+    expect(screen.queryByTestId('flow-editor-org')).toBeNull();
   });
 });

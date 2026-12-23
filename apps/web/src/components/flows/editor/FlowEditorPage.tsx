@@ -32,6 +32,7 @@ import { FlowIssuesPanel } from '../FlowIssuesPanel';
 import { FlowStepList } from '../FlowStepList';
 import { FlowDocumentTab } from './FlowDocumentTab';
 import { FlowFormView } from './FlowFormView';
+import { FlowOwnerSection, type FlowOwner } from './FlowOwnerSection';
 import {
   EDITOR_TABS,
   editorFromDocument,
@@ -90,6 +91,10 @@ function documentTargetFilterError(doc: unknown, baseline: unknown): string | nu
   return null;
 }
 
+/** The target names devices or groups, which belong to one organization. */
+const namesDevicesOrGroups = ({ target }: FlowFormValues): boolean =>
+  target.kind === 'target' && (target.target.type === 'devices' || target.target.type === 'groups');
+
 /** The per-run ceilings the editor states at save (FLEET_MAX_TARGETS, FLOW_RUN_LIMITS.notifyPerRunMax). */
 const MAX_TARGET_DEVICES = 500;
 const MAX_NOTICES_PER_RUN = 20;
@@ -144,6 +149,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const canManagePartnerWide = canManagePartnerWideRaw === true;
   const jwt = useJwtClaims();
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
 
   // Set once a new flow is created in place (Save and enable), so a later save updates it.
   const [flowId, setFlowId] = useState<string | undefined>(initialFlowId);
@@ -153,7 +159,14 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const [editor, setEditor] = useState<EditorState | null>(() => (isNew ? editorFromValues(newFlowValues(browserTimezone())) : null));
   const [reloadSeq, setReloadSeq] = useState(0);
   const [tab, setTab] = useHashTab<EditorTab>(EDITOR_TABS, 'form');
-  const [owner, setOwner] = useState<'organization' | 'partner'>(() => (canManagePartnerWide && !currentOrgId ? 'partner' : 'organization'));
+  const [owner, setOwner] = useState<FlowOwner>(() => (canManagePartnerWide && !currentOrgId ? 'partner' : 'organization'));
+
+  // With all organizations in view, a new flow belongs to the one chosen here; a viewer of one organization has no choice.
+  const viewerScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
+  const asksOrg = isNew && !currentOrgId && viewerScope !== 'organization';
+  const [chosenOrgId, setChosenOrgId] = useState<string | null>(null);
+  const newOrgId = currentOrgId ?? chosenOrgId ?? (asksOrg && organizations.length === 1 ? organizations[0]!.id : null);
+  const orgUnset = asksOrg && owner === 'organization' && newOrgId === null;
 
   // A new flow shows no validation issues until the person edits or presses Save.
   const [touched, setTouched] = useState(false);
@@ -174,6 +187,9 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const [triggersInvalid, setTriggersInvalid] = useState(false);
   // Save was held because no devices are chosen for the script or alert actions (#14538 review); cleared on the next edit.
   const [targetUnsetHeld, setTargetUnsetHeld] = useState(false);
+  // Save was held because no organization is chosen for a new flow; cleared on the choice.
+  const [orgUnsetHeld, setOrgUnsetHeld] = useState(false);
+  const orgRef = useRef<HTMLSelectElement>(null);
   const [savedThisSession, setSavedThisSession] = useState(false);
   const [secretInvalidated, setSecretInvalidated] = useState(false);
   const [enableTarget, setEnableTarget] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
@@ -224,15 +240,16 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const ownerBody = isNew
     ? owner === 'partner'
       ? { ownerScope: 'partner' as const }
-      : currentOrgId ? { orgId: currentOrgId } : {}
+      : newOrgId ? { orgId: newOrgId } : {}
     : {};
-  const live = useFlowValidation(parsedDoc, ownerBody, flowId);
+  // Nothing to check against until the flow's organization is known.
+  const live = useFlowValidation(orgUnset ? null : parsedDoc, ownerBody, flowId);
 
   // A new flow is unsaved work once it differs from the empty form it opened with.
   const [openedText] = useState(editor?.text);
   const [openedOwner] = useState(owner);
   const unsaved = isNew
-    ? (edited && editor?.text !== openedText) || owner !== openedOwner
+    ? (edited && editor?.text !== openedText) || owner !== openedOwner || chosenOrgId !== null
     : edited && !sameFlowDocument(parsedDoc, baseline);
   useUnsavedGuard(unsaved && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
   useEffect(() => {
@@ -250,7 +267,6 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const isEnabledFlow = flow?.status === 'enabled';
   // A partner-wide flow is edited only by a partner/system viewer who may manage
   // partner-wide state; the API answers an org token with a 404 (FlowDetailPage hides Edit the same way).
-  const viewerScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const ownerAllowsChange = flow?.ownerScope !== 'partner'
     || ((viewerScope === 'partner' || viewerScope === 'system') && canManagePartnerWideRaw !== false);
   const editable = canWrite && (isNew || (flow !== null && isEditableStatus(flow.status) && ownerAllowsChange));
@@ -266,7 +282,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const saveValidation = saveError?.kind === 'invalid' && saveError.text === editor.text ? saveError.validation : null;
   // After a failed validate, the loaded document's issues no longer describe the text: show none.
   const validation = saveValidation ?? (live.error ? null : (live.validation ?? loadedState.validation));
-  const issues = isNew && !touched ? [] : (validation?.issues ?? []);
+  const issues = (isNew && !touched) || orgUnset ? [] : (validation?.issues ?? []);
 
   const stepsForList = parsedDoc && Array.isArray((parsedDoc as { steps?: unknown }).steps)
     ? ((parsedDoc as FlowDocumentV1).steps)
@@ -362,6 +378,12 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   };
 
   const start = (action: Pending) => {
+    if (orgUnset) {
+      setTouched(true);
+      setOrgUnsetHeld(true);
+      orgRef.current?.focus();
+      return;
+    }
     // The form produced the text being saved and its triggers list shows a blocking issue: the inline
     // message says what to fix, so do not send a document the server will refuse.
     const fromForm = editor.formValues !== null && editor.formText === editor.text;
@@ -422,18 +444,28 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   };
 
   /**
+   * Another organization has other devices and groups: a target that names
+   * some is unset, and the person chooses again (Save is held until they do).
+   */
+  const changeOrg = (next: string) => {
+    setChosenOrgId(next);
+    setOrgUnsetHeld(false);
+    setEditor((e) => (e?.formValues && namesDevicesOrGroups(e.formValues) ? withFormValues(e, { ...e.formValues, target: { kind: 'unset' } }) : e));
+  };
+
+  /**
    * The owner decides what the form may hold: a partner-wide flow cannot target
    * an organization's devices or groups, and only a partner-wide webhook names
    * an organization resolver. Drop what the new owner cannot keep.
    */
-  const changeOwner = (next: 'organization' | 'partner') => {
+  const changeOwner = (next: FlowOwner) => {
     setOwner(next);
     setEditor((e) => {
       const v = e?.formValues;
       if (!e || !v) return e;
       let values = v;
       // Unset, never "all devices": the person chooses again (Save is held until they do).
-      if (next === 'partner' && v.target.kind === 'target' && (v.target.target.type === 'devices' || v.target.target.type === 'groups')) {
+      if (next === 'partner' && namesDevicesOrGroups(v)) {
         values = { ...values, target: { kind: 'unset' } };
       }
       if (next === 'organization' && values.triggers.some((tr) => tr.kind === 'webhook' && tr.orgResolver)) {
@@ -492,18 +524,18 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
         </p>
       )}
 
-      {isNew && canManagePartnerWide && (
-        <fieldset className="space-y-2 rounded-md border p-4" data-testid="flow-editor-owner">
-          <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">{t('flowEditor.owner.title')}</legend>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="radio" name="flow-owner" checked={owner === 'organization'} onChange={() => changeOwner('organization')} data-testid="flow-editor-owner-org" />
-            {t('flowEditor.owner.organization')}
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="radio" name="flow-owner" checked={owner === 'partner'} onChange={() => changeOwner('partner')} data-testid="flow-editor-owner-partner" />
-            {t('flowEditor.owner.partner')}
-          </label>
-        </fieldset>
+      {isNew && (canManagePartnerWide || asksOrg) && (
+        <FlowOwnerSection
+          owner={owner}
+          onOwnerChange={changeOwner}
+          canOwnPartnerWide={canManagePartnerWide}
+          asksOrg={asksOrg}
+          orgId={newOrgId ?? ''}
+          onOrgChange={changeOrg}
+          orgUnsetHeld={orgUnsetHeld}
+          orgRef={orgRef}
+          disabled={readOnly}
+        />
       )}
 
       {isEnabledFlow && (
@@ -557,7 +589,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
             partnerWide={partnerWide}
             issues={issues}
             readOnly={readOnly}
-            orgId={partnerWide ? undefined : (flow?.orgId ?? currentOrgId ?? undefined)}
+            orgId={partnerWide ? undefined : (flow?.orgId ?? newOrgId ?? undefined)}
           />
           <FlowIssuesPanel issues={issues} hideNone={targetFilterMessage !== null} />
         </div>
