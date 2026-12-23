@@ -13,6 +13,20 @@ vi.mock('@/lib/authScope', async () => ({
 vi.mock('../../stores/featuresStore', () => ({ useFlowsGate: () => ({ enabled: false, loaded: true }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
+// The real picker, with a button that sets a filter as its builder would.
+const target = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock('../filters/DeviceTargetSelector', async () => {
+  const { DeviceTargetSelector } = await vi.importActual<typeof import('../filters/DeviceTargetSelector')>('../filters/DeviceTargetSelector');
+  return {
+    DeviceTargetSelector: (props: Parameters<typeof DeviceTargetSelector>[0]) => (
+      <>
+        <button type="button" data-testid="set-target" onClick={() => props.onChange(target.current as never)} />
+        <DeviceTargetSelector {...props} />
+      </>
+    ),
+  };
+});
+
 import AutomationEditPage from './AutomationEditPage';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
@@ -102,6 +116,25 @@ describe('a new job and the organization in the header', () => {
     save();
     await waitFor(() => expect(created()).toHaveLength(1));
     expect(created()[0]).toMatchObject({ orgId: B, conditions: { groupIds: [`group-${B}`] } });
+  });
+
+  it.each([['siteId', true], ['hostname', false]])('a filter on %s is unset with another organization: %s', async (field, unset) => {
+    target.current = { type: 'filter', filter: { operator: 'AND', conditions: [{ operator: 'OR', conditions: [{ field, operator: 'equals', value: 'v' }] }] } };
+    await open();
+    await fill(A);
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }));
+    fireEvent.click(screen.getByTestId('set-target'));
+    await header(B);
+    fireEvent.change(screen.getByTestId('automation-org'), { target: { value: B } });
+    expect(screen.queryByTestId('automation-target-filter-incomplete') !== null).toBe(unset);
+    save();
+    if (unset) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(created()).toHaveLength(0);
+    } else {
+      await waitFor(() => expect(created()).toHaveLength(1));
+      expect(created()[0].conditions).toEqual(target.current);
+    }
   });
 
   it.each(['/scripts', '/groups', '/alerts/channels', '/device-groups'])('does not save while %s cannot be read for it, and says so', async (list) => {

@@ -560,6 +560,55 @@ describe('ScriptExecutionsPage: the list updates by itself', () => {
     expect(listCalls()).toBeGreaterThan(before + 1);
   });
 
+  describe('answers that arrive in another order than they were asked for', () => {
+    let answers: Array<(status: string) => Promise<void>>;
+    beforeEach(() => { answers = []; });
+    const holdLists = () => {
+      const usual = fetchWithAuthMock.getMockImplementation()!;
+      fetchWithAuthMock.mockImplementation((url: string, init?: never) => {
+        if (url !== `/scripts/${SCRIPT_ID}/executions`) return usual(url, init);
+        return new Promise<Response>((resolve) => {
+          answers.push((answer) => act(async () => {
+            if (answer === 'fails') return resolve(jsonResponse({ error: 'x' }, 500));
+            resolve(jsonResponse({ executions: [{ id: 'e1', scriptId: SCRIPT_ID, scriptName: script.name, deviceId: 'd1', deviceHostname: 'alpha-01', status: answer, startedAt: '2026-09-01T00:00:00.000Z' }] }));
+          }));
+        });
+      });
+    };
+    const shown = () => screen.getByText('alpha-01').closest('tr')!.textContent;
+
+    it('an older one never replaces a newer one, nor ends the polling', async () => {
+      status = 'running';
+      await open();
+      holdLists();
+      await pass(4_100);
+      expect(answers).toHaveLength(2);
+      await answers[1]!('running');
+      await answers[0]!('completed');
+      expect(shown()).toMatch(/Running/);
+      const before = listCalls();
+      await pass(2_100);
+      expect(listCalls()).toBeGreaterThan(before);
+    });
+
+    it('an older one that arrives first is shown, and the polling goes on until the newest has answered', async () => {
+      status = 'running';
+      await open();
+      holdLists();
+      await pass(4_100);
+      await answers[0]!('completed');
+      expect(shown()).toMatch(/Completed/);
+      await answers[1]!('fails');
+      const before = listCalls();
+      await pass(2_100);
+      expect(listCalls()).toBe(before + 1);
+      await answers.at(-1)!('completed');
+      const done = listCalls();
+      await pass(60_000);
+      expect(listCalls()).toBe(done);
+    });
+  });
+
   it('asks nothing when every run has ended, also when the tab comes back', async () => {
     status = 'completed';
     const first = await open();

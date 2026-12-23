@@ -81,7 +81,12 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
     }
   }, [scriptId, stableT]);
 
+  // Reads can overlap (the poll, a Stop, a tab that comes back) and answer in another order.
+  const listSeq = useRef({ asked: 0, shown: 0 });
+  // The list on screen is from an older read than the newest one: the polling goes on.
+  const [listBehind, setListBehind] = useState(false);
   const fetchExecutions = useCallback(async () => {
+    const mine = ++listSeq.current.asked;
     try {
       setLoading(true);
       setError(undefined);
@@ -95,6 +100,9 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
       }
       const data = await response.json();
       const list = asList(data, 'executions') as ScriptExecution[];
+      if (mine < listSeq.current.shown) return;
+      listSeq.current.shown = mine;
+      setListBehind(mine !== listSeq.current.asked);
       setExecutions(list);
       // #4767 review: the details modal holds its own snapshot
       // (selectedExecution), so without this a Stop/Force-stop clicked from
@@ -107,6 +115,7 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
         return updated ? { ...prev, ...updated } : prev;
       });
     } catch (err) {
+      if (mine < listSeq.current.shown) return;
       setError(err instanceof Error ? err.message : stableT('scriptExecutionsPage.errors.generic'));
     } finally {
       setLoading(false);
@@ -149,7 +158,9 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
     () => executions.some((execution) => execution.status === 'queued' || execution.status === 'pending'),
     [executions],
   );
-  const pollInterval = hasActiveExecutions ? POLL_INTERVAL_MS : hasWaitingExecutions ? WAITING_POLL_INTERVAL_MS : null;
+  const pollInterval = hasActiveExecutions || (listBehind && !hasWaitingExecutions)
+    ? POLL_INTERVAL_MS
+    : hasWaitingExecutions ? WAITING_POLL_INTERVAL_MS : null;
   // Nobody reads a hidden tab: it asks nothing, and reads at once when it is back.
   useEffect(() => {
     if (pollInterval === null) return;

@@ -443,7 +443,15 @@ export default function AutomationForm({
   useEffect(() => onTargetReadFailedChange?.(targetReadFailed), [targetReadFailed, onTargetReadFailedChange]);
   // An action keeps the fields of the types it was before; only those of its own type are saved.
   const formValues = watch();
-  const content = { ...formValues, actions: formValues.actions?.map(buildActionPayload) };
+  // The same holds for the trigger: a type that was tried leaves its fields behind.
+  const { cronExpression, scheduleTimezone: zone, eventType, eventFilter, webhookSecret, ...common } = formValues;
+  const trigger = {
+    schedule: { cronExpression, zone },
+    event: { eventType, eventFilter },
+    webhook: { webhookSecret },
+    manual: {},
+  }[formValues.triggerType];
+  const content = { ...common, trigger, actions: formValues.actions?.map(buildActionPayload) };
   const changedProps = useFormChanged({ values: content, target }, onChangedChange);
 
   const copyWebhookUrl = () => {

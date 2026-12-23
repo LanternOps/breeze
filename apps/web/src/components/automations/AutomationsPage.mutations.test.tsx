@@ -53,6 +53,8 @@ async function openDeleteDialog() {
   return within(dialog).getByRole('button', { name: 'Delete' });
 }
 
+const currentTab = () => document.querySelector('nav [aria-current="page"]')?.getAttribute('data-testid');
+
 beforeEach(() => {
   fetchMock.mockReset();
   toastMock.mockReset();
@@ -167,6 +169,36 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       expect(window.location.hash).toBe('#all');
     });
 
+    it('keeps the tab, and the list behind the window, from before the link was pressed', async () => {
+      window.location.hash = '#on-demand';
+      const toast = await runNow(() => jsonResponse({ run: RUN }));
+      act(() => toast.action!.onClick());
+      const heading = await screen.findByRole('heading', { name: 'Run History' });
+      expect(currentTab()).toBe('automations-tab-on-demand');
+      fireEvent.click(heading.parentElement!.nextElementSibling!);
+      expect(window.location.hash).toBe('#on-demand');
+    });
+
+    it('a second click while the request is open starts no second run, and the button says so', async () => {
+      let answer!: (response: Response) => void;
+      const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').length;
+      fetchMock.mockImplementation((input, init) => {
+        if (init?.method === 'POST') return new Promise<Response>((resolve) => { answer = resolve; });
+        return Promise.resolve(jsonResponse({ data: String(input) === '/automations' ? [AUTOMATION, { ...AUTOMATION, id: 'automation-2', name: 'Other' }] : [] }));
+      });
+      render(<AutomationsPage />);
+      const button = await screen.findByTestId('automation-run-automation-1');
+      act(() => { button.click(); button.click(); }); // before the page can draw the first click
+      expect(posts()).toBe(1);
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleName('Starting…');
+      const other = screen.getByTestId('automation-run-automation-2');
+      expect(other).toBeEnabled();
+      await act(async () => answer(jsonResponse({ run: RUN })));
+      expect(button).toBeEnabled();
+      expect(button).toHaveAccessibleName('Run now');
+    });
+
     it('a run that was never sent, because the session could not be renewed, is no "may have started"', async () => {
       const toast = await runNow(() => Promise.reject(Object.assign(new Error('x'), { name: 'AuthThrottledError' })));
       expect(toast).toMatchObject({ type: 'error', message: 'Failed to run automation' });
@@ -213,6 +245,29 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
 });
 
 describe('AutomationsPage run history', () => {
+  const list = () => routeFetch({ status: 200, payload: { data: [], pagination: { page: 1, limit: 50, total: 0 } } });
+  const goTo = (hash: string) => act(async () => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+
+  it.each(['on-demand', 'webhooks'])('stays on the tab %s: opened, closed, and with Back', async (tab) => {
+    list();
+    window.location.hash = `#${tab}`;
+    render(<AutomationsPage />);
+    await waitFor(() => expect(currentTab()).toBe(`automations-tab-${tab}`));
+    await goTo('#runs-automation-1'); // a link, or Forward
+    const heading = await screen.findByRole('heading', { name: 'Run History' });
+    expect(currentTab()).toBe(`automations-tab-${tab}`);
+    expect(screen.queryByTestId('automation-run-automation-1') !== null).toBe(tab === 'on-demand');
+    fireEvent.click(heading.parentElement!.nextElementSibling!);
+    expect(window.location.hash).toBe(`#${tab}`);
+    await goTo('#runs-automation-1');
+    await goTo(`#${tab}`); // Back
+    expect(screen.queryByRole('heading', { name: 'Run History' })).toBeNull();
+    expect(currentTab()).toBe(`automations-tab-${tab}`);
+  });
+
   it('opens the history from the row menu and reads that automation\'s runs', async () => {
     routeFetch({ status: 200, payload: { data: [], pagination: { page: 1, limit: 50, total: 0 } } });
     render(<AutomationsPage />);

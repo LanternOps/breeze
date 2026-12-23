@@ -98,6 +98,17 @@ describe('leaving a job with unsaved edits', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it('a job on demand that was set to Event and back is no edit', async () => {
+    stored = { ...STORED, trigger: { type: 'manual' } } as unknown as typeof stored;
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /^Event/ }));
+    expect(closeTab()).toBe(true);
+    fireEvent.change(document.getElementById('event-type')!, { target: { value: 'alert.triggered' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /critical/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Manual/ }));
+    expect(closeTab()).toBe(false);
+  });
+
   it('an action type that is changed and changed back is no edit', async () => {
     await open();
     const type = screen.getAllByRole('combobox').find((el) => (el as HTMLSelectElement).value === 'run_script')!;

@@ -108,6 +108,14 @@ export function ScriptProposalEvidence({ detail }: { detail: ScriptProposalDetai
             <Field label={t('ai:scriptProposal.blastRadius')}>{review!.blastRadius.join(', ')}</Field>
           )}
         </dl>
+        {proposal.basicHits.length > 0 && (
+          <div className="mt-4 text-sm" data-testid="script-proposal-scan-hits">
+            <h3 className="font-medium text-destructive">{t('scriptProposalDetail.scanHits')}</h3>
+            <ul className="mt-1 list-disc pl-5">
+              {proposal.basicHits.map((hit) => <li key={hit} className="break-words">{hit}</li>)}
+            </ul>
+          </div>
+        )}
         {proposal.strictHits.length > 0 && (
           <div className="mt-4 text-sm" data-testid="script-proposal-dangerous-patterns">
             <h3 className="font-medium text-destructive">{t('scriptProposalDetail.dangerousPatterns')}</h3>

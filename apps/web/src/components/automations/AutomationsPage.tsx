@@ -10,7 +10,7 @@ import { runAction, handleActionError, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
-import { useHashState, useHashTab } from '@/lib/useHashState';
+import { useHashState } from '@/lib/useHashState';
 import type { MoveToFlowsColumn, TriggerFilter } from './AutomationList';
 import type { FlowConversionDto, FlowConversionState } from '@breeze/shared';
 import { useFlowsGate } from '../../stores/featuresStore';
@@ -159,7 +159,15 @@ export default function AutomationsPage() {
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
   const [history, setHistory] = useHashState<HistoryAddress | null>(null, parseRunsHash);
   const [submitting, setSubmitting] = useState(false);
-  const [tab, setTab] = useHashTab<JobTab>(JOB_TABS, 'all');
+  // The jobs whose "Run now" request is open.
+  const runningRef = useRef(new Set<string>());
+  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  // The address of a run history or of the "Move to Flows" panel names no tab: the one from before stays.
+  const lastTab = useRef<JobTab>('all');
+  const [tab, setTab] = useHashState<JobTab>('all', (hash) => (
+    parseRunsHash(hash) || parseConvertHash(hash) ? lastTab.current : JOB_TABS.find((id) => id === hash)
+  ));
+  lastTab.current = tab;
   const switchTab = (next: JobTab) => {
     window.location.hash = next;
     setTab(next);
@@ -269,7 +277,10 @@ export default function AutomationsPage() {
   // (#3531). The page-level `error` banner renders behind the delete modal's
   // fixed z-50 scrim, so a failed delete used to be invisible.
   const handleRun = async (automation: Automation) => {
-    setSubmitting(true);
+    // The ref, because a second click can come before the button is drawn as busy.
+    if (runningRef.current.has(automation.id)) return;
+    runningRef.current.add(automation.id);
+    setRunning(new Set(runningRef.current));
     let neverSent = false;
     // By address, not by state: the toast outlives this page when the person moves on.
     const openRuns = (runId: string | null) => void navigateTo(`/jobs#${runsHash({ automationId: automation.id, runId })}`);
@@ -308,7 +319,8 @@ export default function AutomationsPage() {
       }
       handleActionError(err, t('automationsPage.errors.run'));
     } finally {
-      setSubmitting(false);
+      runningRef.current.delete(automation.id);
+      setRunning(new Set(runningRef.current));
     }
   };
 
@@ -476,6 +488,7 @@ export default function AutomationsPage() {
         onEdit={handleEdit}
         onDelete={handleDelete}
         onRun={handleRun}
+        running={running}
         onToggle={handleToggle}
         onViewHistory={(automation) => handleViewHistory(automation)}
         triggerFilter={triggerFilterForTab(tab)}

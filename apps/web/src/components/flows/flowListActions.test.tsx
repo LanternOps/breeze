@@ -19,6 +19,7 @@ const flows: Record<string, { id: string; name: string; status: string; definiti
   a: { id: 'a', name: 'A', status: 'draft', definitionVersion: 3, effectiveTier: 3 },
   b: { id: 'b', name: 'B', status: 'enabled', definitionVersion: 7, effectiveTier: 1 },
   c: { id: 'c', name: 'C', status: 'disabled', definitionVersion: 2, effectiveTier: 2 },
+  p: { id: 'p', name: 'P', status: 'paused', definitionVersion: 5, effectiveTier: 1 },
 };
 
 function setup() {
@@ -72,11 +73,11 @@ describe('useFlowListActions', () => {
   it('Enable and Disable send each flow\'s listed version to /flows/bulk', async () => {
     fetchWithAuth.mockResolvedValue(bulkAnswer());
     const { run, refresh } = mount();
-    await run('disable', ['b', 'c']);
+    await run('disable', ['b', 'p']);
     await confirmDisable();
     expect(JSON.parse(fetchWithAuth.mock.calls[0]![1].body)).toMatchObject({
       action: 'disable',
-      items: [{ id: 'b', expectedVersion: 7 }, { id: 'c', expectedVersion: 2 }],
+      items: [{ id: 'b', expectedVersion: 7 }, { id: 'p', expectedVersion: 5 }],
     });
     fetchWithAuth.mockClear();
     await run('enable', ['a', 'c']);
@@ -182,7 +183,7 @@ describe('useFlowListActions', () => {
 describe('Disable from the list', () => {
   it.each([
     { ids: ['b'], title: 'Disable flow', text: 'cancels runs that are in progress' },
-    { ids: ['b', 'c'], title: 'Disable 2 flows', text: 'cancels their runs that are in progress' },
+    { ids: ['b', 'p'], title: 'Disable 2 flows', text: 'cancels their runs that are in progress' },
   ])('asks first and says that runs in progress are cancelled ($title)', async ({ ids, title, text }) => {
     fetchWithAuth.mockResolvedValue(bulkAnswer({ total: ids.length, succeeded: ids.length }));
     const { run } = mount();
@@ -194,6 +195,26 @@ describe('Disable from the list', () => {
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchWithAuth.mock.calls[0]![1].body)).toMatchObject({ action: 'disable', items: ids.map((id) => ({ id })) });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it.each([
+    { ids: ['a', 'b', 'p', 'c'], title: 'Disable 2 flows', leftOut: '2 of the selected flows are left out, because they are not enabled.', sent: ['b', 'p'] },
+    { ids: ['b', 'c'], title: 'Disable flow', leftOut: '1 of the selected flows is left out, because it is not enabled.', sent: ['b'] },
+  ])('counts and sends only the flows that can be disabled ($title)', async ({ ids, title, leftOut, sent }) => {
+    fetchWithAuth.mockResolvedValue(bulkAnswer({ total: sent.length, succeeded: sent.length }));
+    const { run } = mount();
+    await run('disable', ids);
+    expect(screen.getByRole('dialog', { name: title })).toHaveTextContent(leftOut);
+    await confirmDisable();
+    expect(JSON.parse(fetchWithAuth.mock.calls[0]![1].body).items.map((item: { id: string }) => item.id)).toEqual(sent);
+  });
+
+  it('asks nothing when none can be disabled, and says why', async () => {
+    const { run } = mount();
+    await run('disable', ['a', 'c']);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'None of the selected flows is enabled, so there is nothing to disable.' }));
+    expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 
   it('Cancel sends nothing', async () => {

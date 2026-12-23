@@ -132,6 +132,48 @@ describe('ScriptProposalDetail: what a person needs in order to decide', () => {
     expect(screen.getByText(/No check that cups exists/).closest('li')).toHaveTextContent('Blocking');
   });
 
+  it.each([['approve', 'Reviewer recommends approving'], ['changes', 'Reviewer recommends changes'], ['reject', 'Reviewer recommends rejecting']] as const)(
+    'says what the reviewer recommends (%s)', async (recommendedAction, words) => {
+      await show(detail({ review: { recommendedAction } }));
+      expect(screen.getByText(words)).toBeInTheDocument();
+      expect(screen.queryByTestId('script-proposal-review-state')).toBeNull();
+    });
+
+  it('a review that failed: says so and why, and shows neither its risk nor its summary', async () => {
+    await show(detail({ proposal: { status: 'review_failed' }, reviewFailure: { reason: 'The model did not answer', humanApproved: false } }));
+    const state = screen.getByTestId('script-proposal-review-state');
+    expect(state).toHaveTextContent('AI review failed');
+    expect(state).toHaveTextContent('The model did not answer');
+    expect(screen.queryByText('Safe.')).toBeNull();
+    expect(screen.queryByText('Low')).toBeNull();
+  });
+
+  it('a review that failed without a reason, and one that a person approved over', async () => {
+    const { unmount } = await show(detail({ proposal: { status: 'review_failed' }, review: null }));
+    expect(screen.getByTestId('script-proposal-review-state')).toHaveTextContent('No reason was recorded.');
+    unmount();
+    await show(detail({ proposal: { status: 'executed' }, review: null, reviewFailure: { reason: null, humanApproved: true } }));
+    expect(screen.getByTestId('script-proposal-review-state')).toHaveTextContent('Approved without a passing AI review');
+  });
+
+  it.each(['proposed', 'scan_rejected', 'executed'])('without a review it says so (%s)', async (status) => {
+    await show(detail({ proposal: { status, riskTier: null }, review: null }));
+    expect(screen.getByTestId('script-proposal-review-state')).toHaveTextContent('No AI review of this script is recorded.');
+  });
+
+  it('says why the security scan rejected the script', async () => {
+    await show(detail({ proposal: { status: 'scan_rejected', basicHits: ['Formats a disk'] }, review: null }));
+    expect(screen.getByTestId('script-proposal-scan-hits')).toHaveTextContent('Why the security scan rejected the script');
+    expect(screen.getByTestId('script-proposal-scan-hits')).toHaveTextContent('Formats a disk');
+  });
+
+  it.each([['reviewed', 90, 'Expires in 89m'], ['reviewed', -5, 'Expired'], ['executed', 90, null]] as const)(
+    'says when it expires while it can be decided (%s, %i minutes)', async (status, minutes, words) => {
+      await show(detail({ proposal: { status, expiresAt: new Date(Date.now() + minutes * 60_000 - 1000).toISOString() } }));
+      if (words) expect(screen.getByTestId('script-proposal-expiry')).toHaveTextContent(words);
+      else expect(screen.queryByTestId('script-proposal-expiry')).toBeNull();
+    });
+
   it('names the target devices with a link, and says that there may be others', async () => {
     await show(detail());
     expect(screen.getByRole('link', { name: 'PRINT-01' })).toHaveAttribute('href', '/devices/d1');

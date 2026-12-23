@@ -48,6 +48,9 @@ function codeLabels(t: Translate): Record<FlowBulkCode, string> {
   };
 }
 
+/** Disable changes these only; the row action and the bulk question use the same rule. */
+const canDisable = (row: FlowSummaryDto | undefined): boolean => row?.status === 'enabled' || row?.status === 'paused';
+
 type NamedFlow = Pick<FlowSummaryDto, 'id' | 'name'>;
 
 /** How many flows are read at the same time after a bulk enable, which can be of `FLOW_BULK_MAX` flows. */
@@ -125,7 +128,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
   const { t } = useTranslation('flows');
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [pendingDisable, setPendingDisable] = useState<string[] | null>(null);
+  const [pendingDisable, setPendingDisable] = useState<{ ids: string[]; leftOut: number } | null>(null);
   const [disabling, setDisabling] = useState(false);
   const [pendingEnable, setPendingEnable] = useState<string[] | null>(null);
   const [enabling, setEnabling] = useState(false);
@@ -218,11 +221,14 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         id: 'disable',
         label: t('common:actions.disable'),
         permission: 'automations:write',
-        appliesTo: (row) => (row.status === 'enabled' || row.status === 'paused' ? true : { reason: t('bulk.notEnabled') }),
+        appliesTo: (row) => (canDisable(row) ? true : { reason: t('bulk.notEnabled') }),
         surfaces: ['row', 'bulk'],
         // It cancels runs in progress: the page asks first, then sends (see `element`).
         run: async (targets) => {
-          if (targets.mode === 'ids') setPendingDisable(targets.ids);
+          if (targets.mode !== 'ids') return;
+          const ids = targets.ids.filter((id) => canDisable(rowFor(id)));
+          if (ids.length === 0) showToast({ type: 'warning', message: t('disable.none') });
+          else setPendingDisable({ ids, leftOut: targets.ids.length - ids.length });
         },
         ...common,
       },
@@ -240,7 +246,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         ...common,
       },
     ];
-  }, [t, openEnable]);
+  }, [t, openEnable, rowFor]);
 
   // A flow with a step of tier 3 asks a person at that step, unless it was approved in advance.
   const waiting = (pendingEnable ?? []).filter((id) => rowFor(id)?.effectiveTier === 3).length;
@@ -272,12 +278,13 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
       {pendingDisable && (
         <FlowDisableDialog
           open
-          count={pendingDisable.length}
+          count={pendingDisable.ids.length}
+          leftOut={pendingDisable.leftOut}
           isLoading={disabling}
           onClose={() => setPendingDisable(null)}
           onConfirm={() => {
             setDisabling(true);
-            void sendBulk('disable', pendingDisable).finally(() => {
+            void sendBulk('disable', pendingDisable.ids).finally(() => {
               setDisabling(false);
               setPendingDisable(null);
             });
