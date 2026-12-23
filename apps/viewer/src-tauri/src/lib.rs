@@ -307,6 +307,13 @@ fn register_url_scheme() -> Result<(), String> {
                 std::ffi::OsStr::new(BREEZE_SCHEME_MIME),
             ],
         );
+        // `xdg-mime` exits with 0 also when it could not write the file.
+        if !scheme_association_is_ours(plan.entry_name) {
+            eprintln!(
+                "breeze:// links are not registered: no mimeapps.list names {} as the default",
+                plan.entry_name
+            );
+        }
     }
     Ok(())
 }
