@@ -82,7 +82,11 @@ Correction of the first recording: the scenario of a viewer on a Mac loads the m
 
 ## Refused calls
 
-None.
+None. One write was changed on the way: the comment `@strix-security review` was sent with that text only, and an attribution footer was added to it. If the bot did not react to it, post the comment again by hand.
+
+`main` got one more commit after the last push of the PR branch. It merges without a conflict and was not merged in, so that the reviewed state stays the last push.
+
+This file has a second commit for these two notes, to avoid a force-push.
 
 ## Decisions for the owner
 
