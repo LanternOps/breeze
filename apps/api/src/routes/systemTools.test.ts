@@ -163,6 +163,11 @@ import { captureException } from '../services/sentry';
 import { DbPoolAcquireTimeoutError } from '../db/prologueDeadline';
 import { getUserPermissions } from '../services/permissions';
 
+const INTERRUPTED_TEXTS = [
+  'agent restarted while command was running',
+  'command execution interrupted during shutdown',
+];
+
 describe('system tools routes', () => {
   let app: Hono;
   const deviceId = '11111111-1111-1111-1111-111111111111';
@@ -2013,6 +2018,46 @@ describe('system tools routes', () => {
       });
     });
 
+    it.each(INTERRUPTED_TEXTS.flatMap((error) => [
+      ['copy', { items }, error] as const,
+      ['move', { items }, error] as const,
+      ['delete', { paths: ['/srv/a.txt'] }, error] as const,
+      ['delete', { paths: ['/srv/a.txt'], permanent: true }, error] as const,
+      ['trash/restore', { trashIds: ['trash-1'] }, error] as const,
+    ]))('%s of %j is not known when the agent answers "%s"', async (path, body, error) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'failed', exitCode: 1, error, provenance: 'agent_result' });
+      const { results } = await (await post(path, body)).json();
+      expect(results).toEqual([expect.objectContaining({ status: 'failure', unverified: true, code: 'AGENT_TIMEOUT', error: expect.stringContaining('may have completed') })]);
+      expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({
+        result: 'failure', details: { unverified: true }, errorMessage: `[unverified] ${error}`,
+      });
+    });
+
+    it.each(INTERRUPTED_TEXTS.flatMap((error) => [
+      ['upload', { path: '/srv/a.txt', content: 'x' }, error] as const,
+      ['mkdir', { path: '/srv/new' }, error] as const,
+      ['trash/purge', { trashIds: ['trash-1'] }, error] as const,
+      ['trash/purge', { purgeAll: true }, error] as const,
+    ]))('%s of %j is not known when the agent answers "%s"', async (path, body, error) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'failed', exitCode: 1, error, provenance: 'agent_result' });
+      const res = await post(path, body);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ unverified: true, code: 'AGENT_TIMEOUT', error: expect.stringContaining('may have completed') });
+      expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({ result: 'failure', errorMessage: `[unverified] ${error}` });
+    });
+
+    it.each(['files?path=/srv', 'files/drives', 'files/download?path=/srv/a.txt', 'files/trash'])('GET %s can be tried again when the agent was interrupted', async (path) => {
+      for (const error of INTERRUPTED_TEXTS) {
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue({ status: 'failed', exitCode: 1, error, provenance: 'agent_result' });
+        const res = await app.request(`/system-tools/devices/${deviceId}/${path}`);
+        expect(res.status).toBe(503);
+        const json = await res.json();
+        expect(json).toMatchObject({ code: 'DEVICE_UNREACHABLE' });
+        expect(json).not.toHaveProperty('unverified');
+      }
+    });
+
     it('an item that a busy database kept from being sent has failed, and the next one is still tried', async () => {
       mockExecuteCommand.mockRejectedValueOnce(busyBeforeCommand()).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
       const { results } = await (await post('copy', { items: [...items, { sourcePath: '/srv/b.txt', destPath: '/srv/x/b.txt' }] })).json();
@@ -2242,6 +2287,35 @@ describe('system tools routes', () => {
             errorMessage: expect.stringContaining('[unverified]'),
           }),
         );
+      },
+    );
+
+    // An agent that stopped with the command running says so itself, once it is
+    // back or as it goes. How far it came, nobody knows: the same as no answer.
+    const interrupted = (error: string) => ({ status: 'failed', exitCode: 1, error, provenance: 'agent_result' });
+
+    it.each(routes.filter((route) => route.mutating).flatMap((route) => INTERRUPTED_TEXTS.map((error) => ({ ...route, error }))))(
+      '$label: "$error" is an outcome that is not known',
+      async ({ path, init, audit, error }) => {
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue(interrupted(error));
+        const res = await app.request(`/system-tools/devices/${deviceId}${path}`, init);
+        expect(res.status).toBe(503);
+        const body = await res.json();
+        expect(body).toMatchObject({ code: ERROR_CODES.AGENT_TIMEOUT, unverified: true });
+        expect(body.error).toContain('may have completed');
+        expect(createAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: audit, result: 'failure', errorMessage: `[unverified] ${error}` }));
+      },
+    );
+
+    it.each(routes.filter((route) => !route.mutating).flatMap((route) => INTERRUPTED_TEXTS.map((error) => ({ ...route, error }))))(
+      '$label: "$error" is a read that can be tried again',
+      async ({ path, init, error }) => {
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue(interrupted(error));
+        const res = await app.request(`/system-tools/devices/${deviceId}${path}`, init);
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ code: ERROR_CODES.DEVICE_UNREACHABLE, error: expect.stringMatching(/not currently reachable.*try again/) });
       },
     );
 

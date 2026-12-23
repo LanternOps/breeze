@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   isCommandFailure,
@@ -329,6 +331,48 @@ describe('buildBulkItemFailure', () => {
     const failure = buildBulkItemFailure(result);
     expect(failure.unverified).toBe(false);
     expect(failure.message).toBe(DEVICE_UNREACHABLE_ERROR);
+  });
+});
+
+describe('an agent that stopped while the command ran, and says so itself', () => {
+  // As the agent writes them; the test reads them from its source.
+  const TEXTS = [
+    ['agent restarted while command was running', 'command_journal.go'],
+    ['command execution interrupted during shutdown', 'heartbeat.go'],
+  ] as const;
+  const answer = (error: string, more: Partial<CommandResult> = {}): CommandResult => ({ status: 'failed', error, provenance: 'agent_result', ...more });
+  const noAnswer: CommandResult = { status: 'timeout', error: 'Command timed out', provenance: 'server_outcome' };
+  const unreachable: CommandResult = { status: 'failed', error: DEVICE_UNREACHABLE_ERROR, provenance: 'server_outcome' };
+
+  it.each(TEXTS)('"%s" is what %s sends', (text, file) => {
+    expect(readFileSync(join(__dirname, '../../../../../agent/internal/heartbeat', file), 'utf8')).toContain(`"${text}"`);
+  });
+
+  it.each(TEXTS)('"%s": a change is told like one that got no answer, a read like a device that is not reachable', (text) => {
+    const change = classifyCommandFailure(answer(text), { mutating: true });
+    expect(change).toEqual(classifyCommandFailure(noAnswer, { mutating: true }));
+    expect(change.unverified).toBe(true);
+    expect(classifyCommandFailure(answer(text))).toEqual(classifyCommandFailure(unreachable));
+    expect(auditErrorMessage(answer(text))).toBe(`[unverified] ${text}`);
+    expect(auditErrorMessage(answer(text), { mutating: false })).toBe(text);
+  });
+
+  it.each(TEXTS)('"%s" counts too when the server could not record the answer', (text) => {
+    expect(classifyCommandFailure(answer(text, { status: 'result_processing_failed' as CommandResult['status'], agentStatus: 'failed' }), { mutating: true }).unverified).toBe(true);
+  });
+
+  it.each(TEXTS)('"%s" inside a longer text is not that answer', (text) => {
+    for (const error of [`open C:\\${text}: access denied`, `${text}.txt`, ` ${text}`, `${text}\n`, text.toUpperCase()]) {
+      const failure = classifyCommandFailure(answer(error), { mutating: true });
+      expect(failure.unverified, error).toBeUndefined();
+      expect(failure.message, error).toBe(error);
+    }
+  });
+
+  it.each(TEXTS)('"%s" counts only as an answer of the agent', (text) => {
+    for (const provenance of ['no_row', 'refused_before_send', undefined] as const) {
+      expect(classifyCommandFailure(answer(text, { provenance }), { mutating: true }).unverified, provenance).toBeUndefined();
+    }
   });
 });
 

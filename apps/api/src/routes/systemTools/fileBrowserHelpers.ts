@@ -229,6 +229,23 @@ function matchesAny(patterns: readonly RegExp[], raw: string): boolean {
 }
 
 /**
+ * What an agent answers for a command that was running when it stopped: from
+ * its journal once it is back (`command_journal.go`), or as it goes
+ * (`heartbeat.go`). How far the command came is not known.
+ */
+const AGENT_INTERRUPTED_ERRORS: ReadonlySet<string> = new Set([
+  'agent restarted while command was running',
+  'command execution interrupted during shutdown',
+]);
+
+/** The whole text, and only in an answer of the agent: a file name can hold these words. */
+function agentWasInterrupted(result: CommandResult): boolean {
+  return result.provenance === 'agent_result'
+    && (result.agentStatus ?? result.status) === 'failed'
+    && AGENT_INTERRUPTED_ERRORS.has(result.error ?? '');
+}
+
+/**
  * Single source of truth for "the agent did not do what we asked".
  *
  * `mutating` marks routes that change state on the device. It affects two
@@ -243,7 +260,9 @@ function matchesAny(patterns: readonly RegExp[], raw: string): boolean {
  *   written (`provenance: 'server_outcome'`). When the push does not reach the
  *   device, the row waits again and the next heartbeat can still deliver it.
  *
- * - an answer of the agent that it was done, which the server could not record.
+ * - an answer of the agent that it was done, which the server could not record;
+ * - an answer of the agent that it stopped with the command running
+ *   (`agentWasInterrupted`): told like a timeout.
  *
  * Otherwise nothing was written, or the agent said that it failed: a plain
  * failure.
@@ -266,8 +285,10 @@ export function classifyCommandFailure(
   }
 
   const mayStillHappen = opts.mutating === true && result.provenance === 'server_outcome';
+  const interrupted = agentWasInterrupted(result);
 
-  if (raw === DEVICE_UNREACHABLE_ERROR) {
+  // An interrupted read changed nothing: the device was away, and it can be tried again.
+  if (raw === DEVICE_UNREACHABLE_ERROR || (interrupted && !opts.mutating)) {
     return {
       kind: ERROR_CODES.DEVICE_UNREACHABLE,
       message: mayStillHappen
@@ -283,7 +304,7 @@ export function classifyCommandFailure(
   // agents and queue paths that report a timeout as a plain failure. Both must
   // land here, or a timed-out mutation gets reported as a verified failure and
   // the user retries a delete that may already have happened.
-  if (result.status === 'timeout' || /timed out|did not complete/i.test(raw)) {
+  if (interrupted || result.status === 'timeout' || /timed out|did not complete/i.test(raw)) {
     return {
       kind: ERROR_CODES.AGENT_TIMEOUT,
       message: opts.mutating

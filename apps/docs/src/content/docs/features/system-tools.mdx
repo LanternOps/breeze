@@ -647,9 +647,9 @@ System Tools commands are dispatched to the agent via the command queue with a 3
 
 | `code` | HTTP | Meaning |
 |---|---:|---|
-| `device_unreachable` | 503 | No live agent connection at dispatch time. Read-only commands are safe to retry. For commands that change state the body can carry `unverified: true`: the command is waiting and can still run when the device connects, so check before trying again. |
+| `device_unreachable` | 503 | No live agent connection at dispatch time, or the agent stopped while it was reading. Read-only commands are safe to retry. For commands that change state the body can carry `unverified: true`: the command is waiting and can still run when the device connects, so check before trying again. |
 | `device_offline` | 503 | The device is offline. Wait for it to come back. |
-| `agent_timeout` | 503 | The agent did not answer within the timeout. Read-only commands are safe to retry; for commands that change state the body also carries `unverified: true` — the operation may have completed on the device, so refresh and verify before retrying. |
+| `agent_timeout` | 503 | The agent did not answer within the timeout, or it says that it stopped while it was making the change. Read-only commands are safe to retry; for commands that change state the body also carries `unverified: true` — the operation may have completed on the device, so refresh and verify before retrying. |
 | `path_not_found` | 404 | The requested path or trash item does not exist on the device. |
 | `path_conflict` | 409 | The destination already exists. |
 | `agent_command_rejected` | 422 | The agent understood the command and refused it — for example `file too large: 8981850 bytes (max 1048576 bytes)`. Working as intended; adjust the request. |
@@ -658,7 +658,7 @@ System Tools commands are dispatched to the agent via the command queue with a 3
 
 Emptying the trash (`POST /files/trash/purge`) takes either `trashIds`, a list with at least one item, or `purgeAll: true` for the whole trash. Anything else is a 400, and so is an ID made only of dots and spaces.
 
-Bulk operations (copy, move, delete, trash restore) always answer **200** once the batch has been processed, even when every item failed. Inspect the per-item `status`, `code`, `error`, and `unverified` fields in `results` rather than the HTTP status. A folder copy does not copy links; `skippedLinks` says how many it left out, junctions on Windows included. Older agents do not say it. An item that is itself a link to a folder fails. So does a copy or move that would replace the folder the source lies in, with the code `source_inside_target`.
+Bulk operations (copy, move, delete, trash restore) always answer **200** once the batch has been processed, even when every item failed. Inspect the per-item `status`, `code`, `error`, and `unverified` fields in `results` rather than the HTTP status. A folder is not moved onto an existing folder of the same name; only a copy merges folders. A folder copy does not copy links; `skippedLinks` says how many it left out, junctions on Windows included. Older agents do not say it. An item that is itself a link to a folder fails. So does a copy or move that would replace the folder the source lies in, with the code `source_inside_target`.
 
 :::note[These endpoints never return 502 or 504]
 Cloudflare replaces an origin 502 or 504 response with its own branded error page, which discards the JSON body — so on hosted deployments a 502 would hide the very message you need. Agent failures are therefore mapped onto statuses that pass through unchanged. Genuine proxy and tunnel endpoints elsewhere in the API may still return 502/504.

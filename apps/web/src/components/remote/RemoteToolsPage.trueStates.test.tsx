@@ -84,6 +84,8 @@ describe('RemoteToolsPage registry', () => {
   it.each([
     ['no answer in time', () => { throw new DOMException('Request timed out', 'TimeoutError'); }],
     ['an answer that the write is unverified', () => answer({ error: 'Outcome unverified', unverified: true }, 504)],
+    // What the API answers for "agent restarted while command was running".
+    ['an agent that stopped while it wrote', () => answer({ error: "The device didn't respond in time. The operation may have completed — refresh to verify before retrying.", code: 'AGENT_TIMEOUT', unverified: true }, 503)],
     ['a server error without a code of ours', () => answer({ error: 'Internal Server Error' }, 500)],
     ['a page from something in between', () => new Response('<html>Bad gateway</html>', { status: 502 })],
   ])('%s: says the value may be written, closes the dialog and reads the key again', async (_label, outcome) => {
@@ -465,6 +467,7 @@ describe('RemoteToolsPage actions whose outcome is not known', () => {
     it.each([
       ['no answer in time', () => { throw new DOMException('Request timed out', 'TimeoutError'); }],
       ['an answer that says so', () => answer({ error: 'Device unreachable', code: 'DEVICE_UNREACHABLE', unverified: true }, 503)],
+      ['an agent that stopped while it worked', () => answer({ error: 'x', code: 'AGENT_TIMEOUT', unverified: true }, 503)],
       ['a server error without a code of ours', () => answer({ error: 'Internal Server Error' }, 500)],
     ])('%s: says once that it is not known and may still happen', async (_label, outcome) => {
       const { toasts, readAgain } = await run(name, outcome);
