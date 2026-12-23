@@ -242,7 +242,9 @@ func TestRestoreFiles_LocalFailuresDoNotStopTheRecovery(t *testing.T) {
 		{&os.PathError{Op: "open", Path: filepath.Join("d", integrity.StagingPrefix+"1"), Err: os.ErrPermission}, true},
 		{fmt.Errorf("publish: %w", &os.LinkError{Op: "rename", Old: "s", New: target, Err: os.ErrPermission}), true},
 		{&os.PathError{Op: "open", Path: filepath.Join("store", "f"), Err: os.ErrNotExist}, false},
-		{&os.PathError{Op: "write", Path: target, Err: os.ErrInvalid}, false}, // a full disk stops the recovery
+		{&os.PathError{Op: "truncate", Path: target, Err: os.ErrPermission}, true}, // in use on Windows
+		{&os.PathError{Op: "truncate", Path: target, Err: diskFullError}, false},   // a full disk stops the recovery
+		{&os.PathError{Op: "write", Path: target, Err: os.ErrInvalid}, false},
 		{errors.New("connection refused"), false},
 	} {
 		if got := isLocalFailure(tc.err, target); got != tc.want {

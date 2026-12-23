@@ -199,6 +199,53 @@ func TestRecoveryLinks_InPlaceTheTargetLiesBelowALaterLink(t *testing.T) {
 	})
 }
 
+// The installer never replaces a junction that leads elsewhere: it can be the
+// operator's. Neither does a link that passes through its place.
+func TestRecoveryLinks_AnotherJunctionOnTheWayStays(t *testing.T) {
+	root := t.TempDir()
+	moved, old := filepath.Join(root, "moved"), filepath.Join(root, "old")
+	if err := os.Mkdir(moved, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(root, "J")
+	symlinkOrSkip(t, moved, dest)
+	orig := installJunctionFn
+	installJunctionFn = func(base, relative, target string, _ uint32) ([]error, error) {
+		return nil, os.Symlink(target, base+relative)
+	}
+	t.Cleanup(func() { installJunctionFn = orig })
+	e, ok := placeEntry(dest, dest, linkcontent.Link)
+	if !ok {
+		t.Fatal("cannot place the junction")
+	}
+	found, err := linkcontent.Find(func(_ bool, visit func(linkcontent.Entry) error) error { return visit(e) }, linkcontent.MapIndex{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &recoveryLinks{found: found, standing: map[string]string{}, carriers: map[string]*carrier{}}
+	r.each = func(visit func(recordedLink) error) error {
+		return visit(recordedLink{Entry: e, orig: dest, dest: dest, target: old, junction: &junctionAction{display: dest, relative: dest, target: old}})
+	}
+	place := dest
+	if place, err = filepath.EvalSymlinks(root); err != nil {
+		t.Fatal(err)
+	}
+	place = filepath.Join(place, "J")
+	if err := r.putLinkAt(place); err != nil {
+		t.Fatal(err)
+	}
+	wantLinkTo(t, dest, moved)
+	// Where nothing stands it is created.
+	if err := os.Remove(dest); err != nil {
+		t.Fatal(err)
+	}
+	r.pending = nil
+	if err := r.putLinkAt(place); err != nil {
+		t.Fatal(err)
+	}
+	wantLinkTo(t, dest, old)
+}
+
 // Two spellings of one folder are one folder: the content passes.
 func TestRecoveryLinks_ContentPassesWhenTheLinkLeadsToTheSameFolder(t *testing.T) {
 	root := t.TempDir()

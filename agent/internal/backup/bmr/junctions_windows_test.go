@@ -155,3 +155,23 @@ func TestRecoveryLinks_InPlaceAJunctionCarriesItsContentOnWindows(t *testing.T) 
 		}
 	}
 }
+
+// `mklink /D link \Data\X` leads to the root of the drive of the link.
+func TestFollow_RootedTargetOnWindows(t *testing.T) {
+	if got := linkDestination(`C:\Users\bob\l`, `\Data\X`); got != `C:\Data\X` {
+		t.Fatalf("destination = %s", got)
+	}
+	if got := linkDestination(`C:\Users\bob\l`, `\\srv\share\X`); got != `\\srv\share\X` {
+		t.Fatalf("destination = %s", got)
+	}
+	dir := t.TempDir()
+	link, missing := filepath.Join(dir, "l"), filepath.Join(dir, "missing", "X")
+	symlinkOrSkip(t, missing[len(filepath.VolumeName(missing)):], link)
+	want, err := follow(missing, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := follow(link, nil); err != nil || !strings.EqualFold(got, want) {
+		t.Fatalf("follow = %s %v, want %s", got, err, want)
+	}
+}

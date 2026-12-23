@@ -329,8 +329,13 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 	if l == nil {
 		return nil
 	}
-	if info, err := os.Lstat(l.dest); err == nil && l.stands(info) {
-		return nil // Put there since.
+	if info, err := os.Lstat(l.dest); err == nil {
+		if l.stands(info) {
+			return nil // Put there since.
+		}
+		if l.junction != nil && r.carriers[r.key(l.dest)] == nil {
+			return nil // The installer replaces nothing (securefs.InstallJunction).
+		}
 	}
 	if r.refused(l.dest) {
 		return fmt.Errorf("the link at %s is refused", l.dest)
@@ -424,7 +429,7 @@ func follow(path string, at func(place string) error) (string, error) {
 			if err != nil {
 				return next, err
 			}
-			target = filepath.FromSlash(target)
+			target = withVolume(filepath.FromSlash(target), next)
 			if filepath.IsAbs(target) {
 				var more []string
 				place, more = split(target)

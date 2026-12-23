@@ -382,10 +382,20 @@ func ancestorRoot(dest restoreTarget, orig string) (root string, realDirs bool) 
 
 // linkDestination is where a link at path with the given target leads.
 func linkDestination(path, target string) string {
+	target = withVolume(target, path)
 	if filepath.IsAbs(target) {
 		return filepath.Clean(target)
 	}
 	return filepath.Join(filepath.Dir(path), target)
+}
+
+// withVolume completes the target of a link at path: on Windows `\Data` leads
+// to the root of the drive of the link.
+func withVolume(target, path string) string {
+	if target != "" && os.IsPathSeparator(target[0]) && filepath.VolumeName(target) == "" {
+		return filepath.VolumeName(path) + target
+	}
+	return target
 }
 
 func sameHostPath(a, b string) bool {

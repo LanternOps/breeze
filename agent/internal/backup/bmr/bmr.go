@@ -1502,7 +1502,7 @@ func isLocalFailure(err error, targetPath string) bool {
 	if extsort.IsFull(err) {
 		return false
 	}
-	if pathErr, ok := errors.AsType[*os.PathError](err); ok && (pathErr.Op == "open" || pathErr.Op == "create") {
+	if pathErr, ok := errors.AsType[*os.PathError](err); ok && (pathErr.Op == "open" || pathErr.Op == "create" || pathErr.Op == "truncate") {
 		return pathErr.Path == targetPath ||
 			filepath.Dir(pathErr.Path) == filepath.Dir(targetPath) && strings.HasPrefix(filepath.Base(pathErr.Path), integrity.StagingPrefix)
 	}
