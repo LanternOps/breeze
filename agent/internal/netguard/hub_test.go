@@ -163,6 +163,29 @@ func TestHub_BurstIsCoalesced(t *testing.T) {
 	}
 }
 
+// Reports that come in slower than a read takes: each recheck is over before the
+// next report. The clock is not real.
+func TestHub_SlowBurstIsCoalescedToo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := ethernet(t)
+		s := begin(t)
+		w.mu.Lock()
+		before := w.reads
+		w.mu.Unlock()
+		for range 500 {
+			w.fire(t)
+			synctest.Wait()
+			time.Sleep(time.Millisecond)
+		}
+		waitRecheck(t)
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if reads := w.reads - before; reads == 0 || reads > 12 || s.Context().Err() != nil {
+			t.Fatalf("%d reads in half a second", reads)
+		}
+	})
+}
+
 func TestHub_NothingIsReadWithoutASession(t *testing.T) {
 	w := ethernet(t)
 	begin(t).Close()

@@ -59,6 +59,7 @@ type hub struct {
 	// checking: a recheck is running. dirty: something was reported since it
 	// last read.
 	checking, dirty bool
+	checkedAt       time.Time // when the last recheck read
 	// reading holds one token while a read of the network's state is under way,
 	// so that a read that hangs is never joined by another.
 	reading chan struct{}
@@ -148,11 +149,13 @@ func (h *hub) recheck() {
 		h.cancelAll(failure)
 	}()
 	defer observability.Recoverer("netguard.recheck")
-	for first := true; ; first = false {
-		if !first {
-			time.Sleep(recheckSpacing)
-		}
+	for {
 		h.mu.Lock()
+		wait := recheckSpacing - time.Since(h.checkedAt)
+		h.mu.Unlock()
+		time.Sleep(wait) // also after an earlier recheck: a slow burst starts many
+		h.mu.Lock()
+		h.checkedAt = time.Now()
 		h.dirty = false // before the read: a later report asks for another one
 		// Only these: a session that gets its snapshot later reads for itself.
 		snapshots := map[*Session]*snapshot{}

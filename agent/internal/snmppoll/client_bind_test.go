@@ -154,7 +154,7 @@ func TestSNMPClient_CloseTwiceIsSafe(t *testing.T) {
 // Close detaches the client from the context: a session that outlives many
 // clients does not collect them.
 func TestSNMPClient_CloseReleasesTheContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	c, err := NewClient(SNMPClientConfig{Target: "127.0.0.1", Port: newUDPSink(t).port(), Context: ctx})
 	if err != nil {
