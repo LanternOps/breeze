@@ -2,20 +2,21 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
+import { parseAlertsHash } from './alertsHash';
 import { fetchWithAuth } from '../../stores/auth';
 
 // #9108: `/alerts?orgId=<id>` (the org record's links) must open THAT org's
 // alerts, not whichever org the header switcher holds.
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) => select({ user: { canManagePartnerWide: true } }),
 }));
 
 const showToastMock = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 
 const applyOrgSwitchMock = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
@@ -106,7 +107,7 @@ describe('AlertsPage — ?orgId= deep link (#9108)', () => {
     expect(applyOrgSwitchMock).not.toHaveBeenCalled();
     expect(window.location.search).toBe('');
     expect(window.location.pathname).toBe('/alerts');
-    expect(window.location.hash).toBe('#hideAiNoise');
+    expect(parseAlertsHash(window.location.hash)).toEqual(parseAlertsHash('#hideAiNoise'));
   });
 
   it('does not switch to an org the user cannot see; says so, strips the param, loads the current scope', async () => {

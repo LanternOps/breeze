@@ -501,7 +501,6 @@
     "refreshFailed": "Aggiornamento non riuscito — vengono mostrati dati meno recenti"
   },
   "filters": {
-    "advanced": "Filtro avanzato",
     "collapse": "Comprimi",
     "computed": "Calcolato",
     "match": "Corrispondenza",
@@ -514,9 +513,6 @@
     "conditionCount": "{{count}} condizioni",
     "conditionCount_one": "{{count}} condizione",
     "conditionCount_other": "{{count}} condizioni",
-    "activeConditionCount": "{{count}} condizioni attive",
-    "activeConditionCount_one": "{{count}} condizione attiva",
-    "activeConditionCount_other": "{{count}} condizioni attive",
     "selectField": "Seleziona campo",
     "searchFields": "Cerca campi...",
     "noFields": "Nessun campo corrisponde alla tua ricerca",

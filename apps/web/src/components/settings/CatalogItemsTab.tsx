@@ -460,6 +460,13 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
                               <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                                 {t('catalogItemsTab.bundle')}</span>
                             )}
+                            {!it.taxable && (
+                              <span
+                                className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
+                                data-testid={`catalog-not-taxable-${it.id}`}
+                              >
+                                {t('catalogItemsTab.notTaxable')}</span>
+                            )}
                           </span>
                         </td>
                         <td className="px-3 py-3">

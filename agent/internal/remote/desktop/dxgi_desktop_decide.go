@@ -48,3 +48,9 @@ func gdiAlreadyFollowsInputDesktop(gdiActive bool, followsDesktop, inputName str
 	}
 	return isSecureDesktop(inputName) || sinceAttachFailure < defaultAttachRetryInterval
 }
+
+// isOrdinaryDesktop reports whether name is that of the normal user desktop.
+// Unlike !isSecureDesktop it is false for a name that could not be read.
+func isOrdinaryDesktop(name string) bool {
+	return name != "" && !isSecureDesktop(name)
+}

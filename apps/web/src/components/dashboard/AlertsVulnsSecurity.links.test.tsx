@@ -19,7 +19,7 @@ import AlertsFeed from './AlertsFeed';
 import VulnerabilitiesCard from './VulnerabilitiesCard';
 import SecurityPostureCard from './SecurityPostureCard';
 import KpiStrip from './KpiStrip';
-import { parseAlertsHash } from '../alerts/alertsHash';
+import { encodeAlertsHash, parseAlertsHash } from '../alerts/alertsHash';
 import { parseVulnHash } from '../vulnerabilities/vulnHash';
 import { parseThreatsHash } from '../security/threatsHash';
 import { DASHBOARD_METRICS } from './dashboardLinks';
@@ -93,13 +93,15 @@ describe('alert counts link to the open alerts of a severity', () => {
   it('each header count opens the open alerts of its own severity', () => {
     renderFeed();
     const crit = hrefOf('dashboard-alerts-critical-count-link')!;
-    expect(crit).toBe('/alerts#status=active,acknowledged&severity=critical');
+    expect(crit.startsWith('/alerts#filters=')).toBe(true);
     expect(parseAlertsHash(crit.slice(crit.indexOf('#') + 1))).toMatchObject({
-      status: ['active', 'acknowledged'],
-      severity: ['critical'],
+      filter: { conditions: [
+        { field: 'status', operator: 'in', value: ['active', 'acknowledged'] },
+        { field: 'severity', operator: 'equals', value: 'critical' },
+      ] },
     });
-    expect(hrefOf('dashboard-alerts-high-count-link')).toBe('/alerts#status=active,acknowledged&severity=high');
-    expect(hrefOf('dashboard-alerts-medium-count-link')).toBe('/alerts#status=active,acknowledged&severity=medium');
+    expect(hrefOf('dashboard-alerts-high-count-link')).toBe(`/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: ['high'] })}`);
+    expect(hrefOf('dashboard-alerts-medium-count-link')).toBe(`/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: ['medium'] })}`);
   });
 
   it('plain text without alerts:read (R4)', () => {
@@ -115,8 +117,8 @@ describe('KPI alert tiles', () => {
     render(
       <KpiStrip devices={loaded(devices)} alerts={loaded(summary)} tickets={loaded({ open: 0, unassigned: 0, mine: 0, breached: 0, atRisk: 0 })} patch={loaded(null as never)} onRetry={() => {}} />,
     );
-    for (const severity of ['critical', 'high', 'medium']) {
-      expect(hrefOf(`dashboard-${severity}-card`)).toBe(`/alerts#status=active,acknowledged&severity=${severity}`);
+    for (const severity of ['critical', 'high', 'medium'] as const) {
+      expect(hrefOf(`dashboard-${severity}-card`)).toBe(`/alerts${encodeAlertsHash({ status: ['active', 'acknowledged'], severity: [severity] })}`);
     }
   });
 });

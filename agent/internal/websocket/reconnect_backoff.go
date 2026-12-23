@@ -135,7 +135,9 @@ type upgradeRefusedError struct {
 	// is parked in its partner's holding area (403
 	// {"error":"device_pending_assignment"}, #8318 D-1a).
 	PendingAssignment bool
-	err               error
+	// retryAfterSent: the answer had a Retry-After header, whatever its status.
+	retryAfterSent bool
+	err            error
 }
 
 func (e *upgradeRefusedError) Error() string {
@@ -153,6 +155,7 @@ func (e *upgradeRefusedError) Unwrap() error { return e.err }
 func newUpgradeRefusedError(resp *http.Response, err error, now time.Time) *upgradeRefusedError {
 	e := &upgradeRefusedError{StatusCode: resp.StatusCode, err: err}
 	e.PendingAssignment = parked.IsRefusal(resp)
+	e.retryAfterSent = resp.Header.Get("Retry-After") != ""
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 		e.RetryAfter = httputil.ParseRetryAfter(resp.Header, now)
 	}

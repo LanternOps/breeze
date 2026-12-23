@@ -333,6 +333,10 @@ describe('FilterBar: Advanced', () => {
     await userEvent.type(panel.getAllByRole('textbox')[1]!, 'bob');
     expect(seen.filter).toEqual(and({ field: 'owner', operator: 'in', value: ['ann', 'bob'] }));
     expect(panel.getAllByRole('textbox')).toHaveLength(3);
+    // Without it the rows say what the list shows: one row, either of the two.
+    await userEvent.click(panel.getAllByTitle('Remove condition')[2]!);
+    expect(seen.filter).toEqual(and({ field: 'owner', operator: 'in', value: ['ann', 'bob'] }));
+    expect(panel.getAllByTitle('Remove condition')).toHaveLength(1);
   });
 
   it('follows a change made elsewhere', async () => {
