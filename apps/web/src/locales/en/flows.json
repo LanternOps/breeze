@@ -81,7 +81,8 @@
     "deleteConfirmTitle": "Delete this draft?",
     "deleteConfirmMessage": "The draft is removed permanently. This cannot be undone.",
     "deleteHasHistory": "This flow has been enabled or moved from a job, so it can no longer be deleted. Disable it instead.",
-    "deleteHasHistoryLink": "Open the job"
+    "deleteHasHistoryLink": "Open the job",
+    "deleteVersionConflict": "Someone changed this flow in the meantime, so it was not deleted. It was read again: look at it, and delete it again if you still want to."
   },
   "flowRecord": {
     "object": "flow",
@@ -204,7 +205,6 @@
     "eventScope": "Event flows react to platform events whatever caused them, including actions taken by people, other flows, or automations. Check the trigger filter before you enable it.",
     "missingPermissions": "You are missing permissions that this flow's steps need:",
     "eventNotDurable": "Event delivery is not durable on this server, so event flows cannot be enabled right now.",
-    "forEachConcurrency": "Steps that repeat for each item run one item at a time.",
     "confirm": "Enable flow",
     "tier3Heading": "Steps that need approval",
     "noTier3": "No step in this flow needs approval.",

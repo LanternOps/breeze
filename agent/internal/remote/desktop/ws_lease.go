@@ -3,6 +3,8 @@ package desktop
 import (
 	"log/slog"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // Revocation lease for the WebSocket fallback stream.
@@ -25,7 +27,10 @@ func (m *WsSessionManager) startLeaseWatchdog(id string, session *WsStreamSessio
 		return
 	}
 	session.leaseState = newRevocationLeaseState(*lease)
-	go m.watchLease(id, session, lease.RenewEvery, watchdogTickInterval)
+	renewEvery := lease.RenewEvery
+	go rtcguard.Func("stream lease watcher", func() {
+		m.watchLease(id, session, renewEvery, watchdogTickInterval)
+	})()
 }
 
 func (m *WsSessionManager) watchdogNow() time.Time {
@@ -70,7 +75,7 @@ func (m *WsSessionManager) watchLease(id string, session *WsStreamSession, renew
 				"sessionId", id, "reason", reason,
 				"revokedReason", session.leaseState.snapshot().revokedReason)
 			if m.stopExact(id, session) && m.OnSessionStopped != nil {
-				go m.OnSessionStopped(id, reason)
+				go rtcguard.Func2("session stopped report", m.OnSessionStopped)(id, reason)
 			}
 			return
 		}

@@ -13,6 +13,8 @@ import {
 import type { TFunction } from 'i18next';
 import { cn } from '@/lib/utils';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { RestoreStartUnknown, useUnansweredRestore } from './useUnansweredRestore';
 import {
   isUnattestedRestoreStepUp,
   suppressUnattestedRestoreStepUpToast,
@@ -31,6 +33,7 @@ import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import { isIncomplete } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
+import { showToast } from '../shared/Toast';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
@@ -255,7 +258,7 @@ function RestoreModeOptions({
 
 // ── Component ─────────────────────────────────────────────────────
 
-export default function VMRestoreWizard() {
+export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   const { t } = useTranslation('backup');
   const [stepId, setStepId] = useState<StepId>('snapshot');
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
@@ -446,10 +449,13 @@ export default function VMRestoreWizard() {
   // operator confirms it (two-factor when enabled); the server asks for it.
   const unattestedStepUp = useUnattestedRestoreStepUp();
 
+  const { unanswered, begin, end, lose } = useUnansweredRestore(orgId, 'vm');
   const submitRestore = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     // Never submit a mode this viewer cannot use (a hidden feature, or a
     // snapshot the rebuild engine cannot take).
     if (mode === null || !availableModes.includes(mode)) return false;
+    const startedAt = begin(selectedSnapshot?.deviceName ?? null);
+    if (startedAt === null) return true; // an earlier one has no answer yet, and the page says so
     setRestoring(true);
     setRestoreError(undefined);
     setRestoreSuccess(undefined);
@@ -516,11 +522,20 @@ export default function VMRestoreWizard() {
         errorFallback: 'Failed to start restore',
         successMessage,
         friendly: (code, _message, body) => friendlyRestoreError(t, code, body),
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
+        parseSuccess: requireApiAnswer,
+        suppressErrorToast: (status, code, body) => suppressUnattestedRestoreStepUpToast(status, code) || isUnknownOutcome(status, code, body),
       });
+      end(startedAt);
       setRestoreSuccess(successMessage);
       return true;
     } catch (err) {
+      if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
+        // It may run: Start stays off, and an open confirmation prompt closes.
+        lose(startedAt);
+        showToast({ type: 'error', message: t('restoreStartUnknown.toast') });
+        return true;
+      }
+      end(startedAt);
       // The confirmation prompt handles a step-up request.
       if (isUnattestedRestoreStepUp(err)) throw err;
       handleActionError(err, 'Failed to start restore');
@@ -530,7 +545,7 @@ export default function VMRestoreWizard() {
     } finally {
       setRestoring(false);
     }
-  }, [availableModes, cpuCount, diskGB, hypervRequested, hypervSwitchName, hypervVmName, memoryMB, mode, outputPath, rebuildHostDeviceId, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
+  }, [availableModes, begin, cpuCount, diskGB, end, hypervRequested, hypervSwitchName, hypervVmName, lose, memoryMB, mode, outputPath, rebuildHostDeviceId, selectedSnapshot, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {
@@ -567,6 +582,7 @@ export default function VMRestoreWizard() {
       </div>
 
       {unattestedStepUp.prompt}
+      {unanswered && !restoring && <RestoreStartUnknown start={unanswered} />}
       {restoreError && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {restoreError}
@@ -877,7 +893,7 @@ export default function VMRestoreWizard() {
               <button
                 type="button"
                 onClick={handleRestore}
-                disabled={restoring || !canSubmit || waitingForEstimate}
+                disabled={restoring || unanswered !== null || !canSubmit || waitingForEstimate}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {restoring ? (

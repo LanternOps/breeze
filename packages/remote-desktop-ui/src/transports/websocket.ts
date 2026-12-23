@@ -8,6 +8,7 @@ import { buildWsUrl } from '../protocol';
 import { createDesktopWsTicket } from '../api';
 import type { AuthenticatedConnectionParams } from '../webrtc';
 import { AGENT_MOVED_CLOSE_CODE } from '../sessionEnd';
+import { PasteHold, type PasteHoldEvent } from '../pasteHold';
 import type { TransportSession } from './types';
 import { capabilitiesFor } from './types';
 
@@ -26,7 +27,11 @@ export interface WebSocketDeps {
 export interface WebSocketSessionWrapper extends TransportSession {
   kind: 'websocket';
   canvasElement: HTMLCanvasElement;
-  inputChannel: { send(json: string): void };
+  /**
+   * `send` returns false when the socket is closed and the event is lost. Keys
+   * typed during a paced paste are sent after it (see pasteHold.ts).
+   */
+  inputChannel: { send(json: string): boolean; readonly readyState: 'open' | 'closed' };
   /** For non-input messages like {type:'config', ...} */
   sendRaw(text: string): void;
 }
@@ -67,6 +72,12 @@ export async function connectWebSocket(
   let hadError = false;
   let pingInterval: ReturnType<typeof setInterval> | null = null;
 
+  const hold = new PasteHold((event) => {
+    if (ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({ type: 'input', event }));
+    return true;
+  });
+
   const clearPing = () => {
     if (pingInterval !== null) {
       clearInterval(pingInterval);
@@ -84,6 +95,7 @@ export async function connectWebSocket(
     if (closed) return;
     closed = true;
     clearPing();
+    hold.drop();
     if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
       ws.close();
     }
@@ -97,6 +109,7 @@ export async function connectWebSocket(
   const disposeRejectedHandshake = () => {
     closed = true;
     clearPing();
+    hold.drop();
     ws.onopen = null;
     ws.onmessage = null;
     ws.onerror = null;
@@ -126,6 +139,10 @@ export async function connectWebSocket(
         }
         case 'pong':
           break;
+        case 'notice':
+          // The session goes on, e.g. INPUT_OVERFLOW: some input was refused.
+          console.warn('Server notice:', msg.code, msg.message);
+          break;
         case 'error': {
           if (msg.code === 'AGENT_MOVED') {
             reportAgentMoved();
@@ -148,10 +165,9 @@ export async function connectWebSocket(
     capabilities: capabilitiesFor('websocket'),
     canvasElement: deps.canvasElement,
     inputChannel: {
-      send: (json: string) => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'input', event: JSON.parse(json) as unknown }));
-        }
+      send: (json: string) => hold.send(JSON.parse(json) as PasteHoldEvent),
+      get readyState() {
+        return ws.readyState === WebSocket.OPEN ? 'open' as const : 'closed' as const;
       },
     },
     sendRaw: (text: string) => {

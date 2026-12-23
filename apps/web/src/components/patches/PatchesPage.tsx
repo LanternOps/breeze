@@ -9,6 +9,8 @@ import PatchList, {
 import PatchDetailsDrawer from './PatchDetailsDrawer';
 import PatchApprovalModal, { type PatchApprovalAction } from './PatchApprovalModal';
 import PatchComplianceView from './PatchComplianceView';
+import type { DeclineScope } from './PatchBulkDeclineDialog';
+import { PatchInstallChoice } from './PatchInstallChoice';
 import { queuePatchScan } from './patchBulkRequests';
 import VendorUpdatesView from './VendorUpdatesView';
 import MissingAppsTab from './MissingAppsTab';
@@ -616,34 +618,35 @@ export default function PatchesPage() {
     };
   }, []);
 
-  const handleBulkDecline = async (patchIds: string[]) => {
+  const handleBulkDecline = async (patchIds: string[], scope: DeclineScope) => {
     // Same partner-level scope requirement as approve (see handleBulkApprove).
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
     if (approvalDisabledReason) throw new Error(approvalDisabledReason); // #14047/#14309: defence in depth, the controls are disabled
-    // #5585: bulk decline now includes already-approved rows (PatchList's
-    // selectedDeclinableIds), which is exactly the case a scoped decline
-    // silently under-delivers on — an approved patch can carry BOTH a
-    // blanket approval and one or more ring-specific approvals, and a plain
-    // `ringId: selectedRingId` decline only clears the scope currently being
-    // viewed while this handler still reports the row as fully "declined".
-    // Route an already-approved row through allRings so bulk decline can't
-    // leave a stale ring approval live behind a false success.
-    const approvalStatusById = new Map(patches.map(p => [p.id, p.approvalStatus]));
+    // #5585: an approved patch can carry a blanket approval AND ring-specific
+    // ones, and a scoped decline clears only the scope in view. The confirmation
+    // says so and asks which of the two is meant.
     const failed: string[] = [];
     // A 403 carries the API's reason (partner org access is not "all"); keep it
     // so the user sees a permission gap rather than a generic failure count.
     let deniedReason: string | undefined;
     for (const id of patchIds) {
-      const body = approvalStatusById.get(id) === 'approved'
-        ? { allRings: true }
-        : { ringId: selectedRingId ?? undefined };
-      // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
-      const response = await fetchWithAuth(`/patches/${id}/decline`, {
-        method: 'POST',
-        body: JSON.stringify(body)
-      });
+      let response: Response;
+      try {
+        // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
+        response = await fetchWithAuth(`/patches/${id}/decline`, {
+          method: 'POST',
+          body: JSON.stringify(scope)
+        });
+      } catch (err) {
+        // The session is over and the page is on its way to /login.
+        if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
+        // One lost request must not keep the rest from being sent.
+        console.error(`[patches] declining ${id} failed`, err);
+        failed.push(id);
+        continue;
+      }
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
         if (response.status === 403 && deniedReason === undefined) {
@@ -651,7 +654,11 @@ export default function PatchesPage() {
           if (typeof denied?.error === 'string' && denied.error.length > 0) deniedReason = denied.error;
         }
         failed.push(id);
+        continue;
       }
+      // Clearing all rings answers 200 with success:false when some ring was not cleared.
+      const answer = await response.json().catch(() => null) as { success?: unknown } | null;
+      if (answer?.success === false) failed.push(id);
     }
     const declined = patchIds.filter(id => !failed.includes(id));
     setPatches(prev =>
@@ -659,9 +666,9 @@ export default function PatchesPage() {
         declined.includes(patch.id) ? { ...patch, approvalStatus: 'declined' as PatchApprovalStatus } : patch
       )
     );
-    if (deniedReason !== undefined) throw new Error(deniedReason);
     if (failed.length > 0) {
-      throw new Error(t('patchesPage.errors.declineCount', { count: failed.length }));
+      const counts = t('patchesPage.errors.declineResult', { declined: declined.length, failed: failed.length });
+      throw new Error(deniedReason === undefined ? counts : `${counts} ${deniedReason}`);
     }
   };
 
@@ -816,6 +823,8 @@ export default function PatchesPage() {
         successMessage: t('patchesPage.toast.ringDeleted'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      // Otherwise the page keeps reading and deciding for a ring that is gone.
+      setSelectedRingId((current) => (current === ring.id ? null : current));
       await fetchRings();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -857,19 +866,27 @@ export default function PatchesPage() {
     }
   };
 
-  // "Deploy" on an approved patch row: there is no single endpoint that pushes a
-  // catalog patch fleet-wide from this list — actual installation happens
-  // per-device on the Compliance tab (Select devices → Install) or on a device's
-  // own Patches tab. Wiring onDeploy here closes the dead-click (the button
-  // previously fired nothing because PatchesPage never passed onDeploy) by
-  // routing the user to where deployment is actually performed, with feedback.
-  const handleDeploy = useCallback(() => {
+  // "Deploy" on approved patches: installing happens on the Compliance tab
+  // (select devices → Install), so go there and keep the chosen patches in view.
+  // Nothing has been installed yet, hence the neutral toast.
+  const [installChoice, setInstallChoice] = useState<Patch[]>([]);
+  const handleDeploy = useCallback((chosen: Patch[]) => {
+    if (chosen.length === 0) return;
+    setInstallChoice(chosen);
     setActiveTab('compliance');
     showToast({
       message: t('patchesPage.toast.chooseDevicesForInstall'),
-      type: 'success',
+      type: 'info',
     });
   }, [setActiveTab, t]);
+  // Follows the loaded list: a patch declined since then is no longer installed,
+  // so it leaves the choice.
+  const chosenForInstall = useMemo(() => {
+    const current = new Map(patches.map((patch) => [patch.id, patch]));
+    return installChoice
+      .map((patch) => current.get(patch.id) ?? patch)
+      .filter((patch) => patch.approvalStatus === 'approved');
+  }, [installChoice, patches]);
 
   // ---- Derived ----
 
@@ -1067,6 +1084,7 @@ export default function PatchesPage() {
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}
             onBulkDecline={handleBulkDecline}
+            ring={selectedRingId ? { id: selectedRingId, name: rings.find(r => r.id === selectedRingId)?.name ?? null } : null}
             approvalDisabledReason={approvalDisabledReason}
             // The ring list (/update-rings/:id/patches) carries no device count.
             loadPatchDevices={selectedRingId ? undefined : loadPatchDevices}
@@ -1075,7 +1093,22 @@ export default function PatchesPage() {
       )}
 
       {/* Compliance tab — merged device view with summary */}
-      {activeTab === 'compliance' && <PatchComplianceView ringId={selectedRingId} onOpenJob={setSelectedJobId} />}
+      {activeTab === 'compliance' && (
+        <>
+          {chosenForInstall.length > 0 && (
+            <PatchInstallChoice
+              patches={chosenForInstall}
+              loadDevices={selectedRingId ? undefined : loadPatchDevices}
+              onDismiss={() => setInstallChoice([])}
+            />
+          )}
+          <PatchComplianceView
+            ringId={selectedRingId}
+            onOpenJob={setSelectedJobId}
+            chosenPatchTitles={chosenForInstall.map((patch) => patch.title)}
+          />
+        </>
+      )}
 
       {/* Vendor updates tab: the fleet view of each maker's own update tool (#11074) */}
       {activeTab === 'vendor-updates' && vendorUpdatesEnabled && <VendorUpdatesView />}

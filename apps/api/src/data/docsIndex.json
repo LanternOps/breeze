@@ -1621,7 +1621,7 @@
       {
         "heading": "Dashboard & Metrics",
         "anchor": "dashboard--metrics",
-        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| GET | `/backup/dashboard` | Organization backup summary |\n| GET | `/backup/status/:deviceId` | Per-device backup status and next scheduled run |\n| GET | `/backup/usage-history` | Storage usage time series (query: `days`, 3–90) |\n\n---"
+        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| GET | `/backup/dashboard` | Organization backup summary. `overdueDevices` and `attentionItems` hold up to 20 rows; `overdueTotal` and `attentionTotal` say how many there are (`attentionTotalIsMinimum: true` means there can be more) |\n| GET | `/backup/status/:deviceId` | Per-device backup status and next scheduled run |\n| GET | `/backup/usage-history` | Storage usage time series (query: `days`, 3–90) |\n\n---"
       },
       {
         "heading": "VSS (Windows)",
@@ -1636,7 +1636,7 @@
       {
         "heading": "Hyper-V",
         "anchor": "hyper-v",
-        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| GET | `/backup/hyperv/vms` | List VMs (org-wide) |\n| GET | `/backup/hyperv/vms/:deviceId` | List VMs on a host |\n| POST | `/backup/hyperv/backup` | Export a VM (`deviceId`, `vmName`, `exportPath`, optional `consistencyType`) |\n| POST | `/backup/hyperv/restore` | Import a VM from a backup snapshot (`deviceId`, `snapshotId`, optional `vmName`, optional `generateNewId`, default `true`). Returns `202` with `commandId` and `restoreJobId` once dispatched |\n| POST | `/backup/hyperv/checkpoints/:deviceId/:vmId` | Manage VM checkpoints |\n| POST | `/backup/hyperv/vm-state/:deviceId/:vmId` | Control VM power state |\n\n---"
+        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| GET | `/backup/hyperv/vms` | List VMs (org-wide) |\n| GET | `/backup/hyperv/vms/:deviceId` | List VMs on a host |\n| POST | `/backup/hyperv/backup` | Export a VM (`deviceId`, `vmName`, `exportPath`, optional `consistencyType`) |\n| POST | `/backup/hyperv/restore` | Import a VM from a backup snapshot (`deviceId`, `snapshotId`, optional `vmName`, optional `generateNewId`, default `true`). Returns `202` with `commandId` and `restoreJobId` once dispatched |\n| POST | `/backup/hyperv/checkpoints/:deviceId/:vmId` | Manage VM checkpoints. `503` with the code `command_timeout` when the host does not answer in time; the action may still finish |\n| POST | `/backup/hyperv/vm-state/:deviceId/:vmId` | Control VM power state. `503` as above |\n\n---"
       },
       {
         "heading": "VM Restore",
@@ -2143,7 +2143,7 @@
       {
         "heading": "Discovering VMs",
         "anchor": "discovering-vms",
-        "text": "Before you can back up VMs, Breeze needs to discover what's running on your Hyper-V hosts.\n\n1. Go to **Backup > Device Backup > Hyper-V**.\n2. Click **Discover VMs** for the host device you want to scan.\n3. Breeze queries the Hyper-V host and populates the VM list.\n\n  Discovery is not automatic. A profile protects every VM on an assigned host, but only against the **discovered** inventory — scheduled runs don't query the host themselves. Run **Discover VMs** again after creating a new VM, or it won't be backed up until you do.\n\nThe VM list shows:\n\n| Column | Description |\n|--------|-------------|\n| **VM name** | The virtual machine's display name |\n| **State** | Running (green), Off (gray), Paused/Saved (yellow) |\n| **CPU count** | Number of virtual processors assigned |\n| **Memory** | Allocated memory in MB |\n| **VHD count** | Number of virtual hard disks |\n\nUse the search box and state filter to find specific VMs. There's no VM pick-list for backup — a profile protects everything discovered on its assigned hosts minus whatever you exclude (see [Scheduled Backup](#scheduled-backup) below).\n\n---"
+        "text": "Before you can back up VMs, Breeze needs to discover what's running on your Hyper-V hosts.\n\n1. Go to **Backup > Device Backup > Hyper-V**.\n2. Click **Discover VMs** for the host device you want to scan.\n3. Breeze queries the Hyper-V host and populates the VM list.\n\n  Discovery is not automatic. A profile protects every VM on an assigned host, but only against the **discovered** inventory — scheduled runs don't query the host themselves. Run **Discover VMs** again after creating a new VM, or it won't be backed up until you do.\n\nThe state and the checkpoints in the table are from the last discovery, and each row says when that was. After you start, stop or checkpoint a VM from this page, Breeze asks the host again and updates the row. If the host cannot be asked, the page says that it still shows the state from before the action. If no answer to an action comes back, the row says that it is not known whether it ran. The same action then stays off until a new discovery shows its effect: the state the action leads to, a new checkpoint with that name, or the deleted checkpoint gone. A discovery cannot show that a checkpoint was applied, nor that the last checkpoint of a machine was deleted. In every other case, confirm that you want to run the action again; the question says what a second run does. Breeze remembers this for each organization until you sign out or close the browser tab, also while you are on another page.\n\nThe VM list shows:\n\n| Column | Description |\n|--------|-------------|\n| **VM name** | The virtual machine's display name |\n| **State** | Running (green), Off (gray), Paused/Saved (yellow) |\n| **CPU count** | Number of virtual processors assigned |\n| **Memory** | Allocated memory in MB |\n| **VHD count** | Number of virtual hard disks |\n\nUse the search box and state filter to find specific VMs. There's no VM pick-list for backup — a profile protects everything discovered on its assigned hosts minus whatever you exclude (see [Scheduled Backup](#scheduled-backup) below).\n\n---"
       },
       {
         "heading": "Backing Up a VM",
@@ -3152,7 +3152,7 @@
       {
         "heading": "Managing Vaults",
         "anchor": "managing-vaults",
-        "text": "- **Deactivate** — temporarily disables the vault without deleting its configuration. No further syncs will run. Reactivate at any time.\n- **Delete** — removes the vault configuration. Does not delete the data already on the local storage.\n\n---"
+        "text": "- **Deactivate** — temporarily disables the vault without deleting its configuration. No further syncs will run, and copies that are already in the vault stay there. Breeze asks first. Use **Activate** on the inactive vault to turn it on again.\n- **Delete** — removes the vault configuration. Does not delete the data already on the local storage.\n\n---"
       },
       {
         "heading": "When to Use Vaults",

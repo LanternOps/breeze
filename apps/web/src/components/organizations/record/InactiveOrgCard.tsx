@@ -18,6 +18,8 @@ export const inactiveOrgRow = (organizations: Organization[], orgId: string): Or
  * token cannot reach it through the record read, but it is still their customer.
  * It is named from the list's cached row; without one (a fresh load) the card
  * says what is known, and its report history can be read either way (#6771, #6850).
+ *
+ * Its title is the page's first-level heading.
  */
 export default function InactiveOrgCard({ orgId, orgFetch }: { orgId: string; orgFetch: OrgFetch }) {
   const { t } = useTranslation('organizations');
@@ -32,7 +34,7 @@ export default function InactiveOrgCard({ orgId, orgFetch }: { orgId: string; or
       <EmptyState
         testId="org-record-lifecycle"
         icon={<Building2 className="h-7 w-7" />}
-        headingLevel={2}
+        headingLevel={1}
         title={org ? org.name : t('orgRecord.lifecycle.unknownTitle')}
         description={status ? t('orgRecord.lifecycle.inaccessible', { status }) : t('orgRecord.lifecycle.inaccessibleHistoryOnly')}
         intro={

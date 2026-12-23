@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 	"image"
 	"log/slog"
 	"runtime/debug"
@@ -355,7 +356,7 @@ func (m *SessionManager) notifyActivity() {
 // process, and with cgo that crashes later threads once the YARA engine runs.
 func NewSessionManager() *SessionManager {
 	if !testing.Testing() {
-		go PreloadOpenH264()
+		go rtcguard.Func("OpenH264 preload", PreloadOpenH264)()
 	}
 	return &SessionManager{
 		sessions: make(map[string]*Session),

@@ -205,6 +205,8 @@ type Client struct {
 	// ordering also holds across reconnects.
 	orderedCmdChan  chan Command
 	orderedPumpOnce sync.Once
+	// streams holds the lanes of desktop input and tunnel data (stream_lanes.go).
+	streams streamLanes
 	// orderedEnqueueTimeout bounds how long dispatchCommand may block the
 	// read pump waiting for lane space. Overridable in tests; defaults to
 	// defaultOrderedEnqueueTimeout.
@@ -1033,7 +1035,13 @@ const defaultOrderedEnqueueTimeout = 5 * time.Second
 // readPump and stalls the entire command plane, not just one tunnel's read
 // loop (see defaultOrderedEnqueueTimeout). The <-c.done arm keeps a stopped
 // client from wedging the read pump at shutdown.
+//
+// Desktop input and tunnel data have a lane per session or tunnel instead
+// (dispatchStreamCommand).
 func (c *Client) dispatchCommand(cmd Command) {
+	if c.dispatchStreamCommand(cmd) {
+		return
+	}
 	if !isOrderedCommand(cmd.Type) {
 		go c.processCommand(cmd)
 		return

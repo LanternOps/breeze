@@ -164,7 +164,8 @@
       "installAction": "Install patches",
       "messageOne": "{{action}} on {{count}} device in {{org}}?",
       "messageMany": "{{action}} on {{count}} devices in {{org}}?",
-      "messageMultiOrg": "{{action}} on {{count}} devices across {{orgCount}} organizations ({{orgNames}})?"
+      "messageMultiOrg": "{{action}} on {{count}} devices across {{orgCount}} organizations ({{orgNames}})?",
+      "chosen": "Chosen on the Patches tab: {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} of {{total}}",
@@ -389,6 +390,13 @@
       "version": "Package version {{version}}",
       "id": "Catalog ID {{id}}",
       "title": "Another catalog entry has the same title. Each is approved separately."
+    },
+    "bulkDecline": {
+      "titleOne": "Decline {{count}} patch?",
+      "titleMany": "Decline {{count}} patches?",
+      "allRingsMessage": "Their approvals for the whole partner and in every update ring are cleared. They are not installed until they are approved again.",
+      "ringMessage": "Declined in the ring {{ring}}. Approvals in other rings are not cleared, but installing by hand is blocked in every ring until the patch is approved again.",
+      "partnerMessage": "Declined for the partner as a whole. Earlier approvals in single rings are not cleared, but this newer decision overrides them until a ring approves again."
     }
   },
   "patchesPage": {
@@ -430,7 +438,6 @@
       "approvePatches": "Failed to approve patches",
       "approveCountOne": "Failed to approve {{count}} patch",
       "approveCountMany": "Failed to approve {{count}} patches",
-      "declineCount": "Failed to decline {{count}} patches",
       "loadDevicesForScan": "Failed to load devices for scan",
       "noDevicesForScan": "No devices available for scanning",
       "updateRing": "Failed to update ring",
@@ -438,13 +445,14 @@
       "deleteRing": "Failed to delete ring",
       "approveUnknown": "Approval status unknown — the server response could not be read. Refresh to confirm which patches were approved.",
       "approveAbortedWithFailures": "{{message}} ({{count}} patches were also rejected by the server before this.)",
-      "checkRingLinks": "Failed to check which policies use this ring — nothing was deleted"
+      "checkRingLinks": "Failed to check which policies use this ring — nothing was deleted",
+      "declineResult": "Declined: {{declined}}. Failed: {{failed}}."
     },
     "toast": {
       "ringSaved": "Update ring saved",
       "ringCreated": "Update ring created",
       "ringDeleted": "Update ring deleted",
-      "chooseDevicesForInstall": "Choose the devices to install this patch on from the Compliance tab."
+      "chooseDevicesForInstall": "Choose the devices for this installation."
     },
     "scan": {
       "confirmTitle": "Confirm patch scan",
@@ -476,6 +484,15 @@
       "messageOne": "1 policy will stop scheduled patching until you pick another ring.",
       "messageMany": "{{count}} policies will stop scheduled patching until you pick another ring.",
       "confirm": "Delete ring"
+    },
+    "installChoice": {
+      "headingOne": "Install {{patch}} on…",
+      "headingMany": "Install {{count}} patches on…",
+      "neededBy": "Still needed by",
+      "howTo": "Select the devices in the list below, then choose “{{action}}”.",
+      "installsAllApproved": "Each device gets all the approved patches it is due, not only this choice.",
+      "listNotNarrowed": "The list cannot be filtered by patch, so it also shows devices that do not need this choice.",
+      "dismiss": "Forget the chosen patches"
     }
   },
   "patchJobsList": {

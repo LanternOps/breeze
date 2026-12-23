@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { Check, Mail, MapPin, Phone, Settings } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -45,10 +45,10 @@ const BUTTON = 'inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text
  * quiet "Working here" state once you already are, open their settings, message
  * their devices, run a lifecycle action).
  *
- * The page draws three things in the layout's open slots, because the layout's
- * own part cannot say them: the scope line and "Work in this org", which screen
- * readers read together, and the status, whose colours are those of the
- * organizations list and the switcher.
+ * The page draws three things in the layout's open slots. The status has the
+ * colours of the organizations list and the switcher. The scope line stands
+ * under the status, where the layout's own (`scope.line`) would go above it;
+ * "Work in this org" is described by it, so the page draws that too.
  */
 export function orgHeader(
   t: TFunction<'organizations'>,
@@ -91,23 +91,6 @@ export function orgHeader(
     actions: lifecycle,
     banners: banner ? [banner] : undefined,
   };
-}
-
-/**
- * Around the header: ArrowDown on the closed More button opens the menu, and
- * Escape on it closes an open one (#9021). The shared menu answers a key only
- * once focus is inside it.
- */
-export function OrgMoreMenuKeys({ children }: { children: ReactNode }) {
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const trigger = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-testid="org-record-more"]');
-    if (!trigger) return;
-    const open = trigger.getAttribute('aria-expanded') === 'true';
-    if (event.key !== (open ? 'Escape' : 'ArrowDown')) return;
-    event.preventDefault();
-    trigger.click();
-  };
-  return <div onKeyDown={onKeyDown}>{children}</div>;
 }
 
 /**

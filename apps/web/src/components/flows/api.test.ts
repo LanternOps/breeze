@@ -428,7 +428,9 @@ describe('flows completion W01e: draft create, update, delete and validate clien
     mocks.fetchWithAuth.mockResolvedValueOnce(json(409, { error: 'flow_not_draft' }));
     await expect(deleteFlowDraft('f1', 1)).rejects.toBeInstanceOf(ActionError);
     expect(mocks.showToast.mock.calls.map(([arg]) => arg.type)).toEqual(['error', 'error']);
-    expect(mocks.showToast.mock.calls[0][0].message).toBe(lookup('enable.versionConflict'));
+    // Its own words: "before enabling" is no advice for a delete.
+    expect(lookup('detail.deleteVersionConflict')).toEqual(expect.any(String));
+    expect(mocks.showToast.mock.calls[0][0].message).toBe(lookup('detail.deleteVersionConflict'));
   });
 
   it('an unmapped save failure is toasted', async () => {
