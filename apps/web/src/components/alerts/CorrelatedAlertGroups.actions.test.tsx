@@ -90,6 +90,8 @@ describe('Resolve group', () => {
     press(await section('Alert b1'), /Resolve group/);
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(postsTo('/correlations/g2/resolve')).toHaveLength(1));
+    // Nobody was asked, so the message does not speak of a question.
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '3 alerts resolved' })));
   });
 
   it('says how many were resolved, and that the group changed when the number is another one', async () => {

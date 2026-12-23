@@ -233,18 +233,18 @@ export default function CorrelatedAlertGroups() {
   const requestResolveGroup = (group: AlertGroup) => {
     const count = unfinishedAlerts(group).length;
     if (count >= CONFIRM_BULK_FROM) setResolveTarget({ group, count });
-    else void resolveGroup(group, count);
+    else void resolveGroup(group, null);
   };
 
-  const resolveGroup = (group: AlertGroup, asked: number) => once(group.id, async () => {
+  const resolveGroup = (group: AlertGroup, asked: number | null) => once(group.id, async () => {
     try {
       await runAction<{ updated?: number }>({
         request: () => fetchWithAuth(`/alerts/correlations/${group.id}/resolve`, { method: 'POST' }),
         errorFallback: t('correlatedAlertGroups.actions.resolveFailed'),
         // The server resolves what the group holds now, so the number is its own.
         successMessage: (result) => {
-          const count = result?.updated ?? asked;
-          return count === asked
+          const count = result?.updated ?? unfinishedAlerts(group).length;
+          return asked === null || count === asked
             ? t('correlatedAlertGroups.actions.resolvedCount', { count })
             : t('correlatedAlertGroups.actions.resolvedChanged', { count, asked });
         },

@@ -159,3 +159,57 @@ describe('the selection of a bulk action', () => {
     expect(posts()).toHaveLength(1);
   });
 });
+
+describe('a request that is still running when the filter changes', () => {
+  const listReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/alerts?'));
+  const changeStatusFilter = async () => {
+    const before = listReads().length;
+    act(() => { window.location.hash = '#status=resolved'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await waitFor(() => expect(listReads().length).toBeGreaterThan(before));
+    expect(listReads().at(-1)).toContain('status=resolved');
+  };
+
+  it('a bulk action re-reads the list with the filter of now', async () => {
+    let answer!: (r: Response) => void;
+    bulk = () => new Promise((r) => { answer = r; });
+    render(<AlertsPage />);
+    await rowEl(1);
+    for (const n of [1, 2, 3]) fireEvent.click(screen.getByRole('checkbox', { name: `Select Alert ${n}` }));
+    fireEvent.click(screen.getByRole('button', { name: /bulk actions/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Resolve' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await changeStatusFilter();
+    const before = listReads().length;
+    await act(async () => { answer(json({ updated: 3 })); });
+    await waitFor(() => expect(listReads().length).toBeGreaterThan(before));
+    expect(listReads().at(-1)).toContain('status=resolved');
+  });
+
+  it('a re-read after an action does not leave the rows of the old filter when it fails', async () => {
+    let answer!: (r: Response) => void;
+    bulk = () => new Promise((r) => { answer = r; });
+    render(<AlertsPage />);
+    fireEvent.click(within(await rowEl(1)).getByRole('button', { name: /^Resolve: Alert 1$/ }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const base = fetchMock.getMockImplementation()!;
+    const reads: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation((input, init) =>
+      String(input).startsWith('/alerts?') ? new Promise<Response>((r) => { reads.push(r); }) : base(input, init));
+    await changeStatusFilter();
+    await act(async () => { answer(json({ status: 'resolved' })); });
+    await waitFor(() => expect(reads.length).toBeGreaterThan(1));
+    await act(async () => { reads.at(-1)!(json({ error: 'down' }, 500)); });
+    expect(screen.queryByTestId(`alert-row-${make(1).id}`)).toBeNull();
+  });
+
+  it('another organization closes an open question about an alert of the first one', async () => {
+    const view = render(<AlertsPage />);
+    fireEvent.click(within(await rowEl(1)).getByRole('button', { name: /^Suppress: Alert 1$/ }));
+    expect(await screen.findByTestId('suppress-confirm')).toBeInTheDocument();
+    h.org = { currentOrgId: 'org-a', allOrgs: false };
+    view.rerender(<AlertsPage />);
+    await rowEl(1);
+    expect(screen.queryByTestId('suppress-confirm')).toBeNull();
+  });
+});

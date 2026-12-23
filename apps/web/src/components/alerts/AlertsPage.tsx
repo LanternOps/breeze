@@ -355,6 +355,9 @@ export default function AlertsPage() {
   // newer state (which would leak a previous org's device names into this scope
   // and mis-drive the empty state).
   const alertsFetchId = useRef(0);
+  // A read for a new scope, filter or page has not landed yet. A later read that
+  // replaces it (one after an action) takes over that duty when it fails.
+  const rowsOutdated = useRef(false);
 
   // `background` refetches leave `loading` alone so the list and any open
   // drawer stay mounted (#9625); only first loads and scope changes show the
@@ -363,7 +366,7 @@ export default function AlertsPage() {
   // which no longer match what the filters say.
   const fetchAlerts = useCallback(async (opts?: { background?: boolean; filterChange?: boolean }) => {
     const fetchId = ++alertsFetchId.current;
-    const replacesRows = !opts?.background || !!opts?.filterChange;
+    if (!opts?.background || opts.filterChange) rowsOutdated.current = true;
     try {
       if (!opts?.background) setLoading(true);
       if (opts?.filterChange) setListRefreshing(true);
@@ -397,13 +400,14 @@ export default function AlertsPage() {
       if (fetchId !== alertsFetchId.current) return;
       console.error('Failed to fetch alerts:', err);
       setError(err instanceof Error ? err.message : stableT('alertsPage.genericError'));
-      if (replacesRows) {
+      if (rowsOutdated.current) {
         setAlerts([]);
         setListTotal(0);
         setListFailed(true);
       }
     } finally {
       if (fetchId === alertsFetchId.current) {
+        rowsOutdated.current = false;
         setLoading(false);
         setListRefreshing(false);
       }
@@ -661,6 +665,9 @@ export default function AlertsPage() {
   const refreshInBackground = useCallback(async () => {
     await Promise.all([fetchAlerts({ background: true }), fetchSummary()]);
   }, [fetchAlerts, fetchSummary]);
+  // For a request that outlives its render: the filter may have changed since.
+  const refreshNow = useRef(refreshInBackground);
+  refreshNow.current = refreshInBackground;
 
   const actions = useAlertActions<Alert>({
     refresh: refreshInBackground,
@@ -676,6 +683,10 @@ export default function AlertsPage() {
       if (activeDetailIdRef.current === alert.id) void fetchAlertDetails(alert.id);
     },
   });
+
+  // An open question named an alert of the previous scope.
+  const { cancelQuestions } = actions;
+  useEffect(() => cancelQuestions(), [cancelQuestions, scopeKey]);
 
   const bulkInFlight = useRef(false);
   const executeBulkAction = async (action: string, selectedAlerts: Alert[], until?: Date | null) => {
@@ -703,7 +714,7 @@ export default function AlertsPage() {
       // Done with these; the ones that failed stay selected for another try.
       const failedIds = new Set(result?.failedIds ?? []);
       setBulkDone(selectedAlerts.map(a => a.id).filter(id => !failedIds.has(id)));
-      await refreshInBackground();
+      await refreshNow.current();
 
       const past = BULK_PAST_TENSE_KEY[action] ? t(/* i18n-dynamic */ `alertsPage.bulkPast.${BULK_PAST_TENSE_KEY[action]}`) : action;
       const updated = result?.updated ?? 0;
@@ -732,8 +743,9 @@ export default function AlertsPage() {
     } finally {
       bulkInFlight.current = false;
       setBulkSubmitting(false);
-      setPendingBulk(null);
-      setBulkSuppressTarget(null);
+      // Only the question this request answered, not one opened since.
+      setPendingBulk((open) => (open?.alerts === selectedAlerts ? null : open));
+      setBulkSuppressTarget((open) => (open === selectedAlerts ? null : open));
     }
   };
 

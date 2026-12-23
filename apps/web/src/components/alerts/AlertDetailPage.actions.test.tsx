@@ -150,6 +150,8 @@ describe('AlertDetailPage: the same actions as in the list', () => {
       json(url === '/alerts/b-1' ? { ...ALERT, id: 'b-1', title: 'Disk full' } : url === '/alerts/a-1' ? { ...ALERT, status: 'resolved' } : { data: [] }));
     view.rerender(<AlertDetailPage alertId="b-1" />);
     await screen.findByRole('heading', { name: 'Disk full' });
+    // Held open, so that a re-read cannot repair a wrong status before the check.
+    fetchWithAuth.mockImplementation(() => new Promise(() => {}));
     await act(async () => { answer(json({ status: 'resolved' })); });
     expect(screen.getByRole('heading', { name: 'Disk full' })).toBeInTheDocument();
     expect(btn('Resolve')).toBeEnabled();

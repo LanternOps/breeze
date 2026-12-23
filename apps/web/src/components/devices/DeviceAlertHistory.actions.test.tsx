@@ -3,7 +3,7 @@
  * Acknowledge / Resolve / Suppress (permission-gated, via the shared
  * useAlertActions hook) and link each row to /alerts/<id>.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../lib/i18n';
 import DeviceAlertHistory from './DeviceAlertHistory';
@@ -257,5 +257,25 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     );
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
     expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'undo' }));
+  });
+});
+
+describe('DeviceAlertHistory — reads that answer out of order', () => {
+  it('an older read that answers last does not bring an old status back', async () => {
+    h.granted.add('alerts:acknowledge');
+    h.granted.add('alerts:write');
+    rows = [row('a1', 'active'), row('a2', 'active')];
+    await renderIt();
+    const reads: Array<(r: Response) => void> = [];
+    const base = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation((url: string, init?: RequestInit) =>
+      (init?.method ?? 'GET') === 'GET' ? new Promise<Response>((r) => { reads.push(r); }) : base(url, init));
+    fireEvent.click(btn('ack', 'a1')!);
+    await waitFor(() => expect(reads).toHaveLength(1));
+    fireEvent.click(btn('ack', 'a2')!);
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[1]!(json({ data: [row('a1', 'acknowledged'), row('a2', 'acknowledged')] })); });
+    await act(async () => { reads[0]!(json({ data: [row('a1', 'acknowledged'), row('a2', 'active')] })); });
+    expect(screen.getByTestId('device-alert-status-a2')).toHaveTextContent('Acknowledged');
   });
 });

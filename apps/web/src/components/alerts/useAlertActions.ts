@@ -21,7 +21,7 @@ export type UseAlertActionsOptions<A extends ActionableAlert> = {
   patchAlert: (id: string, patch: Record<string, unknown>) => void;
   /** The server accepted the action; the host may update or close a panel that shows this alert. */
   onSettled?: (action: AlertAction, alert: A) => void;
-  /** 409: the alert changed since it was read. The host may re-read a panel that shows it. */
+  /** The alert changed since it was read. The host may re-read a panel that shows it. */
   onConflict?: (alert: A) => void;
 };
 
@@ -44,6 +44,7 @@ const NO_IDS: ReadonlySet<string> = new Set();
  * - The new status is shown only after the server accepted it.
  * - The alert is captured by the press (or by the question it answers), so a
  *   list that is read again or another opened alert cannot redirect it.
+ * - A refusal because the alert changed first reads it again.
  * - One request per alert at a time: a second press while one runs is dropped.
  */
 export function useAlertActions<A extends ActionableAlert>(options: UseAlertActionsOptions<A>) {
@@ -80,9 +81,11 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
       if (!(err instanceof ActionError)) {
         console.error(`[alerts] ${request.action} failed`, alert.id, err);
         showToast({ message: request.errorFallback, type: 'error' });
-      } else if (err.status === 409) {
-        // Someone else changed the alert first: nothing of ours was applied, so
-        // read the current state rather than keep offering a finished action.
+      }
+      // 409, or 400 for a status that no longer allows the action: someone else
+      // changed the alert first. Read the current state rather than keep offering
+      // a finished action.
+      if (err instanceof ActionError && (err.status === 409 || err.status === 400)) {
         host.current.onConflict?.(alert);
         host.current.refresh();
       }
@@ -97,6 +100,13 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
     host.current.onSettled?.(request.action, alert);
     host.current.refresh();
     return true;
+  }, []);
+
+  /** Close an open question, e.g. when the host now shows another organization. */
+  const cancelQuestions = useCallback(() => {
+    setSuppressTarget(null);
+    setDismissTarget(null);
+    setResolveNoteTarget(null);
   }, []);
 
   const acknowledge = useCallback((alert: A) => send(alert, {
@@ -178,6 +188,7 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
   return {
     /** Alerts with a request in flight. */
     submittingIds,
+    cancelQuestions,
     acknowledge,
     resolve,
     unsuppress,

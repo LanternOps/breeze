@@ -452,7 +452,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                 recurrence signal (without one, the best achievable outcome is
                 `investigation_complete`, never `verified_resolved`). */}
             {isDeviceAlert(alert) && (alert.status === 'active' || alert.status === 'acknowledged') && (
-              <span data-testid="alert-device-action"><DelegateToOperatorButton
+              <span className="empty:hidden" data-testid="alert-device-action"><DelegateToOperatorButton
                 orgId={alert.orgId}
                 deviceId={alert.deviceId}
                 deviceLabel={alert.deviceName}

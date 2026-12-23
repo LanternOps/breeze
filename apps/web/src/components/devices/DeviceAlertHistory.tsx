@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bell, BellOff, Calendar, CheckCircle, Loader2 } from "lucide-react";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
@@ -81,11 +81,15 @@ export default function DeviceAlertHistory({
     siteTimezone ??
     Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+  // Only the newest read may draw: one that left before a later action or range
+  // would bring the old rows back. It also ends the spinner of the read it replaces.
+  const newestRead = useRef(0);
   const fetchAlerts = useCallback(
     async (
       range?: { startDate: string; endDate: string },
       opts?: { silent?: boolean },
     ) => {
+      const read = ++newestRead.current;
       if (!opts?.silent) setLoading(true);
       if (!opts?.silent) setError(undefined);
       try {
@@ -99,12 +103,14 @@ export default function DeviceAlertHistory({
         );
         if (!response.ok) throw new Error("Failed to fetch alert history");
         const json = await response.json();
+        if (read !== newestRead.current) return;
         const payload = json?.data ?? json;
         setAlerts(Array.isArray(payload) ? payload : []);
         if (json?.timezone || json?.siteTimezone) {
           setSiteTimezone(json.timezone ?? json.siteTimezone);
         }
       } catch (err) {
+        if (read !== newestRead.current) return;
         // A silent post-action refetch must not replace an already-patched list
         // with the blocking error screen; the action itself succeeded.
         if (opts?.silent) {
@@ -117,7 +123,7 @@ export default function DeviceAlertHistory({
             : t("deviceAlertHistory.failedToFetchAlertHistory"),
         );
       } finally {
-        if (!opts?.silent) setLoading(false);
+        if (read === newestRead.current) setLoading(false);
       }
     },
     [appliedRange.endDate, appliedRange.startDate, deviceId],

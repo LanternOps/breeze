@@ -54,7 +54,8 @@ describe('useAlertActions: suppress waits for the server', () => {
     expect(hook.result.current.submittingIds.size).toBe(0);
   });
 
-  it.each([403, 409, 500])('a %i leaves the alert as it was and says what the server said', async (status) => {
+  // 400 (a status that no longer allows it) and 409 both say that the alert changed.
+  it.each([[403, 0], [400, 1], [409, 1], [500, 0]])('a %i leaves the alert as it was, says what the server said, and re-reads %i times', async (status, reads) => {
     fetchWithAuth.mockResolvedValue(json({ error: 'Refused by the server' }, status));
     const { host, hook } = setup();
     await act(async () => { await hook.result.current.confirmSuppress(A, null); });
@@ -62,8 +63,8 @@ describe('useAlertActions: suppress waits for the server', () => {
     expect(host.onSettled).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Refused by the server' }));
-    expect(host.onConflict).toHaveBeenCalledTimes(status === 409 ? 1 : 0);
-    expect(host.refresh).toHaveBeenCalledTimes(status === 409 ? 1 : 0);
+    expect(host.onConflict).toHaveBeenCalledTimes(reads);
+    expect(host.refresh).toHaveBeenCalledTimes(reads);
   });
 
   it('a request that never arrived leaves the alert as it was', async () => {
@@ -83,6 +84,21 @@ describe('useAlertActions: suppress waits for the server', () => {
     expect(fetchWithAuth.mock.calls[1]![0]).toBe('/alerts/a-1/unsuppress');
     expect(bodyOf(1)).toEqual({ restoreStatus: 'acknowledged' });
   });
+});
+
+it('an answer goes to the callbacks of the page as it is now, not as it was at the press', async () => {
+  const answer = deferred<unknown>();
+  fetchWithAuth.mockReturnValue(answer.promise);
+  const make = () => ({ refresh: vi.fn(), patchAlert: vi.fn(), onSettled: vi.fn() });
+  const [before, now] = [make(), make()];
+  const hook = renderHook((host: ReturnType<typeof make>) => useAlertActions<ActionableAlert>(host), { initialProps: before });
+  act(() => void hook.result.current.acknowledge(A));
+  hook.rerender(now);
+  await act(async () => { answer.resolve(json({ status: 'acknowledged' })); });
+  expect(now.refresh).toHaveBeenCalledTimes(1);
+  expect(now.patchAlert).toHaveBeenCalledWith('a-1', expect.objectContaining({ status: 'acknowledged' }));
+  expect(before.refresh).not.toHaveBeenCalled();
+  expect(before.patchAlert).not.toHaveBeenCalled();
 });
 
 describe('useAlertActions: end a suppression', () => {
