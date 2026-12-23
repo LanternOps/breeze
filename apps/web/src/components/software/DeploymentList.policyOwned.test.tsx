@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 // Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
 import DeploymentList from "./DeploymentList";
