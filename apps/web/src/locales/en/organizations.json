@@ -586,8 +586,20 @@
         "shown": "“{{title}}” is now visible to {{orgName}} in the portal.",
         "hideTitle": "Hide this document from the portal?",
         "hideMessage": "“{{title}}” will no longer be visible to {{orgName}} in the portal. It stays in this library.",
+        "hideNewestMessage": "This version of “{{title}}” will be hidden from the portal. {{orgName}} will then see an earlier version there: {{files}}.",
         "hideConfirm": "Hide from portal",
-        "hidden": "“{{title}}” is no longer visible to {{orgName}} in the portal."
+        "hidden": "“{{title}}” is no longer visible to {{orgName}} in the portal.",
+        "hiddenOne": "This version of “{{title}}” is now hidden from the portal.",
+        "hideStopped": "Not every version was hidden: {{reason}}. Still marked visible in the portal: {{files}}.",
+        "hideNotKnown": "No answer came back, so it is not known whether {{file}} is hidden, and nothing more was sent. Still marked visible in the portal: {{files}}. The list is being read again."
+      },
+      "earlier": {
+        "loading": "Reading the earlier versions…",
+        "visible": "Earlier versions that are marked visible in the portal:",
+        "hideToo": "Also hide the earlier versions",
+        "visibleDelete": "Earlier versions that are marked visible in the portal and are deleted with it:",
+        "failedHide": "The earlier versions could not be read. If one of them is marked visible, {{orgName}} will see it in the portal once this one is hidden.",
+        "failedDelete": "The earlier versions could not be read. They are deleted with this one."
       },
       "notKnown": {
         "show": "No answer came back, so it is not known whether “{{title}}” is now visible in the portal. The list is being read again.",
@@ -604,6 +616,9 @@
         "description": "Description",
         "category": "Category",
         "portalVisible": "Visible in the customer portal",
+        "portalNowVisible": "This document became visible in the portal while this form was open. Nothing was uploaded yet. Check the box above, then press Replace again.",
+        "portalNowHidden": "This document was hidden from the portal while this form was open. Nothing was uploaded yet. Check the box above, then press Replace again.",
+        "portalNotRead": "It could not be checked whether this document is visible in the portal now. Nothing was uploaded. Try again.",
         "file": "File",
         "fileHint": "PDF, JPEG, PNG or WebP, up to 10 MB.",
         "replaceHint": "The current version is kept as history and the new file becomes the current one."

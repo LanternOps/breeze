@@ -586,8 +586,20 @@
         "shown": "“{{title}}” artık portalda {{orgName}} için görünür.",
         "hideTitle": "Bu belge portalda gizlensin mi?",
         "hideMessage": "“{{title}}” artık portalda {{orgName}} için görünür olmayacak. Bu kitaplıkta kalır.",
+        "hideNewestMessage": "“{{title}}” belgesinin bu sürümü portalda gizlenecek. {{orgName}} orada önceki bir sürümü görecek: {{files}}.",
         "hideConfirm": "Portalda gizle",
-        "hidden": "“{{title}}” artık portalda {{orgName}} için görünür değil."
+        "hidden": "“{{title}}” artık portalda {{orgName}} için görünür değil.",
+        "hiddenOne": "“{{title}}” belgesinin bu sürümü artık portalda gizli.",
+        "hideStopped": "Tüm sürümler gizlenmedi: {{reason}}. Portalda hâlâ görünür olarak işaretli: {{files}}.",
+        "hideNotKnown": "Yanıt gelmedi, bu nedenle {{file}} dosyasının gizlenip gizlenmediği bilinmiyor ve başka bir şey gönderilmedi. Portalda hâlâ görünür olarak işaretli: {{files}}. Liste yeniden okunuyor."
+      },
+      "earlier": {
+        "loading": "Önceki sürümler okunuyor…",
+        "visible": "Portalda görünür olarak işaretli önceki sürümler:",
+        "hideToo": "Önceki sürümleri de gizle",
+        "visibleDelete": "Portalda görünür olarak işaretli olan ve onunla birlikte silinen önceki sürümler:",
+        "failedHide": "Önceki sürümler okunamadı. Bunlardan biri görünür olarak işaretliyse bu sürüm gizlendiğinde {{orgName}} onu portalda görür.",
+        "failedDelete": "Önceki sürümler okunamadı. Bu sürümle birlikte silinirler."
       },
       "notKnown": {
         "show": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin artık portalda görünür olup olmadığı bilinmiyor. Liste yeniden okunuyor.",
@@ -604,6 +616,9 @@
         "description": "Açıklama",
         "category": "Kategori",
         "portalVisible": "Müşteri portalında görünür",
+        "portalNowVisible": "Bu form açıkken bu belge portalda görünür oldu. Henüz hiçbir şey yüklenmedi. Yukarıdaki kutuyu kontrol edip Değiştir’e yeniden basın.",
+        "portalNowHidden": "Bu form açıkken bu belge portalda gizlendi. Henüz hiçbir şey yüklenmedi. Yukarıdaki kutuyu kontrol edip Değiştir’e yeniden basın.",
+        "portalNotRead": "Bu belgenin şu anda portalda görünür olup olmadığı kontrol edilemedi. Hiçbir şey yüklenmedi. Yeniden deneyin.",
         "file": "Dosya",
         "fileHint": "PDF, JPEG, PNG veya WebP, 10 MB'a kadar.",
         "replaceHint": "Mevcut sürüm geçmiş olarak saklanır ve yeni dosya güncel sürüm olur."

@@ -586,8 +586,20 @@
         "shown": "« {{title}} » est maintenant visible pour {{orgName}} dans le portail.",
         "hideTitle": "Masquer ce document dans le portail ?",
         "hideMessage": "« {{title}} » ne sera plus visible pour {{orgName}} dans le portail. Il reste dans cette bibliothèque.",
+        "hideNewestMessage": "Cette version de « {{title}} » sera masquée dans le portail. {{orgName}} y verra alors une version antérieure : {{files}}.",
         "hideConfirm": "Masquer dans le portail",
-        "hidden": "« {{title}} » n’est plus visible pour {{orgName}} dans le portail."
+        "hidden": "« {{title}} » n’est plus visible pour {{orgName}} dans le portail.",
+        "hiddenOne": "Cette version de « {{title}} » est maintenant masquée dans le portail.",
+        "hideStopped": "Les versions n’ont pas toutes été masquées : {{reason}}. Encore marquées comme visibles dans le portail : {{files}}.",
+        "hideNotKnown": "Aucune réponse n’est arrivée. On ne sait donc pas si {{file}} est masqué, et rien d’autre n’a été envoyé. Encore marqués comme visibles dans le portail : {{files}}. La liste est en cours de relecture."
+      },
+      "earlier": {
+        "loading": "Lecture des versions antérieures…",
+        "visible": "Versions antérieures marquées comme visibles dans le portail :",
+        "hideToo": "Masquer aussi les versions antérieures",
+        "visibleDelete": "Versions antérieures marquées comme visibles dans le portail et supprimées avec lui :",
+        "failedHide": "Les versions antérieures n’ont pas pu être lues. Si l’une d’elles est marquée comme visible, {{orgName}} la verra dans le portail une fois celle-ci masquée.",
+        "failedDelete": "Les versions antérieures n’ont pas pu être lues. Elles sont supprimées avec celle-ci."
       },
       "notKnown": {
         "show": "Aucune réponse n’est arrivée. On ne sait donc pas si « {{title}} » est maintenant visible dans le portail. La liste est en cours de relecture.",
@@ -604,6 +616,9 @@
         "description": "Descriptif",
         "category": "Catégorie",
         "portalVisible": "Visible dans le portail client",
+        "portalNowVisible": "Ce document est devenu visible dans le portail pendant que ce formulaire était ouvert. Rien n’a encore été envoyé. Vérifiez la case ci-dessus, puis cliquez à nouveau sur Remplacer.",
+        "portalNowHidden": "Ce document a été masqué dans le portail pendant que ce formulaire était ouvert. Rien n’a encore été envoyé. Vérifiez la case ci-dessus, puis cliquez à nouveau sur Remplacer.",
+        "portalNotRead": "Impossible de vérifier si ce document est visible dans le portail actuellement. Rien n’a été envoyé. Réessayez.",
         "file": "Fichier",
         "fileHint": "PDF, JPEG, PNG ou WebP, jusqu'à 10 Mo.",
         "replaceHint": "La version actuelle est conservée dans l'historique et le nouveau fichier devient la version courante."

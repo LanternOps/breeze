@@ -586,8 +586,20 @@
         "shown": "„{{title}}“ ist jetzt für {{orgName}} im Portal sichtbar.",
         "hideTitle": "Dieses Dokument im Portal ausblenden?",
         "hideMessage": "„{{title}}“ ist dann für {{orgName}} im Portal nicht mehr sichtbar. Es bleibt in dieser Bibliothek.",
+        "hideNewestMessage": "Diese Version von „{{title}}“ wird im Portal verborgen. {{orgName}} sieht dort dann eine frühere Version: {{files}}.",
         "hideConfirm": "Im Portal ausblenden",
-        "hidden": "„{{title}}“ ist für {{orgName}} im Portal nicht mehr sichtbar."
+        "hidden": "„{{title}}“ ist für {{orgName}} im Portal nicht mehr sichtbar.",
+        "hiddenOne": "Diese Version von „{{title}}“ ist jetzt im Portal verborgen.",
+        "hideStopped": "Nicht alle Versionen wurden verborgen: {{reason}}. Noch als im Portal sichtbar markiert: {{files}}.",
+        "hideNotKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{file}} verborgen ist, und es wurde nichts weiter gesendet. Noch als im Portal sichtbar markiert: {{files}}. Die Liste wird neu gelesen."
+      },
+      "earlier": {
+        "loading": "Frühere Versionen werden gelesen…",
+        "visible": "Frühere Versionen, die als im Portal sichtbar markiert sind:",
+        "hideToo": "Auch die früheren Versionen verbergen",
+        "visibleDelete": "Frühere Versionen, die als im Portal sichtbar markiert sind und mit gelöscht werden:",
+        "failedHide": "Die früheren Versionen konnten nicht gelesen werden. Ist eine davon als sichtbar markiert, sieht {{orgName}} sie im Portal, sobald diese verborgen ist.",
+        "failedDelete": "Die früheren Versionen konnten nicht gelesen werden. Sie werden mit dieser gelöscht."
       },
       "notKnown": {
         "show": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ jetzt im Portal sichtbar ist. Die Liste wird neu gelesen.",
@@ -604,6 +616,9 @@
         "description": "Beschreibung",
         "category": "Kategorie",
         "portalVisible": "Im Kundenportal sichtbar",
+        "portalNowVisible": "Dieses Dokument wurde im Portal sichtbar, während dieses Formular offen war. Es wurde noch nichts hochgeladen. Prüfen Sie das Kästchen oben und klicken Sie erneut auf „Ersetzen“.",
+        "portalNowHidden": "Dieses Dokument wurde im Portal verborgen, während dieses Formular offen war. Es wurde noch nichts hochgeladen. Prüfen Sie das Kästchen oben und klicken Sie erneut auf „Ersetzen“.",
+        "portalNotRead": "Es konnte nicht geprüft werden, ob dieses Dokument jetzt im Portal sichtbar ist. Es wurde nichts hochgeladen. Versuchen Sie es erneut.",
         "file": "Datei",
         "fileHint": "PDF, JPEG, PNG oder WebP, bis zu 10 MB.",
         "replaceHint": "Die aktuelle Version wird als Verlauf aufbewahrt, und die neue Datei wird zur aktuellen Version."

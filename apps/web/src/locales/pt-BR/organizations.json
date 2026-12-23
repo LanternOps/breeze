@@ -586,8 +586,20 @@
         "shown": "“{{title}}” agora está visível para {{orgName}} no portal.",
         "hideTitle": "Ocultar este documento do portal?",
         "hideMessage": "“{{title}}” deixará de ficar visível para {{orgName}} no portal. Ele continua nesta biblioteca.",
+        "hideNewestMessage": "Esta versão de “{{title}}” será ocultada do portal. {{orgName}} verá ali uma versão anterior: {{files}}.",
         "hideConfirm": "Ocultar do portal",
-        "hidden": "“{{title}}” não está mais visível para {{orgName}} no portal."
+        "hidden": "“{{title}}” não está mais visível para {{orgName}} no portal.",
+        "hiddenOne": "Esta versão de “{{title}}” agora está oculta no portal.",
+        "hideStopped": "Nem todas as versões foram ocultadas: {{reason}}. Ainda marcadas como visíveis no portal: {{files}}.",
+        "hideNotKnown": "Nenhuma resposta chegou, então não se sabe se {{file}} está oculto, e nada mais foi enviado. Ainda marcados como visíveis no portal: {{files}}. A lista está sendo lida de novo."
+      },
+      "earlier": {
+        "loading": "Lendo as versões anteriores…",
+        "visible": "Versões anteriores marcadas como visíveis no portal:",
+        "hideToo": "Ocultar também as versões anteriores",
+        "visibleDelete": "Versões anteriores marcadas como visíveis no portal que são excluídas junto:",
+        "failedHide": "Não foi possível ler as versões anteriores. Se uma delas estiver marcada como visível, {{orgName}} a verá no portal quando esta for ocultada.",
+        "failedDelete": "Não foi possível ler as versões anteriores. Elas são excluídas junto com esta."
       },
       "notKnown": {
         "show": "Nenhuma resposta chegou, então não se sabe se “{{title}}” agora está visível no portal. A lista está sendo lida de novo.",
@@ -604,6 +616,9 @@
         "description": "Descrição",
         "category": "Categoria",
         "portalVisible": "Visível no portal do cliente",
+        "portalNowVisible": "Este documento ficou visível no portal enquanto este formulário estava aberto. Nada foi enviado ainda. Confira a caixa acima e pressione Substituir de novo.",
+        "portalNowHidden": "Este documento foi ocultado do portal enquanto este formulário estava aberto. Nada foi enviado ainda. Confira a caixa acima e pressione Substituir de novo.",
+        "portalNotRead": "Não foi possível verificar se este documento está visível no portal agora. Nada foi enviado. Tente de novo.",
         "file": "Arquivo",
         "fileHint": "PDF, JPEG, PNG ou WebP, até 10 MB.",
         "replaceHint": "A versão atual é mantida no histórico e o novo arquivo passa a ser a versão vigente."
