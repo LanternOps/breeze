@@ -23,6 +23,7 @@ import { useFlowsGate } from '../../../stores/featuresStore';
 import { useOrgStore } from '../../../stores/orgStore';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
+import { useUnsavedGuard } from '../../settings/partnerSettings/useUnsavedGuard';
 import { createFlowDraft, disableFlow, getFlow, isDraftInlineFailure, updateFlowDraft, type EnableFlowResult } from '../api';
 import { targetFilterError } from '../../filters/targetFilterCompleteness';
 import { hasBlockingTriggerIssue } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
@@ -136,7 +137,7 @@ function errorBody(err: ActionError): { error?: string; message?: string; valida
  *   after the secret is created.
  */
 export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: string }) {
-  const { t } = useTranslation('flows');
+  const { t } = useTranslation(['flows', 'scripts']);
   const { enabled, loaded: gateLoaded } = useFlowsGate();
   const { can } = usePermissions();
   const canManagePartnerWideRaw = useAuthStore((s) => s.user?.canManagePartnerWide);
@@ -163,6 +164,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const [busy, setBusy] = useState(false);
   // Set the moment a create succeeds: this page never POSTs a second flow.
   const createdIdRef = useRef<string | null>(null);
+  // The page to go to after a create. Followed in an effect, so that the unsaved-edits guard has let go by then.
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   // Why Save refused the target's filter (#14360); cleared on the next edit.
@@ -225,6 +228,17 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     : {};
   const live = useFlowValidation(parsedDoc, ownerBody, flowId);
 
+  // A new flow is unsaved work once it differs from the empty form it opened with.
+  const [openedText] = useState(editor?.text);
+  const [openedOwner] = useState(owner);
+  const unsaved = isNew
+    ? (edited && editor?.text !== openedText) || owner !== openedOwner
+    : edited && !sameFlowDocument(parsedDoc, baseline);
+  useUnsavedGuard(unsaved && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
+  useEffect(() => {
+    if (leaveTo !== null) void navigateTo(leaveTo);
+  }, [leaveTo]);
+
   if (!enabled) {
     return gateLoaded ? <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p> : null;
   }
@@ -240,7 +254,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const ownerAllowsChange = flow?.ownerScope !== 'partner'
     || ((viewerScope === 'partner' || viewerScope === 'system') && canManagePartnerWideRaw !== false);
   const editable = canWrite && (isNew || (flow !== null && isEditableStatus(flow.status) && ownerAllowsChange));
-  const readOnly = !editable;
+  // Held while a new flow is created: the page then opens the stored flow, without what was typed meanwhile.
+  const readOnly = !editable || (isNew && busy);
   const triggerFields = parsedDoc && typeof parsedDoc === 'object' ? (parsedDoc as { trigger?: { type?: unknown }; triggers?: unknown }) : {};
   const isWebhook = Array.isArray(triggerFields.triggers)
     ? triggerFields.triggers.some((trigger: { kind?: unknown } | null) => trigger?.kind === 'webhook')
@@ -306,7 +321,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     const result = await persist();
     if (result?.created) {
       // Leaving for the edit page: stay busy so a second click cannot act meanwhile.
-      void navigateTo(`/flows/${result.flow.id}/edit`);
+      setLeaveTo(`/flows/${result.flow.id}/edit`);
       return;
     }
     setBusy(false);
@@ -328,6 +343,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       if (result.created) {
         replaceUrl(`/flows/${result.flow.id}/edit`);
         setFlowId(result.flow.id);
+        setEdited(false); // the document as it was sent is stored
       }
       setEnableTarget(fresh);
     } catch (err) {
@@ -336,7 +352,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       console.error('[FlowEditorPage] could not reload the flow to open the enable dialog', err);
       showToast({ type: 'error', message: t('flowEditor.enableOpenFailed') });
       if (result.created) {
-        void navigateTo(`/flows/${result.flow.id}/edit`);
+        setLeaveTo(`/flows/${result.flow.id}/edit`);
         return; // leaving: stay busy
       }
       setSavedNotice(true);

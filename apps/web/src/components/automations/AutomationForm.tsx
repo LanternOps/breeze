@@ -33,6 +33,7 @@ import ActionsEditor, {
 } from './ActionsEditor';
 import { readWorkflowSelection, writeWorkflowSelection } from './alertWorkflowFilter';
 import { useChannelTypeLabel } from './channelTypeLabel';
+import { useFormChanged } from './useFormChanged';
 
 const ALERT_WORKFLOW_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 
@@ -158,7 +159,8 @@ type Group = { id: string; name: string };
 
 type AutomationFormProps = {
   onSubmit?: (values: AutomationFormValues) => void | Promise<void>;
-  onCancel?: () => void;
+  /** Told whether the form differs from what it opened with. */
+  onChangedChange?: (changed: boolean) => void;
   defaultValues?: Partial<AutomationFormValues>;
   webhookUrl?: string;
   /** The time zone the schedule runs in, shown beside it. */
@@ -237,7 +239,7 @@ const getOnFailureOptions = (t: ScriptsT) => [
 
 export default function AutomationForm({
   onSubmit,
-  onCancel,
+  onChangedChange,
   defaultValues,
   webhookUrl,
   scheduleTimezone,
@@ -385,6 +387,9 @@ export default function AutomationForm({
     return describeCron(watchCronExpression, t);
   }, [t, watchCronExpression]);
 
+  const target = conditionMode === 'advanced' ? automationTargetConfig : null;
+  const changedProps = useFormChanged({ values: watch(), target }, onChangedChange);
+
   const copyWebhookUrl = () => {
     if (webhookUrl) {
       navigator.clipboard.writeText(webhookUrl);
@@ -394,6 +399,7 @@ export default function AutomationForm({
   return (
     <FormProvider {...methods}>
     <form
+      {...changedProps}
       onSubmit={handleSubmit(async values => {
         if (conditionMode === 'advanced') {
           const message = targetFilterError(automationTargetConfig, openedTargetConfig);
@@ -957,13 +963,13 @@ export default function AutomationForm({
 
       {/* Form Actions */}
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="h-11 w-full rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted sm:w-auto sm:px-6"
+        {/* A link, so that the page's unsaved-edits guard asks about it like about any other. */}
+        <a
+          href="/jobs"
+          className="flex h-11 w-full items-center justify-center rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted sm:w-auto sm:px-6"
         >
           {t('common:actions.cancel')}
-        </button>
+        </a>
         <button
           type="submit"
           disabled={submitDisabled}

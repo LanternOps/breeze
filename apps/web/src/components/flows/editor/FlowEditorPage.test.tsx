@@ -10,7 +10,7 @@
  * (Decision P21).
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compileFlowForm, type FlowFormValues } from '@breeze/shared';
 
 const api = vi.hoisted(() => ({
@@ -41,11 +41,14 @@ vi.mock('../../../stores/auth', () => ({
 }));
 const jwt = vi.hoisted(() => ({ value: { status: 'unresolved' } as unknown }));
 vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => jwt.value }));
-vi.mock('../../../stores/orgStore', () => ({
-  useOrgStore: (sel?: (s: unknown) => unknown) => {
-    const st = { organizations: [], currentOrgId: 'org-1' };
-    return sel ? sel(st) : st;
+const orgs = vi.hoisted(() => ({
+  value: { organizations: [], currentOrgId: 'org-1', organizationsLoaded: true, error: null, fetchOrganizations: vi.fn() } as {
+    organizations: Array<{ id: string; name: string }>; currentOrgId: string | null; organizationsLoaded: boolean; error: string | null;
+    fetchOrganizations: ReturnType<typeof vi.fn>;
   },
+}));
+vi.mock('../../../stores/orgStore', () => ({
+  useOrgStore: (sel?: (s: unknown) => unknown) => (sel ? sel(orgs.value) : orgs.value),
 }));
 vi.mock('./FlowFormView', () => ({
   FlowFormView: ({ values, onChange, readOnly }: { values: FlowFormValues; onChange: (v: FlowFormValues) => void; readOnly?: boolean }) => (
@@ -110,6 +113,7 @@ beforeEach(() => {
   perms.write = true;
   authState.user = { canManagePartnerWide: false };
   jwt.value = { status: 'unresolved' };
+  orgs.value = { organizations: [], currentOrgId: 'org-1', organizationsLoaded: true, error: null, fetchOrganizations: vi.fn() };
   api.validateFlowDraftDocument.mockResolvedValue(validation);
   api.getFlow.mockResolvedValue({ flow: flow(), validation });
 });
@@ -764,5 +768,86 @@ describe('FlowEditorPage: a flow shadowing a job (#12497 part 3)', () => {
     render(<FlowEditorPage flowId={ID} />);
     expect(await screen.findByTestId('flow-editor-save-enable')).toBeInTheDocument();
     expect(screen.queryByTestId('flow-editor-shadow-line')).toBeNull();
+  });
+});
+
+describe('FlowEditorPage: leaving with unsaved edits', () => {
+  const confirm = vi.fn();
+  beforeEach(() => {
+    confirm.mockReset().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const closeTab = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  const back = () => !document.dispatchEvent(new Event('astro:before-preparation', { cancelable: true }));
+  const link = () => !fireEvent.click(screen.getByTestId('flow-editor-back'));
+  const ways = { 'a link': link, Back: back };
+
+  it.each(Object.entries(ways))('%s asks first, and staying keeps the edit', async (_way, leave) => {
+    render(<FlowEditorPage flowId={ID} />);
+    fireEvent.click(await screen.findByTestId('mock-form-rename'));
+    expect(leave()).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0]![0]).toMatch(/unsaved changes/i);
+    expect(screen.getByTestId('mock-form-name')).toHaveTextContent('Nightly cleanup!');
+  });
+
+  it('closing the tab is held by the browser', async () => {
+    render(<FlowEditorPage flowId={ID} />);
+    fireEvent.click(await screen.findByTestId('mock-form-rename'));
+    expect(closeTab()).toBe(true);
+  });
+
+  it('text that is no document yet is unsaved work too', async () => {
+    render(<FlowEditorPage flowId={ID} />);
+    await screen.findByTestId('mock-form');
+    fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: '{ "name": ' } });
+    expect(closeTab()).toBe(true);
+  });
+
+  it('says nothing without a change, for a stored flow and for a new one', async () => {
+    const { unmount } = render(<FlowEditorPage flowId={ID} />);
+    await screen.findByTestId('mock-form');
+    expect([closeTab(), back()]).toEqual([false, false]);
+    unmount();
+    render(<FlowEditorPage />);
+    await screen.findByTestId('mock-form');
+    expect([closeTab(), back()]).toEqual([false, false]);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('says nothing after a save', async () => {
+    api.updateFlowDraft.mockImplementation(async (_id: string, body: { document: unknown }) => ({ flow: flow({ definitionVersion: 4 }, body.document), validation }));
+    render(<FlowEditorPage flowId={ID} />);
+    fireEvent.click(await screen.findByTestId('mock-form-rename'));
+    expect(closeTab()).toBe(true);
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    await screen.findByTestId('flow-editor-saved');
+    expect([closeTab(), back()]).toEqual([false, false]);
+  });
+
+  it('a new flow warns while it is edited, and has let go when its save goes to the edit page', async () => {
+    api.createFlowDraft.mockResolvedValue({ flow: flow(), validation });
+    let heldOnLeave: boolean | null = null;
+    nav.navigateTo.mockImplementation(async () => { heldOnLeave = back(); return 'soft'; });
+    render(<FlowEditorPage />);
+    fireEvent.click(await screen.findByTestId('mock-form-pick-all'));
+    fireEvent.click(screen.getByTestId('mock-form-rename'));
+    expect(closeTab()).toBe(true);
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    await waitFor(() => expect(nav.navigateTo).toHaveBeenCalledWith(`/flows/${ID}/edit`));
+    expect(heldOnLeave).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('a new flow cannot be edited while its create is on the way, so no edit is lost to the edit page', async () => {
+    api.createFlowDraft.mockReturnValue(new Promise(() => {}));
+    render(<FlowEditorPage />);
+    fireEvent.click(await screen.findByTestId('mock-form-pick-all'));
+    fireEvent.click(screen.getByTestId('mock-form-rename'));
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    await waitFor(() => expect(screen.getByTestId('mock-form')).toHaveAttribute('data-readonly', 'true'));
   });
 });

@@ -20,6 +20,7 @@ import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import type { DeploymentTargetConfig } from '@breeze/shared';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -349,7 +350,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         setSavedWarnings({ warnings, groupIds: target?.type === 'groups' ? target.groupIds ?? [] : [] });
         return;
       }
-      void navigateTo('/jobs');
+      setSaved(true);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('automationEditPage.errors.generic') });
@@ -359,9 +360,14 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     }
   };
 
-  const handleCancel = () => {
-    void navigateTo('/jobs');
-  };
+  // Saved without warnings: the page goes back to the list.
+  const [saved, setSaved] = useState(false);
+  const [formChanged, setFormChanged] = useState(false);
+  useUnsavedGuard(formChanged && !saved, t('scriptForm.unsavedConfirm'));
+  // In an effect, so that the guard has let go before the page is left.
+  useEffect(() => {
+    if (saved) void navigateTo('/jobs');
+  }, [saved]);
 
   if (loading) {
     return (
@@ -426,7 +432,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           warnings={savedWarnings.warnings}
           groupIds={savedWarnings.groupIds}
           groupName={(id) => groups.find((group) => group.id === id)?.name}
-          onDone={handleCancel}
+          onDone={() => void navigateTo('/jobs')}
         />
       ) : movedToFlowId ? (
         <div className="rounded-lg border border-primary/30 bg-primary/5 p-6" data-testid="automation-moved-notice">
@@ -482,14 +488,14 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         <AutomationForm
           key={isNew && mounted ? 'mounted' : 'ssr'}
           onSubmit={handleSubmit}
-          onCancel={handleCancel}
+          onChangedChange={setFormChanged}
           defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
           scheduleTimezone={scheduleTimezone}
           showOwnerScope={isNew && isPartnerScope && mounted}
           ownerOrgId={isNew ? currentOrgId ?? undefined : storedOwnerOrgId}
           submitLabel={isNew ? t('automationEditPage.actions.create') : t('automationEditPage.actions.saveChanges')}
-          loading={saving}
+          loading={saving || saved}
           sites={sites}
           groups={groups}
           scripts={scripts}
