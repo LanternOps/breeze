@@ -27,6 +27,7 @@ import {
 import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
+import { MissingValue } from "../shared/states/MissingValue";
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
@@ -80,6 +81,14 @@ type SecurityOverview = {
     score: number;
   }>;
 };
+/** How many devices reported their administrators, and how many have an issue. */
+type AdminReporting = {
+  devicesWithIssues: number;
+  notReported: number;
+  reported: number;
+};
+/** `/security/dashboard` sends at most this many flagged devices. */
+const FLAGGED_DEVICES_MAX = 10;
 type VulnerabilitySummary = {
   critical: number;
   high: number;
@@ -482,6 +491,16 @@ const normalizeVulnerabilities = (raw: unknown): VulnerabilitySummary => {
   const low = pickNumber(by.low);
   return { critical, high, medium, low, total: critical + high + medium + low };
 };
+/** `null` when the answer does not say it: then the card must not claim it either. */
+const normalizeAdminReporting = (raw: unknown): AdminReporting | null => {
+  const summary = getRecord(getRecord(raw).summary);
+  const total = parseNumber(summary.totalDevices);
+  const devicesWithIssues = parseNumber(summary.devicesWithIssues);
+  const notReported = parseNumber(summary.notReported);
+  if (!total || devicesWithIssues === undefined || notReported === undefined)
+    return null;
+  return { devicesWithIssues, notReported, reported: total - notReported };
+};
 const fetchJson = async (url: string) => {
   const response = await fetchWithAuth(url);
   // HttpError (not bare Error) so a 403 survives the throw and the caller can
@@ -511,6 +530,9 @@ export default function SecurityDashboard({
   const [overview, setOverview] = useState<SecurityOverview | null>(null);
   const [vulnerabilities, setVulnerabilities] =
     useState<VulnerabilitySummary | null>(null);
+  const [adminReporting, setAdminReporting] = useState<AdminReporting | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   // Per-axis load outcome. Was a pair of booleans, which collapsed a 403 into
   // the same "failed" bit as a 500 and offered a Retry that could never
@@ -551,6 +573,20 @@ export default function SecurityDashboard({
         } catch (err) {
           failures.vulnerabilities = errorKindOf(err);
         }
+      })(),
+      (async () => {
+        // The dashboard answer counts every device and cuts its list of flagged
+        // ones, so the card reads the audit's own counts. A failure is said in
+        // the card, not in the page banner: every other card is unaffected.
+        let reporting: AdminReporting | null = null;
+        try {
+          reporting = normalizeAdminReporting(
+            await fetchJson("/security/admin-audit?limit=1"),
+          );
+        } catch (err) {
+          console.warn("[SecurityDashboard] admin audit counts failed:", err);
+        }
+        if (isCurrent()) setAdminReporting(reporting);
       })(),
     ]);
     if (!isCurrent()) return;
@@ -662,6 +698,21 @@ export default function SecurityDashboard({
     },
   ];
   const adminDevices = ovData.adminAudit.devices.slice(0, 3);
+  const flaggedDevices = Math.max(
+    adminReporting?.devicesWithIssues ?? 0,
+    ovData.adminAudit.devices.length,
+  );
+  const flaggedCountIsMinimum =
+    !adminReporting && ovData.adminAudit.devices.length >= FLAGGED_DEVICES_MAX;
+  const noDeviceReportedAdmins =
+    adminReporting?.reported === 0 && flaggedDevices === 0;
+  const adminCount = (value: number) =>
+    // A zero is a reading only when some device reported.
+    value === 0 && !adminReporting?.reported ? (
+      <MissingValue reason={adminReporting ? "notReported" : "unknown"} />
+    ) : (
+      formatNumber(value)
+    );
 
   const pageHeader = (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -1255,7 +1306,7 @@ export default function SecurityDashboard({
                     {t("securitySecurityDashboard.passwordPolicy")}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {t("securitySecurityDashboard.complianceRate")}
+                    {t("securitySecurityDashboard.averageScore")}
                   </p>
                 </div>
                 <div className="rounded-full border bg-muted/30 p-2.5">
@@ -1267,10 +1318,10 @@ export default function SecurityDashboard({
                   <>
                     <div className="flex items-baseline gap-2">
                       <span className="text-3xl font-semibold">
-                        {Math.round(passwordCompliance)}%
+                        {Math.round(passwordCompliance)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {t("securitySecurityDashboard.compliant")}
+                        {t("securitySecurityDashboard.outOf100")}
                       </span>
                     </div>
                     <div className="h-2 w-full rounded-full bg-muted">
@@ -1308,11 +1359,17 @@ export default function SecurityDashboard({
                   <p className="text-sm font-semibold">
                     {t("securitySecurityDashboard.adminAccountAudit")}
                   </p>
-                  {overview && (
+                  {overview && !noDeviceReportedAdmins && (
                     <p className="text-xs text-muted-foreground">
-                      {t("securitySecurityDashboard.devicesFlagged", {
-                        count: formatNumber(overview.adminAudit.deviceCount),
-                      })}
+                      {flaggedCountIsMinimum
+                        ? t("securitySecurityDashboard.devicesFlaggedAtLeast", {
+                            count: flaggedDevices,
+                            countLabel: formatNumber(flaggedDevices),
+                          })
+                        : t("securitySecurityDashboard.devicesFlagged", {
+                            count: flaggedDevices,
+                            countLabel: formatNumber(flaggedDevices),
+                          })}
                     </p>
                   )}
                 </div>
@@ -1328,7 +1385,7 @@ export default function SecurityDashboard({
                         {t("securitySecurityDashboard.defaultAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
-                        {formatNumber(overview.adminAudit.defaultAccounts)}
+                        {adminCount(overview.adminAudit.defaultAccounts)}
                       </p>
                     </div>
                     <div>
@@ -1336,11 +1393,11 @@ export default function SecurityDashboard({
                         {t("securitySecurityDashboard.weakAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
-                        {formatNumber(overview.adminAudit.weakAccounts)}
+                        {adminCount(overview.adminAudit.weakAccounts)}
                       </p>
                     </div>
                   </div>
-                  <div className="mt-4">
+                  <div className="mt-4 space-y-2">
                     {adminDevices.length > 0 ? (
                       <div className="divide-y">
                         {adminDevices.map((device) => (
@@ -1368,26 +1425,44 @@ export default function SecurityDashboard({
                             <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                           </a>
                         ))}
-                        {overview.adminAudit.devices.length >
-                          adminDevices.length && (
+                        {flaggedDevices > adminDevices.length && (
                           <a
                             href="/security/admin-audit"
                             className="block py-2 text-xs text-primary hover:underline"
                           >
-                            {t("securitySecurityDashboard.moreDevices", {
-                              count:
-                                overview.adminAudit.devices.length -
-                                adminDevices.length,
-                            })}
+                            {flaggedCountIsMinimum
+                              ? t("securitySecurityDashboard.viewAllFlagged")
+                              : t("securitySecurityDashboard.moreDevices", {
+                                  count: flaggedDevices - adminDevices.length,
+                                })}
                           </a>
                         )}
                       </div>
                     ) : (
+                      flaggedDevices === 0 &&
+                      Boolean(adminReporting?.reported) && (
+                        <p className="text-xs text-muted-foreground">
+                          {t(
+                            "securitySecurityDashboard.noWeakAdminAccountsDetected",
+                          )}
+                        </p>
+                      )
+                    )}
+                    {!adminReporting ? (
                       <p className="text-xs text-muted-foreground">
-                        {t(
-                          "securitySecurityDashboard.noWeakAdminAccountsDetected",
-                        )}
+                        {t("securitySecurityDashboard.adminReportingUnknown")}
                       </p>
+                    ) : (
+                      adminReporting.notReported > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {t("securitySecurityDashboard.adminNotReported", {
+                            count: adminReporting.notReported,
+                            countLabel: formatNumber(
+                              adminReporting.notReported,
+                            ),
+                          })}
+                        </p>
+                      )
                     )}
                   </div>
                 </>
