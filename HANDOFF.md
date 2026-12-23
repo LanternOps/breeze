@@ -104,6 +104,10 @@ After `pre-pr` one commit of `main` was merged; it changes three files of the ro
 
 None. The pull request and its two comments went through at the first try.
 
+One difference from the brief: the environment adds its footer to every comment, so the body of the `@strix-security review` comment is that line plus the footer. If the review did not start, post the line once more by hand.
+
+This branch has two commits instead of one: the second adds this paragraph, because a force-push was not used.
+
 ## Not verified
 
 - Nothing was looked at in a browser or against a running API. All answers in tests are mocked.
