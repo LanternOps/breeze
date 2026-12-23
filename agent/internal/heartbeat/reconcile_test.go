@@ -193,6 +193,27 @@ func TestHelloAgainOnceTheStoreCanWrite(t *testing.T) {
 	}
 }
 
+// A store that has failed to record a command is not trusted at once (storeGuard).
+// Until it is, the agent does not vouch for it either.
+func TestNoSecondHelloBeforeTheStoreIsTrustedAgain(t *testing.T) {
+	p, api, _ := degradedAgent(t, func(call, _ string) error {
+		if call == "Recover" {
+			return errors.New("no space left on device")
+		}
+		return nil
+	})
+	guard := p.commandJournal.store
+	trust := func(trusted bool) { guard.mu.Lock(); defer guard.mu.Unlock(); guard.failing = !trusted }
+	trust(false)
+	p.store.degraded.Store(false)
+	time.Sleep(100 * time.Millisecond)
+	if n := len(api.hellos(t, 0)); n != 1 {
+		t.Fatalf("%d hellos for a store that is not trusted", n)
+	}
+	trust(true)
+	awaitCond(t, "the second hello", func() bool { return len(api.hellos(t, 0)) == 2 })
+}
+
 // Under another session than the connection's a hello counts for nothing. The
 // reconnect that is due says it.
 func TestNoSecondHelloUnderAnotherSession(t *testing.T) {

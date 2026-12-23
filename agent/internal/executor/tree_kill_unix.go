@@ -59,10 +59,15 @@ func capturePgid(cmd *exec.Cmd) int {
 	return cmd.Process.Pid
 }
 
-// terminateProcessTree escalates against the whole process tree.
+// terminateProcessTree escalates against the whole process tree. os.ErrProcessDone
+// means that the script had ended by itself: nothing was stopped, and what it left
+// running in its group lives on, as after any script that ends.
 func terminateProcessTree(running *runningExecution, graceSeconds int) error {
 	pgid := running.processGroup()
 	cmd := running.command()
+	if leaderExited(cmd) {
+		return os.ErrProcessDone
+	}
 	if pgid <= 0 {
 		// This kill is landing in the window between cmd.Start returning and
 		// attachProcessGroup: os/exec starts its context watchdog inside Start,
@@ -151,10 +156,11 @@ func terminateProcessTreeUnix(pgid int, cmd *exec.Cmd, graceSeconds int) error {
 // that has ended. It waits for nothing else, so this is a matter of microseconds.
 const reapWait = time.Second
 
-// goneBeforeSignal judges the first signal to a group. No such group means that
-// all of it had ended. macOS answers EPERM while the leader has ended and is not
-// reaped yet. The signal reached nobody then, so if the group goes all the same,
-// it ended by itself too. A group that stays could not be signalled.
+// goneBeforeSignal judges the first signal to a group whose leader ran a moment
+// ago (leaderExited). No such group means that all of it has ended since. macOS
+// answers EPERM while the leader has ended and is not reaped yet. The signal
+// reached nobody then, so if the group goes all the same, it ended by itself too.
+// A group that stays could not be signalled.
 func goneBeforeSignal(pgid int, err error) error {
 	for deadline := time.Now().Add(reapWait); ; time.Sleep(time.Millisecond) {
 		if errors.Is(err, syscall.ESRCH) || errors.Is(err, syscall.EPERM) && errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {

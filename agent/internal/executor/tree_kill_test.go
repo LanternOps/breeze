@@ -271,3 +271,13 @@ func TestOwnProcessGroupRequiresAStartedOwnGroupLeader(t *testing.T) {
 		t.Fatalf("setProcessGroup's configuration not recognised as group-leading: got %d", got)
 	}
 }
+
+// awaitReaped waits until cmd.Wait has taken note that the leader has ended.
+func awaitReaped(t *testing.T, pid int) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("process %d is not reaped", pid)
+		}
+	}
+}

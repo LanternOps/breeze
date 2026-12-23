@@ -94,11 +94,15 @@ function clock() {
 }
 
 describe('the limit of requests on a connection is for a window, not for its life (#15086)', () => {
+  /** The sweep does not wait for the questions it leads to. */
+  const swept = async () => {
+    await sweepReconcileConnections();
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+  };
   /** One more lost command, and the sweep that looks for it. */
   async function sweepWithOneMore(second: number): Promise<string> {
     const id = open(second, true);
-    await sweepReconcileConnections();
-    await new Promise((resolve) => { setImmediate(resolve); });
+    await swept();
     return id;
   }
 
@@ -108,7 +112,7 @@ describe('the limit of requests on a connection is for a window, not for its lif
     expect(requests).toHaveLength(RECONCILE_LIMITS.requestsPerWindow);
     const late = await sweepWithOneMore(100);
     time.pass(RECONCILE_LIMITS.requestWindowMs - 1);
-    await sweepReconcileConnections();
+    await swept();
     expect(asked).not.toContain(late);
     time.pass(1);
     await sweepReconcileConnections();
@@ -143,6 +147,7 @@ describe('a second hello, after one whose store could not write (#15086)', () =>
     connection.noteOpenCommands();
     await hello({ degraded: true });
     await sweepReconcileConnections();
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
     expect(requests).toEqual([]);
     await hello();
     await vi.waitFor(() => expect(asked).toEqual([id]));

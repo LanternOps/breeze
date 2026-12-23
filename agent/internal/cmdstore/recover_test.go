@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -65,4 +66,28 @@ func TestRecoverLeavesAHealthyOrClosedStoreAlone(t *testing.T) {
 	if err := s.Recover(); !errors.Is(err, errClosed) || !s.Degraded() {
 		t.Fatalf("a closed store: %v, degraded %v", err, s.Degraded())
 	}
+}
+
+// The header alone does not show that the store can record commands.
+func TestRecoverStaysDegradedIfTheLogCannotBeWritten(t *testing.T) {
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	id := newID()
+	var full bool
+	watchSyncs(t, func(f *os.File) error {
+		if full && strings.Contains(filepath.Base(f.Name()), "accept-") {
+			return syscall.ENOSPC
+		}
+		return nil
+	})
+	full = true
+	if _, err := s.Accept(id, "x"); !errors.Is(err, ErrNotDurable) || !s.Degraded() {
+		t.Fatalf("setup: %v, degraded %v", err, s.Degraded())
+	}
+	if err := s.Recover(); err == nil || !s.Degraded() {
+		t.Fatalf("Recover = %v, degraded %v", err, s.Degraded())
+	}
+	full = false
+	must(t, s.Recover())
+	accept(t, s, id, "x")
 }

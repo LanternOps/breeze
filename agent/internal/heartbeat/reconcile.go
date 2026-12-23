@@ -157,8 +157,9 @@ func (h *Heartbeat) onReconcileRequest(conn *websocket.ReconcileConn, req websoc
 	}
 	deadline := time.Now().Add(wait)
 	// A server sends at most this many in a window, and each is answered or given
-	// up long before that is over. More of them wait only if the disk
-	// has held up those of earlier connections, which nobody waits for any more.
+	// up long before the next window's arrive. More of them wait only if the disk
+	// has held up those of earlier connections, which nobody waits for any more, or
+	// if the server does not keep to its limit.
 	if h.reconciles.requests.Len() >= websocket.ReconcileRequestsPerWindow {
 		log.Warn("not answering a reconcile request: earlier ones still wait for the disk")
 		return

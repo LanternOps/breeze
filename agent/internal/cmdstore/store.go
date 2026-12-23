@@ -933,6 +933,7 @@ func (s *Store) Recover() error {
 	}
 	s.degraded.Store(false)
 	log.Info("command store can write again")
+	s.restoreReserve()
 	return nil
 }
 

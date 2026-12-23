@@ -65,8 +65,8 @@ func gradeCancelOutcome(started bool, kill killState, killErr error, contained b
 	}
 	if kill == notKilled {
 		// It ended before the cancel could reach it (#15086). Nothing was
-		// stopped, so there is nothing to prove either: its result says how it
-		// ended.
+		// stopped, and children it left live on as after any script. Its result
+		// says how it ended.
 		return CancelNotFound
 	}
 	if killErr != nil || !contained {
@@ -186,7 +186,7 @@ type ScriptResult struct {
 	CompletedAt     string   `json:"completedAt"`
 	TruncatedFields []string `json:"truncatedFields,omitempty"`
 
-	// #3525. Set when this execution ended because a cancel request killed it.
+	// #3525. Set when a cancel request stopped this execution, provably.
 	// Without the marker the server cannot tell "we killed it" from "it
 	// finished on its own", and OD9-C requires it to preserve the natural
 	// outcome whenever the original result wins the race.
@@ -348,16 +348,18 @@ func (r *runningExecution) noteKill(kill killState, err error) {
 	r.kill, r.killErr = kill, err
 }
 
-// stopped reports whether a cancel ended this execution, and by which
-// script_cancel command id: it kept the process from starting, or killed it. One
-// that was only asked for did not: the process ended first (#15086).
-func (r *runningExecution) stopped() (bool, string) {
+// stopped reports whether a cancel stopped this execution, and by which
+// script_cancel command id: it kept the process from starting, or went to kill
+// it. One that was only asked for did not: the process ended first (#15086).
+// proven is false if the kill failed or may have left children, as in
+// gradeCancelOutcome.
+func (r *runningExecution) stopped() (stopped, proven bool, by string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.cancelRequested || (r.started && r.kill != killedByCancel) {
-		return false, ""
+		return false, false, ""
 	}
-	return true, r.cancelCommandID
+	return true, !r.started || (r.killErr == nil && r.contained), r.cancelCommandID
 }
 
 // killOutcome snapshots everything Cancel needs to grade the stop once done
@@ -735,11 +737,12 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 		result.Stderr += "\n[breeze: stderr truncated at 1MB]"
 	}
 
-	// #3525: the marker says that a cancel stopped this script, and the server
-	// closes the execution as cancelled on its word. So one that ended by itself
-	// before the kill does not carry it (#15086): its own outcome counts.
-	cancelled, cancelledBy := running.stopped()
-	if cancelled {
+	// #3525: the server closes the execution as cancelled on the word of this
+	// marker. So it is there only when Cancel answers terminated (#15086): not on a
+	// script that ended by itself before the kill, whose own outcome counts, nor
+	// when the kill failed or may have left children.
+	cancelled, proven, cancelledBy := running.stopped()
+	if proven {
 		result.Cancelled = true
 		result.CancelledByCommandID = cancelledBy
 	}

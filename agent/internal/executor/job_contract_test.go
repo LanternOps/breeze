@@ -344,3 +344,44 @@ func TestReleaseContainmentIsANoOpWithoutAJob(t *testing.T) {
 	// on every execution.
 	releaseContainment(newRunningExecution(time.Now(), ScriptTypeBash))
 }
+
+// The marker on the result closes the execution as cancelled on the server, so it
+// has to agree with the answer to the cancel (gradeCancelOutcome).
+func TestOnlyAProvenStopIsMarkedOnTheResult(t *testing.T) {
+	boom := errors.New("kill failed")
+	for _, tc := range []struct {
+		name               string
+		requested, started bool
+		kill               killState
+		killErr            error
+		contained          bool
+		stopped, proven    bool
+	}{
+		{"no cancel, killed at its timeout", false, true, killedByTimeout, nil, true, false, false},
+		{"cancelled before it started", true, false, notKilled, nil, false, true, true},
+		{"killed by the cancel", true, true, killedByCancel, nil, true, true, true},
+		{"the kill failed", true, true, killedByCancel, boom, true, true, false},
+		{"killed, but its children may live on", true, true, killedByCancel, nil, false, true, false},
+		{"ended by itself as the cancel came", true, true, notKilled, nil, true, false, false},
+		{"killed at its timeout as the cancel came", true, true, killedByTimeout, nil, true, false, false},
+	} {
+		r := newRunningExecution(time.Now(), ScriptTypeBash)
+		if tc.requested {
+			r.markCancelRequested("cc", 0)
+		}
+		if tc.started {
+			r.markStarted()
+		}
+		if tc.contained {
+			r.attachProcessGroup(4242)
+		}
+		r.noteKill(tc.kill, tc.killErr)
+		stopped, proven, by := r.stopped()
+		if stopped != tc.stopped || proven != tc.proven || (by == "cc") != tc.stopped {
+			t.Errorf("%s: stopped %v, proven %v, by %q; want %v, %v", tc.name, stopped, proven, by, tc.stopped, tc.proven)
+		}
+		if outcome := gradeCancelOutcome(r.killOutcome()); tc.requested && (outcome == CancelTerminated) != proven {
+			t.Errorf("%s: marked %v, and the cancel answers %q", tc.name, proven, outcome)
+		}
+	}
+}

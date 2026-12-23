@@ -243,8 +243,8 @@ func TestRequestLimitIsForAWindow(t *testing.T) {
 			taken++
 		}
 	}
-	if limit := 100 * reconcileRequestsTaken; taken > limit || len(r.arrivals) > reconcileRequestsTaken {
-		t.Fatalf("took %d requests in 100 windows, want at most %d; remembers %d", taken, limit, len(r.arrivals))
+	if limit := 100 * reconcileRequestsTaken; taken != limit || len(r.arrivals) > reconcileRequestsTaken {
+		t.Fatalf("took %d requests in 100 windows, want %d; remembers %d", taken, limit, len(r.arrivals))
 	}
 }
 

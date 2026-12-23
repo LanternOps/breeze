@@ -1,3 +1,5 @@
+//go:build !windows
+
 package executor
 
 import (
@@ -57,36 +59,26 @@ func TestCancelOfAScriptThatJustEndedTellsTheSameStoryAsItsResult(t *testing.T) 
 	}
 }
 
-// The marker on the result closes the execution as cancelled on the server, so it
-// has to agree with the answer to the cancel (gradeCancelOutcome).
-func TestOnlyAStopIsMarkedOnTheResult(t *testing.T) {
-	for _, tc := range []struct {
-		name               string
-		requested, started bool
-		kill               killState
-		want               bool
-	}{
-		{"no cancel, killed at its timeout", false, true, killedByTimeout, false},
-		{"cancelled before it started", true, false, notKilled, true},
-		{"killed by the cancel", true, true, killedByCancel, true},
-		{"ended by itself as the cancel came", true, true, notKilled, false},
-		{"killed at its timeout as the cancel came", true, true, killedByTimeout, false},
-	} {
-		r := newRunningExecution(time.Now(), ScriptTypeBash)
-		if tc.requested {
-			r.markCancelRequested("cc", 0)
-		}
-		if tc.started {
-			r.markStarted()
-		}
-		r.attachProcessGroup(4242)
-		r.noteKill(tc.kill, nil)
-		stopped, by := r.stopped()
-		if stopped != tc.want || (by == "cc") != tc.want {
-			t.Errorf("%s: stopped %v by %q, want %v", tc.name, stopped, by, tc.want)
-		}
-		if outcome := gradeCancelOutcome(r.killOutcome()); tc.requested && (outcome == CancelTerminated) != stopped {
-			t.Errorf("%s: the result says stopped=%v, the cancel %q", tc.name, stopped, outcome)
-		}
+// A script that has ended may have left a child that holds its output open. The run
+// lasts until cmd.WaitDelay then, and a cancel in that time finds nothing to stop.
+func TestCancelWhileAChildHoldsTheOutputOfAnEndedScript(t *testing.T) {
+	skipWithoutBash(t)
+	ended := t.TempDir() + "/ended"
+	e := newTestExecutor()
+	done := make(chan *ScriptResult, 1)
+	go func() {
+		r, _ := e.Execute(ScriptExecution{ID: "held", ScriptType: ScriptTypeBash, Timeout: 60,
+			Script: fmt.Sprintf("sleep 8 &\nprintf x > %q\nexit 0\n", ended)})
+		done <- r
+	}()
+	waitForNonEmptyFile(t, ended)
+	r := waitForRunning(t, e, "held")
+	awaitReaped(t, r.command().Process.Pid)
+	outcome, err := e.Cancel("held", "cc", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := <-done; outcome != CancelNotFound || res.Cancelled || res.Error == "execution cancelled" {
+		t.Fatalf("the cancel answers %q, the result is %+v", outcome, res)
 	}
 }
