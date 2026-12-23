@@ -563,6 +563,10 @@ func (h *Heartbeat) lifecycleMode() string {
 }
 
 type Heartbeat struct {
+	// twinSubmits counts the REST twins of websocket results in flight; see
+	// goSubmitTwin.
+	twinSubmits sync.WaitGroup
+
 	backupStartupOnce sync.Once
 	backupStartupGate chan struct{}
 	backupStartupSent bool
@@ -8557,7 +8561,7 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 		// Not stored first: the disk has just failed, or does not answer.
 		refusal := notRun(acceptanceNotRecordedError)
 		if !isWSDirectOnlyCommand(cmd.Type) {
-			go h.submitTwin(cmd, refusal, resultReceipt{})
+			h.goSubmitTwin(cmd, refusal, resultReceipt{})
 		}
 		return wsResultOf(cmd, refusal)
 	}
@@ -8594,10 +8598,21 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 	}
 
 	if result.Status != "duplicate" && !handedOff && !isEphemeralCommand(cmd.Type) && !isWSDirectOnlyCommand(cmd.Type) {
-		go h.submitTwin(cmd, result, receipt)
+		h.goSubmitTwin(cmd, result, receipt)
 	}
 
 	return wsResult
+}
+
+// goSubmitTwin runs submitTwin in the background. twinSubmits counts it, so a
+// test can wait for it before it ends (it must not outlive the test and write
+// to a package variable another test is swapping).
+func (h *Heartbeat) goSubmitTwin(cmd Command, result tools.CommandResult, receipt resultReceipt) {
+	h.twinSubmits.Add(1)
+	go func() {
+		defer h.twinSubmits.Done()
+		h.submitTwin(cmd, result, receipt)
+	}()
 }
 
 // submitTwin sends over REST a result that also goes over the websocket.

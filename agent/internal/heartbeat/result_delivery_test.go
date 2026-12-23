@@ -165,6 +165,8 @@ func newDeliveryHeartbeat(t *testing.T, url, root string, run func() tools.Comma
 		t.Cleanup(func() { delete(handlerRegistry, deliveryTestType) })
 	}
 	h := newResultSubmitHeartbeat(url)
+	// Background REST twins of results finish before the test ends (#15187).
+	t.Cleanup(h.twinSubmits.Wait)
 	h.resultOutbox = newResultOutbox(root)
 	settleDisk(h.resultOutbox) // load it, as openResultOutbox does
 	h.commandJournal = newCommandJournal(commandJournalDir(root))
