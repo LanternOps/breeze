@@ -928,5 +928,75 @@
     "announcement_one": "{{names}} a une session sur cet appareil",
     "announcement_other": "{{names}} ont des sessions sur cet appareil",
     "announcementNone": "Personne d'autre n'a de session sur cet appareil"
+  },
+  "browserDesktop": {
+    "checking": {
+      "title": "Vérification de ce navigateur",
+      "body": "Breeze vérifie si ce navigateur peut afficher le bureau à distance."
+    },
+    "disabled": {
+      "title": "Le bureau à distance dans le navigateur est désactivé",
+      "body": "Il n’est pas activé sur ce serveur Breeze, ou Breeze n’a pas pu lire le réglage. Rechargez la page pour vérifier à nouveau, ou utilisez Breeze Viewer."
+    },
+    "unsupported": {
+      "title": "Ce navigateur ne peut pas afficher le bureau à distance",
+      "noH264": "Le bureau à distance dans le navigateur nécessite la vidéo H.264, que ce navigateur ne propose pas. Utilisez Chrome, Edge ou un autre navigateur basé sur Chromium, ou Breeze Viewer.",
+      "noWebrtc": "Le bureau à distance dans le navigateur nécessite WebRTC, absent ou bloqué dans ce navigateur. Autorisez-le dans les paramètres et les extensions du navigateur, ou utilisez un autre navigateur ou Breeze Viewer.",
+      "decodeTitle": "Connecté, mais ce navigateur ne décode pas la vidéo",
+      "presentTitle": "Connecté, mais la vidéo ne peut pas être affichée",
+      "afterSession": "La session est terminée. Utilisez Chrome, Edge ou un autre navigateur basé sur Chromium, ou Breeze Viewer."
+    },
+    "ready": {
+      "title": "Bureau à distance",
+      "body": "Affichez et contrôlez cet appareil dans cet onglet. La session démarre lorsque vous sélectionnez Se connecter.",
+      "unofficial": "Ce navigateur n’est pas officiellement pris en charge pour le bureau à distance. Si l’image ou la saisie pose problème, utilisez Chrome ou Edge."
+    },
+    "connecting": {
+      "title": "Connexion à l’appareil",
+      "body": "Breeze démarre la session de bureau à distance."
+    },
+    "connected": {
+      "title": "Bureau à distance : {{name}}",
+      "titleUnnamed": "Session de bureau à distance",
+      "problem": "Le bureau à distance a signalé un problème. Les détails sont à l’écran."
+    },
+    "ended": {
+      "operatorTitle": "Session terminée",
+      "operator": "La session de bureau à distance sur cet appareil est fermée.",
+      "replacedTitle": "Ouvert dans un autre onglet",
+      "replaced": "Le bureau à distance de cet appareil a été ouvert dans un autre onglet, la session s’est donc terminée ici. Continuez là-bas, ou reconnectez-vous pour utiliser cet onglet.",
+      "signedOutTitle": "Vous vous êtes déconnecté de Breeze",
+      "signedOut": "La session s’est terminée à la suite de votre déconnexion de Breeze. Connectez-vous à Breeze pour la rouvrir.",
+      "stallTitle": "La vidéo distante s’est arrêtée",
+      "stall": "Plus aucune vidéo n’arrivait, la session s’est donc terminée. Vérifiez votre connexion et celle de l’appareil, puis reconnectez-vous.",
+      "lostTitle": "Connexion terminée",
+      "lost": "La connexion à l’appareil a été perdue ou n’a pas pu être établie. Vérifiez que l’appareil est en ligne, puis reconnectez-vous."
+    },
+    "failed": {
+      "title": "Connexion impossible",
+      "offline": "Cet appareil n’est pas en ligne. Attendez qu’il soit de nouveau en ligne, puis reconnectez-vous.",
+      "permission": "Le bureau à distance nécessite l’autorisation Accès à distance (remote:access), que votre rôle n’inclut pas. Demandez à un administrateur de l’ajouter à votre rôle.",
+      "policy": "Une politique d’accès à distance n’autorise pas le bureau à distance sur cet appareil. Demandez à un administrateur de modifier la politique.",
+      "noAccess": "Cet appareil n’existe pas, ou vous n’y avez pas accès. Demandez l’accès à un administrateur.",
+      "refused": "Breeze a refusé cette session pour des raisons de sécurité. Demandez à un administrateur de vérifier votre compte et vos accès.",
+      "unassigned": "Cet appareil n’est pas encore attribué à une organisation. Attribuez-le, puis reconnectez-vous.",
+      "mfa": "Le bureau à distance nécessite l’authentification multifacteur. Configurez-la dans votre profil, connectez-vous de nouveau à Breeze, puis réessayez.",
+      "agentUpdate": "L’agent de cet appareil doit être mis à jour. Il se met à jour tout seul, généralement en moins d’une minute. Reconnectez-vous ensuite.",
+      "tooMany": "Trop de sessions à distance sont ouvertes. Terminez-en une dont vous n’avez plus besoin, puis reconnectez-vous.",
+      "server": "Breeze ne peut pas démarrer de session pour le moment. Patientez un instant, puis reconnectez-vous.",
+      "tooLate": "Breeze n’a pas répondu à temps. Vérifiez votre connexion Internet, puis reconnectez-vous.",
+      "general": "La session n’a pas pu démarrer. Reconnectez-vous. Si l’échec persiste, contactez un administrateur."
+    },
+    "actions": {
+      "connect": "Se connecter",
+      "connectAgain": "Se reconnecter",
+      "endSession": "Terminer la session",
+      "signIn": "Se connecter à Breeze",
+      "downloadViewer": "Télécharger Breeze Viewer",
+      "copyLink": "Copier le lien",
+      "linkCopied": "Lien copié",
+      "copyFailed": "Le lien n’a pas pu être copié. Copiez-le depuis la barre d’adresse.",
+      "backToDevice": "Retour à l’appareil"
+    }
   }
 }

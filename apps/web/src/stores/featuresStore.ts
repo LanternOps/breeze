@@ -469,3 +469,16 @@ export function useVendorUpdatesGate(): { enabled: boolean; loaded: boolean } {
   }, [load]);
   return { enabled, loaded };
 }
+
+// useBrowserDesktopGate ensures the runtime /config is loaded and reports
+// whether the browser remote desktop is on for this server (#9557). `loaded`
+// distinguishes "not yet known" from "known disabled"; a failed read is disabled.
+export function useBrowserDesktopGate(): { enabled: boolean; loaded: boolean } {
+  const enabled = useFeaturesStore((s) => s.features.browserDesktop);
+  const loaded = useFeaturesStore((s) => s.loaded);
+  const load = useFeaturesStore((s) => s.load);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  return { enabled, loaded };
+}

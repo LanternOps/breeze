@@ -928,5 +928,75 @@
     "announcement_one": "{{names}} tiene una sesión en este dispositivo",
     "announcement_other": "{{names}} tienen sesiones en este dispositivo",
     "announcementNone": "Nadie más tiene una sesión en este dispositivo"
+  },
+  "browserDesktop": {
+    "checking": {
+      "title": "Comprobando este navegador",
+      "body": "Breeze está comprobando si este navegador puede mostrar el escritorio remoto."
+    },
+    "disabled": {
+      "title": "El escritorio remoto en el navegador está desactivado",
+      "body": "No está activado en este servidor de Breeze, o Breeze no pudo leer la configuración. Vuelve a cargar la página para comprobarlo de nuevo o usa Breeze Viewer."
+    },
+    "unsupported": {
+      "title": "Este navegador no puede mostrar el escritorio remoto",
+      "noH264": "El escritorio remoto en el navegador necesita video H.264, que este navegador no ofrece. Usa Chrome, Edge u otro navegador basado en Chromium, o Breeze Viewer.",
+      "noWebrtc": "El escritorio remoto en el navegador necesita WebRTC, que falta o está bloqueado en este navegador. Permítelo en la configuración y las extensiones del navegador, o usa otro navegador o Breeze Viewer.",
+      "decodeTitle": "Conectado, pero este navegador no decodifica el video",
+      "presentTitle": "Conectado, pero no se puede mostrar el video",
+      "afterSession": "La sesión terminó. Usa Chrome, Edge u otro navegador basado en Chromium, o Breeze Viewer."
+    },
+    "ready": {
+      "title": "Escritorio remoto",
+      "body": "Ve y controla este dispositivo en esta pestaña. La sesión comienza cuando seleccionas Conectar.",
+      "unofficial": "Este navegador no es compatible oficialmente con el escritorio remoto. Si la imagen o la entrada tienen problemas, usa Chrome o Edge."
+    },
+    "connecting": {
+      "title": "Conectando con el dispositivo",
+      "body": "Breeze está iniciando la sesión de escritorio remoto."
+    },
+    "connected": {
+      "title": "Escritorio remoto: {{name}}",
+      "titleUnnamed": "Sesión de escritorio remoto",
+      "problem": "El escritorio remoto informó un problema. Los detalles están en la pantalla."
+    },
+    "ended": {
+      "operatorTitle": "Sesión terminada",
+      "operator": "La sesión de escritorio remoto en este dispositivo está cerrada.",
+      "replacedTitle": "Abierto en otra pestaña",
+      "replaced": "El escritorio remoto de este dispositivo se abrió en otra pestaña, por lo que la sesión terminó aquí. Continúa allí o vuelve a conectarte para usar esta pestaña.",
+      "signedOutTitle": "Cerraste sesión",
+      "signedOut": "La sesión terminó porque cerraste sesión en Breeze. Inicia sesión para volver a conectarte.",
+      "stallTitle": "El video remoto se detuvo",
+      "stall": "Dejó de llegar video, por lo que la sesión terminó. Revisa tu conexión y la del dispositivo y vuelve a conectarte.",
+      "lostTitle": "Conexión terminada",
+      "lost": "Se perdió la conexión con el dispositivo o no se pudo establecer. Comprueba que el dispositivo esté en línea y vuelve a conectarte."
+    },
+    "failed": {
+      "title": "No se pudo conectar",
+      "offline": "Este dispositivo no está en línea. Espera a que vuelva a estar en línea y conéctate de nuevo.",
+      "permission": "El escritorio remoto requiere el permiso de acceso remoto (remote:access), que tu rol no incluye. Pide a un administrador que lo agregue a tu rol.",
+      "policy": "Una política de acceso remoto no permite el escritorio remoto en este dispositivo. Pide a un administrador que cambie la política.",
+      "noAccess": "Este dispositivo no existe o no tienes acceso a él. Pide acceso a un administrador.",
+      "refused": "Breeze rechazó esta sesión por motivos de seguridad. Pide a un administrador que revise tu cuenta y tu acceso.",
+      "unassigned": "Este dispositivo todavía no está asignado a una organización. Asígnalo y vuelve a conectarte.",
+      "mfa": "El escritorio remoto requiere autenticación multifactor. Configúrala en tu perfil, vuelve a iniciar sesión y conéctate.",
+      "agentUpdate": "El agente de este dispositivo necesita una actualización. Se actualiza solo, normalmente en menos de un minuto. Después, vuelve a conectarte.",
+      "tooMany": "Hay demasiadas sesiones remotas abiertas. Termina una que ya no necesites y vuelve a conectarte.",
+      "server": "Breeze no puede iniciar una sesión en este momento. Espera un momento y vuelve a conectarte.",
+      "tooLate": "Breeze no respondió a tiempo. Revisa tu conexión a Internet y vuelve a conectarte.",
+      "general": "No se pudo iniciar la sesión. Vuelve a conectarte. Si sigue fallando, consulta a un administrador."
+    },
+    "actions": {
+      "connect": "Conectar",
+      "connectAgain": "Volver a conectar",
+      "endSession": "Terminar sesión",
+      "signIn": "Iniciar sesión",
+      "downloadViewer": "Descargar Breeze Viewer",
+      "copyLink": "Copiar enlace",
+      "linkCopied": "Enlace copiado",
+      "copyFailed": "No se pudo copiar el enlace. Cópialo de la barra de direcciones.",
+      "backToDevice": "Volver al dispositivo"
+    }
   }
 }

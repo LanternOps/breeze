@@ -66,6 +66,7 @@ export const NOT_RECORDS: Readonly<Record<string, NotARecordReason>> = {
   // A chat, a remote session, or a page an extension draws.
   'ai/wisp/thread/[threadId]': 'tool',
   'extensions/[name]/[...path]': 'tool',
+  'remote/desktop/[deviceId]': 'tool',
   'remote/files/[deviceId]': 'tool',
   'remote/proxy/[tunnelId]': 'tool',
   'remote/terminal/[deviceId]': 'tool',

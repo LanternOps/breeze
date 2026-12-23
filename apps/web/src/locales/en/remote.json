@@ -928,5 +928,75 @@
     "announcement_one": "{{names}} has a session on this device",
     "announcement_other": "{{names}} have sessions on this device",
     "announcementNone": "No one else has a session on this device"
+  },
+  "browserDesktop": {
+    "checking": {
+      "title": "Checking this browser",
+      "body": "Breeze is checking whether this browser can show the remote desktop."
+    },
+    "disabled": {
+      "title": "Remote desktop in the browser is turned off",
+      "body": "It isn't turned on for this Breeze server, or Breeze couldn't read the setting. Reload the page to check again, or use Breeze Viewer."
+    },
+    "unsupported": {
+      "title": "This browser can't show the remote desktop",
+      "noH264": "Remote desktop in the browser needs H.264 video, which this browser doesn't offer. Use Chrome, Edge or another Chromium-based browser, or Breeze Viewer.",
+      "noWebrtc": "Remote desktop in the browser needs WebRTC, which is missing or blocked in this browser. Allow it in the browser's settings and extensions, or use another browser or Breeze Viewer.",
+      "decodeTitle": "Connected, but this browser isn't decoding the video",
+      "presentTitle": "Connected, but the video can't be displayed",
+      "afterSession": "The session has ended. Use Chrome, Edge or another Chromium-based browser, or Breeze Viewer."
+    },
+    "ready": {
+      "title": "Remote desktop",
+      "body": "See and control this device in this tab. The session starts when you select Connect.",
+      "unofficial": "This browser isn't officially supported for remote desktop. If the picture or the input has problems, use Chrome or Edge."
+    },
+    "connecting": {
+      "title": "Connecting to the device",
+      "body": "Breeze is starting the remote desktop session."
+    },
+    "connected": {
+      "title": "Remote desktop: {{name}}",
+      "titleUnnamed": "Remote desktop session",
+      "problem": "The remote desktop reported a problem. The details are on the screen."
+    },
+    "ended": {
+      "operatorTitle": "Session ended",
+      "operator": "The remote desktop session on this device is closed.",
+      "replacedTitle": "Opened in another tab",
+      "replaced": "The remote desktop of this device was opened in another tab, so the session here ended. Continue there, or connect again to use this tab.",
+      "signedOutTitle": "You signed out",
+      "signedOut": "The session ended because you signed out. Sign in to connect again.",
+      "stallTitle": "The remote video stopped",
+      "stall": "No more video arrived, so the session ended. Check your connection and the device's, then connect again.",
+      "lostTitle": "Connection ended",
+      "lost": "The connection to the device was lost or couldn't be set up. Check that the device is online, then connect again."
+    },
+    "failed": {
+      "title": "Couldn't connect",
+      "offline": "This device is not online. Wait until it is back online, then connect again.",
+      "permission": "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator to add it to your role.",
+      "policy": "A remote access policy doesn't allow remote desktop on this device. Ask an administrator to change the policy.",
+      "noAccess": "This device doesn't exist, or you don't have access to it. Ask an administrator for access.",
+      "refused": "Breeze refused this session for security reasons. Ask an administrator to check your account and access.",
+      "unassigned": "This device isn't assigned to an organization yet. Assign it, then connect again.",
+      "mfa": "Remote desktop needs multi-factor authentication. Set it up in your profile, sign in again, then connect.",
+      "agentUpdate": "The agent on this device needs an update. It updates by itself, usually within a minute. Then connect again.",
+      "tooMany": "Too many remote sessions are open. End one you no longer need, then connect again.",
+      "server": "Breeze can't start a session right now. Wait a moment, then connect again.",
+      "tooLate": "Breeze didn't answer in time. Check your internet connection, then connect again.",
+      "general": "The session couldn't be started. Connect again. If it keeps failing, ask an administrator."
+    },
+    "actions": {
+      "connect": "Connect",
+      "connectAgain": "Connect again",
+      "endSession": "End session",
+      "signIn": "Sign in",
+      "downloadViewer": "Download Breeze Viewer",
+      "copyLink": "Copy link",
+      "linkCopied": "Link copied",
+      "copyFailed": "The link couldn't be copied. Copy it from the address bar.",
+      "backToDevice": "Back to device"
+    }
   }
 }

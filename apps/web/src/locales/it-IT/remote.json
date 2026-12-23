@@ -928,5 +928,75 @@
     "announcement_one": "{{names}} ha una sessione su questo dispositivo",
     "announcement_other": "{{names}} hanno sessioni su questo dispositivo",
     "announcementNone": "Nessun altro ha una sessione su questo dispositivo"
+  },
+  "browserDesktop": {
+    "checking": {
+      "title": "Verifica del browser in corso",
+      "body": "Breeze sta verificando se questo browser può mostrare il desktop remoto."
+    },
+    "disabled": {
+      "title": "Il desktop remoto nel browser è disattivato",
+      "body": "Non è attivato su questo server Breeze oppure Breeze non è riuscito a leggere l'impostazione. Ricarica la pagina per verificare di nuovo o usa Breeze Viewer."
+    },
+    "unsupported": {
+      "title": "Questo browser non può mostrare il desktop remoto",
+      "noH264": "Il desktop remoto nel browser richiede il video H.264, che questo browser non offre. Usa Chrome, Edge o un altro browser basato su Chromium, oppure Breeze Viewer.",
+      "noWebrtc": "Il desktop remoto nel browser richiede WebRTC, che in questo browser manca o è bloccato. Consentilo nelle impostazioni e nelle estensioni del browser, oppure usa un altro browser o Breeze Viewer.",
+      "decodeTitle": "Connesso, ma questo browser non decodifica il video",
+      "presentTitle": "Connesso, ma il video non può essere visualizzato",
+      "afterSession": "La sessione è terminata. Usa Chrome, Edge o un altro browser basato su Chromium, oppure Breeze Viewer."
+    },
+    "ready": {
+      "title": "Desktop remoto",
+      "body": "Visualizza e controlla questo dispositivo in questa scheda. La sessione inizia quando selezioni Connetti.",
+      "unofficial": "Questo browser non è supportato ufficialmente per il desktop remoto. Se l'immagine o l'input danno problemi, usa Chrome o Edge."
+    },
+    "connecting": {
+      "title": "Connessione al dispositivo in corso",
+      "body": "Breeze sta avviando la sessione di desktop remoto."
+    },
+    "connected": {
+      "title": "Desktop remoto: {{name}}",
+      "titleUnnamed": "Sessione di desktop remoto",
+      "problem": "Il desktop remoto ha segnalato un problema. I dettagli sono sullo schermo."
+    },
+    "ended": {
+      "operatorTitle": "Sessione terminata",
+      "operator": "La sessione di desktop remoto su questo dispositivo è chiusa.",
+      "replacedTitle": "Aperto in un'altra scheda",
+      "replaced": "Il desktop remoto di questo dispositivo è stato aperto in un'altra scheda, quindi la sessione qui è terminata. Continua lì oppure connettiti di nuovo per usare questa scheda.",
+      "signedOutTitle": "Hai effettuato la disconnessione",
+      "signedOut": "La sessione è terminata perché sei uscito da Breeze. Accedi per connetterti di nuovo.",
+      "stallTitle": "Il video remoto si è interrotto",
+      "stall": "Non arrivava più video, quindi la sessione è terminata. Controlla la tua connessione e quella del dispositivo, poi connettiti di nuovo.",
+      "lostTitle": "Connessione terminata",
+      "lost": "La connessione al dispositivo è stata persa o non è stato possibile stabilirla. Controlla che il dispositivo sia online, poi connettiti di nuovo."
+    },
+    "failed": {
+      "title": "Connessione non riuscita",
+      "offline": "Questo dispositivo non è online. Attendi che torni online, poi connettiti di nuovo.",
+      "permission": "Il desktop remoto richiede l'autorizzazione Accesso remoto (remote:access), che il tuo ruolo non include. Chiedi a un amministratore di aggiungerla al tuo ruolo.",
+      "policy": "Un criterio di accesso remoto non consente il desktop remoto su questo dispositivo. Chiedi a un amministratore di modificare il criterio.",
+      "noAccess": "Questo dispositivo non esiste o non hai accesso. Chiedi l'accesso a un amministratore.",
+      "refused": "Breeze ha rifiutato questa sessione per motivi di sicurezza. Chiedi a un amministratore di controllare il tuo account e i tuoi accessi.",
+      "unassigned": "Questo dispositivo non è ancora assegnato a un'organizzazione. Assegnalo, poi connettiti di nuovo.",
+      "mfa": "Il desktop remoto richiede l'autenticazione a più fattori. Configurala nel tuo profilo, accedi di nuovo e poi connettiti.",
+      "agentUpdate": "L'agente su questo dispositivo deve essere aggiornato. Si aggiorna da solo, di solito entro un minuto. Poi connettiti di nuovo.",
+      "tooMany": "Ci sono troppe sessioni remote aperte. Terminane una che non ti serve più, poi connettiti di nuovo.",
+      "server": "Breeze non può avviare una sessione in questo momento. Attendi un momento, poi connettiti di nuovo.",
+      "tooLate": "Breeze non ha risposto in tempo. Controlla la tua connessione a Internet, poi connettiti di nuovo.",
+      "general": "Impossibile avviare la sessione. Connettiti di nuovo. Se continua a non riuscire, chiedi a un amministratore."
+    },
+    "actions": {
+      "connect": "Connetti",
+      "connectAgain": "Connetti di nuovo",
+      "endSession": "Termina sessione",
+      "signIn": "Accedi",
+      "downloadViewer": "Scarica Breeze Viewer",
+      "copyLink": "Copia link",
+      "linkCopied": "Link copiato",
+      "copyFailed": "Impossibile copiare il link. Copialo dalla barra degli indirizzi.",
+      "backToDevice": "Torna al dispositivo"
+    }
   }
 }

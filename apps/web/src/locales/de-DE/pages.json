@@ -104,6 +104,7 @@
     "remoteProxyTunnel": "Netzwerk-Proxy",
     "remoteQuickSupport": "Schnellsupport",
     "remoteSessions": "Sitzungsverlauf",
+    "remoteDesktopDevice": "Remotedesktop",
     "remoteTerminalDevice": "Remote-Terminal",
     "remoteTerminal": "Terminalsitzung starten",
     "remoteTools": "Remote-Tools",
@@ -363,6 +364,9 @@
   "remoteToolsPage": {
     "loading": "Remote-Tools werden geladen...",
     "loadingHint": "Wählen Sie ein Gerät aus, um auf Remote-Verwaltungstools zuzugreifen"
+  },
+  "remoteDesktopPage": {
+    "loading": "Remotedesktop wird geladen..."
   },
   "remoteTerminalPage": {
     "loading": "Remote-Terminal wird geladen...",
