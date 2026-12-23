@@ -74,6 +74,27 @@ const hostModeTicketOk = () =>
   fetchMock.mockImplementation(async (url: string) =>
     url === `/tunnels/${TUNNEL_ID}` ? makeResponse({ status: 'connecting' }) : makeResponse({ ticket: 'T' }));
 
+describe('ProxyTunnelPage after Close', () => {
+  const answerWith = (status: string) =>
+    fetchMock.mockImplementation(async (url: string) =>
+      url === `/tunnels/${TUNNEL_ID}` ? makeResponse({ status, ...sessionFieldsPayload }) : makeResponse({ ticket: 'T' }));
+
+  it('says that the person closed it, not that the time ran out', async () => {
+    answerWith('active');
+    render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" />);
+    fireEvent.click(await screen.findByTestId('proxy-close'));
+    const overlay = await screen.findByTestId('proxy-session-expired-overlay');
+    expect(overlay).toHaveTextContent('You closed this session');
+    expect(overlay).not.toHaveTextContent('timed out');
+  });
+
+  it('still says that the time ran out when nobody closed it', async () => {
+    answerWith('disconnected');
+    render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" />);
+    expect(await screen.findByTestId('proxy-session-expired-overlay')).toHaveTextContent('timed out');
+  });
+});
+
 describe('ProxyTunnelPage says which device it is', () => {
   it('names the network device, the device it goes through and the organization as links', async () => {
     fetchMock.mockImplementation(async (url: string) => {

@@ -370,6 +370,8 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
 
   // "Disconnected" only once the server confirms the close (spec §4): a failed
   // DELETE leaves the session live, so the page must not claim otherwise.
+  /** The person closed the session here; it did not run out. */
+  const [closedByUser, setClosedByUser] = useState(false);
   const handleClose = useCallback(async () => {
     closeIntentRef.current = true;
     setClosing(true);
@@ -378,6 +380,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
         request: () => fetchWithAuth(`/tunnels/${tunnelId}`, { method: 'DELETE' }),
         errorFallback: t('proxyTunnelPage.errors.closeFailed'),
       });
+      setClosedByUser(true);
       setStatus('disconnected');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
@@ -397,6 +400,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // it never also shows the generic expiry overlay.
   // A tunnel that failed says why in its own panel.
   const showExpiredOverlay = status === 'disconnected' || (status !== 'failed' && isIdleExpired);
+  const overlay = movedRestarting ? 'agentMoved' : closedByUser ? 'closedByUser' : 'sessionExpired';
   const isUnread = statusUnread && !isTerminal;
 
   const statusColor = isUnread ? 'text-amber-500' : {
@@ -600,10 +604,10 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           >
             <div className="w-full max-w-sm rounded-lg border bg-card p-6 text-center shadow-lg">
               <h2 className="text-lg font-semibold">
-                {movedRestarting ? t('proxyTunnelPage.agentMoved.title') : t('proxyTunnelPage.sessionExpired.title')}
+                {t(/* i18n-dynamic */ `proxyTunnelPage.${overlay}.title`)}
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                {movedRestarting ? t('proxyTunnelPage.agentMoved.body') : t('proxyTunnelPage.sessionExpired.body')}
+                {t(/* i18n-dynamic */ `proxyTunnelPage.${overlay}.body`)}
               </p>
               <button
                 type="button"

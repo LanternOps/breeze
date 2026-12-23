@@ -519,3 +519,85 @@ describe('RemoteToolsPage device', () => {
     expect(screen.queryByTestId('remote-tools-device-error')).toBeNull();
   });
 });
+
+describe('RemoteToolsPage agent restart', () => {
+  const agent = { name: 'BreezeAgent', displayName: 'Breeze Agent', status: 'running', startType: 'auto', account: 'x' };
+
+  const restartAndWait = async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    open('services');
+    fireEvent.click(await screen.findByTitle('Restart Service'));
+    fireEvent.click(await screen.findByText('Restart Service', { selector: 'button' }));
+    await screen.findByText('Agent Restarting');
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('says that it stopped waiting, and what to check', async () => {
+    let restarted = false;
+    on((url, init) => {
+      if (init?.method === 'POST') { restarted = true; return answer({ success: true }); }
+      if (url.pathname.endsWith('/services')) return restarted ? answer({ error: 'The device is offline.' }, 503) : answer({ data: [agent], meta: { total: 1 } });
+      if (url.pathname === '/devices/device-1') return answer({ hostname: 'host-1', osType: 'windows', status: 'offline' });
+      return undefined;
+    });
+    await restartAndWait();
+    const notice = await screen.findByTestId('agent-restart-gave-up');
+    expect(notice).toHaveTextContent('stopped waiting');
+    expect(notice).toHaveTextContent('turned on');
+    expect(screen.queryByText('Agent Restarting')).toBeNull();
+  });
+
+  it('takes the notice back once the device answers', async () => {
+    let away = false;
+    on((url, init) => {
+      if (init?.method === 'POST') { away = true; return answer({ success: true }); }
+      if (url.pathname.endsWith('/services')) return away ? answer({ error: 'The device is offline.' }, 503) : answer({ data: [agent], meta: { total: 1 } });
+      if (url.pathname === '/devices/device-1') return answer({ hostname: 'host-1', osType: 'windows', status: 'offline' });
+      return undefined;
+    });
+    await restartAndWait();
+    await screen.findByTestId('agent-restart-gave-up');
+    away = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByTestId('agent-restart-gave-up')).toBeNull());
+  });
+});
+
+describe('RemoteToolsPage lists that are only a part', () => {
+  const proc = { pid: 7, name: 'node', user: 'x', cpuPercent: 3, memoryMB: 10 };
+  const service = { name: 'svc', displayName: 'Svc', status: 'running', startType: 'auto', account: 'x' };
+
+  it('Processes says how many of all are listed, and the tiles claim no total', async () => {
+    on((url) => (url.pathname.endsWith('/processes') ? answer({ data: [proc], meta: { total: 812 } }) : undefined));
+    open('processes');
+    expect(await screen.findByTestId('processes-coverage')).toHaveTextContent(/1 of 812/);
+    expect(screen.getByTestId('processes-tiles')).toHaveTextContent('1 of 812');
+    expect(screen.getByText('CPU of those listed')).toBeInTheDocument();
+    expect(screen.getByText('Memory of those listed')).toBeInTheDocument();
+    expect(screen.queryByText('Total CPU')).toBeNull();
+    expect(screen.queryByText(/Showing 1 of 1/)).toBeNull();
+  });
+
+  it('Processes says nothing of the kind when the list is whole', async () => {
+    on((url) => (url.pathname.endsWith('/processes') ? answer({ data: [proc], meta: { total: 1 } }) : undefined));
+    open('processes');
+    await screen.findByText('node');
+    expect(screen.queryByTestId('processes-coverage')).toBeNull();
+    expect(screen.getByText('Total CPU')).toBeInTheDocument();
+  });
+
+  it('Services says that the device has more, without a total it does not know', async () => {
+    on((url) => (url.pathname.endsWith('/services') ? answer({ data: [service], meta: { total: 512 } }) : undefined));
+    open('services');
+    expect(await screen.findByTestId('services-coverage')).toHaveTextContent('The device has more services than the 1 listed here.');
+    expect(screen.queryByText(/1 of 1 services/)).toBeNull();
+  });
+
+  it('Services shows its count when the list is whole', async () => {
+    on((url) => (url.pathname.endsWith('/services') ? answer({ data: [service], meta: { total: 1 } }) : undefined));
+    open('services');
+    expect(await screen.findByText(/1 of 1 services/)).toBeInTheDocument();
+    expect(screen.queryByTestId('services-coverage')).toBeNull();
+  });
+});

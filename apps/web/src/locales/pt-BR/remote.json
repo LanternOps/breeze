@@ -372,7 +372,11 @@
     "totalCpu": "CPU total",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Monitorar isto"
+    "monitorThis": "Monitorar isto",
+    "listedOf": "{{listed}} de {{total}}",
+    "listedCpu": "CPU dos listados",
+    "listedMemory": "Memória dos listados",
+    "listCut": "Mostrando {{shown}}. O dispositivo listou {{listed}} de {{total}} processos; a busca, a ordem e as somas abrangem apenas esses."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -413,6 +417,10 @@
     "agentMoved": {
       "title": "Conexão interrompida",
       "body": "Abrindo a página novamente..."
+    },
+    "closedByUser": {
+      "title": "Você fechou esta sessão",
+      "body": "A conexão com a página do dispositivo foi encerrada. Reconectar abre uma nova sessão."
     }
   },
   "registryEditor": {
@@ -554,7 +562,12 @@
       "failed": "Falhou",
       "reconnecting": "Reconectando"
     },
-    "welcome": "Bem-vindo"
+    "welcome": "Bem-vindo",
+    "copy": {
+      "copied": "Copiado",
+      "nothingSelected": "Nada está selecionado no terminal",
+      "failed": "Não foi possível copiar a seleção. Verifique se este navegador pode usar a área de transferência e tente novamente."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "O dispositivo solicitado não existe ou você não tem acesso a ele.",
@@ -617,7 +630,11 @@
       "tasks": "Tarefas Agendadas",
       "terminal": "Terminal"
     },
-    "title": "Ferramentas Remotas"
+    "title": "Ferramentas Remotas",
+    "restartGaveUp": {
+      "title": "A página parou de esperar pelo agente",
+      "body": "O agente Breeze não respondeu em até um minuto após a reinicialização. Verifique se o dispositivo está ligado e conectado à rede e se o serviço do agente Breeze está em execução nele e, em seguida, atualize a lista."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -730,7 +747,9 @@
       "manual": "Manual",
       "masked": "Mascarado",
       "unknown": "Desconhecido"
-    }
+    },
+    "summaryCut": "Mostrando {{shown}} em {{device}}",
+    "listCut": "O dispositivo tem mais serviços do que os {{listed}} listados aqui. A busca e o filtro abrangem apenas esses."
   },
   "sessionHistory": {
     "columns": {
@@ -897,7 +916,12 @@
       "passwordRequired": "Senha obrigatória"
     },
     "syncClipboard": "Sincronizar a área de transferência com o remoto",
-    "tunnel": "Túnel {{id}}"
+    "tunnel": "Túnel {{id}}",
+    "clipboard": {
+      "sent": "O texto da área de transferência foi enviado ao dispositivo remoto",
+      "empty": "A área de transferência não contém texto para enviar",
+      "failed": "Não foi possível enviar o texto da área de transferência. Verifique se este navegador pode ler a área de transferência e tente novamente."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "A conexão com o dispositivo foi interrompida. Abrindo uma nova sessão...",

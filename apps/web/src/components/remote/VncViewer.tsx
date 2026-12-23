@@ -11,8 +11,10 @@ import {
   Lock,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { showToast } from '@/components/shared/Toast';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { useStableT } from '@/lib/i18n/useStableT';
 
 type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'error' | 'password_required';
 
@@ -61,6 +63,7 @@ const statusConfig: Record<ConnectionStatus, { labelKey: string; color: string }
 
 export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: VncViewerProps) {
   const { t } = useTranslation('remote');
+  const stableT = useStableT(t);
 
   // `t` must NOT be an effect dependency. react-i18next returns a NEW `t`
   // identity on `languageChanged`, and the connection effect's cleanup calls
@@ -349,13 +352,19 @@ export default function VncViewer({ wsUrl, tunnelId, onDisconnect, className }: 
     if (!rfbRef.current) return;
     try {
       const text = await navigator.clipboard.readText();
-      if (text) {
-        rfbRef.current.clipboardPasteFrom(text);
+      if (!text) {
+        showToast({ type: 'warning', message: stableT('vncViewer.clipboard.empty') });
+        return;
       }
-    } catch {
-      console.warn('[VNC] Clipboard sync failed — browser may have denied permission');
+      // The session can end while the browser asks for permission.
+      if (!rfbRef.current) throw new Error('session ended');
+      rfbRef.current.clipboardPasteFrom(text);
+      showToast({ type: 'success', message: stableT('vncViewer.clipboard.sent') });
+    } catch (err) {
+      console.warn('[VNC] Clipboard sync failed:', err);
+      showToast({ type: 'error', message: stableT('vncViewer.clipboard.failed') });
     }
-  }, []);
+  }, [stableT]);
 
   const StatusIcon = status === 'connecting' ? Loader2
     : status === 'connected' ? Wifi

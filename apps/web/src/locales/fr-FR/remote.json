@@ -372,7 +372,11 @@
     "totalCpu": "CPU total",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Surveiller ceci"
+    "monitorThis": "Surveiller ceci",
+    "listedOf": "{{listed}} sur {{total}}",
+    "listedCpu": "CPU de ceux affichés",
+    "listedMemory": "Mémoire de ceux affichés",
+    "listCut": "{{shown}} affichés. L’appareil a listé {{listed}} processus sur {{total}} ; la recherche, le tri et les sommes ne portent que sur ceux-ci."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -413,6 +417,10 @@
     "agentMoved": {
       "title": "Connexion interrompue",
       "body": "Réouverture de la page..."
+    },
+    "closedByUser": {
+      "title": "Vous avez fermé cette session",
+      "body": "La connexion à la page de l’appareil est terminée. Se reconnecter ouvre une nouvelle session."
     }
   },
   "registryEditor": {
@@ -554,7 +562,12 @@
       "failed": "Échec",
       "reconnecting": "Reconnexion"
     },
-    "welcome": "Bienvenue"
+    "welcome": "Bienvenue",
+    "copy": {
+      "copied": "Copié",
+      "nothingSelected": "Rien n’est sélectionné dans le terminal",
+      "failed": "La sélection n’a pas pu être copiée. Vérifiez que ce navigateur est autorisé à utiliser le presse-papiers, puis réessayez."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "L’appareil recherché n’existe pas ou vous n’y avez pas accès.",
@@ -617,7 +630,11 @@
       "tasks": "Tâches planifiées",
       "terminal": "Terminal"
     },
-    "title": "Outils à distance"
+    "title": "Outils à distance",
+    "restartGaveUp": {
+      "title": "La page n’attend plus l’agent",
+      "body": "L’agent Breeze n’a pas répondu dans la minute qui a suivi le redémarrage. Vérifiez que l’appareil est allumé et connecté au réseau et que le service de l’agent Breeze y est en cours d’exécution, puis actualisez la liste."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -730,7 +747,9 @@
       "manual": "Manuel",
       "masked": "Masqué",
       "unknown": "Inconnu"
-    }
+    },
+    "summaryCut": "{{shown}} affichés sur {{device}}",
+    "listCut": "L’appareil a plus de services que les {{listed}} listés ici. La recherche et le filtre ne portent que sur ceux-ci."
   },
   "sessionHistory": {
     "columns": {
@@ -897,7 +916,12 @@
       "passwordRequired": "Mot de passe requis"
     },
     "syncClipboard": "Synchroniser le presse-papiers vers l'appareil distant",
-    "tunnel": "Tunnel {{id}}"
+    "tunnel": "Tunnel {{id}}",
+    "clipboard": {
+      "sent": "Le texte du presse-papiers a été envoyé à l’appareil distant",
+      "empty": "Le presse-papiers ne contient aucun texte à envoyer",
+      "failed": "Le texte du presse-papiers n’a pas pu être envoyé. Vérifiez que ce navigateur est autorisé à lire le presse-papiers, puis réessayez."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "La connexion à l'appareil a été interrompue. Ouverture d'une nouvelle session...",

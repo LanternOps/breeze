@@ -1,9 +1,12 @@
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import VncViewerPage from './VncViewerPage';
 import { fetchWithAuth } from '@/stores/auth';
+import { showToast } from '@/components/shared/Toast';
+
+vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -87,7 +90,10 @@ class MockRfb {
   }
 
   sendCredentials() {}
-  clipboardPasteFrom() {}
+  pasted: string[] = [];
+  clipboardPasteFrom(text: string) {
+    this.pasted.push(text);
+  }
 }
 
 vi.mock('@/lib/novnc', () => ({
@@ -445,5 +451,35 @@ describe('VncViewerPage ticket slot URL', () => {
     expect(fetchMock.mock.calls.filter(([url]) => url !== `/tunnels/${TUNNEL_ID}`)).toEqual([
       [`/tunnels/${TUNNEL_ID}/ws-ticket`, { method: 'POST' }],
     ]);
+  });
+});
+
+describe('VncViewer clipboard', () => {
+  const sync = async (readText: () => Promise<string>) => {
+    vi.mocked(showToast).mockClear();
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText } });
+    renderPage();
+    await waitForRfb(1);
+    act(() => MockRfb.instances[0]!.dispatch('connect'));
+    fireEvent.click(await screen.findByTitle('Sync clipboard to remote'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    return vi.mocked(showToast).mock.calls[0]![0];
+  };
+
+  it('says that the text was sent', async () => {
+    expect(await sync(async () => 'hello')).toMatchObject({ type: 'success' });
+    expect(MockRfb.instances[0]!.pasted).toEqual(['hello']);
+  });
+
+  it('says that the browser did not hand the text over', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const toast = await sync(async () => { throw new Error('denied'); });
+    expect(toast).toEqual({ type: 'error', message: expect.stringContaining('could not be sent') });
+    expect(MockRfb.instances[0]!.pasted).toEqual([]);
+  });
+
+  it('says that there is no text to send', async () => {
+    expect(await sync(async () => '')).toMatchObject({ type: 'warning' });
+    expect(MockRfb.instances[0]!.pasted).toEqual([]);
   });
 });

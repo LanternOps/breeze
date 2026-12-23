@@ -372,7 +372,11 @@
     "totalCpu": "Insgesamt CPU",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Überwachen"
+    "monitorThis": "Überwachen",
+    "listedOf": "{{listed}} von {{total}}",
+    "listedCpu": "CPU der aufgeführten",
+    "listedMemory": "Arbeitsspeicher der aufgeführten",
+    "listCut": "{{shown}} angezeigt. Das Gerät hat {{listed}} von {{total}} Prozessen aufgeführt; Suche, Sortierung und Summen umfassen nur diese."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -413,6 +417,10 @@
     "agentMoved": {
       "title": "Verbindung unterbrochen",
       "body": "Die Seite wird erneut geöffnet..."
+    },
+    "closedByUser": {
+      "title": "Sie haben diese Sitzung geschlossen",
+      "body": "Die Verbindung zur Geräteseite ist beendet. Erneut verbinden öffnet eine neue Sitzung."
     }
   },
   "registryEditor": {
@@ -554,7 +562,12 @@
       "failed": "Fehlgeschlagen",
       "reconnecting": "Wieder verbinden"
     },
-    "welcome": "Willkommen"
+    "welcome": "Willkommen",
+    "copy": {
+      "copied": "Kopiert",
+      "nothingSelected": "Im Terminal ist nichts ausgewählt",
+      "failed": "Die Auswahl konnte nicht kopiert werden. Prüfen Sie, ob dieser Browser die Zwischenablage verwenden darf, und versuchen Sie es erneut."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "Das gesuchte Gerät existiert nicht oder Sie haben keinen Zugriff darauf.",
@@ -617,7 +630,11 @@
       "tasks": "Geplante Aufgaben",
       "terminal": "Terminal"
     },
-    "title": "Remote-Tools"
+    "title": "Remote-Tools",
+    "restartGaveUp": {
+      "title": "Die Seite wartet nicht mehr auf den Agenten",
+      "body": "Der Breeze-Agent hat sich innerhalb einer Minute nach dem Neustart nicht zurückgemeldet. Prüfen Sie, ob das Gerät eingeschaltet und mit dem Netzwerk verbunden ist und der Dienst des Breeze-Agenten darauf läuft, und aktualisieren Sie dann die Liste."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -730,7 +747,9 @@
       "manual": "Manuell",
       "masked": "Maskiert",
       "unknown": "Unbekannt"
-    }
+    },
+    "summaryCut": "{{shown}} angezeigt auf {{device}}",
+    "listCut": "Das Gerät hat mehr Dienste als die {{listed}} hier aufgeführten. Suche und Filter umfassen nur diese."
   },
   "sessionHistory": {
     "columns": {
@@ -897,7 +916,12 @@
       "passwordRequired": "Passwort erforderlich"
     },
     "syncClipboard": "Zwischenablage mit Remote-Gerät synchronisieren",
-    "tunnel": "Tunnel {{id}}"
+    "tunnel": "Tunnel {{id}}",
+    "clipboard": {
+      "sent": "Der Text der Zwischenablage wurde an das entfernte Gerät gesendet",
+      "empty": "Die Zwischenablage enthält keinen Text zum Senden",
+      "failed": "Der Text der Zwischenablage konnte nicht gesendet werden. Prüfen Sie, ob dieser Browser die Zwischenablage lesen darf, und versuchen Sie es erneut."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "Die Verbindung zum Gerät wurde unterbrochen. Eine neue Sitzung wird geöffnet...",

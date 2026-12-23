@@ -372,7 +372,11 @@
     "totalCpu": "Toplam CPU",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Bunu izle"
+    "monitorThis": "Bunu izle",
+    "listedOf": "{{listed}} / {{total}}",
+    "listedCpu": "Listelenenlerin CPU kullanımı",
+    "listedMemory": "Listelenenlerin bellek kullanımı",
+    "listCut": "{{shown}} gösteriliyor. Cihaz {{listed}} / {{total}} işlemi listeledi; arama, sıralama ve toplamlar yalnızca bunları kapsar."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -413,6 +417,10 @@
     "agentMoved": {
       "title": "Bağlantı kesildi",
       "body": "Sayfa yeniden açılıyor..."
+    },
+    "closedByUser": {
+      "title": "Bu oturumu kapattınız",
+      "body": "Cihaz sayfasıyla bağlantı sona erdi. Yeniden bağlanmak yeni bir oturum açar."
     }
   },
   "registryEditor": {
@@ -554,7 +562,12 @@
       "failed": "Başarısız",
       "reconnecting": "Yeniden bağlanılıyor"
     },
-    "welcome": "Hoş geldiniz"
+    "welcome": "Hoş geldiniz",
+    "copy": {
+      "copied": "Kopyalandı",
+      "nothingSelected": "Terminalde hiçbir şey seçili değil",
+      "failed": "Seçim kopyalanamadı. Bu tarayıcının panoyu kullanma izni olduğunu kontrol edip yeniden deneyin."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "Aradığınız cihaz mevcut değil veya erişiminiz yok.",
@@ -617,7 +630,11 @@
       "tasks": "Zamanlanmış Görevler",
       "terminal": "Terminal"
     },
-    "title": "Uzaktan Araçlar"
+    "title": "Uzaktan Araçlar",
+    "restartGaveUp": {
+      "title": "Sayfa aracıyı beklemeyi bıraktı",
+      "body": "Breeze aracısı yeniden başlatmadan sonraki bir dakika içinde yanıt vermedi. Cihazın açık ve ağa bağlı olduğunu, Breeze aracı hizmetinin çalıştığını kontrol edin, ardından listeyi yenileyin."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -730,7 +747,9 @@
       "manual": "El ile",
       "masked": "Maskelenmiş",
       "unknown": "Bilinmiyor"
-    }
+    },
+    "summaryCut": "{{device}} üzerinde {{shown}} gösteriliyor",
+    "listCut": "Cihazda burada listelenen {{listed}} hizmetten fazlası var. Arama ve filtre yalnızca bunları kapsar."
   },
   "sessionHistory": {
     "columns": {
@@ -897,7 +916,12 @@
       "passwordRequired": "Şifre gerekli"
     },
     "syncClipboard": "Panoyu uzak cihazla eşitle",
-    "tunnel": "Tünel {{id}}"
+    "tunnel": "Tünel {{id}}",
+    "clipboard": {
+      "sent": "Pano metni uzak cihaza gönderildi",
+      "empty": "Panoda gönderilecek metin yok",
+      "failed": "Pano metni gönderilemedi. Bu tarayıcının panoyu okuma izni olduğunu kontrol edip yeniden deneyin."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "Cihazla bağlantı kesildi. Yeni bir oturum açılıyor...",

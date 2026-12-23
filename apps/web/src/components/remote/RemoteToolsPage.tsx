@@ -416,6 +416,11 @@ export default function RemoteToolsPage({
 
   // Agent restart polling state
   const [agentRestarting, setAgentRestarting] = useState(false);
+  /** The page stopped waiting for a restarted agent, and has not heard from the device since. */
+  const [restartGaveUp, setRestartGaveUp] = useState(false);
+  /** How many processes the device has; null when it did not say. */
+  const [processTotal, setProcessTotal] = useState<number | null>(null);
+  const [servicesCut, setServicesCut] = useState(false);
   const restartPollRef = useRef<{ interval: ReturnType<typeof setInterval>; timeout: ReturnType<typeof setTimeout> } | null>(null);
 
   // Event logs state
@@ -605,6 +610,7 @@ export default function RemoteToolsPage({
       const json = await res.json();
       const data: ApiProcess[] = Array.isArray(json.data) ? json.data : [];
       setProcesses(data.map(mapProcess));
+      setProcessTotal(typeof json.meta?.total === 'number' ? json.meta.total : null);
       setProcessError(null);
     } catch (err) {
       console.error('Failed to fetch processes:', err);
@@ -669,6 +675,9 @@ export default function RemoteToolsPage({
       const json = await res.json();
       const data: ApiService[] = Array.isArray(json.data) ? json.data : [];
       setServices(data.map(mapService));
+      // The agent stops counting at its own limit, so this says only that there are more.
+      setServicesCut(typeof json.meta?.total === 'number' && json.meta.total > data.length);
+      setRestartGaveUp(false);
       setServiceError(null);
     } catch (err) {
       console.error('Failed to fetch services:', err);
@@ -753,6 +762,7 @@ export default function RemoteToolsPage({
 
     if (isAgent) {
       setAgentRestarting(true);
+      setRestartGaveUp(false);
       const interval = setInterval(async () => {
         try {
           const statusRes = await fetchWithAuth(`/devices/${deviceId}`);
@@ -774,6 +784,7 @@ export default function RemoteToolsPage({
         clearInterval(interval);
         restartPollRef.current = null;
         setAgentRestarting(false);
+        setRestartGaveUp(true);
         console.error('[RemoteTools] Agent restart polling timed out after 60s');
         fetchServices();
       }, 60000);
@@ -1171,6 +1182,7 @@ export default function RemoteToolsPage({
             processes={processes}
             loading={processLoading}
             loadError={processError}
+            totalOnDevice={processTotal}
             onRefresh={fetchProcesses}
             onKillProcess={handleKillProcess}
             onGetProcess={handleGetProcess}
@@ -1187,6 +1199,12 @@ export default function RemoteToolsPage({
             </div>
           </div>
         )}
+        {activeTab === 'services' && restartGaveUp && (
+          <div role="alert" data-testid="agent-restart-gave-up" className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-4">
+            <h3 className="font-medium">{t('remoteToolsPage.restartGaveUp.title')}</h3>
+            <p className="text-sm text-muted-foreground">{t('remoteToolsPage.restartGaveUp.body')}</p>
+          </div>
+        )}
         {activeTab === 'services' && (
           <ServicesManager
             deviceId={deviceId}
@@ -1195,6 +1213,7 @@ export default function RemoteToolsPage({
             services={services}
             loading={serviceLoading}
             loadError={serviceError}
+            cut={servicesCut}
             onRefresh={fetchServices}
             onStartService={handleStartService}
             onStopService={handleStopService}

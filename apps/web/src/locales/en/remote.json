@@ -372,7 +372,11 @@
     "totalCpu": "Total CPU",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Monitor this"
+    "monitorThis": "Monitor this",
+    "listedOf": "{{listed}} of {{total}}",
+    "listedCpu": "CPU of those listed",
+    "listedMemory": "Memory of those listed",
+    "listCut": "Showing {{shown}}. The device listed {{listed}} of {{total}} processes; the search, the order and the sums cover only those."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -413,6 +417,10 @@
     "agentMoved": {
       "title": "Connection interrupted",
       "body": "Opening the page again..."
+    },
+    "closedByUser": {
+      "title": "You closed this session",
+      "body": "The connection to the device page has ended. Reconnect opens a new session."
     }
   },
   "registryEditor": {
@@ -554,7 +562,12 @@
       "failed": "Failed",
       "reconnecting": "Reconnecting"
     },
-    "welcome": "Welcome"
+    "welcome": "Welcome",
+    "copy": {
+      "copied": "Copied",
+      "nothingSelected": "Nothing is selected in the terminal",
+      "failed": "The selection could not be copied. Check that this browser may use the clipboard, then try again."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "The device you're looking for doesn't exist or you don't have access to it.",
@@ -617,7 +630,11 @@
       "tasks": "Scheduled Tasks",
       "terminal": "Terminal"
     },
-    "title": "Remote Tools"
+    "title": "Remote Tools",
+    "restartGaveUp": {
+      "title": "The page stopped waiting for the agent",
+      "body": "The Breeze agent did not report back within one minute of the restart. Check that the device is turned on and connected to the network and that the Breeze agent service runs on it, then refresh the list."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -730,7 +747,9 @@
       "manual": "Manual",
       "masked": "Masked",
       "unknown": "Unknown"
-    }
+    },
+    "summaryCut": "Showing {{shown}} on {{device}}",
+    "listCut": "The device has more services than the {{listed}} listed here. The search and the filter cover only those."
   },
   "sessionHistory": {
     "columns": {
@@ -897,7 +916,12 @@
       "passwordRequired": "Password required"
     },
     "syncClipboard": "Sync clipboard to remote",
-    "tunnel": "Tunnel {{id}}"
+    "tunnel": "Tunnel {{id}}",
+    "clipboard": {
+      "sent": "The clipboard text was sent to the remote device",
+      "empty": "The clipboard holds no text to send",
+      "failed": "The clipboard text could not be sent. Check that this browser may read the clipboard, then try again."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "The connection to the device was interrupted. Opening a new session...",

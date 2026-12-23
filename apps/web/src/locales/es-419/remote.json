@@ -372,7 +372,11 @@
     "totalCpu": "CPU total",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Monitorear esto"
+    "monitorThis": "Monitorear esto",
+    "listedOf": "{{listed}} de {{total}}",
+    "listedCpu": "CPU de los listados",
+    "listedMemory": "Memoria de los listados",
+    "listCut": "Se muestran {{shown}}. El dispositivo listó {{listed}} de {{total}} procesos; la búsqueda, el orden y las sumas abarcan solo esos."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -413,6 +417,10 @@
     "agentMoved": {
       "title": "Conexión interrumpida",
       "body": "Abriendo la página de nuevo..."
+    },
+    "closedByUser": {
+      "title": "Usted cerró esta sesión",
+      "body": "La conexión con la página del dispositivo ha finalizado. Al reconectar se abre una nueva sesión."
     }
   },
   "registryEditor": {
@@ -554,7 +562,12 @@
       "failed": "Fallido",
       "reconnecting": "Reconectando"
     },
-    "welcome": "Bienvenido"
+    "welcome": "Bienvenido",
+    "copy": {
+      "copied": "Copiado",
+      "nothingSelected": "No hay nada seleccionado en la terminal",
+      "failed": "No se pudo copiar la selección. Compruebe que este navegador pueda usar el portapapeles e inténtelo de nuevo."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "El dispositivo que busca no existe o no tiene acceso a él.",
@@ -617,7 +630,11 @@
       "tasks": "Tareas programadas",
       "terminal": "Terminal"
     },
-    "title": "Herramientas remotas"
+    "title": "Herramientas remotas",
+    "restartGaveUp": {
+      "title": "La página dejó de esperar al agente",
+      "body": "El agente de Breeze no respondió en el minuto posterior al reinicio. Compruebe que el dispositivo esté encendido y conectado a la red y que el servicio del agente de Breeze esté en ejecución; luego actualice la lista."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -730,7 +747,9 @@
       "manual": "Manual",
       "masked": "Enmascarado",
       "unknown": "Desconocido"
-    }
+    },
+    "summaryCut": "Se muestran {{shown}} en {{device}}",
+    "listCut": "El dispositivo tiene más servicios que los {{listed}} listados aquí. La búsqueda y el filtro abarcan solo esos."
   },
   "sessionHistory": {
     "columns": {
@@ -897,7 +916,12 @@
       "passwordRequired": "Se requiere contraseña"
     },
     "syncClipboard": "Sincronizar el portapapeles con el equipo remoto",
-    "tunnel": "Túnel {{id}}"
+    "tunnel": "Túnel {{id}}",
+    "clipboard": {
+      "sent": "El texto del portapapeles se envió al dispositivo remoto",
+      "empty": "El portapapeles no contiene texto para enviar",
+      "failed": "No se pudo enviar el texto del portapapeles. Compruebe que este navegador pueda leer el portapapeles e inténtelo de nuevo."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "Se interrumpió la conexión con el dispositivo. Abriendo una nueva sesión...",

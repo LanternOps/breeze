@@ -372,7 +372,11 @@
     "totalCpu": "CPU totale",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Monitora questo"
+    "monitorThis": "Monitora questo",
+    "listedOf": "{{listed}} di {{total}}",
+    "listedCpu": "CPU di quelli elencati",
+    "listedMemory": "Memoria di quelli elencati",
+    "listCut": "{{shown}} mostrati. Il dispositivo ha elencato {{listed}} di {{total}} processi; ricerca, ordinamento e somme riguardano solo questi."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -413,6 +417,10 @@
     "agentMoved": {
       "title": "Connessione interrotta",
       "body": "Riapertura della pagina..."
+    },
+    "closedByUser": {
+      "title": "Hai chiuso questa sessione",
+      "body": "La connessione alla pagina del dispositivo è terminata. Riconnettendoti si apre una nuova sessione."
     }
   },
   "registryEditor": {
@@ -554,7 +562,12 @@
       "failed": "Non riuscito",
       "reconnecting": "Riconnessione in corso"
     },
-    "welcome": "Benvenuto"
+    "welcome": "Benvenuto",
+    "copy": {
+      "copied": "Copiato",
+      "nothingSelected": "Nel terminale non è selezionato nulla",
+      "failed": "Non è stato possibile copiare la selezione. Verifica che questo browser possa usare gli appunti, poi riprova."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "Il dispositivo cercato non esiste o non hai accesso.",
@@ -617,7 +630,11 @@
       "tasks": "Attività pianificate",
       "terminal": "Terminale"
     },
-    "title": "Strumenti remoti"
+    "title": "Strumenti remoti",
+    "restartGaveUp": {
+      "title": "La pagina ha smesso di attendere l’agente",
+      "body": "L’agente Breeze non ha risposto entro un minuto dal riavvio. Verifica che il dispositivo sia acceso e connesso alla rete e che il servizio dell’agente Breeze sia in esecuzione, poi aggiorna l’elenco."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -730,7 +747,9 @@
       "manual": "Manuale",
       "masked": "Mascherato",
       "unknown": "Sconosciuto"
-    }
+    },
+    "summaryCut": "{{shown}} mostrati su {{device}}",
+    "listCut": "Il dispositivo ha più servizi dei {{listed}} elencati qui. La ricerca e il filtro riguardano solo questi."
   },
   "sessionHistory": {
     "columns": {
@@ -897,7 +916,12 @@
       "passwordRequired": "Password obbligatoria"
     },
     "syncClipboard": "Sincronizza gli appunti con il dispositivo remoto",
-    "tunnel": "Tunnel {{id}}"
+    "tunnel": "Tunnel {{id}}",
+    "clipboard": {
+      "sent": "Il testo degli appunti è stato inviato al dispositivo remoto",
+      "empty": "Gli appunti non contengono testo da inviare",
+      "failed": "Non è stato possibile inviare il testo degli appunti. Verifica che questo browser possa leggere gli appunti, poi riprova."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "La connessione al dispositivo è stata interrotta. Apertura di una nuova sessione...",
