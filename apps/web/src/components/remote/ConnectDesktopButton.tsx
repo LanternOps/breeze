@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect, useId } from 'react';
+import { useState, useCallback, useRef, useEffect, useId, type MouseEvent } from 'react';
 import { Monitor, MonitorOff, ExternalLink, Download, X, Globe, ChevronDown } from 'lucide-react';
 import * as Sentry from '@sentry/astro';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
@@ -186,6 +186,15 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     fetchWithAuth(`/remote/sessions/${sessionId}/end`, { method: 'POST' }).catch(() => {});
   }, []);
 
+  // Closes the card by itself, so that it doesn't linger.
+  const startAutoDismiss = useCallback((vnc: boolean) => {
+    clearTimeout(autoDismissTimerRef.current);
+    autoDismissTimerRef.current = setTimeout(() => {
+      setStatus((cur) => cur === 'fallback' ? 'idle' : cur);
+      if (vnc) setVncFallback(null);
+    }, vnc ? 30000 : 20000);
+  }, []);
+
   // Open a VNC Relay session through the existing tunnel plumbing: create the
   // tunnel, hand a one-time connect code to the Breeze Viewer, and fall back to
   // the "Open in Browser" card if the viewer does not pick it up. Throws on a
@@ -252,12 +261,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         // user can choose to open noVNC in the browser instead.
         setVncFallback({ tunnelId: tunnel.id });
         setStatus((cur) => cur === 'launching' ? 'fallback' : cur);
-
-        if (autoDismissTimerRef.current) clearTimeout(autoDismissTimerRef.current);
-        autoDismissTimerRef.current = setTimeout(() => {
-          setStatus((cur) => cur === 'fallback' ? 'idle' : cur);
-          setVncFallback(null);
-        }, 30000);
+        startAutoDismiss(true);
         return;
       }
 
@@ -265,7 +269,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     };
 
     pollTimerRef.current = setTimeout(pollVnc, 1500);
-  }, [deviceId, t]);
+  }, [deviceId, startAutoDismiss, t]);
 
   // Request a one-shot launch URL for a third-party tool (RustDesk,
   // ScreenConnect, TeamViewer, …) from POST /devices/:id/remote-access-launch
@@ -608,12 +612,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         if (pollCount >= maxPolls) {
           // Timed out still pending — viewer didn't open, show fallback
           setStatus((cur) => cur === 'launching' ? 'fallback' : cur);
-
-          // Auto-dismiss fallback after 20s so it doesn't linger
-          if (autoDismissTimerRef.current) clearTimeout(autoDismissTimerRef.current);
-          autoDismissTimerRef.current = setTimeout(() => {
-            setStatus((cur) => cur === 'fallback' ? 'idle' : cur);
-          }, 20000);
+          startAutoDismiss(false);
           return;
         }
 
@@ -641,7 +640,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       );
       setStatus('idle');
     }
-  }, [deviceId, desktopAccess, remoteAccessPolicy, endSession, connectViaVnc, launchViaRemoteTool, t]);
+  }, [deviceId, desktopAccess, remoteAccessPolicy, endSession, connectViaVnc, launchViaRemoteTool, startAutoDismiss, t]);
 
   // #9557: the desktop page in a new tab, which makes every check and request
   // itself. Nothing may be awaited before `window.open`, or the browser blocks
@@ -678,15 +677,25 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     else void startConnect(undefined, choice);
   }, [disabled, connectInFlight, helperLifecycleMode, openDesktopTab, startConnect]);
 
-  const handleClick = useCallback(
-    () => handleChoose(primaryChoice === 'browser' ? { kind: 'browser' } : undefined),
-    [handleChoose, primaryChoice],
-  );
+  const handleClick = useCallback((event: MouseEvent) => {
+    const opensTab = primaryChoice === 'browser';
+    // The second click of a double click would open a second tab. By keyboard, detail is 0.
+    if (opensTab && event.detail > 1) return;
+    handleChoose(opensTab ? { kind: 'browser' } : undefined);
+  }, [handleChoose, primaryChoice]);
 
   const handlePicked = (sessionId?: number) => {
     setPickerOpen(false);
     if (pickerChoice?.kind === 'browser') openDesktopTab(sessionId);
     else void startConnect(sessionId, pickerChoice);
+  };
+
+  // The picker calls this after a pick too.
+  const handlePickerClosed = () => {
+    setPickerOpen(false);
+    setPickerChoice(undefined);
+    // Its timer was stopped for the picker.
+    if (pickerChoice?.kind === 'browser' && status === 'fallback') startAutoDismiss(vncFallback !== null);
   };
 
   const handleDismiss = useCallback(() => {
@@ -1223,7 +1232,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       purpose="desktop"
       onSelect={handlePicked}
       onSelectSignInScreen={() => handlePicked()}
-      onClose={() => { setPickerOpen(false); setPickerChoice(undefined); }}
+      onClose={handlePickerClosed}
     />
   );
 
@@ -1257,12 +1266,14 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   }
 
   if (compact) {
+    // Outside a menu there are no arrow keys, so Tab has to reach every choice.
+    const tabStop = standalone && browserItem !== undefined;
     return (
       <div className="relative" {...checkBrowser}>
         <button
           type="button"
-          role="menuitem"
-          tabIndex={-1}
+          role={tabStop ? undefined : 'menuitem'}
+          tabIndex={tabStop ? undefined : -1}
           onClick={handleClick}
           aria-disabled={disabled || status === 'creating' || status === 'launching' ? true : undefined}
           title={error || (disabled ? disabledTitle : undefined) || browserTitle}

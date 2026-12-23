@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import QuickSupportPage from './QuickSupportPage';
 import RemoteToolsPage from './RemoteToolsPage';
 import DeviceActions from '../devices/DeviceActions';
 import type { Device } from '../devices/deviceTypes';
@@ -21,9 +22,13 @@ vi.mock('@/stores/auth', () => ({
 }));
 vi.mock('@/hooks/useEventStream', () => ({ useEventStream: () => ({ subscribe: vi.fn() }) }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('@/stores/orgStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/orgStore')>()),
+  useOrgStore: () => ({ organizations: [] }),
+}));
 vi.mock('./ConnectDesktopButton', () => ({
-  default: ({ remoteAccessDefaultProviderId: id, noDefaultTool }: { remoteAccessDefaultProviderId?: string | null; noDefaultTool?: boolean }) => (
-    <div data-testid="default-tool">{`${id ?? 'null'} ${noDefaultTool ? 'none set up' : 'not sure'}`}</div>
+  default: ({ remoteAccessDefaultProviderId: id, noDefaultTool, compact, standalone }: { remoteAccessDefaultProviderId?: string | null; noDefaultTool?: boolean; compact?: boolean; standalone?: boolean }) => (
+    <div data-testid="default-tool" data-place={compact ? (standalone ? 'alone' : 'in a menu') : undefined}>{`${id ?? 'null'} ${noDefaultTool ? 'none set up' : 'not sure'}`}</div>
   ),
 }));
 
@@ -45,6 +50,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  window.location.hash = '';
 });
 
 function Line() {
@@ -86,5 +92,25 @@ describe('what a screen tells Connect Desktop about the default tool', () => {
     if (compact) fireEvent.click(screen.getByTestId('device-actions-menu'));
     if (phone) fireEvent.click(screen.getByTestId('device-actions-sheet-trigger'));
     expect(screen.getByTestId('default-tool')).toHaveTextContent('rustdesk none set up');
+  });
+});
+
+describe('where the compact button stands, which decides whether Tab reaches it', () => {
+  const place = async () => (await screen.findByTestId('default-tool')).dataset.place;
+
+  it('alone in the ticket panel', async () => {
+    device = Promise.resolve(answer(NONE));
+    render(panel);
+    expect(await place()).toBe('alone');
+  });
+
+  it('alone on Quick Support', async () => {
+    const session = { id: 'ss-1', status: 'ready', createdAt: '2026-08-04T12:00:00.000Z', codeExpiresAt: '2099-01-01T00:00:00.000Z', hardExpiresAt: '2099-01-01T00:00:00.000Z', deviceId: 'dev-1', deviceOnline: true, attributedOrgId: null, attributionLabel: null, endedAt: null, endedReason: null, createdByUserId: 'user-1' };
+    vi.mocked(fetchWithAuth).mockImplementation(async (path) => ({
+      ok: true, status: 200, json: async () => (String(path).includes('?') ? { sessions: [session] } : session),
+    }) as unknown as Response);
+    render(<QuickSupportPage />);
+    fireEvent.click(await screen.findByTestId('quick-support-row'));
+    expect(await place()).toBe('alone');
   });
 });

@@ -69,7 +69,8 @@ export function CompactConnectItems({ menu, iconOnly = false, standalone = iconO
         aria-label={iconOnly ? label : undefined}
         aria-disabled={item.disabled || undefined}
         title={reason ?? (iconOnly ? label : undefined)}
-        onClick={() => { if (!item.disabled) onChoose({ kind: item.kind }); }}
+        // The second click of a double click would open a second tab. By keyboard, detail is 0.
+        onClick={(event) => { if (!item.disabled && !(browser && event.detail > 1)) onChoose({ kind: item.kind }); }}
         className={`${iconOnly ? 'flex h-8 w-8 items-center justify-center rounded-md transition' : 'flex w-full items-center gap-2 px-4 py-2 text-left text-sm'} hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
       >
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />

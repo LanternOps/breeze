@@ -163,6 +163,44 @@ describe('Open in browser: the main click', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['the main button', {}, 'Connect in the browser'],
+    ['the main compact button', { compact: true }, 'Connect in the browser'],
+    ['the main icon', { iconOnly: true }, 'Connect in the browser'],
+  ])('a double click on %s opens one tab, and Enter opens another', (_, props, title) => {
+    platform('Linux x86_64');
+    render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool {...props} />);
+    const button = screen.getByTitle(title);
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.click(button, { detail: 2 });
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    // The browser reports 0 for a click by keyboard.
+    fireEvent.click(button, { detail: 0 });
+    expect(openSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([{ compact: true }, { iconOnly: true }])('a double click on the entry beside %o opens one tab too', (variant) => {
+    render(<ConnectDesktopButton deviceId="dev-1" {...variant} />);
+    const entry = screen.getByTestId('connect-desktop-tool-browser');
+    fireEvent.click(entry, { detail: 1 });
+    fireEvent.click(entry, { detail: 2 });
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    fireEvent.click(entry, { detail: 0 });
+    expect(openSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('a second click that opens no tab counts as before', async () => {
+    render(<ConnectDesktopButton deviceId="dev-1" />);
+    fireEvent.click(main(), { detail: 2 });
+    await waitFor(() => expect(deepLinks).toHaveLength(1));
+  });
+
+  it('has no title when the default tool is not known', () => {
+    render(<ConnectDesktopButton deviceId="dev-1" />);
+    expect(openMenu().getByTestId('connect-desktop-tool-browser')).toBeInTheDocument();
+    expect(main()).not.toHaveAttribute('title');
+  });
+
   it('opens the built-in viewer on Linux once the check said no', async () => {
     platform('Linux x86_64');
     useSharedPreflight.setState({ state: 'unsupported' });
@@ -240,6 +278,21 @@ describe('Open in browser: a host with several sessions', () => {
     expect(log).toEqual(['/remote/sessions/sess-1/end', 'open /remote/desktop/dev-1#ws=3']);
   });
 
+  it('the card closes by itself again once the picker is cancelled', async () => {
+    vi.useFakeTimers();
+    open();
+    fireEvent.click(main());
+    fireEvent.click(screen.getByText('pick session 3'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    fireEvent.click(screen.getByText('cancel'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(19_000); });
+    expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
+  });
+
   it('a browser choice that was cancelled does not stick to the next main click', async () => {
     open();
     fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
@@ -311,6 +364,56 @@ describe('Open in browser: the viewer did not open', () => {
     fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
     expect(log.filter((entry) => entry.endsWith('/end'))).toEqual([]);
     expect(openSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the card of a VNC hand-off', () => {
+    const policy = { webrtcDesktop: true, vncRelay: true } as never;
+
+    /** One live WebRTC session, then a hand-off over VNC that nothing picks up. */
+    async function failVncHandOff(props: Partial<Parameters<typeof ConnectDesktopButton>[0]> = {}) {
+      vi.useFakeTimers();
+      let access: object = { mode: 'available' };
+      fetchMock.mockImplementation(async (path) => {
+        log.push(String(path));
+        if (path === '/devices/dev-1') return res({ desktopAccess: access });
+        if (path === '/remote/sessions') return res({ id: 'sess-1' });
+        if (path === '/remote/sessions/sess-1') return res({ status: 'active' });
+        if (path === '/tunnels') return res({ id: 'tun-1' });
+        if (path === '/tunnels/tun-1') return res({ status: 'pending' });
+        return res({ code: 'c' });
+      });
+      render(<ConnectDesktopButton deviceId="dev-1" remoteAccessPolicy={policy} {...props} />);
+      const connect = () => {
+        fireEvent.click(main());
+        if (props.helperLifecycleMode) fireEvent.click(screen.getByText('pick session 3'));
+      };
+      connect();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      access = { mode: 'unavailable', reason: 'unsupported_os' };
+      connect();
+      await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+      expect(deepLinks).toEqual([expect.stringMatching(/^breeze:\/\/connect/), expect.stringMatching(/^breeze:\/\/vnc/)]);
+      expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
+      log = [];
+    }
+
+    it('Open in browser never ends the earlier live session', async () => {
+      await failVncHandOff();
+      fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+      expect(log).toEqual(['open /remote/desktop/dev-1']);
+      // The VNC tunnel still waits, so its card stays.
+      expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
+    });
+
+    it.each(['cancel', 'pick session 3'])('closes by itself after "%s" in the picker', async (answer) => {
+      await failVncHandOff({ helperLifecycleMode: 'on-demand' });
+      fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+      fireEvent.click(screen.getByText(answer));
+      await act(async () => { await vi.advanceTimersByTimeAsync(29_000); });
+      expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
+    });
   });
 
   it('has no such button when the browser cannot show it, the flag is off, or the device went offline', async () => {
@@ -385,6 +488,28 @@ describe('Open in browser: the entry beside a compact button', () => {
     expect(entry.tabIndex).toBe(0);
   });
 
+  it('the icon keeps its name when its title is the reason', () => {
+    useSharedPreflight.setState({ state: 'unsupported' });
+    render(<ConnectDesktopButton deviceId="dev-1" iconOnly />);
+    const icon = screen.getByRole('button', { name: 'Open in browser' });
+    expect(icon).toHaveAttribute('title', "This browser can't show the remote desktop.");
+  });
+
+  it.each([
+    ['alone with the browser choice', { standalone: true }, 'on', null, 0],
+    ['alone without it', { standalone: true }, 'off', 'menuitem', -1],
+    ['alone and disabled', { standalone: true, disabled: true }, 'on', 'menuitem', -1],
+    ['in a menu', {}, 'on', 'menuitem', -1],
+  ] as const)('Tab and the main compact button %s', (_, props, state, role, tabIndex) => {
+    platform('Linux x86_64');
+    flag(state);
+    const { container } = render(<ConnectDesktopButton deviceId="dev-1" compact noDefaultTool {...props} />);
+    const button = container.querySelector('button')!;
+    expect(button).toHaveTextContent('Connect Desktop');
+    expect(button.getAttribute('role')).toBe(role);
+    expect(button.tabIndex).toBe(tabIndex);
+  });
+
   it('the icons differ when the main one opens the browser', () => {
     platform('Linux x86_64');
     const { container } = render(<ConnectDesktopButton deviceId="dev-1" iconOnly noDefaultTool />);
@@ -445,6 +570,7 @@ describe('Open in browser: flag off', () => {
     {}, { compact: true }, { iconOnly: true }, { disabled: true, disabledTitle: 'Device is offline' },
     { remoteAccessProviders: TOOLS, remoteAccessDefaultProviderId: 'rustdesk' },
     { remoteAccessProviders: TOOLS, remoteAccessDefaultProviderId: null, noDefaultTool: true },
+    { compact: true, standalone: true, noDefaultTool: true },
   ];
 
   /** The markup with the menu open, without React's running ids. */
