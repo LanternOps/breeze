@@ -238,6 +238,19 @@ type Client struct {
 	// read without a lock.
 	OnConnected func()
 
+	// OnDisconnected, if set, is called once for each connection that was up,
+	// after it ended and both of its pumps have ended: also when the agent
+	// closed it itself (ForceReconnect), but not for a failed dial, and not
+	// after Stop. inputDone closes once no desktop input of that connection is
+	// being handled any more; none starts after the call. Must not block: it
+	// runs on the reconnect loop. Set once before Start().
+	OnDisconnected func(inputDone <-chan struct{})
+
+	// QuickReconnectWanted, if set, says whether something depends on a quick
+	// return of a lost connection (quick_reconnect.go). Asked once for each wait
+	// of the reconnect loop. Must not block. Set once before Start().
+	QuickReconnectWanted func() bool
+
 	// OnResultWriteFailed, if set, is invoked from writePump when a command
 	// result popped off resultChan cannot be delivered to the wire — either the
 	// connection was already torn down (conn == nil) or WriteMessage returned an
@@ -776,6 +789,7 @@ func (c *Client) buildWSURL() (string, error) {
 func (c *Client) reconnectLoop() {
 	backoff := newReconnectBackoff(wsRand)
 	backoff.firstWindow = c.firstWindow
+	waits := reconnectWaits{backoff: backoff, wanted: c.QuickReconnectWanted}
 
 	// Spread the first dial of the process (W09, #8148): a fleet restarted
 	// together must not upgrade in the same second.
@@ -808,7 +822,7 @@ func (c *Client) reconnectLoop() {
 				log.Debug("upgrade refused: device awaiting assignment")
 				continue
 			}
-			sleep = backoff.afterDialFailure(err)
+			sleep = waits.afterDialFailure(err)
 			log.Warn("connection failed", "error", err.Error(), "retryIn", sleep)
 		} else {
 			// Stop may have run while the dial was in flight: closeCurrentConn
@@ -838,14 +852,19 @@ func (c *Client) reconnectLoop() {
 				return
 			}
 
+			inputDone := c.endDesktopInput()
+			if c.OnDisconnected != nil {
+				c.OnDisconnected(inputDone)
+			}
+
 			kind, code := classifyDisconnect(readErr, c.localClose.Swap(false))
-			if within, ok := c.takeDrainHint(); ok {
-				sleep = backoff.afterDrainedDisconnect(kind, lasted, within)
+			within, drained := c.takeDrainHint()
+			sleep = waits.afterLoss(kind, code, lasted, within, drained)
+			if drained {
 				log.Info("disconnected", "kind", kind.String(), "closeCode", code,
 					"connectedFor", lasted.Round(time.Second), "retryIn", sleep,
 					"drainWithin", within)
 			} else {
-				sleep = backoff.afterDisconnect(kind, lasted)
 				log.Info("disconnected", "kind", kind.String(), "closeCode", code,
 					"connectedFor", lasted.Round(time.Second), "retryIn", sleep)
 			}

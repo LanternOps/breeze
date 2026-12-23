@@ -249,6 +249,34 @@ func (c *Client) laneLocked(key string) *streamLane {
 	return lane
 }
 
+// endDesktopInput drops the desktop input that still waits in its lanes, after
+// the connection it came over was lost: its releases may never arrive. The
+// returned channel closes once the input that was being handled is through.
+func (c *Client) endDesktopInput() <-chan struct{} {
+	s := &c.streams
+	var busy []*streamLane
+	s.mu.Lock()
+	for key, lane := range s.lanes {
+		if strings.HasPrefix(key, desktopLaneKey("")) {
+			s.end(lane)
+			busy = append(busy, lane)
+		}
+	}
+	s.mu.Unlock()
+	done := make(chan struct{})
+	if len(busy) == 0 {
+		close(done)
+		return done
+	}
+	go func() {
+		defer close(done)
+		for _, lane := range busy {
+			<-lane.idle
+		}
+	}()
+	return done
+}
+
 func (c *Client) runLane(lane *streamLane) {
 	defer close(lane.idle)
 	for {
