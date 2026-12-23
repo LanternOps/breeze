@@ -203,6 +203,13 @@ vi.mock('../../services/backupProgress', async (importOriginal) => {
   };
 });
 
+// The devices that a person limited to a site may see; null is every device.
+const authorizedDeviceIdsMock = vi.fn(async (): Promise<string[] | null> => null);
+vi.mock('./resilienceAuthorization', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./resilienceAuthorization')>()),
+  resolveRouteAuthorizedDeviceIds: () => authorizedDeviceIdsMock(),
+}));
+
 vi.mock('../../services/resilienceSiteAuthorization', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/resilienceSiteAuthorization')>();
   return {
@@ -595,17 +602,35 @@ describe('mssql routes', () => {
       });
     });
 
-    it('takes the time of a full backup from the chain when its snapshot is gone', async () => {
-      queue([{
-        ...row(healthy, { fullSnapshotId: null, chainMetadata: { ...(healthy!.chainMetadata as object), lastBackupType: 'full' } }),
+    it.each([
+      ['active', { health: 'active', continuity: 'ok', lastBackupType: 'full' }],
+      ['broken for another reason', { health: 'broken', continuity: 'database_backup_lsn_mismatch' }],
+      ['nothing', { health: undefined, continuity: undefined }],
+    ])('calls a chain without its full backup broken when the stored state says %s', async (_name, stored) => {
+      queue([row(healthy), {
+        ...row(healthy, { id: 'no-full', fullSnapshotId: null, chainMetadata: { ...(healthy!.chainMetadata as object), ...stored } }),
         fullBackupAt: null,
       }], []);
-      expect((await get()).data[0].lastFullBackupAt).toBe('2026-03-31T02:00:00.000Z');
+      const { data } = await get();
+      // Broken chains come first, also the ones that the route finds broken.
+      expect(data[0]).toMatchObject({
+        id: 'no-full', health: 'broken', continuity: 'missing_full_backup', lastFullBackupAt: null,
+      });
+      expect(data[1]).toMatchObject({ health: 'active', continuity: 'ok' });
     });
 
     it('has no list when the stored chain does not tell its backups apart', async () => {
       queue([row(healthy, { targetId: null })], []);
       expect((await get()).data[0]).toMatchObject({ instance: 'MSSQLSERVER', snapshots: null });
+    });
+
+    it('reads nothing for a person limited to a site without devices', async () => {
+      authorizedDeviceIdsMock.mockResolvedValueOnce([]);
+      expect(await get()).toEqual({ data: [], snapshotsPerChain: 10 });
+      authorizedDeviceIdsMock.mockResolvedValueOnce([]);
+      const res = await app.request('/backup/mssql/instances', { headers: { Authorization: 'Bearer token' } });
+      expect(await res.json()).toEqual({ data: [] });
+      expect(selectMock).not.toHaveBeenCalled();
     });
 
     it('answers an empty list without a second read when there is no chain', async () => {
@@ -644,6 +669,28 @@ describe('mssql routes', () => {
         instance: 'MSSQLSERVER', database: 'AppDb', backupType: 'full', backupJobId: 'job-1', code: 'command_timeout',
       },
     });
+  });
+
+  it('fails the job at once when the backup was never sent, and says so', async () => {
+    insertMock.mockReturnValueOnce(chainMock([{ id: 'job-1' }]));
+    resolveBackupConfigForDeviceMock.mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' });
+    queueDestinationConfigSelect();
+    executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'Command timed out after 600000ms', neverSent: true });
+
+    const res = await app.request('/backup/mssql/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ deviceId: DEVICE_ID, instance: 'MSSQLSERVER', database: 'AppDb' }),
+    });
+
+    const error = 'The backup was never sent to the device, so it did not run';
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error, code: 'command_not_sent', backupJobId: 'job-1' });
+    expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith('job-1', error);
+    expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock.mock.calls.map(([, entry]) => entry)).toEqual([expect.objectContaining({
+      action: 'mssql.backup', result: 'failure', details: expect.objectContaining({ backupJobId: 'job-1', code: 'command_not_sent' }),
+    })]);
   });
 
   it('validates required MSSQL backup fields', async () => {

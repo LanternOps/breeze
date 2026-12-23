@@ -450,6 +450,27 @@ mssqlRoutes.post(
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
       return tenantInactiveRefusalResponse(c);
     }
+    // Never sent, and the command is closed: no result can come, so the job
+    // fails now instead of holding up the next backup of the device.
+    if (result.neverSent) {
+      const error = 'The backup was never sent to the device, so it did not run';
+      await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, error));
+      writeRouteAudit(c, {
+        orgId,
+        action: 'mssql.backup',
+        resourceType: 'device',
+        resourceId: payload.deviceId,
+        result: 'failure',
+        details: {
+          instance: payload.instance,
+          database: payload.database,
+          backupType: payload.backupType,
+          backupJobId: backupJob.id,
+          code: 'command_not_sent',
+        },
+      });
+      return c.json({ error, code: 'command_not_sent', backupJobId: backupJob.id }, 503);
+    }
     // No answer in time says nothing about the backup, so nothing is recorded
     // on the job: it stays open, and a late result of the device completes it
     // (services/commandResultHandlers.ts, handleProviderBackedBackupResult).

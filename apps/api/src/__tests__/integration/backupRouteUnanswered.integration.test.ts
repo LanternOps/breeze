@@ -22,22 +22,33 @@ import { setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 type Frame = { id: string; type: string; payload: Record<string, unknown> };
-const ws = vi.hoisted(() => ({ frames: [] as Frame[] }));
+type Socket = 'silent' | 'uncertain' | 'absent';
+const ws = vi.hoisted(() => ({
+  frames: [] as Frame[],
+  socket: 'silent' as Socket,
+  /** Runs before the clock jumps, while the route waits. */
+  meanwhile: async (_frame: Frame) => {},
+  jump: undefined as ReturnType<typeof setTimeout> | undefined,
+}));
 const config = vi.hoisted(() => ({ byDevice: new Map<string, string>() }));
 
 vi.mock('../../routes/agentWs', async (importOriginal) => {
   const send = vi.fn((_agentId: string, frame: Frame) => {
     ws.frames.push(frame);
-    // The wait starts after the push; end it as eleven silent minutes would.
-    const now = Date.now.bind(Date);
-    setTimeout(() => { vi.spyOn(Date, 'now').mockImplementation(() => now() + 11 * 60_000); }, 100);
-    return true;
+    // The wait starts after the last push; end it as eleven silent minutes would.
+    clearTimeout(ws.jump);
+    ws.jump = setTimeout(async () => {
+      await ws.meanwhile(frame);
+      const now = Date.now.bind(Date);
+      vi.spyOn(Date, 'now').mockImplementation(() => now() + 11 * 60_000);
+    }, ws.socket === 'absent' ? 900 : 100); // an absent socket is tried again
+    return { silent: 'written', uncertain: 'write_failed', absent: 'not_connected' }[ws.socket];
   });
   return {
     ...(await importOriginal<typeof import('../../routes/agentWs')>()),
     isAgentConnected: vi.fn(() => true),
-    sendCommandToAgent: send,
-    writeCommandToLocalSocket: (agentId: string, frame: Frame) => (send(agentId, frame) ? 'written' : 'not_connected'),
+    sendCommandToAgent: (agentId: string, frame: Frame) => send(agentId, frame) === 'written',
+    writeCommandToLocalSocket: send,
   };
 });
 
@@ -109,6 +120,8 @@ describe.each(ROUTES)('a $name backup that the device does not answer in time', 
   const previous = process.env.PUBLIC_API_URL;
   beforeEach(() => {
     ws.frames = [];
+    ws.socket = 'silent';
+    ws.meanwhile = async () => {};
     process.env.PUBLIC_API_URL = 'https://api.breeze.example';
     return () => {
       if (previous === undefined) delete process.env.PUBLIC_API_URL;
@@ -116,15 +129,48 @@ describe.each(ROUTES)('a $name backup that the device does not answer in time', 
     };
   });
 
-  runDb('answers 503 with the job, leaves the job open, and a late result completes it', async () => {
-    const { env, deviceId, agentId } = await seed();
+  async function start(token: string, deviceId: string) {
     const res = await buildApp().request(route.path, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${env.token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(route.body(deviceId)),
     });
     vi.restoreAllMocks();
-    const body = await res.json() as { backupJobId: string };
+    return { res, body: await res.json() as { backupJobId: string } };
+  }
+
+  runDb('fails the job at once when no frame left and no device took the command', async () => {
+    const { env, deviceId } = await seed();
+    ws.socket = 'absent';
+    const { res, body } = await start(env.token, deviceId);
+    expect(res.status, JSON.stringify(body)).toBe(503);
+    expect(body).toMatchObject({ code: 'command_not_sent' });
+    expect(await one<object>(sql`SELECT id, status, error_log FROM backup_jobs WHERE device_id = ${deviceId}`))
+      .toMatchObject({ id: body.backupJobId, status: 'failed', error_log: expect.stringContaining('never sent') });
+    // The row is closed, so no later heartbeat hands the backup out.
+    expect(await one<object>(sql`SELECT status FROM device_commands WHERE id = ${ws.frames[0]!.id}`))
+      .toMatchObject({ status: 'failed' });
+  });
+
+  runDb.each([
+    ['the frame may have left', 'uncertain', async () => {}],
+    ['a heartbeat took the command meanwhile', 'absent', async (frame: Frame) => {
+      await getTestDb().execute(sql`UPDATE device_commands SET status = 'sent', executed_at = now() WHERE id = ${frame.id}`);
+    }],
+  ] as Array<[string, Socket, (frame: Frame) => Promise<void>]>)('leaves the job open when %s', async (_name, socket, meanwhile) => {
+    const { env, deviceId } = await seed();
+    ws.socket = socket;
+    ws.meanwhile = meanwhile;
+    const { res, body } = await start(env.token, deviceId);
+    expect(res.status, JSON.stringify(body)).toBe(503);
+    expect(body).toMatchObject({ code: 'command_timeout' });
+    expect(await one<object>(sql`SELECT id, status FROM backup_jobs WHERE device_id = ${deviceId}`))
+      .toMatchObject({ id: body.backupJobId, status: 'pending' });
+  });
+
+  runDb('answers 503 with the job, leaves the job open, and a late result completes it', async () => {
+    const { env, deviceId, agentId } = await seed();
+    const { res, body } = await start(env.token, deviceId);
     expect(res.status, JSON.stringify(body)).toBe(503);
     expect(ws.frames).toHaveLength(1);
 

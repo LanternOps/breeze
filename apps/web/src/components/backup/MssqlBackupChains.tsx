@@ -31,7 +31,8 @@ const timeOf = (value: unknown): string | null => {
 };
 
 const HEALTH: Record<string, { key: string; className: string }> = {
-  active: { key: 'mssqlDashboard.chains.health.active', className: 'bg-success/10 text-success' },
+  // Not green: it says that no break was recorded, not that the chain can be restored.
+  active: { key: 'mssqlDashboard.chains.health.active', className: 'bg-muted text-foreground' },
   broken: { key: 'mssqlDashboard.chains.health.broken', className: 'bg-destructive/10 text-destructive' },
 };
 
@@ -137,7 +138,11 @@ function Chain({ entry, snapshotsPerChain }: { entry: unknown; snapshotsPerChain
         </div>
         <div data-testid="mssql-chain-last-full" className="flex gap-2">
           <dt className="text-muted-foreground">{t('mssqlDashboard.chains.lastFullBackup')}</dt>
-          <dd>{lastFullBackupAt ? formatTime(lastFullBackupAt) : notKnown}</dd>
+          <dd>
+            {lastFullBackupAt
+              ? formatTime(lastFullBackupAt)
+              : chain.fullSnapshotId === null ? t('mssqlDashboard.chains.noFullBackup') : notKnown}
+          </dd>
         </div>
       </dl>
       {/* Without a list the stored data does not say which backups belong to the chain, so the page says nothing. */}
@@ -167,13 +172,19 @@ function Chain({ entry, snapshotsPerChain }: { entry: unknown; snapshotsPerChain
  */
 export default function MssqlBackupChains({ read }: { read: MssqlChainsRead }) {
   const { t } = useTranslation('backup');
+  const explainActive = read.chains.some((chain) => fieldsOf<MssqlBackupChain>(chain).health === 'active');
   return (
     <div className="rounded-lg border bg-card p-5 text-left shadow-xs">
-      <h3 className="mb-4 font-semibold">{t('mssqlDashboard.backupChains')}</h3>
+      <h3 className="font-semibold">{t('mssqlDashboard.backupChains')}</h3>
+      {explainActive && (
+        <p data-testid="mssql-chains-meaning" className="mt-1 text-sm text-muted-foreground">
+          {t('mssqlDashboard.chains.activeMeaning')}
+        </p>
+      )}
       {read.chains.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t('mssqlDashboard.chains.noneYet')}</p>
+        <p className="mt-4 text-sm text-muted-foreground">{t('mssqlDashboard.chains.noneYet')}</p>
       ) : (
-        <ul className="space-y-4">
+        <ul className="mt-4 space-y-4">
           {read.chains.map((chain, index) => (
             <Chain
               key={textOf(fieldsOf<MssqlBackupChain>(chain).id) ?? index}

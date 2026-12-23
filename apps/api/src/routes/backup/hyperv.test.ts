@@ -400,6 +400,28 @@ describe('hyperv routes', () => {
     });
   });
 
+  it('fails the job at once when the backup was never sent, and says so', async () => {
+    resolveBackupConfigForDeviceMock.mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' });
+    insertMock.mockReturnValueOnce(chainMock([{ id: 'job-1' }]));
+    queueDestinationConfigSelect();
+    executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'Command timed out after 600000ms', neverSent: true });
+
+    const res = await app.request('/backup/hyperv/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ deviceId: DEVICE_ID, vmName: 'App VM' }),
+    });
+
+    const error = 'The backup was never sent to the host, so it did not run';
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error, code: 'command_not_sent', backupJobId: 'job-1' });
+    expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith('job-1', error);
+    expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock.mock.calls.map(([, entry]) => entry)).toEqual([expect.objectContaining({
+      action: 'hyperv.backup', result: 'failure', details: expect.objectContaining({ backupJobId: 'job-1', code: 'command_not_sent' }),
+    })]);
+  });
+
   it.each([
     ['checkpoint action', `/backup/hyperv/checkpoints/${DEVICE_ID}/${VM_ID}`, { action: 'apply', checkpointName: 'Base' }],
     ['power action', `/backup/hyperv/vm-state/${DEVICE_ID}/${VM_ID}`, { state: 'stop' }],

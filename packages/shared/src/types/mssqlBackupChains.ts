@@ -28,13 +28,18 @@ export type MssqlBackupChain = {
   /** Null when no instance was stored with the chain. */
   instance: string | null;
   isActive: boolean;
-  /** Stored code (`active`, `broken`), or null when none was stored. */
+  /**
+   * `active`: the last backup found no break when it was recorded. It does not say
+   * that every backup since the full one is still stored, or that a restore works.
+   * `broken`: a break was recorded, or the chain has no full backup.
+   * Null when nothing was stored.
+   */
   health: string | null;
   /** Stored code that says why a chain is broken; `ok` when it is not. */
   continuity: string | null;
   lastBackupAt: string | null;
   lastBackupType: string | null;
-  /** Null when the time of the last full backup is not known any more. */
+  /** The time of the full backup that the chain builds on; null when none is stored. */
   lastFullBackupAt: string | null;
   fullSnapshotId: string | null;
   /**

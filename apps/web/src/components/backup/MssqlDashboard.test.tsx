@@ -366,17 +366,22 @@ describe('MssqlDashboard', () => {
       expect(first).toHaveTextContent('SQLEXPRESS');
       expect(within(first!).getByRole('link', { name: 'sql-02' })).toHaveAttribute('href', `/devices/${broken!.deviceId}`);
       expect(within(first!).getByText('Broken')).toHaveAttribute('data-code', 'broken');
+      expect(within(first!).getByText('Broken')).toHaveClass('text-destructive');
+      expect(within(first!).getByText('Broken').className).not.toContain('success');
       expect(within(first!).getByText('Not active')).toBeTruthy();
-      expect(within(first!).getByText(/no full backup/i)).toHaveAttribute('data-code', 'missing_full_backup');
-      expect(within(first!).getByTestId('mssql-chain-last-full')).toHaveTextContent('Not known');
+      expect(within(first!).getByText(/^There is no full backup/)).toHaveAttribute('data-code', 'missing_full_backup');
+      expect(within(first!).getByTestId('mssql-chain-last-full')).toHaveTextContent('No full backup is stored');
       expect(first).toHaveTextContent('No stored backups were found for this chain.');
 
       expect(second).toHaveTextContent('AppDb');
       expect(within(second!).getByRole('link', { name: 'Accounts server' })).toHaveAttribute('href', `/devices/${healthy!.deviceId}`);
-      expect(within(second!).getByText('Healthy')).toHaveAttribute('data-code', 'active');
+      expect(within(second!).getByText('No break recorded')).toHaveAttribute('data-code', 'active');
+      expect(within(second!).getByText('No break recorded').className).not.toContain('success');
+      expect(screen.queryByText('Healthy')).toBeNull();
+      expect(screen.getByTestId('mssql-chains-meaning')).toHaveTextContent('does not check that every backup');
       expect(within(second!).getByText('Active')).toBeTruthy();
       expect(within(second!).getByTestId('mssql-chain-last')).toHaveTextContent('Differential');
-      expect(within(second!).getByTestId('mssql-chain-last-full')).not.toHaveTextContent('Not known');
+      expect(within(second!).getByTestId('mssql-chain-last-full')).not.toHaveTextContent(/Not known|No full backup/);
       expect(second).toHaveTextContent('Latest backups, at most 10');
       const items = within(second!).getAllByRole('listitem');
       expect(items).toHaveLength(2);
@@ -384,6 +389,29 @@ describe('MssqlDashboard', () => {
       expect(items[1]).toHaveTextContent(/Full.*5.00 MB/);
       expect(within(items[1]!).getByText('Full')).toHaveAttribute('data-code', 'full');
       expect(second).not.toHaveTextContent('No stored backups');
+    });
+
+    it('explains "No break recorded" only where a chain says it', async () => {
+      chainsAnswer = () => makeJsonResponse({ ...MSSQL_BACKUP_CHAINS_ANSWER, data: [broken] });
+      render(<MssqlDashboard orgId="org-1" />);
+      await cards();
+      expect(screen.queryByTestId('mssql-chains-meaning')).toBeNull();
+    });
+
+    it('says of a full backup that does not match only that, and no cause', async () => {
+      chainsAnswer = () => makeJsonResponse({
+        ...MSSQL_BACKUP_CHAINS_ANSWER, data: [{ ...healthy, health: 'broken', continuity: 'database_backup_lsn_mismatch' }],
+      });
+      render(<MssqlDashboard orgId="org-1" />);
+      const [card] = await cards();
+      expect(within(card!).getByText(/does not match the chain/)).toHaveAttribute('data-code', 'database_backup_lsn_mismatch');
+      expect(card).not.toHaveTextContent(/outside|elsewhere/i);
+    });
+
+    it('does not know the time of a full backup that is stored without one', async () => {
+      chainsAnswer = () => makeJsonResponse({ ...MSSQL_BACKUP_CHAINS_ANSWER, data: [{ ...healthy, lastFullBackupAt: null }] });
+      render(<MssqlDashboard orgId="org-1" />);
+      expect(within((await cards())[0]!).getByTestId('mssql-chain-last-full')).toHaveTextContent('Not known');
     });
 
     it('shows a code that it does not know as it is', async () => {
@@ -562,18 +590,44 @@ describe('MssqlDashboard', () => {
       backup = async () => makeJsonResponse(
         { error: 'The device did not answer in time', code: 'command_timeout', backupJobId: 'job-1' }, false, 503,
       );
-      render(<MssqlDashboard orgId="org-1" />);
+      const seeJobs = vi.fn();
+      render(<MssqlDashboard orgId="org-1" onSeeJobs={seeJobs} />);
       await press();
       const said = await screen.findByTestId('mssql-backup-result');
       expect(said).toHaveAttribute('data-tone', 'warning');
       expect(said).toHaveTextContent('whether the backup started is not known');
+      expect(said).toHaveTextContent('job-1');
       expect(said).not.toHaveTextContent(/failed|backup started for/i);
       expect(showToast).not.toHaveBeenCalled();
       const link = within(said).getByRole('link', { name: 'View backup jobs' });
-      expect(link).toHaveAttribute('href', '#overview');
+      expect(link).toHaveAttribute('href', '#overview&job=job-1');
       window.location.hash = 'mssql';
+      // A new browser tab reads the jobs itself; this page stays as it is.
+      fireEvent.click(link, { ctrlKey: true });
+      expect(seeJobs).not.toHaveBeenCalled();
       fireEvent.click(link);
-      expect(window.location.hash).toBe('#overview');
+      expect(seeJobs).toHaveBeenCalledTimes(1);
+      expect(window.location.hash).toBe('#overview&job=job-1');
+    });
+
+    it('links to the jobs without naming one when the answer names none', async () => {
+      backup = async () => { throw new TypeError('Failed to fetch'); };
+      render(<MssqlDashboard orgId="org-1" />);
+      await press();
+      const said = await screen.findByTestId('mssql-backup-result');
+      expect(within(said).getByRole('link', { name: 'View backup jobs' })).toHaveAttribute('href', '#overview');
+      expect(said).not.toHaveTextContent(/backup job is/);
+    });
+
+    it('says that a backup that was never sent did not run', async () => {
+      backup = async () => makeJsonResponse(
+        { error: 'The server text', code: 'command_not_sent', backupJobId: 'job-1' }, false, 503,
+      );
+      render(<MssqlDashboard orgId="org-1" />);
+      await press();
+      const said = await screen.findByTestId('mssql-backup-result');
+      expect(said).toHaveAttribute('data-tone', 'error');
+      expect(said).toHaveTextContent('AppDb (MSSQLSERVER, Server 01): The backup was never sent to the device, so it did not run.');
     });
 
     it('links to the jobs only when the outcome is not known', async () => {
@@ -634,6 +688,32 @@ describe('MssqlDashboard', () => {
       await act(async () => waits[0]!(makeJsonResponse({ data: [{ ...two[0], instanceName: 'OLDER' }] })));
       expect(screen.getByText('NEWER')).toBeTruthy();
       expect(screen.queryByText('OLDER')).toBeNull();
+    });
+
+    it.each([
+      ['instances', '/backup/mssql/instances', (name: string) => [{ ...two[0], instanceName: name }]],
+      ['chains', '/backup/mssql/chains', (name: string) => [{ ...MSSQL_BACKUP_CHAINS_ANSWER.data[1], database: name }]],
+      ['devices', '/backup/mssql/discovery-targets', (name: string) => ['a', 'b'].map((id) => ({ id, displayName: `${name} ${id}`, eligible: true }))],
+    ] as const)('never lets an older answer replace newer %s when its body comes late', async (_name, slow, list) => {
+      const served = fetchMock.getMockImplementation()!;
+      render(<MssqlDashboard orgId="org-1" />);
+      await screen.findAllByText('MSSQLSERVER');
+      let endOlder!: (body: unknown) => void;
+      let reads = 0;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input) !== slow) return served(input, init);
+        reads += 1;
+        if (reads > 1) return makeJsonResponse({ data: list('NEWER') });
+        // The head is here before the newer read begins; the body is not.
+        return { ok: true, status: 200, json: () => new Promise((resolve) => { endOlder = resolve; }) } as unknown as Response;
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(endOlder).toBeTypeOf('function'));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      expect((await screen.findAllByText(/NEWER/)).length).toBeGreaterThan(0);
+      await act(async () => endOlder({ data: list('OLDER') }));
+      expect(screen.queryAllByText(/OLDER/)).toHaveLength(0);
+      expect(screen.getAllByText(/NEWER/).length).toBeGreaterThan(0);
     });
   });
 });

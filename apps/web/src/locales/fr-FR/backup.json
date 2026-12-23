@@ -591,17 +591,19 @@
       "noneYet": "Aucune chaîne de sauvegarde pour le moment. La première sauvegarde complète d’une base de données en démarre une.",
       "unknownDatabase": "Base de données inconnue",
       "health": {
-        "active": "Intacte",
+        "active": "Aucune rupture enregistrée",
         "broken": "Rompue"
       },
       "continuity": {
         "missing_full_backup": "Il n’existe aucune sauvegarde complète sur laquelle s’appuient les sauvegardes suivantes. Lancez une sauvegarde complète pour repartir.",
-        "database_backup_lsn_mismatch": "Une sauvegarde complète a été effectuée hors de cette chaîne ; la dernière sauvegarde ne correspond donc pas à la sauvegarde complète stockée. Lancez une sauvegarde complète pour repartir."
+        "database_backup_lsn_mismatch": "Cette sauvegarde ne correspond pas à la sauvegarde complète de la chaîne. Lancez une sauvegarde complète pour repartir."
       },
+      "activeMeaning": "« Aucune rupture enregistrée » signifie que la dernière sauvegarde de la chaîne n’a détecté aucune rupture. Breeze ne vérifie pas que chaque sauvegarde effectuée depuis la complète est toujours stockée.",
       "inUse": "Active",
       "notInUse": "Non active",
       "lastBackup": "Dernière sauvegarde",
       "lastFullBackup": "Dernière sauvegarde complète",
+      "noFullBackup": "Aucune sauvegarde complète n’est stockée",
       "notKnown": "Inconnu",
       "latestBackups": "Sauvegardes les plus récentes",
       "latestBackupsLimit": "Sauvegardes les plus récentes, {{limit}} au maximum",
@@ -621,6 +623,8 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "Aucune réponse n’est arrivée pour {{name}} ; on ignore donc si la sauvegarde a démarré. La liste a été relue.",
     "backupUnknownUnread": "Aucune réponse n’est arrivée pour {{name}} ; on ignore donc si la sauvegarde a démarré. La liste n’a pas pu être relue.",
+    "backupNotSent": "La sauvegarde n’a jamais été envoyée à l’appareil ; elle ne s’est donc pas exécutée.",
+    "backupJobNamed": "La tâche de sauvegarde est {{job}}.",
     "viewBackupJobs": "Voir les tâches de sauvegarde",
     "discoveryFailed": "La détection de SQL Server a échoué. Veuillez réessayer.",
     "discoveryUnreadable": "La détection a été exécutée, mais Breeze n'a pas pu lire le résultat de l'appareil. La liste n'a pas été mise à jour.",

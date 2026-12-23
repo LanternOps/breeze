@@ -58,7 +58,7 @@ SQL Server supports three backup types:
 | **Transaction Log** | Log entries since last log backup | `.trn` | Every 15–60 min (typical) |
 
 <Aside type="caution" title="No chain orchestration">
-  The **SQL Server** tab lists the backup chains, broken ones first, and says why a chain is broken: there is no full backup to build on, or a full backup was made outside Breeze's chain. Breeze doesn't use a chain for a restore, and there is no point-in-time picker. Each restore is a single `RESTORE DATABASE ... FROM DISK` against **one** backup file — there's no automatic full → differential → log replay. To reconstruct a specific point in time, restore the full backup `WITH NORECOVERY`, then apply the differential/log backups in order yourself (outside Breeze), finishing the last one `WITH RECOVERY`.
+  The **SQL Server** tab lists the backup chains, broken ones first, and says why a chain is broken: there is no full backup to build on, or a backup does not match the chain's full backup. **No break recorded** means that the last backup of the chain found no break; Breeze doesn't check that every backup since the full one is still stored. Breeze doesn't use a chain for a restore, and there is no point-in-time picker. Each restore is a single `RESTORE DATABASE ... FROM DISK` against **one** backup file — there's no automatic full → differential → log replay. To reconstruct a specific point in time, restore the full backup `WITH NORECOVERY`, then apply the differential/log backups in order yourself (outside Breeze), finishing the last one `WITH RECOVERY`.
 </Aside>
 
 ---

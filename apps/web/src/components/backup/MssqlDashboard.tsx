@@ -66,8 +66,8 @@ type DiscoveryResponse = {
 type Notice = {
   tone: 'success' | 'info' | 'warning' | 'error';
   text: string;
-  /** The outcome is not known here; the backup jobs say what became of it. */
-  seeJobs?: boolean;
+  /** The outcome is not known here; the backup jobs say what became of it. `id` when the server named the job. */
+  jobs?: { id: string | null };
 };
 
 const NOTICE_CLASS: Record<Notice['tone'], string> = {
@@ -112,9 +112,11 @@ function normalizeInstanceStatus(status?: string): InstanceStatus {
 interface MssqlDashboardProps {
   /** The organization the page shows: every request goes to it, also when the choice at the top changes meanwhile. */
   orgId?: string;
+  /** The way to the backup jobs was taken; what the page around this one read before is old. */
+  onSeeJobs?: () => void;
 }
 
-export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
+export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps) {
   const { t } = useTranslation('backup');
   const [instances, setInstances] = useState<MssqlInstance[]>([]);
   /** Null until the server answered with a list: that is unknown, not "no chain". */
@@ -136,6 +138,9 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
 
   /** One read; undefined when a newer one has begun, whose answer counts then. */
   const readLists = useCallback(async (read: number): Promise<boolean | undefined> => {
+    // A newer read has begun: its answer counts, not this one. Asked again after
+    // every body, because a newer read can begin and end while one arrives.
+    const replaced = () => read !== latestRead.current.id;
     try {
       setLoading(true);
       setError(undefined);
@@ -145,19 +150,21 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
         fetchWithAuth('/backup/mssql/discovery-targets', { orgIdOverride: orgId }),
       ]);
 
-      // A newer read has begun: its answer counts, not this one.
-      if (read !== latestRead.current.id) return undefined;
+      if (replaced()) return undefined;
 
       if (instRes.ok) {
         const payload = await instRes.json();
+        if (replaced()) return undefined;
         setInstances(Array.isArray(payload?.data) ? payload.data : []);
       }
 
       const chainRead = chainRes.ok ? readMssqlChains(await chainRes.json()) : null;
+      if (replaced()) return undefined;
       setChains((current) => chainRead ?? keepReadChains(current));
 
       if (deviceRes.ok) {
         const payload = await deviceRes.json();
+        if (replaced()) return undefined;
         const data = asList(payload);
         const targets = Array.isArray(data) ? data as DeviceSummary[] : [];
         setDiscoveryTargets(targets);
@@ -178,13 +185,13 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
       }
       return instRes.ok;
     } catch (err) {
-      if (read !== latestRead.current.id) return undefined;
+      if (replaced()) return undefined;
       console.error('[MssqlDashboard] fetchData:', err);
       setChains(keepReadChains);
       setError(err instanceof Error ? err.message : 'An error occurred');
       return false;
     } finally {
-      if (read === latestRead.current.id) setLoading(false);
+      if (!replaced()) setLoading(false);
     }
   }, [orgId]);
 
@@ -290,8 +297,8 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
     const name = t('mssqlDashboard.backupName', { database, instance: instance.instanceName, device: nameOfDevice(instance) });
     // A start that was read already goes with the next press; what went wrong elsewhere stays.
     setBackupNotices((prev) => Object.fromEntries(Object.entries(prev).filter(([other, notice]) => other !== key && notice.tone !== 'success')));
-    const notify = (tone: Notice['tone'], text: string, seeJobs = false) =>
-      setBackupNotices((prev) => ({ ...prev, [key]: { tone, text, seeJobs } }));
+    const notify = (tone: Notice['tone'], text: string, jobs?: Notice['jobs']) =>
+      setBackupNotices((prev) => ({ ...prev, [key]: { tone, text, jobs } }));
     try {
       await runAction({
         request: () => fetchWithAuth('/backup/mssql/backup', {
@@ -306,6 +313,7 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
           }),
         }),
         errorFallback: t('mssqlDashboard.backupFailed'),
+        friendly: (code) => (code === 'command_not_sent' ? t('mssqlDashboard.backupNotSent') : undefined),
         // Said in the page, where it stays.
         suppressErrorToast: () => true,
         parseSuccess: requireApiAnswer,
@@ -316,7 +324,12 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       if (err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body)) {
         const readAgain = await fetchData();
-        notify('warning', readAgain ? t('mssqlDashboard.backupUnknown', { name }) : t('mssqlDashboard.backupUnknownUnread', { name }), true);
+        const job = (err.body as { backupJobId?: unknown } | null | undefined)?.backupJobId;
+        notify(
+          'warning',
+          readAgain ? t('mssqlDashboard.backupUnknown', { name }) : t('mssqlDashboard.backupUnknownUnread', { name }),
+          { id: typeof job === 'string' && job !== '' ? job : null },
+        );
       } else {
         const reason = err instanceof ActionError ? err.message : t('mssqlDashboard.backupFailed');
         notify('error', t('mssqlDashboard.backupRefused', { name, reason }));
@@ -350,10 +363,18 @@ export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
       className={cn('rounded-md border px-3 py-2 text-sm', NOTICE_CLASS[notice.tone])}
     >
       {notice.text}
-      {notice.seeJobs && (
+      {notice.jobs && (
         <>
           {' '}
-          <HashLink hash="overview" className="font-medium underline underline-offset-4">
+          {notice.jobs.id && `${t('mssqlDashboard.backupJobNamed', { job: notice.jobs.id })} `}
+          <HashLink
+            // With `job` the list opens that job (BackupJobList).
+            hash={notice.jobs.id ? `overview&job=${encodeURIComponent(notice.jobs.id)}` : 'overview'}
+            onClick={(event) => {
+              // A click that opens a new tab or window leaves this page as it is.
+              if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) onSeeJobs?.();
+            }}
+            className="font-medium underline underline-offset-4">
             {t('mssqlDashboard.viewBackupJobs')}
           </HashLink>
         </>

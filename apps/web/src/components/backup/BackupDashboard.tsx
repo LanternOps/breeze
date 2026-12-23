@@ -295,6 +295,13 @@ function BackupDashboardInner() {
     fetchOverview();
   }, [fetchOverview]);
 
+  // The overview was read when the page opened, so a job begun since is not in it.
+  // The full list reads the jobs itself.
+  const seeJobs = useCallback(() => {
+    setShowAllJobs(true);
+    void fetchOverview();
+  }, [fetchOverview]);
+
   const handleRunAllClick = useCallback(async () => {
     try {
       setRunAllLoading(true);
@@ -559,7 +566,7 @@ function BackupDashboardInner() {
 
       {activeTab === 'mssql' && (
         <Suspense fallback={<TabFallback />}>
-          <MssqlDashboard key={orgId ?? 'none'} orgId={orgId ?? undefined} />
+          <MssqlDashboard key={orgId ?? 'none'} orgId={orgId ?? undefined} onSeeJobs={seeJobs} />
         </Suspense>
       )}
 

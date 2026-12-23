@@ -20,7 +20,7 @@ import { authMiddleware } from '../../middleware/auth';
 import { mssqlRoutes } from '../../routes/backup/mssql';
 import { applyBackupCommandResultToJob } from '../../services/backupResultPersistence';
 import { clearPermissionCache } from '../../services/permissions';
-import { createIntegrationTestClient, createSite, type IntegrationTestClient } from './db-utils';
+import { createIntegrationTestClient, createOrganization, createSite, type IntegrationTestClient } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -88,8 +88,8 @@ afterEach(async () => {
   await db.delete(backupJobs);
 });
 
-async function chains(client: IntegrationTestClient): Promise<MssqlBackupChainsAnswer> {
-  const res = await client.get('/backup/mssql/chains');
+async function chains(client: IntegrationTestClient, query = ''): Promise<MssqlBackupChainsAnswer> {
+  const res = await client.get(`/backup/mssql/chains${query}`);
   expect(res.status, await res.clone().text()).toBe(200);
   return res.json() as Promise<MssqlBackupChainsAnswer>;
 }
@@ -236,4 +236,52 @@ runDb('a caller limited to a site gets the chains and the instances of that site
   await clearPermissionCache(f.own.env.user.id);
   expect(await names()).toEqual([[f.brokenDevice, 'MSSQLSERVER', 'sql-02']]);
   expect((await chains(f.own)).data.map((chain) => chain.deviceId)).toEqual([f.brokenDevice]);
+});
+
+runDb('a partner user with two organizations gets the chains and the instances of the one asked for', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const partner = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+  const first = partner.env.organization;
+  const second = await createOrganization({ partnerId: partner.env.partner.id });
+  const add = async (orgId: string, siteId: string, hostname: string) => {
+    const deviceId = await addDevice(orgId, siteId, hostname);
+    await backUp({ orgId, deviceId, configId: await addConfig(orgId) }, 'full', '2026-03-30T01:00:00.000Z');
+    await getTestDb().insert(sqlInstances).values({ orgId, deviceId, instanceName: 'MSSQLSERVER' });
+    return deviceId;
+  };
+  const firstDevice = await add(first.id, partner.env.site.id, 'sql-first');
+  const secondDevice = await add(second.id, (await createSite({ orgId: second.id })).id, 'sql-second');
+
+  for (const [orgId, deviceId] of [[first.id, firstDevice], [second.id, secondDevice]] as const) {
+    expect((await chains(partner, `?orgId=${orgId}`)).data.map((chain) => chain.deviceId)).toEqual([deviceId]);
+    const res = await partner.get(`/backup/mssql/instances?orgId=${orgId}`);
+    expect(((await res.json()) as { data: Array<{ deviceId: string }> }).data.map((instance) => instance.deviceId)).toEqual([deviceId]);
+  }
+});
+
+runDb('keeps an instance and a chain whose device cannot be read, without a name', async () => {
+  const f = await seed();
+  // A device of another organization, which this caller cannot read.
+  await getTestDb().insert(sqlInstances).values({ orgId: f.healthy.orgId, deviceId: f.otherDevice, instanceName: 'MOVED' });
+  await getTestDb().update(backupChains).set({ deviceId: f.otherDevice }).where(eq(backupChains.deviceId, f.healthyDevice));
+
+  const res = await f.own.get('/backup/mssql/instances');
+  expect(((await res.json()) as { data: unknown[] }).data).toEqual([
+    expect.objectContaining({ deviceId: f.otherDevice, instanceName: 'MOVED', deviceName: null }),
+  ]);
+  expect((await chains(f.own)).data.map((chain) => [chain.deviceId, chain.deviceName])).toEqual(expect.arrayContaining([
+    [f.otherDevice, null],
+  ]));
+});
+
+runDb('calls a chain broken as soon as its full backup is gone', async () => {
+  const f = await seed();
+  const only = await addDevice(f.healthy.orgId, f.own.env.site.id, 'sql-03');
+  const full = await backUp({ ...f.healthy, deviceId: only }, 'full', '2026-03-30T01:00:00.000Z', '100');
+  await getTestDb().delete(backupSnapshots).where(eq(backupSnapshots.id, full));
+  expect((await chains(f.own)).data.find((chain) => chain.deviceId === only)).toMatchObject({
+    fullSnapshotId: null, health: 'broken', continuity: 'missing_full_backup', lastFullBackupAt: null,
+    // What is stored stays as it is.
+    chainMetadata: { health: 'active', lastBackupType: 'full' },
+  });
 });

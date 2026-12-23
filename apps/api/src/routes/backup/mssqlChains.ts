@@ -41,8 +41,9 @@ function toMssqlBackupChain(row: ChainRow, snapshots: MssqlBackupChainSnapshot[]
   const metadata = stored && typeof stored === 'object' && !Array.isArray(stored)
     ? stored as Record<string, unknown>
     : {};
-  const lastBackupAt = storedTime(metadata, 'lastBackupAt');
-  const lastBackupType = storedText(metadata, 'lastBackupType');
+  // Retention clears the pointer to a full backup that it removes and leaves
+  // the stored state as it was, so without a pointer the stored state is old.
+  const hasFullBackup = chain.fullSnapshotId !== null;
   return {
     ...chain,
     createdAt: chain.createdAt.toISOString(),
@@ -50,13 +51,11 @@ function toMssqlBackupChain(row: ChainRow, snapshots: MssqlBackupChainSnapshot[]
     deviceName: row.deviceDisplayName || row.deviceHostname || null,
     database: chain.targetName,
     instance: chain.targetId || storedText(metadata, 'instance'),
-    health: storedText(metadata, 'health'),
-    continuity: storedText(metadata, 'continuity'),
-    lastBackupAt,
-    lastBackupType,
-    // Retention clears the pointer to a full backup that it removes. The time
-    // is then still known when that backup was the last one of the chain.
-    lastFullBackupAt: row.fullBackupAt?.toISOString() ?? (lastBackupType === 'full' ? lastBackupAt : null),
+    health: hasFullBackup ? storedText(metadata, 'health') : 'broken',
+    continuity: hasFullBackup ? storedText(metadata, 'continuity') : 'missing_full_backup',
+    lastBackupAt: storedTime(metadata, 'lastBackupAt'),
+    lastBackupType: storedText(metadata, 'lastBackupType'),
+    lastFullBackupAt: row.fullBackupAt?.toISOString() ?? null,
     snapshots,
   };
 }
