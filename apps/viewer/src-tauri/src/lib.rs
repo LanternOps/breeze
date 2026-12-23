@@ -12,6 +12,8 @@ mod first_use_prompt;
 mod known_servers;
 #[cfg(any(target_os = "linux", test))]
 mod linux_desktop_entry;
+#[cfg(target_os = "linux")]
+mod linux_fullscreen;
 #[cfg(any(target_os = "linux", test))]
 mod linux_webkit_env;
 mod linux_webrtc;
@@ -1287,6 +1289,8 @@ fn create_session_window(app: &tauri::AppHandle, url: String) -> bool {
             // agent accepts nothing else (#9557).
             #[cfg(target_os = "linux")]
             linux_webrtc::enable(&_window);
+            #[cfg(target_os = "linux")]
+            linux_fullscreen::watch(&_window);
 
             // A real session took over — retire the anchor window. Hidden, not
             // closed: it is still the process anchor. Failure is cosmetic (the
@@ -1792,6 +1796,8 @@ pub fn run() {
             save_screenshot,
             quit_prompt_shown,
             confirm_quit,
+            #[cfg(target_os = "linux")]
+            linux_fullscreen::is_window_fullscreen,
         ]);
 
     // macOS: an app menu without the Cmd+W/H/M key equivalents, so those
