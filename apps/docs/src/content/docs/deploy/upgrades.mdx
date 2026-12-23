@@ -358,7 +358,7 @@ A managed database (`DATABASE_URL` pointing outside the stack) is upgraded with 
 From agent 0.125.0, agents pace their own traffic after an API restart or overload:
 
 - **Spread reconnect.** After a stable connection drops, an agent waits a random 1–30 seconds before it redials, instead of 1–5 seconds. The first connection after the agent process starts waits a random 0–10 seconds, also after a self-update.
-- **Drain hint.** An API instance that is shutting down can tell its agents `{"type":"drain","reconnectWithinMs":N}` before it closes their sockets. Agents then spread their reconnect over that window, at least 5 seconds. No Breeze API sends this yet; it is ready for rolling deploys.
+- **Drain hint.** An API instance that is shutting down can tell its agents `{"type":"drain","reconnectWithinMs":N}` before it closes their sockets. Agents then spread their reconnect over that window, at least 5 seconds. The API sends it when you drain one of [several API processes](/deploy/several-api-processes/#upgrade-one-process-at-a-time) (from the release after v0.133.0). An install with one API process does not send it.
 - **Server delays honoured across cycles.** When the API answers a periodic upload (inventory, monitoring results, process samples, logs, UniFi telemetry) with `503` or `429` and a `Retry-After`, the agent skips that upload until the delay has passed, up to 300 seconds, instead of retrying on its next cycle. Heartbeats and command results are never delayed.
 - **Spread startup uploads.** The full inventory, hardware and patch uploads after an agent starts each wait a random 0–120 seconds, and the first service-monitoring pass waits up to one check interval (at most 60 seconds).
 
@@ -427,7 +427,7 @@ Use the same `-f` options and profiles you normally deploy for validation, pull,
 
 | Change | Required action |
 |---|---|
-| `docker-compose.monitoring.yml` replaces the `promtail` service with `alloy` (`grafana/alloy`, config `monitoring/alloy-config.alloy`). Promtail is deprecated and no longer gets security fixes. Labels in Loki are unchanged (`job`, `stream`, `filename`). On first start Alloy imports Promtail's read positions from the `promtail_positions` volume, so no lines are replayed or lost. `ALLOY_IMAGE_REF` replaces `PROMTAIL_IMAGE_REF`. Alloy also no longer waits for the Loki healthcheck, which never passed on Loki 3.x images, so logs are shipped again. | **Bring the overlay up with `--remove-orphans`**, or `breeze-promtail` keeps running next to Alloy and every line is shipped twice (`scripts/prod/deploy.sh` does this). Take the new monitoring file and `monitoring/alloy-config.alloy`. Move a custom `PROMTAIL_IMAGE_REF` pin to `ALLOY_IMAGE_REF`. Rollback: redeploy the previous monitoring file with `--remove-orphans`; Promtail resumes from its own positions. |
+| `docker-compose.monitoring.yml` replaces the `promtail` service with `alloy` (`grafana/alloy`, config `monitoring/alloy-config.alloy`). Promtail is deprecated and no longer gets security fixes. Labels in Loki are unchanged (`job`, `stream`, `filename`). On first start Alloy imports Promtail's read positions from the `promtail_positions` volume, so no lines are replayed or lost. `ALLOY_IMAGE_REF` replaces `PROMTAIL_IMAGE_REF`. Alloy starts once the Loki container has started, as Promtail did in the v0.132.0 to v0.133.0 files. If your monitoring file is from v0.128.0 to v0.131.0, Promtail waited there for a Loki healthcheck that never passes on Loki 3.x images, so it may not have shipped any logs; Alloy does. | **Bring the overlay up with `--remove-orphans`**, or `breeze-promtail` keeps running next to Alloy and every line is shipped twice (`scripts/prod/deploy.sh` does this). Take the new monitoring file and `monitoring/alloy-config.alloy`. Move a custom `PROMTAIL_IMAGE_REF` pin to `ALLOY_IMAGE_REF`. Rollback: redeploy the previous monitoring file with `--remove-orphans`; Promtail resumes from its own positions, so lines that Alloy shipped in the meantime can appear twice. |
 
 ### Unreleased: optional patch advisory export token
 
@@ -793,15 +793,41 @@ For this feature, the server upgrade also adds a nullable column to `device_comm
 
 ### Unreleased: old Microsoft sign-in columns removed from portal logins
 
-**Take a database backup before you upgrade.** One migration, `2027-02-28-120000-portal-users-drop-entra-columns.sql`, permanently drops the `entra_oid` and `entra_tenant_id` columns from `portal_users`. Portal and Office add-in sign-in have used the `portal_user_identities` table since v0.128.0, and v0.131.0 stopped using the old columns (see [v0.131.0](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table)).
+**Take a fresh database backup right before you upgrade.** One migration, `2027-02-28-120000-portal-users-drop-entra-columns.sql`, permanently drops the `entra_oid` and `entra_tenant_id` columns from `portal_users`. Portal and Office add-in sign-in have used the `portal_user_identities` table since v0.128.0, and v0.131.0 stopped using the old columns (see [v0.131.0](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table)).
 
 | Change | Required action |
 |---|---|
 | v0.130.0 and older instances still read and write the two columns, so they fail once the columns are gone. | Stop every API and `worker` instance on v0.130.0 or older before you upgrade. |
-| Rolling back to v0.130.0 or earlier fails after this upgrade, because that version still selects both columns. | To go back that far, restore the backup you took before the upgrade. |
+| Rolling back to v0.130.0 or earlier fails after this upgrade, because that version still selects both columns. | For this change, **v0.131.0 is the oldest version you can go back to** without a restore. To go back further, restore the backup you took before the upgrade. |
 | A portal sign-in link that exists only in the old columns is lost. The migration does not copy it, because it can be a link that an administrator removed on purpose. If it finds any, the API start log shows `portal_users: dropping N legacy Entra pair(s) with no identity row` with up to 20 portal user ids. | Take the backup first: it is the only copy of those values. |
 | The migration waits at most 5 seconds for a lock on `portal_users`. If a long transaction, such as a database dump, holds the table for longer, nothing is changed and the API start fails with `canceling statement due to lock timeout`. The next start tries again; the shipped Compose files restart the API automatically. | Do not upgrade while a long dump or export is running. |
 | With `AUTO_MIGRATE=false`, organization export fails until the migration is applied, because the new release does not know the two columns. | Apply the file with your other migrations, in one transaction (`psql -1`), as the database owner. |
+
+### Unreleased: old copy of the UniFi API key no longer used
+
+UniFi API keys have had their own table, `unifi_integration_keys`, since v0.131.0. This release stops using the older copy in the `api_key_encrypted` column of `unifi_integrations`. One migration, `2027-02-28-155000-unifi-integrations-copy-legacy-only-keys.sql`, copies a key that exists only in the old column into the new table, and clears an old copy that holds the same value as the connection's key. If it copies any, the API start log shows `unifi_integrations: copied N key(s)`. The column stays for now, and a later release removes it.
+
+| Change | Required action |
+|---|---|
+| Upgrading from v0.131.0 or later. | None. |
+| v0.130.x and older read the key only from the old column, so UniFi cloud sync fails on an instance of those versions that still runs after the upgrade. | Stop every API and `worker` instance on v0.130.x or older before you upgrade. |
+| Going back to v0.133.0. | None. |
+| Going back to v0.131.x or v0.132.x. These versions replace a connection's only key with the old copy when the two differ. | Stop the API and `worker`, run the statement below, then start the older version. |
+| Going back to v0.130.x or older. | Restore the backup you took before the upgrade. The removed Microsoft sign-in columns above need that too, and the backup holds the old key copies. |
+
+Run this as the database owner. It clears the old copy wherever the connection has a key in the new table:
+
+```sql
+BEGIN;
+SELECT set_config('breeze.scope', 'system', true);
+UPDATE unifi_integrations i SET api_key_encrypted = NULL
+ WHERE EXISTS (SELECT 1 FROM unifi_integration_keys k WHERE k.integration_id = i.id);
+COMMIT;
+```
+
+### Unreleased: several API processes on one host (Beta)
+
+`deploy/docker-compose.multi-api.yml` is a new, optional Compose override that runs two to four API processes on one host. Without it nothing changes. See [Several API Processes](/deploy/several-api-processes/).
 
 ### Unreleased: the viewer's display picker is available to everyone
 

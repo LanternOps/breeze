@@ -183,8 +183,8 @@ line across.
 
 <BetaNote feature="ha_scale_out" detail="Running more than one worker replica is Beta." />
 
-<Aside type="caution" title="Run one API container">
-  More than one `api` replica is not supported yet. The shipped Compose files and proxy configuration run a single API, and a remote desktop, terminal or tunnel session connects only when the device and the technician reach the same API process. To add capacity, give the host more CPU and memory, move background jobs to the `worker` service, and scale the workers.
+<Aside type="caution" title="Do not scale the api service">
+  `--scale api=N` is not supported: a remote desktop, terminal or tunnel session connects only when the device and the technician reach the same API process, and the shipped proxy configuration sends traffic to one. To add capacity, give the host more CPU and memory, move background jobs to the `worker` service, and scale the workers. To run more than one API process, use the separate Compose override described in [Several API Processes](/deploy/several-api-processes/) (Beta).
 </Aside>
 
 From v0.128.0 the shipped Compose files no longer give the worker the fixed
@@ -206,6 +206,7 @@ reports the version you just deployed.
 
 ## Related
 
+- [Several API Processes](/deploy/several-api-processes/)
 - [Production Deployment](/deploy/production/)
 - [Environment Variables](/deploy/environment/)
 - [Monitoring Stack](/monitoring/stack/)

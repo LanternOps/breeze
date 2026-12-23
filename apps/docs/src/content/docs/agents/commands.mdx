@@ -1284,14 +1284,44 @@ The agent includes a user-mode helper process for operations that require user-s
 - Script execution as a specific user (`runAs`)
 - System tray icon updates (`tray_update`)
 
-Install the user helper:
+How it is installed depends on the operating system:
 
 <Tabs>
   <TabItem label="Linux">
+The agent sets this up itself (from agent 0.134.0). Each time its systemd service starts, it makes sure that the user service `breeze-agent-user` is installed for every user, and it enables that service when it first installs it. The helper then starts with each desktop session. Nothing has to be run by hand, and a helper that an administrator disabled stays disabled after agent updates. On a host where `install-linux.sh` added the autostart entry `/etc/xdg/autostart/breeze-agent-user.desktop`, that entry starts the helper instead.
+
+**Check it** in the signed-in user's desktop session:
+
 ```bash
-sudo make install-user-helper
-systemctl --user enable breeze-agent-user
+systemctl --user status breeze-agent-user
+systemctl --user is-active graphical-session.target
+id -nG    # must contain "breeze"
 ```
+
+The agent's log shows `user helper connected and authenticated` when the helper has reached it.
+
+**A manual step is still needed when:**
+
+| Situation | What to do |
+|---|---|
+| The agent is older than 0.134.0 | Update the agent. |
+| It is the user's first desktop session since the agent was installed | Sign out of every session and back in, or restart. The session has to start with the `breeze` group. |
+| `graphical-session.target` is not active, because the desktop does not start it | Run `systemctl --user start breeze-agent-user` in the session, or add the autostart entry below. |
+| There is no systemd user session (`systemctl --user` cannot connect to the bus) | Add the autostart entry below. |
+| The agent does not run as its systemd service, for example because it was started by hand | Add the autostart entry below. |
+| An administrator disabled the service | Run `sudo systemctl --global enable breeze-agent-user`. It starts at the next sign-in. |
+
+The autostart entry is a file at `/etc/xdg/autostart/breeze-agent-user.desktop`, which the desktop reads at sign-in:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Breeze Agent User Helper
+Exec=/usr/local/bin/breeze-agent user-helper
+NoDisplay=true
+```
+
+Use the entry or the user service, not both: with both, two helpers can start in one session. The agent does not install the service where the entry exists. If the service is already there, disable it with `systemctl --global disable breeze-agent-user`.
   </TabItem>
   <TabItem label="macOS">
 ```bash

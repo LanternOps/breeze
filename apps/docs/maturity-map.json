@@ -54,7 +54,10 @@
     "agent_update_policy": [{ "page": "reference/organizations-and-sites", "mode": "section" }],
     "agent_rollback": [{ "page": "agents/commands", "mode": "section" }],
     "org_service_principals": [{ "page": "reference/api-keys", "mode": "section" }],
-    "ha_scale_out": [{ "page": "deploy/worker-split", "mode": "section" }],
+    "ha_scale_out": [
+      { "page": "deploy/worker-split", "mode": "section" },
+      { "page": "deploy/several-api-processes", "mode": "sidebar" }
+    ],
     "extensions": [{ "page": "features/extensions", "mode": "sidebar" }]
   },
   "hidden": {
