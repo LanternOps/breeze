@@ -42,6 +42,8 @@ func TestNetns(t *testing.T) {
 		t.Run("pulled cable", netnsPulledCable)
 		t.Run("down and up at once", netnsFlap)
 		t.Run("another router without a link event", netnsSilentMove)
+		t.Run("fast move", func(t *testing.T) { netnsFastMove(t, true) })
+		t.Run("fast move by the reports alone", func(t *testing.T) { netnsFastMove(t, false) })
 		return
 	}
 	unavailable := t.Skipf
@@ -58,15 +60,20 @@ func TestNetns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(self, "-test.run=^TestNetns$", "-test.v", "-test.timeout=60s")
+	cmd := exec.Command(self, "-test.run=^TestNetns$", "-test.v", "-test.timeout=120s")
 	cmd.Env = append(os.Environ(), netnsChild+"=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET | syscall.CLONE_NEWNS}
 	out, err := cmd.CombinedOutput()
 	if errors.Is(err, syscall.EPERM) {
 		unavailable("no right to make a network namespace")
 	}
-	if err != nil || strings.Count(string(out), "--- PASS: TestNetns/") != 3 {
+	if err != nil || strings.Count(string(out), "--- PASS: TestNetns/") != 5 {
 		t.Fatalf("%v\n%s", err, out)
+	}
+	for line := range strings.Lines(string(out)) {
+		if strings.Contains(line, "smallest gap") {
+			t.Log(strings.TrimSpace(line))
+		}
 	}
 }
 
