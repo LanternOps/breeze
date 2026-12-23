@@ -20,6 +20,7 @@ vi.mock('../transports/webrtc', async (importOriginal) => ({
 import DesktopViewer from './DesktopViewer';
 
 let log: Log;
+const realSetTimeout = setTimeout;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -46,6 +47,7 @@ const LEFT = { index: 0, name: 'Left', width: 1920, height: 1080, isPrimary: tru
 /** The same size as LEFT: its frames cannot be told apart by their size. */
 const TWIN = { index: 1, name: 'Twin', width: 1920, height: 1080, isPrimary: false };
 const WIDE = { index: 2, name: 'Wide', width: 2560, height: 1440, isPrimary: false };
+const WIDE_TWIN = { index: 3, name: 'Wide twin', width: 2560, height: 1440, isPrimary: false };
 type Display = typeof LEFT;
 
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -84,7 +86,7 @@ async function session(overrides: Partial<RemoteDesktopHost> = {}) {
   };
   if (host.media) await act(async () => { peers[0].videoTrack(); });
   await connected(peers[0]);
-  await s.receive({ type: 'monitors', monitors: [LEFT, TWIN, WIDE] });
+  await s.receive({ type: 'monitors', monitors: [LEFT, TWIN, WIDE, WIDE_TWIN] });
   await s.receive({ type: 'input_capabilities', typeText: true, keyCodes: true });
   if (host.media) {
     await act(async () => { attached[0].markFirstFrame(); });
@@ -177,6 +179,32 @@ describe('a monitor switch in a browser host', () => {
     await advance(100);
     expect(sent()).toEqual([]);
     expect(line()).toBe(en.pasteStopped);
+  });
+
+  it.each([
+    ['Ctrl+V', async (s: { video(): Element }) => { fireEvent.keyDown(s.video(), { key: 'v', code: 'KeyV', ctrlKey: true }); }, en.pasteStopped],
+    ['Send clipboard', async () => {
+      await click(screen.getByTestId('clipboard-chip'));
+      await click(screen.getByTestId('clipboard-send-remote'));
+    }, en.clickWaitsForPicture],
+  ])('%s does not send a clipboard that was read before the switch', async (_what, start, text) => {
+    let read!: (text: string) => void;
+    const { host } = fakeHost();
+    const s = await session({ clipboard: { ...host.clipboard, readText: () => new Promise<string>((r) => { read = r; }) } });
+    await start(s);
+    await advance(10);
+    await s.choose(WIDE);
+    await act(async () => { read('secret'); });
+    // The content is hashed off the main thread, which fake timers do not wait for.
+    for (let i = 0; i < 100 && !line() && !sent().length; i++) {
+      await act(async () => { await new Promise<void>((r) => realSetTimeout(r, 5)); });
+    }
+    expect(sent()).toEqual([]);
+    expect(line()).toBe(text);
+    await s.answer(WIDE);
+    await s.frame(WIDE);
+    await advance(1_000);
+    expect(sent()).toEqual([]);
   });
 
   it('a frame of the new size that was shown before the answer opens it with the answer', async () => {
@@ -287,6 +315,34 @@ describe('a monitor switch in a browser host', () => {
     expect(count('control:switch_monitor')).toBe(2);
   });
 
+  it('of two switches a frame in the size of the second may be of the first', async () => {
+    const s = await session();
+    await s.choose(WIDE);
+    await s.choose(WIDE_TWIN, 1);
+    await s.frame(WIDE);
+    await s.answer(WIDE);
+    expect(await open(s)).toBe(false);
+    await s.answer(WIDE_TWIN);
+    await s.frame(WIDE);
+    expect(await open(s)).toBe(false);
+    await advance(300);
+    await s.frame(WIDE_TWIN);
+    expect(await open(s)).toBe(true);
+  });
+
+  it('a late frame in the size of the old monitor waits longer when another size was announced', async () => {
+    const s = await session();
+    await s.choose(WIDE);
+    await s.answer(WIDE);
+    await advance(900);
+    await s.frame(LEFT);
+    expect(await open(s)).toBe(false);
+    // The stream may have another size than announced: no dead end.
+    await advance(200);
+    await s.frame(LEFT);
+    expect(await open(s)).toBe(true);
+  });
+
   it('there and back at once is not taken for a switch that failed', async () => {
     const s = await session();
     await s.choose(WIDE);
@@ -325,9 +381,29 @@ describe('a monitor switch in a browser host', () => {
     expect(await open(s)).toBe(true);
   });
 
+  it('releases what is held when the agent moves to another monitor by itself', async () => {
+    const s = await session();
+    press(s.video(), 'a');
+    log.length = 0;
+    await s.answer(WIDE);
+    expect(sent()).toEqual(['input:key_up']);
+    expect(await open(s)).toBe(false);
+  });
+
   it('the agent naming the monitor that is on the screen closes nothing', async () => {
     const s = await session();
     await s.answer(LEFT);
+    expect(await open(s)).toBe(true);
+  });
+
+  it('the old monitor moving during the switch is no answer', async () => {
+    const s = await session();
+    await s.choose(WIDE);
+    await s.answer(LEFT, 'origin_change');
+    await s.frame(LEFT);
+    expect(await open(s)).toBe(false);
+    await s.answer(WIDE);
+    await s.frame(WIDE);
     expect(await open(s)).toBe(true);
   });
 
@@ -363,6 +439,24 @@ describe('a monitor switch in a browser host', () => {
     expect(await open(s)).toBe(true);
     await advance(6_000);
     expect(line()).toBeNull();
+  });
+
+  it('a late answer on the old connection does not close the new one', async () => {
+    const s = await session();
+    await act(async () => {
+      // React does not render inside one act(), so the old channel is still listened to.
+      s.peer.callbacks.onDisconnected();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(s.peers).toHaveLength(2);
+      s.peers[1].videoTrack();
+      const before = log.length;
+      s.peer.control.receive({ type: 'monitor_switched', index: 2, width: WIDE.width, height: WIDE.height });
+      // It did run: it still asks for a keyframe after a switch.
+      expect(log.slice(before)).toContain('control:request_keyframe');
+    });
+    await connected(s.peers[1]);
+    await act(async () => { s.attached[s.attached.length - 1]!.markFirstFrame(); });
+    expect(await open(s)).toBe(true);
   });
 
   it('with the control channel down nothing is asked for and input stays as it was', async () => {

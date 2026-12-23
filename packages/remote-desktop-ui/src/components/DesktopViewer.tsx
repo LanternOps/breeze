@@ -2948,9 +2948,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     }
     const target = activeClipboard();
     if (!target) return;
-    const outcome = await target.sendLocalClipboard();
+    const closures = inputClosuresRef.current;
+    const outcome = await target.sendLocalClipboard(() => closures === inputClosuresRef.current);
     if (tornDownRef.current) return;
-    if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'send', strings));
+    if (outcome.result === 'stopped') setPasteNotice(strings.clickWaitsForPicture);
+    else if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'send', strings));
     else if (outcome.result === 'empty') setPasteNotice(strings.clipboardEmpty);
   }, [activeClipboard, inputBlocked, strings]);
 
@@ -3104,9 +3106,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         );
       }
       const closures = inputClosuresRef.current;
+      const maySend = () => closures === inputClosuresRef.current;
+      const sayStopped = () => { if (expectsInput()) warnAboutPaste(strings.pasteStopped); };
       const dispatchPaste = () => {
-        if (closures !== inputClosuresRef.current) {
-          if (expectsInput()) warnAboutPaste(strings.pasteStopped);
+        if (!maySend()) {
+          sayStopped();
           return;
         }
         // capsLock is captured from the original event: this dispatches after
@@ -3135,8 +3139,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         dispatchPaste();
         return;
       }
-      void sync.pasteTransaction(dispatchPaste).then((outcome) => {
+      void sync.pasteTransaction(dispatchPaste, maySend).then((outcome) => {
         if (tornDownRef.current) return;
+        if (outcome.result === 'stopped') sayStopped();
         if (outcome.result === 'failed') warnAboutPaste(clipboardFailureMessage(outcome.reason, 'paste', strings));
       });
       return;

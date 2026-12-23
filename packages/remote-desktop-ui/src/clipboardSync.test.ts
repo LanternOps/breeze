@@ -414,6 +414,22 @@ describe('ClipboardSync paste transaction', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it('an empty clipboard is no refusal when only the image read is refused', async () => {
+    const { sync, io } = setup({ local: { text: null } });
+    io.readImagePng.mockRejectedValue(new ClipboardReadRefusedError());
+    expect(await sync.pasteTransaction(() => {})).toEqual({ result: 'failed', reason: 'unreadable' });
+    expect(await sync.sendLocalClipboard()).toEqual({ result: 'empty' });
+  });
+
+  it('stops between two chunks once the content may not be sent any more', async () => {
+    const { channel, sync } = setup({ local: { text: 'large '.repeat(100_000) } });
+    const chunks = () => channel.sent.filter((s) => JSON.parse(s).type === 'chunk').length;
+    const dispatch = vi.fn();
+    expect(await sync.pasteTransaction(dispatch, () => chunks() < 3)).toEqual({ result: 'stopped' });
+    expect(chunks()).toBe(3);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it('serializes pastes: the second push waits for the first keystroke', async () => {
     const { channel, sync, io } = setup({ local: { text: 'one' } });
     autoAck(channel);

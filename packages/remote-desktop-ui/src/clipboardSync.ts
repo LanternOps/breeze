@@ -135,8 +135,10 @@ export interface ClipboardSyncState {
  * 'refused': the browser does not let the page read it (ClipboardReadRefusedError).
  */
 export type PushFailure = 'too-large' | 'send-failed' | 'no-ack' | 'closed' | 'disabled' | 'unreadable' | 'refused';
-export type PasteOutcome = { result: 'pasted' } | { result: 'failed'; reason: PushFailure };
+export type PasteOutcome = { result: 'pasted' } | { result: 'stopped' } | { result: 'failed'; reason: PushFailure };
 export type SendOutcome =
+  /** The caller said that the content may not be sent any more. */
+  | { result: 'stopped' }
   | { result: 'sent'; bytes: number }
   | { result: 'empty' }
   | { result: 'failed'; reason: PushFailure };
@@ -155,6 +157,7 @@ export interface ClipboardSyncOptions {
 
 type AckOutcome = 'ack' | 'timeout' | 'closed';
 
+class TransferStoppedError extends Error {}
 class ChannelClosedError extends Error {
   constructor() { super('clipboard channel closed'); }
 }
@@ -569,31 +572,34 @@ export class ClipboardSync {
     }
   }
 
-  private async sendChunked(json: string): Promise<void> {
+  private async sendChunked(json: string, maySend: () => boolean): Promise<void> {
     const frames = encodeChunks(newTransferId(), textEncoder.encode(json));
     for (const frame of frames) {
       await this.waitForBuffer(CLIPBOARD_BUFFER_HIGH_WATER);
+      // The agent drops the pieces it has when the next transfer starts.
+      if (!maySend()) throw new TransferStoppedError();
       this.channel.send(frame);
     }
   }
 
-  /** `onRefused` is called when the browser did not allow a read. */
+  /**
+   * `onRefused` is called when the browser did not allow reading. The text read
+   * tells: one that is allowed but finds nothing can be followed by a refused
+   * image read, because each may need a click of its own.
+   */
   private async readLocal(onRefused?: () => void): Promise<ClipItem | null> {
-    const noteFailure = (what: string, err: unknown) => {
-      if (err instanceof ClipboardReadRefusedError) onRefused?.();
-      console.warn(`[clipboard] local ${what} read failed:`, err);
-    };
     try {
       const text = await this.io.readText();
       if (text) return { type: 'text', text };
     } catch (err) {
-      noteFailure('text', err);
+      if (err instanceof ClipboardReadRefusedError) onRefused?.();
+      console.warn('[clipboard] local text read failed:', err);
     }
     try {
       const png = await this.io.readImagePng();
       if (png && png.length > 0) return { type: 'image', image: png, format: 'png' };
     } catch (err) {
-      noteFailure('image', err);
+      console.warn('[clipboard] local image read failed:', err);
     }
     return null;
   }
@@ -602,7 +608,7 @@ export class ClipboardSync {
    * Sends one local item. With an agent that sent status the result is only
    * 'ok' once the agent acked it as applied; with an older agent, once sent.
    */
-  private async push(item: ClipItem, fp: string): Promise<'ok' | PushFailure> {
+  private async push(item: ClipItem, fp: string, maySend: () => boolean): Promise<'ok' | 'stopped' | PushFailure> {
     const status = this.status;
     const bytes = itemBytes(item);
     if (bytes > (item.type === 'text' ? status?.maxTextBytes ?? MAX_TEXT_BYTES : status?.maxImageBytes ?? MAX_IMAGE_BYTES)) {
@@ -615,12 +621,14 @@ export class ClipboardSync {
     const chunk = status?.chunked === true && jsonBytes > CHUNK_FRAME_MAX_BYTES;
     if (chunk ? jsonBytes > MAX_ASSEMBLED_BYTES : jsonBytes > LEGACY_MAX_MESSAGE_BYTES) return 'too-large';
 
+    if (!maySend()) return 'stopped';
     const ack = this.expectAck(fp);
     try {
-      if (chunk) await this.sendChunked(json);
+      if (chunk) await this.sendChunked(json, maySend);
       else this.channel.send(json);
     } catch (err) {
       ack.cancel();
+      if (err instanceof TransferStoppedError) return 'stopped';
       if (err instanceof ChannelClosedError) return 'closed';
       // Throws when the channel is closing, or when the payload exceeds the
       // SCTP max message size.
@@ -667,8 +675,11 @@ export class ClipboardSync {
    * pasted as it is. A local clipboard with nothing readable cancels the
    * keystroke: dispatching it would silently paste the remote's clipboard
    * instead of what the operator copied.
+   *
+   * `maySend` is asked again before each send: reading the clipboard can wait
+   * for a prompt of the browser.
    */
-  pasteTransaction(dispatch: () => void): Promise<PasteOutcome> {
+  pasteTransaction(dispatch: () => void, maySend: () => boolean = () => true): Promise<PasteOutcome> {
     return this.enqueue(async () => {
       const status = this.status;
       if (this.closed || this.channel.readyState !== 'open') {
@@ -708,7 +719,8 @@ export class ClipboardSync {
         dispatch();
         return { result: 'pasted' } as const;
       }
-      const res = await this.push(item, fp);
+      const res = await this.push(item, fp, maySend);
+      if (res === 'stopped') return { result: 'stopped' } as const;
       if (res !== 'ok') return { result: 'failed', reason: res } as const;
       if (status && this.closed) return { result: 'failed', reason: 'closed' } as const;
       if (!status && this.channel.readyState !== 'open') {
@@ -752,7 +764,7 @@ export class ClipboardSync {
   }
 
   /** "Send clipboard to remote": pushes the local clipboard with no keystroke. */
-  sendLocalClipboard(): Promise<SendOutcome> {
+  sendLocalClipboard(maySend: () => boolean = () => true): Promise<SendOutcome> {
     return this.enqueue(async () => {
       if (this.closed || this.channel.readyState !== 'open') return { result: 'failed', reason: 'closed' } as const;
       if (this.status && !this.status.viewerToHost) return { result: 'failed', reason: 'disabled' } as const;
@@ -760,7 +772,8 @@ export class ClipboardSync {
       const item = await this.readLocal(() => { refused = true; });
       if (!item && refused) return { result: 'failed', reason: 'refused' } as const;
       if (!item) return { result: 'empty' } as const;
-      const res = await this.push(item, await fingerprintItem(item));
+      const res = await this.push(item, await fingerprintItem(item), maySend);
+      if (res === 'stopped') return { result: 'stopped' } as const;
       if (res !== 'ok') return { result: 'failed', reason: res } as const;
       return { result: 'sent', bytes: itemBytes(item) } as const;
     });

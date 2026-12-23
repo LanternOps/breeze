@@ -11,7 +11,9 @@ import type { PresentedFrame } from './host';
  * frame counts as new only when
  *
  * - it has the announced size, and the old monitor's frames had another; or
- * - it arrived SWITCH_SETTLE_MS after the message, when no old one is left.
+ * - it arrived SWITCH_SETTLE_MS after the message, when no old one should be
+ *   left. A frame that still has the old size although another one was announced
+ *   waits as long as one without a time of arrival.
  */
 export const SWITCH_SETTLE_MS = 250;
 /**
@@ -97,7 +99,7 @@ export class MonitorSwitchHold {
     this.lastFrame = { width: frame.width, height: frame.height };
     const { wait } = this;
     if (!wait?.answer || wait.unanswered > 0) return;
-    if (wait.moves === 0 || this.hasNewSize(frame, wait) || isSettled(frame, wait.answer.at)) this.finish(wait);
+    if (wait.moves === 0 || this.hasNewSize(frame, wait) || this.isSettled(frame, wait)) this.finish(wait);
   }
 
   private begin(): Wait {
@@ -120,6 +122,16 @@ export class MonitorSwitchHold {
       && sameSize(frame, answer.size) && !oldSizes.some((old) => sameSize(old, frame));
   }
 
+  private isSettled(frame: PresentedFrame, { oldSizes, answer }: Wait): boolean {
+    if (!answer) return false;
+    const { receivedAt, presentedAt } = frame;
+    const looksOld = !!answer.size && !sameSize(frame, answer.size) && oldSizes.some((old) => sameSize(old, frame));
+    // A frame cannot arrive after it was shown: such a time is on another clock.
+    return receivedAt !== undefined && receivedAt <= presentedAt && !looksOld
+      ? receivedAt >= answer.at + SWITCH_SETTLE_MS
+      : presentedAt >= answer.at + SWITCH_SETTLE_SHOWN_MS;
+  }
+
   private finish({ answer }: Wait): void {
     if (answer) {
       this.monitor = answer.index;
@@ -127,11 +139,4 @@ export class MonitorSwitchHold {
     }
     this.wait = null;
   }
-}
-
-function isSettled({ receivedAt, presentedAt }: PresentedFrame, answeredAt: number): boolean {
-  // A frame cannot arrive after it was shown: such a time is on another clock.
-  return receivedAt !== undefined && receivedAt <= presentedAt
-    ? receivedAt >= answeredAt + SWITCH_SETTLE_MS
-    : presentedAt >= answeredAt + SWITCH_SETTLE_SHOWN_MS;
 }
