@@ -118,14 +118,14 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
     // organizations nothing else tells the server which one is meant.
     const url = item.orgId ? `/software/catalog/${item.id}?orgId=${item.orgId}` : `/software/catalog/${item.id}`;
     try {
-      const saved = await runAction<{ data: Record<string, unknown> }>({
+      const saved = await runAction<{ data?: Record<string, unknown> }>({
         request: () => fetchWithAuth(url, { method: "PATCH", body: JSON.stringify(changes) }),
         errorFallback: failed,
         successMessage: t("software.editPackageDialog.saved", { name: form.name.trim() }),
         suppressErrorToast: isUnknownOutcome,
-        parseSuccess: requireApiAnswer,
+        parseSuccess: (data) => requireApiAnswer(data) as { data?: Record<string, unknown> },
       });
-      onSaved(item.id, { ...item, ...changes, ...saved?.data });
+      onSaved(item.id, { ...item, ...changes, ...saved.data });
     } catch (err) {
       const gone = err instanceof ActionError && err.status === 404;
       if (reportActionError(err, failed) || gone) onStale();
