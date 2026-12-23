@@ -124,7 +124,8 @@ const CATEGORY_CONFIG: Record<
   alerts: {
     label: 'Alerts',
     icon: Bell,
-    baseHref: '/alerts'
+    baseHref: '/alerts',
+    detailHref: (id) => `/alerts/${id}`
   },
   tickets: {
     label: 'Tickets',

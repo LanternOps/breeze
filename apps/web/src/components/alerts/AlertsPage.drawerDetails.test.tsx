@@ -51,7 +51,7 @@ describe('AlertsPage drawer data (#9623, #9624)', () => {
     h.mode = mode;
     route({ id: ID, notifications: [] });
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByText('High CPU on SRV-01'));
+    fireEvent.click((await screen.findByText('High CPU on SRV-01')).closest('tr')!);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByTestId('alert-create-ticket-button')).toBeNull();
     expect(fetchMock.mock.calls.some(([u]) => String(u) === `/alerts/${ID}/tickets`)).toBe(false);
@@ -66,7 +66,7 @@ describe('AlertsPage drawer data (#9623, #9624)', () => {
       ],
     });
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByText('High CPU on SRV-01'));
+    fireEvent.click((await screen.findByText('High CPU on SRV-01')).closest('tr')!);
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Notifications Sent')).toBeInTheDocument();
     expect(within(dialog).getByText('Ops Slack')).toBeInTheDocument();
@@ -77,17 +77,17 @@ describe('AlertsPage drawer data (#9623, #9624)', () => {
   it('shows a link to the already-linked open ticket instead of Create ticket', async () => {
     route({ id: ID, notifications: [] }, { data: [{ id: 't1', internalNumber: 'TKT-7', subject: 's', status: 'open' }] });
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByText('High CPU on SRV-01'));
+    fireEvent.click((await screen.findByText('High CPU on SRV-01')).closest('tr')!);
     const dialog = await screen.findByRole('dialog');
     const link = await within(dialog).findByTestId('alert-view-ticket');
-    expect(link).toHaveAttribute('href', '/tickets#TKT-7');
+    expect(link).toHaveAttribute('href', '/tickets/t1');
     expect(within(dialog).queryByTestId('alert-create-ticket-button')).toBeNull();
   });
 
   it('treats a failed linked-tickets lookup as unknown and warns in the dialog', async () => {
     route({ id: ID, notifications: [] }, json({ error: 'x' }, false, 500));
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByText('High CPU on SRV-01'));
+    fireEvent.click((await screen.findByText('High CPU on SRV-01')).closest('tr')!);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(await within(dialog).findByTestId('alert-create-ticket-button'));
     expect(await screen.findByTestId('alert-ticket-duplicate-check-failed')).toBeInTheDocument();
@@ -99,7 +99,7 @@ it('renders workload list and drawer subjects without device links or filters', 
   const workload = { ...row, deviceId: null, deviceName: null, title: '{{device}} failed', ownerKind: 'backup_workload', subjectName: 'Microsoft 365 mail backup · Example organization', context: { source: 'metric_anomaly', metricName: 'cpu' } };
   route({ ...workload, notifications: [] }, { data: [] }, workload);
   const { container } = render(<AlertsPage />);
-  fireEvent.click(await screen.findByText(`${workload.subjectName} failed`));
+  fireEvent.click((await screen.findByText(`${workload.subjectName} failed`)).closest('tr')!);
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup');
   expect(screen.queryByTestId('device-filter-stub')).toBeNull();
