@@ -169,18 +169,47 @@ describe('get_security_compliance', () => {
     expect(out.summary).toMatchObject({ total: 2, enabled: 1, unknown: 1 });
   });
 
-  it('password_policy: a device with no security report adds nothing to commonFailures; every other number is unchanged (#13852)', async () => {
+  it('password_policy: the percentage is null when no device was measured', async () => {
+    h.listStatusRows.mockResolvedValue([statusRow(DEV, { hasStatusRow: true, passwordPolicySummary: null })]);
+    const out = await run('get_security_compliance', { view: 'password_policy' });
+    expect(out.summary).toMatchObject({ total: 1, unknown: 1, compliancePercent: null });
+  });
+
+  it('password_policy: a device with no security report is not reported, never non-compliant (#13852)', async () => {
     h.listStatusRows.mockResolvedValue([
       statusRow(DEV, { hasStatusRow: false, passwordPolicySummary: null }),
       statusRow(DEV2, { hasStatusRow: true, passwordPolicySummary: { checks: [{ rule: 'Minimum length', key: 'min_length', pass: false }, { rule: 'Complexity', key: 'complexity', pass: true }] } }),
     ]);
     const out = await run('get_security_compliance', { view: 'password_policy' });
     expect(out.summary).toEqual({
-      total: 2, compliant: 0, nonCompliant: 2, compliancePercent: 0,
+      total: 2, compliant: 0, nonCompliant: 1, unknown: 0, notReported: 1, compliancePercent: 0,
       commonFailures: [{ rule: 'Minimum length', count: 1 }],
     });
+    const only = await run('get_security_compliance', { view: 'password_policy', filter: 'not_reported' });
+    expect((only.devices as Array<{ deviceId: string }>).map((d) => d.deviceId)).toEqual([DEV]);
     // The device still lists its (unknown) checks: only the failures summary leaves it out.
     expect((out.devices as Array<{ deviceId: string; checks: unknown[] }>).find((d) => d.deviceId === DEV)!.checks).toHaveLength(5);
+  });
+
+  it('encryption: a state nobody read is unknown and a device with no report is not_reported, neither unencrypted', async () => {
+    h.listStatusRows.mockResolvedValue([statusRow(DEV, { encryptionStatus: 'unknown', hasStatusRow: false }), statusRow(DEV2, { encryptionStatus: 'unknown', hasStatusRow: true })]);
+    h.select.mockImplementationOnce(() => chain([]));
+    const out = await run('get_security_compliance', { view: 'encryption' });
+    expect(out.summary).toMatchObject({ total: 2, unencrypted: 0, unknown: 1, notReported: 1 });
+    expect((out.devices as Array<{ encryptionStatus: string }>).map((d) => d.encryptionStatus)).toEqual(['not_reported', 'unknown']);
+  });
+
+  it('admin_audit: a device that never sent its administrators is not reported, never without issues', async () => {
+    h.listStatusRows.mockResolvedValue([statusRow(DEV, { localAdminSummary: null }), statusRow(DEV2, { localAdminSummary: { accounts: [] } })]);
+    const ids = async (filter?: string) => {
+      const out = await run('get_security_compliance', { view: 'admin_audit', ...(filter ? { filter } : {}) });
+      return { out, ids: (out.devices as Array<{ deviceId: string; reported: boolean }>).map((d) => [d.deviceId, d.reported]) };
+    };
+    const all = await ids();
+    expect(all.ids).toEqual([[DEV, false], [DEV2, true]]);
+    expect(all.out.summary).toMatchObject({ totalDevices: 2, devicesWithIssues: 0, notReported: 1 });
+    expect((await ids('no_issues')).ids).toEqual([[DEV2, true]]);
+    expect((await ids('not_reported')).ids).toEqual([[DEV, false]]);
   });
 
   it('applies the exact-device axis before paging and counting', async () => {
@@ -213,6 +242,16 @@ describe('manage_security_recommendations', () => {
     expect((await run('manage_security_recommendations', { action: 'list' }, deviceBound())).code).toBe('ACCESS_DENIED');
     expect((await run('manage_security_recommendations', { action: 'dismiss', recommendationId: 'rec-enable-av' }, siteRestricted())).code).toBe('ACCESS_DENIED');
     expect(h.insert).not.toHaveBeenCalled();
+  });
+
+  it('list: devices with no data are their own number, per recommendation, per category and overall', async () => {
+    h.buildRecs.mockResolvedValue({
+      recommendations: [{ id: 'rec-enable-firewall', category: 'firewall', priority: 'high', affectedDevices: 1, noDataDevices: 2 }],
+      noData: { devices: 3, categories: [{ category: 'firewall', devices: 2 }, { category: 'encryption', devices: 3 }] },
+    });
+    const out = await run('manage_security_recommendations', { action: 'list' });
+    expect(out.recommendations).toMatchObject([{ affectedDevices: 1, noDataDevices: 2 }]);
+    expect(out.summary).toMatchObject({ noDataDevices: 3, noData: [{ category: 'firewall', devices: 2 }, { category: 'encryption', devices: 3 }] });
   });
 
   it('an unknown recommendation is not found and writes nothing', async () => {

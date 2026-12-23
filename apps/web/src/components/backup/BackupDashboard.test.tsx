@@ -445,11 +445,139 @@ describe('BackupDashboard usage history chart', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Run backups/i }));
 
-    await waitFor(() =>
-      expect(
-        screen.getByText(/Started 1 backup job\. 2 skipped \(already running\)\. 3 skipped \(offline\)\. 1 failed to dispatch/i)
-      ).toBeTruthy()
-    );
+    const result = await screen.findByTestId('backup-run-all-result');
+    expect(result).toHaveTextContent('1 backup job started.');
+    expect(result).toHaveTextContent('A backup is already running (2)');
+    expect(result).toHaveTextContent('Device offline (3)');
+    expect(result).toHaveTextContent('The job could not be sent to the device (1)');
+    expect(result).toHaveAttribute('data-tone', 'warning');
+  });
+
+  const serveRunAll = (result: Record<string, unknown>, ok = true) =>
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') return makeJsonResponse({ data: { stats: [], attentionItems: [] } });
+      if (url === '/backup/usage-history?days=14') return makeJsonResponse({ data: { points: [] } });
+      if (url === '/backup/jobs/run-all/preview') return makeJsonResponse({ data: { deviceCount: 2, alreadyRunning: 0, offline: 0 } });
+      if (url === '/backup/jobs/run-all') return makeJsonResponse(ok ? { data: result } : result, ok, ok ? 201 : 400);
+      return makeJsonResponse({}, false, 404);
+    });
+  const runAll = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /Run all backups/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Run backups/i }));
+  };
+
+  it('is not green when no backup started, and names the devices with the reason (F21)', async () => {
+    serveRunAll({
+      created: 0,
+      notStarted: [
+        { deviceId: 'd-1', deviceName: 'Alpha', reason: 'create_failed' },
+        { deviceId: 'd-2', deviceName: 'Beta', reason: 'broken_profile' },
+      ],
+    });
+    render(<BackupDashboard />);
+    await runAll();
+    const result = await screen.findByTestId('backup-run-all-result');
+    expect(result).toHaveAttribute('data-tone', 'destructive');
+    expect(result).toHaveTextContent('No backup job was started.');
+    expect(result).toHaveTextContent('Breeze could not create the job (1) – Alpha');
+    expect(result).toHaveTextContent('The backup profile has no usable data source (1) – Beta');
+  });
+
+  it('is green when every backup started (F21)', async () => {
+    serveRunAll({ created: 2, notStarted: [] });
+    render(<BackupDashboard />);
+    await runAll();
+    const result = await screen.findByTestId('backup-run-all-result');
+    expect(result).toHaveAttribute('data-tone', 'success');
+    expect(result).toHaveTextContent('2 backup jobs started.');
+  });
+
+  const serveOverview = (overview: Record<string, unknown>) =>
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') return makeJsonResponse({ data: overview });
+      if (url === '/backup/usage-history?days=14') return makeJsonResponse({ data: { points: [] } });
+      return makeJsonResponse({}, false, 404);
+    });
+
+  it('does not say all is well when the overdue and attention lists could not be worked out (F1)', async () => {
+    serveOverview({
+      overdueDevices: [], overdueError: true, attentionItems: [], attentionError: true,
+      coverage: { protectedDevices: 0 }, totals: { jobs: 4, snapshots: 2 },
+    });
+    render(<BackupDashboard />);
+    const overdue = await screen.findByTestId('backup-overdue-unknown');
+    expect(overdue).toHaveTextContent('could not check which devices are overdue');
+    expect(screen.getByTestId('backup-attention-unknown')).toHaveTextContent('could not check for backup problems');
+    expect(screen.queryByText(/Nothing overdue/)).toBeNull();
+    expect(screen.queryByText(/Backup health looks good/)).toBeNull();
+    // The number of protected devices comes from the same failed reads.
+    expect(screen.getByTestId('backup-stat-devices_covered')).toHaveTextContent('--');
+
+    const before = fetchWithAuthMock.mock.calls.length;
+    fireEvent.click(within(overdue).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('keeps the items it has and says the list may be short when only some checks failed (F1)', async () => {
+    serveOverview({
+      overdueDevices: [], overdueError: false, attentionError: true,
+      attentionItems: [{ id: 'a', title: 'Alpha: latest backup failed', severity: 'warning' }],
+    });
+    render(<BackupDashboard />);
+    expect(await screen.findByText('Alpha: latest backup failed')).toBeTruthy();
+    expect(screen.getByTestId('backup-attention-partial')).toHaveTextContent('There may be more problems');
+    expect(screen.getByText(/Nothing overdue/)).toBeTruthy();
+  });
+
+  it('still says all is well when both lists were worked out and are empty', async () => {
+    serveOverview({ overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false });
+    render(<BackupDashboard />);
+    expect(await screen.findByText(/Nothing overdue/)).toBeTruthy();
+    expect(screen.getByText(/Backup health looks good/)).toBeTruthy();
+  });
+
+  it('shows no success rate, not 0%, when nothing finished in 24 hours (F22)', async () => {
+    serveOverview({ jobsLast24h: { completed: 0, failed: 0, partial: 0, running: 1, queued: 0 } });
+    render(<BackupDashboard />);
+    const tile = await screen.findByTestId('backup-stat-success_rate');
+    expect(tile).toHaveTextContent('--');
+    expect(tile).not.toHaveTextContent('0%');
+  });
+
+  it('names the devices that "Run all" would leave out, with the reason, when none is eligible', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/jobs/run-all/preview') {
+        return makeJsonResponse({ data: { deviceCount: 0, deviceIds: [], alreadyRunning: 0, offline: 0, leftOut: [
+          { deviceId: 'd1', deviceName: 'Alpha', reason: 'no_config' }, { deviceId: 'd2', deviceName: 'Beta', reason: 'no_config' },
+        ] } });
+      }
+      return makeJsonResponse({ data: url === '/backup/dashboard' ? { overdueDevices: [], attentionItems: [] } : { points: [] } });
+    });
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run all backups/i }));
+    expect(await screen.findByTestId('backup-run-all-left-out')).toHaveTextContent('No backup destination is set (2) – Alpha, Beta');
+    expect(screen.queryByRole('button', { name: /^Run backups$/i })).toBeNull();
+  });
+
+  it('says how many overdue devices were not started, also those that are not listed', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({ data: { attentionItems: [], overdueDevices: [{ id: 'd1', name: 'Alpha' }, { id: 'd2', name: 'Beta' }], overdueTotal: 34 } });
+      }
+      if (url === '/backup/jobs/run/d1') return makeJsonResponse({ id: 'j', jobCount: 3 }, true, 201);
+      if (url === '/backup/jobs/run/d2') return makeJsonResponse({ code: 'offline' }, false, 409);
+      return makeJsonResponse({ data: { points: [] } });
+    });
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
+    const result = await screen.findByTestId('backup-run-overdue-result');
+    expect(result).toHaveTextContent('33 overdue devices were not started.');
+    expect(result).toHaveTextContent('32 of them are not in the list on this page');
+    expect(result).toHaveAttribute('data-tone', 'warning');
   });
 
   it('runs overdue backups from the overview card', async () => {
@@ -478,11 +606,11 @@ describe('BackupDashboard usage history chart', () => {
       }
 
       if (url === '/backup/jobs/run/device-1' && method === 'POST') {
-        return makeJsonResponse({ id: 'job-1' }, true, 201);
+        return makeJsonResponse({ id: 'job-1', jobCount: 3 }, true, 201);
       }
 
       if (url === '/backup/jobs/run/device-2' && method === 'POST') {
-        return makeJsonResponse({ error: 'A backup job is already pending or running for this device' }, false, 409);
+        return makeJsonResponse({ code: 'already_running', error: 'A backup job is already pending or running for this device' }, false, 409);
       }
 
       if (url === '/backup/jobs/run/device-3' && method === 'POST') {
@@ -497,13 +625,72 @@ describe('BackupDashboard usage history chart', () => {
     const runOverdueButton = await screen.findByRole('button', { name: /Run overdue backups/i });
     fireEvent.click(runOverdueButton);
 
-    await waitFor(() =>
-      expect(screen.getByText(/Started 1 overdue backup job\. 1 skipped\. 1 failed/i)).toBeTruthy()
-    );
+    const result = await screen.findByTestId('backup-run-overdue-result');
+    expect(result).toHaveAttribute('data-tone', 'warning');
+    expect(result).toHaveTextContent('3 backup jobs started.');
+    expect(result).toHaveTextContent('A backup is already running (1) – Beta');
+    expect(result).toHaveTextContent('Dispatch failed (1) – Gamma');
 
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST' });
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-2', { method: 'POST' });
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-3', { method: 'POST' });
+  });
+
+  it('keeps what an overdue run started when a later request breaks off (F21)', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({ data: { overdueDevices: [{ id: 'device-1', name: 'Alpha' }, { id: 'device-2', name: 'Beta' }] } });
+      }
+      if (url === '/backup/jobs/run/device-1') return makeJsonResponse({ id: 'job-1' }, true, 201);
+      if (url === '/backup/jobs/run/device-2') throw new Error('Failed to fetch');
+      return makeJsonResponse({ data: { points: [] } });
+    });
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
+    const result = await screen.findByTestId('backup-run-overdue-result');
+    expect(result).toHaveTextContent('1 backup job started.');
+    expect(result).toHaveTextContent('The request failed (1) – Beta');
+  });
+
+  it('counts the jobs that did start on a device whose seed series is not due, and calls a running backup no failure', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({ data: { overdueDevices: [{ id: 'device-1', name: 'Alpha' }, { id: 'device-2', name: 'Beta' }] } });
+      }
+      if (url === '/backup/jobs/run/device-1') return makeJsonResponse({ code: 'seed_not_due', error: 'x', jobIds: ['j1', 'j2'] }, false, 409);
+      if (url === '/backup/jobs/run/device-2') return makeJsonResponse({ code: 'already_running', error: 'x' }, false, 409);
+      return makeJsonResponse({ data: { points: [] } });
+    });
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
+    const result = await screen.findByTestId('backup-run-overdue-result');
+    expect(result).toHaveTextContent('2 backup jobs started.');
+    expect(result).not.toHaveTextContent('Alpha');
+    expect(result).toHaveAttribute('data-tone', 'success');
+  });
+
+  it('takes back "all is well" when a later refresh fails (F1)', async () => {
+    let broken = false;
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return broken ? makeJsonResponse({}, false) : makeJsonResponse({ data: { totals: { jobs: 1 }, overdueDevices: [], attentionItems: [] } });
+      }
+      if (url === '/backup/jobs/run-all/preview') return makeJsonResponse({ data: { deviceCount: 1, alreadyRunning: 0, offline: 0 } });
+      if (url === '/backup/jobs/run-all') { broken = true; return makeJsonResponse({ data: { created: 1, notStarted: [] } }, true, 201); }
+      return makeJsonResponse({ data: { points: [] } });
+    });
+    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
+    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) { this.removeAttribute('open'); });
+    render(<BackupDashboard />);
+    expect(await screen.findByText(/Nothing overdue/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Run all backups/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Run backups$/i }));
+    expect(await screen.findByTestId('backup-overdue-unknown')).toBeTruthy();
+    expect(screen.getByTestId('backup-attention-unknown')).toBeTruthy();
+    expect(screen.queryByText(/Nothing overdue/)).toBeNull();
   });
 
   it('counts partial jobs in the 24h success-rate denominator but not the numerator', async () => {

@@ -454,27 +454,44 @@ async function resolveAttentionItems(
  */
 const OVERDUE_MAX_ITEMS = 20;
 
+type OverdueDevice = { id: string; name: string; lastBackup: string | null; seeding?: boolean };
+
 async function resolveOverdueDevices(
   orgId: string,
   assignedDeviceIds: string[],
   nameByDeviceId: ReadonlyMap<string, string>,
-): Promise<Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }>> {
-  if (assignedDeviceIds.length === 0) return [];
+): Promise<{ devices: OverdueDevice[]; total: number }> {
+  if (assignedDeviceIds.length === 0) return { devices: [], total: 0 };
   const firstParty = await getFirstPartyCoverageForDevices(orgId, assignedDeviceIds);
   const provider = await getProviderCoverageForDevices(orgId, assignedDeviceIds);
-  const overdue: Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }> = [];
+  const overdue: OverdueDevice[] = [];
+  // The list is cut; the total is what the page says beside it.
+  let total = 0;
   for (const deviceId of assignedDeviceIds) {
     if (firstParty.get(deviceId)?.covered) continue;
     if (provider.get(deviceId)?.covered) continue;
+    total += 1;
+    if (overdue.length >= OVERDUE_MAX_ITEMS) continue;
     overdue.push({
       id: deviceId,
       name: nameByDeviceId.get(deviceId) ?? deviceId.slice(0, 8),
       ...(firstParty.get(deviceId)?.seeding ? { seeding: true } : {}),
       lastBackup: firstParty.get(deviceId)?.lastSuccessAt ?? null,
     });
-    if (overdue.length >= OVERDUE_MAX_ITEMS) break;
   }
-  return overdue;
+
+  // The names passed in come from the few most recent jobs, and an overdue
+  // device is rarely one of them.
+  const unnamed = overdue.filter((d) => !nameByDeviceId.has(d.id));
+  if (unnamed.length > 0) {
+    const rows = await db
+      .select({ id: devices.id, displayName: devices.displayName, hostname: devices.hostname })
+      .from(devices)
+      .where(and(eq(devices.orgId, orgId), inArray(devices.id, unnamed.map((d) => d.id))));
+    const names = new Map(rows.map((row) => [row.id, row.displayName ?? row.hostname]));
+    for (const device of unnamed) device.name = names.get(device.id) ?? device.name;
+  }
+  return { devices: overdue, total };
 }
 
 dashboardRoutes.get(
@@ -696,7 +713,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   // dashboard — and must SAY it degraded, so the UI never renders "no devices
   // need backup" it cannot vouch for. There is one flag for the four reads, so
   // partial results have nothing to report them with.
-  let overdueDevices: Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }> = [];
+  let overdue: { devices: OverdueDevice[]; total: number } = { devices: [], total: 0 };
   let providerCoverage = new Map<string, { covered: boolean; health: string }>();
   let providerAttention: AttentionItem[] = [];
   let largeBackups: Awaited<ReturnType<typeof getLargeBackupAttention>> = [];
@@ -704,7 +721,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   try {
     // In sequence, not Promise.all: a read still running when a sibling fails
     // would carry on after the savepoint has rolled back.
-    [overdueDevices, providerCoverage, providerAttention, largeBackups] = await withDbTransaction(async () => [
+    [overdue, providerCoverage, providerAttention, largeBackups] = await withDbTransaction(async () => [
       await resolveOverdueDevices(orgId, assignedDeviceIds, nameByDeviceId),
       await getProviderCoverageForDevices(orgId, assignedDeviceIds),
       noSiteAllowedDevices
@@ -787,7 +804,11 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       // was written. Provider-covered devices are excluded — dispatching a
       // first-party job to a machine Cove already backed up is the false
       // negative this integration removes.
-      overdueDevices,
+      overdueDevices: overdue.devices,
+      overdueTotal: overdue.total,
+      // Additive: true when the overdue list could not be worked out. An empty
+      // list then means "unknown", not "nothing overdue".
+      overdueError: providerError || assignedError,
       attentionItems: [...withLargeBackupAttention(attention.items, largeBackups), ...providerAttention].slice(0, ATTENTION_MAX_ITEMS),
       // Additive, backward-compatible degraded signal: true when the
       // attention-items sub-query failed and the list could not be computed.

@@ -259,11 +259,63 @@ describe('SnapshotBrowser', () => {
 
     render(<SnapshotBrowser />);
     fireEvent.click(await screen.findByText('Documents'));
-    await screen.findByText(/Failed to browse snapshot/i);
+    await screen.findByTestId('snapshot-files-error');
     expect(screen.queryByText('report.txt')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Documents' }));
     await screen.findByText('report.txt');
+    expect(screen.queryByTestId('snapshot-files-error')).toBeNull();
+  });
+
+  it('says the files could not be read, not "still processing", and reads them again on Retry (F14)', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let broken = true;
+    fetchMock.mockImplementation(async (input, init) => (
+      broken && String(input).includes('/browse') ? makeJsonResponse({}, false, 500) : base(input, init)
+    ));
+    render(<SnapshotBrowser />);
+    const failed = await screen.findByTestId('snapshot-files-error');
+    expect(screen.queryByText(/may still be processing/i)).toBeNull();
+    expect(screen.queryByText('No file tree available.')).toBeNull();
+    broken = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Documents')).toBeTruthy();
+    expect(failed).not.toBeInTheDocument();
+  });
+
+  it('keeps the error of the open folder while another folder loads (F14)', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/backup/snapshots/snap-1/browse') {
+        return makeJsonResponse({ data: [{ name: 'Bad', path: '/Bad', type: 'directory' }, { name: 'Good', path: '/Good', type: 'directory' }] });
+      }
+      if (url.endsWith('dir=%2FBad')) return makeJsonResponse({}, false, 500);
+      if (url.endsWith('dir=%2FGood')) return makeJsonResponse({ data: [{ name: 'Inner', path: '/Good/Inner', type: 'directory' }] });
+      return base(input, init);
+    });
+    render(<SnapshotBrowser />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bad' }));
+    await screen.findByTestId('snapshot-files-error');
+    const good = screen.getByRole('button', { name: 'Good' });
+    fireEvent.click(good.previousElementSibling!);
+    await screen.findByRole('button', { name: 'Inner' });
+    expect(screen.getByTestId('snapshot-files-error')).toBeTruthy();
+  });
+
+  it('tells two backups of one day apart by their time (F25)', async () => {
+    fetchMock.mockImplementation(async (input) => (
+      String(input) === '/backup/snapshots'
+        ? makeJsonResponse({ data: [
+            { id: 'a', deviceName: 'SRV01', label: 'Nightly 2026-03-31', createdAt: '2026-03-31T09:10:00Z' },
+            { id: 'b', deviceName: 'SRV01', label: 'Nightly 2026-03-31', createdAt: '2026-03-31T10:45:00Z' },
+          ] })
+        : makeJsonResponse({ data: [] })
+    ));
+    render(<SnapshotBrowser />);
+    const [first, second] = await screen.findAllByRole('option');
+    expect(first.textContent).toMatch(/SRV01 — Nightly 2026-03-31 — .*:10/);
+    expect(second.textContent).toMatch(/:45/);
   });
 
   it('points the restore-workflow copy at the Restore tab, carrying the active snapshot (#6349, #6456)', async () => {
@@ -466,8 +518,8 @@ describe('SnapshotBrowser', () => {
 
     render(<SnapshotBrowser />);
 
-    expect(await screen.findByRole('option', { name: 'Mac Mini — Nightly' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'SRV01 — Whole machine — System image' })).toBeTruthy();
+    expect(await screen.findByRole('option', { name: /^Mac Mini — Nightly — / })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /^SRV01 — Whole machine — .+ — System image$/ })).toBeTruthy();
     expect((await screen.findByTestId('snapshot-device-name')).textContent).toBe('Mac Mini');
   });
 

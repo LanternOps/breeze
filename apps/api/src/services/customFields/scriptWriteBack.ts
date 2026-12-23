@@ -76,6 +76,7 @@ export async function applyScriptCustomFieldWrites(
   // The DEVICE's org, never one the caller could name.
   const definitions = await loadScriptWritableDefinitions(device.orgId);
   const byKey = new Map(definitions.map((d) => [d.fieldKey, d]));
+  const stored = (device.customFields !== null && typeof device.customFields === 'object' ? device.customFields : {}) as Record<string, unknown>;
 
   // Per-key upsert into `device_custom_field_values`, with no
   // optimistic-concurrency check: two script results for the same device that
@@ -107,7 +108,7 @@ export async function applyScriptCustomFieldWrites(
       rejected.push({ key, reason: 'not_applicable_to_device' });
       continue;
     }
-    const validated = validateCustomFieldValue(definition, raw);
+    const validated = validateCustomFieldValue(definition, raw, stored[key]);
     if (!validated.ok) {
       rejected.push({ key, reason: validated.reason });
       continue;

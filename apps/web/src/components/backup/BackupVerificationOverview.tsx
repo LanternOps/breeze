@@ -9,6 +9,7 @@ import { friendlyFetchError } from '../../lib/utils';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { DeviceCell } from '../shared/list';
+import { ErrorState } from '../shared/states/ErrorState';
 
 type RiskFactor = {
   code: string;
@@ -40,6 +41,8 @@ type Verification = {
 };
 
 type FleetHealth = {
+  /** A read behind these figures failed, so they may understate the real state. */
+  readFailed?: boolean;
   verification?: {
     total?: number;
     passedLast24h?: number;
@@ -53,10 +56,6 @@ type FleetHealth = {
     averageScore?: number;
     lowReadinessCount?: number;
     criticalDevicesAtRisk?: number;
-  };
-  escalations?: {
-    verificationFailures?: number;
-    criticalVerificationFailures?: number;
   };
 };
 
@@ -82,7 +81,11 @@ export default function BackupVerificationOverview() {
   const { t } = useTranslation('backup');
   const [health, setHealth] = useState<FleetHealth | null>(null);
   const [devices, setDevices] = useState<DeviceReadiness[]>([]);
+  // Failed and partial checks that no later passed check replaced; the API decides which.
   const [failures, setFailures] = useState<Verification[]>([]);
+  const [failureTotal, setFailureTotal] = useState(0);
+  const [hasPassed, setHasPassed] = useState(false);
+  const [listReadFailed, setListReadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
 
@@ -91,19 +94,29 @@ export default function BackupVerificationOverview() {
       setLoading(true);
       setError(undefined);
 
-      const [healthRes, readinessRes, verificationsRes] = await Promise.all([
+      let incomplete = false;
+      const readChecks = async (query: string): Promise<{ rows: Verification[]; total: number }> => {
+        const response = await fetchWithAuth(`/backup/verifications?${query}&limit=50`);
+        if (!response.ok) throw new Error('Failed to load verification history');
+        const payload = await response.json();
+        if (payload?.readFailed === true) incomplete = true;
+        const rows: Verification[] = (Array.isArray(payload?.data) ? payload.data : [])
+          .filter((v: Verification) => v.details?.simulated !== true);
+        return { rows, total: typeof payload?.total === 'number' ? payload.total : rows.length };
+      };
+
+      const [healthRes, readinessRes, current, passed] = await Promise.all([
         fetchWithAuth('/backup/health'),
         fetchWithAuth('/backup/recovery-readiness'),
-        fetchWithAuth('/backup/verifications?limit=50')
+        readChecks('currentFailures=true'),
+        readChecks('status=passed'),
       ]);
 
       if (!healthRes.ok) throw new Error('Failed to load fleet health data');
       if (!readinessRes.ok) throw new Error('Failed to load readiness data');
-      if (!verificationsRes.ok) throw new Error('Failed to load verification history');
 
       const healthPayload = await healthRes.json();
       const readinessPayload = await readinessRes.json();
-      const verificationsPayload = await verificationsRes.json();
 
       const healthData = healthPayload?.data ?? healthPayload ?? {};
       setHealth(healthData);
@@ -117,14 +130,10 @@ export default function BackupVerificationOverview() {
             : [];
       setDevices(readinessData);
 
-      const rawVerifications: Verification[] = Array.isArray(verificationsPayload?.data)
-        ? verificationsPayload.data
-        : Array.isArray(verificationsPayload)
-          ? verificationsPayload
-          : [];
-      setFailures(
-        rawVerifications.filter((v) => v.status === 'failed' && v.details?.simulated !== true)
-      );
+      setFailures(current.rows);
+      setFailureTotal(current.total);
+      setHasPassed(passed.rows.length > 0);
+      setListReadFailed(incomplete || readinessPayload?.data?.readFailed === true);
     } catch (err) {
       console.error('[BackupVerificationOverview] fetchData:', err);
       setError(friendlyFetchError(err));
@@ -150,15 +159,7 @@ export default function BackupVerificationOverview() {
 
   if (error) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchData}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('backupVerificationOverview.tryAgain')} </button>
-      </div>
+      <ErrorState testId="verification-overview-error" message={error} onRetry={fetchData} />
     );
   }
 
@@ -167,7 +168,11 @@ export default function BackupVerificationOverview() {
   const hasReadinessData = devices.length > 0;
   const highReadiness = devices.filter((device) => device.readinessScore >= BACKUP_HIGH_READINESS_THRESHOLD).length;
   const lowReadiness = health?.readiness?.lowReadinessCount ?? 0;
-  const recentFailures = health?.escalations?.verificationFailures ?? failures.length;
+  const readFailed = health?.readFailed === true || listReadFailed;
+  // A count from a failed read can only be too low, so a zero says nothing.
+  const countOrUnknown = (value: number) => (readFailed && value === 0 ? '--' : value);
+  // Asked only when no failure is current.
+  const verificationState = readFailed ? 'unknown' : hasPassed ? 'passing' : 'never';
   // Same band the API counts for the Low Readiness tile, so the tile and this
   // table always agree. A device with no restore test tops out at 80 (#7328):
   // not high, but not low either, so it does not belong here.
@@ -177,6 +182,10 @@ export default function BackupVerificationOverview() {
 
   return (
     <div className="space-y-6">
+      {readFailed && (
+        <ErrorState testId="verification-unknown" title={t('backupVerificationOverview.healthUnknown')} onRetry={fetchData} />
+      )}
+
       {/* Fleet readiness summary */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -201,7 +210,7 @@ export default function BackupVerificationOverview() {
             <CheckCircle2 className="h-4 w-4" />
             {t('backupVerificationOverview.highReadiness')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-success">{highReadiness}</span>
+            <span className="text-2xl font-semibold text-success" data-testid="verification-high-readiness">{countOrUnknown(highReadiness)}</span>
           </div>
         </div>
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -209,7 +218,7 @@ export default function BackupVerificationOverview() {
             <AlertTriangle className="h-4 w-4" />
             {t('backupVerificationOverview.lowReadiness')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-warning">{lowReadiness}</span>
+            <span className="text-2xl font-semibold text-warning">{countOrUnknown(lowReadiness)}</span>
           </div>
         </div>
         <div className="rounded-lg border bg-card px-5 py-4">
@@ -217,7 +226,7 @@ export default function BackupVerificationOverview() {
             <Clock className="h-4 w-4" />
             {t('backupVerificationOverview.recentFailures')} </div>
           <div className="mt-2">
-            <span className="text-2xl font-semibold text-destructive">{recentFailures}</span>
+            <span className="text-2xl font-semibold text-destructive" data-testid="verification-recent-failures">{countOrUnknown(failureTotal)}</span>
           </div>
         </div>
       </div>
@@ -226,9 +235,15 @@ export default function BackupVerificationOverview() {
       <div className="rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="text-base font-semibold text-foreground">{t('backupVerificationOverview.recentFailures')}</h3>
         <p className="text-sm text-muted-foreground">{t('backupVerificationOverview.failedVerificationChecksAcrossAllDevices')}</p>
-        {failures.length === 0 ? (
-          <div className="mt-4 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-            {t('backupVerificationOverview.noFailedVerificationsAllChecksPassing')} </div>
+        {failures.length === 0 ? verificationState === 'unknown' ? null : (
+          <div
+            data-testid={`verification-${verificationState}`}
+            className="mt-4 rounded-md border border-dashed p-4 text-sm text-muted-foreground"
+          >
+            {verificationState === 'passing'
+              ? t('backupVerificationOverview.noFailedVerificationsAllChecksPassing')
+              : t('backupVerificationOverview.neverVerified')}
+          </div>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-sm">
@@ -262,6 +277,11 @@ export default function BackupVerificationOverview() {
                 ))}
               </tbody>
             </table>
+            {failureTotal > failures.length && (
+              <p className="mt-3 text-xs text-muted-foreground" data-testid="verification-failures-shown">
+                {t('backupVerificationOverview.failuresShown', { shown: failures.length, total: failureTotal })}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -270,7 +290,7 @@ export default function BackupVerificationOverview() {
       <div data-testid="low-readiness-devices" className="rounded-lg border bg-card p-5 shadow-xs">
         <h3 className="text-base font-semibold text-foreground">{t('backupVerificationOverview.lowReadinessDevices')}</h3>
         <p className="text-sm text-muted-foreground">{t('backupVerificationOverview.lowReadinessDevicesDescription', { threshold: BACKUP_LOW_READINESS_THRESHOLD })}</p>
-        {lowDevices.length === 0 ? (
+        {lowDevices.length === 0 ? readFailed ? null : (
           <div className="mt-4 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
             {hasReadinessData
               ? t('backupVerificationOverview.allDevicesMeetTheReadinessThreshold')

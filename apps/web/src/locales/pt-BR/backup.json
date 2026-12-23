@@ -233,16 +233,43 @@
     "offlineSkipped_one": "{{count}} dispositivo offline será ignorado.",
     "offlineSkipped_other": "{{count}} dispositivos offline serão ignorados.",
     "cancel": "Cancelar",
-    "runBackups": "Executar backups"
+    "runBackups": "Executar backups",
+    "overdueUnknown": "O Breeze não conseguiu verificar quais dispositivos estão atrasados. Isso não significa que não haja nenhum.",
+    "attentionUnknown": "O Breeze não conseguiu verificar se há problemas de backup. Isso não significa que não existam.",
+    "attentionPartial": "Algumas verificações não puderam ser feitas. Pode haver mais problemas do que esta lista mostra.",
+    "run": {
+      "startFailed": "Não foi possível iniciar os backups. Tente novamente.",
+      "started": "{{count}} tarefas de backup iniciadas.",
+      "started_one": "{{count}} tarefa de backup iniciada.",
+      "started_other": "{{count}} tarefas de backup iniciadas.",
+      "noneStarted": "Nenhuma tarefa de backup foi iniciada.",
+      "notStartedHeading": "Não iniciados:",
+      "group": "{{reason}}: {{count}}",
+      "more": "e mais {{count}}",
+      "reason": {
+        "offline": "Dispositivo offline",
+        "already_running": "Já há um backup em andamento",
+        "broken_profile": "O perfil de backup não tem uma fonte de dados utilizável",
+        "no_config": "Nenhum destino de backup definido",
+        "create_failed": "O Breeze não conseguiu criar a tarefa",
+        "dispatch_failed": "A tarefa não pôde ser enviada ao dispositivo",
+        "request_failed": "A solicitação falhou",
+        "seed_not_due": "A próxima parte do primeiro backup ainda não está prevista"
+      },
+      "leftOutHeading": "Ficam de fora:",
+      "overdueNotStarted": "{{count}} dispositivos atrasados não foram iniciados.",
+      "overdueNotStarted_one": "{{count}} dispositivo atrasado não foi iniciado.",
+      "overdueNotStarted_other": "{{count}} dispositivos atrasados não foram iniciados.",
+      "overdueNotListed": "{{count}} deles não estão na lista desta página. Você pode iniciar o backup deles na página do dispositivo."
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Carregando visão geral de verificação...",
-    "tryAgain": "Tentar novamente",
     "avgReadiness": "Prontidão média",
     "highReadiness": "Alta prontidão",
     "lowReadiness": "Baixa prontidão",
     "recentFailures": "Falhas recentes",
-    "failedVerificationChecksAcrossAllDevices": "Verificações com falha em todos os dispositivos.",
+    "failedVerificationChecksAcrossAllDevices": "Verificações com falha que nenhuma verificação posterior aprovada do mesmo backup, ou de um backup mais recente dos mesmos dados, substituiu.",
     "noFailedVerificationsAllChecksPassing": "Nenhuma verificação com falha. Todas as verificações passaram.",
     "device": "Dispositivo",
     "type": "Tipo",
@@ -257,11 +284,13 @@
     "estRpo": "Est. RPO",
     "riskFactors": "Fatores de risco",
     "reason": "Motivo",
-    "noDevicesScoredYet": "Nenhum dispositivo tem uma pontuação de prontidão ainda."
+    "noDevicesScoredYet": "Nenhum dispositivo tem uma pontuação de prontidão ainda.",
+    "neverVerified": "Nenhum backup foi verificado ainda, então não se sabe se estes backups podem ser restaurados.",
+    "healthUnknown": "O Breeze não conseguiu determinar o estado da verificação. Os números aqui podem ser menores que os reais.",
+    "failuresShown": "Mostrando {{shown}} de {{total}} verificações com falha, as mais recentes primeiro."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Carregando dados de verificação...",
-    "tryAgain": "Tentar novamente",
     "recoveryReadiness": "Prontidão para recuperação",
     "score0100": "Pontuação (0-100)",
     "estRtoMin": "RTO estimado (min)",
@@ -283,7 +312,9 @@
     "filesOk": "Arquivos OK",
     "filesFailed": "Arquivos com falha",
     "size": "Tamanho",
-    "simulated": "simulado"
+    "simulated": "simulado",
+    "historyNotRead": "Não foi possível ler o histórico de verificações",
+    "readinessNotRead": "Não foi possível ler a prontidão para recuperação"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Carregando dados de backup...",
@@ -511,7 +542,15 @@
     "tde": "TDE",
     "enabled": "Ativado",
     "off": "Desligado",
-    "backupNow": "Fazer backup agora"
+    "backupNow": "Fazer backup agora",
+    "discoveryFailed": "A descoberta do SQL Server falhou. Tente novamente.",
+    "discoveryUnreadable": "A descoberta foi executada, mas o Breeze não conseguiu ler o resultado do dispositivo. A lista não foi atualizada.",
+    "discoveryNotStored": "A descoberta foi executada, mas o Breeze não conseguiu salvar o resultado. A lista não foi atualizada.",
+    "discoveryNothingFound": "A descoberta terminou e não encontrou instâncias do SQL Server neste dispositivo.",
+    "discoveryFound": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas.",
+    "discoveryFound_one": "Descoberta concluída: {{count}} instância do SQL Server encontrada.",
+    "discoveryFound_other": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas.",
+    "discoveryNoAnswer": "O dispositivo não respondeu a tempo. A lista não foi atualizada."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Carregando ferramentas de bootstrap de recuperação...",
@@ -616,7 +655,6 @@
     "failedToLoadBootableRecoveryMedia": "Falha ao carregar mídia de recuperação inicializável",
     "failedToLoadSnapshots": "Falha ao carregar snapshots",
     "failedToLoadRecoveryTokens": "Falha ao carregar tokens de recuperação",
-    "failedToRefreshRecoveryArtifacts": "Falha ao atualizar os artefatos de recuperação",
     "failedToCreateRecoveryToken": "Falha ao criar token de recuperação",
     "failedToLoadToken": "Falha ao carregar token",
     "failedToRefreshToken": "Falha ao atualizar token",
@@ -633,7 +671,11 @@
     "copyCommand": "Copiar comando",
     "noRecoveryTokensFound": "Nenhum token de recuperação encontrado",
     "tokensLoadedCount_one": "{{count}} token carregado",
-    "tokensLoadedCount_other": "{{count}} tokens carregados"
+    "tokensLoadedCount_other": "{{count}} tokens carregados",
+    "tokensShownOfTotal": "{{shown}} de {{total}} tokens carregados",
+    "listIsCut": "Esta lista não está completa. A pesquisa e os filtros abrangem apenas os tokens já carregados.",
+    "loadMoreTokens": "Carregar mais tokens",
+    "failedToLoadMoreTokens": "Falha ao carregar mais tokens de recuperação"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Carregando opções de restauração...",
@@ -731,7 +773,9 @@
     "cancelRestore": "Cancelar restauração",
     "cancellingRestore": "Cancelando...",
     "restoreCancelled": "Restauração cancelada.",
-    "cancelRestoreFailed": "Não foi possível cancelar a restauração."
+    "cancelRestoreFailed": "Não foi possível cancelar a restauração.",
+    "historyLoadFailed": "Não foi possível ler o histórico de restaurações, então o Breeze não sabe dizer quais foram executadas.",
+    "filesLoadFailed": "Não foi possível ler os arquivos desta pasta."
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de carência do backup inicial (dias)",
@@ -752,7 +796,9 @@
     "active": "Ativo",
     "enableSlaMonitoring": "Ativar monitoramento de SLA",
     "cancel": "Cancelar",
-    "scopeRequired": "Escolha pelo menos um dispositivo ou grupo de dispositivos."
+    "scopeRequired": "Escolha pelo menos um dispositivo ou grupo de dispositivos.",
+    "deviceGroupsFailed": "Não foi possível carregar os grupos de dispositivos.",
+    "deviceGroupsLoading": "Carregando grupos de dispositivos..."
   },
   "sLADashboard": {
     "rpoBreach": "Violação do RPO",
@@ -786,7 +832,11 @@
     "noSlaConfiguredPrompt": "Nenhum SLA configurado. Adicione uma configuração de SLA para começar a medir a conformidade dos backups.",
     "noTargetedConfigsPrompt": "Nenhuma configuração de SLA ativa tem como alvo um dispositivo ou grupo, portanto nada está sendo medido.",
     "unscopedConfigsWarning": "{{count}} configuração(ões) de SLA não têm nenhum dispositivo ou grupo como alvo. Elas não são medidas e não contam para a conformidade. Edite-as para escolher um escopo.",
-    "noTargets": "Sem alvos"
+    "noTargets": "Sem alvos",
+    "figuresFailed": "Não foi possível carregar os números do SLA.",
+    "configsFailed": "Não foi possível carregar as configurações de SLA.",
+    "eventsFailed": "Não foi possível carregar os eventos de violação.",
+    "updateFailed": "Não foi possível alterar a configuração de SLA. Tente novamente."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Carregando snapshots...",
@@ -847,7 +897,8 @@
     "name": "Nome",
     "size2": "Tamanho",
     "modified": "Modificado",
-    "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído."
+    "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído.",
+    "filesLoadFailed": "Não foi possível ler os arquivos desta pasta."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Revisar e confirmar",
@@ -871,7 +922,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Configure recursos para a máquina virtual. Pré-preenchido a partir do perfil de hardware do backup.",
     "memoryMb": "Memória (MB)",
     "cpuCount": "Contagem de CPU",
-    "diskGb": "Disco (GB)"
+    "diskGb": "Disco (GB)",
+    "configureResourcesForTheVirtualMachine": "Configure os recursos da máquina virtual.",
+    "readingHardware": "Lendo o hardware da máquina do backup…",
+    "suggestedNotMeasured": "Memória, CPU e disco são apenas uma sugestão, não os valores medidos da máquina do backup. Confira-os antes de iniciar."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Carregando opções de restauração de VM...",
@@ -928,7 +982,9 @@
     "rebuildErrorHostNotFound": "O host de reconstrução selecionado não existe mais. Escolha outro host.",
     "enterAVmNameToContinue": "Insira um nome de VM para continuar.",
     "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração.",
-    "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots."
+    "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots.",
+    "snapshotsLoadFailed": "Não foi possível carregar os snapshots.",
+    "waitingForEstimate": "A restauração pode começar assim que o tamanho da máquina do backup for lido."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -957,7 +1013,6 @@
     "type": "Tipo",
     "status": "Status",
     "lastSync": "Última sincronização",
-    "snapshots": "Instantâneos",
     "size": "Tamanho",
     "actions": "Ações",
     "sync": "Sincronizar",
@@ -1240,7 +1295,9 @@
       "rebooted": "Reiniciada",
       "checked_in": "Confirmada",
       "completed": "Concluído"
-    }
+    },
+    "fileIndexFailed": "Não foi possível criar o índice de arquivos deste snapshot. Sem ele, os arquivos guardados em backups anteriores não podem ser restaurados.",
+    "fileIndexNotMade": "Ainda não foi criado um índice de arquivos verificado para este snapshot. O Breeze o solicita quando a máquina inicia pela mídia de recuperação."
   },
   "backupHealth": {
     "title": "Integridade dos backups",

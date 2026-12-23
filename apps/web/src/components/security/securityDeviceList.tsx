@@ -229,6 +229,11 @@ export function Blank({ testId }: { testId?: string }) {
   return <span className="text-muted-foreground" data-testid={testId}>-</span>;
 }
 
+/** The page's own reading of a device that never sent a security report: said, not left blank. */
+export function NotReported({ testId, t }: { testId?: string; t: TFunction<'security'> }) {
+  return <span className="text-sm text-muted-foreground" data-testid={testId}>{t('security:securityDeviceList.notReported')}</span>;
+}
+
 // ---------------------------------------------------------------------------
 // The list
 // ---------------------------------------------------------------------------

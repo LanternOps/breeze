@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Kategori",
         "categoryUnresolved": "Önerildi — bu görünümde ad kullanılamıyor"
+      },
+      "failure": {
+        "failedTitle": "Bu çalıştırma neden başarısız oldu",
+        "blockedTitle": "Bu çalıştırma neden engellendi",
+        "notRecorded": "Herhangi bir neden kaydedilmedi.",
+        "wallClock": "Bir sonuç elde etmeden süre sınırına ulaştı.",
+        "budget": "Bir sonuç elde etmeden tek çalıştırma bütçesine ulaştı.",
+        "orgBudget": "Kuruluşun yapay zeka bütçesi tükendi.",
+        "maxTurns": "Bir sonuç elde etmeden izin verilen tüm adımları kullandı.",
+        "modelUnavailable": "Yapay zeka modeline ulaşılamadı.",
+        "modelRefused": "Yapay zeka modeli isteği reddetti.",
+        "modelUnderpowered": "Seçilen yapay zeka modeli bu ajanın işini yapamıyor.",
+        "modelError": "Yapay zeka modeli çalıştırmayı bir hatayla sonlandırdı.",
+        "badOutput": "Yapay zeka modeli sonucunu kullanılabilir bir biçimde vermedi.",
+        "stalled": "Yanıt vermeyi kesti ve sonlandırıldı.",
+        "notStarted": "Başlatılamadı.",
+        "grantInactive": "Çalıştığı izin duraklatılmış, geri alınmış veya süresi dolmuş.",
+        "ownership": "Cihaz veya ajan artık çalıştırmanın başladığı kuruluşa ait değil.",
+        "evidence": "İhtiyaç duyduğu veriler okunamadı.",
+        "unexpected": "Beklenmeyen bir hatayla sona erdi.",
+        "other": "Hata kodu: {{code}}"
       }
     },
     "headerLinks": {
@@ -1020,7 +1041,8 @@
       "AR": "Arjantin",
       "CL": "Şili",
       "CO": "Kolombiya"
-    }
+    },
+    "nameRequired": "Şirket adını girin."
   },
   "partnerBranding": {
     "trayIcon": "Bildirim alanındaki Assist simgesi",
@@ -2217,9 +2239,7 @@
     "slack": {
       "title": "Slack entegrasyonu",
       "webhookUrl": "Web kancası URL'si",
-      "defaultChannel": "Varsayılan kanal",
-      "test": "Testi",
-      "testSent": "Test {{channel}} adresine gönderildi."
+      "defaultChannel": "Varsayılan kanal"
     },
     "webhooks": {
       "title": "Web kancası bildirimleri",
@@ -2243,7 +2263,8 @@
         "updates": "Temsilci güncellemeleri",
         "billing": "Faturalandırma bildirimleri"
       }
-    }
+    },
+    "notSet": "Ayarlanmadı"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2508,7 +2529,9 @@
       "reactivated": "Kullanıcı yeniden etkinleştirildi",
       "disabled": "Kullanıcı devre dışı bırakıldı",
       "removed": "Kullanıcı kaldırıldı",
-      "browserAccessGranted": "Tarayıcı erişimi verildi"
+      "browserAccessGranted": "Tarayıcı erişimi verildi",
+      "resendEmailFailed": "Davet e-postası gönderilemedi.",
+      "pendingInvitedPartly": "Gönderilen davetler: {{sent}}. Gönderilemeyen e-postalar: {{failed}}. Atlananlar: {{skipped}}."
     },
     "errors": {
       "load": "Portal kullanıcıları yüklenemedi.",
@@ -2528,12 +2551,8 @@
     "sites": {
       "title": "Siteler",
       "empty": "(Bu kuruluşta site yok)",
-      "activeCount": "{{count}} aktif"
-    },
-    "policy": {
-      "title": "Etkili Politika",
-      "edit": "Politikayı düzenle",
-      "empty": "(Uzaktan erişim politikası atanmadı)"
+      "activeCount": "{{count}} aktif",
+      "search": "Sitelerde ara"
     },
     "allowlist": {
       "title": "Hedef İzin Verilenler Listesi",
@@ -2552,7 +2571,12 @@
         "discovery": "keşif",
         "policy": "politikası",
         "manual": "manuel"
-      }
+      },
+      "added": "Kural eklendi",
+      "updated": "Kural güncellendi",
+      "deleted": "Kural silindi",
+      "deleteTitle": "Bu kural silinsin mi?",
+      "deleteMessage": "{{pattern}} hedefine bu kuralla artık izin verilmeyecek."
     },
     "tunnels": {
       "title": "Aktif Tüneller",
@@ -2566,26 +2590,27 @@
         "vnc": "VNC",
         "proxy": "VEKİL"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Hedef",
-        "viaAgent": "Temsilci aracılığıyla",
-        "duration": "Süre",
-        "bytes": "Bayt"
-      }
+        "duration": "Süre"
+      },
+      "openDevice": "Cihazı aç",
+      "closed": "Tünel kapatıldı",
+      "closeTitle": "Bu tünel kapatılsın mı?",
+      "closeMessage": "{{target}} bağlantısı, onu kullanan kişi için hemen sona erer."
     },
     "errors": {
       "loadAllowlist": "İzin verilenler listesi yüklenemedi",
       "loadActiveTunnels": "Etkin tüneller yüklenemedi",
-      "loadTunnels": "Tüneller yüklenemedi",
       "addRule": "Kural eklenemedi",
       "updateRule": "Kural güncellenemedi",
       "deleteRule": "Kural silinemedi",
-      "closeTunnel": "Tünel kapatılamadı"
+      "closeTunnel": "Tünel kapatılamadı",
+      "loadSites": "Siteler yüklenemedi"
+    },
+    "policy": {
+      "note": "Bir cihazın hangi uzaktan erişim türlerine izin verdiğini yapılandırma politikaları belirler.",
+      "link": "Bu sitenin politikaları"
     }
   },
   "accessReviewForm": {
@@ -2820,7 +2845,11 @@
     "todaysCost": "Bugünkü maliyet",
     "monthlyCost": "Aylık maliyet",
     "messagesToday": "Bugünkü mesajlar",
-    "tokensThisMonth": "Bu ayki belirteçler"
+    "tokensThisMonth": "Bu ayki belirteçler",
+    "usageLoadFailed": "Yapay zekâ kullanımı yüklenemedi",
+    "sessionsLoadFailed": "Yapay zekâ oturumları yüklenemedi",
+    "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
+    "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -7443,6 +7472,14 @@
         "payment_in_flight": "Birleştirilerek kapatılacak kuruluşun işlemdeki bir ödemesi var. Ödemenin tamamlanmasını bekleyin, ardından birleştirmeyi yeniden deneyin.",
         "lineage_depth": "Bu kuruluşlar zaten çok kez birleştirildi ve bu birleştirme azami birleştirme geçmişi derinliğini aşacak.",
         "entra_tenant_conflict": "Birleştirilerek kapatılacak kuruluşun kanıtlanmış bir Microsoft kiracısı var ve kalan kuruluş da bir Microsoft kiracısına bağlı. Kiracı bağlantılarından birini kaldırın, ardından birleştirmeyi yeniden deneyin."
+      },
+      "progressUnknown": {
+        "title": "Birleştirmenin ilerlemesi okunamadı",
+        "hint": "Birleştirme bu pencere olmadan da sürer. Pencereyi kapatabilir veya ilerlemeyi yeniden okumayı deneyebilirsiniz."
+      },
+      "progressNotFound": {
+        "title": "Birleştirmenin sonucu bilinmiyor",
+        "hint": "Sunucuda bu birleştirmenin kaydı artık yok. Bu pencereyi kapatın ve kuruluş listesini denetleyin."
       }
     },
     "archive": {
@@ -7501,7 +7538,8 @@
       "loadAppliedPolicies": "Burada da geçerli olan politikalar yüklenemedi",
       "saveSite": "Site kaydedilemedi",
       "assignPolicy": "Politika atanamadı",
-      "removeAssignment": "Politika ataması kaldırılamadı"
+      "removeAssignment": "Politika ataması kaldırılamadı",
+      "loadPolicyChoices": "Seçilebilecek politikalar yüklenemedi"
     },
     "saveStatus": {
       "unsaved": "Kaydedilmemiş değişiklikler",
@@ -7835,7 +7873,9 @@
     "ownerScope": {
       "legend": "Şunlara uygulanır",
       "allOrganizations": "Tüm kuruluşlar (iş ortağı genelinde)",
-      "thisOrganizationOnly": "Yalnızca bu kuruluş"
+      "thisOrganizationOnly": "Yalnızca bu kuruluş",
+      "oneOrganizationOnly": "Yalnızca bir kuruluş",
+      "chooseOrganization": "Bir kuruluş seçin"
     },
     "actions": {
       "add": "Özel Alan Ekle",
@@ -7852,9 +7892,12 @@
       "nameRequired": "İsim gerekli",
       "keyRequired": "Alan anahtarı gerekli",
       "keyFormat": "Alan anahtarı bir harfle başlamalı ve yalnızca küçük harf, rakam ve alt çizgi içermelidir",
-      "dropdownChoices": "Açılan alanlarda en az 2 seçenek olmalıdır",
+      "dropdownChoices": "Açılan alanlarda etiketi ve değeri olan en az 2 seçenek olmalıdır",
       "save": "Özel alan kaydedilemedi",
-      "delete": "Özel alan silinemedi"
+      "delete": "Özel alan silinemedi",
+      "organizationRequired": "Bu alanın ait olduğu kuruluşu seçin.",
+      "organizationUnknown": "Kuruluş belirlenemedi. Sayfayı yeniden yükleyip tekrar deneyin.",
+      "limitsContradict": "En düşük değer, en yüksek değerden büyük olamaz."
     },
     "empty": {
       "filtered": "Filtrelerinizle eşleşen özel alan yok",
@@ -7919,7 +7962,8 @@
       "deviceTypesHelp": "Tüm cihaz türlerinde gösterilmesi için boş bırakın",
       "requiredField": "Gerekli alan",
       "scriptWrite": "Betiklerin bu alana yazmasına izin ver",
-      "scriptWriteHelp": "Bir cihazda çalışan betikler, ::breeze:custom-fields:: {\"key\": \"value\"} yazdırarak bu alanı ayarlayabilir. Değer, betiğin kaydedilen çıktısında da görünür — bu şekilde asla bir gizli bilgi yazmayın."
+      "scriptWriteHelp": "Bir cihazda çalışan betikler, ::breeze:custom-fields:: {\"key\": \"value\"} yazdırarak bu alanı ayarlayabilir. Değer, betiğin kaydedilen çıktısında da görünür — bu şekilde asla bir gizli bilgi yazmayın.",
+      "minLength": "Minimum Uzunluk (isteğe bağlı)"
     },
     "delete": {
       "title": "Özel Alanı Sil",
@@ -9479,5 +9523,10 @@
       "saveError": "Bildirim kaydedilemedi",
       "loadFailed": "Bildirim yüklenemedi"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Bu ayarlar kaydedilir ancak henüz kullanılmaz: Breeze, buradaki gönderen, posta sunucusu, Slack, webhook ve uyarı türü ayarlarıyla hiçbir şey göndermez. Uyarılar bildirim kanalları üzerinden gönderilir.",
+    "link": "Uyarı teslimatını aç",
+    "partnerText": "Buradaki gönderen, posta sunucusu ve Slack ayarları kaydedilir ancak henüz kullanılmaz: Breeze bunlarla hiçbir şey göndermez. Pushover ayarları kullanılır. Uyarılar bildirim kanalları üzerinden gönderilir."
   }
 }

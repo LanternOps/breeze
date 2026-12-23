@@ -116,6 +116,39 @@ function activeSelectionScope(input: SelectionIdentity, helperQueues: boolean) {
 }
 
 /**
+ * For a preview of a manual run: whether each selection already has an active
+ * job, by the rules `createManualBackupJobIfIdle` decides with. It only reads;
+ * the run decides again under the lock.
+ */
+export async function loadActiveBackupSelections(
+  orgId: string,
+): Promise<(selection: Omit<SelectionIdentity, 'orgId'>, helperQueues: boolean) => boolean> {
+  const active = await db
+    .select({
+      deviceId: backupJobs.deviceId,
+      configId: backupJobs.configId,
+      featureLinkId: backupJobs.featureLinkId,
+      backupMode: backupJobs.backupMode,
+      catchUpUntil: backupJobs.catchUpUntil,
+    })
+    .from(backupJobs)
+    .where(and(eq(backupJobs.orgId, orgId), inArray(backupJobs.status, ACTIVE_BACKUP_JOB_STATUSES)));
+  // A job that waits for its device counts while a first backup in parts is open.
+  const gates = active.some((job) => job.catchUpUntil) && progressiveSeedingEnabledForOrg(orgId)
+    ? await (await import('./backupSeedContinuation')).readOpenSeedSelections(db, orgId)
+    : [];
+  type Key = Omit<SelectionIdentity, 'orgId'>;
+  const sameMode = (a: Key, b: Key) => a.deviceId === b.deviceId && (a.backupMode ?? null) === (b.backupMode ?? null);
+  const same = (a: Key, b: Key) => sameMode(a, b)
+    && a.configId === b.configId && (a.featureLinkId ?? null) === (b.featureLinkId ?? null);
+  return (selection, helperQueues) => {
+    const waitingCounts = !helperQueues || gates.some((gate) => same(gate, selection));
+    return active.some((job) => (helperQueues ? same(job, selection) : sameMode(job, selection))
+      && (waitingCounts || !job.catchUpUntil));
+  };
+}
+
+/**
  * Why a scheduled occurrence was not run (#13538), recorded on the terminal
  * row that marks it. A job still queued on the device has no start time yet.
  */

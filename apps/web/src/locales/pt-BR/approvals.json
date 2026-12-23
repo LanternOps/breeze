@@ -238,5 +238,6 @@
       "cancelled": "Cancelada"
     }
   },
-  "ticketLink": "Chamado {{number}}"
+  "ticketLink": "Chamado {{number}}",
+  "linkedLoadError": "Não foi possível carregar a solicitação deste link"
 }

@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Profil",
-      "subnet": "Alt ağ"
+      "subnet": "Alt ağ",
+      "noAddress": "Adres yok",
+      "otherSubnets": "Diğer alt ağlar"
     },
     "loading": "Keşfedilen varlıklar yükleniyor...",
     "monitored": "İzlendi",
@@ -155,12 +157,13 @@
       "loadProfileDetails": "Profil ayrıntıları yüklenemedi",
       "loadProfileDetailsHttp": "Profil ayrıntıları yüklenemedi (HTTP {{status}})",
       "profileDeletedRefresh": "Bu profil silinmiş olabilir. Lütfen sayfayı yenileyin.",
-      "profileDetailsUnavailable": "Profil ayrıntısı uç noktası kullanılamıyor. SNMP kimlik bilgileri yüklenmeyebilir.",
       "runProfile": "\"{{name}}\" keşif profili çalıştırılamadı",
       "saveProfile": "Profil kaydedilemedi",
       "selectSite": "Lütfen bu keşif profili için bir site seçin.",
       "snmpAuthPassphrase": "SNMPv3 kimlik doğrulama parolası gerekli.",
-      "snmpUsername": "SNMPv3 kullanıcı adı gerekli."
+      "snmpUsername": "SNMPv3 kullanıcı adı gerekli.",
+      "profileChanged": "Bu profili başka biri değiştirdi, bu yüzden değişiklikleriniz kaydedilmedi. Form artık kayıtlı durumu gösteriyor: değişikliklerinizi yeniden yapın.",
+      "profileChangedUnread": "Bu profili başka biri değiştirdi, bu yüzden değişiklikleriniz kaydedilmedi. Profil yeniden okunamadı: bu formu kapatıp yeniden açın."
     },
     "modal": {
       "closeAria": "Profil ayarları modunu kapat",
@@ -242,7 +245,9 @@
       "hourly": "Saatlik",
       "interval": "Özel aralık",
       "monthly": "Aylık",
-      "weekly": "Haftalık"
+      "weekly": "Haftalık",
+      "manual": "Elle (yalnızca elle başlatıldığında)",
+      "stored": "Koru: {{schedule}}"
     },
     "days": {
       "monday": "Pazartesi",
@@ -294,11 +299,15 @@
     },
     "schedule": {
       "description": "Keşif işlerinin ne zaman çalışması gerektiğini ayarlayın.",
-      "title": "Program"
+      "title": "Program",
+      "manualHelp": "Bu profilin zamanlaması yok. Yalnızca biri başlattığında tarama yapar.",
+      "storedHelp": "Kayıtlı zamanlama: {{schedule}}. Bu formda bunun için alan yok. Başka bir sıklık seçmediğiniz sürece olduğu gibi kalır."
     },
     "snmp": {
       "description": "SNMP keşif araştırmaları için kullanılan kimlik bilgileri.",
-      "title": "SNMP Ayarlar"
+      "title": "SNMP Ayarlar",
+      "reentry": "Bu profil daha önce taramadığı adresleri tarayacak. Kaydetmeden önce kayıtlı SNMP gizli bilgilerini yeniden girin veya kaldırın.",
+      "reentryElsewhere": "Bu profil daha önce taramadığı adresleri tarayacak, bu nedenle kayıtlı SNMP gizli bilgileri yeniden girilmelidir. Bu formda bazıları için alan yok: alt ağları veya siteyi, gizli bilgilerle birlikte API üzerinden değiştirin."
     },
     "subnetsHelp": "CIDR aralıklarını virgülle veya yeni satırlarla ayırarak girin.",
     "validation": {
@@ -307,7 +316,8 @@
       "octet": "\"{{value}}\": sekizli değeri 255'i aşıyor",
       "prefix": "\"{{value}}\": önek uzunluğu 0–32 olmalıdır",
       "subnetRequired": "En az bir alt ağ veya IP adresi gerekli.",
-      "subnetTooLarge": "\"{{value}}\": alt ağ çok büyük. Aracı, {{limit}} adresten büyük alt ağları (/16'dan büyük) atlar; daha küçük aralıklara bölün"
+      "subnetTooLarge": "\"{{value}}\": alt ağ çok büyük. Aracı, {{limit}} adresten büyük alt ağları (/16'dan büyük) atlar; daha küçük aralıklara bölün",
+      "communityRequired": "Topluluk adı olmadan bu ayarlar SNMP verisi toplamaz. Bir tane girin (birçok cihaz \"public\" kullanır) ya da SNMP yöntemini kapatın."
     },
     "actions": {
       "saveProfile": "Profili Kaydet"
@@ -329,7 +339,37 @@
       "pinned": "Taramalar yalnızca bu ajandan çalışır. Ajan çevrimdışıysa tarama başka bir ajana geçmek yerine başarısız olur.",
       "loadError": "Bu sitenin ajanları yüklenemedi. Otomatik seçim kullanılabilir durumda."
     },
-    "subnetTopologyNote": "Buradaki alt ağlar, topoloji haritasında bu sitenin ağlarını da tanımlar."
+    "subnetTopologyNote": "Buradaki alt ağlar, topoloji haritasında bu sitenin ağlarını da tanımlar.",
+    "secret": {
+      "stored": "Kayıtlı",
+      "communitiesStored_one": "{{count}} kayıtlı",
+      "communitiesStored_other": "{{count}} kayıtlı",
+      "replace": "Değiştir",
+      "remove": "Kaldır",
+      "keep": "Kayıtlı olanı koru",
+      "willBeRemoved": "Kayıtlı olan, kaydettiğinizde kaldırılacak.",
+      "onePerLine": "Her satıra bir tane. Her tarama bunları bu sırayla dener.",
+      "communitiesWithV3": "Tarama, SNMPv3 oturumundan sonra bu toplulukları denemeye devam eder. Yalnızca SNMPv3 kullanılacaksa onları kaldırın.",
+      "empty": "Yeni bir değer girin ya da \"Kayıtlı olanı koru\" seçeneğini kullanın.",
+      "keepAsWell": "Onları da koru"
+    },
+    "kept": {
+      "title": "Bu formun göstermediği ayarlar",
+      "help": "Bu profilde şu ayarlar da var. Kaydettiğinizde olduğu gibi kalırlar.",
+      "paused": "Duraklatıldı: zamanlama çalışmıyor",
+      "description": "Açıklama",
+      "methods": "Diğer keşif yöntemleri: {{methods}}",
+      "excludeIps": "Hariç tutulan adresler: {{addresses}}",
+      "portRanges": "Port aralıkları",
+      "network": "Öğrenilmiş tek bir ağla sınırlı",
+      "deepScan": "Derin tarama",
+      "identifyOs": "İşletim sistemi algılama",
+      "resolveHostnames": "Ana bilgisayar adı çözümleme",
+      "timeout": "Tarama süre sınırı",
+      "concurrency": "Aynı anda taranan adres sayısı",
+      "severalLogins": "Sırayla denenen birden çok SNMP oturumu",
+      "loginFields": "SNMP oturumunun diğer alanları: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -500,7 +540,9 @@
       "details": "Ayrıntılar",
       "goToProfiles": "Profillere Git",
       "link": "Bağlantı",
-      "resetFilters": "Filtreleri sıfırla"
+      "resetFilters": "Filtreleri sıfırla",
+      "loadMore": "Daha fazla yükle",
+      "loadingMore": "Daha fazlası yükleniyor..."
     },
     "columns": {
       "detected": "Algılandı",
@@ -525,7 +567,8 @@
       "loadChanges": "Ağ değişiklikleri yüklenemedi",
       "loadDevices": "Cihazlar yüklenemedi",
       "loadMetadata": "Ağ meta verileri yüklenemedi",
-      "loadProfileFilters": "Profil filtreleri yüklenemedi"
+      "loadProfileFilters": "Profil filtreleri yüklenemedi",
+      "loadMore": "Sonraki olaylar yüklenemedi"
     },
     "eventsLoaded": "{{count}} olaylar yüklendi",
     "fields": {
@@ -558,7 +601,9 @@
       "unacknowledged": "Onaylanmadı"
     },
     "title": "Ağ Değişiklikleri",
-    "unknownHost": "Bilinmeyen sunucu"
+    "unknownHost": "Bilinmeyen sunucu",
+    "eventsLoadedOf": "{{total}} olaydan {{shown}} tanesi yüklendi",
+    "eventsLoadedMore": "{{shown}} olay yüklendi, daha fazlası var"
   },
   "networkEvents": {
     "type": {

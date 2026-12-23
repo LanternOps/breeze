@@ -233,16 +233,43 @@
     "offlineSkipped_one": "{{count}} offline device will be skipped.",
     "offlineSkipped_other": "{{count}} offline devices will be skipped.",
     "cancel": "Cancel",
-    "runBackups": "Run backups"
+    "runBackups": "Run backups",
+    "overdueUnknown": "Breeze could not check which devices are overdue. This does not mean that nothing is overdue.",
+    "attentionUnknown": "Breeze could not check for backup problems. This does not mean that there are none.",
+    "attentionPartial": "Some checks could not be made. There may be more problems than this list shows.",
+    "run": {
+      "startFailed": "Could not start the backups. Please try again.",
+      "started": "{{count}} backup jobs started.",
+      "started_one": "{{count}} backup job started.",
+      "started_other": "{{count}} backup jobs started.",
+      "noneStarted": "No backup job was started.",
+      "notStartedHeading": "Not started:",
+      "group": "{{reason}} ({{count}})",
+      "more": "and {{count}} more",
+      "reason": {
+        "offline": "Device offline",
+        "already_running": "A backup is already running",
+        "broken_profile": "The backup profile has no usable data source",
+        "no_config": "No backup destination is set",
+        "create_failed": "Breeze could not create the job",
+        "dispatch_failed": "The job could not be sent to the device",
+        "request_failed": "The request failed",
+        "seed_not_due": "The next part of the first backup is not due yet"
+      },
+      "leftOutHeading": "Left out:",
+      "overdueNotStarted": "{{count}} overdue devices were not started.",
+      "overdueNotStarted_one": "{{count}} overdue device was not started.",
+      "overdueNotStarted_other": "{{count}} overdue devices were not started.",
+      "overdueNotListed": "{{count}} of them are not in the list on this page. You can start their backup from the device page."
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Loading verification overview...",
-    "tryAgain": "Try again",
     "avgReadiness": "Avg Readiness",
     "highReadiness": "High Readiness",
     "lowReadiness": "Low Readiness",
     "recentFailures": "Recent Failures",
-    "failedVerificationChecksAcrossAllDevices": "Failed verification checks across all devices.",
+    "failedVerificationChecksAcrossAllDevices": "Failed checks that no later passed check of the same backup, or of a newer backup of the same data, has replaced.",
     "noFailedVerificationsAllChecksPassing": "No failed verifications. All checks passing.",
     "device": "Device",
     "type": "Type",
@@ -257,11 +284,13 @@
     "estRpo": "Est. RPO",
     "riskFactors": "Risk Factors",
     "reason": "Reason",
-    "noDevicesScoredYet": "No devices have a readiness score yet."
+    "noDevicesScoredYet": "No devices have a readiness score yet.",
+    "neverVerified": "No backup has been verified yet, so it is not known whether these backups can be restored.",
+    "healthUnknown": "Breeze could not work out the verification state. The figures here may be too low.",
+    "failuresShown": "Showing {{shown}} of {{total}} failed checks, newest first."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Loading verification data...",
-    "tryAgain": "Try again",
     "recoveryReadiness": "Recovery Readiness",
     "score0100": "Score (0-100)",
     "estRtoMin": "Est. RTO (min)",
@@ -283,7 +312,9 @@
     "filesOk": "Files OK",
     "filesFailed": "Files Failed",
     "size": "Size",
-    "simulated": "simulated"
+    "simulated": "simulated",
+    "historyNotRead": "The verification history could not be read",
+    "readinessNotRead": "The recovery readiness could not be read"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Loading backup data...",
@@ -511,7 +542,15 @@
     "tde": "TDE",
     "enabled": "Enabled",
     "off": "Off",
-    "backupNow": "Backup Now"
+    "backupNow": "Backup Now",
+    "discoveryFailed": "SQL Server discovery failed. Please try again.",
+    "discoveryUnreadable": "Discovery ran, but Breeze could not read the result from the device. The list was not updated.",
+    "discoveryNotStored": "Discovery ran, but Breeze could not save the result. The list was not updated.",
+    "discoveryNothingFound": "Discovery finished and found no SQL Server instances on this device.",
+    "discoveryFound": "Discovery finished: {{count}} SQL Server instances found.",
+    "discoveryFound_one": "Discovery finished: {{count}} SQL Server instance found.",
+    "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found.",
+    "discoveryNoAnswer": "The device did not answer in time. The list was not updated."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Loading recovery bootstrap tools...",
@@ -616,7 +655,6 @@
     "failedToLoadBootableRecoveryMedia": "Failed to load bootable recovery media",
     "failedToLoadSnapshots": "Failed to load snapshots",
     "failedToLoadRecoveryTokens": "Failed to load recovery tokens",
-    "failedToRefreshRecoveryArtifacts": "Failed to refresh recovery artifacts",
     "failedToCreateRecoveryToken": "Failed to create recovery token",
     "failedToLoadToken": "Failed to load token",
     "failedToRefreshToken": "Failed to refresh token",
@@ -633,7 +671,11 @@
     "copyCommand": "Copy command",
     "noRecoveryTokensFound": "No recovery tokens found",
     "tokensLoadedCount_one": "{{count}} token loaded",
-    "tokensLoadedCount_other": "{{count}} tokens loaded"
+    "tokensLoadedCount_other": "{{count}} tokens loaded",
+    "tokensShownOfTotal": "{{shown}} of {{total}} tokens loaded",
+    "listIsCut": "This list is not complete. Search and filters only cover the tokens loaded so far.",
+    "loadMoreTokens": "Load more tokens",
+    "failedToLoadMoreTokens": "Failed to load more recovery tokens"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Loading restore options...",
@@ -731,7 +773,9 @@
     "cancelRestore": "Cancel restore",
     "cancellingRestore": "Cancelling...",
     "restoreCancelled": "Restore cancelled.",
-    "cancelRestoreFailed": "Failed to cancel the restore."
+    "cancelRestoreFailed": "Failed to cancel the restore.",
+    "historyLoadFailed": "The restore history could not be read, so Breeze cannot say which restores ran.",
+    "filesLoadFailed": "The files in this folder could not be read."
   },
   "sLAConfigDialog": {
     "seedGrace": "Seeding grace period (days)",
@@ -752,7 +796,9 @@
     "active": "Active",
     "enableSlaMonitoring": "Enable SLA monitoring",
     "cancel": "Cancel",
-    "scopeRequired": "Choose at least one device or device group."
+    "scopeRequired": "Choose at least one device or device group.",
+    "deviceGroupsFailed": "The device groups could not be loaded.",
+    "deviceGroupsLoading": "Loading device groups..."
   },
   "sLADashboard": {
     "rpoBreach": "RPO Breach",
@@ -786,7 +832,11 @@
     "noSlaConfiguredPrompt": "No SLA configured. Add an SLA config to start measuring backup compliance.",
     "noTargetedConfigsPrompt": "No active SLA config targets a device or group, so nothing is being measured.",
     "unscopedConfigsWarning": "{{count}} SLA config(s) target no devices or groups. They are not measured and do not count toward compliance. Edit them to choose a scope.",
-    "noTargets": "No targets"
+    "noTargets": "No targets",
+    "figuresFailed": "The SLA figures could not be loaded.",
+    "configsFailed": "The SLA configurations could not be loaded.",
+    "eventsFailed": "The breach events could not be loaded.",
+    "updateFailed": "Could not change the SLA configuration. Please try again."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",
@@ -847,7 +897,8 @@
     "name": "Name",
     "size2": "Size",
     "modified": "Modified",
-    "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes."
+    "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes.",
+    "filesLoadFailed": "The files in this folder could not be read."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Review & confirm",
@@ -871,7 +922,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Configure resources for the virtual machine. Pre-filled from the backup hardware profile.",
     "memoryMb": "Memory (MB)",
     "cpuCount": "CPU Count",
-    "diskGb": "Disk (GB)"
+    "diskGb": "Disk (GB)",
+    "configureResourcesForTheVirtualMachine": "Configure resources for the virtual machine.",
+    "readingHardware": "Reading the hardware of the backed-up machine…",
+    "suggestedNotMeasured": "Memory, CPU and disk are only a suggestion, not the measured values of the backed-up machine. Check them before you start."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Loading VM restore options...",
@@ -928,7 +982,9 @@
     "rebuildErrorHostNotFound": "The selected rebuild host no longer exists. Pick another host.",
     "enterAVmNameToContinue": "Enter a VM name to continue.",
     "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
-    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those."
+    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those.",
+    "snapshotsLoadFailed": "The snapshots could not be loaded.",
+    "waitingForEstimate": "The restore can start once the size of the backed-up machine was read."
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -957,7 +1013,6 @@
     "type": "Type",
     "status": "Status",
     "lastSync": "Last Sync",
-    "snapshots": "Snapshots",
     "size": "Size",
     "actions": "Actions",
     "sync": "Sync",
@@ -1240,7 +1295,9 @@
       "rebooted": "Rebooted",
       "checked_in": "Checked in",
       "completed": "Completed"
-    }
+    },
+    "fileIndexFailed": "The file index for this snapshot could not be made. Files kept in earlier backups cannot be restored without it.",
+    "fileIndexNotMade": "No verified file index has been made for this snapshot yet. Breeze asks for it when the machine starts from the recovery media."
   },
   "backupHealth": {
     "title": "Backup health",

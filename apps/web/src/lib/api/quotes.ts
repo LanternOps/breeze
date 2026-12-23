@@ -18,6 +18,7 @@
 // the invoice client's string-money convention.
 
 import { fetchWithAuth } from '../../stores/auth';
+import { appendBillingListParams, type BillingListParams } from './billingList';
 import type {
   AcceptQuoteOnBehalfInput,
   DeclineQuoteOnBehalfInput,
@@ -31,13 +32,11 @@ import type {
 } from '@breeze/shared';
 
 /** Query params for `GET /quotes`. Mirrors `listQuotesQuerySchema` in shared. */
-export interface ListQuotesParams {
+export interface ListQuotesParams extends BillingListParams<'created' | 'total'> {
   orgId?: string;
   status?: string;
   from?: string;
   to?: string;
-  limit?: number;
-  cursor?: string;
 }
 
 function buildQuery(params: ListQuotesParams): string {
@@ -46,8 +45,7 @@ function buildQuery(params: ListQuotesParams): string {
   if (params.status) qs.set('status', params.status);
   if (params.from) qs.set('from', params.from);
   if (params.to) qs.set('to', params.to);
-  if (params.limit != null) qs.set('limit', String(params.limit));
-  if (params.cursor) qs.set('cursor', params.cursor);
+  appendBillingListParams(qs, params);
   const s = qs.toString();
   return s ? `?${s}` : '';
 }

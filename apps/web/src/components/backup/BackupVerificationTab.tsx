@@ -17,6 +17,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { friendlyFetchError } from '../../lib/utils';
 import { formatBytes } from './backupDashboardHelpers';
 import { useTranslation } from 'react-i18next';
+import { ErrorState } from '../shared/states/ErrorState';
 import MaturityBadge from '../shared/MaturityBadge';
 import { deviceStartBlock } from './deviceAgentConnection';
 import '../../lib/i18n';
@@ -94,7 +95,13 @@ export default function BackupVerificationTab({
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // A history that could not be read is unknown, never "no history". The string
+  // is what the server or the connection said, if anything.
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [readinessError, setReadinessError] = useState<string | null>(null);
   const [triggering, setTriggering] = useState<VerificationType | null>(null);
+  // The device on screen: an answer for another one comes too late.
+  const shownDevice = useRef(deviceId);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -104,36 +111,49 @@ export default function BackupVerificationTab({
         fetchWithAuth(`/backup/recovery-readiness?deviceId=${deviceId}`),
       ]);
 
-      if (vRes.ok) {
-        const vPayload = await vRes.json();
+      const vPayload = vRes.ok ? await vRes.json() : null;
+      const rPayload = rRes.ok ? await rRes.json() : null;
+      if (shownDevice.current !== deviceId) return;
+
+      // After a failed read, what is already on screen stays.
+      if (vPayload && vPayload.readFailed !== true) {
         setVerifications(Array.isArray(vPayload.data) ? vPayload.data : []);
-      }
-
-      if (rRes.ok) {
-        const rPayload = await rRes.json();
-        const devices = rPayload.data?.devices ?? rPayload.data ?? [];
-        const match = Array.isArray(devices)
-          ? devices.find((d: Readiness) => d.deviceId === deviceId)
-          : null;
-        setReadiness(match ?? null);
-      }
-
-      // Surface error if either failed
-      if (!vRes.ok || !rRes.ok) {
-        const failedStatus = !vRes.ok ? vRes.status : rRes.status;
-        setError(`Failed to load data (${failedStatus})`);
+        setHistoryError(null);
       } else {
-        setError(undefined);
+        setHistoryError(vRes.ok ? '' : `HTTP ${vRes.status}`);
+      }
+
+      const devices = rPayload?.data?.devices ?? rPayload?.data ?? [];
+      const match = Array.isArray(devices)
+        ? devices.find((d: Readiness) => d.deviceId === deviceId)
+        : null;
+      if (rPayload && (match || rPayload.data?.readFailed !== true)) {
+        setReadiness(match ?? null);
+        setReadinessError(null);
+      } else {
+        setReadinessError(rRes.ok ? '' : `HTTP ${rRes.status}`);
       }
     } catch (err) {
+      if (shownDevice.current !== deviceId) return;
       console.error('[BackupVerificationTab] fetchData:', err);
-      setError(friendlyFetchError(err));
+      const message = friendlyFetchError(err);
+      setHistoryError(message);
+      setReadinessError(message);
     } finally {
-      setLoading(false);
+      if (shownDevice.current === deviceId) setLoading(false);
     }
   }, [deviceId]);
 
   useEffect(() => {
+    if (shownDevice.current !== deviceId) {
+      shownDevice.current = deviceId;
+      setVerifications([]);
+      setReadiness(null);
+      setHistoryError(null);
+      setReadinessError(null);
+      setError(undefined);
+      setLoading(true);
+    }
     fetchData();
   }, [fetchData]);
 
@@ -196,8 +216,6 @@ export default function BackupVerificationTab({
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive flex items-center justify-between">
           <span>{error}</span>
-          <button type="button" onClick={fetchData} className="text-xs font-medium underline hover:no-underline">
-            {t('backupVerificationTab.tryAgain')} </button>
         </div>
       )}
 
@@ -207,6 +225,16 @@ export default function BackupVerificationTab({
           <ShieldCheck className="h-5 w-5 text-primary" />
           <h3 className="text-lg font-semibold">{t('backupVerificationTab.recoveryReadiness')}</h3>
         </div>
+        {readinessError !== null && (
+          <div className={readiness ? 'mb-4' : undefined}>
+            <ErrorState
+              testId="verification-readiness-error"
+              title={t('backupVerificationTab.readinessNotRead')}
+              message={readinessError}
+              onRetry={() => void fetchData()}
+            />
+          </div>
+        )}
         {readiness ? (
           <div className="grid gap-4 sm:grid-cols-4">
             <div className="text-center">
@@ -243,7 +271,7 @@ export default function BackupVerificationTab({
               )}
             </div>
           </div>
-        ) : (
+        ) : readinessError !== null ? null : (
           <p className="text-sm text-muted-foreground">
             {t('backupVerificationTab.noVerificationHistoryRunAVerificationToCheck')} </p>
         )}
@@ -309,7 +337,17 @@ export default function BackupVerificationTab({
           <FileCheck className="h-4 w-4 text-primary" />
           <h3 className="font-semibold">{t('backupVerificationTab.verificationHistory')}</h3>
         </div>
-        {verifications.length === 0 ? (
+        {historyError !== null && (
+          <div className={verifications.length > 0 ? 'mb-4' : undefined}>
+            <ErrorState
+              testId="verification-history-error"
+              title={t('backupVerificationTab.historyNotRead')}
+              message={historyError}
+              onRetry={() => void fetchData()}
+            />
+          </div>
+        )}
+        {verifications.length === 0 ? historyError !== null ? null : (
           <p className="text-sm text-muted-foreground">{t('backupVerificationTab.noVerificationHistoryRunAVerificationToCheck')}</p>
         ) : (
           <div className="overflow-x-auto">

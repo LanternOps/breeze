@@ -72,6 +72,7 @@ type CustomFieldDef = {
     choices?: Array<{ label: string; value: string }>;
     min?: number;
     max?: number;
+    minLength?: number;
     maxLength?: number;
     pattern?: string;
   } | null;
@@ -857,6 +858,19 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             body: JSON.stringify({ customFields: { [fieldKey]: editValue } }),
           }),
         errorFallback: `Failed to save "${fieldKey}"`,
+        friendly: (_code, _message, body) => {
+          const def = fieldDefs.find((d) => d.fieldKey === fieldKey);
+          const reason = (body as { fields?: Array<{ reason?: string }> } | undefined)?.fields?.[0]?.reason;
+          if (!def || !reason) return undefined;
+          const text = t(/* i18n-dynamic */ `deviceInfoTab.fieldErrors.${reason}`, {
+            name: def.name,
+            min: def.options?.minLength,
+            max: def.options?.maxLength ?? 10000,
+            pattern: def.options?.pattern,
+            defaultValue: "",
+          });
+          return text || undefined;
+        },
         successMessage: "Custom field saved",
       });
       setInfo((prev) =>
