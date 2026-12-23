@@ -44,6 +44,10 @@ import { formatNumber } from '@/lib/i18n/format';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { actionBadgeClass } from './auditPresentation';
+import { auditResourceLink } from './auditResourceLink';
+import { EntityLink } from '../shared/EntityLink';
+import { UserLink } from '../remote/UserLink';
+import { usePermissions } from '@/lib/permissions';
 
 /**
  * `/audit-logs` returns flat entries (string `resource`, JSON-string `details`).
@@ -60,6 +64,7 @@ function normalizeAuditEntry(raw: unknown): AuditLogEntry {
     ...e,
     resource: resourceIsObject ? String(res.name || res.type || res.id || '') : (res ?? ''),
     resourceType: e.resourceType ?? (resourceIsObject ? String(res.type ?? '') : ''),
+    resourceId: resourceIsObject && res.id ? String(res.id) : undefined,
     details: detailsObj ? JSON.stringify(detailsObj) : (e.details ?? '{}'),
     ipAddress: e.ipAddress ?? '',
     userAgent: e.userAgent ?? '',
@@ -84,6 +89,7 @@ interface AuditLogViewerProps {
 export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps) {
   const { t } = useTranslation('admin');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  const { can } = usePermissions();
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
@@ -404,6 +410,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
               entries.map(entry => {
                 const isExpanded = expandedRows.has(entry.id);
                 const badgeClass = actionBadgeClass(entry.action);
+                const resourceLink = auditResourceLink(entry, can);
                 return (
                   <Fragment key={entry.id}>
                     <tr className="hover:bg-muted/30">
@@ -436,7 +443,10 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                             <User className="h-4 w-4 text-muted-foreground" />
                           </span>
                           <div>
-                            <p className="font-medium text-foreground">{entry.user.name}</p>
+                            <p className="font-medium text-foreground">
+                              {/* Only a person has a row in Settings, Users; an agent or a key has an id as well. */}
+                              <UserLink id={entry.user.role === 'user' ? entry.user.id : null} name={entry.user.name} />
+                            </p>
                             <p className="text-xs text-muted-foreground">{entry.user.email}</p>
                           </div>
                         </div>
@@ -459,7 +469,11 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                       <td className="px-4 py-4 text-sm">
                         <div className="flex items-center gap-2">
                           <Server className="h-4 w-4 text-muted-foreground" />
-                          <span className="font-medium text-foreground">{entry.resource}</span>
+                          {resourceLink ? (
+                            <EntityLink {...resourceLink} name={entry.resource} className="font-medium" />
+                          ) : (
+                            <span className="font-medium text-foreground">{entry.resource}</span>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-4 text-sm">

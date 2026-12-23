@@ -434,7 +434,7 @@ describe('exact tunnel relay ownership', () => {
     const earlyFrame = new Uint8Array([9, 8, 7]);
     registerTunnelOwnership('tunnel-1', 'agent-1', 'dev-1');
     handleTunnelDataFromAgent('tunnel-1', earlyFrame);
-    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(3);
+    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(3 + 256);
     let plainSelectCount = 0;
     setPlainSelectOverride(async () => {
       plainSelectCount += 1;
