@@ -283,7 +283,7 @@
       "delete": "Impossible de supprimer",
       "download": "Impossible de télécharger",
       "downloadTooLarge": "Trop volumineux pour être téléchargé ({{size}}). L’explorateur de fichiers transfère des fichiers jusqu’à {{max}}.",
-      "folderExists": "Non déplacé : le dossier cible contient déjà un dossier du même nom.",
+      "folderExists": "Non déplacé : le dossier de destination contient déjà un dossier du même nom.",
       "intoItself": "Un dossier ne peut pas être copié ni déplacé dans lui-même.",
       "loadDirectory": "Impossible de charger le répertoire",
       "move": "Impossible de déplacer l’élément",

@@ -2319,6 +2319,19 @@ describe('system tools routes', () => {
       },
     );
 
+    it('kill_process says in the details of its audit row too that the outcome is not known', async () => {
+      const details = async (result: object) => {
+        vi.mocked(createAuditLog).mockClear();
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue(result);
+        await app.request(`/system-tools/devices/${deviceId}/processes/3456/kill`, { method: 'POST' });
+        return vi.mocked(createAuditLog).mock.calls[0]![0].details as Record<string, unknown>;
+      };
+      for (const error of INTERRUPTED_TEXTS) expect((await details(interrupted(error))).unverified).toBe(true);
+      expect((await details({ status: 'failed', error: 'Access is denied.', provenance: 'agent_result' })).unverified).toBeUndefined();
+      expect((await details({ status: 'completed', stdout: '{}' })).unverified).toBeUndefined();
+    });
+
     it('kill_process no longer contradicts its own audit row', async () => {
       mockDeviceSelect();
       mockExecuteCommand.mockResolvedValue({ status: 'timeout', error: 'Command timed out' });

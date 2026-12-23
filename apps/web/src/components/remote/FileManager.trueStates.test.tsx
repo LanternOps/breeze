@@ -570,6 +570,16 @@ describe('FileManager and a folder of the same name in the target', () => {
     expect(screen.queryByTestId('replace-names-list')).toBeNull();
   });
 
+  it('Move to: takes a composed and a decomposed letter for one on macOS', async () => {
+    target = () => answer({ data: [folder('/Users/ann/Target/cafe\u0301')] });
+    open('/Users/ann', { path: '/Users/ann', data: [folder('/Users/ann/caf\u00e9')] }, done, 'macos');
+    await pickAll('caf\u00e9');
+    await run('Move to');
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(errorToasts()[0].message).toMatch(/^Not moved/);
+    expect(screen.queryByTestId('replace-names-list')).toBeNull();
+  });
+
   it('Move to: asks about the files only, and says what is true for a move', async () => {
     target = () => answer({ data: [folder('/srv/Target/docs'), file('/srv/Target/a.txt')] });
     open('/srv', { path: '/srv', data: [folder('/srv/docs'), file('/srv/a.txt')] }, done);
@@ -609,6 +619,8 @@ describe('FileManager and a folder of the same name in the target', () => {
     ['a Finder alias in the target, which is a file', '/Users/ann', [folder('/Users/ann/docs')], [folder('/Users/ann/Target/docs', 'docs', { isAlias: true })], 1],
     ['a chosen Finder alias, which is a file', '/Users/ann', [folder('/Users/ann/docs', 'docs', { isAlias: true })], [folder('/Users/ann/Target/docs')], 1],
     ['a file in the target', '/srv', [folder('/srv/docs')], [file('/srv/Target/docs')], 1],
+    ['another case on macOS, where a volume can tell it apart', '/Users/ann', [folder('/Users/ann/docs')], [folder('/Users/ann/Target/Docs')], 1],
+    ['a name that macOS may tell apart', '/Users/ann', [folder('/Users/ann/ılık')], [folder('/Users/ann/Target/ilik')], 1],
     ['a name that Windows may tell apart', 'C:\\Data', [folder('C:\\Data\\Straße', 'Straße')], [folder('C:\\Data\\Target\\strasse')], 1],
   ])('Move to: is not left out for %s', async (_label, path, data, there, questions) => {
     target = () => answer({ data: there });

@@ -168,7 +168,8 @@ export function validateFolderName(
   if (name === '.' || name === '..' || /[\u0000-\u001f/\\]/.test(name)) return 'invalid';
   if (windows && (/[<>:"|?*]|[. ]$/.test(name) || isReservedWindowsName(name))) return 'invalid';
 
-  const comparable = surelyOneName(parentPath, osType);
+  // Windows tells `Straße` and `strasse` apart, so only the case counts there.
+  const comparable = windows ? (value: string) => value.toLowerCase() : nameComparer(parentPath, osType);
   const taken = existingNames.some((existing) => comparable(existing) === comparable(name));
   return taken ? 'exists' : null;
 }
@@ -233,11 +234,12 @@ export function nameComparer(path: string, osType?: string): (value: string) => 
 }
 
 /**
- * Like `nameComparer`, for a refusal: Windows tells `Straße` and `strasse`
- * apart, so only the case counts there.
+ * The form in which two names are equal only when they surely are one: for what
+ * is left out without a question. A macOS volume can tell the case apart.
  */
 export function surelyOneName(path: string, osType?: string): (value: string) => string {
-  return isWindowsPath(path) ? (value) => value.toLowerCase() : nameComparer(path, osType);
+  if (isWindowsPath(path)) return (value) => value.toLowerCase();
+  return osType === 'macos' || osType === 'darwin' ? (value) => value.normalize('NFC') : (value) => value;
 }
 
 /** A path in the form of `nameComparer`, without a separator at its end but for a POSIX root. */
