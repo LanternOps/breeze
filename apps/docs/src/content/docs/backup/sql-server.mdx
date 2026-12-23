@@ -58,7 +58,7 @@ SQL Server supports three backup types:
 | **Transaction Log** | Log entries since last log backup | `.trn` | Every 15–60 min (typical) |
 
 <Aside type="caution" title="No chain orchestration">
-  Breeze doesn't track an LSN chain or offer a point-in-time picker. Each restore is a single `RESTORE DATABASE ... FROM DISK` against **one** backup file — there's no automatic full → differential → log replay. To reconstruct a specific point in time, restore the full backup `WITH NORECOVERY`, then apply the differential/log backups in order yourself (outside Breeze), finishing the last one `WITH RECOVERY`.
+  Breeze checks that a differential builds on the full backup it has stored (see [SQL Server backup chain broken](/backup/troubleshooting/#sql-server-backup-chain-broken)), but it doesn't check log backups for gaps or offer a point-in-time picker. Each restore is a single `RESTORE DATABASE ... FROM DISK` against **one** backup file — there's no automatic full → differential → log replay. To reconstruct a specific point in time, restore the full backup `WITH NORECOVERY`, then apply the differential/log backups in order yourself (outside Breeze), finishing the last one `WITH RECOVERY`.
 </Aside>
 
 ---
