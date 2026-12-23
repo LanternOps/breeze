@@ -8,6 +8,7 @@ import InboundEmailCard from './InboundEmailCard';
 import AiReplyDisclosureCard from './AiReplyDisclosureCard';
 import M365MailboxCard from './M365MailboxCard';
 import GmailMailboxCard from './GmailMailboxCard';
+import ImapMailboxCard from './ImapMailboxCard';
 import CannedResponsesCard from './CannedResponsesCard';
 import TicketFormsCard from './TicketFormsCard';
 import TicketChecklistTemplatesPage from './TicketChecklistTemplatesPage';
@@ -149,6 +150,7 @@ export default function TicketingSettingsTabs() {
           <InboundEmailCard />
           {canReadMailbox ? <M365MailboxCard /> : null}
           {canReadMailbox ? <GmailMailboxCard /> : null}
+          {canReadMailbox ? <ImapMailboxCard /> : null}
         </div>
       )}
       {activeTab === 'templates' && (
