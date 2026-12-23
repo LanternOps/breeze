@@ -3,6 +3,7 @@
 package backup
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -166,7 +167,8 @@ func TestSeedBothKindsKept(t *testing.T) {
 	})
 }
 
-// Both versions can be restored, one at a time.
+// Both versions can be restored, one at a time, as the message says: the item
+// itself returns the file, and what lies inside it returns the folder.
 func TestSeedBothKindsRestore(t *testing.T) {
 	for _, newer := range []string{"file", "content"} {
 		t.Run(newer, func(t *testing.T) {
@@ -186,7 +188,12 @@ func TestSeedBothKindsRestore(t *testing.T) {
 			})
 			notListed(t, outer)
 			_, closed := s.closeKinds(t, "", item)
-			for _, selected := range []string{"", child, item} {
+			old, current := "old", "current"
+			file, content := "/outer/item="+current, "/outer/item/child="+old
+			if newer == "content" {
+				file, content = "/outer/item="+old, "/outer/item/child="+current
+			}
+			for selected, want := range map[string]string{"": file, item: file, child: content} {
 				dir := t.TempDir()
 				var paths []string
 				if selected != "" {
@@ -205,9 +212,117 @@ func TestSeedBothKindsRestore(t *testing.T) {
 					}
 					return err
 				}))
-				t.Logf("selected %q: %s, %d restored, failed %q, %q", strings.TrimPrefix(selected, outer), r.Status, r.FilesRestored, r.FailedFiles, got)
+				whole := selected == child
+				if !slices.Equal(got, []string{want}) || (r.Status == "completed") != whole || (len(r.FailedFiles) == 0) != whole {
+					t.Errorf("selected %q: %s, failed %q, on disk %q, want %q", strings.TrimPrefix(selected, outer), r.Status, r.FailedFiles, got, want)
+				}
 			}
 		})
+	}
+}
+
+// The folder is there, with an entry of its own, but cannot be listed. That
+// settles the old file of its name. Its old content stays.
+func TestSeedBothKindsFolderSeen(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		s := kindSeries(t, "", auto, true)
+		outer := filepath.Join(t.TempDir(), "outer")
+		item := filepath.Join(outer, "item")
+		child := newFolder(t, filepath.Join(item, "sub"), "child", "old")
+		s.extraRoots = []string{outer}
+		if auto {
+			s.extraRoots = append(s.extraRoots, filepath.Dir(child))
+		}
+		s.partWithBoth(t, auto, item, func() {
+			mustKind(t, os.RemoveAll(item))
+			settledFile(t, outer, "item", "for a while")
+		})
+		mustKind(t, os.Remove(item))
+		newFolder(t, filepath.Dir(child), "child", "old")
+		notListed(t, item)
+		_, closed := s.closeKinds(t, "")
+		wantNames(t, closed, []string{"dir:" + item, ":" + child}, []string{":" + item})
+	})
+}
+
+// The folder of a selected file became a file that does not get into the
+// backup. Then the old copy of the selected file stays.
+func TestSeedRootFileBelowUnreadableFile(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, mode := range []string{"cannot be read", "cloud file"} {
+			t.Run(mode, func(t *testing.T) {
+				s := kindSeries(t, "", auto, true)
+				outer := filepath.Join(s.root, "outer")
+				file := newFolder(t, outer, "selected", "data")
+				s.extraRoots = []string{file}
+				s.startKind(t, auto)
+				mustKind(t, os.RemoveAll(outer))
+				settledFile(t, s.root, "outer", "current")
+				if mode == "cloud file" {
+					prev := rawWinAttrsFor
+					t.Cleanup(func() { rawWinAttrsFor = prev })
+					rawWinAttrsFor = func(info os.FileInfo) uint32 {
+						if info.Name() == "outer" && !info.IsDir() {
+							return winAttrRecallOnDataAccess
+						}
+						return prev(info)
+					}
+				} else {
+					mustKind(t, os.Chmod(outer, 0))
+					if _, err := os.ReadFile(outer); err == nil {
+						t.Skip("requires an unprivileged read")
+					}
+				}
+				j, closed := s.closeKinds(t, "")
+				wantNames(t, closed, []string{":" + file}, []string{":" + outer})
+				if j.ErrorCount == 0 {
+					t.Error("no error reported")
+				}
+			})
+		}
+	})
+}
+
+// matchJunctions runs the decision alone, with a folder around the item that
+// cannot be listed, and returns the old junctions that stay.
+func matchJunctions(t *testing.T, excludes []string, old []SnapshotJunction, seen ...SnapshotFile) ([]SnapshotJunction, *seedReconcile) {
+	t.Helper()
+	dir := testSpool(t)
+	c := newSeedCheckpoint(dir, 0, []string{"/outer", "/outer/item"}, excludes)
+	c.reconcile = &seedReconcile{evidence: dir.New(c.sortBudget, walkLess), emission: dir.New(c.sortBudget, walkLess)}
+	t.Cleanup(func() {
+		mustKind(t, c.entries.Close(), c.reconcile.evidence.Close(), c.reconcile.emission.Close(), c.reconcile.folded.Close())
+	})
+	for _, f := range seen {
+		raw, err := json.Marshal(f)
+		mustKind(t, err, c.addCheckpointRow(f, raw, 0))
+	}
+	mustKind(t, c.unknownPath("/outer"), c.matchProtected(t.Context(), nil, old, nil))
+	kept, err := c.reconcile.unknownJunctions(t.Context(), old, true)
+	mustKind(t, err)
+	return kept, c.reconcile
+}
+
+// An old junction goes when something is seen below its name now.
+func TestSeedBothKindsOldJunction(t *testing.T) {
+	old := []SnapshotJunction{{SourcePath: "/outer/item", Target: `C:\x`}}
+	if kept, _ := matchJunctions(t, nil, old); len(kept) != 1 {
+		t.Errorf("nothing seen: %+v", kept)
+	}
+	f := SnapshotFile{SourcePath: "/outer/item/sub/file", BackupPath: "x", SeedRoot: "path_1"}
+	if kept, _ := matchJunctions(t, nil, old, f); len(kept) != 0 {
+		t.Errorf("content seen: %+v", kept)
+	}
+}
+
+// An excluded old junction does not stay, so it is no content either.
+func TestSeedBothKindsExcludedJunction(t *testing.T) {
+	old := []SnapshotJunction{{SourcePath: "/outer/item", Target: `C:\x`}, {SourcePath: "/outer/item/old.tmp", Target: `C:\y`}}
+	for _, excludes := range [][]string{nil, {"*.tmp"}} {
+		_, r := matchJunctions(t, excludes, old)
+		if want := 1 - len(excludes); r.both.count != want {
+			t.Errorf("excludes %q: named %q", excludes, r.both.names)
+		}
 	}
 }
 
@@ -530,6 +645,10 @@ func TestSeedRootOnlyFoldersReplaced(t *testing.T) {
 			mustKind(t, os.RemoveAll(inner))
 			return settledFile(t, outer, "inner", "current")
 		}},
+		{"folder with a link only", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner))
+			return settledFile(t, outer, "inner", "current")
+		}},
 		{"nothing", gone, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
 			mustKind(t, os.RemoveAll(inner))
 			return inner
@@ -548,6 +667,11 @@ func TestSeedRootOnlyFoldersReplaced(t *testing.T) {
 					stay := []string{"dir:" + empty, "dir:" + private}
 					if tc.content {
 						stay = append(stay, ":"+newFolder(t, private, "child", "old"))
+					}
+					if tc.name == "folder with a link only" {
+						link := filepath.Join(private, "link")
+						linkKind(t, t.TempDir(), link)
+						stay = append(stay, "symlink:"+link)
 					}
 					if tc.name == "file above another folder with content" {
 						full := filepath.Join(outer, "full")

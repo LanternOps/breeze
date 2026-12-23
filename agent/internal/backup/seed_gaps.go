@@ -159,8 +159,9 @@ func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, check
 		}
 	}
 	for i, leaf := range files {
-		// A leaf that is left out for a folder does not stand against the old copy.
-		found.gone[i] = !found.leaf(leaf) && r.walks(leaf, paths)
+		// A leaf that is left out for a folder, or that cannot be read, does not
+		// stand against the old copy.
+		found.gone[i] = !found.leaf(leaf) && r.takes(leaf, paths)
 	}
 	return found, nil
 }
@@ -267,7 +268,7 @@ func (s *namedSample) add(name string) {
 func (s namedSample) more() int { return s.count - len(s.names) }
 
 func bothKindsWarning(name string) string {
-	return fmt.Sprintf("%s was backed up both as a file or link and as a folder. Breeze could not check which one is current and kept both. A restore cannot return both at once, so select the one you need. Check that the folder around it is available before the next backup.", name)
+	return fmt.Sprintf("%s was backed up both as a file or link and as a folder. Breeze could not check which one is current and kept both. A restore cannot return both at once. To restore the folder, select the items inside it. Check that the folder around it is available before the next backup.", name)
 }
 
 const keptSpellingWarning = "Breeze could not check whether a selected folder is the same folder as in the last complete backup. Breeze kept the earlier versions of files that it did not find. Check that the selected folders are available before the next backup."
@@ -471,8 +472,10 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ol
 		return err
 	}
 	for _, j := range old {
-		if err := query(c.names.liveKey(junctionKey(j)), baseLink); err != nil {
-			return err
+		if key := c.names.liveKey(junctionKey(j)); !c.excluded(key, "") {
+			if err := query(key, baseLink); err != nil {
+				return err
+			}
 		}
 	}
 	if base != nil {
@@ -502,7 +505,7 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ol
 		}
 		return nil
 	}
-	var prefix, exact, skipped, skippedTree, unread string
+	var prefix, exact, skipped, skippedTree, unread, folder string
 	err := r.folded.Drain(func(row []byte) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
@@ -566,7 +569,9 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ol
 				err = errors.Join(err, r.mark(l.name, settledPath))
 				return true
 			})
-			if kind != sliceFolder {
+			if kind == sliceFolder {
+				folder = found
+			} else {
 				push(kind == sliceLink, true)
 			}
 			return err
@@ -576,8 +581,8 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ol
 			if name == skipped || skippedTree != "" && strings.HasPrefix(name, skippedTree) {
 				by, gap = skippedExact, true
 			}
-			if !gap && found != unread {
-				return nil
+			if !gap && found != unread || kind != baseFolder && found == folder {
+				return nil // also when the folder of that name is there now
 			}
 			for _, l := range leaves {
 				if l.name == found && l.found {
