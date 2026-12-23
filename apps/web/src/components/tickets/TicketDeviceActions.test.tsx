@@ -55,9 +55,9 @@ beforeEach(() => {
   };
   fetchWithAuth.mockReset().mockImplementation(async (url: string, init?: RequestInit) => {
     const found = answers[`${init?.method ?? 'GET'} ${url}`];
-    const body = found ? await found() : undefined;
-    if (body instanceof Response) return body;
-    return found ? Response.json(body) : Response.json({ error: `unexpected ${url}` }, { status: 404 });
+    if (!found) return Response.json({ error: `unexpected ${url}` }, { status: 404 });
+    const body = await found();
+    return body instanceof Response ? body : Response.json(body);
   });
   showToast.mockReset();
   navigateTo.mockReset();
