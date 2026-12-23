@@ -2764,6 +2764,7 @@
       "message_other": "{{skipped}} di {{total}} dispositivi selezionati sono rimossi e verranno ignorati — non hanno più un agente gestito. Continuare con i {{count}} dispositivi rimanenti? Quelli offline eseguiranno l'azione al prossimo check-in."
     },
     "confirmRunAction": "Eseguire {{script}}",
+    "confirmRunOrgsUnknown": "{{action}}? Numero di dispositivi: {{total}}. L’elenco non li ha mostrati tutti, quindi possono appartenere a più organizzazioni.",
     "confirmScriptRun": "Conferma esecuzione script",
     "emptyDescription": "Inizia aggiungendo il primo dispositivo. Il programma di installazione e la chiave di registrazione vengono generati automaticamente.",
     "gridView": "Vista griglia",
@@ -2821,6 +2822,9 @@
       "permanentlyDeleted": "{{hostname}} eliminato definitivamente",
       "restored": "Ripristinato",
       "scriptQueueFailed": "Impossibile accodare lo script",
+      "scriptOutcomeNotKnown": "Il server non ha risposto, quindi non si sa se lo script è stato accodato. L’elenco delle esecuzioni dello script lo mostra.",
+      "openScriptRuns": "Apri l’elenco delle esecuzioni",
+      "scriptNotPermitted": "Non ha l’autorizzazione per eseguire script.",
       "scriptQueuedMany": "Script \"{{script}}\" accodato per {{count}} dispositivi",
       "scriptQueuedOne": "Script \"{{script}}\" accodato per {{hostname}}",
       "selectDeviceForScript": "Seleziona almeno un dispositivo per eseguire uno script",

@@ -153,8 +153,10 @@ export async function previewFleetRequest(body: FleetRequestBody): Promise<Fleet
 export async function listFleetRequests(
   page: number,
   limit: number,
+  filters: { status?: string; createdFrom?: string; createdBefore?: string } = {},
 ): Promise<{ data: FleetRequestRow[]; pagination: { page: number; limit: number; total: number } }> {
-  const res = await fetchWithAuth(`${BASE}?page=${page}&limit=${limit}`, CROSS_ORG);
+  const params = new URLSearchParams({ page: String(page), limit: String(limit), ...filters });
+  const res = await fetchWithAuth(`${BASE}?${params}`, CROSS_ORG);
   if (!res.ok) throw new FleetRequestError(`fleet requests: ${res.status}`, res.status);
   const data = await readJson(res);
   // A 200 with no list is a failed read, not "no requests yet".

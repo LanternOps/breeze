@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ fleet: { eligible: true, active: true }, list: vi.fn() }));
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => h.fleet }));
 vi.mock('../../lib/api/softwareDeploymentRequests', () => ({
@@ -69,21 +69,24 @@ describe('DeploymentList fleet chip and fleet view', () => {
   });
 
   it.each([
-    ['America/Los_Angeles', ['2026-07-20T06:59:59.999Z', '2026-07-20T07:00:00Z', '2026-07-21T06:59:59.999Z', '2026-07-21T07:00:00Z']],
-    ['Asia/Tokyo', ['2026-07-19T14:59:59.999Z', '2026-07-19T15:00:00Z', '2026-07-20T14:59:59.999Z', '2026-07-20T15:00:00Z']],
-  ])('includes the whole chosen day for the fleet requests too: %s', async (zone, times) => {
+    ['America/Los_Angeles', '2026-07-20T07:00:00.000Z', '2026-07-21T07:00:00.000Z'],
+    ['Asia/Tokyo', '2026-07-19T15:00:00.000Z', '2026-07-20T15:00:00.000Z'],
+  ])('filters the fleet requests on the server too, with the whole chosen day: %s', async (zone, createdFrom, createdBefore) => {
     process.env.TZ = zone;
     h.fleet = { eligible: true, active: true };
-    h.list.mockResolvedValue({
-      data: ['before', 'first', 'last', 'after'].map((id, i) => ({
-        requestId: id, name: id, createdAt: times[i], createdBy: null, organizationCount: 1, deviceCount: 1, status: 'completed',
-      })),
-      pagination: { page: 1, limit: 20, total: 4 },
-    });
+    const row = (id: string) => ({ requestId: id, name: id, createdAt: '2026-07-20T10:00:00Z', createdBy: null, organizationCount: 1, deviceCount: 1, status: 'failed' });
+    h.list.mockImplementation(async (_page: number, _limit: number, filters: Record<string, string>) =>
+      filters.status
+        ? { data: [row('found')], pagination: { page: 1, limit: 20, total: 7 } }
+        : { data: [row('any')], pagination: { page: 1, limit: 20, total: 90 } });
     const { container } = render(<DeploymentList />);
-    await screen.findByTestId('fleet-request-row-first');
+    await screen.findByTestId('fleet-request-row-any');
+    expect(h.list).toHaveBeenLastCalledWith(1, 20, {});
     for (const input of container.querySelectorAll('input[type="date"]')) fireEvent.change(input, { target: { value: '2026-07-20' } });
-    expect(screen.getAllByTestId(/^fleet-request-row-/).map((row) => row.dataset.testid)).toEqual(['fleet-request-row-first', 'fleet-request-row-last']);
+    fireEvent.change(screen.getByTestId('deployment-status-filter'), { target: { value: 'failed' } });
+    await screen.findByTestId('fleet-request-row-found');
+    expect(h.list).toHaveBeenLastCalledWith(1, 20, { status: 'failed', createdFrom, createdBefore });
+    expect(screen.getByTestId('deployment-list-count')).toHaveTextContent('7 fleet requests found');
   });
 
   it('a user without full access keeps the existing deployments list in the all-organizations view', async () => {
