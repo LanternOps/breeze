@@ -2765,6 +2765,7 @@
       "message_other": "{{skipped}} of {{total}} selected devices are removed and will be skipped — they no longer have a managed agent. Continue with the remaining {{count}} devices? Any that are offline will run this when they next check in."
     },
     "confirmRunAction": "Run {{script}}",
+    "confirmRunOrgsUnknown": "{{action}}? Number of devices: {{total}}. The list did not show all of them, so they can belong to several organizations.",
     "confirmScriptRun": "Confirm script run",
     "emptyDescription": "Get started by adding your first device. The installer and enrollment key are generated automatically.",
     "gridView": "Grid view",
@@ -2826,6 +2827,9 @@
       "runsWhenOnline": "Runs when the device is online — expires {{date}}",
       "runsWhenOnlineNoExpiry": "Runs when the device is online",
       "scriptQueueFailed": "Failed to queue script",
+      "scriptOutcomeNotKnown": "The server did not answer, so it is not known whether the script was queued. The list of runs of the script shows it.",
+      "openScriptRuns": "Open the list of runs",
+      "scriptNotPermitted": "You do not have permission to run scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" queued for {{count}} devices",
       "scriptQueuedOne": "Script \"{{script}}\" queued for {{hostname}}",
       "selectDeviceForScript": "Select at least one device to run a script",
