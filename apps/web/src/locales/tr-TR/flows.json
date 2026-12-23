@@ -28,6 +28,7 @@
     "enableWaiting_other": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi beklerler. Adımları önceden onaylamak için her akışı tek başına etkinleştirin.",
     "enableNoneWaiting": "Seçilen {{total}} akışın hiçbirinde onay gerektiren bir adım yok.",
     "webhookSecretCleared": "Etkinleştirme, aşağıdaki akışların webhook gizli anahtarını sildi. Yeni bir anahtar oluşturup göndericiye verene kadar bu akışlara gelen her istek reddedilir.",
+    "webhookSecretUnread": "Aşağıdaki akışlar etkinleştirildi, ancak bunun webhook gizli anahtarlarını silip silmediği okunamadı. Sildiyse, yeni bir anahtar oluşturana kadar bu akışlara gelen istekler reddedilir.",
     "alreadyEnabled": "Zaten etkin",
     "notEnabled": "Etkin değil",
     "notDraft": "Yalnızca hiç yayımlanmamış bir taslak silinebilir",

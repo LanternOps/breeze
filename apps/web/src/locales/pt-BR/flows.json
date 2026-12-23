@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} dos {{total}} fluxos selecionados têm uma etapa que precisa de aprovação. Eles esperarão por uma pessoa nessa etapa em cada execução. Para aprovar etapas com antecedência, ative cada fluxo separadamente.",
     "enableNoneWaiting": "Nenhum dos {{total}} fluxos selecionados tem uma etapa que precise de aprovação.",
     "webhookSecretCleared": "A ativação apagou o segredo do webhook dos fluxos abaixo. Todas as solicitações a eles são recusadas até você criar um novo segredo e entregá-lo ao remetente.",
+    "webhookSecretUnread": "Os fluxos abaixo foram ativados, mas não foi possível ler se isso apagou o segredo do webhook deles. Se apagou, as solicitações a eles são recusadas até você criar um novo segredo.",
     "alreadyEnabled": "Já ativado",
     "notEnabled": "Não ativado",
     "notDraft": "Só é possível excluir um rascunho que nunca foi publicado",

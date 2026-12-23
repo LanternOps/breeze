@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} of the {{total}} selected flows have a step that needs approval. They will wait for a person at that step on every run. To approve steps in advance, enable each flow on its own.",
     "enableNoneWaiting": "None of the {{total}} selected flows has a step that needs approval.",
     "webhookSecretCleared": "Enabling cleared the webhook secret of the flows below. Every request to them is refused until you create a new secret and give it to the sender.",
+    "webhookSecretUnread": "The flows below were enabled, but it could not be read whether that cleared their webhook secret. If it did, requests to them are refused until you create a new secret.",
     "alreadyEnabled": "Already enabled",
     "notEnabled": "Not enabled",
     "notDraft": "Only a draft that was never published can be deleted",

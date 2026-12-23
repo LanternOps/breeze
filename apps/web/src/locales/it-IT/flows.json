@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} dei {{total}} flussi selezionati hanno un passaggio che richiede approvazione. Attenderanno una persona in quel passaggio a ogni esecuzione. Per approvare i passaggi in anticipo, abilita ogni flusso da solo.",
     "enableNoneWaiting": "Nessuno dei {{total}} flussi selezionati ha un passaggio che richiede approvazione.",
     "webhookSecretCleared": "L'abilitazione ha cancellato il segreto del webhook dei flussi seguenti. Ogni richiesta viene rifiutata finché non crei un nuovo segreto e lo dai al mittente.",
+    "webhookSecretUnread": "I flussi seguenti sono stati abilitati, ma non è stato possibile leggere se il loro segreto del webhook è stato cancellato. In tal caso le richieste vengono rifiutate finché non crei un nuovo segreto.",
     "alreadyEnabled": "Già abilitato",
     "notEnabled": "Non abilitato",
     "notDraft": "Si può eliminare solo una bozza mai pubblicata",

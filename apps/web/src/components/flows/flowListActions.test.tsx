@@ -312,3 +312,66 @@ describe('Enable for several flows', () => {
     expect(screen.queryByTestId('flow-bulk-enable-dialog')).toBeNull();
   });
 });
+
+describe('The webhook secret after enabling several flows', () => {
+  /** Rows of the list, by id; `triggerTypes` is what the list knows of the triggers. */
+  const rows: Record<string, unknown> = {
+    w1: { id: 'w1', name: 'Hook one', status: 'disabled', definitionVersion: 1, effectiveTier: 1, triggerType: 'schedule', triggerTypes: ['schedule', 'webhook'] },
+    w2: { id: 'w2', name: 'Hook two', status: 'disabled', definitionVersion: 1, effectiveTier: 1, triggerType: 'webhook', triggerTypes: ['webhook'] },
+    s1: { id: 's1', name: 'Nightly', status: 'disabled', definitionVersion: 1, effectiveTier: 1, triggerType: 'schedule', triggerTypes: ['schedule'] },
+  };
+  const read = (id: string, secretFingerprint: string | null) =>
+    new Response(JSON.stringify({ flow: { ...(rows[id] as object), webhook: { secretFingerprint } }, validation: { valid: true } }), { status: 200 });
+  const reads = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method !== 'POST').map(([url]) => url);
+
+  beforeEach(() => Object.assign(flows, rows));
+
+  const enable = async (ids: string[], outcomes: Record<string, string>, answer: (id: string) => Response) => {
+    const results = ids.map((id) => ({ id, outcome: outcomes[id] ?? 'succeeded' }));
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? bulkAnswer({ total: ids.length, succeeded: results.filter((r) => r.outcome === 'succeeded').length, results })
+        : answer(url.split('/').pop()!));
+    const { run } = mount();
+    await run('enable', ids);
+    await confirmBulkEnable();
+  };
+
+  it('names the flows whose secret is gone, each with a link to where a new one is made', async () => {
+    await enable(['w1', 'w2', 's1'], {}, (id) => read(id, id === 'w1' ? null : 'abcd'));
+    const notice = await screen.findByTestId('flows-webhook-secret-invalidated');
+    expect(notice).toHaveTextContent('Hook one');
+    expect(notice).not.toHaveTextContent('Hook two');
+    expect(screen.getByRole('link', { name: 'Hook one' })).toHaveAttribute('href', '/flows/w1#webhook');
+    // A flow without a webhook has no secret to lose.
+    expect(reads()).toEqual(['/flows/w1', '/flows/w2']);
+  });
+
+  it('asks nothing of a flow that was not enabled', async () => {
+    await enable(['w1', 'w2'], { w1: 'skipped' }, (id) => read(id, 'abcd'));
+    await waitFor(() => expect(reads()).toEqual(['/flows/w2']));
+    expect(screen.queryByTestId('flows-webhook-secret-invalidated')).toBeNull();
+    expect(screen.queryByTestId('flows-webhook-secret-unread')).toBeNull();
+  });
+
+  it('names a flow that could not be read after it, and Retry reads it again', async () => {
+    let up = false;
+    await enable(['w1', 'w2'], {}, (id) =>
+      id === 'w1' && !up ? new Response('{}', { status: 500 }) : read(id, id === 'w1' ? null : 'abcd'));
+    const unread = await screen.findByTestId('flows-webhook-secret-unread');
+    expect(unread).toHaveTextContent(/could not be read/i);
+    expect(screen.getByRole('link', { name: 'Hook one' })).toHaveAttribute('href', '/flows/w1#webhook');
+    expect(screen.queryByTestId('flows-webhook-secret-invalidated')).toBeNull();
+
+    up = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('flows-webhook-secret-invalidated')).toHaveTextContent('Hook one');
+    expect(screen.queryByTestId('flows-webhook-secret-unread')).toBeNull();
+  });
+
+  it('does not wait for the reads to say what the enable did', async () => {
+    await enable(['w1', 'w2'], {}, () => new Promise(() => {}) as never);
+    await waitFor(() => expect(screen.queryByTestId('flow-bulk-enable-dialog')).toBeNull());
+    expect(toast).toHaveBeenCalled();
+  });
+});
