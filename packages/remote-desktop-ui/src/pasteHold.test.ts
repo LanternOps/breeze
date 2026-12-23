@@ -33,7 +33,7 @@ async function open() {
     { sessionId: 's', apiUrl: 'https://api.example.test', accessToken: 'a', deviceId: 'd' },
     {
       strings: ENGLISH, canvasElement: document.createElement('canvas'), onConnected: vi.fn(), onDisconnected: vi.fn(),
-      onError: vi.fn(), onAgentMoved: vi.fn(), onFrame: vi.fn(),
+      onError: vi.fn(), onAgentMoved: vi.fn(), onInputLost: vi.fn(), onFrame: vi.fn(),
     },
   );
   await vi.advanceTimersByTimeAsync(0);

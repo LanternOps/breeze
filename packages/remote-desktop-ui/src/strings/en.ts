@@ -191,9 +191,16 @@ export const en = {
   pasteIncompleteReason: 'Paste may be incomplete — the remote machine rejected part of the text ({reason}).',
   pasteNotAccepted: 'Paste failed — the remote machine did not accept the text.',
   pasteNotSent: 'Paste failed — the text could not be sent to the remote machine.',
+  pasteStopped: 'The paste stopped too early. Check the text, then paste again.',
 
   // ── Notices: input ──
   inputWaitsForPicture: 'Nothing is sent to the remote until the picture appears.',
+  clickWaitsForPicture: 'One moment: the picture is changing. Click again.',
+  keyHeldTooEarly: 'Not sent. Let go of all keys, then press them again.',
+  mouseButtonNotSent: 'This mouse button does not work on the remote.',
+  inputLost: 'Some input did not arrive. Check what was typed.',
+  sasFailed: 'Ctrl+Alt+Del did not work on the remote.',
+  lockFailed: 'The remote could not be locked.',
   inputNotDelivered: 'Input not delivered — the connection to the remote is down.',
   inputBackedUp: 'Input not delivered — the connection to the remote is backed up.',
   reliableInputClosed: 'Reliable input channel closed — using the standard input channel.',

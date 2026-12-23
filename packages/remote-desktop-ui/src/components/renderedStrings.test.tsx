@@ -511,6 +511,49 @@ const noticeScenarios: Record<string, Scenario> = {
   },
 };
 
+/** A host that shows the picture itself; `picture()` is its first frame. */
+async function beforeThePicture(over: HostOverrides = {}) {
+  let picture = noop;
+  const s = await desktop('windows', { media: { attach: (ctx) => { picture = ctx.markFirstFrame; return noop; } }, ...over });
+  const track = () => act(async () => { s.peers[0].videoTrack(); });
+  await track();
+  return { ...s, track, picture: () => act(async () => { picture(); }) };
+}
+Object.assign(noticeScenarios, {
+  'a click while the picture changes': notice(async (s) => {
+    await receive(s.peers[0], { type: 'monitor_switched', index: 0, reason: 'resolution_change', width: 800, height: 600 });
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
+  }),
+  'a mouse button the device does not take': notice((s) => act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); })),
+  'a key held since before the picture': async () => {
+    const s = await beforeThePicture();
+    await act(async () => { fireEvent.keyDown(s.video(), { key: 'Alt', code: 'AltLeft', altKey: true }); });
+    await s.picture();
+    await act(async () => { fireEvent.keyDown(s.video(), { key: 'F4', code: 'F4', altKey: true }); });
+    return added(s.before);
+  },
+  'paste: stopped by a new picture': async () => {
+    let answer!: (text: string) => void;
+    const s = await beforeThePicture({ readPasteText: () => new Promise((r) => { answer = r; }) });
+    await s.picture();
+    await click(screen.getByText(catalog.pasteText));
+    await s.track();
+    await act(async () => { answer('hello'); });
+    await wait(600);
+    return added(s.before);
+  },
+  'some input was refused by the server': async () => {
+    const s = await webSocket();
+    await s.open();
+    await s.message({ type: 'connected', device: { hostname: 'PC-1', osType: 'windows' } });
+    const before = texts();
+    await s.message({ type: 'notice', code: 'INPUT_OVERFLOW', message: 'too fast' });
+    return added(before);
+  },
+  'Ctrl+Alt+Del did not happen': notice((s) => receive(s.peers[0], { type: 'sas_result', ok: false, error: 'E_AGENT 8' })),
+  'Lock did not happen': notice((s) => receive(s.peers[0], { type: 'lock_result', ok: false, error: 'E_AGENT 8' })),
+} satisfies Record<string, Scenario>);
+
 const RELIABLE = { type: 'input_capabilities', reliableInput: true, releasesHeldInput: true, inputEpoch: 1, geoEpoch: 1 };
 /** A session whose agent takes the reliable input channel. */
 async function reliable() {
@@ -778,6 +821,24 @@ const cardScenarios: Record<string, Scenario> = {
   'the agent could not start, with its reason': card(() => signalling({ 'viewer/session': sessionRow('failed', 'E_AGENT 2') })),
   'not approved on the device': card(() => signalling({ 'viewer/session': sessionRow('denied') })),
   'not approved, with the reason of the API': card(() => signalling({ 'viewer/session': sessionRow('denied', 'E_API 3.') })),
+  'the agent could not start, with a blank reason': card(() => signalling({ 'viewer/session': sessionRow('failed', '  ') })),
+  'not approved, with a blank reason': card(() => signalling({ 'viewer/session': sessionRow('denied', '  ') })),
+  'already ended, with a blank reason': card(() => signalling({
+    'viewer/ice-servers': SESSION_ENDED, 'viewer/session': sessionRow('disconnected', '  '),
+  })),
+  'isolated, with a blank reason': card(() => signalling(
+    { 'viewer/ice-servers': { status: 409, body: { code: 'isolation_relay_not_permitted', error: '  ' } } },
+  )),
+  'WebSocket: an error of the API with a blank text': card(async () => {
+    const s = await webSocket();
+    await s.open();
+    await s.message({ type: 'error', message: '  ' });
+    return s;
+  }),
+  'switch to VNC refused, with a blank reason':
+    card(() => refusedSwitch('vnc', { 'downgrade-to-vnc': { status: 500, body: { error: '  ' } } })),
+  'switch to WebRTC refused, with a blank reason':
+    card(() => refusedSwitch('webrtc', { 'upgrade-to-webrtc': { status: 500, body: { error: '' } } })),
   'already ended': card(() => signalling({ 'viewer/ice-servers': SESSION_ENDED, 'viewer/session': SESSION_ENDED })),
   'already ended, with the code of the API': card(() => signalling({
     'viewer/ice-servers': SESSION_ENDED, 'viewer/session': sessionRow('disconnected', 'revoked:permissions_changed'),

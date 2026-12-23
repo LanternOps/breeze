@@ -86,15 +86,20 @@ import {
   shouldLockKeyboard,
   type KeyboardLockController,
 } from '../keyboardLock';
-import { ENGLISH, formatViewerString, type ViewerStrings } from '../strings/types';
-import { ViewerTextError, errorText } from '../strings/viewerText';
-import { ViewerStringsProvider, useViewerStrings } from '../strings/StringsContext';
+import { ENGLISH, formatViewerString, type PlainStringKey, type ViewerStrings } from '../strings/types';
+import { ViewerTextError, errorText, serverTextOr } from '../strings/viewerText';
+import { ViewerStringsProvider, useLiveViewerStrings } from '../strings/StringsContext';
 import ViewerToolbar from './ViewerToolbar';
 import { ImeCaptureInput } from './ImeCaptureInput';
 import CredentialsPromptModal from './CredentialsPromptModal';
 
 const VIEWER_OS = detectViewerOs(typeof navigator === 'undefined' ? '' : navigator.userAgent);
 const INPUT_NOTICE_TTL_MS = 4000;
+
+/** A press worth a notice when it is lost: no repeat, no modifier alone, not the shortcut that works anyway. */
+function isDeliberateKey(e: KeyboardEvent): boolean {
+  return !e.repeat && !isModifierOnly(e) && viewerShortcut(e, VIEWER_OS) !== 'fullscreen';
+}
 
 function toggleDocumentFullscreen(): void {
   const fs = document.fullscreenElement
@@ -211,9 +216,10 @@ export default function DesktopViewer(props: Props) {
 }
 
 function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, onEnded }: Props) {
-  // One object per host, so it is safe as a dependency of the connect effect.
-  const strings = useViewerStrings();
-  // For the closures that are made once and outlive a change of host.
+  // Always the same object, so it is safe as a dependency of the connect effect:
+  // other texts must not end a session.
+  const strings = useLiveViewerStrings();
+  // For the closures that are made once.
   const stringsRef = useRef(strings);
   stringsRef.current = strings;
   // Effects depend on it: a new callback must not reconnect, least of all a
@@ -333,6 +339,16 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const inputClosuresRef = useRef(0);
   const unsentKeysRef = useRef(new UnsentKeys());
   const getInputSenderRef = useRef<() => unknown>(() => null);
+  // What was already said in the current hold: one line per hold, not one per event.
+  const saidInHoldRef = useRef(new Set<PlainStringKey>());
+  /** Whether the operator expects input to arrive: not in view only, and not once the session is over. */
+  const expectsInput = useCallback(() => !viewOnlyRef.current && !tornDownRef.current && !userDisconnectRef.current, []);
+  /** A deliberate click or key was dropped because of a hold. Without a peer the overlay or the card says why. */
+  const sayHeld = useCallback((text: PlainStringKey) => {
+    if (!expectsInput() || !webrtcRef.current || saidInHoldRef.current.has(text)) return;
+    saidInHoldRef.current.add(text);
+    setInputNotice(stringsRef.current[text]);
+  }, []);
   const endForRef = useRef<(reason: EndedReason) => void>(() => {});
   /** Whether input must stay local: always false on the native viewer. */
   const inputBlocked = useCallback(
@@ -459,7 +475,15 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   optionTypesRef.current = VIEWER_OS === 'macos' && remoteOs === 'windows';
   const remapCmdCtrl = remapOverride ?? defaultRemapCmdCtrl(VIEWER_OS, remoteOs);
   // Transient toolbar notice for input that could not be delivered.
-  const [inputNotice, setInputNotice] = useState<string | null>(null);
+  const [inputNotice, setInputNoticeText] = useState<string | null>(null);
+  const inputNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The same text again keeps the line that is there and gives it its full time.
+  const setInputNotice = useCallback((text: string | null) => {
+    clearTimeout(inputNoticeTimerRef.current);
+    setInputNoticeText(text);
+    if (text) inputNoticeTimerRef.current = setTimeout(() => setInputNoticeText(null), INPUT_NOTICE_TTL_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(inputNoticeTimerRef.current), []);
   // Neutral confirmations (screenshot copied/saved); the notices above are errors.
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
@@ -866,7 +890,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           }));
           if (!res.ok) {
             const body = await res.json().catch(() => null) as { error?: string } | null;
-            throw new ViewerTextError(body?.error ?? ((s) => formatViewerString(s.switchToVncStatus, { status: res.status })));
+            throw new ViewerTextError(serverTextOr(body?.error, (s: ViewerStrings) => formatViewerString(s.switchToVncStatus, { status: res.status })));
           }
           const body = await res.json() as { tunnelId: string; wsUrl: string; accessToken: string };
           return {
@@ -891,7 +915,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null) as { error?: string } | null;
-        throw new ViewerTextError(body?.error ?? ((s) => formatViewerString(s.switchToWebRTCStatus, { status: res.status })));
+        throw new ViewerTextError(serverTextOr(body?.error, (s: ViewerStrings) => formatViewerString(s.switchToWebRTCStatus, { status: res.status })));
       }
       const { sessionId, accessToken } = await res.json() as { sessionId: string; accessToken: string };
       return { auth: { ...auth, sessionId, accessToken } };
@@ -1221,6 +1245,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       onAgentMoved: () => {
         if (isStale()) return;
         enterSessionEndedRef.current(strings.endedAgentMoved);
+      },
+      onInputLost: () => {
+        // With view only on, the operator stopped it.
+        if (!isStale() && !viewOnlyRef.current) setInputNotice(strings.inputLost);
       },
       onError: (rawMessage) => {
         if (isStale()) return;
@@ -1582,6 +1610,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // #11838: a new session, or this window reused for a new deep link.
     iceBudgetRef.current.newSession();
     cameToVncByItselfRef.current = false;
+    saidInHoldRef.current.clear();
     userDisconnectRef.current = false;
     // #12129: a hang-up still in flight belongs to the previous session.
     sessionGenerationRef.current += 1;
@@ -2021,18 +2050,25 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
             // A resolution change holds pointer input until the new size
             // is on screen (#11754).
             geometryHold.onControlMessage(msg, performance.now());
+            saidInHoldRef.current.delete('clickWaitsForPicture');
             // Request a keyframe so the browser decoder gets a fresh IDR
             // with the new resolution's SPS/PPS immediately.
             ch.send(JSON.stringify({ type: 'request_keyframe' }));
             break;
           case 'sas_result':
-            if (!msg.ok) console.warn('SAS failed:', msg.error);
+            if (!msg.ok) {
+              console.warn('SAS failed:', msg.error);
+              setInputNotice(stringsRef.current.sasFailed);
+            }
             if (msg.ok && msg.verificationSupported && !msg.verified) {
               console.warn('SAS request was sent but secure-desktop transition was not observed');
             }
             break;
           case 'lock_result':
-            if (!msg.ok) console.warn('Lock workstation failed:', msg.error);
+            if (!msg.ok) {
+              console.warn('Lock workstation failed:', msg.error);
+              setInputNotice(stringsRef.current.lockFailed);
+            }
             break;
           case 'block_local_input_result': {
             const result = parseBlockLocalInputResult(msg);
@@ -2353,9 +2389,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const closed = transportRef.current === 'websocket' && wsRef.current?.inputChannel.readyState === 'closed';
     const send = closed ? null : getInputSender();
     if (!send) {
-      // Pointer motion is disposable; a dropped click or keystroke is not, and
-      // the operator should know it went nowhere.
-      if (event.type !== 'mouse_move') {
+      // Pointer motion, a wheel step and the release of a key are disposable; a
+      // dropped click or keystroke is not, and the operator should know it went nowhere.
+      if (event.type !== 'mouse_move' && event.type !== 'mouse_scroll' && event.type !== 'key_up') {
         setInputNotice(strings.inputNotDelivered);
       }
       return false;
@@ -2378,7 +2414,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // view-only is checked here. Never logged.
   const sendComposedText = useCallback((text: string) => {
     if (viewOnlyRef.current) return;
-    if (inputBlocked()) return;
+    if (inputBlocked()) {
+      sayHeld('inputWaitsForPicture');
+      return;
+    }
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     const delivered = deliverComposedText(
       text,
@@ -2439,6 +2478,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     webrtcMouseMovePendingRef.current = null;
     pasteCancelRef.current = true;
     inputClosuresRef.current += 1;
+    // A new hold begins.
+    saidInHoldRef.current.clear();
   };
 
   // "Release stuck keys" (toolbar and shortcut). releaseAllKeys only covers
@@ -2511,12 +2552,6 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
-
-  useEffect(() => {
-    if (!inputNotice) return;
-    const timer = setTimeout(() => setInputNotice(null), INPUT_NOTICE_TTL_MS);
-    return () => clearTimeout(timer);
-  }, [inputNotice]);
 
   useEffect(() => {
     if (!statusNotice) return;
@@ -2620,16 +2655,23 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // (or the composition input, while IME capture is on).
     focusKeyboardTarget(e.currentTarget as HTMLElement);
     if (viewOnlyRef.current) return;
-    if (inputBlocked()) return;
+    if (inputBlocked()) {
+      sayHeld('inputWaitsForPicture');
+      return;
+    }
     // Back/forward only for an agent that injects them (W2c); otherwise they
     // are dropped (they used to arrive as a left click).
     const button = mouseButtonName(e.button, { extraButtons: reliableInput.extended().extraButtons });
-    if (!button) return;
+    if (!button) {
+      setInputNotice(strings.mouseButtonNotSent);
+      return;
+    }
     // #11754: a press mapped against the old size would land in the wrong
     // place. Drop it (and the pending move); its release then finds no pressed
     // button and is not sent either.
     if (pointerHeldForGeometry()) {
       webrtcMouseMovePendingRef.current = null;
+      sayHeld('clickWaitsForPicture');
       return;
     }
     // Flush any pending RAF mouse_move so the cursor is at the correct
@@ -2729,6 +2771,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // Reset before the awaits below: view-only switched on during them sets
     // it, and that must not be undone here.
     pasteCancelRef.current = false;
+    const closures = inputClosuresRef.current;
+    /** Input closed since the paste began, so all or part of it is not sent. */
+    const sayStopped = () => {
+      if (closures !== inputClosuresRef.current && expectsInput()) setPasteNotice(strings.pasteStopped);
+    };
     const text = await host.readPasteText();
     if (!text) return;
 
@@ -2737,7 +2784,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // briefly for it rather than silently dropping to the lossy fallback.
     await inputCapabilitiesRef.current.settled(INPUT_CAPABILITIES_WAIT_MS);
     if (viewOnlyRef.current) return;
-    if (inputBlocked()) return;
+    if (inputBlocked()) {
+      sayStopped();
+      return;
+    }
 
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     setPasteNotice(null);
@@ -2759,6 +2809,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         isCancelled: () => pasteCancelRef.current || viewOnlyRef.current,
         yieldToUi: () => new Promise(r => setTimeout(r, 5)),
       });
+      sayStopped();
     } catch (err) {
       // sendPasteText clears the progress indicator before rethrowing, so the
       // toolbar is never left showing a paste that stopped — but the operator
@@ -2852,9 +2903,13 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const ne = e.nativeEvent;
     if (inputBlocked()) {
       unsentKeysRef.current.add(ne);
+      if (isDeliberateKey(ne)) sayHeld('inputWaitsForPicture');
       return keepKeyLocal(e);
     }
-    if (unsentKeysRef.current.blocks(ne)) return keepKeyLocal(e);
+    if (unsentKeysRef.current.blocks(ne)) {
+      if (isDeliberateKey(ne)) sayHeld('keyHeldTooEarly');
+      return keepKeyLocal(e);
+    }
     // IME / dead-key keystrokes are left to the browser (not prevented, not
     // forwarded): their text is sent once, as type_text, by the capture.
     if (!viewOnlyRef.current && composition.keyDown(ne) === 'capture') return;
@@ -2963,7 +3018,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       }
       const closures = inputClosuresRef.current;
       const dispatchPaste = () => {
-        if (closures !== inputClosuresRef.current) return;
+        if (closures !== inputClosuresRef.current) {
+          if (expectsInput()) setPasteNotice(strings.pasteStopped);
+          return;
+        }
         // capsLock is captured from the original event: this dispatches after
         // an await, by which point the live modifier state may have moved on.
         if (!pasteKey) return;
@@ -3242,16 +3300,19 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     sendInputFn({ type: 'key_press', key, modifiers });
   }, [sendInputFn, refuseBlockedInput]);
 
-  const handleSendSAS = useCallback(() => {
-    if (viewOnlyRef.current) return;
-    if (refuseBlockedInput()) return;
+  /** False when nothing was sent. */
+  const handleSendSAS = useCallback((): boolean => {
+    if (viewOnlyRef.current) return false;
+    if (refuseBlockedInput()) return false;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'send_sas' }));
-    } else {
-      console.warn('Ctrl+Alt+Del (SAS) requires WebRTC transport');
+      return true;
     }
-  }, [refuseBlockedInput]);
+    console.warn('Ctrl+Alt+Del (SAS) requires WebRTC transport');
+    setInputNotice(strings.sasFailed);
+    return false;
+  }, [strings, refuseBlockedInput]);
 
   const handleLockWorkstation = useCallback(() => {
     if (viewOnlyRef.current) return;
@@ -3261,8 +3322,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       ch.send(JSON.stringify({ type: 'lock_workstation' }));
     } else {
       console.warn('Lock workstation requires WebRTC transport');
+      setInputNotice(strings.lockFailed);
     }
-  }, [refuseBlockedInput]);
+  }, [strings, refuseBlockedInput]);
 
   // View-only (#8241). Releases go out before the gate closes: once it is
   // closed only releases could pass anyway, but a held key must not depend on
@@ -3694,6 +3756,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
               ref={imeInputRef}
               capture={composition}
               blocked={inputBlocked}
+              onDropped={() => sayHeld('inputWaitsForPicture')}
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               onFocus={handleInputFocus}

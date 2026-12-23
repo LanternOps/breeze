@@ -98,8 +98,14 @@ export class PasteHold {
   /** Too much was held. Presses are not taken until all of it is out. */
   private full = false;
 
-  /** `transmit` returns whether the event was sent. */
-  constructor(private readonly transmit: (event: PasteHoldEvent) => boolean) {
+  /**
+   * `transmit` returns whether the event was sent. `onLost` is called when a
+   * paste or keys typed during it will not be sent any more.
+   */
+  constructor(
+    private readonly transmit: (event: PasteHoldEvent) => boolean,
+    private readonly onLost: () => void = () => {},
+  ) {
     holds.add(this);
   }
 
@@ -126,6 +132,7 @@ export class PasteHold {
     if (this.held.length >= MAX_HELD_KEY_EVENTS && !this.full) {
       this.full = true;
       console.warn('Too many keys typed during a paste; some are not sent.');
+      this.onLost();
     }
     // The connection is fine, so what is dropped here is not `false`.
     if (!this.full) this.held.push({ event, turn: requested });
@@ -153,16 +160,24 @@ export class PasteHold {
 
   /** The session has ended. */
   drop(): void {
+    const lost = this.turn > finished || this.holdsPress();
     this.held = [];
     this.turn = 0;
     holds.delete(this);
+    if (lost) this.onLost();
   }
 
   /** Nothing more is taken (view-only, a closed socket): only release what went out. */
   private abandon(): void {
     const releases = this.held.filter(({ event }) => event.type === 'key_up' && this.down.has(event.key ?? ''));
+    const lost = this.holdsPress();
     this.held = [];
     for (const { event } of releases) this.sendAgain(event);
+    if (lost) this.onLost();
+  }
+
+  private holdsPress(): boolean {
+    return this.held.some(({ event }) => event.type !== 'key_up');
   }
 
   private sendAgain(event: PasteHoldEvent): boolean {

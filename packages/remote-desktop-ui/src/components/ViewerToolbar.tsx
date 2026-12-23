@@ -63,7 +63,8 @@ interface Props {
   onSwitchMonitor: (index: number) => void;
   onToggleAudio: () => void;
   onSendKeys: (key: string, modifiers: string[]) => void;
-  onSendSAS: () => void;
+  /** False when nothing was sent. */
+  onSendSAS: () => boolean | void;
   onLockWorkstation: () => void;
   onPasteAsKeystrokes: () => void;
   onCancelPaste: () => void;
@@ -827,9 +828,10 @@ export default function ViewerToolbar({
                   onClick={() => {
                     switch (combo.action) {
                       case 'sas':
-                        onSendSAS();
-                        setSasFlash(true);
-                        setTimeout(() => setSasFlash(false), 2000);
+                        if (onSendSAS() !== false) {
+                          setSasFlash(true);
+                          setTimeout(() => setSasFlash(false), 2000);
+                        }
                         break;
                       case 'lock':
                         onLockWorkstation();
