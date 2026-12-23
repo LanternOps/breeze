@@ -757,14 +757,16 @@ type FilesystemAnalysisResponse struct {
 // ScreenshotResponse represents the result of a screenshot capture.
 // When the image is scaled down (e.g., from 2560x1440 to 1920x1080),
 // Width/Height reflect the IMAGE dimensions while ScreenWidth/ScreenHeight
-// reflect the actual screen resolution. Mouse coordinates should be in
-// screen space (ScreenWidth x ScreenHeight), not image space.
+// reflect the actual screen resolution. Pointer positions for computer_action
+// are in image space (Width x Height): the agent scales them to the screen
+// itself, unless the payload names another space with
+// coordinateSpaceWidth/coordinateSpaceHeight.
 type ScreenshotResponse struct {
 	ImageBase64  string `json:"imageBase64"`
 	Width        int    `json:"width"`
 	Height       int    `json:"height"`
-	ScreenWidth  int    `json:"screenWidth,omitempty"`  // Actual screen resolution
-	ScreenHeight int    `json:"screenHeight,omitempty"` // Use for mouse coordinate space
+	ScreenWidth  int    `json:"screenWidth,omitempty"`  // Actual screen resolution, for information
+	ScreenHeight int    `json:"screenHeight,omitempty"` // Not the space of pointer positions
 	Format       string `json:"format"`
 	SizeBytes    int    `json:"sizeBytes"`
 	Monitor      int    `json:"monitor"`

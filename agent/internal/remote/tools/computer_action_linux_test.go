@@ -29,6 +29,7 @@ func (f *offsetInput) SendMouseScroll(x, y, _ int) error       { return f.land(x
 func TestComputerActionAddsSelectedMonitorOrigin(t *testing.T) {
 	prevInput, prevOrigin := newInputHandler, screenOrigin
 	t.Cleanup(func() { newInputHandler, screenOrigin = prevInput, prevOrigin })
+	stubFrameSizes(t, fixedSize(1280, 800), fixedSize(1280, 800))
 	screenOrigin = func(monitor int) (int, int) { return monitor * 1280, 0 }
 
 	for monitor, want := range []image.Point{{X: 640, Y: 400}, {X: 1920, Y: 400}} {

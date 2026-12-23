@@ -13,22 +13,6 @@ type MonitorInfo struct {
 	IsPrimary bool   `json:"isPrimary"`
 }
 
-// GetScreenResolution returns the width and height for the given monitor index.
-// Returns (0, 0) if the monitor can't be enumerated.
-func GetScreenResolution(displayIndex int) (int, int) {
-	monitors, err := ListMonitors()
-	if err != nil || len(monitors) == 0 {
-		return 0, 0
-	}
-	for _, m := range monitors {
-		if m.Index == displayIndex {
-			return m.Width, m.Height
-		}
-	}
-	// Fall back to primary
-	return monitors[0].Width, monitors[0].Height
-}
-
 // GetScreenOrigin returns where the given monitor sits in virtual screen space.
 // An unknown index is (0, 0), matching capture's fall back to the whole screen.
 func GetScreenOrigin(displayIndex int) (int, int) {
