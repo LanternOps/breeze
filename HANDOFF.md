@@ -73,7 +73,7 @@ Review run: in-session reviewer subagent. Two findings were fixed (a second keyf
 | Check | Result |
 |---|---|
 | `go test -race ./internal/remote/desktop/...` | passed, 2 packages |
-| New tests, `-race -count=20` | 720 top-level passes (36 tests x 20), 0 failures, 0 races |
+| The 34 new tests and 2 existing ones their names match, `-race -count=20` | 720 passes (36 x 20), 0 failures, 0 races |
 | New tests with Go 1.26.12, as CI uses it | passed |
 | `go vet ./...` linux; `scripts/check-windows-vet.sh`; darwin arm64 | clean; Windows matches the baseline of 15 files |
 | `golangci-lint` v2.12.2, built with Go 1.26.12, new issues only | 0 issues |
