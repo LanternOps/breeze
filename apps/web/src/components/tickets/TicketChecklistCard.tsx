@@ -5,6 +5,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
+import { watchOutcome } from '../../lib/billingWrite';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import {
   addChecklistItem,
   applyChecklistTemplate,
@@ -61,6 +63,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   const [newLabel, setNewLabel] = useState('');
   const [newDetail, setNewDetail] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ChecklistItem | null>(null);
   const [editLabel, setEditLabel] = useState('');
   const [editDetail, setEditDetail] = useState('');
   // `null` = not fetched yet. Only ACTIVE templates are kept: an inactive one
@@ -117,6 +120,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   useEffect(() => {
     setNewLabel('');
     setNewDetail('');
+    setPendingDelete(null);
     setEditingId(null);
     setEditLabel('');
     setEditDetail('');
@@ -245,17 +249,21 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   const remove = async (id: string) => {
     if (busy) return;
     setBusy(true);
+    const outcome = watchOutcome();
     try {
       await runClientAction(() => deleteChecklistItem(fetchWithAuth, id), {
         errorFallback: t('errors.saveFailed'),
         friendly,
+        suppressErrorToast: outcome.suppressErrorToast,
       });
       setItems((prev) => prev.filter((i) => i.id !== id));
       if (editingId === id) cancelEdit();
     } catch (err) {
-      handleActionError(err, t('errors.saveFailed'));
+      if (outcome.saidNotKnown(t('deleteConfirm.notKnown'))) void refresh();
+      else handleActionError(err, t('errors.saveFailed'));
     } finally {
       setBusy(false);
+      setPendingDelete((cur) => (cur?.id === id ? null : cur));
     }
   };
 
@@ -524,7 +532,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                       {!compact && (
                         <button
                           type="button"
-                          onClick={() => void remove(item.id)}
+                          onClick={() => setPendingDelete(item)}
                           disabled={busy}
                           className="rounded px-1 py-0.5 text-xs text-destructive hover:bg-muted"
                           data-testid={`ticket-checklist-delete-${item.id}`}
@@ -729,6 +737,17 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={pendingDelete !== null && !compact}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => { if (pendingDelete) void remove(pendingDelete.id); }}
+        title={t('deleteConfirm.title')}
+        message={t('deleteConfirm.message', { step: pendingDelete?.label ?? '' })}
+        confirmLabel={t('actions.delete')}
+        isLoading={busy}
+        dialogTestId="ticket-checklist-delete-dialog"
+        confirmTestId="ticket-checklist-delete-confirm"
+      />
     </div>
   );
 }

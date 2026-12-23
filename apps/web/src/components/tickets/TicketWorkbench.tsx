@@ -177,7 +177,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Checklists are partner/system-scope only, so this flag alone is the gate.
   const canSavePartnerWideChecklist = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
 
-  // null = picker hidden (no USERS_READ etc.); degrade to a label + unassign-only button.
+  // null = picker hidden (no USERS_READ etc.); degrade to a label, with Unassign in More.
   const [fetchedAssignees, setFetchedAssignees] = useState<UserOption[] | null>(null);
   const assigneesProvided = assigneesProp !== undefined;
   const assignees = assigneesProvided ? assigneesProp : fetchedAssignees;
@@ -423,7 +423,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         if (Array.isArray(rows))
           setFetchedAssignees((rows as UserOption[]).filter((u) => u.id));
       })
-      .catch(() => { /* degraded mode keeps the unassign-only affordance */ });
+      .catch(() => { /* degraded mode keeps the label and Unassign in More */ });
     return () => { cancelled = true; };
   }, [assigneesProvided]);
 

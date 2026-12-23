@@ -546,15 +546,21 @@ describe('TicketWorkbench assignee picker', () => {
     expect(screen.getByRole('option', { name: 'MSP staff' })).toBeInTheDocument();
   });
 
-  it('/users failure on assigned ticket: degraded unassign button works', async () => {
+  it('/users failure on assigned ticket: the name is only a name, and More offers Unassign (F8)', async () => {
     mockTicketApiWithUsers({ 'tk-1': makeTicket({ assignedTo: 'u-9', assigneeName: 'Alice' }) }, 'fail');
     render(<TicketWorkbench ticketId="tk-1" />);
 
-    const unassignBtn = await screen.findByTestId('ticket-workbench-unassign');
-    expect(unassignBtn).toBeInTheDocument();
+    const name = await screen.findByTestId('ticket-workbench-assignee-name');
+    expect(name).toHaveTextContent('Alice');
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
+    fireEvent.click(name);
+    expect(name.closest('button')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/assign'))).toBe(false);
 
-    fireEvent.click(unassignBtn);
+    fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+    const unassign = await screen.findByTestId('ticket-workbench-unassign');
+    expect(unassign).toHaveTextContent('Unassign Alice');
+    fireEvent.click(unassign);
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -571,6 +577,8 @@ describe('TicketWorkbench assignee picker', () => {
     const span = await screen.findByTestId('ticket-workbench-unassigned');
     expect(span).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+    expect(await screen.findByTestId('ticket-workbench-move-org')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-unassign')).toBeNull();
   });
 });
@@ -1809,7 +1817,7 @@ describe('TicketWorkbench host-supplied assignees prop', () => {
     mockTicketApi({ 'tk-1': makeTicket({ assignedTo: 'u-9', assigneeName: 'Alice' }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={null} />);
 
-    await screen.findByTestId('ticket-workbench-unassign');
+    await screen.findByTestId('ticket-workbench-assignee-name');
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/users')).toHaveLength(0);
   });
