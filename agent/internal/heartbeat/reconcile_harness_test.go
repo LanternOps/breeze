@@ -13,7 +13,8 @@ import (
 // The server's side of a reconcile exchange, over a real websocket.
 
 // startReconciling is an agent on root that has said hello to a server that
-// offers reconcile and acknowledges no result.
+// offers reconcile and acknowledges no result. The replay of the connect is over:
+// a result that the test stores from now on is not sent by it.
 func startReconciling(t *testing.T, root string) (*intakeAgentProcess, *fakeAPI) {
 	t.Helper()
 	api := newFakeAPI(t, false, restStatus(403, `{}`))
@@ -21,6 +22,12 @@ func startReconciling(t *testing.T, root string) (*intakeAgentProcess, *fakeAPI)
 	p := startIntakeProcess(t, api.URL, root, nil)
 	connectWS(t, p.Heartbeat, api.URL)
 	api.awaitHello(t, 0)
+	awaitCond(t, "the replay of the connect", func() bool { // it starts after the hello
+		p.replayMu.Lock()
+		defer p.replayMu.Unlock()
+		return p.replayCancel != nil
+	})
+	<-p.replays.Flushed()
 	return p, api
 }
 
