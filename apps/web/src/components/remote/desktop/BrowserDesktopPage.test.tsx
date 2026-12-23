@@ -466,6 +466,22 @@ describe('no session stays behind', () => {
     expect(ends()).toBe(1);
   });
 
+  it.each([
+    ['other', 'decode', true],
+    ['chromium', 'decode', false],
+    ['other', 'present', false],
+  ] as const)('engine %s, media end %s: the video plugin is mentioned: %s', async (engine, kind, mentioned) => {
+    mocks.runMediaPreflight.mockResolvedValue({ ok: true, engine });
+    await openConnected();
+    act(() => { videoTrack(Object.assign(new EventTarget(), { getStats: async () => new Map() }) as unknown as RTCPeerConnection); });
+    act(() => { mocks.watchdogs.at(-1)!.onTerminal(kind); });
+    await flush();
+    const card = screen.getByTestId('browser-desktop-unsupported');
+    expect(text.unsupported.pluginLoading).toMatch(/video plugin/);
+    expect(card.textContent!.includes(text.unsupported.pluginLoading)).toBe(mentioned);
+    expect(card).toHaveTextContent(text.unsupported.afterSession);
+  });
+
   it('End session ends it once, says so, and gives the tab its title back', async () => {
     await openConnected();
     expect(document.title).toBe('PC-1');

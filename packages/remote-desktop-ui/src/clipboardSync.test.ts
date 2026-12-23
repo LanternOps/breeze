@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  ClipboardReadRefusedError,
   ClipboardSync,
   CLIPBOARD_BUFFER_HIGH_WATER,
   LEGACY_MAX_MESSAGE_BYTES,
@@ -860,6 +861,18 @@ describe('ClipboardSync.sendLocalClipboard', () => {
   it('reports empty for an empty clipboard', async () => {
     const { sync } = setup({ local: { text: '' } });
     expect(await sync.sendLocalClipboard()).toEqual({ result: 'empty' });
+  });
+
+  it('reports a refusal of the browser, but not when one kind could be read', async () => {
+    const { channel, sync, io } = setup({ local: { text: null, image: null } });
+    autoAck(channel);
+    io.readText.mockRejectedValue(new ClipboardReadRefusedError());
+    expect(await sync.sendLocalClipboard()).toEqual({ result: 'failed', reason: 'refused' });
+    const dispatch = vi.fn();
+    expect(await sync.pasteTransaction(dispatch)).toEqual({ result: 'failed', reason: 'refused' });
+    expect(dispatch).not.toHaveBeenCalled();
+    io.image = new Uint8Array([1, 2, 3]);
+    expect(await sync.sendLocalClipboard()).toEqual({ result: 'sent', bytes: 3 });
   });
 
   it('reports closed after the channel closed', async () => {

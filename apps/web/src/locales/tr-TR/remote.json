@@ -1091,7 +1091,8 @@
       "noWebrtc": "Tarayıcıda uzak masaüstü, bu tarayıcıda bulunmayan veya engellenen WebRTC'yi gerektirir. Tarayıcının ayarlarında ve uzantılarında izin verin ya da başka bir tarayıcı veya Breeze Viewer'ı kullanın.",
       "decodeTitle": "Bağlandı, ancak bu tarayıcı videonun kodunu çözmüyor",
       "presentTitle": "Bağlandı, ancak video görüntülenemiyor",
-      "afterSession": "Oturum sona erdi. Chrome, Edge veya Chromium tabanlı başka bir tarayıcı ya da Breeze Viewer'ı kullanın."
+      "afterSession": "Oturum sona erdi. Chrome, Edge veya Chromium tabanlı başka bir tarayıcı ya da Breeze Viewer'ı kullanın.",
+      "pluginLoading": "Tarayıcı, video eklentisini hâlâ indiriyor olabilir. Bir dakika bekleyip yeniden deneyin veya Chrome ya da Edge kullanın."
     },
     "ready": {
       "title": "Uzak masaüstü",

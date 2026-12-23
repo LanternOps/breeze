@@ -70,6 +70,14 @@ export type ClipItem =
   | { type: 'text'; text: string }
   | { type: 'image'; image: Uint8Array; format: ImageFormat };
 
+/** The browser does not let this page read the clipboard. Only a browser host throws it, from a read. */
+export class ClipboardReadRefusedError extends Error {
+  constructor() {
+    super('the browser refused to read the clipboard');
+    this.name = 'ClipboardReadRefusedError';
+  }
+}
+
 export interface LocalClipboardIO {
   readText(): Promise<string | null>;
   /** The local clipboard image encoded as PNG, or null when it holds none. */
@@ -124,8 +132,9 @@ export interface ClipboardSyncState {
  * 'unreadable': the local clipboard held nothing the viewer can send — empty,
  * or a format the clipboard plugin cannot read (a file). The Tauri plugin
  * rejects both alike, so they cannot be told apart.
+ * 'refused': the browser does not let the page read it (ClipboardReadRefusedError).
  */
-export type PushFailure = 'too-large' | 'send-failed' | 'no-ack' | 'closed' | 'disabled' | 'unreadable';
+export type PushFailure = 'too-large' | 'send-failed' | 'no-ack' | 'closed' | 'disabled' | 'unreadable' | 'refused';
 export type PasteOutcome = { result: 'pasted' } | { result: 'failed'; reason: PushFailure };
 export type SendOutcome =
   | { result: 'sent'; bytes: number }
@@ -568,18 +577,23 @@ export class ClipboardSync {
     }
   }
 
-  private async readLocal(): Promise<ClipItem | null> {
+  /** `onRefused` is called when the browser did not allow a read. */
+  private async readLocal(onRefused?: () => void): Promise<ClipItem | null> {
+    const noteFailure = (what: string, err: unknown) => {
+      if (err instanceof ClipboardReadRefusedError) onRefused?.();
+      console.warn(`[clipboard] local ${what} read failed:`, err);
+    };
     try {
       const text = await this.io.readText();
       if (text) return { type: 'text', text };
     } catch (err) {
-      console.warn('[clipboard] local text read failed:', err);
+      noteFailure('text', err);
     }
     try {
       const png = await this.io.readImagePng();
       if (png && png.length > 0) return { type: 'image', image: png, format: 'png' };
     } catch (err) {
-      console.warn('[clipboard] local image read failed:', err);
+      noteFailure('image', err);
     }
     return null;
   }
@@ -675,7 +689,8 @@ export class ClipboardSync {
       // Every remote change that has arrived is accounted for before deciding.
       await this.inbound;
       if (status && this.closed) return { result: 'failed', reason: 'closed' } as const;
-      const item = await this.readLocal();
+      let refused = false;
+      const item = await this.readLocal(() => { refused = true; });
       if (!item) {
         // Nothing readable here. If the remote changed while the local
         // clipboard was already unreadable, the remote's is the newer one
@@ -686,7 +701,7 @@ export class ClipboardSync {
           dispatch();
           return { result: 'pasted' } as const;
         }
-        return { result: 'failed', reason: 'unreadable' } as const;
+        return { result: 'failed', reason: refused ? 'refused' : 'unreadable' } as const;
       }
       const fp = await fingerprintItem(item);
       if (!this.localIsNewer(fp, status)) {
@@ -741,7 +756,9 @@ export class ClipboardSync {
     return this.enqueue(async () => {
       if (this.closed || this.channel.readyState !== 'open') return { result: 'failed', reason: 'closed' } as const;
       if (this.status && !this.status.viewerToHost) return { result: 'failed', reason: 'disabled' } as const;
-      const item = await this.readLocal();
+      let refused = false;
+      const item = await this.readLocal(() => { refused = true; });
+      if (!item && refused) return { result: 'failed', reason: 'refused' } as const;
       if (!item) return { result: 'empty' } as const;
       const res = await this.push(item, await fingerprintItem(item));
       if (res !== 'ok') return { result: 'failed', reason: res } as const;

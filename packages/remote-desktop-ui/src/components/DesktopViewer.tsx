@@ -39,7 +39,7 @@ import { InputSequencer } from '../inputSequencer';
 import { ReliableInputRouter } from '../reliableInput';
 import { GeometryHold } from '../geometryHold';
 import { DEFAULT_WHEEL_ACCUMULATOR, wheelDeltaToSteps } from '../wheel';
-import { ClipboardSync, type ClipboardSyncState } from '../clipboardSync';
+import { ClipboardReadRefusedError, ClipboardSync, type ClipboardSyncState } from '../clipboardSync';
 import { clipboardFailureMessage, type ClipboardChipInput } from '../clipboardChip';
 import { parseClipboardPolicy, type VncClipboardState } from '../vncClipboard';
 import {
@@ -103,6 +103,8 @@ const LOST_LINES: ReadonlySet<PlainStringKey | null> = new Set<PlainStringKey | 
 const HOLD_LINES: ReadonlySet<PlainStringKey | null> = new Set<PlainStringKey | null>([
   'inputWaitsForPicture', 'clickWaitsForPicture', 'keyHeldTooEarly', 'textTypedTooEarly',
 ]);
+/** Longer than any session: this line goes when it is no longer true. */
+const UNTIL_REMOVED_MS = 2 ** 31 - 1;
 const SAS_SENT_TTL_MS = 2_000;
 
 /** A press worth a notice when it is lost: no repeat, no modifier alone, not the shortcut that works anyway. */
@@ -341,6 +343,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     onClosing: () => dropPendingInputRef.current(),
     // Sends releases left over from the previous peer.
     onOpened: () => { getInputSenderRef.current(); },
+    onSwitchStalled: (stalled) => {
+      if (stalled) showHeldLine();
+      else if (lineRef.current === 'monitorSwitchStalled') setInputNotice(null);
+    },
     onTerminal: (detail) => endForRef.current({ kind: 'media', detail }),
   });
   const mediaGate = mediaGateRef.current;
@@ -373,6 +379,17 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const sayHeld = useCallback((text: PlainStringKey) => {
     if (webrtcRef.current && lineRef.current !== text) saySmall(text);
   }, []);
+  /** Why input is blocked: no picture yet, or not yet that of the monitor that was asked for. */
+  const heldText = useCallback((): PlainStringKey => {
+    if (mediaGate.isSwitchStalled()) return 'monitorSwitchStalled';
+    return mediaGate.isSwitching() ? 'clickWaitsForPicture' : 'inputWaitsForPicture';
+  }, [mediaGate]);
+  /** The same, for a toolbar action: shown each time, beside a line about a paste. */
+  const showHeldLine = useCallback(() => {
+    const text = heldText();
+    setInputNotice(stringsRef.current[text], text === 'monitorSwitchStalled' ? UNTIL_REMOVED_MS : undefined);
+    if (text !== 'inputWaitsForPicture') lineRef.current = text;
+  }, [heldText]);
   /** A new hold: its first click or key gets the line for its full time. */
   const startHold = useCallback(() => {
     if (HOLD_LINES.has(lineRef.current)) lineRef.current = null;
@@ -2106,12 +2123,15 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
             break;
           case 'monitor_switched':
             if (isCurrentChannel()) setActiveMonitor(msg.index ?? 0);
+            // Before the new epochs: what is held is released under the old ones.
+            if (host.media && isCurrentChannel()) mediaGate.onMonitorSwitched(msg);
             // Carries the new geometry epoch (and reset epoch) for input.
             reliableInput.onControlMessage(msg);
             // A resolution change holds pointer input until the new size
             // is on screen (#11754).
             geometryHold.onControlMessage(msg, performance.now());
-            if (lineRef.current === 'clickWaitsForPicture') startHold();
+            // The answer to a switch is part of the same hold.
+            if (lineRef.current === 'clickWaitsForPicture' && !mediaGate.isSwitching()) startHold();
             // Request a keyframe so the browser decoder gets a fresh IDR
             // with the new resolution's SPS/PPS immediately.
             ch.send(JSON.stringify({ type: 'request_keyframe' }));
@@ -2226,7 +2246,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 	    // webrtcEpoch: re-attach to the NEW control channel after an
 	    // auto-reconnect — without it this stays bound to the dead channel and
 	    // monitor list / sessions / desktop_state silently stop updating.
-	  }, [transport, webrtcEpoch]);
+	  }, [transport, webrtcEpoch, host, mediaGate]);
 
   // Keep agent cursor streaming in sync with the local Remote Cursor toggle.
   useEffect(() => {
@@ -2476,7 +2496,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const sendComposedText = useCallback((text: string) => {
     if (viewOnlyRef.current) return;
     if (inputBlocked()) {
-      sayHeld('inputWaitsForPicture');
+      sayHeld(heldText());
       return;
     }
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
@@ -2550,7 +2570,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // `input` could land after the release on `control` as stray key-ups.
   const handleReleaseStuckKeys = useCallback(() => {
     if (inputBlocked()) {
-      setInputNotice(strings.inputWaitsForPicture);
+      showHeldLine();
       return;
     }
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
@@ -2716,7 +2736,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     focusKeyboardTarget(e.currentTarget as HTMLElement);
     if (viewOnlyRef.current) return;
     if (inputBlocked()) {
-      sayHeld('inputWaitsForPicture');
+      sayHeld(heldText());
       return;
     }
     // Back/forward only for an agent that injects them (W2c); otherwise they
@@ -2825,7 +2845,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const handlePasteAsKeystrokes = useCallback(async () => {
     if (viewOnlyRef.current) return;
     if (inputBlocked()) {
-      setPasteNotice(strings.inputWaitsForPicture);
+      setPasteNotice(strings[heldText()]);
       return;
     }
     // Reset before the awaits below: view-only switched on during them sets
@@ -2836,7 +2856,14 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const sayStopped = () => {
       if (closures !== inputClosuresRef.current && expectsInput()) warnAboutPaste(strings.pasteStopped);
     };
-    const text = await host.readPasteText();
+    let text: string | null;
+    try {
+      text = await host.readPasteText();
+    } catch (err) {
+      if (!(err instanceof ClipboardReadRefusedError)) throw err;
+      if (expectsInput()) warnAboutPaste(clipboardFailureMessage('refused', 'paste', strings));
+      return;
+    }
     if (!text) return;
 
     // The handshake is sent the moment the control channel opens, but a paste
@@ -2916,7 +2943,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       return;
     }
     if (inputBlocked()) {
-      if (!pasteWarningRef.current) setPasteNotice(strings.inputWaitsForPicture);
+      if (!pasteWarningRef.current) setPasteNotice(strings[heldText()]);
       return;
     }
     const target = activeClipboard();
@@ -2963,7 +2990,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const ne = e.nativeEvent;
     if (inputBlocked()) {
       unsentKeysRef.current.add(ne);
-      if (isDeliberateKey(ne)) sayHeld('inputWaitsForPicture');
+      if (isDeliberateKey(ne)) sayHeld(heldText());
       return keepKeyLocal(e);
     }
     if (unsentKeysRef.current.blocks(ne)) {
@@ -3239,9 +3266,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const handleSwitchMonitor = useCallback((index: number) => {
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
+      if (host.media) mediaGate.requestSwitch();
       ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
     }
-  }, []);
+  }, [host, mediaGate]);
 
   // Reconnects over WebRTC unconditionally, and deliberately carries no
   // `webrtcSupported` guard: it is unreachable on a WebView without WebRTC.
@@ -3353,9 +3381,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // For a toolbar action: says why nothing is sent.
   const refuseBlockedInput = useCallback((): boolean => {
     if (!inputBlocked()) return false;
-    setInputNotice(strings.inputWaitsForPicture);
+    showHeldLine();
     return true;
-  }, [strings, inputBlocked]);
+  }, [showHeldLine, inputBlocked]);
 
   const handleSendKeys = useCallback((key: string, modifiers: string[]) => {
     if (viewOnlyRef.current) return;
@@ -3822,7 +3850,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
               ref={imeInputRef}
               capture={composition}
               blocked={inputBlocked}
-              onDropped={() => sayHeld(inputBlocked() ? 'inputWaitsForPicture' : 'textTypedTooEarly')}
+              onDropped={() => sayHeld(inputBlocked() ? heldText() : 'textTypedTooEarly')}
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               onFocus={handleInputFocus}
