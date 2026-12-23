@@ -98,7 +98,8 @@ import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
 import '../../lib/i18n';
 import { URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { claimSamePageHashClick } from '../../lib/samePageHashClick';
-import { ticketTypeFromHash, type TicketType } from '../tickets/ticketType';
+import { ticketTypeFromHash } from '../tickets/ticketFilterQuery';
+import type { TicketType } from '../tickets/ticketType';
 
 interface SidebarProps {
   currentPath?: string;
@@ -473,7 +474,7 @@ export const navSections: NavSection[] = [
     items: [
       { name: 'Tickets', labelKey: 'nav.tickets', href: '/tickets', icon: Ticket, testId: 'nav-tickets-all', requiredPermission: { resource: 'tickets', action: 'read' } },
       // #7900 W3: one entry per ticket type, in ITIL order. Same page, filtered
-      // through the `type=` hash segment (see TicketsPage parseHash).
+      // through the short form of the link, which the page turns into its filter.
       { name: 'Incidents', labelKey: 'nav.ticketsIncidents', href: '/tickets#type=incident', icon: Ticket, ticketType: 'incident', testId: 'nav-tickets-incident', requiredPermission: { resource: 'tickets', action: 'read' } },
       { name: 'Service Requests', labelKey: 'nav.ticketsServiceRequests', href: '/tickets#type=service_request', icon: Ticket, ticketType: 'service_request', testId: 'nav-tickets-service_request', requiredPermission: { resource: 'tickets', action: 'read' } },
       { name: 'Problems', labelKey: 'nav.ticketsProblems', href: '/tickets#type=problem', icon: Ticket, ticketType: 'problem', testId: 'nav-tickets-problem', requiredPermission: { resource: 'tickets', action: 'read' } },

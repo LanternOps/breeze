@@ -2087,6 +2087,9 @@
     "messages": {
       "triggerScanFailed": "No se pudo activar el escaneo",
       "triggerScanQueued": "Escaneo en cola para {{name}}",
+      "triggerScanQueuedDevices": "Escaneo en cola para {{name}} en {{count}} dispositivos",
+      "triggerScanQueuedDevices_one": "Escaneo en cola para {{name}} en {{count}} dispositivo",
+      "triggerScanQueuedDevices_other": "Escaneo en cola para {{name}} en {{count}} dispositivos",
       "scanNoneEligible": "No se inició ningún escaneo para {{name}}: ningún dispositivo es apto para esta línea base.",
       "scanUnknown": "La respuesta no indica si se puso en cola un escaneo para {{name}}."
     },

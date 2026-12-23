@@ -21,7 +21,11 @@ vi.mock('./BackupHealthOverview', () => ({ default: () => <div data-testid="stub
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: { getState: () => ({ user: { id: 'u1' } }), subscribe: () => () => {} },
+  // The overdue run follows the person; the full job list asks for the permission to stop a job.
+  useAuthStore: Object.assign(
+    (select: (state: { user: { id: string } }) => unknown) => select({ user: { id: 'u1' } }),
+    { getState: () => ({ user: { id: 'u1' } }), subscribe: () => () => {} },
+  ),
 }));
 vi.mock('./HypervDashboard', () => ({
   default: () => <div>Hyper-V Dashboard Stub</div>,
@@ -383,6 +387,62 @@ describe('BackupDashboard usage history chart', () => {
     } finally {
       router.uninstall();
     }
+  });
+
+  it('shows the job of an unanswered SQL Server backup, with one overview read before the press and one after', async () => {
+    let started = false;
+    const job = { id: 'job-7', deviceId: 'device-1', deviceName: 'Server 01', configName: 'Primary', status: 'pending', type: 'manual', createdAt: '2026-02-01T00:00:00.000Z' };
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({ data: { recentJobs: started ? [{ id: 'job-7', device: 'Server 01', config: 'Primary', status: 'pending' }] : [] } });
+      }
+      if (url === '/backup/usage-history?days=14') return makeJsonResponse({ data: { points: [] } });
+      if (url === '/backup/jobs') return makeJsonResponse({ data: started ? [job] : [] });
+      if (url === '/backup/jobs/job-7') return makeJsonResponse(job);
+      if (url === '/backup/mssql/instances') {
+        return makeJsonResponse({ data: [{ id: 'i-1', deviceId: 'device-1', deviceName: 'Server 01', instanceName: 'MSSQLSERVER', databases: [{ name: 'AppDb' }] }] });
+      }
+      if (url === '/backup/mssql/backup') {
+        started = true;
+        return makeJsonResponse({ error: 'The device did not answer in time', code: 'command_timeout', backupJobId: 'job-7' }, false, 503);
+      }
+      return makeJsonResponse({ data: [] });
+    });
+    const overviewReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/backup/dashboard').length;
+    window.location.hash = 'mssql';
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
+    fireEvent.click(screen.getByRole('button', { name: /Backup Now/ }));
+    const link = await screen.findByRole('link', { name: 'View backup jobs' });
+    expect(overviewReads()).toBe(1);
+
+    fireEvent.click(link);
+
+    // The full list, with this job open.
+    expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Server 01');
+    expect(screen.queryByText(/No recent activity/)).toBeNull();
+    expect(overviewReads()).toBe(2);
+    // The short list knows it too.
+    fireEvent.click(screen.getByText('Show recent'));
+    expect(screen.queryByText(/No recent activity/)).toBeNull();
+  });
+
+  it('opens the full list with the job of a link that opens in a new browser tab', async () => {
+    const job = { id: 'job-7', deviceName: 'Server 01', configName: 'Primary', status: 'pending', createdAt: '2026-02-01T00:00:00.000Z' };
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/jobs') return makeJsonResponse({ data: [job] });
+      if (url === '/backup/jobs/job-7') return makeJsonResponse(job);
+      return makeJsonResponse({ data: {} });
+    });
+    window.location.hash = 'overview&job=job-7';
+    render(<BackupDashboard />);
+    expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Server 01');
+    // The choice stays with the person after that.
+    fireEvent.click(screen.getByText('Show recent'));
+    expect(screen.queryByTestId('backup-job-details')).toBeNull();
+    expect(screen.getByText('View all')).toBeTruthy();
   });
 
   it('mounts VM restore and instant boot status within the Hyper-V tab', async () => {

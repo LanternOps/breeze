@@ -617,6 +617,28 @@
     "actions": "Actions",
     "noInstancesMatchYourSearch": "No instances match your search.",
     "backupChains": "Backup Chains",
+    "chains": {
+      "noneYet": "No backup chain yet. The first full backup of a database starts one.",
+      "unknownDatabase": "Database not known",
+      "health": {
+        "active": "No break recorded",
+        "broken": "Broken"
+      },
+      "continuity": {
+        "missing_full_backup": "There is no full backup for the later backups to build on. Run a full backup to start again.",
+        "database_backup_lsn_mismatch": "This backup does not match the chain’s full backup. Run a full backup to start again."
+      },
+      "activeMeaning": "“No break recorded” means only that Breeze has not recorded a break. It does not check that every backup since the full one is still stored.",
+      "inUse": "Active",
+      "notInUse": "Not active",
+      "lastBackup": "Last backup",
+      "lastFullBackup": "Last full backup",
+      "noFullBackup": "No full backup is stored",
+      "notKnown": "Not known",
+      "latestBackups": "Latest backups",
+      "latestBackupsLimit": "Latest backups, at most {{limit}}",
+      "noBackups": "No stored backups were found for this chain."
+    },
     "discover": "Discover",
     "database": "Database",
     "recoveryModel": "Recovery Model",
@@ -631,6 +653,9 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "No answer came for {{name}}, so whether the backup started is not known. The list was read again.",
     "backupUnknownUnread": "No answer came for {{name}}, so whether the backup started is not known. The list could not be read again.",
+    "backupNotSent": "The backup was never sent to the device, so it did not run.",
+    "backupJobNamed": "The backup job is {{job}}.",
+    "viewBackupJobs": "View backup jobs",
     "discoveryFailed": "SQL Server discovery failed. Please try again.",
     "discoveryUnreadable": "Discovery ran, but Breeze could not read the result from the device. The list was not updated.",
     "discoveryNotStored": "Discovery ran, but Breeze could not save the result. The list was not updated.",

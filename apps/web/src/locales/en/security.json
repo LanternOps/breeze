@@ -2087,6 +2087,9 @@
     "messages": {
       "triggerScanFailed": "Failed to trigger scan",
       "triggerScanQueued": "Scan queued for {{name}}",
+      "triggerScanQueuedDevices": "Scan queued for {{name}} on {{count}} devices",
+      "triggerScanQueuedDevices_one": "Scan queued for {{name}} on {{count}} device",
+      "triggerScanQueuedDevices_other": "Scan queued for {{name}} on {{count}} devices",
       "scanNoneEligible": "No scan was started for {{name}}: no device is eligible for this baseline.",
       "scanUnknown": "The answer does not say whether a scan was queued for {{name}}."
     },

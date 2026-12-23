@@ -439,6 +439,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Select…"
   },
+  "ticketFilters": {
+    "assignee": "Assignee",
+    "assigneeHeld": {
+      "title": "This tab already chooses the assignee",
+      "description": "Your filter names an assignee as well, so nothing was loaded. Remove that condition to load the list. Your other filters and the search stay.",
+      "remove": "Remove assignee filter"
+    },
+    "nameNotKnown": "{{field}}: name not known",
+    "refused": {
+      "nested": "Conditions on tickets can only be joined with AND, outside a group",
+      "twice": "The list takes one condition on this field",
+      "notHere": "The ticket list cannot be filtered by this"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Unread replies",
     "waitingForTechnician": "Waiting for technician",
@@ -448,13 +462,7 @@
     "reviewQueue": "Review queue",
     "archived": "Archived",
     "searchPlaceholder": "Search tickets",
-    "filterByPriority": "Filter by priority",
-    "allPriorities": "All priorities",
-    "filterByCategory": "Filter by category",
-    "allCategories": "All categories",
     "assigneeLockedTitle": "Tab already filters by assignee",
-    "filterByAssignee": "Filter by assignee",
-    "allAssignees": "All assignees",
     "sortTickets": "Sort tickets",
     "loadFailed": "Tickets failed to load.",
     "selectAll": "Select all {{count}} shown",
@@ -469,6 +477,7 @@
     "clearSelection": "Clear",
     "noSelection": "Select a ticket. Use j/k to move, Enter to expand.",
     "ticketNotInView": "Ticket {{number}} is not in this view.",
+    "ticketNotLoaded": "Ticket {{number}} could not be loaded.",
     "ticketNotOnPage": "Ticket {{number}} is not on this page.",
     "movedToClosed": {
       "message": "{{status}} — now under {{tab}}",
@@ -476,7 +485,7 @@
     },
     "ticketingSettings": "Ticketing settings",
     "assignFailed": "Assign failed. Retry.",
-    "assignedToYou": "Assigned to you",
+    "assignedToYou": "Ticket {{number}} assigned to you",
     "restoreFailed": "Restore failed. Retry.",
     "ticketRestored": "Ticket restored",
     "tabs": {
@@ -557,8 +566,6 @@
       "message": "This hides them from all queues; an admin can restore them from Archived.",
       "confirm": "Delete tickets"
     },
-    "filterByType": "Filter by type",
-    "allTypes": "All types",
     "showMerged": "Show merged",
     "shortcutsButton": "Shortcuts",
     "announce": {

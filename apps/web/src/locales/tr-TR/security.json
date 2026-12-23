@@ -2087,6 +2087,9 @@
     "messages": {
       "triggerScanFailed": "Tarama tetiklenemedi",
       "triggerScanQueued": "Tarama {{name}} için sıraya alındı",
+      "triggerScanQueuedDevices": "Tarama {{name}} için {{count}} cihazda sıraya alındı",
+      "triggerScanQueuedDevices_one": "Tarama {{name}} için {{count}} cihazda sıraya alındı",
+      "triggerScanQueuedDevices_other": "Tarama {{name}} için {{count}} cihazda sıraya alındı",
       "scanNoneEligible": "{{name}} için tarama başlatılmadı: bu temel için uygun cihaz yok.",
       "scanUnknown": "Yanıt, {{name}} için bir taramanın sıraya alınıp alınmadığını belirtmiyor."
     },

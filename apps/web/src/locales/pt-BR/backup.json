@@ -617,6 +617,28 @@
     "actions": "Ações",
     "noInstancesMatchYourSearch": "Nenhuma instância corresponde à sua pesquisa.",
     "backupChains": "Cadeias de backup",
+    "chains": {
+      "noneYet": "Ainda não há cadeia de backup. O primeiro backup completo de um banco de dados inicia uma.",
+      "unknownDatabase": "Banco de dados desconhecido",
+      "health": {
+        "active": "Nenhuma interrupção registrada",
+        "broken": "Interrompida"
+      },
+      "continuity": {
+        "missing_full_backup": "Não há um backup completo no qual os backups posteriores se baseiem. Execute um backup completo para recomeçar.",
+        "database_backup_lsn_mismatch": "Este backup não corresponde ao backup completo da cadeia. Execute um backup completo para recomeçar."
+      },
+      "activeMeaning": "“Nenhuma interrupção registrada” significa apenas que o Breeze não registrou nenhuma interrupção. Ele não verifica se cada backup posterior ao completo ainda está armazenado.",
+      "inUse": "Ativa",
+      "notInUse": "Não ativa",
+      "lastBackup": "Último backup",
+      "lastFullBackup": "Último backup completo",
+      "noFullBackup": "Nenhum backup completo armazenado",
+      "notKnown": "Não se sabe",
+      "latestBackups": "Backups mais recentes",
+      "latestBackupsLimit": "Backups mais recentes, no máximo {{limit}}",
+      "noBackups": "Nenhum backup armazenado foi encontrado para esta cadeia."
+    },
     "discover": "Descobrir",
     "database": "Banco de dados",
     "recoveryModel": "Modelo de recuperação",
@@ -631,6 +653,9 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "Nenhuma resposta chegou para {{name}}, portanto não se sabe se o backup foi iniciado. A lista foi lida novamente.",
     "backupUnknownUnread": "Nenhuma resposta chegou para {{name}}, portanto não se sabe se o backup foi iniciado. Não foi possível ler a lista novamente.",
+    "backupNotSent": "O backup nunca foi enviado ao dispositivo, portanto não foi executado.",
+    "backupJobNamed": "O job de backup é {{job}}.",
+    "viewBackupJobs": "Ver jobs de backup",
     "discoveryFailed": "A descoberta do SQL Server falhou. Tente novamente.",
     "discoveryUnreadable": "A descoberta foi executada, mas o Breeze não conseguiu ler o resultado do dispositivo. A lista não foi atualizada.",
     "discoveryNotStored": "A descoberta foi executada, mas o Breeze não conseguiu salvar o resultado. A lista não foi atualizada.",

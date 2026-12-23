@@ -2087,6 +2087,9 @@
     "messages": {
       "triggerScanFailed": "Der Scan konnte nicht ausgelöst werden",
       "triggerScanQueued": "Scan für {{name}} in die Warteschlange gestellt",
+      "triggerScanQueuedDevices": "Scan für {{name}} auf {{count}} Geräten in die Warteschlange gestellt",
+      "triggerScanQueuedDevices_one": "Scan für {{name}} auf {{count}} Gerät in die Warteschlange gestellt",
+      "triggerScanQueuedDevices_other": "Scan für {{name}} auf {{count}} Geräten in die Warteschlange gestellt",
       "scanNoneEligible": "Für {{name}} wurde kein Scan gestartet: Kein Gerät kommt für diese Baseline infrage.",
       "scanUnknown": "Die Antwort nennt nicht, ob für {{name}} ein Scan in die Warteschlange gestellt wurde."
     },

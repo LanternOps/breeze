@@ -2087,6 +2087,9 @@
     "messages": {
       "triggerScanFailed": "Impossibile attivare la scansione",
       "triggerScanQueued": "Scansione in coda per {{name}}",
+      "triggerScanQueuedDevices": "Scansione in coda per {{name}} su {{count}} dispositivi",
+      "triggerScanQueuedDevices_one": "Scansione in coda per {{name}} su {{count}} dispositivo",
+      "triggerScanQueuedDevices_other": "Scansione in coda per {{name}} su {{count}} dispositivi",
       "scanNoneEligible": "Nessuna scansione avviata per {{name}}: nessun dispositivo è idoneo per questa baseline.",
       "scanUnknown": "La risposta non dice se è stata messa in coda una scansione per {{name}}."
     },

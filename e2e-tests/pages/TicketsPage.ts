@@ -10,6 +10,7 @@ export class TicketsPage {
   empty = () => this.page.getByTestId('tickets-empty');
   createButton = () => this.page.getByTestId('tickets-create-button');
   tab = (id: string) => this.page.getByTestId(`tickets-tab-${id}`);
+  quickFilter = (id: 'unreadReplies' | 'waitingForTechnician' | 'wantsPerson' | 'imported') => this.page.getByTestId(`tickets-filter-bar-quick-${id}`);
   row = (id: string) => this.page.getByTestId(`ticket-row-${id}`);
   workbench = () => this.page.getByTestId('ticket-workbench');
   // Focus view: the ticket replaces the board in place; this returns to it.

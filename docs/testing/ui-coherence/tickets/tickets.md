@@ -11,13 +11,13 @@
 | 3 | An object carries its actions | Partial | code |
 | 4 | One name per thing | Partial | code |
 | 5 | Act on the set you see | Partial | code |
-| 6 | One filter language | Partial | code |
+| 6 | One filter language | Partial (F5) | code |
 | 7 | A view before a page | n/a, this is the home list of tickets | code |
 | 8 | One action, one dialog | Pass | code |
 | 9 | Every action answers | Partial | code |
 | 10 | The customer is the spine | Pass | code |
 | 11 | One home, reachable by search | Pass | code |
-| 12 | State lives in the URL | Partial | code |
+| 12 | State lives in the URL | Pass | code |
 | 13 | One skeleton per page type | Fail | code |
 | 14 | One overlay grammar | Pass | code |
 | 15 | Every state is designed | Partial | code |
@@ -48,19 +48,19 @@ What the marks without a finding rest on:
 - Rule: 12. Mark: Partial.
 - Evidence: plain state at `components/tickets/TicketsPage.tsx:134`, `:181`, `:187-189`. Type, sort, site and the five toggles are kept in the hash (`components/tickets/ticketsPageHash.ts:47`). Archived and Review queue are tabs too, so no link can open them. Verified in code.
 - Cost: B. Size: M.
-- Fix: plan wave F3 moves the filters and the search into the hash; whether the tab goes with them is an open owner decision in that plan (OD-P4). Filed: . Fixed: .
+- Fix: plan wave F3 moves the filters and the search into the hash; whether the tab goes with them is an open owner decision in that plan (OD-P4). Filed: #14889. Fixed: by wave F3 (#14889); the tab is `queue=<tab>`.
 
 ### F4. The filter controls are the page's own, not the shared filter bar
 - Rule: 6. Mark: Partial.
 - Evidence: `components/tickets/TicketQueueFilters.tsx:67-181`. Verified in code.
 - Cost: B. Size: M.
-- Fix: plan wave F3 replaces them with the shared bar and deletes the file. Filed: . Fixed: .
+- Fix: plan wave F3 replaces them with the shared bar and deletes the file. Filed: #14889. Fixed: by wave F3 (#14889).
 
 ### F5. A technician cannot filter by status, requester or device, although rows show them
 - Rule: 6. Mark: Partial.
-- Evidence: the controls are search, priority, category, type, assignee and five toggles (`components/tickets/TicketQueueFilters.tsx:72-179`); requester and device are on the row (`components/tickets/TicketQueueList.tsx:128-129`). "Pending" and "On hold" can only be found by reading the list. The API already takes `status` and `deviceId` (`packages/shared/src/validators/tickets.ts:300`, `:303`), not a requester. Verified in code.
+- Evidence: the controls are search, priority, category, type, assignee and five toggles (`components/tickets/TicketQueueFilters.tsx:72-179`); requester and device are on the row (`components/tickets/TicketQueueList.tsx:128-129`). "Pending" and "On hold" can only be found by reading the list. The API already takes `status` and `deviceId` (`packages/shared/src/validators/tickets.ts:300`, `:303`), not a requester. Verified in code. Wave F3 (#14889) moved these controls to `ticketFilterCatalog.ts` without new fields.
 - Cost: B. Size: M.
-- Fix: add status and device to the filter catalog of plan wave F3, or right after it; a requester filter needs the API. Filed: . Fixed: .
+- Fix: add status and device to that catalog; a requester filter needs the API. Filed: . Fixed: .
 
 ### F6. "Select all" takes only the loaded rows, at most 100, and does not say so
 - Rule: 5. Mark: Partial.
@@ -120,7 +120,7 @@ What the marks without a finding rest on:
 - Rule: 15. Mark: Partial.
 - Evidence: `filtersActive` leaves the search out (`components/tickets/TicketsPage.tsx:231`), so the empty list has no Clear button (`:1104`), and Clear filters keeps the search (`:252-259`). The search field itself can be emptied (`components/tickets/TicketQueueFilters.tsx:72-79`). Verified in code.
 - Cost: C. Size: S.
-- Fix: `NoMatchState`, and include the search in both places. Filed: . Fixed: .
+- Fix: `NoMatchState`, and include the search in both places. Filed: #14889. Fixed: by wave F3 (#14889): Clear is offered for a filter or a search and clears both.
 
 ### F16. With every ticket closed the queue says "No tickets yet"; Archived says it is empty when a filter hides its rows
 - Rule: 15. Mark: Partial.
