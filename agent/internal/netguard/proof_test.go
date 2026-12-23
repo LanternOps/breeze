@@ -224,3 +224,19 @@ func TestAwaitProof_RateDoesNotDependOnTheWorkers(t *testing.T) {
 		s.Close()
 	})
 }
+
+// The clock of Windows may not move between two proofs. The clock here stands
+// still.
+func TestReprove_ProvesAgainWithinOneTickOfTheClock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := ethernet(t)
+		s := begin(t)
+		if err := s.Reprove(context.Background()); err != nil || w.proveCalls(4) != 2 {
+			t.Fatal(err, w.proveCalls(4))
+		}
+		w.setProof(4, otherMAC)
+		if err := s.Reprove(context.Background()); !errors.Is(err, ErrNetworkChanged) || !changed(s) {
+			t.Fatal(err)
+		}
+	})
+}

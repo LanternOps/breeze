@@ -48,6 +48,9 @@ type proofState struct {
 	// at is when the last good proof began; zero after one that failed.
 	at      time.Time
 	running chan struct{} // closed when the proof under way is over; nil without one
+	// begun counts the renewals, and good is the number of the last one that
+	// succeeded: a clock may not move between two of them.
+	begun, good uint64
 }
 
 func (p *proofState) set(at time.Time) {
@@ -57,14 +60,16 @@ func (p *proofState) set(at time.Time) {
 }
 
 func (s *Session) awaitProof(ctx context.Context, maxAge time.Duration) error {
-	return s.awaitProofThat(ctx, func(at time.Time) bool { return proofAge(at) <= maxAge })
+	return s.awaitProofThat(ctx, func(p *proofState) bool { return proofAge(p.at) <= maxAge })
 }
 
 // Reprove has the gateway answer again. A failure ends the session, and the
 // error wraps ErrNetworkChanged.
 func (s *Session) Reprove(ctx context.Context) error {
-	asked := time.Now()
-	err := s.awaitProofThat(ctx, func(at time.Time) bool { return !at.Before(asked) })
+	s.proof.mu.Lock()
+	asked := s.proof.begun
+	s.proof.mu.Unlock()
+	err := s.awaitProofThat(ctx, func(p *proofState) bool { return p.good > asked })
 	if err != nil && s.ctx.Err() == nil {
 		s.cancel(fmt.Errorf("%w: %w", ErrNetworkChanged, err))
 	}
@@ -74,7 +79,7 @@ func (s *Session) Reprove(ctx context.Context) error {
 	return nil
 }
 
-func (s *Session) awaitProofThat(ctx context.Context, counts func(at time.Time) bool) error {
+func (s *Session) awaitProofThat(ctx context.Context, counts func(*proofState) bool) error {
 	for {
 		if s.ctx.Err() != nil {
 			return s.lost()
@@ -83,12 +88,13 @@ func (s *Session) awaitProofThat(ctx context.Context, counts func(at time.Time) 
 			return context.Cause(ctx)
 		}
 		s.proof.mu.Lock()
-		if counts(s.proof.at) {
+		if counts(&s.proof) {
 			s.proof.mu.Unlock()
 			return nil
 		}
 		if s.proof.running == nil {
 			s.proof.running = make(chan struct{})
+			s.proof.begun++
 			go s.renewProof(s.proof.running)
 		}
 		running := s.proof.running
@@ -111,6 +117,9 @@ func (s *Session) renewProof(over chan struct{}) {
 		}
 		s.proof.mu.Lock()
 		defer s.proof.mu.Unlock()
+		if failure == nil {
+			s.proof.good = s.proof.begun // one at a time: it is this one
+		}
 		s.proof.running = nil
 		close(over)
 	}()
