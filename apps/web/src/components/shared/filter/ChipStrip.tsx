@@ -4,6 +4,7 @@ import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { formatNumber } from '../../../lib/i18n/format';
 import { quickFilterOn } from './filterGroup';
+import type { PartId } from './partId';
 import type { QuickFilter } from './types';
 
 const SCROLL_BUTTON = 'absolute flex h-6 w-6 items-center justify-center rounded-full border bg-background shadow-sm hover:bg-muted';
@@ -13,12 +14,12 @@ export function ChipStrip({
   chips,
   filter,
   onToggle,
-  testId,
+  idOf,
 }: {
   chips: readonly QuickFilter[];
   filter: FilterConditionGroup | null;
   onToggle(chip: QuickFilter): void;
-  testId: string;
+  idOf: PartId;
 }) {
   const { t } = useTranslation('common');
   const ref = useRef<HTMLDivElement>(null);
@@ -58,7 +59,7 @@ export function ChipStrip({
         role="group"
         aria-label={t('filterBar.quickFilters')}
         className="no-scrollbar flex w-full items-center gap-1.5 overflow-x-auto"
-        data-testid={`${testId}-quick`}
+        data-testid={idOf('quick')}
       >
         {chips.map((chip) => {
           const on = quickFilterOn(filter, chip);
@@ -69,7 +70,7 @@ export function ChipStrip({
               aria-pressed={on}
               onClick={() => onToggle(chip)}
               title={chip.title}
-              data-testid={`${testId}-quick-${chip.id}`}
+              data-testid={idOf(`quick-${chip.id}`)}
               className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors max-sm:min-h-10 ${
                 on ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90' : 'hover:bg-muted'
               }`}
@@ -83,7 +84,7 @@ export function ChipStrip({
       {edges.left && (
         <>
           <div className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-linear-to-r from-background to-transparent" aria-hidden="true" />
-          <button type="button" onClick={() => scroll(-1)} aria-label={t('filterBar.scrollLeft')} data-testid={`${testId}-quick-left`} className={`${SCROLL_BUTTON} left-0`}>
+          <button type="button" onClick={() => scroll(-1)} aria-label={t('filterBar.scrollLeft')} data-testid={idOf('quick-left')} className={`${SCROLL_BUTTON} left-0`}>
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </>
@@ -91,7 +92,7 @@ export function ChipStrip({
       {edges.right && (
         <>
           <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-background to-transparent" aria-hidden="true" />
-          <button type="button" onClick={() => scroll(1)} aria-label={t('filterBar.scrollRight')} data-testid={`${testId}-quick-right`} className={`${SCROLL_BUTTON} right-0`}>
+          <button type="button" onClick={() => scroll(1)} aria-label={t('filterBar.scrollRight')} data-testid={idOf('quick-right')} className={`${SCROLL_BUTTON} right-0`}>
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </>

@@ -128,9 +128,8 @@ type Session struct {
 	cursorStreamEnabled atomic.Bool
 
 	// localInputBlocked tracks whether THIS session currently holds a local-input
-	// block reference with the InputBlockManager (issue #966). It guards the
-	// refcount so that repeated block_local_input toggles and the session-end
-	// cleanup each adjust the manager's refcount at most once per session.
+	// block reference with the InputBlockManager (issue #966), so that doCleanup
+	// goes to the manager only when there is something to give back.
 	// Disabled by default; viewer engages via the block_local_input control msg.
 	localInputBlocked atomic.Bool
 	// inputBlockEnded is set by doCleanup before it looks at
@@ -143,6 +142,11 @@ type Session struct {
 	// message of the old one is handled. doCleanup does not take it: the end
 	// of a session must not wait for the operating system to engage a block.
 	inputBlockMu sync.Mutex
+	// inputBlockWatched is the manager that tells this session about changes of
+	// the block, once the viewer has used the switch.
+	inputBlockWatched atomic.Pointer[InputBlockManager]
+	// inputBlockStatusSent sees every status sent to the viewer. Tests only.
+	inputBlockStatusSent func(body map[string]any)
 
 	// capturerSwapped is set by switch_monitor. The capture loop checks and
 	// clears it to re-read s.capturer and reinitialize GPU pipeline state.
@@ -465,6 +469,13 @@ func parseICEServers(raw []ICEServerConfig) []webrtc.ICEServer {
 	return servers
 }
 
+// ownDisplayCapturer marks a capturer that grabs only its own display and can
+// run beside a second capturer, so a screenshot of another display gets its
+// own capture. The cgo Windows capturer must not: its state is global.
+type ownDisplayCapturer interface {
+	capturesOwnDisplayOnly()
+}
+
 // CaptureScreenshot captures a single frame from the active session's capturer.
 // This allows AI tools (take_screenshot, computer_action) to reuse the existing
 // DXGI/ScreenCaptureKit capturer instead of creating a new one, which would
@@ -478,9 +489,12 @@ func (m *SessionManager) CaptureScreenshot(displayIndex int) (*image.RGBA, int, 
 		s.mu.RLock()
 		active := s.isActive
 		idx := s.displayIndex
-		// A capturer that reports an origin grabs only its own monitor, so it
-		// cannot stand in for another one.
+		// A capturer that grabs only its own monitor cannot stand in for
+		// another one.
 		_, ownMonitorOnly := s.capturer.(CaptureOriginReporter)
+		if _, ok := s.capturer.(ownDisplayCapturer); ok {
+			ownMonitorOnly = true
+		}
 		s.mu.RUnlock()
 		if !active {
 			continue
@@ -704,6 +718,21 @@ func (s *Session) doCleanup() {
 		// Before anything else is torn down: nothing this session pressed may
 		// stay pressed on the customer's machine.
 		s.closeInput()
+		// Auto-release any local-input block this session engaged (issue #966).
+		// Early, so that nothing below can delay it, but after the held keys
+		// were released on the input thread.
+		// A block that is being engaged right now is released by
+		// handleBlockLocalInput, which sees inputBlockEnded.
+		s.inputBlockEnded.Store(true)
+		if m := s.inputBlockWatched.Load(); m != nil {
+			m.unwatch(s)
+		}
+		if s.localInputBlocked.CompareAndSwap(true, false) {
+			if err := GetInputBlockManager().releaseFor(s); err != nil {
+				slog.Warn("Failed to release local-input block", "session", s.id, "error", err.Error())
+			}
+		}
+
 		if s.trickle != nil {
 			s.trickle.stop()
 		}
@@ -749,19 +778,6 @@ func (s *Session) doCleanup() {
 
 		if err := GetWallpaperManager().Restore(); err != nil {
 			slog.Warn("Failed to restore wallpaper", "session", s.id, "error", err.Error())
-		}
-
-		// Auto-release any local-input block this session engaged (issue #966).
-		// CompareAndSwap ensures we only decrement the manager's refcount if this
-		// session was actually holding a block — never leave the local user
-		// locked out after a session ends.
-		// A block that is being engaged right now is released by
-		// handleBlockLocalInput, which sees inputBlockEnded.
-		s.inputBlockEnded.Store(true)
-		if s.localInputBlocked.CompareAndSwap(true, false) {
-			if err := GetInputBlockManager().Release(); err != nil {
-				slog.Warn("Failed to release local-input block", "session", s.id, "error", err.Error())
-			}
 		}
 
 		// Last: in helper mode this is an IPC write that can block, and

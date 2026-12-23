@@ -248,6 +248,8 @@ export type Device = {
    */
   remoteAccessProviders?: RemoteToolOption[];
   remoteAccessDefaultProviderId?: string | null;
+  /** The detail endpoint says that no default tool is set up (`hasNoDefaultTool`). */
+  noDefaultRemoteTool?: boolean;
   /**
    * Server-detected asymmetry: timestamp at which the API stopped
    * receiving main-agent heartbeats while the watchdog is still

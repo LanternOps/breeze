@@ -135,6 +135,7 @@
           "cancel": "Contratto annullato"
         },
         "invoiceGenerated": "Fattura generata",
+        "notEmailed": "La fattura è stata creata, ma l'emissione o l'invio via email non è riuscito. Controllala nella pagina successiva.",
         "flaggedOverage": "{{count}} riga/righe superano la quantità inclusa e non sono state fatturate: {{names}}",
         "uncoveredDevices": "Fattura generata, ma {{count}} dispositivo/i non sono fatturati da alcuna riga di questo contratto: {{breakdown}}",
         "priceBookGaps": "{{count}} riga/righe di catalogo fatturate al prezzo salvato nel contratto — nessun prezzo in {{currency}} nel catalogo: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Elimina contratto in bozza",
-        "message": "Il contratto in bozza verrà eliminato definitivamente. L'operazione non può essere annullata.",
+        "message": "Il contratto in bozza “{{name}}” verrà eliminato definitivamente. L'operazione non può essere annullata.",
         "confirm": "Elimina bozza"
+      },
+      "generateConfirm": {
+        "title": "Generare una fattura ora?",
+        "draft": "Viene creata una fattura in bozza per “{{name}}” per il periodo {{start}} – {{end}}. Al cliente non viene inviato nulla.",
+        "issue": "Viene creata una fattura per “{{name}}” per il periodo {{start}} – {{end}}, che viene emessa e inviata al cliente via email. Senza un contatto di fatturazione, o se l'email non è configurata, viene emessa ma non inviata. Con il pagamento automatico il cliente riceve invece l'avviso di pagamento.",
+        "notDue": "“{{name}}” verrà fatturato la prossima volta il {{date}}. Prima di quel giorno non viene creata alcuna fattura.",
+        "renewal": "“{{name}}” ha raggiunto la data di fine, {{date}}, ed è in attesa di rinnovo. Non viene creata alcuna fattura finché non è rinnovato.",
+        "expires": "“{{name}}” ha raggiunto la data di fine, {{date}}, quindi non restano periodi da fatturare. Non viene creata alcuna fattura e il contratto viene contrassegnato come scaduto.",
+        "noLines": "“{{name}}” non ha righe da fatturare, quindi non viene creata alcuna fattura.",
+        "unknown": "Generare la fattura dovuta per “{{name}}”? La pagina non mostra una prossima data di fatturazione.",
+        "confirm": "Genera fattura"
       },
       "documents": {
         "title": "Accordi firmati",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Inserisci il numero di mesi",
-        "enterRenewalTermBeforeSaving": "Inserisci un periodo di rinnovo (mesi) prima di salvare.",
         "enterContractName": "Inserisci un nome per il contratto.",
         "enterStartDate": "Inserisci una data di inizio.",
         "renewalTermRange": "Inserisci un periodo di rinnovo tra 1 e 120 mesi.",
@@ -415,7 +426,8 @@
       "relink": "Ricollega",
       "link": "Collega",
       "errors": {
-        "loadSubscriptions": "Impossibile caricare gli abbonamenti Pax8 per questa organizzazione."
+        "loadSubscriptions": "Impossibile caricare gli abbonamenti Pax8 per questa organizzazione.",
+        "loadMore": "Impossibile caricare gli abbonamenti successivi."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Questi periodi di fatturazione non hanno una fattura raggiungibile. Risolvili prima di rimarcare:",
         "ORPHANED_CONTRACT_SOURCE": "Queste righe di fattura di origine contrattuale non sono attribuibili a un contratto. Risolvile prima di rimarcare:",
         "BROKEN_CONTRACT_LINEAGE": "Il controllo della discendenza è fallito per queste fatture. Risolvile prima di rimarcare:"
+      },
+      "blockerRow": {
+        "createdOn": "Creata il {{date}}",
+        "notDescribed": "Un elemento che non può essere mostrato qui"
       },
       "toast": {
         "changed": "Valuta del contratto cambiata in {{currency}}."
@@ -568,8 +584,9 @@
       "loadError": "Impossibile caricare il template",
       "newVersion": "Nuova versione",
       "newVersionConfirm": {
-        "title": "Scartare le modifiche non salvate?",
-        "message": "L'avvio di una nuova versione svuoterà l'editor. Le modifiche non salvate a questa bozza andranno perse.",
+        "title": "Iniziare una nuova versione?",
+        "message": "La nuova versione inizia con un testo vuoto. Le versioni salvate restano nell'elenco. Per partire dal testo sullo schermo, annulla e modificalo: ogni salvataggio crea una nuova versione.",
+        "unsaved": "Il testo non salvato nell'editor andrà perso.",
         "confirm": "Avvia nuova versione"
       },
       "uploadPdf": "Carica PDF",
@@ -588,6 +605,12 @@
       "publishDirtyHint": "Salva la bozza prima di pubblicare",
       "body": "Corpo",
       "bodyAria": "Corpo del modello di accordo",
+      "bodySource": {
+        "version": "Questo testo parte dal testo della versione {{number}}. Il salvataggio ne crea una nuova versione.",
+        "new": "Questo è un nuovo testo. Il salvataggio ne crea una nuova versione.",
+        "empty": "L'editor contiene un testo vuoto. Scrivi qui e salva per creare una nuova versione."
+      },
+      "previewExamples": "I nomi, le date e gli importi in questa anteprima sono esempi. Un preventivo inserisce i propri.",
       "preview": "Anteprima",
       "edit": "Modifica",
       "saveDraft": "Salva bozza",
@@ -703,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Modelli di accordo",
-      "signed": "Accordi firmati"
+      "signed": "Accordi firmati",
+      "label": "Viste degli accordi"
     },
     "signedPage": {
       "title": "Accordi firmati",
@@ -746,11 +770,25 @@
       "usage": "Usato su {{quotes}} preventivi · {{signed}} accordi firmati",
       "usageUnavailable": "Utilizzo non disponibile",
       "backToTemplates": "Torna ai modelli di accordo",
+      "oneOrganization": "Una organizzazione",
       "archiveConfirm": {
         "title": "Archiviare questo modello di accordo?",
-        "message": "Usato su {{quotes}} preventivi · {{signed}} accordi firmati. I preventivi già vincolati continuano a funzionare, ma non sarà possibile aggiungere nuove sezioni di accordo.",
-        "messageUnknownUsage": "Non è stato possibile verificare dove viene usato questo modello. I preventivi già vincolati continuano a funzionare, ma non sarà possibile aggiungere nuove sezioni di accordo.",
+        "message": "“{{name}}” non può più essere aggiunto ai preventivi né inviato per la firma. I preventivi e le richieste di firma già inviati lo conservano. In una bozza di preventivo il suo blocco accordo non può più essere modificato. Al momento Breeze non può ripristinare un modello archiviato.",
+        "usageReading": "Verifica di cosa usa questo modello…",
+        "usageNotCounted": "Le richieste di accordo in attesa di firma non sono conteggiate.",
+        "usageUnknown": "Impossibile verificare dove viene usato questo modello.",
         "confirm": "Archivia modello"
+      },
+      "publishConfirm": {
+        "title": "Pubblicare questa versione?",
+        "first": "“{{name}}” può poi essere aggiunto ai preventivi, e i nuovi preventivi ricevono la versione {{number}}. Una versione pubblicata non può più essere modificata.",
+        "replaces": "I nuovi preventivi che usano “{{name}}” ricevono la versione {{number}} invece della versione {{current}}. I preventivi che contengono già il modello mantengono la loro versione. Una versione pubblicata non può più essere modificata.",
+        "older": "La versione {{number}} di “{{name}}” è precedente a quella in uso: i nuovi preventivi continuano a usare la versione {{current}}. Una versione pubblicata non può più essere modificata."
+      },
+      "details": {
+        "title": "Nome e descrizione",
+        "success": "Dettagli del modello salvati",
+        "error": "Impossibile salvare i dettagli del modello"
       }
     },
     "contractPill": {
@@ -777,6 +815,7 @@
       "signerEmail": "La sua e-mail (facoltativa)",
       "signedAt": "Data di firma",
       "file": "Copia firmata (facoltativa)",
+      "signedCopy": "Copia firmata",
       "fileHelp": "PDF, PNG o JPEG, fino a 10 MB. Se alleghi una copia firmata, viene archiviato quel file.",
       "fileTooLarge": "Il file supera i 10 MB.",
       "fileWrongType": "Allega un file PDF, PNG o JPEG.",
@@ -839,11 +878,16 @@
       },
       "deleteDraft": {
         "label": "Elimina bozza",
+        "confirmTitle": "Eliminare questa bozza?",
+        "confirmMessage": "La richiesta di accordo per “{{name}}” viene eliminata. Non è stata inviata. L'operazione non può essere annullata.",
         "success": "Bozza eliminata.",
         "error": "Impossibile eliminare la bozza."
       },
       "remind": {
         "label": "Sollecita",
+        "confirmTitle": "Inviare un promemoria?",
+        "confirmMessage": "Queste persone ricevono ora un'email con un link per firmare “{{name}}”:",
+        "confirm": "Invia promemoria",
         "success_one": "Sollecito inviato a {{count}} destinatario",
         "success_other": "Sollecito inviato a {{count}} destinatari",
         "error": "Impossibile inviare il sollecito.",
@@ -894,6 +938,12 @@
       "createError": "Impossibile creare la bozza.",
       "updateError": "Impossibile aggiornare l’accordo.",
       "sendError": "Impossibile inviare l’accordo.",
+      "check": {
+        "sent": "L'accordo è stato inviato per la firma. Non si sa se l'email sia arrivata ai destinatari.",
+        "stillDraft": "Non è arrivata alcuna risposta e l'accordo è ancora una bozza. Puoi inviarlo di nuovo: resta la stessa richiesta.",
+        "unknown": "Non si sa se l'accordo sia stato inviato. Verifica di nuovo prima di fare altro. Un nuovo invio riguarda la stessa richiesta, che parte una sola volta.",
+        "again": "Verifica di nuovo"
+      },
       "discardError": "Impossibile eliminare la bozza: è ancora elencata in In attesa di firma, dove puoi eliminarla.",
       "sent_one": "Accordo inviato a {{count}} destinatario",
       "sent_other": "Accordo inviato a {{count}} destinatari",
@@ -2138,6 +2188,13 @@
       "message": "La fattura verrà emessa e inviata via email a {{customer}} per {{amount}}. L'operazione non può essere annullata.",
       "title": "Emettere e inviare questa fattura?"
     },
+    "issueConfirm": {
+      "title": "Emettere questa fattura?",
+      "message": "La fattura per {{customer}} ({{amount}}) riceve il suo numero e non può più essere modificata, tranne la data di scadenza. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. In seguito può solo essere stornata.",
+      "beforeTax": "{{amount}} prima delle imposte",
+      "taxAtIssue": "L'eventuale imposta viene calcolata all'emissione della fattura.",
+      "confirm": "Emetti fattura"
+    },
     "issueSendError": "Fattura emessa, ma l'invio non è riuscito.",
     "issueSentSuccess": "Fattura emessa e inviata",
     "issueSuccess": "Fattura emessa",
@@ -2396,6 +2453,12 @@
     "bulkDelete": {
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
       "title": "Elimina fatture in bozza"
+    },
+    "bulkIssue": {
+      "title": "Emettere le fatture selezionate?",
+      "message_one": "È selezionata {{count}} fattura. Una bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito può solo essere stornata. La fattura non viene inviata via email, ma un cliente con pagamento automatico riceve l'avviso del prossimo addebito. Una fattura che non è una bozza o che non può essere emessa viene ignorata.",
+      "message_other": "Sono selezionate {{count}} fatture. Ogni bozza riceve il numero di fattura e non può più essere modificata, tranne la data di scadenza. In seguito possono solo essere stornate. Le fatture non vengono inviate via email, ma i clienti con pagamento automatico ricevono l'avviso del prossimo addebito. Le fatture che non sono bozze o che non possono essere emesse vengono ignorate.",
+      "confirm": "Emetti fatture"
     },
     "bulkVoid": {
       "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
@@ -2853,6 +2916,14 @@
     "chargeDate": "Addebito intorno al {{date}}",
     "excludeInvoice": "Escludi questa fattura dai pagamenti automatici",
     "excludeRefusedProcessing": "Il pagamento di questa fattura è già in elaborazione e non può essere interrotto. Puoi escludere la fattura quando il pagamento sarà completato o non riuscito.",
+    "excludeBlocked": {
+      "permission": "Non hai l'autorizzazione per modificare questa opzione.",
+      "closed": "Non può essere modificata: la fattura non è più aperta.",
+      "processing": "Non può essere modificata mentre è in corso l'elaborazione di un pagamento.",
+      "unapplied": "Non può essere modificata: un pagamento è stato prelevato ma non è ancora applicato alla fattura.",
+      "pending": "Non può essere modificata finché la modifica precedente non è terminata.",
+      "other": "Al momento non può essere modificata."
+    },
     "excludeContract": "Escludi le fatture che contengono questo contratto",
     "failed": "Impossibile aggiornare il pagamento automatico. Riprova.",
     "states": {

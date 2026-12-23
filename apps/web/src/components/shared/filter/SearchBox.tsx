@@ -5,7 +5,7 @@ import { Search } from 'lucide-react';
 export const SEARCH_DEBOUNCE_MS = 300;
 
 /** The bar's search box. `scope` says what it looks in; it is both the placeholder and the accessible name. */
-export function SearchBox({ value, onChange, scope, testId }: { value: string; onChange(next: string): void; scope: string; testId: string }) {
+export function SearchBox({ value, onChange, scope, wait = true, testId }: { value: string; onChange(next: string): void; scope: string; wait?: boolean; testId: string }) {
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stop = () => {
@@ -27,6 +27,7 @@ export function SearchBox({ value, onChange, scope, testId }: { value: string; o
   const type = (next: string) => {
     setText(next);
     stop();
+    if (!wait) return send(next);
     timer.current = setTimeout(() => send(next), SEARCH_DEBOUNCE_MS);
   };
 
@@ -50,7 +51,7 @@ export function SearchBox({ value, onChange, scope, testId }: { value: string; o
           setText('');
           send('');
         }}
-        data-testid={`${testId}-search`}
+        data-testid={testId}
         className="w-full min-w-0 appearance-none border-0 bg-transparent p-0 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-0"
       />
     </div>

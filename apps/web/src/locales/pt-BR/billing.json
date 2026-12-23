@@ -135,6 +135,7 @@
           "cancel": "Contrato cancelado"
         },
         "invoiceGenerated": "Fatura gerada",
+        "notEmailed": "A fatura foi criada, mas não foi possível emiti-la ou enviá-la por e-mail. Confira na próxima página.",
         "flaggedOverage": "{{count}} linha(s) excedem a quantidade incluída e não foram faturadas: {{names}}",
         "uncoveredDevices": "Fatura gerada, mas {{count}} dispositivo(s) não são cobrados por nenhuma linha deste contrato: {{breakdown}}",
         "priceBookGaps": "{{count}} linha(s) de catálogo faturada(s) pelo preço salvo no contrato — sem preço em {{currency}} no catálogo: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Excluir contrato em rascunho",
-        "message": "Isso exclui permanentemente o contrato em rascunho. Esta ação não pode ser desfeita.",
+        "message": "Isso exclui permanentemente o contrato em rascunho “{{name}}”. Esta ação não pode ser desfeita.",
         "confirm": "Excluir rascunho"
+      },
+      "generateConfirm": {
+        "title": "Gerar uma fatura agora?",
+        "draft": "Isso cria uma fatura em rascunho para “{{name}}” referente ao período {{start}} – {{end}}. Nada é enviado ao cliente.",
+        "issue": "Isso cria uma fatura para “{{name}}” referente ao período {{start}} – {{end}}, emite-a e a envia ao cliente por e-mail. Sem um contato de faturamento, ou se o e-mail não estiver configurado, ela é emitida, mas não enviada. Com pagamento automático, o cliente recebe o aviso de pagamento no lugar dela.",
+        "notDue": "“{{name}}” será faturado novamente em {{date}}. Nenhuma fatura é criada antes desse dia.",
+        "renewal": "“{{name}}” chegou à data de término, {{date}}, e aguarda a renovação. Nenhuma fatura é criada até a renovação.",
+        "expires": "“{{name}}” chegou à data de término, {{date}}, e não resta período a faturar. Nenhuma fatura é criada e o contrato é marcado como expirado.",
+        "noLines": "“{{name}}” não tem linhas a faturar, portanto nenhuma fatura é criada.",
+        "unknown": "Gerar a fatura devida de “{{name}}”? A página não mostra uma próxima data de faturamento.",
+        "confirm": "Gerar fatura"
       },
       "documents": {
         "title": "Acordos assinados",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Informe o número de meses",
-        "enterRenewalTermBeforeSaving": "Informe um termo de renovação (meses) antes de salvar.",
         "enterContractName": "Informe um nome para o contrato.",
         "enterStartDate": "Informe uma data de início.",
         "renewalTermRange": "Informe um termo de renovação entre 1 e 120 meses.",
@@ -415,7 +426,8 @@
       "relink": "Vincular novamente",
       "link": "Vincular",
       "errors": {
-        "loadSubscriptions": "Não foi possível carregar assinaturas Pax8 para esta organização."
+        "loadSubscriptions": "Não foi possível carregar assinaturas Pax8 para esta organização.",
+        "loadMore": "Não foi possível carregar as próximas assinaturas."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Estes períodos de faturamento não têm fatura acessível. Resolva-os antes de remarcar:",
         "ORPHANED_CONTRACT_SOURCE": "Estas linhas de fatura originadas de contrato não podem ser atribuídas a um contrato. Resolva-as antes de remarcar:",
         "BROKEN_CONTRACT_LINEAGE": "A verificação de linhagem falhou para estas faturas. Resolva-as antes de remarcar:"
+      },
+      "blockerRow": {
+        "createdOn": "Criada em {{date}}",
+        "notDescribed": "Um registro que não pode ser exibido aqui"
       },
       "toast": {
         "changed": "Moeda do contrato alterada para {{currency}}."
@@ -568,8 +584,9 @@
       "loadError": "Falha ao carregar o modelo",
       "newVersion": "Nova versão",
       "newVersionConfirm": {
-        "title": "Descartar alterações não salvas?",
-        "message": "Iniciar uma nova versão limpará o editor. Suas alterações não salvas neste rascunho serão perdidas.",
+        "title": "Começar uma nova versão?",
+        "message": "A nova versão começa com um texto vazio. As versões salvas continuam na lista. Para partir do texto na tela, cancele e edite-o: cada salvamento cria uma nova versão.",
+        "unsaved": "O texto não salvo no editor será perdido.",
         "confirm": "Iniciar nova versão"
       },
       "uploadPdf": "Enviar PDF",
@@ -588,6 +605,12 @@
       "publishDirtyHint": "Salve seu rascunho antes de publicar",
       "body": "Corpo",
       "bodyAria": "Corpo do modelo de acordo",
+      "bodySource": {
+        "version": "Este texto parte do texto da versão {{number}}. Salvar cria uma nova versão a partir dele.",
+        "new": "Este é um texto novo. Salvar cria uma nova versão a partir dele.",
+        "empty": "O editor contém um texto vazio. Escreva aqui e salve para criar uma nova versão."
+      },
+      "previewExamples": "Os nomes, datas e valores nesta visualização são exemplos. Um orçamento preenche os próprios.",
       "preview": "Pré-visualização",
       "edit": "Editar",
       "saveDraft": "Salvar rascunho",
@@ -703,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Modelos de acordo",
-      "signed": "Acordos assinados"
+      "signed": "Acordos assinados",
+      "label": "Visualizações de acordos"
     },
     "signedPage": {
       "title": "Acordos assinados",
@@ -746,11 +770,25 @@
       "usage": "Usado em {{quotes}} orçamentos · {{signed}} acordos assinados",
       "usageUnavailable": "Uso indisponível",
       "backToTemplates": "Voltar aos modelos de acordo",
+      "oneOrganization": "Uma organização",
       "archiveConfirm": {
         "title": "Arquivar este modelo de acordo?",
-        "message": "Usado em {{quotes}} orçamentos · {{signed}} acordos assinados. Os orçamentos já fixados nele continuam funcionando, mas não será possível adicionar novas seções de acordo.",
-        "messageUnknownUsage": "Não foi possível verificar onde este modelo é usado. Os orçamentos já fixados nele continuam funcionando, mas não será possível adicionar novas seções de acordo.",
+        "message": "“{{name}}” não pode mais ser adicionado a orçamentos nem enviado para assinatura. Os orçamentos e as solicitações de assinatura já enviados o mantêm. Em um orçamento em rascunho, o bloco de acordo dele não pode mais ser editado. No momento, o Breeze não consegue recuperar um modelo arquivado.",
+        "usageReading": "Verificando o que usa este modelo…",
+        "usageNotCounted": "As solicitações de acordo que aguardam assinatura não são contadas.",
+        "usageUnknown": "Não foi possível verificar onde este modelo é usado.",
         "confirm": "Arquivar modelo"
+      },
+      "publishConfirm": {
+        "title": "Publicar esta versão?",
+        "first": "“{{name}}” poderá então ser adicionado a orçamentos, e os novos orçamentos recebem a versão {{number}}. Uma versão publicada não pode mais ser alterada.",
+        "replaces": "Os novos orçamentos que usam “{{name}}” recebem a versão {{number}} em vez da versão {{current}}. Os orçamentos que já contêm o modelo mantêm a versão que têm. Uma versão publicada não pode mais ser alterada.",
+        "older": "A versão {{number}} de “{{name}}” é anterior à versão em uso: os novos orçamentos continuam usando a versão {{current}}. Uma versão publicada não pode mais ser alterada."
+      },
+      "details": {
+        "title": "Nome e descrição",
+        "success": "Detalhes do modelo salvos",
+        "error": "Falha ao salvar os detalhes do modelo"
       }
     },
     "contractPill": {
@@ -777,6 +815,7 @@
       "signerEmail": "E-mail dessa pessoa (opcional)",
       "signedAt": "Data da assinatura",
       "file": "Cópia assinada (opcional)",
+      "signedCopy": "Cópia assinada",
       "fileHelp": "PDF, PNG ou JPEG, até 10 MB. Com uma cópia assinada anexada, é esse arquivo que fica arquivado.",
       "fileTooLarge": "Esse arquivo tem mais de 10 MB.",
       "fileWrongType": "Anexe um arquivo PDF, PNG ou JPEG.",
@@ -839,11 +878,16 @@
       },
       "deleteDraft": {
         "label": "Excluir rascunho",
+        "confirmTitle": "Excluir este rascunho?",
+        "confirmMessage": "A solicitação de acordo de “{{name}}” é excluída. Ela não foi enviada. Esta ação não pode ser desfeita.",
         "success": "Rascunho excluído.",
         "error": "Não foi possível excluir o rascunho."
       },
       "remind": {
         "label": "Lembrar",
+        "confirmTitle": "Enviar um lembrete?",
+        "confirmMessage": "Estas pessoas recebem agora um e-mail com um link para assinar “{{name}}”:",
+        "confirm": "Enviar lembrete",
         "success_one": "Lembrete enviado a {{count}} destinatário",
         "success_other": "Lembrete enviado a {{count}} destinatários",
         "error": "Não foi possível enviar o lembrete.",
@@ -894,6 +938,12 @@
       "createError": "Não foi possível criar o rascunho.",
       "updateError": "Não foi possível atualizar o acordo.",
       "sendError": "Não foi possível enviar o acordo.",
+      "check": {
+        "sent": "O acordo foi enviado para assinatura. Não se sabe se o e-mail chegou aos destinatários.",
+        "stillDraft": "Nenhuma resposta chegou e o acordo ainda é um rascunho. Você pode enviá-lo de novo: continua sendo a mesma solicitação.",
+        "unknown": "Não se sabe se o acordo foi enviado. Verifique de novo antes de fazer outra coisa. Enviar de novo diz respeito à mesma solicitação, que sai apenas uma vez.",
+        "again": "Verificar de novo"
+      },
       "discardError": "Não foi possível descartar o rascunho; ele continua listado em Aguardando assinatura, onde você pode excluí-lo.",
       "sent_one": "Acordo enviado a {{count}} destinatário",
       "sent_other": "Acordo enviado a {{count}} destinatários",
@@ -2138,6 +2188,13 @@
       "message": "Esta ação emite a fatura e a envia por e-mail para {{customer}} no valor de {{amount}}. Não é possível desfazê-la.",
       "title": "Emitir e enviar esta fatura?"
     },
+    "issueConfirm": {
+      "title": "Emitir esta fatura?",
+      "message": "A fatura para {{customer}} ({{amount}}) recebe seu número e não pode mais ser editada, exceto a data de vencimento. Isso não envia a fatura por e-mail, mas um cliente com pagamento automático recebe o aviso da próxima cobrança. Depois disso, só pode ser anulada.",
+      "beforeTax": "{{amount}} antes dos impostos",
+      "taxAtIssue": "O imposto, se houver, é calculado na emissão da fatura.",
+      "confirm": "Emitir fatura"
+    },
     "issueSendError": "Fatura emitida, mas houve falha no envio.",
     "issueSentSuccess": "Fatura emitida e enviada",
     "issueSuccess": "Fatura emitida",
@@ -2396,6 +2453,12 @@
     "bulkDelete": {
       "message": "Excluir {{count}} fatura(s) selecionada(s)? Somente faturas em RASCUNHO serão excluídas; esta ação não pode ser desfeita.",
       "title": "Excluir faturas em rascunho"
+    },
+    "bulkIssue": {
+      "title": "Emitir as faturas selecionadas?",
+      "message_one": "{{count}} fatura está selecionada. Um rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Depois disso, só pode ser anulado. Isso não envia a fatura por e-mail, mas um cliente com pagamento automático recebe o aviso da próxima cobrança. Uma fatura que não é rascunho ou que não pode ser emitida é ignorada.",
+      "message_other": "{{count}} faturas estão selecionadas. Cada rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Depois disso, só podem ser anuladas. Isso não envia as faturas por e-mail, mas clientes com pagamento automático recebem o aviso da próxima cobrança. Faturas que não são rascunhos ou que não podem ser emitidas são ignoradas.",
+      "confirm": "Emitir faturas"
     },
     "bulkVoid": {
       "description": "A anulação libera o trabalho faturado para que possa ser faturado novamente. Não é possível desfazer esta ação.",
@@ -2853,6 +2916,14 @@
     "chargeDate": "Cobrança por volta de {{date}}",
     "excludeInvoice": "Excluir esta fatura dos pagamentos automáticos",
     "excludeRefusedProcessing": "O pagamento desta fatura já está em processamento e não pode ser interrompido. Você pode excluir a fatura quando o pagamento for concluído ou falhar.",
+    "excludeBlocked": {
+      "permission": "Você não tem permissão para alterar isto.",
+      "closed": "Isto não pode ser alterado: a fatura não está mais em aberto.",
+      "processing": "Isto não pode ser alterado enquanto um pagamento é processado.",
+      "unapplied": "Isto não pode ser alterado: um pagamento foi cobrado, mas ainda não foi aplicado à fatura.",
+      "pending": "Isto não pode ser alterado até que a alteração anterior termine.",
+      "other": "Isto não pode ser alterado agora."
+    },
     "excludeContract": "Excluir faturas que contenham este contrato",
     "failed": "Não foi possível atualizar o pagamento automático. Tente novamente.",
     "states": {

@@ -1,9 +1,12 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -229,4 +232,41 @@ func TestInputBlock_NormalReleaseStopsWatchdog(t *testing.T) {
 	if _, u := backend.counts(); u != 1 {
 		t.Fatalf("watchdog must not fire after a normal release; expected 1 Unblock, got %d", u)
 	}
+}
+
+// timedUnblockBackend never confirms a release and records when it was asked.
+type timedUnblockBackend struct {
+	stubInputBlockBackend
+	at []time.Time // guarded by the manager's lock
+}
+
+func (b *timedUnblockBackend) Unblock() error {
+	b.at = append(b.at, time.Now())
+	return errors.New("not confirmed")
+}
+
+func TestInputBlock_ReleaseIsRetriedAtGrowingIntervals(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &timedUnblockBackend{stubInputBlockBackend: stubInputBlockBackend{supported: true}}
+		m := newInputBlockManager(b)
+		if _, err := m.Engage(); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Release(); err == nil {
+			t.Fatal("an unconfirmed release was reported as done")
+		}
+		time.Sleep(time.Minute)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.stopRetryLocked()
+		m.stopWatchdogLocked()
+		var gaps []time.Duration
+		for i := range b.at[1:] {
+			gaps = append(gaps, b.at[i+1].Sub(b.at[i]))
+		}
+		want := []time.Duration{1 * time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 10 * time.Second, 10 * time.Second, 10 * time.Second, 10 * time.Second}
+		if !slices.Equal(gaps, want) {
+			t.Errorf("retried after %v, want %v", gaps, want)
+		}
+	})
 }

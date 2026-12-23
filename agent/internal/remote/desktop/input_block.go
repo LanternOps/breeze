@@ -8,29 +8,23 @@ package desktop
 // InputHandler / SendInput path) is unaffected — only physical local input is
 // blocked.
 //
-// Safety is the overriding design constraint here. We must NEVER leave a user
-// permanently locked out of their own machine. Three independent release paths
-// guarantee that:
+// Safety is the overriding design constraint here: a user must never stay
+// locked out of their own machine. The block is released by
 //
-//  1. Explicit release — the viewer toggles it off, or the session ends
-//     (doCleanup() calls GetInputBlockManager().Release()).
-//  2. Process-death release — on every supported platform the OS-level block is
-//     tied to the agent process/thread. If the agent crashes or is killed
-//     (watchdog, OOM, SIGKILL), the OS automatically tears the block down. This
-//     is the critical difference from the wallpaper suppressor, which persists
-//     in the registry and therefore needs an on-disk recovery file. Input
-//     blocking needs no such file because there is no state that survives the
-//     process.
-//  3. Max-duration watchdog — a belt-and-suspenders timer auto-releases the
-//     block after maxBlockDuration even if the controlling logic wedges (e.g.
-//     a half-open WebRTC session that never delivers a stop). This bounds the
-//     worst case for a still-running agent whose session bookkeeping is stuck.
+//  1. an explicit release: the viewer toggles it off, or the session ends
+//     (doCleanup). It counts once the operating system has confirmed it, and is
+//     tried again until then.
+//  2. the end of the process or of the thread that holds the block: the
+//     operating system lifts it, so nothing needs to be recovered from disk.
+//  3. the max-duration watchdog, after maxBlockDuration, for a session that
+//     never ends properly.
 //
 // The manager is reference-counted so overlapping sessions (rare, but possible
 // with multi-monitor or reconnect races) compose correctly: the block engages
 // on the first Engage() and lifts on the last Release().
 
 import (
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -44,6 +38,15 @@ import (
 // long support session, while still guaranteeing eventual recovery.
 const maxBlockDuration = 4 * time.Hour
 
+// An unconfirmed release is tried again after releaseRetryFirst, then at
+// growing intervals of at most releaseRetryMax, until it is confirmed.
+const (
+	releaseRetryFirst = time.Second
+	releaseRetryMax   = 10 * time.Second
+)
+
+var errBlockMaxDuration = errors.New("local input is no longer blocked: the time limit was reached")
+
 // inputBlockBackend is the platform-specific interface for blocking and
 // unblocking local physical input. Implementations live in
 // input_block_{windows,darwin,other}.go.
@@ -52,8 +55,8 @@ type inputBlockBackend interface {
 	// double-Block is not catastrophic, but the manager guarantees it is only
 	// called on the 0->1 refcount transition.
 	Block() error
-	// Unblock lifts local-input blocking. Must be safe to call even if Block
-	// previously failed (best-effort cleanup).
+	// Unblock lifts local-input blocking. A nil error means that the release is
+	// confirmed. Must be safe to call again, and after a failed Block.
 	Unblock() error
 	// Supported reports whether this platform/build can actually block local
 	// input. When false, Engage() is a no-op that reports unsupported so the
@@ -61,20 +64,53 @@ type inputBlockBackend interface {
 	Supported() bool
 }
 
+// inputBlockLossReporter is a backend that can lose the block on its own.
+type inputBlockLossReporter interface {
+	// OnLost sets the function that is told, on its own goroutine.
+	OnLost(fn func(error))
+	// On reports whether the backend still keeps the block.
+	On() bool
+}
+
+// inputBlockPauser is a backend that must lift the block for Ctrl+Alt+Del and
+// sets it again by itself. resume is called once Ctrl+Alt+Del was sent.
+type inputBlockPauser interface {
+	PauseForSAS() (resume func(), err error)
+}
+
+// inputBlockWatcher is told, on its own goroutine, that the block went on or
+// off without its own request. reason is non-nil when nobody requested it.
+type inputBlockWatcher interface {
+	inputBlockChanged(m *InputBlockManager, reason error)
+}
+
 // InputBlockManager provides refcounted, watchdog-guarded local-input blocking.
 type InputBlockManager struct {
 	mu       sync.Mutex
 	refCount int
+	holders  map[inputBlockWatcher]struct{} // sessions counted in refCount
 	backend  inputBlockBackend
-	engaged  bool
 
-	// watchdogStop signals the max-duration safety timer to exit when the block
-	// is released through the normal path. Recreated on each 0->1 engage.
+	// engaged is true from a successful Block until a confirmed release.
+	engaged bool
+	// forced is why the pending release was not requested by a session, or nil.
+	forced error
+
+	// watchdogStop ends the max-duration timer. Recreated on each engage.
 	watchdogStop chan struct{}
+	// retryStop ends the retries of an unconfirmed release; nil without one.
+	retryStop chan struct{}
 
-	// now and maxDuration are injectable for tests.
-	now         func() time.Time
-	maxDuration time.Duration
+	// watchMu guards watchers alone, so that a session can leave while mu is
+	// held by a call into the operating system.
+	watchMu  sync.Mutex
+	watchers map[inputBlockWatcher]struct{}
+
+	// now and the durations are injectable for tests; zero retry intervals
+	// mean the defaults.
+	now                  func() time.Time
+	maxDuration          time.Duration
+	retryFirst, retryMax time.Duration
 }
 
 var (
@@ -85,13 +121,17 @@ var (
 // GetInputBlockManager returns the package-level singleton InputBlockManager.
 func GetInputBlockManager() *InputBlockManager {
 	inputBlockMgrOnce.Do(func() {
-		inputBlockMgrInstance = &InputBlockManager{
-			backend:     newInputBlockBackend(),
-			now:         time.Now,
-			maxDuration: maxBlockDuration,
-		}
+		inputBlockMgrInstance = newInputBlockManager(newInputBlockBackend())
 	})
 	return inputBlockMgrInstance
+}
+
+func newInputBlockManager(backend inputBlockBackend) *InputBlockManager {
+	m := &InputBlockManager{backend: backend, now: time.Now, maxDuration: maxBlockDuration}
+	if r, ok := backend.(inputBlockLossReporter); ok {
+		r.OnLost(m.handleLost)
+	}
+	return m
 }
 
 // Supported reports whether local-input blocking is implemented on this platform.
@@ -99,7 +139,8 @@ func (m *InputBlockManager) Supported() bool {
 	return m.backend.Supported()
 }
 
-// IsEngaged reports whether the block is currently engaged.
+// IsEngaged reports whether the block is on: requested, or not yet confirmed
+// as released.
 func (m *InputBlockManager) IsEngaged() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -115,75 +156,243 @@ func (m *InputBlockManager) IsEngaged() bool {
 // accurate status. error is non-nil only when blocking IS supported but the
 // OS call failed.
 func (m *InputBlockManager) Engage() (supported bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.engageLocked(nil)
+}
+
+// engageFor is Engage for a session, which is counted at most once.
+func (m *InputBlockManager) engageFor(s inputBlockWatcher) (supported bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.holders[s]; ok {
+		return true, nil
+	}
+	supported, err = m.engageLocked(s)
+	if supported && err == nil {
+		if m.holders == nil {
+			m.holders = map[inputBlockWatcher]struct{}{}
+		}
+		m.holders[s] = struct{}{}
+	}
+	return supported, err
+}
+
+func (m *InputBlockManager) holds(s inputBlockWatcher) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.holders[s]
+	return ok
+}
+
+func (m *InputBlockManager) engageLocked(by inputBlockWatcher) (supported bool, err error) {
 	if !m.backend.Supported() {
 		return false, nil
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.refCount++
-	if m.refCount > 1 {
+	if m.refCount > 0 {
+		m.refCount++
 		return true, nil // already engaged by an earlier session
 	}
 
+	wasEngaged := m.engaged // a release is still being retried
 	if err := m.backend.Block(); err != nil {
-		m.refCount--
+		if !wasEngaged {
+			// The call failed, or its outcome is unknown: make sure it is off.
+			if uerr := m.backend.Unblock(); uerr != nil {
+				m.engaged = true
+				m.startRetryLocked(uerr)
+			}
+		}
 		return true, err
 	}
+	m.stopRetryLocked()
+	m.stopWatchdogLocked()
+	m.refCount = 1
 	m.engaged = true
+	m.forced = nil
 	m.watchdogStop = make(chan struct{})
 	go rtcguard.Func1("input block watchdog", m.runWatchdog)(m.watchdogStop)
+	if !wasEngaged {
+		m.notifyWatchers(by, nil)
+	}
 
 	slog.Info("Local input blocked on target", "maxDuration", m.maxDuration.String())
 	return true, nil
 }
 
 // Release lifts local-input blocking. Reference-counted: only the final caller
-// actually lifts the OS-level block. Idempotent — extra Release calls (e.g. a
-// double doCleanup) are safe no-ops once the refcount hits zero.
+// actually lifts the OS-level block. Idempotent: extra Release calls (e.g. a
+// double doCleanup) are safe no-ops once the block is lifted. While a release
+// is not confirmed yet, they try it again at once.
 func (m *InputBlockManager) Release() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.releaseLocked(nil, true)
+}
+
+// releaseFor is Release for a session. One that holds no reference, any more
+// or at all, leaves the count alone.
+func (m *InputBlockManager) releaseFor(s inputBlockWatcher) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, held := m.holders[s]
+	delete(m.holders, s)
+	return m.releaseLocked(s, held)
+}
+
+func (m *InputBlockManager) releaseLocked(by inputBlockWatcher, held bool) error {
 	if !m.backend.Supported() {
 		return nil
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if m.refCount <= 0 {
-		m.refCount = 0
-		return nil
+	if held && m.refCount > 0 {
+		m.refCount--
 	}
-
-	m.refCount--
 	if m.refCount > 0 {
 		return nil // other sessions still want input blocked
 	}
-
-	return m.unblockLocked()
+	return m.unblockLocked(by)
 }
 
-// unblockLocked performs the actual OS-level unblock and watchdog teardown.
+// unblockLocked performs the actual OS-level unblock. Only a confirmed one ends
+// the block; otherwise the watchdog keeps running and the release is retried.
 // Caller must hold m.mu.
-func (m *InputBlockManager) unblockLocked() error {
+func (m *InputBlockManager) unblockLocked(by inputBlockWatcher) error {
 	if !m.engaged {
 		return nil
 	}
+	if err := m.backend.Unblock(); err != nil {
+		m.startRetryLocked(err)
+		return err
+	}
+	m.liftedLocked(by, m.forced)
+	return nil
+}
+
+// liftedLocked records that the block is confirmed to be off.
+func (m *InputBlockManager) liftedLocked(by inputBlockWatcher, reason error) {
+	m.stopRetryLocked()
+	m.stopWatchdogLocked()
+	m.engaged = false
+	m.forced = nil
+	m.notifyWatchers(by, reason)
+	slog.Info("Local input unblocked on target")
+}
+
+func (m *InputBlockManager) stopWatchdogLocked() {
 	if m.watchdogStop != nil {
 		close(m.watchdogStop)
 		m.watchdogStop = nil
 	}
-	err := m.backend.Unblock()
-	m.engaged = false
-	if err != nil {
-		slog.Warn("Failed to unblock local input", "error", err.Error())
-		return err
-	}
-	slog.Info("Local input unblocked on target")
-	return nil
 }
 
-// runWatchdog auto-releases the block after maxDuration as a safety net for a
+func (m *InputBlockManager) startRetryLocked(err error) {
+	if m.retryStop != nil {
+		return
+	}
+	slog.Warn("Release of local input not confirmed, trying again", "error", err.Error())
+	m.retryStop = make(chan struct{})
+	go rtcguard.Func1("input block release", m.retryRelease)(m.retryStop)
+}
+
+func (m *InputBlockManager) stopRetryLocked() {
+	if m.retryStop != nil {
+		close(m.retryStop)
+		m.retryStop = nil
+	}
+}
+
+// retryRelease repeats an unconfirmed release until it is confirmed or a
+// session wants the block again. It logs nothing itself: the start and the
+// confirmed release are logged.
+func (m *InputBlockManager) retryRelease(stop chan struct{}) {
+	delay, maxDelay := m.retryFirst, m.retryMax
+	if delay <= 0 {
+		delay = releaseRetryFirst
+	}
+	if maxDelay <= 0 {
+		maxDelay = releaseRetryMax
+	}
+	for {
+		select {
+		case <-stop:
+			return
+		case <-time.After(delay):
+		}
+		m.mu.Lock()
+		if m.retryStop != stop { // confirmed or engaged again meanwhile
+			m.mu.Unlock()
+			return
+		}
+		err := m.unblockLocked(nil)
+		m.mu.Unlock()
+		if err == nil {
+			return
+		}
+		delay = min(2*delay, maxDelay)
+	}
+}
+
+// dropAllLocked ends every session's claim. A later release of one of them
+// does not count against sessions that engage from now on.
+func (m *InputBlockManager) dropAllLocked() {
+	m.refCount = 0
+	clear(m.holders)
+}
+
+// handleLost is called when the backend has given the block up. It is off.
+func (m *InputBlockManager) handleLost(reason error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.backend.(inputBlockLossReporter); !m.engaged || (ok && r.On()) {
+		return // released or engaged again meanwhile
+	}
+	slog.Warn("Local-input block lost", "error", reason.Error())
+	m.dropAllLocked()
+	m.liftedLocked(nil, reason)
+}
+
+// PauseForSAS lifts the block before Ctrl+Alt+Del is sent. After an error it
+// must not be sent. resume is never nil without an error; call it once
+// Ctrl+Alt+Del was sent.
+func (m *InputBlockManager) PauseForSAS() (resume func(), err error) {
+	p, ok := m.backend.(inputBlockPauser)
+	if !ok {
+		return func() {}, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return p.PauseForSAS()
+}
+
+// watch tells s about later changes of the block, until unwatch.
+func (m *InputBlockManager) watch(s inputBlockWatcher) {
+	m.watchMu.Lock()
+	defer m.watchMu.Unlock()
+	if m.watchers == nil {
+		m.watchers = map[inputBlockWatcher]struct{}{}
+	}
+	m.watchers[s] = struct{}{}
+}
+
+func (m *InputBlockManager) unwatch(s inputBlockWatcher) {
+	m.watchMu.Lock()
+	defer m.watchMu.Unlock()
+	delete(m.watchers, s)
+}
+
+// notifyWatchers tells every watcher but by, which gets the answer to its own
+// request.
+func (m *InputBlockManager) notifyWatchers(by inputBlockWatcher, reason error) {
+	m.watchMu.Lock()
+	defer m.watchMu.Unlock()
+	for s := range m.watchers {
+		if s != by {
+			go rtcguard.Func("input block status", func() { s.inputBlockChanged(m, reason) })()
+		}
+	}
+}
+
+// runWatchdog releases the block after maxDuration as a safety net for a
 // wedged-but-alive agent. Exits early when stop is closed (normal release).
 func (m *InputBlockManager) runWatchdog(stop chan struct{}) {
 	timer := time.NewTimer(m.maxDuration)
@@ -202,9 +411,10 @@ func (m *InputBlockManager) runWatchdog(stop chan struct{}) {
 		}
 		slog.Warn("Local-input block exceeded max duration, force-releasing for safety",
 			"maxDuration", m.maxDuration.String())
-		// Force a full release regardless of refcount — the watchdog firing means
+		// Force a full release regardless of refcount: the watchdog firing means
 		// the controlling logic is wedged and refcount bookkeeping is untrustworthy.
-		m.refCount = 0
-		_ = m.unblockLocked()
+		m.dropAllLocked()
+		m.forced = errBlockMaxDuration
+		_ = m.unblockLocked(nil)
 	}
 }

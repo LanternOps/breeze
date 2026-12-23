@@ -167,3 +167,20 @@ func TestX11ScrollHorizontal(t *testing.T) {
 
 // wheelData is a signed wheel amount as MOUSEINPUT.mouseData carries it.
 func wheelData(steps int) uint32 { return uint32(steps * 120) }
+
+func TestWinSignedMetric(t *testing.T) {
+	negative := int32(-1920)
+	for _, tc := range []struct {
+		raw  uintptr
+		want int
+	}{
+		{0, 0},
+		{3840, 3840},
+		{uintptr(uint32(negative)), -1920}, // upper half zero
+		{uintptr(negative), -1920},         // sign-extended
+	} {
+		if got := winSignedMetric(tc.raw); got != tc.want {
+			t.Errorf("winSignedMetric(%#x) = %d, want %d", tc.raw, got, tc.want)
+		}
+	}
+}

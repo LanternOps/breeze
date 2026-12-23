@@ -90,7 +90,8 @@ export function OperatorSelector({
       onChange={(e) => onChange(e.target.value as FilterOperator)}
       className={`min-w-[140px] rounded-md border bg-background px-2 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${className}`}
     >
-      {availableOperators.map((operator) => (
+      {/* One the field does not take is shown as it is stored, not as the first choice. */}
+      {(availableOperators.includes(value) ? availableOperators : [value, ...availableOperators]).map((operator) => (
         <option key={operator} value={operator}>
           {operatorLabel(operator)}
         </option>

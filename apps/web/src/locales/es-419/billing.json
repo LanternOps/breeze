@@ -135,6 +135,7 @@
           "cancel": "Contrato cancelado"
         },
         "invoiceGenerated": "Factura generada",
+        "notEmailed": "La factura se creó, pero no se pudo emitir o enviar por correo electrónico. Revísela en la página siguiente.",
         "flaggedOverage": "{{count}} línea(s) superan la cantidad incluida y no se facturaron: {{names}}",
         "uncoveredDevices": "Factura generada, pero {{count}} dispositivo(s) no se facturan en ninguna línea de este contrato: {{breakdown}}",
         "priceBookGaps": "{{count}} línea(s) de catálogo facturada(s) con el precio guardado en el contrato — no hay precio en {{currency}} en el catálogo: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Eliminar borrador de contrato",
-        "message": "Esto elimina permanentemente el borrador del contrato. Esto no se puede deshacer.",
+        "message": "Esto elimina permanentemente el borrador del contrato «{{name}}». Esto no se puede deshacer.",
         "confirm": "Eliminar borrador"
+      },
+      "generateConfirm": {
+        "title": "¿Generar una factura ahora?",
+        "draft": "Esto crea un borrador de factura para «{{name}}» por el período {{start}} – {{end}}. No se envía nada al cliente.",
+        "issue": "Esto crea una factura para «{{name}}» por el período {{start}} – {{end}}, la emite y la envía por correo electrónico al cliente. Sin un contacto de facturación, o si el correo electrónico no está configurado, se emite pero no se envía. Con pago automático, el cliente recibe en su lugar el aviso de pago.",
+        "notDue": "«{{name}}» se factura la próxima vez el {{date}}. No se crea ninguna factura antes de ese día.",
+        "renewal": "«{{name}}» llegó a su fecha de finalización, {{date}}, y espera su renovación. No se crea ninguna factura hasta que se renueve.",
+        "expires": "«{{name}}» llegó a su fecha de finalización, {{date}}, y no queda ningún período por facturar. No se crea ninguna factura y el contrato queda marcado como vencido.",
+        "noLines": "«{{name}}» no tiene líneas para facturar, por lo que no se crea ninguna factura.",
+        "unknown": "¿Generar la factura pendiente de «{{name}}»? La página no muestra una próxima fecha de facturación.",
+        "confirm": "Generar factura"
       },
       "documents": {
         "title": "Acuerdos firmados",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Introduzca el número de meses",
-        "enterRenewalTermBeforeSaving": "Ingrese un plazo de renovación (meses) antes de guardar.",
         "enterContractName": "Introduzca un nombre de contrato.",
         "enterStartDate": "Introduzca una fecha de inicio.",
         "renewalTermRange": "Ingrese un plazo de renovación entre 1 y 120 meses.",
@@ -415,7 +426,8 @@
       "relink": "Volver a vincular",
       "link": "Enlace",
       "errors": {
-        "loadSubscriptions": "No se pudieron cargar las suscripciones de Pax8 para esta organización."
+        "loadSubscriptions": "No se pudieron cargar las suscripciones de Pax8 para esta organización.",
+        "loadMore": "No se pudieron cargar las siguientes suscripciones."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Estos períodos de facturación no tienen una factura accesible. Resuélvalos antes de volver a sellar:",
         "ORPHANED_CONTRACT_SOURCE": "Estas líneas de factura originadas en contratos no se pueden atribuir a un contrato. Resuélvalas antes de volver a sellar:",
         "BROKEN_CONTRACT_LINEAGE": "La verificación del linaje de facturas falló para estas facturas. Resuélvalas antes de volver a sellar:"
+      },
+      "blockerRow": {
+        "createdOn": "Creada el {{date}}",
+        "notDescribed": "Un registro que no se puede mostrar aquí"
       },
       "toast": {
         "changed": "Moneda del contrato cambiada a {{currency}}."
@@ -568,8 +584,9 @@
       "loadError": "No se pudo cargar la plantilla",
       "newVersion": "Nueva versión",
       "newVersionConfirm": {
-        "title": "¿Descartar los cambios sin guardar?",
-        "message": "Iniciar una nueva versión vaciará el editor. Se perderán los cambios sin guardar de este borrador.",
+        "title": "¿Empezar una versión nueva?",
+        "message": "La versión nueva empieza con un texto vacío. Las versiones guardadas siguen en la lista. Para partir del texto en pantalla, cancele y edítelo: cada vez que guarda se crea una versión nueva.",
+        "unsaved": "Se perderá el texto sin guardar del editor.",
         "confirm": "Iniciar nueva versión"
       },
       "uploadPdf": "Subir PDF",
@@ -588,6 +605,12 @@
       "publishDirtyHint": "Guarda tu borrador antes de publicar",
       "body": "Cuerpo",
       "bodyAria": "Cuerpo de la plantilla de acuerdo",
+      "bodySource": {
+        "version": "Este texto parte del texto de la versión {{number}}. Al guardar se crea una versión nueva a partir de él.",
+        "new": "Este es un texto nuevo. Al guardar se crea una versión nueva a partir de él.",
+        "empty": "El editor contiene un texto vacío. Escriba aquí y guarde para crear una versión nueva."
+      },
+      "previewExamples": "Los nombres, las fechas y los importes de esta vista previa son ejemplos. Una cotización pone los suyos.",
       "preview": "Vista previa",
       "edit": "Editar",
       "saveDraft": "Guardar borrador",
@@ -703,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Plantillas de acuerdo",
-      "signed": "Acuerdos firmados"
+      "signed": "Acuerdos firmados",
+      "label": "Vistas de acuerdos"
     },
     "signedPage": {
       "title": "Acuerdos firmados",
@@ -746,11 +770,25 @@
       "usage": "Usada en {{quotes}} cotizaciones · {{signed}} acuerdos firmados",
       "usageUnavailable": "Uso no disponible",
       "backToTemplates": "Volver a las plantillas de acuerdo",
+      "oneOrganization": "Una organización",
       "archiveConfirm": {
         "title": "¿Archivar esta plantilla de acuerdo?",
-        "message": "Usada en {{quotes}} cotizaciones · {{signed}} acuerdos firmados. Las cotizaciones ya fijadas a ella siguen funcionando, pero no se podrán agregar nuevas secciones de acuerdo.",
-        "messageUnknownUsage": "No pudimos verificar en qué se usa esta plantilla. Las cotizaciones ya fijadas a ella siguen funcionando, pero no se podrán agregar nuevas secciones de acuerdo.",
+        "message": "«{{name}}» ya no se puede agregar a cotizaciones ni enviar para firma. Las cotizaciones y solicitudes de firma ya enviadas la conservan. En una cotización en borrador, su bloque de acuerdo ya no se puede editar. Por ahora Breeze no puede recuperar una plantilla archivada.",
+        "usageReading": "Comprobando qué usa esta plantilla…",
+        "usageNotCounted": "No se cuentan las solicitudes de acuerdo que esperan una firma.",
+        "usageUnknown": "No se pudo comprobar dónde se usa esta plantilla.",
         "confirm": "Archivar plantilla"
+      },
+      "publishConfirm": {
+        "title": "¿Publicar esta versión?",
+        "first": "Después, «{{name}}» se puede agregar a cotizaciones, y las cotizaciones nuevas reciben la versión {{number}}. Una versión publicada ya no se puede cambiar.",
+        "replaces": "Las cotizaciones nuevas que usan «{{name}}» reciben la versión {{number}} en lugar de la versión {{current}}. Las cotizaciones que ya incluyen la plantilla conservan su versión. Una versión publicada ya no se puede cambiar.",
+        "older": "La versión {{number}} de «{{name}}» es anterior a la versión en uso: las cotizaciones nuevas siguen usando la versión {{current}}. Una versión publicada ya no se puede cambiar."
+      },
+      "details": {
+        "title": "Nombre y descripción",
+        "success": "Detalles de la plantilla guardados",
+        "error": "No se pudieron guardar los detalles de la plantilla"
       }
     },
     "contractPill": {
@@ -777,6 +815,7 @@
       "signerEmail": "Su correo electrónico (opcional)",
       "signedAt": "Fecha de firma",
       "file": "Copia firmada (opcional)",
+      "signedCopy": "Copia firmada",
       "fileHelp": "PDF, PNG o JPEG, de hasta 10 MB. Si adjuntas una copia firmada, ese archivo es el que se registra.",
       "fileTooLarge": "Ese archivo supera los 10 MB.",
       "fileWrongType": "Adjunta un archivo PDF, PNG o JPEG.",
@@ -839,11 +878,16 @@
       },
       "deleteDraft": {
         "label": "Eliminar borrador",
+        "confirmTitle": "¿Eliminar este borrador?",
+        "confirmMessage": "Se elimina la solicitud de acuerdo de «{{name}}». No se envió. Esto no se puede deshacer.",
         "success": "Borrador eliminado.",
         "error": "No se pudo eliminar el borrador."
       },
       "remind": {
         "label": "Recordar",
+        "confirmTitle": "¿Enviar un recordatorio?",
+        "confirmMessage": "Estas personas reciben ahora un correo con un enlace para firmar «{{name}}»:",
+        "confirm": "Enviar recordatorio",
         "success_one": "Recordatorio enviado a {{count}} destinatario",
         "success_other": "Recordatorio enviado a {{count}} destinatarios",
         "error": "No se pudo enviar el recordatorio.",
@@ -894,6 +938,12 @@
       "createError": "No se pudo crear el borrador.",
       "updateError": "No se pudo actualizar el acuerdo.",
       "sendError": "No se pudo enviar el acuerdo.",
+      "check": {
+        "sent": "El acuerdo se envió para firma. No se sabe si el correo electrónico llegó a los destinatarios.",
+        "stillDraft": "No llegó ninguna respuesta y el acuerdo sigue siendo un borrador. Puedes enviarlo de nuevo: es la misma solicitud.",
+        "unknown": "No se sabe si el acuerdo se envió. Vuelve a comprobarlo antes de hacer otra cosa. Enviarlo de nuevo afecta a la misma solicitud, que solo sale una vez.",
+        "again": "Comprobar de nuevo"
+      },
       "discardError": "No se pudo descartar el borrador; sigue en la lista de Pendiente de firma, donde puedes eliminarlo.",
       "sent_one": "Acuerdo enviado a {{count}} destinatario",
       "sent_other": "Acuerdo enviado a {{count}} destinatarios",
@@ -2138,6 +2188,13 @@
       "message": "Esto emite la factura y la envía por correo electrónico a {{customer}} para {{amount}}. Esto no se puede deshacer.",
       "title": "¿Emitir y enviar esta factura?"
     },
+    "issueConfirm": {
+      "title": "¿Emitir esta factura?",
+      "message": "La factura para {{customer}} ({{amount}}) recibe su número y ya no se puede editar, salvo la fecha de vencimiento. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Después solo se puede anular.",
+      "beforeTax": "{{amount}} antes de impuestos",
+      "taxAtIssue": "El impuesto, si corresponde, se calcula al emitir la factura.",
+      "confirm": "Emitir factura"
+    },
     "issueSendError": "Factura emitida, pero el envío falló.",
     "issueSentSuccess": "Factura emitida y enviada",
     "issueSuccess": "Factura emitida",
@@ -2396,6 +2453,12 @@
     "bulkDelete": {
       "message": "¿Eliminar las facturas seleccionadas {{count}}? Sólo se eliminarán las facturas DRAFT; esto no se puede deshacer.",
       "title": "Eliminar borradores de facturas"
+    },
+    "bulkIssue": {
+      "title": "¿Emitir las facturas seleccionadas?",
+      "message_one": "Hay {{count}} factura seleccionada. Un borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se puede anular. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Una factura que no es borrador o que no se puede emitir se omite.",
+      "message_other": "Hay {{count}} facturas seleccionadas. Cada borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se pueden anular. Esto no envía las facturas por correo electrónico, pero los clientes con pago automático reciben el aviso del próximo cargo. Las facturas que no son borradores o que no se pueden emitir se omiten.",
+      "confirm": "Emitir facturas"
     },
     "bulkVoid": {
       "description": "La anulación de liberaciones libera el trabajo facturado para que pueda volver a facturarse. Esto no se puede deshacer.",
@@ -2853,6 +2916,14 @@
     "chargeDate": "Cobro el {{date}} o cerca de esa fecha",
     "excludeInvoice": "Excluir esta factura de los pagos automáticos",
     "excludeRefusedProcessing": "El pago de esta factura ya se está procesando y no se puede detener. Puede excluir la factura cuando el pago se complete o falle.",
+    "excludeBlocked": {
+      "permission": "No tiene permiso para cambiar esto.",
+      "closed": "No se puede cambiar: la factura ya no está abierta.",
+      "processing": "No se puede cambiar mientras se procesa un pago.",
+      "unapplied": "No se puede cambiar: se cobró un pago que todavía no se aplicó a la factura.",
+      "pending": "No se puede cambiar hasta que termine el cambio anterior.",
+      "other": "No se puede cambiar en este momento."
+    },
     "excludeContract": "Excluir las facturas que incluyan este contrato",
     "failed": "No se pudo actualizar el pago automático. Inténtalo de nuevo.",
     "states": {

@@ -19,6 +19,13 @@ export interface FilterBarState {
   clearFilters(): void;
   /** The link names a filter that cannot be read; the page loads nothing until it is cleared or edited. */
   unreadable: boolean;
+  /** The link value that cannot be read, so Advanced can show what of it can and name what cannot. */
+  unreadableFilter?: string;
+  /**
+   * Which list the filter is of, when one bar goes on to another list, as a list
+   * does whose organization changes. What was started on one is dropped on the next.
+   */
+  listKey?: string;
 }
 
 /**
@@ -63,13 +70,27 @@ export interface FilterGroupMenuProps {
   unreadable?: boolean;
 }
 
+export interface PresetChip {
+  label: string;
+  testId?: string;
+}
+
 export interface FilterBarGroups {
   /** Draws the group menu. The page gives it, so the bar holds no device code. */
   menu(props: FilterGroupMenuProps): ReactNode;
   onSaveAsGroup?(): void;
   /** Why the filter cannot be a group's rule. */
   ruleBlockedReason?: string;
+  /** The page's own entry at the end of Add filter ("New group…"); `unavailable` says why it cannot be used now. */
+  create?: { label: string; onSelect(): void; unavailable?: string };
 }
+
+/** Draws the page's own editor (operator and value) for a condition, such as a picker of names; undefined for the bar's own. */
+export type ConditionEditorSlot = (
+  field: FilterFieldDefinition,
+  condition: FilterCondition,
+  onChange: (next: FilterCondition) => void,
+) => ReactNode | undefined;
 
 export interface FilterBarProps {
   state: FilterBarState;
@@ -83,16 +104,27 @@ export interface FilterBarProps {
   /** Asked before a field, operator or value is offered; a condition it refuses is shown marked, with the reason. */
   supports?: FilterSupports;
   /** What the search looks in ("Search alerts by title"), or false for a list with no search. */
-  search?: { scope: string } | false;
+  search?: {
+    scope: string;
+    /** False: the list waits after the last key itself (`ObjectList` does), so the bar hands on each key at once. */
+    wait?: boolean;
+  } | false;
   /** The Groups control, for a list that takes device conditions. Absent: no Groups. */
   groups?: FilterBarGroups;
   /** False: the endpoint takes one flat list of conditions, so Advanced is not offered. */
   advanced?: boolean;
   /** A filter the page fixes: the first chip of the active row, which cannot be removed. */
-  presetChip?: { label: string };
+  presetChip?: PresetChip;
+  conditionEditor?: ConditionEditorSlot;
+  /** What a condition reads as, when its value is an id only the page can name; undefined for the bar's own text. */
+  describe?: (field: FilterFieldDefinition, condition: FilterCondition) => string | undefined;
   /** Drawn under a condition's value, such as how many rows it would leave. */
-  valueFooter?: (field: FilterFieldDefinition) => ReactNode;
+  valueFooter?: (field: FilterFieldDefinition, condition: FilterCondition) => ReactNode;
+  /** Drawn under the rows of Advanced, for the whole filter. */
+  filterFooter?: (filter: FilterConditionGroup | null) => ReactNode;
   /** Controls of the page's own at the end of the bar. */
   end?: ReactNode;
   testId: string;
+  /** Test ids a page had for a part before it used this bar; undefined keeps `<testId>-<part>`. */
+  testIds?: (part: string) => string | undefined;
 }

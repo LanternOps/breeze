@@ -198,6 +198,8 @@
     "offline": "Offline",
     "pending": "Ausstehend",
     "unknown": "Unbekannt",
+    "resultUnknown": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Seite wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
+    "missingFields": "Noch erforderlich: {{fields}}",
     "processing": "Wird verarbeitet…",
     "copied": "Kopiert",
     "resolving": "Wird behoben…"
@@ -3287,6 +3289,7 @@
     "openInAdvanced": "In „Erweitert“ öffnen",
     "notApplied": "{{field}}: noch kein Wert",
     "unknownField": "Unbekanntes Feld: {{field}}",
+    "noValue": "Diese Bedingung hat keinen Wert",
     "refused": "Hier nicht verfügbar:",
     "announce": {
       "added": "Filter hinzugefügt: {{filter}}",
@@ -3296,7 +3299,11 @@
     "unreadable": {
       "title": "Der Filter dieses Links kann hier nicht angewendet werden",
       "description": "Es wurde nichts geladen, damit Sie keine Zeilen sehen, die der Filter ausschließt. Setzen Sie ihn zurück, um die Liste zu laden, oder legen Sie einen neuen Filter fest.",
-      "chip": "Filter nicht lesbar"
+      "chip": "Filter nicht lesbar",
+      "notice": "Dieser Filter enthält Teile, die nicht gelesen werden können. Es wird nichts geladen oder gespeichert, bis Sie ihn ändern oder zurücksetzen.",
+      "missing": "Nicht lesbar:",
+      "condition": "Eine Bedingung",
+      "group": "Eine Gruppe von Bedingungen"
     }
   },
   "recordPage": {

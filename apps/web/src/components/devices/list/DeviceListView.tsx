@@ -50,7 +50,7 @@ import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingRes
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
 import { useListSetChange } from '../../shared/list/useListSetChange';
-import { supportsAnyFilter } from '../../shared/filter/types';
+import { completeConditionsOnly } from '../../shared/filter/completeConditionsOnly';
 import { showToast } from '../../shared/Toast';
 import {
   combinePresetFilter,
@@ -419,6 +419,10 @@ export function DeviceListView(props: DeviceListViewProps) {
     testId = 'devices-list-v2',
   } = props;
   const { t } = useTranslation('devices');
+  // The query carries the whole filter, and the server names a field it cannot read; but it leaves out a
+  // condition without a value, so a link with one holds the list. The bar gets the same rule.
+  const noValue = t('common:filterBar.noValue');
+  const supports = useMemo(() => completeConditionsOnly(noValue), [noValue]);
   const label = props.label ?? t('deviceListV2.label');
 
   // Old hash keys and old local settings are adopted before the list's first
@@ -461,9 +465,10 @@ export function DeviceListView(props: DeviceListViewProps) {
       setListClass(agentOnly ? 'agent' : listClassFromHash(window.location.hash, hashPrefix, defaultClass));
       if (groupReview) {
         const { filter, unreadableFilter, groupIds: named } = parseListHash(window.location.hash, { hashPrefix });
-        // A list held by an unreadable filter shows no group to review.
-        const groupIds = unreadableFilter === undefined ? named : [];
-        setShownFilter((prev) => (JSON.stringify([prev.filter, prev.groupIds]) === JSON.stringify([filter, groupIds]) ? prev : { filter, groupIds }));
+        // A held list shows no group to review.
+        const held = unreadableFilter !== undefined || (filter !== null && !supports(filter).ok);
+        const next = held ? NO_LIST_FILTER : { filter, groupIds: named };
+        setShownFilter((prev) => (JSON.stringify([prev.filter, prev.groupIds]) === JSON.stringify([next.filter, next.groupIds]) ? prev : next));
       }
     };
     sync();
@@ -473,7 +478,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       window.removeEventListener(URL_CHANGE_EVENT, sync);
       window.removeEventListener('hashchange', sync);
     };
-  }, [ready, hashPrefix, groupReview, agentOnly, defaultClass]);
+  }, [ready, hashPrefix, groupReview, agentOnly, defaultClass, supports]);
 
   // Rows the list has shown, by row id, so an action on ticked rows can hand
   // the page the rows themselves (a ticked row's page may be gone).
@@ -552,8 +557,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
     () => staticRows ? { kind: 'static', rows: staticRows } : ({
       kind: 'server',
-      // The query carries the whole filter, and the server names a field it cannot read.
-      supports: supportsAnyFilter,
+      supports,
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
@@ -591,7 +595,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [toQuery, staticRows, listKey],
+    [toQuery, staticRows, listKey, supports],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -1012,12 +1016,8 @@ export function DeviceListView(props: DeviceListViewProps) {
           onChange={(next) => api.setClass(next)}
         />
       )}
-      {/* A shrinkable flex item (min-w-0): the filter bar's own minimum is the sum of
-          its quick chips, which would push it past the list's edge (#14049). The basis
-          fits the search box, the bar's controls and three quick chips; with less room
-          on the row it wraps to a line of its own (#14316: with the class segment or
-          beside Export it was left one clipped chip), and the chip strip scrolls. */}
-      <div className="min-w-0 grow basis-3xl" data-testid={`${testId}-filters`}>
+      {/* The bar itself is the row's item: it wraps to its own line and shrinks (#14049, #14316). */}
+      <div className="contents" data-testid={`${testId}-filters`}>
         <DeviceFilterToolbar
           value={api.filter}
           onChange={api.setFilter}
@@ -1026,6 +1026,11 @@ export function DeviceListView(props: DeviceListViewProps) {
           hiddenFields={hiddenFields}
           quickFilters={quickFilters}
           unreadable={api.unreadable}
+          unreadableFilter={api.unreadableFilter}
+          listKey={contextKey}
+          supports={supports}
+          rowsCurrent={api.rowsCurrent && !api.held}
+          presetChip={preset ? { label: preset.label, testId: `${testId}-preset` } : undefined}
           {...toolbarOptions}
         />
       </div>
@@ -1105,7 +1110,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       bulkInlineCount={review.actions.length > 0 ? review.actions.length : undefined}
       actions={actions}
       toolbar={toolbar}
-      presetChip={preset ? { label: preset.label } : undefined}
+      // The bar draws the preset; a list of given rows has no bar.
+      presetChip={preset && staticRows ? { label: preset.label } : undefined}
       states={emptyState ? { empty: emptyState } : undefined}
       defaultSort={defaultSort}
       sortAllowed={staticRows ? undefined : sortAllowedForClass}

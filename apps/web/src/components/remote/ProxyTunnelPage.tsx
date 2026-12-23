@@ -4,6 +4,8 @@ import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '@/lib/apiError';
 import { AGENT_MOVED, runRestartSchedule, statusError, type RestartRun } from '@/lib/agentMoved';
+import { EntityLink } from '../shared/EntityLink';
+import { RemoteDeviceHeader } from './RemoteDeviceLine';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -368,6 +370,8 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
 
   // "Disconnected" only once the server confirms the close (spec §4): a failed
   // DELETE leaves the session live, so the page must not claim otherwise.
+  /** The person closed the session here; it did not run out. */
+  const [closedByUser, setClosedByUser] = useState(false);
   const handleClose = useCallback(async () => {
     closeIntentRef.current = true;
     setClosing(true);
@@ -376,6 +380,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
         request: () => fetchWithAuth(`/tunnels/${tunnelId}`, { method: 'DELETE' }),
         errorFallback: t('proxyTunnelPage.errors.closeFailed'),
       });
+      setClosedByUser(true);
       setStatus('disconnected');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
@@ -395,6 +400,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // it never also shows the generic expiry overlay.
   // A tunnel that failed says why in its own panel.
   const showExpiredOverlay = status === 'disconnected' || (status !== 'failed' && isIdleExpired);
+  const overlay = movedRestarting ? 'agentMoved' : closedByUser ? 'closedByUser' : 'sessionExpired';
   const isUnread = statusUnread && !isTerminal;
 
   const statusColor = isUnread ? 'text-amber-500' : {
@@ -428,7 +434,13 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           <Globe className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="text-sm font-medium">{t('proxyTunnelPage.title')}</span>
           <span className="text-muted-foreground">·</span>
-          <span className="truncate font-mono text-xs text-muted-foreground">{target || '—'}</span>
+          {assetId && target ? (
+            <EntityLink kind="networkDevice" id={assetId} name={target} tone="muted" className="font-mono text-xs" />
+          ) : (
+            <span className="truncate font-mono text-xs text-muted-foreground">{target || '—'}</span>
+          )}
+          {/* The device whose agent carries the connection. */}
+          <RemoteDeviceHeader deviceId={sessionFields?.deviceId ?? null} />
           {/* A badge left showing "Connected" here would be stale once the row is
               actually terminal or idle-expired — the overlay below is the source
               of truth in that case, so the badge steps aside for it. Likewise
@@ -592,10 +604,10 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           >
             <div className="w-full max-w-sm rounded-lg border bg-card p-6 text-center shadow-lg">
               <h2 className="text-lg font-semibold">
-                {movedRestarting ? t('proxyTunnelPage.agentMoved.title') : t('proxyTunnelPage.sessionExpired.title')}
+                {t(/* i18n-dynamic */ `proxyTunnelPage.${overlay}.title`)}
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                {movedRestarting ? t('proxyTunnelPage.agentMoved.body') : t('proxyTunnelPage.sessionExpired.body')}
+                {t(/* i18n-dynamic */ `proxyTunnelPage.${overlay}.body`)}
               </p>
               <button
                 type="button"

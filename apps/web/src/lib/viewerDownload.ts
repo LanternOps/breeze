@@ -42,7 +42,7 @@ const PLATFORMS: readonly ViewerDownloadInfo[] = [
   },
 ];
 
-function detectOS(): OSType | null {
+export function detectOS(): OSType | null {
   try {
     // Modern API (Chromium 93+)
     const uaData = (navigator as any).userAgentData;

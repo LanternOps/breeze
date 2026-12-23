@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { EndpointMessageDetail, EndpointMessageDeliveryStatus } from '@/lib/endpointMessages';
 import { DeviceCell } from '@/components/shared/list';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
@@ -14,7 +15,7 @@ export interface EndpointMessageDetailViewProps {
 
 const RESENDABLE: EndpointMessageDeliveryStatus[] = ['failed', 'expired'];
 
-const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : null);
+const fmt = (iso: string | null) => (iso ? formatDateTime(iso) : null);
 
 export default function EndpointMessageDetailView({ detail, canSend, busy, onRetract, onResend }: EndpointMessageDetailViewProps) {
   const { t } = useTranslation('devices');

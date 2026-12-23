@@ -53,6 +53,7 @@
       "providerUnavailable": "Questo strumento remoto non è più disponibile per questo dispositivo. Aggiorna la pagina e riprova."
     },
     "fallback": {
+      "openInBrowser": "Apri nel browser",
       "linuxLimitation": "Il viewer per Linux non può ancora aprire un desktop remoto su un dispositivo il cui agente viene eseguito come servizio, il che include tutti i dispositivi Windows.",
       "linuxFirstRun": "Su Linux, rendi eseguibile il file scaricato (chmod +x) ed eseguilo una volta. In questo modo il visualizzatore viene registrato e da quel momento le sessioni si apriranno automaticamente.",
       "linuxFuse": "Se si chiude senza aprire alcuna finestra, serve FUSE 2: installa libfuse2t64 (Debian 13 / Ubuntu 24.04+) oppure libfuse2 sulle versioni precedenti, o eseguilo con --appimage-extract-and-run.",
@@ -115,6 +116,9 @@
     },
     "opensNewWindow": "(si apre in una nuova finestra)",
     "split": {
+      "connectInBrowser": "Connetti nel browser",
+      "openInBrowser": "Apri nel browser",
+      "openInBrowserUnsupported": "Questo browser non può mostrare il desktop remoto.",
       "builtInViewer": "Visualizzatore integrato",
       "connectWith": "Connetti con {{name}}",
       "connectWithBuiltIn": "Connetti con il visualizzatore integrato",
@@ -161,7 +165,7 @@
     "clearAll": "Cancella tutto",
     "copyMessage": "Copia messaggio",
     "dateRange": "Intervallo di date",
-    "detailsTitle": "Titolo dei dettagli",
+    "detailsTitle": "Dettagli dell’evento",
     "eventCount": "Numero di eventi",
     "eventIdPlaceholder": "ad es. 7036",
     "eventLogs": "Registri eventi",
@@ -328,7 +332,9 @@
       "linksLeftOut": "I collegamenti non vengono copiati. Omessi: {{links}}."
     },
     "truncated_one": "Questa cartella contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. Un file che qui manca può comunque esistere.",
-    "truncated_other": "Questa cartella contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi, senza un criterio di scelta. Un file che qui manca può comunque esistere."
+    "truncated_other": "Questa cartella contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi, senza un criterio di scelta. Un file che qui manca può comunque esistere.",
+    "selectAll": "Seleziona tutto",
+    "selectItem": "Seleziona {{name}}"
   },
   "folderPickerDialog": {
     "errors": {
@@ -371,7 +377,11 @@
     "totalCpu": "CPU totale",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Monitora questo"
+    "monitorThis": "Monitora questo",
+    "listedOf": "{{listed}} di {{total}}",
+    "listedCpu": "CPU di quelli elencati",
+    "listedMemory": "Memoria di quelli elencati",
+    "listCut": "{{shown}} mostrati. Il dispositivo ha elencato {{listed}} di {{total}} processi; ricerca, ordinamento e somme riguardano solo questi."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -412,6 +422,10 @@
     "agentMoved": {
       "title": "Connessione interrotta",
       "body": "Riapertura della pagina..."
+    },
+    "closedByUser": {
+      "title": "Hai chiuso questa sessione",
+      "body": "La connessione alla pagina del dispositivo è terminata. “Riconnetti” apre una nuova sessione."
     }
   },
   "registryEditor": {
@@ -515,7 +529,7 @@
     "deviceNotFoundTitle": "Dispositivo non trovato",
     "deviceOfflineDescription": "Il dispositivo è attualmente {{status}}. L'accesso remoto ai file è disponibile solo quando il dispositivo è online.",
     "deviceOfflineTitle": "Il dispositivo è offline",
-    "errorTitle": "Titolo errore",
+    "errorTitle": "Impossibile aprire la gestione file",
     "errors": {
       "deviceNotFound": "Dispositivo non trovato",
       "fetchDevice": "Impossibile recuperare il dispositivo",
@@ -553,12 +567,17 @@
       "failed": "Non riuscito",
       "reconnecting": "Riconnessione in corso"
     },
-    "welcome": "Benvenuto"
+    "welcome": "Benvenuto",
+    "copy": {
+      "copied": "Copiato",
+      "nothingSelected": "Nel terminale non è selezionato nulla",
+      "failed": "Non è stato possibile copiare la selezione. Verifica che questo browser possa usare gli appunti, poi riprova."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "Il dispositivo cercato non esiste o non hai accesso.",
     "deviceNotFoundTitle": "Dispositivo non trovato",
-    "errorTitle": "Titolo errore",
+    "errorTitle": "Impossibile aprire il terminale",
     "errors": {
       "deviceNotFound": "Dispositivo non trovato",
       "fetchDevice": "Impossibile recuperare il dispositivo",
@@ -616,7 +635,12 @@
       "tasks": "Attività pianificate",
       "terminal": "Terminale"
     },
-    "title": "Strumenti remoti"
+    "title": "Strumenti remoti",
+    "restartGaveUp": {
+      "title": "La pagina ha smesso di attendere l’agente",
+      "body": "L’agente Breeze non ha risposto entro un minuto dal riavvio. Verifica che il dispositivo sia acceso e connesso alla rete e che il servizio dell’agente Breeze sia in esecuzione, poi aggiorna l’elenco.",
+      "statusUnread": "Non è stato possibile leggere lo stato del dispositivo nel minuto successivo al riavvio, quindi non si sa se l’agente Breeze è tornato attivo. Aggiorna l’elenco per vedere se il dispositivo risponde."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -674,7 +698,22 @@
     "notScheduled": "Non pianificata",
     "detailsFailed": "Impossibile leggere questa attività",
     "historyFailed": "Impossibile leggere la cronologia",
-    "listCut": "Il dispositivo elenca solo le prime {{limit}} attività. Le cartelle e la ricerca coprono solo le {{count}} elencate."
+    "listCut": "Il dispositivo elenca solo le prime {{limit}} attività. Le cartelle e la ricerca coprono solo le {{count}} elencate.",
+    "rootFolder": "Libreria Utilità di pianificazione",
+    "triggerFrom": "{{trigger}}, dal {{when}}",
+    "trigger": {
+      "registration": "Alla creazione dell’attività",
+      "boot": "All’avvio",
+      "logon": "All’accesso",
+      "idle": "In caso di inattività",
+      "time": "Una volta",
+      "daily": "Ogni giorno",
+      "weekly": "Ogni settimana",
+      "monthly": "Ogni mese",
+      "event": "Al verificarsi di un evento",
+      "sessionChange": "Alla modifica di una sessione utente",
+      "schedule": "Secondo una pianificazione"
+    }
   },
   "servicesManager": {
     "account": "Account",
@@ -690,7 +729,7 @@
     "allStatus": "Tutti gli stati",
     "cannotStartMasked": "Le unità mascherate non possono essere avviate. Rimuovi prima il mascheramento dell'unità sul dispositivo.",
     "cannotStopAgent": "Impossibile arrestare l'agente",
-    "cannotStopWatchdog": "Il watchdog di Breeze non può essere arrestato. Usa invece Riavvia.",
+    "cannotStopWatchdog": "Il watchdog di Breeze non può essere arrestato. Usa invece “Riavvia servizio”.",
     "changeStartupType": "Modifica tipo di avvio",
     "confirmAction": "Conferma azione",
     "dependencies": "Dipendenze",
@@ -729,7 +768,9 @@
       "manual": "Manuale",
       "masked": "Mascherato",
       "unknown": "Sconosciuto"
-    }
+    },
+    "summaryCut": "{{shown}} mostrati su {{device}}",
+    "listCut": "Il dispositivo ha più servizi dei {{listed}} elencati qui. La ricerca e il filtro riguardano solo questi."
   },
   "sessionHistory": {
     "columns": {
@@ -793,10 +834,18 @@
     "subtitleAllUsers": "Sessioni remote terminate di tutti gli utenti",
     "errors": {
       "load": "Impossibile caricare le sessioni"
+    },
+    "openDevice": "Apri dispositivo",
+    "connectAgain": {
+      "title": "Connetti di nuovo",
+      "readFailed": "Impossibile leggere lo stato attuale di {{device}}",
+      "openTerminal": "Apri terminale",
+      "openFiles": "Apri gestione file",
+      "preparing": "La connessione è in preparazione e non può più essere annullata. Tra un momento potrai chiudere questa finestra."
     }
   },
   "sessionHistoryPage": {
-    "detailsTitle": "Titolo dei dettagli",
+    "detailsTitle": "Dettagli della sessione",
     "errors": {
       "exportFetch": "Impossibile recuperare le sessioni per l'esportazione"
     },
@@ -822,7 +871,8 @@
     "teardownPending": "In attesa della conferma del dispositivo",
     "title": "Cronologia sessioni",
     "viewDevice": "Visualizza dispositivo",
-    "viewRecording": "Visualizza registrazione"
+    "viewRecording": "Visualizza registrazione",
+    "exportPartial": "Il file contiene solo {{shown}} sessioni su {{total}}. Esporta di nuovo per ottenerle tutte."
   },
   "trashView": {
     "columns": {
@@ -850,8 +900,19 @@
     "restoreSelected": "Ripristina selezionati ({{count}})",
     "itemCount_one": "{{count}} elemento nel cestino",
     "itemCount_other": "{{count}} elementi nel cestino",
-    "truncated_one": "Il cestino contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. Svuotando il cestino vengono eliminati tutti.",
-    "truncated_other": "Il cestino contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi. Svuotando il cestino vengono eliminati tutti."
+    "truncated_one": "Il cestino contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. “Svuota cestino” li elimina tutti.",
+    "truncated_other": "Il cestino contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi. “Svuota cestino” li elimina tutti.",
+    "purgeLeft_one": "Non è stato possibile eliminare definitivamente {{count}} elemento.",
+    "purgeLeft_other": "Non è stato possibile eliminare definitivamente {{count}} elementi.",
+    "purgeLeftAtLeast_one": "Non è stato possibile eliminare definitivamente almeno {{count}} elemento.",
+    "purgeLeftAtLeast_other": "Non è stato possibile eliminare definitivamente almeno {{count}} elementi.",
+    "purgeLeftHint": "Ciò che non è stato possibile eliminare può trovarsi ancora sul dispositivo, anche se il cestino non lo elenca più.",
+    "purgeNamesAtMost": "Il dispositivo indica il nome di {{count}} elementi al massimo.",
+    "purgeUnnamed": "Il dispositivo non indica il nome di {{count}} di questi.",
+    "restoreFailed_one": "Non è stato possibile ripristinare {{count}} elemento.",
+    "restoreFailed_other": "Non è stato possibile ripristinare {{count}} elementi.",
+    "restoreUnconfirmed_one": "Il dispositivo non ha confermato {{count}} elemento.",
+    "restoreUnconfirmed_other": "Il dispositivo non ha confermato {{count}} elementi."
   },
   "vncViewer": {
     "connect": "Connetti",
@@ -885,7 +946,13 @@
       "passwordRequired": "Password obbligatoria"
     },
     "syncClipboard": "Sincronizza gli appunti con il dispositivo remoto",
-    "tunnel": "Tunnel {{id}}"
+    "tunnel": "Tunnel {{id}}",
+    "clipboard": {
+      "sent": "Il testo degli appunti è stato inviato al dispositivo remoto",
+      "empty": "Gli appunti non contengono testo da inviare",
+      "failed": "Non è stato possibile inviare il testo degli appunti. Verifica che questo browser possa leggere gli appunti, poi riprova.",
+      "partlySent": "Il testo degli appunti è stato inviato, ma questa connessione non può trasmettere alcuni dei suoi caratteri. Ognuno di essi arriva come “?”."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "La connessione al dispositivo è stata interrotta. Apertura di una nuova sessione...",
@@ -896,7 +963,7 @@
       "invalidTicket": "Risposta del ticket del tunnel non valida",
       "obtainTicket": "Impossibile ottenere il ticket del tunnel VNC"
     },
-    "sessionTitle": "Titolo sessione",
+    "sessionTitle": "Sessione VNC",
     "ended": {
       "password": "Il dispositivo ha rifiutato la password",
       "refused": "Il dispositivo ha rifiutato la connessione",
@@ -911,8 +978,8 @@
     "newSession": "Nuova sessione di supporto",
     "form": {
       "title": "Avvia una sessione di supporto",
-      "attributionOrg": "Attribuisci a un cliente (facoltativo)",
-      "attributionOrgHint": "Solo a fini di rendicontazione: non concede né modifica l'accesso ai dati di quel cliente.",
+      "attributionOrg": "Organizzazione (facoltativa)",
+      "attributionOrgHint": "Solo per i report: non concede né modifica l’accesso ai dati di questa organizzazione.",
       "attributionOrgNone": "Non attribuita",
       "attributionLabel": "Etichetta di riferimento (facoltativa)",
       "attributionLabelPlaceholder": "A chi o a cosa serve questa sessione?",
@@ -940,7 +1007,11 @@
       "heading": "Dettaglio della sessione",
       "noCode": "Per questa sessione non viene mostrato alcun codice. Genera un nuovo codice se la persona ne ha ancora bisogno.",
       "attribution": "Riferimento",
-      "close": "Chiudi il dettaglio della sessione"
+      "close": "Chiudi il dettaglio della sessione",
+      "startedBy": "Avviata da",
+      "you": "Tu",
+      "anotherUser": "Un altro utente",
+      "endReason": "Motivo della fine"
     },
     "status": {
       "heading": "Avanzamento della sessione",
@@ -959,7 +1030,11 @@
       "button": "Termina sessione",
       "success": "Sessione di supporto terminata",
       "error": "Impossibile terminare la sessione di supporto",
-      "alreadyEnded": "Questa sessione di supporto era già terminata"
+      "alreadyEnded": "Questa sessione di supporto era già terminata",
+      "confirmTitle": "Terminare questa sessione in corso?",
+      "confirmMessage": "La persona che stai aiutando viene disconnessa subito. Per continuare servono una nuova sessione e un nuovo codice.",
+      "confirmUnknownTitle": "Terminare questa sessione?",
+      "confirmUnknownMessage": "Non è stato possibile leggerne lo stato, quindi non si sa se la persona che stai aiutando si è già collegata. In tal caso, terminare la sessione la disconnette. Per continuare servono una nuova sessione e un nuovo codice."
     },
     "errors": {
       "create": "Impossibile creare la sessione di supporto",
@@ -976,6 +1051,11 @@
       "openSession": "Apri il dettaglio della sessione",
       "cut": "Sono elencate solo le {{shown}} sessioni più recenti.",
       "more": "Mostra altre"
+    },
+    "endReasons": {
+      "expired": "Il tempo è scaduto",
+      "error": "Il client non ha mai completato la connessione",
+      "endUser": "L’utente ha chiuso il client oppure il dispositivo è andato offline"
     }
   },
   "activeSessionsBanner": {

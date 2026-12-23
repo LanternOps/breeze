@@ -198,6 +198,8 @@
     "offline": "Offline",
     "pending": "In sospeso",
     "unknown": "Sconosciuto",
+    "resultUnknown": "Non è arrivata alcuna risposta, quindi il risultato non è noto. La pagina viene riletta: controllala prima di riprovare.",
+    "missingFields": "Ancora da compilare: {{fields}}",
     "processing": "Elaborazione...",
     "copied": "Copiato",
     "resolving": "Risoluzione..."
@@ -3287,6 +3289,7 @@
     "openInAdvanced": "Apri in Avanzate",
     "notApplied": "{{field}}: ancora nessun valore",
     "unknownField": "Campo sconosciuto: {{field}}",
+    "noValue": "Questa condizione non ha un valore",
     "refused": "Non disponibile qui:",
     "announce": {
       "added": "Filtro aggiunto: {{filter}}",
@@ -3296,7 +3299,11 @@
     "unreadable": {
       "title": "Il filtro di questo link non può essere applicato qui",
       "description": "Non è stato caricato nulla, per non mostrare righe che il filtro esclude. Cancellalo per caricare l'elenco oppure imposta un nuovo filtro.",
-      "chip": "Filtro non leggibile"
+      "chip": "Filtro non leggibile",
+      "notice": "Questo filtro contiene parti che non possono essere lette. Non viene caricato né salvato nulla finché non lo modifichi o lo cancelli.",
+      "missing": "Impossibile leggere:",
+      "condition": "Una condizione",
+      "group": "Un gruppo di condizioni"
     }
   },
   "recordPage": {
