@@ -220,7 +220,10 @@ func (b Binding) ListenConfig() net.ListenConfig {
 }
 
 // Resolver looks names up at Nameservers only, through the bound interface.
-func (b Binding) Resolver() *net.Resolver { return b.resolver(nil, b.Nameservers) }
+func (b Binding) Resolver() *net.Resolver {
+	var none context.Context
+	return b.resolver(none, b.Nameservers)
+}
 
 // LookupResolver asks these servers only, through the bound interface, for a lookup
 // that ends with ctx. The resolver's own limits do not run while the guard holds a

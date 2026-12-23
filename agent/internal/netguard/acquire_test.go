@@ -387,6 +387,22 @@ func TestConfirm_HasAnEnd(t *testing.T) {
 	})
 }
 
+// Also when the proof itself does not end.
+func TestConfirm_HasALimitOfItsOwn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := ethernet(t)
+		l := acquire(t)
+		w.apply(func(w *world) { w.onProve = func(uint32) { time.Sleep(time.Minute) } })
+		began := time.Now()
+		if err := l.Confirm(context.Background(), false); !errors.Is(err, errConfirmTooLong) || time.Since(began) != confirmLimit {
+			t.Fatal(err, time.Since(began))
+		}
+		l.Release()
+		time.Sleep(time.Minute) // the proof that was given up ends
+		synctest.Wait()
+	})
+}
+
 // Nothing watches the name servers of the interface, so a session is not shared for
 // ever by checks that follow one another.
 func TestAcquire_ASessionTakesNewLeasesForALimitedTime(t *testing.T) {

@@ -268,7 +268,7 @@ func TestGuardedProbe_SuccessAddsVerifiedNetwork(t *testing.T) {
 type httpNet struct{ *scriptedNet }
 
 func (n httpNet) httpClient(config *tls.Config, timeout time.Duration) (*http.Client, context.Context, func()) {
-	client, ctx, done := n.scriptedNet.recordingNet.httpClient(config, timeout)
+	client, ctx, done := n.recordingNet.httpClient(config, timeout)
 	client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if !n.answers() {
 			return nil, errNoRoute

@@ -241,6 +241,23 @@ func TestDialRequest_EveryWriteAsksForACredentialProof(t *testing.T) {
 	}
 }
 
+// A report between the proof and the write is seen by the last look.
+func TestDialRequest_AReportDirectlyBeforeAWriteHoldsIt(t *testing.T) {
+	b := loopbackBinding(t)
+	b.renew = func(context.Context, time.Duration) error { return nil }
+	asked, reports := 0, 0
+	b.Reported = func() (bool, context.Context) {
+		reports--
+		return reports >= 0, context.Background()
+	}
+	b.Proven = func(context.Context, time.Duration) error { asked++; return nil }
+	conn, _ := opened(t, b, func(address string) (net.Conn, error) { return b.DialRequest(t.Context(), address, 5*time.Second) })
+	asked, reports = 0, 2
+	if n, err := conn.Write([]byte("x")); n != 1 || err != nil || asked != 3 {
+		t.Fatal(n, err, asked)
+	}
+}
+
 // net/http writes in a goroutine of its own: a panic there would end the agent.
 func TestDialTCP_APanicInTheGuardIsAnError(t *testing.T) {
 	b := loopbackBinding(t)
