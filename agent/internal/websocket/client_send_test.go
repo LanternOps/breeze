@@ -192,6 +192,30 @@ func TestSendTunnelData_GivesUpWhenItsTunnelIsClosed(t *testing.T) {
 	}
 }
 
+func TestBinaryWriteWaitGrowsWithTunnelDataOnly(t *testing.T) {
+	frame := func(kind byte, data int) []byte {
+		f := make([]byte, 37+data)
+		f[0] = kind
+		return f
+	}
+	for _, tc := range []struct {
+		frame []byte
+		want  time.Duration
+	}{
+		{nil, writeWait},
+		{frame(0x03, 0), writeWait},
+		{frame(0x03, 40), writeWait},
+		{frame(0x03, 32<<10), writeWait},
+		{frame(0x03, 32<<10+1), 2 * writeWait},
+		{frame(0x03, 128<<10), 4 * writeWait},
+		{frame(0x02, 128<<10), writeWait},
+	} {
+		if got := binaryWriteWait(tc.frame); got != tc.want {
+			t.Errorf("%d bytes: %v, want %v", len(tc.frame), got, tc.want)
+		}
+	}
+}
+
 // ---------- SendPatchProgress ----------
 
 func TestSendPatchProgress_Success(t *testing.T) {

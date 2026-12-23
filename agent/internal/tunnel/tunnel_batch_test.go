@@ -193,12 +193,32 @@ func TestNothingGoesOutAfterTheTunnelWasClosed(t *testing.T) {
 	}
 }
 
+func TestTheFirstByteWaitsForMore(t *testing.T) {
+	b := newPieceBuffer()
+	stop := make(chan struct{})
+	start := time.Now()
+	b.add([]byte{1}, stop)
+	if piece := b.next(stop); len(piece) != 1 {
+		t.Fatalf("piece of %d bytes, want 1", len(piece))
+	}
+	if waited := time.Since(start); waited < gatherFor {
+		t.Fatalf("the piece went out after %v, want at least %v", waited, gatherFor)
+	}
+}
+
 // The wait counts from the first byte: data that keeps trickling in does not put
 // it off.
 func TestTricklingDataDoesNotPutOffThePiece(t *testing.T) {
 	b := newPieceBuffer()
 	stop := make(chan struct{})
 	defer close(stop)
+	b.add([]byte{1}, stop)
+	first := b.since
+	time.Sleep(time.Millisecond)
+	b.add([]byte{1}, stop)
+	if !b.since.Equal(first) {
+		t.Fatal("the second byte started the wait anew")
+	}
 	got := make(chan int, 1)
 	go func() { got <- len(b.next(stop)) }()
 	for start := time.Now(); time.Since(start) < 5*time.Second; time.Sleep(500 * time.Microsecond) {
@@ -298,6 +318,10 @@ func TestCloseEndsASendThatHangs(t *testing.T) {
 			t.Fatalf("only %d bytes read while the send hangs", s.BytesRecv())
 		}
 	}
+	time.Sleep(50 * time.Millisecond) // the target has more, and would give it
+	if held, limit := s.BytesRecv(), int64(maxGathered+maxPiece+readBufSize); held > limit {
+		t.Fatalf("%d bytes read while the send hangs, want at most %d", held, limit)
+	}
 	s.Close()
 	_ = r.awaitClose(t)
 	awaitNoSessionGoroutines(t)
@@ -311,17 +335,43 @@ func TestCloseEndsASendThatHangs(t *testing.T) {
 	}
 }
 
-func TestReadErrorIsReportedAfterTheData(t *testing.T) {
-	r := &relay{}
-	s, target := startRelay(t, r)
-	boom := errors.New("the target broke")
-	s.closeReason.Store(boom)
-	mustWrite(t, target, []byte("last words"))
-	target.Close()
-	if err := r.awaitClose(t); !errors.Is(err, boom) {
-		t.Fatalf("close error = %v, want the recorded reason", err)
+// brokenConn fails its reads once its peer has closed.
+type brokenConn struct {
+	net.Conn
+	err error
+}
+
+func (c *brokenConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if err != nil {
+		err = c.err
 	}
-	if string(r.all()) != "last words" {
-		t.Fatalf("got %q", r.all())
+	return n, err
+}
+
+func TestTheCauseOfTheEndIsReportedAfterTheData(t *testing.T) {
+	broke, timedOut := errors.New("the target broke"), errors.New("a write timed out")
+	for name, tc := range map[string]struct{ recorded, want error }{
+		"the read error":               {nil, broke},
+		"a recorded reason goes first": {timedOut, timedOut},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &relay{closed: make(chan error, 2)}
+			s, target := newPipeSession(t, time.Second)
+			s.conn = &brokenConn{Conn: s.conn, err: broke}
+			s.onData, s.onClose = r.onData, r.onClose
+			if tc.recorded != nil {
+				s.closeReason.Store(tc.recorded)
+			}
+			s.start()
+			mustWrite(t, target, []byte("last words"))
+			target.Close()
+			if err := r.awaitClose(t); !errors.Is(err, tc.want) {
+				t.Fatalf("close error = %v, want %v", err, tc.want)
+			}
+			if string(r.all()) != "last words" {
+				t.Fatalf("got %q", r.all())
+			}
+		})
 	}
 }

@@ -1205,6 +1205,22 @@ func (c *Client) HasServerCapability(name string) bool {
 	return c.serverCapabilities[name]
 }
 
+const (
+	tunnelDataFrame   = 0x03
+	tunnelFrameHeader = 1 + 36 // the type and the tunnel id
+)
+
+// binaryWriteWait is how long the write of a frame may take. Tunnel data gets
+// writeWait for each 32 KiB, so that a larger piece needs no faster uplink than
+// several small ones. Every other frame gets writeWait.
+func binaryWriteWait(frame []byte) time.Duration {
+	const perWait = 32 << 10
+	if len(frame) == 0 || frame[0] != tunnelDataFrame {
+		return writeWait
+	}
+	return writeWait * time.Duration(1+(len(frame)-tunnelFrameHeader-1)/perWait)
+}
+
 func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
 	defer observability.Recoverer("websocket.writePump")
 	ticker := time.NewTicker(pingPeriod)
@@ -1283,7 +1299,7 @@ func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
 				continue
 			}
 
-			conn.SetWriteDeadline(time.Now().Add(writeWait))
+			conn.SetWriteDeadline(time.Now().Add(binaryWriteWait(frame)))
 			if err := conn.WriteMessage(websocket.BinaryMessage, frame); err != nil {
 				log.Warn("binary write error", "error", err.Error())
 				return
@@ -1699,8 +1715,8 @@ func (c *Client) SendTunnelData(tunnelId string, data []byte, closed <-chan stru
 		return ErrTunnelClosed
 	default:
 	}
-	msg := make([]byte, 1+36+len(data))
-	msg[0] = 0x03
+	msg := make([]byte, tunnelFrameHeader+len(data))
+	msg[0] = tunnelDataFrame
 	copy(msg[1:37], []byte(tunnelId))
 	copy(msg[37:], data)
 
