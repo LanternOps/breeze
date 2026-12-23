@@ -439,6 +439,21 @@
   "ticketFormFields": {
     "selectPlaceholder": "Seleziona..."
   },
+  "ticketFilters": {
+    "category": "Ticket",
+    "fields": {
+      "type": "Tipo",
+      "priority": "Priorità",
+      "category": "Categoria",
+      "assignee": "Assegnatario"
+    },
+    "nameNotKnown": "{{field}}: nome sconosciuto",
+    "refused": {
+      "nested": "Le condizioni sui ticket possono essere unite solo con E, fuori da un gruppo",
+      "twice": "L’elenco accetta una sola condizione su questo campo",
+      "notHere": "L’elenco dei ticket non può essere filtrato in base a questo"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Risposte non lette",
     "waitingForTechnician": "In attesa di un tecnico",
@@ -448,13 +463,7 @@
     "reviewQueue": "Coda di revisione",
     "archived": "Archiviati",
     "searchPlaceholder": "Cerca ticket",
-    "filterByPriority": "Filtra per priorità",
-    "allPriorities": "Tutte le priorità",
-    "filterByCategory": "Filtra per categoria",
-    "allCategories": "Tutte le categorie",
     "assigneeLockedTitle": "La scheda filtra già per assegnatario",
-    "filterByAssignee": "Filtra per assegnatario",
-    "allAssignees": "Tutti gli assegnatari",
     "sortTickets": "Ordina ticket",
     "loadFailed": "Impossibile caricare i ticket.",
     "selectAll": "Seleziona i {{count}} mostrati",
@@ -557,8 +566,6 @@
       "message": "Li nasconde da tutte le code; un amministratore può ripristinarli da Archiviati.",
       "confirm": "Elimina ticket"
     },
-    "filterByType": "Filtra per tipo",
-    "allTypes": "Tutti i tipi",
     "showMerged": "Mostra uniti",
     "shortcutsButton": "Scorciatoie",
     "announce": {

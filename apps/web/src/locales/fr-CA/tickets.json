@@ -439,6 +439,21 @@
   "ticketFormFields": {
     "selectPlaceholder": "Sélectionner..."
   },
+  "ticketFilters": {
+    "category": "Billet",
+    "fields": {
+      "type": "Type",
+      "priority": "Priorité",
+      "category": "Catégorie",
+      "assignee": "Personne assignée"
+    },
+    "nameNotKnown": "{{field}} : nom inconnu",
+    "refused": {
+      "nested": "Les conditions sur les billets ne peuvent être jointes que par ET, hors d’un groupe",
+      "twice": "La liste accepte une seule condition sur ce champ",
+      "notHere": "La liste des billets ne peut pas être filtrée par ceci"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Réponses non lues",
     "waitingForTechnician": "En attente d’un technicien",
@@ -448,13 +463,7 @@
     "reviewQueue": "File de révision",
     "archived": "Archivé",
     "searchPlaceholder": "Rechercher des billets",
-    "filterByPriority": "Filtrer par priorité",
-    "allPriorities": "Toutes les priorités",
-    "filterByCategory": "Filtrer par catégorie",
-    "allCategories": "Toutes les catégories",
     "assigneeLockedTitle": "Cet onglet filtre déjà par personne assignée",
-    "filterByAssignee": "Filtrer par personne assignée",
-    "allAssignees": "Toutes les personnes assignées",
     "sortTickets": "Trier les billets",
     "loadFailed": "Les billets n’ont pas été chargés.",
     "selectAll": "Sélectionner les {{count}} affichés",
@@ -557,8 +566,6 @@
       "message": "Cela les cache de toutes les files d’attente ; un administrateur peut les restaurer depuis Archivé.",
       "confirm": "Supprimer les billets"
     },
-    "filterByType": "Filtrer par type",
-    "allTypes": "Tous les types",
     "showMerged": "Afficher les fusionnés",
     "shortcutsButton": "Raccourcis",
     "announce": {

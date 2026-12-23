@@ -439,6 +439,21 @@
   "ticketFormFields": {
     "selectPlaceholder": "Selecionar…"
   },
+  "ticketFilters": {
+    "category": "Chamado",
+    "fields": {
+      "type": "Tipo",
+      "priority": "Prioridade",
+      "category": "Categoria",
+      "assignee": "Responsável"
+    },
+    "nameNotKnown": "{{field}}: nome desconhecido",
+    "refused": {
+      "nested": "As condições sobre os chamados só podem ser unidas com E, fora de um grupo",
+      "twice": "A lista aceita uma única condição neste campo",
+      "notHere": "A lista de chamados não pode ser filtrada por isto"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Respostas não lidas",
     "waitingForTechnician": "Aguardando técnico",
@@ -448,13 +463,7 @@
     "reviewQueue": "Fila de revisão",
     "archived": "Arquivados",
     "searchPlaceholder": "Pesquisar chamados",
-    "filterByPriority": "Filtrar por prioridade",
-    "allPriorities": "Todas as prioridades",
-    "filterByCategory": "Filtrar por categoria",
-    "allCategories": "Todas as categorias",
     "assigneeLockedTitle": "A aba já filtra por responsável",
-    "filterByAssignee": "Filtrar por responsável",
-    "allAssignees": "Todos os responsáveis",
     "sortTickets": "Ordenar chamados",
     "loadFailed": "Falha ao carregar chamados.",
     "selectAll": "Selecionar os {{count}} exibidos",
@@ -557,8 +566,6 @@
       "message": "Isso os oculta de todas as filas; um administrador pode restaurá-los em Arquivados.",
       "confirm": "Excluir chamados"
     },
-    "filterByType": "Filtrar por tipo",
-    "allTypes": "Todos os tipos",
     "showMerged": "Mostrar mesclados",
     "shortcutsButton": "Atalhos",
     "announce": {

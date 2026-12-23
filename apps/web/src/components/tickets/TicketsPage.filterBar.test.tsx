@@ -1,0 +1,407 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FilterCondition } from '@breeze/shared';
+import TicketsPage from './TicketsPage';
+import { fetchWithAuth } from '../../stores/auth';
+import type { TicketSummary } from './ticketConfig';
+import { addFilter, chip, chooseInChip, clearFilterBar, filterBy, filtersParam, quick, removeChip } from './ticketFilterBarTestHelpers';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { announceTicketRepliesArrived } from '@/lib/notificationsChanged';
+
+// The ticket queue on the shared filter bar (F3): what the address holds, what
+// is asked for, and that nothing acts on rows that are not the filter's.
+
+vi.mock('../../stores/ticketSessionStore', async () => {
+  const { create } = await import('zustand');
+  return { useTicketSessionStore: create(() => ({ repliesRead: null, carried: null, pageTicketId: null })) };
+});
+const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> | undefined, scope: 'partner' }));
+vi.mock('../../stores/auth', () => {
+  const state = () => ({ user: { id: 'user-1', permissions: auth.permissions } });
+  return {
+    fetchWithAuth: vi.fn(),
+    registerOrgIdProvider: vi.fn(),
+    useAuthStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(state()) : state()), { getState: state }),
+  };
+});
+vi.mock('../../lib/ticketConfigApi', async (orig) => ({ ...(await orig<object>()), fetchTicketConfig: vi.fn().mockResolvedValue(null) }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('../../lib/authScope', () => {
+  const claims = () => ({ scope: auth.scope, orgId: null, partnerId: 'p-1' });
+  return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved', claims: claims() }), loginPathWithNext: () => '/login' };
+});
+vi.mock('./TicketWorkbench', () => ({
+  default: (p: { ticketId: string; focusCommentId?: string | null }) => <div data-testid="ticket-workbench-mock" data-comment={p.focusCommentId ?? ''}>{p.ticketId}</div>,
+}));
+vi.mock('./InboundReviewQueue', () => ({ default: () => <div data-testid="inbound-review-queue-mock" /> }));
+
+const HARDWARE = '11111111-1111-4111-8111-111111111111';
+const OLD_CATEGORY = '44444444-4444-4444-8444-444444444444';
+const SAM = '22222222-2222-4222-8222-222222222222';
+const UNKNOWN = '99999999-9999-4999-8999-999999999999';
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const json = (payload: unknown, status = 200) => ({ ok: status < 400, status, statusText: '', json: async () => payload }) as unknown as Response;
+const ticket = (n: number, over: Partial<TicketSummary> = {}): TicketSummary => ({
+  id: `tk-${n}`, internalNumber: `T-${n}`, subject: `Ticket ${n}`, status: 'open', priority: 'normal', source: 'portal',
+  orgId: 'org-1', orgName: 'Contoso', deviceId: null, deviceHostname: null, assignedTo: null, assigneeName: null, categoryId: null,
+  dueDate: null, slaBreachedAt: null, firstResponseAt: null, createdAt: '2026-06-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z', ...over,
+});
+
+let list: (url: string) => Response | Promise<Response>;
+let probe: () => Response | Promise<Response>;
+const listUrls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/tickets?'));
+const lastQuery = () => listUrls().at(-1)!.replace('/tickets?', '').replace(/&page=.*/, '');
+const hash = () => window.location.hash;
+const open = (at: string) => { history.pushState(null, '', at); return render(<TicketsPage />); };
+const board = () => screen.findByTestId('ticket-row-tk-1');
+const go = (to: string) => act(() => { window.location.hash = to; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+/** Tabs that do not fit are in the More menu. */
+const chooseTab = (id: string) => {
+  if (!screen.queryByTestId(`tickets-tab-${id}`)) fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+  fireEvent.click(screen.getByTestId(`tickets-tab-${id}`));
+};
+const is = (field: string, value: unknown) => ({ field, operator: 'equals', value }) as FilterCondition;
+const tick = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  history.pushState(null, '', '/tickets');
+  auth.permissions = [{ resource: 'tickets', action: 'manage' }];
+  auth.scope = 'partner';
+  list = () => json({ data: [ticket(1), ticket(2)], pagination: { total: 2 } });
+  probe = () => json({ pagination: { total: 0 } });
+  fetchMock.mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === '/tickets/stats') return json({ data: { open: 2, unassigned: 0, mine: 0, breached: 0 } });
+    if (url.startsWith('/tickets?')) return list(url);
+    if (url.startsWith('/ticket-config/email-inbound')) return probe();
+    if (url === '/ticket-categories') return json({ data: [{ id: HARDWARE, name: 'Hardware' }, { id: OLD_CATEGORY, name: 'Fax', isActive: false }] });
+    if (url === '/users') return json({ data: [{ id: SAM, name: 'Sam', email: 'sam@example.com' }] });
+    return json({ error: 'x' }, 404);
+  });
+});
+
+describe('the filter is in the address', () => {
+  it('priority, category, assignee and search survive a reload', async () => {
+    open('/tickets');
+    await board();
+    filterBy('priority', 'high');
+    filterBy('category', HARDWARE);
+    filterBy('assignee', SAM);
+    fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'paper jam' } });
+    const wanted = `statusGroup=open&search=paper+jam&priority=high&categoryId=${HARDWARE}&assignee=${SAM}`;
+    await waitFor(() => expect(lastQuery()).toBe(wanted));
+    expect(hash()).toBe(`#${filtersParam({ priority: 'high', category: HARDWARE, assignee: SAM })}&q=paper%20jam`);
+
+    cleanup();
+    fetchMock.mockClear();
+    render(<TicketsPage />);
+    await board();
+    expect(listUrls()).toHaveLength(1);
+    expect(lastQuery()).toBe(wanted);
+    expect(screen.getByTestId('tickets-search-input')).toHaveValue('paper jam');
+    await waitFor(() => expect(chip('category')).toHaveTextContent('Category is Hardware'));
+    expect(chip('assignee')).toHaveTextContent('Assignee is Sam');
+    expect(chip('priority')).toHaveTextContent('Priority is High');
+  });
+
+  it('a filter change clears the bulk selection', async () => {
+    open('/tickets');
+    await board();
+    fireEvent.click(screen.getByTestId('ticket-select-tk-1'));
+    expect(screen.getByTestId('tickets-bulk-bar')).toBeInTheDocument();
+    fireEvent.click(quick('wantsPerson'));
+    await waitFor(() => expect(screen.queryByTestId('tickets-bulk-bar')).toBeNull());
+  });
+
+  it('Clear keeps the queue tab, the sort, Show merged, an unknown key and the open ticket', async () => {
+    open(`/tickets#T-1&queue=closed&sort=due&${filtersParam({ priority: 'high' })}&q=vpn&merged=1&x=1`);
+    await board();
+    clearFilterBar();
+    expect(hash()).toBe('#T-1&queue=closed&sort=due&merged=1&x=1');
+    await waitFor(() => expect(lastQuery()).toBe('statusGroup=closed&sort=due&showMerged=true'));
+    expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-1');
+    expect(screen.getByTestId('tickets-search-input')).toHaveValue('');
+  });
+
+  it('two changes in one go both stay, also with a search still being typed', async () => {
+    open('/tickets');
+    await board();
+    act(() => {
+      fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'vpn' } });
+      fireEvent.click(quick('imported'));
+      fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'due' } });
+    });
+    expect(hash()).toBe(`#sort=due&${filtersParam({ imported: true })}&q=vpn`);
+    await waitFor(() => expect(lastQuery()).toBe('statusGroup=open&search=vpn&sort=due&imported=true'));
+  });
+
+  it('a link that arrives while a search is being typed wins over it', async () => {
+    open('/tickets');
+    await board();
+    fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'vpn' } });
+    go('#type=change');
+    expect(screen.getByTestId('tickets-search-input')).toHaveValue('');
+    await tick(350);
+    expect(hash()).toBe(`#${filtersParam({ type: 'change' })}`);
+    expect(listUrls().some((u) => u.includes('search='))).toBe(false);
+  });
+
+  it('a ticket opened while a search is being typed: Back shows that search', async () => {
+    open('/tickets');
+    await board();
+    fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'vpn' } });
+    fireEvent.click(screen.getByTestId('ticket-row-tk-1'));
+    expect(hash()).toBe('#T-1&q=vpn');
+    act(() => history.back());
+    await waitFor(() => expect(hash()).toBe('#q=vpn'));
+    await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
+    expect(screen.getByTestId('tickets-search-input')).toHaveValue('vpn');
+  });
+});
+
+describe('the names of categories and assignees', () => {
+  it('drawing the bar and its editors changes nothing', async () => {
+    const at = `#${filtersParam({ category: UNKNOWN, priority: 'high' })}`;
+    open(`/tickets${at}`);
+    await board();
+    const asked = listUrls().length;
+    for (const field of ['category', 'priority']) {
+      fireEvent.click(chip(field)!);
+      expect(screen.getByTestId(`tickets-filter-bar-chip-${field}-editor`)).toBeInTheDocument();
+      fireEvent.click(chip(field)!);
+    }
+    addFilter('assignee');
+    await tick(20);
+    expect(hash()).toBe(at);
+    expect(listUrls()).toHaveLength(asked);
+  });
+
+  it('an id without a name is said to have none, and filters all the same', async () => {
+    open(`/tickets#${filtersParam({ category: UNKNOWN })}`);
+    await board();
+    expect(lastQuery()).toBe(`statusGroup=open&categoryId=${UNKNOWN}`);
+    expect(chip('category')).toHaveTextContent('Category: name not known');
+    fireEvent.click(chip('category')!);
+    expect(screen.getByTestId('tickets-filter-category')).toHaveValue(UNKNOWN);
+  });
+
+  it('a category no longer in use has its name, and is no choice for a new filter', async () => {
+    open(`/tickets#${filtersParam({ category: OLD_CATEGORY })}`);
+    await board();
+    await waitFor(() => expect(chip('category')).toHaveTextContent('Category is Fax'));
+    removeChip('category');
+    addFilter('category');
+    const options = Array.from(screen.getByTestId('tickets-filter-category').querySelectorAll('option:not(:disabled)'));
+    expect(options.map((o) => o.textContent)).toEqual(['Hardware']);
+  });
+
+  it('an assignee asks for a name first, and nothing is applied without one', async () => {
+    open('/tickets');
+    await board();
+    addFilter('assignee');
+    fireEvent.click(screen.getByTestId('tickets-filter-bar-chip-assignee-apply'));
+    expect(hash()).toBe('');
+    addFilter('assignee');
+    chooseInChip('assignee', SAM);
+    expect(hash()).toBe(`#${filtersParam({ assignee: SAM })}`);
+  });
+});
+
+describe('a filter that cannot be read or sent holds the list', () => {
+  it.each([
+    ['a cut-off filter', 'filters=eyJvcGVy'],
+    ['unread replies that cannot be read', 'unreadReplies=yes'],
+    ['waiting for a technician that cannot be read', 'waitingForTechnician=true'],
+    ['"wants a person" that cannot be read', 'wantsPerson=on'],
+    ['a field tickets do not have', `filters=${encodeListFilter({ operator: 'AND', conditions: [is('osType', 'windows')] })}`],
+    ['any of several', `filters=${encodeListFilter({ operator: 'OR', conditions: [is('unreadReplies', true), is('wantsPerson', true)] })}`],
+  ])('%s: nothing is asked for, and the page says so instead of showing an empty queue', async (_name, at) => {
+    open(`/tickets#${at}`);
+    expect(await screen.findByTestId('tickets-filter-held')).toBeInTheDocument();
+    await tick(20);
+    expect(listUrls()).toEqual([]);
+    for (const id of ['tickets-empty', 'tickets-queue-empty', 'tickets-queue-loading', 'tickets-pager-range', 'tickets-select-all-header']) {
+      expect(screen.queryByTestId(id), id).toBeNull();
+    }
+    fireEvent.click(screen.getByTestId('tickets-filter-held-clear'));
+    await board();
+    expect(hash()).toBe('');
+  });
+
+  it('an assignee on Mine: the chip says why, and nothing is asked for', async () => {
+    open(`/tickets#queue=mine&${filtersParam({ assignee: SAM })}`);
+    await screen.findByTestId('tickets-filter-held');
+    expect(screen.getByTestId('tickets-filter-bar-reasons')).toHaveTextContent('Tab already filters by assignee');
+    expect(listUrls()).toEqual([]);
+    chooseTab('open');
+    await board();
+    expect(lastQuery()).toBe(`statusGroup=open&assignee=${SAM}`);
+  });
+
+  it('a link to a ticket opens the ticket, also under a filter that holds the list', async () => {
+    list = (url) => json({ data: url.includes('search=T-7') ? [ticket(7)] : [ticket(1)] });
+    open('/tickets#T-7&filters=garbage&comment=c9');
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-7'));
+    expect(screen.getByTestId('ticket-workbench-mock')).toHaveAttribute('data-comment', 'c9');
+    expect(listUrls()).toEqual(['/tickets?search=T-7&limit=5']);
+  });
+
+  it('an answer for the list before never fills a held one, and its selection and questions go', async () => {
+    open('/tickets');
+    await board();
+    fireEvent.click(screen.getByTestId('ticket-select-tk-1'));
+    fireEvent.click(screen.getByTestId('tickets-bulk-delete'));
+    await screen.findByTestId('tickets-bulk-delete-dialog');
+    let release!: () => void;
+    list = () => new Promise((r) => { release = () => r(json({ data: [ticket(1)] })); });
+    go(`#${filtersParam({ priority: 'high' })}`);
+    await waitFor(() => expect(release).toBeDefined());
+    expect(screen.queryByTestId('tickets-bulk-delete-dialog')).toBeNull();
+    go('#filters=garbage');
+    await act(async () => release());
+    expect(screen.getByTestId('tickets-filter-held')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-row-tk-1')).toBeNull();
+    expect(screen.queryByTestId('tickets-bulk-bar')).toBeNull();
+  });
+
+  it('an answer without a list is an error, not an empty queue', async () => {
+    list = () => json({});
+    open('/tickets#unreadReplies=1');
+    expect(await screen.findByTestId('tickets-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('tickets-queue-empty')).toBeNull();
+  });
+});
+
+describe('the rows and numbers belong to the filter on screen', () => {
+  it('an older answer never replaces a newer one', async () => {
+    open('/tickets');
+    await board();
+    const waiting = new Map<string, () => void>();
+    list = (url) => new Promise((r) => waiting.set(url.includes('priority=low') ? 'old' : 'new', () => r(json({ data: [url.includes('priority=low') ? ticket(5) : ticket(6)] }))));
+    addFilter('priority');
+    await waitFor(() => expect(waiting.has('old')).toBe(true));
+    removeChip('priority');
+    fireEvent.click(quick('imported'));
+    await waitFor(() => expect(waiting.has('new')).toBe(true));
+    await act(async () => waiting.get('new')!());
+    await screen.findByTestId('ticket-row-tk-6');
+    await act(async () => waiting.get('old')!());
+    expect(screen.getByTestId('ticket-row-tk-6')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-row-tk-5')).toBeNull();
+  });
+
+  it('the total of the list before is not shown for a new filter, but stays over a page turn', async () => {
+    list = () => json({ data: Array.from({ length: 100 }, (_, i) => ticket(i + 1)), pagination: { total: 250 } });
+    open('/tickets');
+    await board();
+    expect(screen.getByTestId('tickets-pager-range')).toHaveTextContent('250');
+    list = () => new Promise(() => {});
+    fireEvent.click(screen.getByTestId('tickets-pager-next'));
+    expect(screen.getByTestId('tickets-pager-range')).toHaveTextContent('250');
+    fireEvent.click(quick('unreadReplies'));
+    expect(screen.getByTestId('tickets-pager-range')).not.toHaveTextContent('250');
+  });
+
+  it('a row opens its own ticket, also when the list was read again under the pointer', async () => {
+    open('/tickets#unreadReplies=1');
+    const row = await screen.findByTestId('ticket-row-tk-2');
+    list = () => json({ data: [ticket(3), ticket(2), ticket(1)] });
+    act(() => announceTicketRepliesArrived({ 'tk-2': 1 }));
+    await screen.findByTestId('ticket-row-tk-3');
+    fireEvent.click(row);
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-2'));
+  });
+
+  it('a filter that leaves out the open ticket does not close it', async () => {
+    open('/tickets#T-1');
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-1'));
+    list = () => json({ data: [ticket(2)] });
+    go(`#T-1&${filtersParam({ priority: 'high' })}`);
+    await waitFor(() => expect(lastQuery()).toContain('priority=high'));
+    await tick(20);
+    expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-1');
+  });
+});
+
+describe('the queue tab is in the address', () => {
+  it.each([
+    ['mine', 'statusGroup=open&assignee=me'],
+    ['unassigned', 'statusGroup=open&assignee=unassigned'],
+    ['open', 'statusGroup=open'],
+    ['breaching', 'statusGroup=open&slaState=breaching'],
+    ['closed', 'statusGroup=closed&sort=newest'],
+    ['archived', 'deleted=only'],
+  ])('#queue=%s opens that tab with one request', async (queue, query) => {
+    open(`/tickets#queue=${queue}`);
+    await waitFor(() => expect(listUrls()).toHaveLength(1));
+    expect(lastQuery()).toBe(query);
+    expect(hash()).toBe(`#queue=${queue}`);
+  });
+
+  it('a hash without it opens Open and stays as it is', async () => {
+    open('/tickets');
+    await board();
+    expect(lastQuery()).toBe('statusGroup=open');
+    expect(hash()).toBe('');
+  });
+
+  it('a choice of a tab is written, and a sidebar link keeps the tab', async () => {
+    open('/tickets');
+    await board();
+    chooseTab('mine');
+    expect(hash()).toBe('#queue=mine');
+    go('#type=incident');
+    await waitFor(() => expect(lastQuery()).toBe('statusGroup=open&assignee=me&ticketType=incident'));
+    expect(hash()).toBe(`#queue=mine&${filtersParam({ type: 'incident' })}`);
+    chooseTab('open');
+    expect(hash()).toBe(`#queue=open&${filtersParam({ type: 'incident' })}`);
+  });
+
+  it('waits for the probe before it shows the review queue, without the filter bar', async () => {
+    let answer!: (r: Response) => void;
+    probe = () => new Promise((r) => { answer = r; });
+    open('/tickets#queue=review');
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.queryByTestId('tickets-review-pane')).toBeNull();
+    expect(listUrls()).toEqual([]);
+    await act(async () => answer(json({ pagination: { total: 1 } })));
+    expect(await screen.findByTestId('tickets-review-pane')).toBeInTheDocument();
+    expect(screen.queryByTestId('tickets-filter-bar')).toBeNull();
+  });
+
+  it('review and archived open the open queue for a person who does not have them', async () => {
+    probe = () => json({ error: 'no' }, 403);
+    open('/tickets#queue=review');
+    await board();
+    expect(lastQuery()).toBe('statusGroup=open');
+    cleanup();
+    fetchMock.mockClear();
+    auth.permissions = [];
+    open('/tickets#queue=archived');
+    await board();
+    expect(listUrls().map((u) => u.includes('deleted'))).toEqual([false]);
+  });
+
+  it('archived waits until the permissions are known', async () => {
+    auth.permissions = undefined;
+    open('/tickets#queue=archived');
+    await tick(20);
+    expect(listUrls()).toEqual([]);
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+  });
+
+  it.each(['review', 'archived'])('a link to a ticket opens it, also from the %s tab', async (queue) => {
+    open(`/tickets#queue=${queue}`);
+    await waitFor(() => expect(screen.getByTestId(`tickets-${queue}-pane`)).toBeInTheDocument());
+    go('#T-1&comment=c1');
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-1'));
+    fireEvent.click(screen.getByTestId('ticket-focus-back'));
+    await board();
+    expect(hash()).toBe('');
+    expect(screen.queryByTestId(`tickets-${queue}-pane`)).toBeNull();
+  });
+});

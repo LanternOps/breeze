@@ -439,6 +439,21 @@
   "ticketFormFields": {
     "selectPlaceholder": "Seleccionar…"
   },
+  "ticketFilters": {
+    "category": "Ticket",
+    "fields": {
+      "type": "Tipo",
+      "priority": "Prioridad",
+      "category": "Categoría",
+      "assignee": "Responsable"
+    },
+    "nameNotKnown": "{{field}}: nombre desconocido",
+    "refused": {
+      "nested": "Las condiciones sobre los tickets solo se pueden unir con Y, fuera de un grupo",
+      "twice": "La lista admite una sola condición en este campo",
+      "notHere": "La lista de tickets no se puede filtrar por esto"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Respuestas sin leer",
     "waitingForTechnician": "En espera de un técnico",
@@ -448,13 +463,7 @@
     "reviewQueue": "Cola de revisión",
     "archived": "Archivado",
     "searchPlaceholder": "Buscar tickets",
-    "filterByPriority": "Filtrar por prioridad",
-    "allPriorities": "Todas las prioridades",
-    "filterByCategory": "Filtrar por categoría",
-    "allCategories": "Todas las categorias",
     "assigneeLockedTitle": "La pestaña ya filtra por persona asignada",
-    "filterByAssignee": "Filtrar por cesionario",
-    "allAssignees": "Todos los cesionarios",
     "sortTickets": "ordenar tickets",
     "loadFailed": "Los tickets no se pudieron cargar.",
     "selectAll": "Seleccionar los {{count}} que se muestran",
@@ -557,8 +566,6 @@
       "message": "Esto los oculta de todas las colas; un administrador puede restaurarlos desde Archivados.",
       "confirm": "Eliminar entradas"
     },
-    "filterByType": "Filtrar por tipo",
-    "allTypes": "Todos los tipos",
     "showMerged": "Mostrar fusionados",
     "shortcutsButton": "Atajos",
     "announce": {

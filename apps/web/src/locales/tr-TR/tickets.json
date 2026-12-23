@@ -439,6 +439,21 @@
   "ticketFormFields": {
     "selectPlaceholder": "Seçin…"
   },
+  "ticketFilters": {
+    "category": "Bilet",
+    "fields": {
+      "type": "Tür",
+      "priority": "Öncelik",
+      "category": "Kategori",
+      "assignee": "Atanan"
+    },
+    "nameNotKnown": "{{field}}: ad bilinmiyor",
+    "refused": {
+      "nested": "Biletlerle ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
+      "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "notHere": "Bilet listesi buna göre filtrelenemez"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Okunmamış yanıtlar",
     "waitingForTechnician": "Teknisyen bekleniyor",
@@ -448,13 +463,7 @@
     "reviewQueue": "İnceleme kuyruğu",
     "archived": "Arşivlendi",
     "searchPlaceholder": "Bilet arayın",
-    "filterByPriority": "Önceliğe göre filtrele",
-    "allPriorities": "Tüm öncelikler",
-    "filterByCategory": "Kategoriye göre filtrele",
-    "allCategories": "Tüm kategoriler",
     "assigneeLockedTitle": "Sekme zaten atanan kişiye göre filtreliyor",
-    "filterByAssignee": "Atanana göre filtrele",
-    "allAssignees": "Tüm atananlar",
     "sortTickets": "Biletleri sırala",
     "loadFailed": "Biletler yüklenemedi.",
     "selectAll": "Gösterilen {{count}} öğenin tümünü seç",
@@ -557,8 +566,6 @@
       "message": "Bu, onları tüm kuyruklardan gizler; bir yönetici bunları Arşivlenmiş'ten geri yükleyebilir.",
       "confirm": "Biletleri sil"
     },
-    "filterByType": "Türe göre filtrele",
-    "allTypes": "Tüm türler",
     "showMerged": "Birleştirilenleri göster",
     "shortcutsButton": "Kısayollar",
     "announce": {
