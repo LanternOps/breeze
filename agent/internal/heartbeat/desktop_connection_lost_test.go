@@ -21,6 +21,7 @@ import (
 // heldKeyRecorder stands in for the platform's input handler.
 type heldKeyRecorder struct {
 	desktop.InputHandler
+	input   *desktop.SafeInput
 	mu      sync.Mutex
 	calls   []string
 	onEvent func() // before the event is recorded; set before the first one
@@ -51,7 +52,8 @@ func startHeldKeyStream(t *testing.T, mgr *desktop.WsSessionManager, id string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	setUnexportedField(t, stream, "inputHandler", desktop.InputHandler(desktop.NewSafeInput(rec, id)))
+	rec.input = desktop.NewSafeInput(rec, id)
+	setUnexportedField(t, stream, "inputHandler", desktop.InputHandler(rec.input))
 	t.Cleanup(func() { mgr.StopSession(id) })
 	return rec
 }
@@ -158,6 +160,7 @@ func TestSecondReleaseDoesNotWaitForAnotherSession(t *testing.T) {
 		_ = h.wsDesktopMgr.HandleInput(id, desktop.InputEvent{Type: "key_down", Key: key})
 	}
 	press(streamSessionID, "shift")
+	setUnexportedField(t, hung.input, "closeTimeout", time.Minute) // not given up during the test
 	entered, unblock := make(chan struct{}, 4), make(chan struct{})
 	hung.onEvent = func() { entered <- struct{}{}; <-unblock }
 	hungThrough, through := make(chan struct{}), make(chan struct{})
@@ -165,11 +168,10 @@ func TestSecondReleaseDoesNotWaitForAnotherSession(t *testing.T) {
 	<-entered
 
 	h.onCommandConnectionLost(map[string]<-chan struct{}{streamSessionID: through, hungID: hungThrough})
-	waitForCalls(t, rec, time.Second, "key_down:shift", "key_up:shift")
+	waitForCalls(t, rec, 5*time.Second, "key_down:shift", "key_up:shift")
 	press(streamSessionID, "ctrl") // the input that was under way
 	close(through)
-	// Well before the hung session is given up.
-	for deadline := time.Now().Add(1500 * time.Millisecond); len(rec.snapshot()) < 4; time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); len(rec.snapshot()) < 4; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Error("the second release waits for the hung session")
 			break
