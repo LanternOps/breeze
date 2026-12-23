@@ -587,6 +587,26 @@
     "actions": "Eylemler",
     "noInstancesMatchYourSearch": "Aramanızla eşleşen örnek yok.",
     "backupChains": "Yedekleme Zincirleri",
+    "chains": {
+      "noneYet": "Henüz yedekleme zinciri yok. Bir veritabanının ilk tam yedeklemesi bir zincir başlatır.",
+      "unknownDatabase": "Veritabanı bilinmiyor",
+      "health": {
+        "active": "Sağlam",
+        "broken": "Kopuk"
+      },
+      "continuity": {
+        "missing_full_backup": "Sonraki yedeklemelerin dayandığı bir tam yedekleme yok. Yeniden başlamak için tam yedekleme çalıştırın.",
+        "database_backup_lsn_mismatch": "Bu zincirin dışında bir tam yedekleme yapıldı; bu nedenle son yedekleme saklanan tam yedeklemeyle uyuşmuyor. Yeniden başlamak için tam yedekleme çalıştırın."
+      },
+      "inUse": "Etkin",
+      "notInUse": "Etkin değil",
+      "lastBackup": "Son yedekleme",
+      "lastFullBackup": "Son tam yedekleme",
+      "notKnown": "Bilinmiyor",
+      "latestBackups": "En son yedeklemeler",
+      "latestBackupsLimit": "En son yedeklemeler, en fazla {{limit}}",
+      "noBackups": "Bu zincir için saklanan yedekleme bulunamadı."
+    },
     "discover": "Keşfet",
     "database": "Veritabanı",
     "recoveryModel": "Kurtarma Modeli",
@@ -601,6 +621,7 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "{{name}} için yanıt gelmedi, bu yüzden yedeklemenin başlayıp başlamadığı bilinmiyor. Liste yeniden okundu.",
     "backupUnknownUnread": "{{name}} için yanıt gelmedi, bu yüzden yedeklemenin başlayıp başlamadığı bilinmiyor. Liste yeniden okunamadı.",
+    "viewBackupJobs": "Yedekleme işlerini görüntüle",
     "discoveryFailed": "SQL Server keşfi başarısız oldu. Lütfen yeniden deneyin.",
     "discoveryUnreadable": "Keşif çalıştı, ancak Breeze cihazdan gelen sonucu okuyamadı. Liste güncellenmedi.",
     "discoveryNotStored": "Keşif çalıştı, ancak Breeze sonucu kaydedemedi. Liste güncellenmedi.",

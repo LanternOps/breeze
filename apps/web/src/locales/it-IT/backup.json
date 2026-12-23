@@ -587,6 +587,26 @@
     "actions": "Azioni",
     "noInstancesMatchYourSearch": "Nessuna istanza corrisponde alla ricerca.",
     "backupChains": "Catene di backup",
+    "chains": {
+      "noneYet": "Ancora nessuna catena di backup. Il primo backup completo di un database ne avvia una.",
+      "unknownDatabase": "Database non noto",
+      "health": {
+        "active": "Integra",
+        "broken": "Interrotta"
+      },
+      "continuity": {
+        "missing_full_backup": "Manca un backup completo su cui si basano i backup successivi. Esegui un backup completo per ricominciare.",
+        "database_backup_lsn_mismatch": "È stato eseguito un backup completo al di fuori di questa catena, quindi l’ultimo backup non corrisponde al backup completo archiviato. Esegui un backup completo per ricominciare."
+      },
+      "inUse": "Attiva",
+      "notInUse": "Non attiva",
+      "lastBackup": "Ultimo backup",
+      "lastFullBackup": "Ultimo backup completo",
+      "notKnown": "Non noto",
+      "latestBackups": "Backup più recenti",
+      "latestBackupsLimit": "Backup più recenti, al massimo {{limit}}",
+      "noBackups": "Nessun backup archiviato trovato per questa catena."
+    },
     "discover": "Rileva",
     "database": "Database",
     "recoveryModel": "Modello di ripristino",
@@ -601,6 +621,7 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "Non è arrivata alcuna risposta per {{name}}, quindi non è noto se il backup sia stato avviato. L’elenco è stato riletto.",
     "backupUnknownUnread": "Non è arrivata alcuna risposta per {{name}}, quindi non è noto se il backup sia stato avviato. Non è stato possibile rileggere l’elenco.",
+    "viewBackupJobs": "Visualizza i processi di backup",
     "discoveryFailed": "Rilevamento di SQL Server non riuscito. Riprova.",
     "discoveryUnreadable": "Il rilevamento è stato eseguito, ma Breeze non ha potuto leggere il risultato del dispositivo. L'elenco non è stato aggiornato.",
     "discoveryNotStored": "Il rilevamento è stato eseguito, ma Breeze non ha potuto salvare il risultato. L'elenco non è stato aggiornato.",

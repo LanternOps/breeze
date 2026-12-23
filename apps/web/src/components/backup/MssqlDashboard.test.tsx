@@ -1,5 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MSSQL_BACKUP_CHAINS_ANSWER } from '@breeze/shared/testing/mssqlBackupChains';
 
 import MssqlDashboard from './MssqlDashboard';
 import { fetchWithAuth } from '../../stores/auth';
@@ -25,6 +27,7 @@ const mockInstances = [
   {
     id: 'instance-1',
     deviceId: 'device-1',
+    deviceName: 'Server 01',
     instanceName: 'MSSQLSERVER',
     version: '2022',
     edition: 'Standard',
@@ -340,11 +343,126 @@ describe('MssqlDashboard', () => {
     });
   });
 
+  describe('backup chains', () => {
+    let chainsAnswer: () => Response;
+    let instances: unknown[];
+    const [broken, healthy] = MSSQL_BACKUP_CHAINS_ANSWER.data;
+    beforeEach(() => {
+      instances = mockInstances;
+      chainsAnswer = () => makeJsonResponse(MSSQL_BACKUP_CHAINS_ANSWER);
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/mssql/instances') return makeJsonResponse({ data: instances });
+        if (url === '/backup/mssql/chains') return chainsAnswer();
+        return makeJsonResponse({ data: [] });
+      });
+    });
+    const cards = () => screen.findAllByTestId('mssql-chain');
+
+    it('draws the answer of the route, in its order', async () => {
+      render(<MssqlDashboard orgId="org-1" />);
+      const [first, second] = await cards();
+      expect(first).toHaveTextContent('Orders');
+      expect(first).toHaveTextContent('SQLEXPRESS');
+      expect(within(first!).getByRole('link', { name: 'sql-02' })).toHaveAttribute('href', `/devices/${broken!.deviceId}`);
+      expect(within(first!).getByText('Broken')).toHaveAttribute('data-code', 'broken');
+      expect(within(first!).getByText('Not active')).toBeTruthy();
+      expect(within(first!).getByText(/no full backup/i)).toHaveAttribute('data-code', 'missing_full_backup');
+      expect(within(first!).getByTestId('mssql-chain-last-full')).toHaveTextContent('Not known');
+      expect(first).toHaveTextContent('No stored backups were found for this chain.');
+
+      expect(second).toHaveTextContent('AppDb');
+      expect(within(second!).getByRole('link', { name: 'Accounts server' })).toHaveAttribute('href', `/devices/${healthy!.deviceId}`);
+      expect(within(second!).getByText('Healthy')).toHaveAttribute('data-code', 'active');
+      expect(within(second!).getByText('Active')).toBeTruthy();
+      expect(within(second!).getByTestId('mssql-chain-last')).toHaveTextContent('Differential');
+      expect(within(second!).getByTestId('mssql-chain-last-full')).not.toHaveTextContent('Not known');
+      expect(second).toHaveTextContent('Latest backups, at most 10');
+      const items = within(second!).getAllByRole('listitem');
+      expect(items).toHaveLength(2);
+      expect(items[0]).toHaveTextContent(/Differential.*1.00 KB/);
+      expect(items[1]).toHaveTextContent(/Full.*5.00 MB/);
+      expect(within(items[1]!).getByText('Full')).toHaveAttribute('data-code', 'full');
+      expect(second).not.toHaveTextContent('No stored backups');
+    });
+
+    it('shows a code that it does not know as it is', async () => {
+      chainsAnswer = () => makeJsonResponse({
+        ...MSSQL_BACKUP_CHAINS_ANSWER,
+        data: [{ ...healthy, health: 'constructor', continuity: 'log_gap', lastBackupType: 'copy_only', snapshots: [{ ...healthy!.snapshots![0], type: 'file_group' }] }],
+      });
+      render(<MssqlDashboard orgId="org-1" />);
+      const [card] = await cards();
+      for (const code of ['constructor', 'log_gap', 'copy_only', 'file_group']) {
+        expect(card).toHaveTextContent(code);
+      }
+    });
+
+    it('says nothing of the backups when the server does not know them', async () => {
+      chainsAnswer = () => makeJsonResponse({ ...MSSQL_BACKUP_CHAINS_ANSWER, data: [{ ...healthy, snapshots: null }] });
+      render(<MssqlDashboard orgId="org-1" />);
+      const [card] = await cards();
+      expect(within(card!).queryAllByRole('listitem')).toHaveLength(0);
+      expect(card).not.toHaveTextContent('No stored backups');
+      expect(card).not.toHaveTextContent('Latest backups');
+    });
+
+    it.each(Object.keys(healthy!).flatMap((field) => [
+      [field, 'missing', undefined], [field, 'null', null], [field, 'damaged', { odd: [1] }], [field, 'a number', 7],
+    ] as const))('draws a chain whose %s is %s', async (field, _name, value) => {
+      chainsAnswer = () => makeJsonResponse({ ...MSSQL_BACKUP_CHAINS_ANSWER, data: [{ ...healthy, [field]: value }, broken] });
+      render(<MssqlDashboard orgId="org-1" />);
+      expect(await cards()).toHaveLength(2);
+      expect(screen.getByText('MSSQLSERVER', { selector: 'td *' })).toBeTruthy();
+    });
+
+    it('draws chains and backups that are not even objects', async () => {
+      chainsAnswer = () => makeJsonResponse({ data: [null, 'x', { ...healthy, snapshots: [null, 'x', {}, { id: 'a', timestamp: 'never', sizeBytes: 'big' }] }] });
+      render(<MssqlDashboard orgId="org-1" />);
+      const all = await cards();
+      expect(all).toHaveLength(3);
+      expect(all[0]).toHaveTextContent('Database not known');
+      expect(within(all[2]!).getAllByRole('listitem')).toHaveLength(4);
+    });
+
+    it('says that there is no chain yet only when the server answered with none', async () => {
+      chainsAnswer = () => makeJsonResponse({ data: [], snapshotsPerChain: 10 });
+      const { unmount } = render(<MssqlDashboard orgId="org-1" />);
+      expect(await screen.findByText(/No backup chain yet/)).toBeTruthy();
+      unmount();
+
+      for (const answer of [makeJsonResponse({ error: 'x' }, false, 500), makeJsonResponse({ data: 'x' }), makeJsonResponse(null)]) {
+        chainsAnswer = () => answer;
+        const view = render(<MssqlDashboard orgId="org-1" />);
+        await screen.findByText(/backup chains/, { selector: '.text-destructive' });
+        expect(screen.queryByText(/No backup chain yet/)).toBeNull();
+        view.unmount();
+      }
+    });
+
+    it('keeps the chains it has when a later read fails', async () => {
+      render(<MssqlDashboard orgId="org-1" />);
+      await cards();
+      chainsAnswer = () => makeJsonResponse({ error: 'x' }, false, 500);
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await screen.findByText(/backup chains \(500\)/);
+      expect(await cards()).toHaveLength(2);
+    });
+
+    it('shows the chains also when no instance is known', async () => {
+      instances = [];
+      render(<MssqlDashboard orgId="org-1" />);
+      expect(await cards()).toHaveLength(2);
+    });
+  });
+
   describe('Backup Now and the devices of the rows', () => {
     const two = [
-      mockInstances[0]!,
-      { ...mockInstances[0]!, id: 'instance-2', deviceId: 'device-2' },
-      { ...mockInstances[0]!, id: 'instance-3', deviceId: 'device-3-long-id' },
+      { ...mockInstances[0]!, deviceName: 'Server 01' },
+      { ...mockInstances[0]!, id: 'instance-2', deviceId: 'device-2', deviceName: 'srv02' },
+      // No policy names this device any more, so it is no discovery target.
+      { ...mockInstances[0]!, id: 'instance-3', deviceId: 'device-3-long-id', deviceName: 'srv03' },
+      { ...mockInstances[0]!, id: 'instance-4', deviceId: 'device-4-long-id', deviceName: null },
     ];
     let backup: () => Promise<Response>;
     let discover: () => Promise<Response>;
@@ -380,7 +498,8 @@ describe('MssqlDashboard', () => {
       expect(links).toEqual([
         ['Server 01', '/devices/device-1'],
         ['srv02', '/devices/device-2'],
-        ['Device device-3', '/devices/device-3-long-id'],
+        ['srv03', '/devices/device-3-long-id'],
+        ['Device device-4', '/devices/device-4-long-id'],
       ]);
     });
 
@@ -424,6 +543,31 @@ describe('MssqlDashboard', () => {
       expect(said).toHaveAttribute('data-tone', 'warning');
       expect(calls('/mssql/instances')).toHaveLength(2);
       expect(calls('/mssql/backup')).toHaveLength(1);
+    });
+
+    it('says that it is not known whether the backup runs when the device did not answer, with a way to the jobs', async () => {
+      backup = async () => makeJsonResponse(
+        { error: 'The device did not answer in time', code: 'command_timeout', backupJobId: 'job-1' }, false, 503,
+      );
+      render(<MssqlDashboard orgId="org-1" />);
+      await press();
+      const said = await screen.findByTestId('mssql-backup-result');
+      expect(said).toHaveAttribute('data-tone', 'warning');
+      expect(said).toHaveTextContent('whether the backup started is not known');
+      expect(said).not.toHaveTextContent(/failed|backup started for/i);
+      expect(showToast).not.toHaveBeenCalled();
+      const link = within(said).getByRole('link', { name: 'View backup jobs' });
+      expect(link).toHaveAttribute('href', '#overview');
+      window.location.hash = 'mssql';
+      fireEvent.click(link);
+      expect(window.location.hash).toBe('#overview');
+    });
+
+    it('links to the jobs only when the outcome is not known', async () => {
+      backup = async () => makeJsonResponse({ error: 'The backup helper must be updated' }, false, 409);
+      render(<MssqlDashboard orgId="org-1" />);
+      await press();
+      expect(within(await screen.findByTestId('mssql-backup-result')).queryByRole('link')).toBeNull();
     });
 
     it.each([

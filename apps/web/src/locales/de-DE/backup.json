@@ -587,6 +587,26 @@
     "actions": "Aktionen",
     "noInstancesMatchYourSearch": "Keine Instanzen entsprechen Ihrer Suche.",
     "backupChains": "Backup-Ketten",
+    "chains": {
+      "noneYet": "Noch keine Backup-Kette. Das erste vollständige Backup einer Datenbank beginnt eine.",
+      "unknownDatabase": "Datenbank nicht bekannt",
+      "health": {
+        "active": "Intakt",
+        "broken": "Unterbrochen"
+      },
+      "continuity": {
+        "missing_full_backup": "Es gibt kein vollständiges Backup, auf dem die späteren Backups aufbauen. Führen Sie ein vollständiges Backup aus, um neu zu beginnen.",
+        "database_backup_lsn_mismatch": "Außerhalb dieser Kette wurde ein vollständiges Backup erstellt, daher passt das letzte Backup nicht zum gespeicherten vollständigen Backup. Führen Sie ein vollständiges Backup aus, um neu zu beginnen."
+      },
+      "inUse": "Aktiv",
+      "notInUse": "Nicht aktiv",
+      "lastBackup": "Letztes Backup",
+      "lastFullBackup": "Letztes vollständiges Backup",
+      "notKnown": "Nicht bekannt",
+      "latestBackups": "Neueste Backups",
+      "latestBackupsLimit": "Neueste Backups, höchstens {{limit}}",
+      "noBackups": "Für diese Kette wurden keine gespeicherten Backups gefunden."
+    },
     "discover": "Entdecken",
     "database": "Datenbank",
     "recoveryModel": "Wiederherstellungsmodell",
@@ -601,6 +621,7 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "Für {{name}} kam keine Antwort, daher ist nicht bekannt, ob das Backup gestartet wurde. Die Liste wurde erneut gelesen.",
     "backupUnknownUnread": "Für {{name}} kam keine Antwort, daher ist nicht bekannt, ob das Backup gestartet wurde. Die Liste konnte nicht erneut gelesen werden.",
+    "viewBackupJobs": "Backup-Jobs anzeigen",
     "discoveryFailed": "Die SQL Server-Erkennung ist fehlgeschlagen. Versuchen Sie es erneut.",
     "discoveryUnreadable": "Die Erkennung wurde ausgeführt, aber Breeze konnte das Ergebnis des Geräts nicht lesen. Die Liste wurde nicht aktualisiert.",
     "discoveryNotStored": "Die Erkennung wurde ausgeführt, aber Breeze konnte das Ergebnis nicht speichern. Die Liste wurde nicht aktualisiert.",

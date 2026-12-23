@@ -2089,6 +2089,9 @@
     "messages": {
       "triggerScanFailed": "Impossible de déclencher le scan",
       "triggerScanQueued": "Scan mis en file d’attente pour {{name}}",
+      "triggerScanQueuedDevices": "Scan mis en file d’attente pour {{name}} sur {{count}} appareils",
+      "triggerScanQueuedDevices_one": "Scan mis en file d’attente pour {{name}} sur {{count}} appareil",
+      "triggerScanQueuedDevices_other": "Scan mis en file d’attente pour {{name}} sur {{count}} appareils",
       "scanNoneEligible": "Aucun scan n’a été lancé pour {{name}} : aucun appareil n’est admissible pour cette référence.",
       "scanUnknown": "La réponse n’indique pas si un scan a été mis en file d’attente pour {{name}}."
     },

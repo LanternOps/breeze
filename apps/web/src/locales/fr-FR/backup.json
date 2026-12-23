@@ -587,6 +587,26 @@
     "actions": "Actions",
     "noInstancesMatchYourSearch": "Aucun cas ne correspond à votre recherche.",
     "backupChains": "Chaînes de sauvegarde",
+    "chains": {
+      "noneYet": "Aucune chaîne de sauvegarde pour le moment. La première sauvegarde complète d’une base de données en démarre une.",
+      "unknownDatabase": "Base de données inconnue",
+      "health": {
+        "active": "Intacte",
+        "broken": "Rompue"
+      },
+      "continuity": {
+        "missing_full_backup": "Il n’existe aucune sauvegarde complète sur laquelle s’appuient les sauvegardes suivantes. Lancez une sauvegarde complète pour repartir.",
+        "database_backup_lsn_mismatch": "Une sauvegarde complète a été effectuée hors de cette chaîne ; la dernière sauvegarde ne correspond donc pas à la sauvegarde complète stockée. Lancez une sauvegarde complète pour repartir."
+      },
+      "inUse": "Active",
+      "notInUse": "Non active",
+      "lastBackup": "Dernière sauvegarde",
+      "lastFullBackup": "Dernière sauvegarde complète",
+      "notKnown": "Inconnu",
+      "latestBackups": "Sauvegardes les plus récentes",
+      "latestBackupsLimit": "Sauvegardes les plus récentes, {{limit}} au maximum",
+      "noBackups": "Aucune sauvegarde stockée n’a été trouvée pour cette chaîne."
+    },
     "discover": "Découvrir",
     "database": "Base de données",
     "recoveryModel": "Modèle de récupération",
@@ -601,6 +621,7 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "Aucune réponse n’est arrivée pour {{name}} ; on ignore donc si la sauvegarde a démarré. La liste a été relue.",
     "backupUnknownUnread": "Aucune réponse n’est arrivée pour {{name}} ; on ignore donc si la sauvegarde a démarré. La liste n’a pas pu être relue.",
+    "viewBackupJobs": "Voir les tâches de sauvegarde",
     "discoveryFailed": "La détection de SQL Server a échoué. Veuillez réessayer.",
     "discoveryUnreadable": "La détection a été exécutée, mais Breeze n'a pas pu lire le résultat de l'appareil. La liste n'a pas été mise à jour.",
     "discoveryNotStored": "La détection a été exécutée, mais Breeze n'a pas pu enregistrer le résultat. La liste n'a pas été mise à jour.",

@@ -2089,6 +2089,9 @@
     "messages": {
       "triggerScanFailed": "Falha ao acionar verificação",
       "triggerScanQueued": "Verificação na fila para {{name}}",
+      "triggerScanQueuedDevices": "Verificação na fila para {{name}} em {{count}} dispositivos",
+      "triggerScanQueuedDevices_one": "Verificação na fila para {{name}} em {{count}} dispositivo",
+      "triggerScanQueuedDevices_other": "Verificação na fila para {{name}} em {{count}} dispositivos",
       "scanNoneEligible": "Nenhuma verificação foi iniciada para {{name}}: nenhum dispositivo é elegível para esta linha de base.",
       "scanUnknown": "A resposta não informa se uma verificação foi colocada na fila para {{name}}."
     },
