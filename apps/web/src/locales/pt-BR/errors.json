@@ -91,5 +91,7 @@
   "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "Uma implantação de frota roda imediatamente ou em um horário definido. Uma janela de manutenção não está disponível.",
   "DEPLOYMENT_REQUEST_ID_REUSED": "Esta solicitação já foi usada para outro pacote ou remetente. Inicie uma nova implantação.",
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Esta solicitação ainda está em andamento. Aguarde um instante e envie novamente.",
-  "FLEET_DEPLOYMENT_NOT_CREATED": "Nenhuma organização recebeu uma implantação. Envie a solicitação novamente para tentar de novo."
+  "FLEET_DEPLOYMENT_NOT_CREATED": "Nenhuma organização recebeu uma implantação. Envie a solicitação novamente para tentar de novo.",
+  "PARTNER_MEMBER_USE_MOVE": "Esta pessoa já está na sua equipe. Use Mover para organização.",
+  "MEMBER_OF_ANOTHER_ORG": "Esta pessoa já é membro de outra organização sua."
 }
