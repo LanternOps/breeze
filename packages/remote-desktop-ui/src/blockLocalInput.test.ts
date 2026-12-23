@@ -76,3 +76,8 @@ describe('block local input state', () => {
     expect(blockLocalInputTimedOut(answered, ENGLISH)).toBe(answered);
   });
 });
+
+it('a blank reason of the agent counts as none', () => {
+  const result = parseBlockLocalInputResult({ type: 'block_local_input_result', supported: true, blocked: false, ok: false, error: '  ' });
+  expect(result?.error).toBeUndefined();
+});
