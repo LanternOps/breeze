@@ -21,12 +21,14 @@
  *
  * Sized against real agent-ws traffic: heartbeat ping/pong (one pair roughly
  * every `AGENT_PING_INTERVAL_MS`, tens of seconds), command results (one frame
- * per command, not a stream), and the WS-fallback desktop/terminal streams —
- * the highest-rate legitimate traffic on this socket, capped at
- * `agent/internal/remote/desktop/ws_stream.go`'s `MaxFPS` (1-30, default 15).
- * The refill rate and burst capacity below sit comfortably above a 30fps
- * video stream plus concurrent terminal output, so a healthy agent — even one
- * running a live remote session — never trips this budget.
+ * per command, not a stream), the WS-fallback desktop/terminal streams, capped
+ * at `agent/internal/remote/desktop/ws_stream.go`'s `MaxFPS` (1-30, default
+ * 15), and tunnel data (VNC, network proxy). The general refill rate and burst
+ * capacity below sit comfortably above a 30fps video stream plus concurrent
+ * terminal output. Tunnel data is not in that sum: it is a byte stream whose
+ * pieces can be tiny and many, far above any other traffic here, so the data
+ * of a tunnel the agent owns has limits of its own — see
+ * `checkAgentWsTunnelBudget`.
  */
 
 const DECIMAL_INT = /^[+-]?\d+(?:\.\d+)?$/;
@@ -201,4 +203,137 @@ export function getAgentWsMessageBudgetMetrics(): { throttled: number; closed: n
 export function __resetAgentWsMessageBudgetMetricsForTest(): void {
   totalThrottledMessages = 0;
   totalClosedConnections = 0;
+}
+
+/**
+ * Tunnel data (`[0x03][36-byte tunnel id][data]`): one lane per tunnel and
+ * socket, which counts messages and bytes.
+ *
+ * A tunnel carries a byte stream, and one with a gap is of no use. So nothing
+ * is ever dropped in the middle: over the limit the tunnel ENDS (verdict
+ * 'end', given once), and the agent's connection stays.
+ *
+ * The numbers are for agents that send one message per read from the target.
+ * Such reads can be tens of bytes, and a screen update is hundreds or thousands
+ * of them within a few milliseconds:
+ * - 10,000 messages at once hold several such updates in a row; 4,000 a second
+ *   is their steady rate. Agents that join their reads need a small part of it.
+ * - 64 MB at once is two uncompressed 4K screens (33 MB each); 32 MB a second
+ *   is one such screen every second, or a link of about 270 Mbit/s kept full.
+ */
+const TUNNEL_MESSAGE_CAPACITY = envInt('AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY', 10_000);
+const TUNNEL_MESSAGE_REFILL_PER_SECOND = envInt('AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND', 4_000);
+const TUNNEL_BYTE_CAPACITY = envInt('AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY', 64 * 1024 * 1024);
+const TUNNEL_BYTE_REFILL_PER_SECOND = envInt('AGENT_WS_TUNNEL_BYTE_BUDGET_REFILL_PER_SECOND', 32 * 1024 * 1024);
+
+/**
+ * After a tunnel ended, whatever the reason, its agent goes on sending until it
+ * hears of it. For this long, and up to one burst of the lane, such frames are
+ * dropped without counting against the connection.
+ */
+const TUNNEL_LATE_FRAMES_MS = 10_000;
+/** A lane not used for this long is full again, so it can be forgotten. */
+const TUNNEL_LANE_IDLE_MS = 60_000;
+
+const TUNNEL_FRAME_TYPE = 0x03;
+const TUNNEL_FRAME_HEADER_BYTES = 37;
+
+interface TunnelLane {
+  messages: number;
+  bytes: number;
+  lastFrameAt: number;
+  /** It went over its limit. Nothing of this tunnel is relayed any more. */
+  ended: boolean;
+  /** Since when, and how much, came after the tunnel's end. */
+  lateSince: number | null;
+  lateMessages: number;
+  lateBytes: number;
+}
+
+const TUNNEL_LANES = new WeakMap<object, Map<string, TunnelLane>>();
+
+export interface AgentWsTunnelFrame {
+  tunnelId: string;
+  /** Length of the whole frame. */
+  bytes: number;
+}
+
+/** The tunnel a raw frame is for, or null when it is not tunnel data. */
+export function readTunnelFrame(data: unknown): AgentWsTunnelFrame | null {
+  const buf = Buffer.isBuffer(data) ? data : data instanceof ArrayBuffer ? Buffer.from(data) : null;
+  if (!buf || buf.length <= TUNNEL_FRAME_HEADER_BYTES || buf[0] !== TUNNEL_FRAME_TYPE) return null;
+  return { tunnelId: buf.toString('utf8', 1, TUNNEL_FRAME_HEADER_BYTES), bytes: buf.length };
+}
+
+/**
+ * The verdict for a frame of tunnel data. `owned` is whether the agent owns the
+ * tunnel now. A frame of a tunnel it does not own is general traffic, except
+ * for a short time after a tunnel it used on this socket has ended.
+ *
+ * On top of the general verdicts: 'end' — the tunnel is over its limit, end it
+ * (returned once per tunnel); 'late' — drop the frame, it is no abuse.
+ */
+export function checkAgentWsTunnelBudget(
+  socketKey: object,
+  agentId: string,
+  frame: AgentWsTunnelFrame,
+  owned: boolean,
+  now: number = Date.now(),
+): AgentWsMessageBudgetVerdict | 'end' | 'late' {
+  let lanes = TUNNEL_LANES.get(socketKey);
+  let lane = lanes?.get(frame.tunnelId);
+
+  if (owned && !lane?.ended) {
+    if (!lanes) TUNNEL_LANES.set(socketKey, lanes = new Map());
+    if (!lane) {
+      forgetIdleTunnelLanes(lanes, now);
+      lane = {
+        messages: TUNNEL_MESSAGE_CAPACITY,
+        bytes: TUNNEL_BYTE_CAPACITY,
+        lastFrameAt: now,
+        ended: false,
+        lateSince: null,
+        lateMessages: 0,
+        lateBytes: 0,
+      };
+      lanes.set(frame.tunnelId, lane);
+    }
+    const seconds = Math.max(0, now - lane.lastFrameAt) / 1000;
+    lane.messages = Math.min(TUNNEL_MESSAGE_CAPACITY, lane.messages + seconds * TUNNEL_MESSAGE_REFILL_PER_SECOND);
+    lane.bytes = Math.min(TUNNEL_BYTE_CAPACITY, lane.bytes + seconds * TUNNEL_BYTE_REFILL_PER_SECOND);
+    lane.lastFrameAt = now;
+    if (lane.messages >= 1 && lane.bytes >= frame.bytes) {
+      lane.messages -= 1;
+      lane.bytes -= frame.bytes;
+      return 'allow';
+    }
+    lane.ended = true;
+    lane.lateSince = now;
+    console.warn(
+      `[AgentWs] Tunnel ${frame.tunnelId.slice(0, 12)} of agent ${agentId} is over its `
+      + `${lane.messages < 1 ? 'message' : 'byte'} limit; ending it`,
+    );
+    return 'end';
+  }
+
+  if (lane && isLateTunnelFrame(lane, frame.bytes, now)) return 'late';
+  const verdict = checkAgentWsMessageBudget(socketKey, agentId, now);
+  // Until its end is through, the tunnel still counts as owned: what is let
+  // through here must not be relayed after the gap.
+  return verdict === 'allow' && lane?.ended ? 'late' : verdict;
+}
+
+function isLateTunnelFrame(lane: TunnelLane, bytes: number, now: number): boolean {
+  lane.lateSince ??= now;
+  lane.lateMessages += 1;
+  lane.lateBytes += bytes;
+  return now - lane.lateSince < TUNNEL_LATE_FRAMES_MS
+    && lane.lateMessages <= TUNNEL_MESSAGE_CAPACITY
+    && lane.lateBytes <= TUNNEL_BYTE_CAPACITY;
+}
+
+function forgetIdleTunnelLanes(lanes: Map<string, TunnelLane>, now: number): void {
+  for (const [tunnelId, lane] of lanes) {
+    if (!lane.ended && now - lane.lastFrameAt >= TUNNEL_LANE_IDLE_MS) lanes.delete(tunnelId);
+  }
 }

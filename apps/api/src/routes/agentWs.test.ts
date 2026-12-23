@@ -273,6 +273,7 @@ vi.mock('./tunnelWs', () => ({
   registerTunnelOwnership: vi.fn(),
 }));
 
+vi.mock('../services/remoteSessionTeardown', () => ({ teardownDisconnectedTunnels: vi.fn(async () => {}) }));
 vi.mock('./agentMoveTeardown', () => ({ agentSocketEnded: vi.fn(), endRemoteSessionsOnAgentMove: vi.fn() }));
 vi.mock('../services/agentReconnectGrace', () => ({ agentReconnectedHere: vi.fn(), agentOnlineWriteSettled: vi.fn() }));
 vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStopUntilTaken: vi.fn(), noteAgentStopAnswer: vi.fn(() => false) }));
@@ -603,7 +604,8 @@ import {
 } from './terminalWs';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { createAuditLogAsync } from '../services/auditService';
-import { registerTunnelOwnership } from './tunnelWs';
+import { handleTunnelDataFromAgent, isTunnelOwnedByAgent, registerTunnelOwnership } from './tunnelWs';
+import { teardownDisconnectedTunnels } from '../services/remoteSessionTeardown';
 import {
   noteTunnelAgentDisconnected,
   noteTunnelAgentReconnected,
@@ -9990,6 +9992,115 @@ describe('message-rate budget — terminal-state exemption and drop signalling',
       .filter((frame) => frame.type === 'error' && frame.code === 'MESSAGE_RATE_BUDGET_EXCEEDED');
     expect(errorFrames).toHaveLength(1);
     expect(errorFrames[0].messageType).toBe('update_status');
+  });
+});
+
+// Tunnel data is a byte stream: it has a lane of its own, and one that is over
+// its limit ends instead of getting a gap (#15164).
+describe('message-rate budget — tunnel data', () => {
+  const TUNNEL_A = '44444444-4444-4444-8444-444444444444';
+  const TUNNEL_B = '55555555-5555-4555-8555-555555555555';
+  const agent = { deviceId: 'device-tunnel', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-tunnel', partnerId: 'partner-tunnel' };
+  const tunnelFrame = (tunnelId: string, n: number) => ({
+    data: Buffer.concat([Buffer.from([0x03]), Buffer.from(tunnelId), Buffer.from(String(n))]),
+  });
+  const relayed = (tunnelId: string) => vi.mocked(handleTunnelDataFromAgent).mock.calls
+    .filter(([id]) => id === tunnelId).map(([, data]) => Number(Buffer.from(data).toString()));
+  const upTo = (n: number) => Array.from({ length: n }, (_, i) => i);
+  let rowSet: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(handleTunnelDataFromAgent).mockReset();
+    vi.mocked(teardownDisconnectedTunnels).mockReset().mockResolvedValue(undefined);
+    vi.mocked(isTunnelOwnedByAgent).mockReset().mockReturnValue(true);
+    rowSet = vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(async () => [{ id: TUNNEL_A, deviceId: 'device-tunnel' }]) })) }));
+  });
+
+  afterEach(() => {
+    vi.mocked(isTunnelOwnedByAgent).mockReset().mockReturnValue(true);
+    vi.mocked(console.warn).mockRestore();
+    vi.useRealTimers();
+  });
+
+  /** An agent whose tunnel row updates are recorded from now on. */
+  async function tunnelAgent(agentId: string) {
+    const connected = await connectedAgent(agentId, agent);
+    vi.mocked(db.update).mockReturnValue({ set: rowSet } as never);
+    connected.ws.close.mockClear();
+    return connected;
+  }
+
+  it('relays 5,000 small frames in 50 ms, all of them and in order', async () => {
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-1');
+    const sent: Promise<unknown>[] = [];
+    for (let i = 0; i < 5_000; i += 1) {
+      if (i % 100 === 0) vi.advanceTimersByTime(1);
+      sent.push(handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never));
+    }
+    await Promise.all(sent);
+    expect(relayed(TUNNEL_A)).toEqual(upTo(5_000));
+    expect(ws.close).not.toHaveBeenCalled();
+    expect(teardownDisconnectedTunnels).not.toHaveBeenCalled();
+  });
+
+  it('over the limit ends that tunnel once, with its reason, and keeps the connection', async () => {
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-2');
+    await Promise.all(upTo(11_000).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never)));
+    await Promise.all(upTo(50).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_B, i) as never, ws as never)));
+
+    expect(relayed(TUNNEL_A)).toEqual(upTo(10_000)); // whole up to the end, and nothing after it
+    expect(relayed(TUNNEL_B)).toEqual(upTo(50));
+    expect(rowSet).toHaveBeenCalledExactlyOnceWith({
+      status: 'disconnected',
+      endedAt: expect.any(Date),
+      errorMessage: 'The device sent more data than the server accepts for one session. Start the session again.',
+    });
+    expect(teardownDisconnectedTunnels).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ id: TUNNEL_A, deviceId: 'device-tunnel' }),
+    ]);
+    // The reason is on the row before the teardown closes the viewer.
+    expect(rowSet.mock.invocationCallOrder[0]!)
+      .toBeLessThan(vi.mocked(teardownDisconnectedTunnels).mock.invocationCallOrder[0]!);
+    expect(ws.close).not.toHaveBeenCalled();
+  });
+
+  it('still ends the tunnel for viewer and agent when its row cannot be written', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-3');
+    vi.mocked(db.update).mockImplementation(() => { throw new Error('no database'); });
+    await Promise.all(upTo(10_001).map((i) => handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never)));
+    expect(teardownDisconnectedTunnels).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(TUNNEL_A), expect.any(Error));
+    error.mockRestore();
+  });
+
+  it('counts frames for a tunnel of another agent in the general lane', async () => {
+    vi.mocked(isTunnelOwnedByAgent).mockImplementation((id) => id === TUNNEL_A);
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-4');
+    for (let i = 0; i < 499; i += 1) await handlers.onMessage(tunnelFrame(TUNNEL_B, i) as never, ws as never);
+    expect(ws.close).not.toHaveBeenCalled();
+    await handlers.onMessage(tunnelFrame(TUNNEL_A, 0) as never, ws as never);
+    await handlers.onMessage(tunnelFrame(TUNNEL_B, 0) as never, ws as never);
+    expect(ws.close).toHaveBeenCalledWith(1008, 'Message rate budget exceeded');
+    expect(relayed(TUNNEL_B)).toEqual([]);
+    expect(relayed(TUNNEL_A)).toEqual([0]);
+  });
+
+  it('late frames of a tunnel that has ended are dropped, and the connection stays', async () => {
+    const { handlers, ws } = await tunnelAgent('agent-tunnel-5');
+    await handlers.onMessage(tunnelFrame(TUNNEL_A, 0) as never, ws as never);
+    vi.mocked(isTunnelOwnedByAgent).mockReturnValue(false); // the viewer closed it
+    for (let i = 1; i < 2_000; i += 1) await handlers.onMessage(tunnelFrame(TUNNEL_A, i) as never, ws as never);
+    expect(ws.close).not.toHaveBeenCalled();
+    expect(relayed(TUNNEL_A)).toEqual([0]);
+    // The general lane was not touched: a desktop frame still gets through.
+    vi.mocked(handleDesktopFrame).mockClear();
+    vi.mocked(isDesktopSessionOwnedByAgent).mockReturnValue(true);
+    const desktop = Buffer.concat([Buffer.from([0x02]), Buffer.from(TUNNEL_B), Buffer.from('jpeg')]);
+    for (let i = 0; i < 301; i += 1) await handlers.onMessage({ data: desktop } as never, ws as never);
+    expect(handleDesktopFrame).toHaveBeenCalledTimes(300); // and has its old limit
   });
 });
 

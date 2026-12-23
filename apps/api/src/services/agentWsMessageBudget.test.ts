@@ -212,3 +212,184 @@ describe('checkAgentWsMessageBudget', () => {
     });
   });
 });
+
+describe('checkAgentWsTunnelBudget', () => {
+  const originalEnv = { ...process.env };
+  const TUNNEL_A = '44444444-4444-4444-8444-444444444444';
+  const TUNNEL_B = '55555555-5555-4555-8555-555555555555';
+  const frame = (tunnelId: string, bytes = 77) => ({ tunnelId, bytes });
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env = { ...originalEnv };
+    for (const name of Object.keys(process.env)) {
+      if (/^AGENT_WS_.*BUDGET/.test(name)) delete process.env[name];
+    }
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.env = { ...originalEnv };
+  });
+
+  it('reads the tunnel of a frame from its first byte and its length', async () => {
+    const { readTunnelFrame } = await import('./agentWsMessageBudget');
+    const data = Buffer.concat([Buffer.from([0x03]), Buffer.from(TUNNEL_A), Buffer.from('x')]);
+    const asArrayBuffer = new Uint8Array(data).buffer;
+    expect(readTunnelFrame(data)).toEqual({ tunnelId: TUNNEL_A, bytes: 38 });
+    expect(readTunnelFrame(asArrayBuffer)).toEqual({ tunnelId: TUNNEL_A, bytes: 38 });
+    expect(readTunnelFrame(data.subarray(0, 37))).toBeNull(); // no data in it
+    const desktop = Buffer.from(data);
+    desktop[0] = 0x02;
+    expect(readTunnelFrame(desktop)).toBeNull();
+    expect(readTunnelFrame('{"type":"heartbeat"}')).toBeNull();
+    expect(readTunnelFrame(Buffer.alloc(0))).toBeNull();
+  });
+
+  it('takes 10,000 messages at once and 4,000 a second, then ends the tunnel once', async () => {
+    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const socket = {};
+    let now = 1_000_000;
+    for (let i = 0; i < 10_000; i += 1) expect(check(socket, 'a', frame(TUNNEL_A), true, now)).toBe('allow');
+    now += 1000;
+    for (let i = 0; i < 4_000; i += 1) expect(check(socket, 'a', frame(TUNNEL_A), true, now)).toBe('allow');
+    expect(check(socket, 'a', frame(TUNNEL_A), true, now)).toBe('end');
+    // Also when the lane would have room again, and the tunnel still counts as owned.
+    now += 5000;
+    expect(check(socket, 'a', frame(TUNNEL_A), true, now)).toBe('late');
+  });
+
+  it('takes 64 MB at once and 32 MB a second', async () => {
+    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const MB = 1024 * 1024;
+    const socket = {};
+    for (let i = 0; i < 128; i += 1) expect(check(socket, 'a', frame(TUNNEL_A, MB / 2), true, 0)).toBe('allow');
+    for (let i = 0; i < 64; i += 1) expect(check(socket, 'a', frame(TUNNEL_A, MB / 2), true, 1000)).toBe('allow');
+    expect(check(socket, 'a', frame(TUNNEL_A, 77), true, 1000)).toBe('end');
+  });
+
+  it('reads each number from its environment variable', async () => {
+    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY = '3';
+    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND = '1';
+    process.env.AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY = '1000';
+    process.env.AGENT_WS_TUNNEL_BYTE_BUDGET_REFILL_PER_SECOND = '100';
+    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const byCount = {};
+    for (let i = 0; i < 3; i += 1) expect(check(byCount, 'a', frame(TUNNEL_A, 100), true, 0)).toBe('allow');
+    expect(check(byCount, 'a', frame(TUNNEL_A, 100), true, 1000)).toBe('allow');
+    expect(check(byCount, 'a', frame(TUNNEL_A, 100), true, 1000)).toBe('end');
+    const bySize = {};
+    expect(check(bySize, 'a', frame(TUNNEL_A, 1000), true, 0)).toBe('allow');
+    expect(check(bySize, 'a', frame(TUNNEL_A, 100), true, 1000)).toBe('allow');
+    expect(check(bySize, 'a', frame(TUNNEL_A, 100), true, 1000)).toBe('end');
+  });
+
+  it('does not spend the general budget, nor does the general budget hold it up', async () => {
+    const { checkAgentWsTunnelBudget, checkAgentWsMessageBudget } = await import('./agentWsMessageBudget');
+    const socket = {};
+    for (let i = 0; i < 5_000; i += 1) checkAgentWsTunnelBudget(socket, 'a', frame(TUNNEL_A), true, 0);
+    for (let i = 0; i < 300; i += 1) expect(checkAgentWsMessageBudget(socket, 'a', 0)).toBe('allow');
+    expect(checkAgentWsMessageBudget(socket, 'a', 0)).toBe('drop');
+    expect(checkAgentWsTunnelBudget(socket, 'a', frame(TUNNEL_A), true, 0)).toBe('allow');
+  });
+
+  it('counts a tunnel the agent does not own in the general lane, up to the close', async () => {
+    const { checkAgentWsTunnelBudget: check, checkAgentWsMessageBudget } = await import('./agentWsMessageBudget');
+    const socket = {};
+    for (let i = 0; i < 300; i += 1) expect(check(socket, 'a', frame(TUNNEL_A), false, 0)).toBe('allow');
+    expect(checkAgentWsMessageBudget(socket, 'a', 0)).toBe('drop');
+    for (let i = 0; i < 198; i += 1) expect(check(socket, 'a', frame(TUNNEL_A), false, 0)).toBe('drop');
+    expect(check(socket, 'a', frame(TUNNEL_A), false, 0)).toBe('close');
+  });
+
+  it('gives each tunnel of an agent its own lane', async () => {
+    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY = '2';
+    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND = '0';
+    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const socket = {};
+    expect([1, 2, 3].map(() => check(socket, 'a', frame(TUNNEL_A), true, 0))).toEqual(['allow', 'allow', 'end']);
+    expect([1, 2, 3].map(() => check(socket, 'a', frame(TUNNEL_B), true, 0))).toEqual(['allow', 'allow', 'end']);
+  });
+
+  it.each([
+    ['ended for its limit', true],
+    ['ended in any other way', false],
+  ])('late frames of a tunnel that %s do not count for 10 s, then they do', async (_name, overLimit) => {
+    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY = '1000';
+    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND = '0';
+    const { checkAgentWsTunnelBudget: check, checkAgentWsMessageBudget } = await import('./agentWsMessageBudget');
+    const socket = {};
+    const before = overLimit ? 1001 : 1;
+    let verdict = '';
+    for (let i = 0; i < before; i += 1) verdict = check(socket, 'a', frame(TUNNEL_A), true, 0);
+    expect(verdict).toBe(overLimit ? 'end' : 'allow');
+
+    for (let i = 0; i < 900; i += 1) expect(check(socket, 'a', frame(TUNNEL_A), false, i * 11)).toBe('late');
+    // None of them was charged to the general lane.
+    for (let i = 0; i < 300; i += 1) expect(checkAgentWsMessageBudget(socket, 'a', 9_900)).toBe('allow');
+    // An agent that does not stop is general traffic again, and loses its connection.
+    const after = new Set<string>();
+    for (let i = 0; i < 200; i += 1) after.add(check(socket, 'a', frame(TUNNEL_A), false, 10_000));
+    expect(after).toEqual(overLimit ? new Set(['late', 'drop']) : new Set(['allow', 'drop']));
+    for (let i = 0; i < 10; i += 1) after.add(check(socket, 'a', frame(TUNNEL_A), false, 10_000));
+    expect(after).toContain('close');
+  });
+
+  it('bounds the late frames by count and by size as well', async () => {
+    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY = '5';
+    process.env.AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY = '1000';
+    process.env.AGENT_WS_MESSAGE_BUDGET_CAPACITY = '0';
+    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const byCount = {};
+    check(byCount, 'a', frame(TUNNEL_A), true, 0);
+    expect(Array.from({ length: 6 }, () => check(byCount, 'a', frame(TUNNEL_A), false, 1)))
+      .toEqual(['late', 'late', 'late', 'late', 'late', 'drop']);
+    const bySize = {};
+    check(bySize, 'a', frame(TUNNEL_A), true, 0);
+    expect(Array.from({ length: 3 }, () => check(bySize, 'a', frame(TUNNEL_A, 500), false, 1)))
+      .toEqual(['late', 'late', 'drop']);
+  });
+
+  it('never lets data through after the gap while the end of the tunnel is not through', async () => {
+    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY = '1';
+    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const socket = {};
+    check(socket, 'a', frame(TUNNEL_A), true, 0);
+    expect(check(socket, 'a', frame(TUNNEL_A), true, 0)).toBe('end');
+    for (const now of [1, 9_999, 10_000, 70_000, 3_600_000]) {
+      expect(check(socket, 'a', frame(TUNNEL_A), true, now)).toBe('late');
+      check(socket, 'a', frame(`other-tunnel-${now}`), true, now); // a new lane: idle ones are forgotten
+    }
+  });
+
+  it('forgets the lanes that are idle for a minute when another tunnel starts', async () => {
+    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const socket = {};
+    check(socket, 'a', frame(TUNNEL_A), true, 0);
+    check(socket, 'a', frame(TUNNEL_B), true, 59_999);
+    expect(check(socket, 'a', frame(TUNNEL_A), false, 59_999)).toBe('late'); // still known
+    check(socket, 'a', frame('third-tunnel'), true, 60_000);
+    expect(check(socket, 'a', frame(TUNNEL_A), false, 60_000)).toBe('allow'); // general traffic
+  });
+
+  it('leaves the numbers of the other lanes as they were', async () => {
+    const { checkAgentWsMessageBudget } = await import('./agentWsMessageBudget');
+    const measure = (kind: 'general' | 'command_result' | 'update_status') => {
+      const socket = {};
+      const allowed = (now: number) => {
+        let n = 0;
+        while (checkAgentWsMessageBudget(socket, 'a', now, kind) === 'allow') n += 1;
+        return n;
+      };
+      const burst = allowed(0);
+      const perSecond = allowed(1000);
+      let dropsToClose = 1;
+      while (checkAgentWsMessageBudget(socket, 'a', 1000, kind) === 'drop') dropsToClose += 1;
+      return { burst, perSecond, dropsToClose: dropsToClose + 1 };
+    };
+    expect(measure('general')).toEqual({ burst: 300, perSecond: 60, dropsToClose: 200 });
+    expect(measure('command_result')).toEqual({ burst: 600, perSecond: 120, dropsToClose: 200 });
+    expect(measure('update_status')).toEqual({ burst: 300, perSecond: 60, dropsToClose: 200 });
+  });
+});
