@@ -67,7 +67,7 @@ func TestSubmitRacingShutdown(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			for round := 0; round < rounds; round++ {
+			for round := range rounds {
 				p := New(2, 4)
 
 				var ran, accepted [submitters * perWorker]atomic.Bool
@@ -78,27 +78,23 @@ func TestSubmitRacingShutdown(t *testing.T) {
 				var once sync.Once
 				var submitting, stopping sync.WaitGroup
 
-				for s := 0; s < submitters; s++ {
-					submitting.Add(1)
-					go func() {
-						defer submitting.Done()
+				for s := range submitters {
+					submitting.Go(func() {
 						<-start
-						for i := 0; i < perWorker; i++ {
+						for i := range perWorker {
 							id := s*perWorker + i
 							if p.Submit(func() { ran[id].Store(true) }) {
 								accepted[id].Store(true)
 								once.Do(func() { close(firstAccepted) })
 							}
 						}
-					}()
+					})
 				}
 				for _, stopper := range tc.stoppers {
-					stopping.Add(1)
-					go func() {
-						defer stopping.Done()
+					stopping.Go(func() {
 						<-firstAccepted
 						stopper(p)
-					}()
+					})
 				}
 
 				close(start)
@@ -132,7 +128,7 @@ func TestUnhurriedDrainWaitsForRacingSubmit(t *testing.T) {
 		submitters = 8
 		perWorker  = 20
 	)
-	for round := 0; round < rounds; round++ {
+	for round := range rounds {
 		p := New(2, 4)
 		var ran atomic.Int32
 		var accepted atomic.Int32
@@ -140,18 +136,16 @@ func TestUnhurriedDrainWaitsForRacingSubmit(t *testing.T) {
 		firstAccepted := make(chan struct{})
 		var once sync.Once
 		var submitting sync.WaitGroup
-		for s := 0; s < submitters; s++ {
-			submitting.Add(1)
-			go func() {
-				defer submitting.Done()
+		for range submitters {
+			submitting.Go(func() {
 				<-start
-				for i := 0; i < perWorker; i++ {
+				for range perWorker {
 					if p.Submit(func() { ran.Add(1) }) {
 						accepted.Add(1)
 						once.Do(func() { close(firstAccepted) })
 					}
 				}
-			}()
+			})
 		}
 
 		close(start)
