@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/rtcp"
@@ -835,6 +836,33 @@ const pliInterval = 500 * time.Millisecond
 type pliLimiter struct {
 	last time.Time
 	enc  *VideoEncoder
+	// idleAt is when a PLI/FIR from the viewer's idle timer was last answered.
+	idleAt time.Time
+}
+
+const (
+	// A viewer that gets no frame for about 3 s sends a PLI by itself (Chrome,
+	// Firefox). A PLI/FIR this long after the last sample is taken for that.
+	idlePictureLoss = 2500 * time.Millisecond
+	// idleAnswerEvery is the least time between two answers to it.
+	idleAnswerEvery = 30 * time.Second
+)
+
+// answersIdle decides about a PLI/FIR from the viewer's idle timer. Each answer
+// starts that timer again, so answering all of them would send a keyframe every
+// few seconds for as long as the screen is still. Only the first one of a still
+// period is answered (the last frame before it may have been lost), and none
+// within idleAnswerEvery of the last such answer. Others are dropped: a viewer
+// that did miss something asks again as soon as it gets the next frame.
+func (l *pliLimiter) answersIdle(now time.Time, answered *atomic.Bool) bool {
+	if !l.idleAt.IsZero() && now.Sub(l.idleAt) < idleAnswerEvery {
+		return false
+	}
+	if !answered.CompareAndSwap(false, true) {
+		return false
+	}
+	l.idleAt = now
+	return true
 }
 
 // due returns when a PLI/FIR that arrived at now may be answered: at once for
@@ -850,12 +878,18 @@ func (l *pliLimiter) due(now time.Time, enc *VideoEncoder) time.Time {
 	return now
 }
 
-// answerPictureLoss asks for a fresh picture for each PLI/FIR in pkts.
+// answerPictureLoss asks for a fresh picture for each PLI/FIR in pkts, except
+// those that only tell that the screen is still.
 func (s *Session) answerPictureLoss(pkts []rtcp.Packet, pli *pliLimiter) {
 	for _, p := range pkts {
 		switch p.(type) {
 		case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
-			s.requestFreshFrame(pli.due(time.Now(), s.encoder.Load()))
+			now := time.Now()
+			if last := s.lastSampleNanos.Load(); last != 0 && now.Sub(time.Unix(0, last)) >= idlePictureLoss &&
+				!pli.answersIdle(now, &s.idleAnswered) {
+				continue
+			}
+			s.requestFreshFrame(pli.due(now, s.encoder.Load()))
 		}
 	}
 }

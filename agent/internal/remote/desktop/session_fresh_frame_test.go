@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"image"
@@ -24,6 +25,7 @@ type sentFrame struct {
 	at  time.Time
 	key bool
 	px  byte // first pixel byte of the encoded picture
+	n   int  // bytes
 }
 
 func (f sentFrame) String() string {
@@ -43,7 +45,17 @@ func (k *frameSink) WriteRTP(h *rtp.Header, payload []byte) (int, error) {
 	if k.fail {
 		return 0, errors.New("stream closed")
 	}
-	k.frames = append(k.frames, sentFrame{at: time.Now(), key: payload[0]&0x1f == 5, px: payload[1]})
+	nal, px := payload[0], payload[1]
+	if nal&0x1f == 28 { // FU-A: one frame in several packets
+		if payload[1]&0x80 == 0 {
+			if n := len(k.frames); n > 0 {
+				k.frames[n-1].n += len(payload)
+			}
+			return len(payload), nil
+		}
+		nal, px = payload[1], payload[2]
+	}
+	k.frames = append(k.frames, sentFrame{at: time.Now(), key: nal&0x1f == 5, px: px, n: len(payload)})
 	return len(payload), nil
 }
 func (k *frameSink) Write(b []byte) (int, error) { return len(b), nil }
@@ -87,6 +99,7 @@ type fakeScreen struct {
 	dirty     bool // DXGI: there is a picture that was not delivered yet
 	tight     bool
 	noRepaint bool // DXGI: a desktop without windows, a repaint changes nothing
+	slow      time.Duration
 	dead      bool
 	busy      bool
 	closed    int
@@ -108,7 +121,10 @@ func (c *fakeScreen) picture() *image.RGBA {
 }
 func (c *fakeScreen) Capture() (*image.RGBA, error) {
 	c.set(func() { c.busy = true })
-	time.Sleep(time.Millisecond)
+	c.mu.Lock()
+	slow := c.slow
+	c.mu.Unlock()
+	time.Sleep(time.Millisecond + slow)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.busy = false
@@ -197,11 +213,16 @@ type fakeH264 struct {
 	device  uintptr
 	setDims int
 	queue   [][]byte
+	keySize int // bytes of a keyframe, if not 0
+	encodes int
+	last    byte // the picture given in last, 0 for none
 }
 
 func (e *fakeH264) encode(px byte) ([]byte, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.last = px
+	e.encodes++
 	if e.stalled {
 		return nil, nil
 	}
@@ -214,7 +235,11 @@ func (e *fakeH264) encode(px byte) ([]byte, error) {
 	if e.key {
 		nal, e.key = 0x65, false
 	}
-	e.queue = append(e.queue, []byte{0, 0, 0, 1, nal, px, px, px})
+	pic := []byte{0, 0, 0, 1, nal, px, px, px}
+	if nal == 0x65 && e.keySize > len(pic) {
+		pic = append(pic, bytes.Repeat([]byte{px | 0x80}, e.keySize-len(pic))...)
+	}
+	e.queue = append(e.queue, pic)
 	if len(e.queue) <= e.hold {
 		return nil, nil
 	}
@@ -319,19 +344,9 @@ func newFreshRig(t *testing.T, kind loopKind) *freshRig {
 	return r
 }
 
-func screenOf(c ScreenCapturer) *fakeScreen {
-	switch c := c.(type) {
-	case *fakeScreen:
-		return c
-	case fakeDXGI:
-		return c.fakeScreen
-	case fakeGPU:
-		return c.fakeScreen
-	case fakeLatest:
-		return c.fakeScreen
-	}
-	panic("not a fake screen")
-}
+func (c *fakeScreen) screen() *fakeScreen { return c }
+
+func screenOf(c ScreenCapturer) *fakeScreen { return c.(interface{ screen() *fakeScreen }).screen() }
 
 // start runs the loop on a still screen until the first pictures are out and
 // the idle tracking of the DXGI loop has settled.

@@ -171,7 +171,11 @@ type Session struct {
 	// monitorSwitchedAt (unix nanos, 0 = never) is when monitor_switched was
 	// last sent for a monitor switch. The re-sends count from it.
 	monitorSwitchedAt atomic.Int64
-	// fresh is the capture goroutine's side of both.
+	// idleAnswered: a PLI/FIR from the viewer's idle timer was answered in this
+	// still period. The RTCP reader sets it (answerPictureLoss), a frame that
+	// shows a change clears it.
+	idleAnswered atomic.Bool
+	// fresh is the capture goroutine's side of them.
 	fresh freshFrames
 
 	// gpuEncodeErrors tracks consecutive GPU encode failures. The GPU path
@@ -760,6 +764,7 @@ func (s *Session) doCleanup() {
 			s.cursorDC.Close()
 		}
 		s.clearCachedEncodedFrame()
+		s.dropKeptFrame() // the capture loop has ended
 		if enc := s.encoder.Load(); enc != nil {
 			enc.Close()
 		}
