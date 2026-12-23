@@ -609,7 +609,12 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "yok",
-        "notAvailableYetOnlyReports": "Henüz kullanılamıyor, yalnızca raporlar."
+        "notAvailableYetOnlyReports": "Henüz kullanılamıyor, yalnızca raporlar.",
+        "anyVersion": "Herhangi bir sürüm",
+        "ruleValueRequired": "Bir değer girin. Değer olmadan bu kural her cihazda başarısız olur.",
+        "ruleVersionRequired": "Bir sürüm girin veya “Herhangi bir sürüm” seçeneğini belirleyin.",
+        "ruleNumberRequired": "0’dan büyük bir sayı girin. Sayı olmadan bu kural her cihazda başarısız olur.",
+        "rulesIncomplete": "Kaydedilmedi: Bir kuralda gerekli bir bilgi eksik ve kural yalnızca başarısız olabilir. İşaretli alanları doldurun."
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Kaldırılan cihazları kalıcı olarak sil",

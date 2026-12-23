@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import {
   ClipboardCheck,
   Plus,
@@ -16,6 +16,11 @@ import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useFeatureReadOnly } from "./featureEditing";
+import {
+  complianceRuleProblems,
+  shownVersionOperator,
+  type RuleProblem,
+} from "./complianceRuleProblems";
 import FeatureDirtyBridge from "./FeatureDirtyBridge";
 import RemediationScriptPicker, {
   type SelectedScript,
@@ -58,6 +63,9 @@ type ComplianceRule = {
   versionOperator?: string;
   prohibitedName?: string;
   minGb?: number;
+  // Older names of minGb and minOsVersion, which the server still reads.
+  diskSpaceGB?: number;
+  osMinVersion?: string;
   diskPath?: string;
   osType?: string;
   minOsVersion?: string;
@@ -161,7 +169,15 @@ const createEnforcementOptions = (): {
     ),
   },
 ];
+// What a new disk space rule asks for: stored with the rule, not only shown.
+const DEFAULT_MIN_GB = 10;
 const createVersionOperators = () => [
+  {
+    value: "any",
+    label: i18n.t(
+      "policies:configurationPolicies.featureTabs.complianceTab.anyVersion",
+    ),
+  },
   {
     value: "eq",
     label: i18n.t(
@@ -187,6 +203,31 @@ const createVersionOperators = () => [
     ),
   },
 ];
+const problemText = (problem: RuleProblem): string => {
+  switch (problem) {
+    case "version":
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.complianceTab.ruleVersionRequired",
+      );
+    case "number":
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.complianceTab.ruleNumberRequired",
+      );
+    default:
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.complianceTab.ruleValueRequired",
+      );
+  }
+};
+/** Under the field it is about; the field names it with aria-describedby. */
+function FieldProblem({ id, problem }: { id: string; problem?: RuleProblem }) {
+  if (!problem) return null;
+  return (
+    <p id={`${id}-problem`} role="alert" className="mt-1 text-xs text-destructive">
+      {problemText(problem)}
+    </p>
+  );
+}
 const osTypes = ["windows", "macos", "linux", "any"];
 function buildDefaultRemediation(ruleType: RuleType): RemediationAction {
   switch (ruleType) {
@@ -294,12 +335,25 @@ export default function ComplianceTab({
           },
         )
       : undefined;
+  // A rule without what it is checked against fails on every device, so it is
+  // not saved. The marks go as soon as the fields are filled in.
+  const [showRuleProblems, setShowRuleProblems] = useState(false);
+  const firstIncompleteItem = items.findIndex((item) =>
+    item.rules.some((rule) => Object.keys(complianceRuleProblems(rule)).length > 0),
+  );
+  const rulesError =
+    showRuleProblems && firstIncompleteItem >= 0
+      ? i18n.t(
+          "policies:configurationPolicies.featureTabs.complianceTab.rulesIncomplete",
+        )
+      : undefined;
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
   // The shell's markDirty, reached through a child bridge (see FeatureDirtyBridge).
   const markDirtyRef = useRef<() => void>(() => {});
   // A read-only viewer's body sits in a disabled fieldset, so the expand toggle
   // cannot be pressed: show every rule set's details unconditionally (#12469).
   const readOnly = useFeatureReadOnly();
+  const idPrefix = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [scriptPickerRule, setScriptPickerRule] = useState<{
     itemIndex: number;
@@ -462,6 +516,15 @@ export default function ComplianceTab({
       setShowNameError(true);
       return;
     }
+    if (firstIncompleteItem >= 0) {
+      setShowRuleProblems(true);
+      // Stay on an open rule set that has marks of its own.
+      const open = expandedIndex === null ? undefined : items[expandedIndex];
+      if (!open?.rules.some((rule) => Object.keys(complianceRuleProblems(rule)).length > 0))
+        setExpandedIndex(firstIncompleteItem);
+      return;
+    }
+    setShowRuleProblems(false);
     const result = await save(existingLink?.id ?? null, {
       featureType: "compliance",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
@@ -487,7 +550,7 @@ export default function ComplianceTab({
       icon={<ClipboardCheck className="h-5 w-5" />}
       isConfigured={!!existingLink || isInherited}
       saving={saving}
-      error={nameError ?? error}
+      error={nameError ?? rulesError ?? error}
       onSave={handleSave}
       {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
@@ -642,6 +705,18 @@ export default function ComplianceTab({
                           dragOverIndex?.rule === ri &&
                           dragIndex?.item === index &&
                           dragIndex?.rule !== ri;
+                        const fieldId = (field: string) =>
+                          `${idPrefix}-${index}-${ri}-${field}`;
+                        const problems = showRuleProblems
+                          ? complianceRuleProblems(rule)
+                          : {};
+                        const problemProps = (field: string) =>
+                          problems[field]
+                            ? {
+                                "aria-invalid": true as const,
+                                "aria-describedby": `${fieldId(field)}-problem`,
+                              }
+                            : {};
                         return (
                           <div
                             key={ri}
@@ -658,12 +733,16 @@ export default function ComplianceTab({
                               </div>
                               <div className="flex-1 space-y-2">
                                 <div>
-                                  <label className="text-xs font-medium text-muted-foreground">
+                                  <label
+                                    htmlFor={fieldId("type")}
+                                    className="text-xs font-medium text-muted-foreground"
+                                  >
                                     {i18n.t(
                                       "policies:configurationPolicies.featureTabs.complianceTab.ruleType",
                                     )}
                                   </label>
                                   <select
+                                    id={fieldId("type")}
                                     value={rule.type}
                                     onChange={(e) => {
                                       const newType = e.target
@@ -671,6 +750,12 @@ export default function ComplianceTab({
                                       const patch: Partial<ComplianceRule> = {
                                         type: newType,
                                       };
+                                      if (
+                                        newType === "disk_space_minimum" &&
+                                        rule.minGb === undefined &&
+                                        rule.diskSpaceGB === undefined
+                                      )
+                                        patch.minGb = DEFAULT_MIN_GB;
                                       const cur = rule.remediation;
                                       const hasConcreteSelection =
                                         (cur?.type === "script" &&
@@ -697,12 +782,16 @@ export default function ComplianceTab({
 
                                 {/* Description (optional) */}
                                 <div>
-                                  <label className="text-xs font-medium text-muted-foreground">
+                                  <label
+                                    htmlFor={fieldId("description")}
+                                    className="text-xs font-medium text-muted-foreground"
+                                  >
                                     {i18n.t(
                                       "policies:configurationPolicies.featureTabs.complianceTab.descriptionOptional",
                                     )}
                                   </label>
                                   <input
+                                    id={fieldId("description")}
                                     value={rule.description ?? ""}
                                     onChange={(e) =>
                                       updateRule(index, ri, {
@@ -719,12 +808,17 @@ export default function ComplianceTab({
                                 {rule.type === "required_software" && (
                                   <div className="grid gap-2 sm:grid-cols-3">
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("softwareName")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.softwareName",
                                         )}
                                       </label>
                                       <input
+                                        id={fieldId("softwareName")}
+                                        {...problemProps("softwareName")}
                                         value={rule.softwareName ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
@@ -736,35 +830,54 @@ export default function ComplianceTab({
                                         )}
                                         className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
                                       />
+                                      <FieldProblem id={fieldId("softwareName")} problem={problems.softwareName} />
                                     </div>
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("softwareVersion")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.version",
                                         )}
                                       </label>
                                       <input
-                                        value={rule.softwareVersion ?? ""}
+                                        id={fieldId("softwareVersion")}
+                                        {...problemProps("softwareVersion")}
+                                        value={
+                                          shownVersionOperator(rule.versionOperator) === "any"
+                                            ? ""
+                                            : (rule.softwareVersion ?? "")
+                                        }
+                                        disabled={shownVersionOperator(rule.versionOperator) === "any"}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             softwareVersion: e.target.value,
                                           })
                                         }
                                         placeholder="7.0.0"
-                                        className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
+                                        className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm disabled:opacity-50"
                                       />
+                                      <FieldProblem id={fieldId("softwareVersion")} problem={problems.softwareVersion} />
                                     </div>
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("versionOperator")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.operator",
                                         )}
                                       </label>
                                       <select
-                                        value={rule.versionOperator ?? "gte"}
+                                        id={fieldId("versionOperator")}
+                                        value={shownVersionOperator(rule.versionOperator)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             versionOperator: e.target.value,
+                                            ...(e.target.value === "any"
+                                              ? { softwareVersion: "" }
+                                              : {}),
                                           })
                                         }
                                         className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
@@ -781,13 +894,18 @@ export default function ComplianceTab({
 
                                 {rule.type === "prohibited_software" && (
                                   <div>
-                                    <label className="text-xs font-medium text-muted-foreground">
+                                    <label
+                                      htmlFor={fieldId("prohibitedName")}
+                                      className="text-xs font-medium text-muted-foreground"
+                                    >
                                       {i18n.t(
                                         "policies:configurationPolicies.featureTabs.complianceTab.softwareName2",
                                       )}
                                     </label>
                                     <input
-                                      value={rule.prohibitedName ?? ""}
+                                      id={fieldId("prohibitedName")}
+                                      {...problemProps("prohibitedName")}
+                                      value={rule.prohibitedName ?? rule.softwareName ?? ""}
                                       onChange={(e) =>
                                         updateRule(index, ri, {
                                           prohibitedName: e.target.value,
@@ -798,36 +916,51 @@ export default function ComplianceTab({
                                       )}
                                       className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
                                     />
+                                    <FieldProblem id={fieldId("prohibitedName")} problem={problems.prohibitedName} />
                                   </div>
                                 )}
 
                                 {rule.type === "disk_space_minimum" && (
                                   <div className="grid gap-2 sm:grid-cols-2">
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("minGb")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.minimumGB",
                                         )}
                                       </label>
                                       <input
+                                        id={fieldId("minGb")}
+                                        {...problemProps("minGb")}
                                         type="number"
                                         min={1}
-                                        value={rule.minGb ?? 10}
+                                        value={rule.minGb ?? rule.diskSpaceGB ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
-                                            minGb: Number(e.target.value),
+                                            minGb:
+                                              e.target.value === ""
+                                                ? undefined
+                                                : Number(e.target.value),
+                                            diskSpaceGB: undefined,
                                           })
                                         }
                                         className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
                                       />
+                                      <FieldProblem id={fieldId("minGb")} problem={problems.minGb} />
                                     </div>
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("diskPath")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.pathOptional",
                                         )}
                                       </label>
                                       <input
+                                        id={fieldId("diskPath")}
                                         value={rule.diskPath ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
@@ -846,13 +979,17 @@ export default function ComplianceTab({
                                 {rule.type === "os_version" && (
                                   <div className="grid gap-2 sm:grid-cols-2">
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("osType")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.oSType",
                                         )}
                                       </label>
                                       <select
-                                        value={rule.osType ?? "any"}
+                                        id={fieldId("osType")}
+                                        value={rule.osType?.toLowerCase() ?? "any"}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             osType: e.target.value,
@@ -868,13 +1005,17 @@ export default function ComplianceTab({
                                       </select>
                                     </div>
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("minOsVersion")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.minimumVersion",
                                         )}
                                       </label>
                                       <input
-                                        value={rule.minOsVersion ?? ""}
+                                        id={fieldId("minOsVersion")}
+                                        value={rule.minOsVersion ?? rule.osMinVersion ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             minOsVersion: e.target.value,
@@ -890,12 +1031,17 @@ export default function ComplianceTab({
                                 {rule.type === "registry_check" && (
                                   <div className="grid gap-2 sm:grid-cols-3">
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("registryPath")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.registryPath",
                                         )}
                                       </label>
                                       <input
+                                        id={fieldId("registryPath")}
+                                        {...problemProps("registryPath")}
                                         value={rule.registryPath ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
@@ -907,14 +1053,20 @@ export default function ComplianceTab({
                                         )}
                                         className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
                                       />
+                                      <FieldProblem id={fieldId("registryPath")} problem={problems.registryPath} />
                                     </div>
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("registryValueName")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.valueName",
                                         )}
                                       </label>
                                       <input
+                                        id={fieldId("registryValueName")}
+                                        {...problemProps("registryValueName")}
                                         value={rule.registryValueName ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
@@ -923,14 +1075,19 @@ export default function ComplianceTab({
                                         }
                                         className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
                                       />
+                                      <FieldProblem id={fieldId("registryValueName")} problem={problems.registryValueName} />
                                     </div>
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("registryExpectedValue")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.expectedValue",
                                         )}
                                       </label>
                                       <input
+                                        id={fieldId("registryExpectedValue")}
                                         value={rule.registryExpectedValue ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
@@ -947,7 +1104,10 @@ export default function ComplianceTab({
                                 {rule.type === "config_check" && (
                                   <div className="grid gap-2 sm:grid-cols-3">
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("configFilePath")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.filePath",
                                         )}
@@ -956,6 +1116,8 @@ export default function ComplianceTab({
                                           filesystem path, not display copy —
                                           it must never be localized. */}
                                       <input
+                                        id={fieldId("configFilePath")}
+                                        {...problemProps("configFilePath")}
                                         value={rule.configFilePath ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
@@ -965,14 +1127,20 @@ export default function ComplianceTab({
                                         placeholder="/etc/ssh/sshd_config"
                                         className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
                                       />
+                                      <FieldProblem id={fieldId("configFilePath")} problem={problems.configFilePath} />
                                     </div>
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("configKey")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.key",
                                         )}
                                       </label>
                                       <input
+                                        id={fieldId("configKey")}
+                                        {...problemProps("configKey")}
                                         value={rule.configKey ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
@@ -984,14 +1152,19 @@ export default function ComplianceTab({
                                         )}
                                         className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
                                       />
+                                      <FieldProblem id={fieldId("configKey")} problem={problems.configKey} />
                                     </div>
                                     <div>
-                                      <label className="text-xs font-medium text-muted-foreground">
+                                      <label
+                                        htmlFor={fieldId("configExpectedValue")}
+                                        className="text-xs font-medium text-muted-foreground"
+                                      >
                                         {i18n.t(
                                           "policies:configurationPolicies.featureTabs.complianceTab.expectedValue2",
                                         )}
                                       </label>
                                       <input
+                                        id={fieldId("configExpectedValue")}
                                         value={rule.configExpectedValue ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {

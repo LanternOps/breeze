@@ -609,7 +609,12 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "ninguno",
-        "notAvailableYetOnlyReports": "Aún no disponible, solo informa."
+        "notAvailableYetOnlyReports": "Aún no disponible, solo informa.",
+        "anyVersion": "Cualquier versión",
+        "ruleValueRequired": "Ingrese un valor. Sin él, esta regla falla en todos los dispositivos.",
+        "ruleVersionRequired": "Ingrese una versión o elija «Cualquier versión».",
+        "ruleNumberRequired": "Ingrese un número mayor que 0. Sin él, esta regla falla en todos los dispositivos.",
+        "rulesIncomplete": "No se guardó: a una regla le falta un dato necesario y solo podría fallar. Complete los campos marcados."
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Eliminar permanentemente los dispositivos retirados",

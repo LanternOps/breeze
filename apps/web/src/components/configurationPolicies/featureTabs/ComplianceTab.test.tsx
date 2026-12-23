@@ -27,6 +27,12 @@ const baseProps: FeatureTabProps = {
   onLinkChanged: vi.fn(),
 };
 
+/** Gives every required-software rule on screen a name and "any version". */
+function completeSoftwareRules() {
+  screen.getAllByLabelText('Software Name').forEach((input) => fireEvent.change(input, { target: { value: 'Contoso Agent' } }));
+  screen.getAllByLabelText('Operator').forEach((select) => fireEvent.change(select, { target: { value: 'any' } }));
+}
+
 describe('ComplianceTab', () => {
   beforeEach(() => {
     saveMock.mockClear();
@@ -84,6 +90,7 @@ describe('ComplianceTab', () => {
     render(<ComplianceTab {...baseProps} existingLink={existingLink} />);
 
     fireEvent.click(screen.getByRole('button', { name: /Add Compliance Rule/i }));
+    completeSoftwareRules();
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
 
@@ -173,6 +180,7 @@ describe('ComplianceTab', () => {
     expect(screen.queryByText(/Deploy Software/i)).toBeNull();
     expect(screen.queryByText(/Select software to deploy/i)).toBeNull();
 
+    completeSoftwareRules();
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     expect(savedRules().map((r) => [r.type, r.remediation])).toEqual([
@@ -220,6 +228,102 @@ describe('ComplianceTab', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
       await waitFor(() => expect(saveMock).toHaveBeenCalled());
       expect(savedRules()[0]!.remediation).toEqual({ type: 'none' });
+    });
+  });
+
+  describe('a rule that can only fail', () => {
+    const link = (rule: Record<string, unknown>) => ({
+      id: 'link-1',
+      featureType: 'compliance',
+      inlineSettings: { items: [{ name: 'Baseline', rules: [rule], enforcementLevel: 'warn', checkIntervalMinutes: 60 }] },
+    }) as unknown as FeatureTabProps['existingLink'];
+    const open = (rule: Record<string, unknown>) => {
+      render(<ComplianceTab {...baseProps} existingLink={link(rule)} />);
+      fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+    };
+    const addNew = (type?: string) => {
+      render(<ComplianceTab {...baseProps} />);
+      fireEvent.click(screen.getAllByRole('button', { name: /Add Compliance Rule/i })[0]!);
+      if (type) fireEvent.change(screen.getByLabelText('Rule Type'), { target: { value: type } });
+    };
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    it('saves the 10 GB it shows for a new disk space rule', async () => {
+      addNew('disk_space_minimum');
+      expect(screen.getByLabelText('Minimum GB')).toHaveValue(10);
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()[0]).toMatchObject({ type: 'disk_space_minimum', minGb: 10 });
+    });
+
+    it('shows a stored disk space rule without a value as empty and asks for it', () => {
+      open({ type: 'disk_space_minimum' });
+      expect(screen.getByLabelText('Minimum GB')).toHaveValue(null);
+      save();
+      expect(saveMock).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Minimum GB')).toHaveAccessibleDescription(/number above 0/i);
+    });
+
+    it('shows the value the server reads from the older disk space field, and lets it be cleared', () => {
+      open({ type: 'disk_space_minimum', diskSpaceGB: 25 });
+      expect(screen.getByLabelText('Minimum GB')).toHaveValue(25);
+      fireEvent.change(screen.getByLabelText('Minimum GB'), { target: { value: '' } });
+      expect(screen.getByLabelText('Minimum GB')).toHaveValue(null);
+    });
+
+    it('asks a required-software rule for its version or for "any version"', async () => {
+      addNew();
+      fireEvent.change(screen.getByLabelText('Software Name'), { target: { value: 'Contoso Agent' } });
+      save();
+      expect(saveMock).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Version')).toHaveAccessibleDescription(/version, or choose .Any version./i);
+
+      fireEvent.change(screen.getByLabelText('Operator'), { target: { value: 'any' } });
+      expect(screen.getByLabelText('Version')).toBeDisabled();
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()[0]).toMatchObject({ softwareName: 'Contoso Agent', versionOperator: 'any', softwareVersion: '' });
+    });
+
+    it('shows a stored rule without an operator as "any version", which is how it is checked', () => {
+      open({ type: 'required_software', softwareName: 'Contoso Agent' });
+      expect(screen.getByLabelText<HTMLSelectElement>('Operator').selectedOptions[0]!.textContent).toBe('Any version');
+    });
+
+    it.each([
+      ['minimum', 'gte'],
+      ['exact', 'eq'],
+      ['maximum', 'lte'],
+    ])('shows the stored operator "%s" as what it means and keeps it', async (stored, shown) => {
+      open({ type: 'required_software', softwareName: 'Contoso Agent', softwareVersion: '2', versionOperator: stored });
+      expect(screen.getByLabelText('Operator')).toHaveValue(shown);
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()[0]).toMatchObject({ versionOperator: stored, softwareVersion: '2' });
+    });
+
+    it.each([
+      ['prohibited_software', ['Software Name']],
+      ['registry_check', ['Registry Path', 'Value Name']],
+      ['config_check', ['File Path', 'Key']],
+    ])('asks a %s rule for the fields it cannot do without', (type, labels) => {
+      open({ type });
+      save();
+      expect(saveMock).not.toHaveBeenCalled();
+      for (const label of labels) {
+        expect(screen.getByLabelText(label)).toHaveAccessibleDescription(/fails on every device/i);
+        expect(screen.getByLabelText(label)).toBeInvalid();
+        fireEvent.change(screen.getByLabelText(label), { target: { value: 'x' } });
+        expect(screen.getByLabelText(label)).not.toBeInvalid();
+      }
+      expect(screen.queryByText(/marked fields/i)).toBeNull();
+    });
+
+    it('opens the rule set that holds the incomplete rule', () => {
+      render(<ComplianceTab {...baseProps} existingLink={link({ type: 'config_check' })} />);
+      save();
+      expect(screen.getByLabelText('File Path')).toBeInvalid();
+      expect(screen.getByText(/marked fields/i)).toBeInTheDocument();
     });
   });
 });
