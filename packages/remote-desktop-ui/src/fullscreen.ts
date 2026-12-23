@@ -78,8 +78,8 @@ function createWindowFullscreen(win: WindowFullscreen): Fullscreen {
         stop = undefined;
       };
     },
+    // Always: a change that was asked for may not have been reported yet.
     leave() {
-      if (!on) return;
       win.setFullscreen(false).catch((err) => console.warn('Could not take the window out of full screen:', err));
     },
   };

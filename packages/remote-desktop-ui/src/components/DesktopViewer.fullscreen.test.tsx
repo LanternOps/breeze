@@ -64,9 +64,13 @@ function fakeWindow(start = false) {
   return { windowFullscreen, become, listening: () => !!handler };
 }
 
-async function open(start = false, over: Partial<RemoteDesktopHost> = {}) {
+async function open(start = false, over: Partial<RemoteDesktopHost> = {}, before?: () => Promise<void>) {
   const win = fakeWindow(start);
   const peers = stubWebRTC(mocks.connectWebRTC);
+  if (before) {
+    const connectNow = mocks.connectWebRTC.getMockImplementation()!;
+    mocks.connectWebRTC.mockImplementation(async (...args) => { await before(); return connectNow(...args); });
+  }
   const { host } = fakeHost({ kind: 'tauri', windowFullscreen: win.windowFullscreen, ...over });
   const view = await renderViewer(DesktopViewer, { connection: authorized(), host });
   const connect = () => connected(peers[0]);
@@ -108,6 +112,16 @@ describe('window full screen', () => {
     expect(windowFullscreen.setFullscreen.mock.calls).toEqual([[true], [false]]);
     expect(peers[0].input.sent.filter((m) => m.type === 'key_press' || m.type === 'key_down')).toEqual([]);
     expect(requestFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('a held shortcut toggles once', async () => {
+    const { windowFullscreen, view } = await connectedViewer();
+    await act(async () => {
+      fireEvent.keyDown(view.video(), chord);
+      fireEvent.keyDown(view.video(), { ...chord, repeat: true });
+      fireEvent.keyDown(view.video(), { ...chord, repeat: true });
+    });
+    expect(windowFullscreen.setFullscreen.mock.calls).toEqual([[true]]);
   });
 
   it('a toggle that fails is logged', async () => {
@@ -192,8 +206,13 @@ describe('window full screen', () => {
   });
 
   it('a window that starts in full screen gets the line and the button too', async () => {
-    const { connect } = await open(true);
-    await connect();
+    let arrive = () => {};
+    const { peers } = await open(true, {}, () => new Promise<void>((resolve) => { arrive = resolve; }));
+    // Still connecting: nothing on the screen takes the shortcut yet.
+    expect(status()).toContain(BUTTON_NOTICE);
+    await wait(4000);
+    await act(async () => { arrive(); });
+    await connected(peers[0]);
     expect(status()).toContain(NOTICE);
     button(/^Exit fullscreen \(/);
   });
@@ -213,10 +232,13 @@ describe('page full screen, for every other host', () => {
     let element: Element | null = null;
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => element });
     try {
-      const { connect } = await open(false, { windowFullscreen: undefined });
+      const { connect, view } = await open(false, { windowFullscreen: undefined });
       await connect();
       await click(button(/^Fullscreen \(/));
       expect(requestFullscreen).toHaveBeenCalledTimes(1);
+      // As before: here a repeat is not held back.
+      await act(async () => { fireEvent.keyDown(view.video(), { ...chord, repeat: true }); });
+      expect(requestFullscreen).toHaveBeenCalledTimes(2);
       await act(async () => { element = document.documentElement; document.dispatchEvent(new Event('fullscreenchange')); });
       button(/^Exit fullscreen \(/);
       expect(status()).not.toContain(NOTICE);

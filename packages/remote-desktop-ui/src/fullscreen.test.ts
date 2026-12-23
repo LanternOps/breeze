@@ -187,16 +187,20 @@ describe('the window form', () => {
     expect(handlers.size).toBe(1);
   });
 
-  it('takes the window out of full screen when the viewer goes away, and only then', async () => {
+  it('takes the window out of full screen when the viewer goes away, also before the change was reported', async () => {
     const { win, become } = fakeWindow();
     const fullscreen = createFullscreen(win);
     fullscreen.subscribe(() => {});
-    await flush();
-    fullscreen.leave();
-    expect(win.setFullscreen).not.toHaveBeenCalled();
     await become(true);
     fullscreen.leave();
     expect(win.setFullscreen.mock.calls).toEqual([[false]]);
+
+    win.setFullscreen.mockReset().mockResolvedValue(undefined); // asked for, not there yet
+    await become(false);
+    await fullscreen.toggle();
+    expect(fullscreen.active()).toBe(false);
+    fullscreen.leave();
+    expect(win.setFullscreen.mock.calls).toEqual([[true], [false]]);
   });
 
   it('logs a state it cannot read and a window it cannot reset; a failed toggle goes to the caller', async () => {

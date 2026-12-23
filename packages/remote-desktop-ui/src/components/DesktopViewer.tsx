@@ -115,7 +115,9 @@ function isDeliberateKey(e: KeyboardEvent): boolean {
     && (mapKey(e) !== null || isNamedKey(e));
 }
 
-function toggleByShortcut(fullscreen: Fullscreen): void {
+function toggleByShortcut(fullscreen: Fullscreen, e: KeyboardEvent): void {
+  // The window changes later than it is asked to: a held key would go back and forth.
+  if (fullscreen.form === 'window' && e.repeat) return;
   // Best-effort, but leave a breadcrumb (parity with ViewerToolbar's
   // toggleFullscreen) so a "hotkey does nothing" report is diagnosable.
   fullscreen.toggle().catch((err) => console.warn('Fullscreen hotkey failed:', err));
@@ -2096,9 +2098,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   useEffect(() => () => fullscreen.leave(), [fullscreen]);
 
   // The browser says how to leave the page's full screen. For the window nobody
-  // does, and Esc goes to the remote. noVNC takes every key, the shortcut too:
-  // there only the button leaves it.
-  const shortcutReachesUs = transport !== 'vnc';
+  // does, and Esc goes to the remote. noVNC takes every key, the shortcut too,
+  // and without a transport nothing listens: there only the button leaves it.
+  const shortcutReachesUs = transport === 'webrtc' || transport === 'websocket';
   useEffect(() => {
     if (fullscreen.form !== 'window' || !isFullscreen) return;
     const text = shortcutReachesUs
@@ -3001,7 +3003,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // A key that must not reach the remote: only the fullscreen shortcut works.
   const keepKeyLocal = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
-    if (viewerShortcut(e.nativeEvent, VIEWER_OS) === 'fullscreen') toggleByShortcut(fullscreen);
+    if (viewerShortcut(e.nativeEvent, VIEWER_OS) === 'fullscreen') toggleByShortcut(fullscreen, e.nativeEvent);
   }, [fullscreen]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -3023,7 +3025,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // View-only: nothing is forwarded. The fullscreen host key still works;
     // paste-as-keystrokes would be input, and there is nothing held to release.
     if (viewOnlyRef.current) {
-      if (viewerShortcut(ne, VIEWER_OS) === 'fullscreen') toggleByShortcut(fullscreen);
+      if (viewerShortcut(ne, VIEWER_OS) === 'fullscreen') toggleByShortcut(fullscreen, ne);
       return;
     }
     // Every forwarded keyboard event states the Caps Lock state it was typed
@@ -3097,7 +3099,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       if (shortcut === 'paste-keystrokes') {
         handlePasteAsKeystrokes();
       } else {
-        toggleByShortcut(fullscreen);
+        toggleByShortcut(fullscreen, ne);
       }
       return;
     }
