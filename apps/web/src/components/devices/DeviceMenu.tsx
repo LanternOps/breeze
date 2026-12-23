@@ -5,12 +5,10 @@ import "../../lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 import { loadErrorFromThrown, readBody } from "../shared/states";
-import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
-import { usePermissions } from "../../lib/permissions";
-import DeviceActions, { RECORD_HANDLERS } from "./DeviceActions";
+import DeviceActions, { useMayActOnDevices } from "./DeviceActions";
 import type { Device } from "./deviceTypes";
 import { toRecordDevice } from "./deviceRecordRead";
-import { buildDeviceActions, type DeviceRegistryActionId } from "./list/deviceActions";
+import type { DeviceRegistryActionId } from "./list/deviceActions";
 import { useDeviceRecordActions } from "./useDeviceRecordActions";
 
 /**
@@ -81,8 +79,7 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
   onRead: (device: Device | null) => void;
 }): JSX.Element | null {
   const { t } = useTranslation(["common", "remote", "devices"]);
-  const { t: tDevices } = useTranslation("devices");
-  const { can } = usePermissions();
+  const mayAct = useMayActOnDevices(menu.leaveOut ? [...NEEDS_THE_RECORD, ...menu.leaveOut] : NEEDS_THE_RECORD);
   const [device, setDevice] = useState<Device | null>(null);
   const [opening, setOpening] = useState(false);
   // Only the newest read may land, and none after the row is gone.
@@ -131,8 +128,6 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
       />
     );
   }
-  const mayAct = buildDeviceActions({ t: tDevices, can, handlers: RECORD_HANDLERS, messagingEnabled: ENABLE_ENDPOINT_MESSAGING })
-    .some(({ id, surfaces }) => surfaces.includes("record") && !NEEDS_THE_RECORD.includes(id) && !menu.leaveOut?.includes(id));
   if (!mayAct) return null;
   const label = t("common:list.row.menuLabel", { name: menu.name });
   return (

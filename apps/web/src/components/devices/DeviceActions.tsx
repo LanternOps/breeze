@@ -118,7 +118,7 @@ const PAGE_ACTIONS: Partial<Record<DeviceRegistryActionId, string>> = {
   "reboot-safe-mode": "reboot_safe_mode",
   "refresh-inventory": "refresh",
 };
-export const RECORD_HANDLERS = {
+const RECORD_HANDLERS = {
   ...DEVICE_MENU_HANDLERS,
   ...Object.fromEntries(DEVICE_RECORD_ONLY_ACTION_IDS.map((id) => [id, async () => {}])),
 };
@@ -286,6 +286,14 @@ function getModalConfig(
         variant: "warning",
       };
   }
+}
+
+/** Whether this person may run any action of a device's menu but the ones left out; for a menu whose device is not read yet. */
+export function useMayActOnDevices(leaveOut: readonly DeviceRegistryActionId[]): boolean {
+  const { t } = useTranslation("devices");
+  const { can } = usePermissions();
+  return buildDeviceActions({ t, can, handlers: RECORD_HANDLERS, messagingEnabled: ENABLE_ENDPOINT_MESSAGING })
+    .some(({ id, surfaces }) => surfaces.includes("record") && !leaveOut.includes(id));
 }
 
 const MORE_TRIGGER =
