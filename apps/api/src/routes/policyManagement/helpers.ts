@@ -251,6 +251,26 @@ export function buildComplianceSummary(rows: Array<{ status: string; count: numb
   };
 }
 
+/**
+ * Status counts over every result that matches, not over one page of them.
+ * `joinDevices` when the condition reads a `devices` column.
+ */
+export async function countResultsByStatus(where: SQL | undefined, joinDevices: boolean) {
+  const counts = { status: automationPolicyCompliance.status, count: sql<number>`count(*)` };
+  return joinDevices
+    ? db
+      .select(counts)
+      .from(automationPolicyCompliance)
+      .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
+      .where(where)
+      .groupBy(automationPolicyCompliance.status)
+    : db
+      .select(counts)
+      .from(automationPolicyCompliance)
+      .where(where)
+      .groupBy(automationPolicyCompliance.status);
+}
+
 type PolicyViolation = {
   policyId: string;
   policyName: string;
@@ -519,11 +539,26 @@ export type ConfigPolicyComplianceInfo = {
 /**
  * Fetches config policy compliance rule metadata for config policies within the given org IDs.
  * Returns a map keyed by featureLinkId (which is stored as configPolicyId in automationPolicyCompliance).
+ * @param partnerWide For one partner-wide policy, in place of `orgIds`: its
+ *   partner and its effective links. Only rules on those links count, and only
+ *   when a partner-wide policy of that same partner holds them.
  */
 export async function getConfigPolicyComplianceRuleInfo(
-  orgIds: string[]
+  orgIds: string[],
+  partnerWide?: { partnerId: string; featureLinkIds: string[] }
 ): Promise<Map<string, ConfigPolicyComplianceInfo[]>> {
-  if (orgIds.length === 0) {
+  const owned = partnerWide
+    ? partnerWide.featureLinkIds.length > 0
+      ? and(
+          isNull(configurationPolicies.orgId),
+          eq(configurationPolicies.partnerId, partnerWide.partnerId),
+          inArray(configPolicyFeatureLinks.id, partnerWide.featureLinkIds)
+        )
+      : undefined
+    : orgIds.length > 0
+      ? inArray(configurationPolicies.orgId, orgIds)
+      : undefined;
+  if (!owned) {
     return new Map();
   }
 
@@ -548,7 +583,7 @@ export async function getConfigPolicyComplianceRuleInfo(
         eq(configurationPolicies.status, 'active')
       )
     )
-    .where(inArray(configurationPolicies.orgId, orgIds));
+    .where(owned);
 
   const infoMap = new Map<string, ConfigPolicyComplianceInfo[]>();
   for (const row of rows) {
