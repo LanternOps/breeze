@@ -1,0 +1,502 @@
+package heartbeat
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/breeze-rmm/agent/internal/discovery"
+	"github.com/breeze-rmm/agent/internal/netguard"
+	"github.com/breeze-rmm/agent/internal/remote/tools"
+	"github.com/breeze-rmm/agent/internal/snmppoll"
+	"github.com/breeze-rmm/agent/internal/wire"
+)
+
+// boundRun runs the real boundNet through a binding to the loopback interface. The
+// proof, the reports and the attempt are the test's.
+type boundRun struct {
+	mu       sync.Mutex
+	binding  netguard.Binding
+	sent     []string
+	ages     []time.Duration
+	report   context.CancelFunc // a change is reported
+	failure  error
+	attempts int
+	releases int
+}
+
+func newBoundRun(t *testing.T) *boundRun {
+	t.Helper()
+	r := &boundRun{}
+	r.binding = netguard.Binding{NetworkID: "net-1", GatewayID: "gw-1", SourceAddress: netip.MustParseAddr("127.0.0.1")}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagLoopback != 0 && iface.Flags&net.FlagUp != 0 {
+			r.binding.InterfaceName, r.binding.InterfaceIndex = iface.Name, uint32(iface.Index)
+			break
+		}
+	}
+	next, report := context.WithCancel(context.Background())
+	r.report = report
+	r.binding.Reported = func() (bool, context.Context) { return next.Err() != nil, next }
+	r.binding.Proven = func(_ context.Context, age time.Duration) error {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.ages = append(r.ages, age)
+		return nil
+	}
+	r.binding.Sending = func(kind string) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.sent = append(r.sent, kind)
+	}
+	lc := r.binding.ListenConfig()
+	pc, err := lc.ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	if errors.Is(err, syscall.EPERM) {
+		t.Skip("binding to an interface needs a privilege here")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = pc.Close()
+	acquire := acquireGuard
+	t.Cleanup(func() { acquireGuard = acquire; report() })
+	acquireGuard = func(context.Context, []netguard.ExpectedGateway) (guardLease, error) { return boundLease{r}, nil }
+	return r
+}
+
+type boundLease struct{ r *boundRun }
+
+func (l boundLease) Binding() netguard.Binding           { return l.r.binding }
+func (l boundLease) Release()                            { l.r.releases++ }
+func (l boundLease) Confirm(context.Context, bool) error { return nil }
+func (l boundLease) Attempt() (guardAttempt, error) {
+	l.r.attempts++
+	a := &boundAttempt{r: l.r}
+	a.ctx, a.cancel = context.WithCancel(context.Background())
+	return a, nil
+}
+
+type boundAttempt struct {
+	r      *boundRun
+	ctx    context.Context
+	cancel context.CancelFunc
+	clock  func() time.Time
+}
+
+func (a *boundAttempt) Context() context.Context  { return a.ctx }
+func (a *boundAttempt) Binding() netguard.Binding { return a.r.binding }
+func (a *boundAttempt) End()                      { a.cancel() }
+func (a *boundAttempt) Disturbed() bool           { held, _ := a.r.binding.Reported(); return held }
+func (a *boundAttempt) Now() time.Time {
+	if a.clock != nil {
+		return a.clock()
+	}
+	return time.Now()
+}
+func (a *boundAttempt) WithTimeout(d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(a.ctx, d)
+}
+func (a *boundAttempt) Fail(err error) {
+	a.r.mu.Lock()
+	defer a.r.mu.Unlock()
+	if a.r.failure == nil {
+		a.r.failure = err
+	}
+	a.cancel()
+}
+func (a *boundAttempt) Failure() error {
+	a.r.mu.Lock()
+	defer a.r.mu.Unlock()
+	return a.r.failure
+}
+
+func (r *boundRun) run(name string, changes ...any) tools.CommandResult {
+	cmd := guardedCommand(name, changes...)
+	return handlerRegistry[cmd.Type](nil, cmd)
+}
+
+// kinds: only these were sent, and at least one of each.
+func (r *boundRun) wantKinds(t *testing.T, want ...string) {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	got := slices.Compact(slices.Sorted(slices.Values(r.sent)))
+	if !slices.Equal(got, want) {
+		t.Fatalf("sent %v, want %v", got, want)
+	}
+}
+
+func (r *boundRun) wantCannot(t *testing.T, res tools.CommandResult, why error) {
+	t.Helper()
+	if res.ErrorCode != wire.ErrCodeNetworkChanged || res.Error != why.Error() || res.Stdout != "" || res.Result != nil || r.attempts != 1 {
+		t.Fatalf("%d attempts, %+v", r.attempts, res)
+	}
+}
+
+func hostPort(t *testing.T, address string) (string, float64) {
+	t.Helper()
+	ap := netip.MustParseAddrPort(address)
+	return ap.Addr().String(), float64(ap.Port())
+}
+
+func TestBoundTCP_ReadsTheBannerThroughTheBinding(t *testing.T) {
+	r := newBoundRun(t)
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	closed := make(chan struct{})
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = c.Write([]byte("SSH-2.0-x"))
+		_, _ = io.Copy(io.Discard, c)
+		close(closed)
+	}()
+	host, port := hostPort(t, l.Addr().String())
+	body := stdoutMap(t, r.run("tcp", "target", host, "port", port, "expectBanner", "SSH").Stdout)
+	if body["status"] != "online" || body["banner"] != "SSH-2.0-x" || body["verifiedNetwork"] == nil {
+		t.Fatal(body)
+	}
+	r.wantKinds(t, "tcp")
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the connection stays open")
+	}
+}
+
+func TestBoundPing_GoesThroughTheBoundPath(t *testing.T) {
+	r := newBoundRun(t)
+	previous := pingBound
+	t.Cleanup(func() { pingBound = previous })
+	pingBound = func(_ context.Context, b *netguard.Binding, target net.IP, count int, timeout time.Duration) []discovery.PingResult {
+		if b.InterfaceIndex != r.binding.InterfaceIndex || !target.Equal(net.IPv4(127, 0, 0, 1)) || count != 3 || timeout != 2*time.Second {
+			t.Errorf("ping %+v %s %d %s", b, target, count, timeout)
+		}
+		return []discovery.PingResult{{IP: target, RTT: time.Millisecond}}
+	}
+	if body := stdoutMap(t, r.run("ping", "target", "127.0.0.1", "count", float64(3), "timeout", float64(2)).Stdout); body["status"] != "online" {
+		t.Fatal(body)
+	}
+}
+
+func TestBoundHTTP_EveryHopIsHeldAndNothingStaysOpen(t *testing.T) {
+	r := newBoundRun(t)
+	t.Setenv("HTTP_PROXY", "http://192.0.2.1:3128")
+	var open atomic.Int32
+	count := func(_ net.Conn, s http.ConnState) {
+		switch s {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed:
+			open.Add(-1)
+		}
+	}
+	target := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") }))
+	target.Config.ConnState = count
+	target.StartTLS()
+	defer target.Close()
+	first := httptest.NewUnstartedServer(http.RedirectHandler(target.URL, http.StatusFound))
+	first.Config.ConnState = count
+	first.Start()
+	defer first.Close()
+
+	body := stdoutMap(t, r.run("http", "url", first.URL, "verifySsl", false, "expectedBody", "hello").Stdout)
+	if body["status"] != "online" || body["bodyMatch"] != true || body["sslState"] != "observed" {
+		t.Fatal(body)
+	}
+	r.wantKinds(t, "http", "tcp") // the writes, and the connects
+	for _, age := range r.ages {
+		if age != netguard.CredentialProofAge {
+			t.Fatalf("a proof of %s was enough", age)
+		}
+	}
+	for end := time.Now().Add(5 * time.Second); open.Load() != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d connections stay open", open.Load())
+		}
+	}
+}
+
+func TestBoundHTTP_AReportCutsTheRequest(t *testing.T) {
+	for method, attempts := range map[string]int{"GET": 2, "POST": 1} {
+		t.Run(method, func(t *testing.T) {
+			r := newBoundRun(t)
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { r.report(); <-release }))
+			defer srv.Close()
+			defer close(release)
+			res := r.run("http", "url", srv.URL+"/s3cret", "method", method, "timeout", float64(2))
+			if res.ErrorCode != wire.ErrCodeNetworkChanged || res.Stdout != "" || strings.Contains(res.Error, "s3cret") || r.attempts != attempts || r.releases != 1 {
+				t.Fatalf("%d attempts, %+v", r.attempts, res)
+			}
+		})
+	}
+}
+
+func TestBoundHTTP_ARedirectToWhatItCannotReachIsNoAnswer(t *testing.T) {
+	for _, target := range []string{"http://[fe80::1]/s3cret", "http://[::ffff:0]:80/"} {
+		r := newBoundRun(t)
+		srv := httptest.NewServer(http.RedirectHandler(target, http.StatusFound))
+		r.wantCannot(t, r.run("http", "url", srv.URL), errTargetIPv6)
+		srv.Close()
+	}
+}
+
+func TestBoundHTTP_APanicWhileDialingIsARefusal(t *testing.T) {
+	r := newBoundRun(t)
+	r.binding.SourceAddress = netip.MustParseAddr("127.0.0.1")
+	previous := newBoundNet
+	t.Cleanup(func() { newBoundNet = previous })
+	newBoundNet = func(a guardAttempt) monitorNet {
+		calls := 0
+		bound := a.(*boundAttempt)
+		bound.clock = func() time.Time { // the third look is in the transport's goroutine
+			if calls++; calls == 3 {
+				panic("s3cret")
+			}
+			return time.Now()
+		}
+		return newBoundMonitorNet(a)
+	}
+	res := r.run("http", "url", "http://127.0.0.1:9/")
+	if res.ErrorCode != wire.ErrCodeNetworkChanged || res.Stdout != "" || strings.Contains(res.Error, "s3cret") || !strings.Contains(res.Error, "internal error") {
+		t.Fatalf("%+v", res)
+	}
+}
+
+// dnsServer answers on UDP and TCP at one port of 127.0.0.1.
+type dnsServer struct {
+	address   netip.AddrPort
+	truncated atomic.Bool // over UDP
+	udp, tcp  atomic.Int32
+	records   map[string][]dnsmessage.ResourceBody // by "name type"
+}
+
+func (s *dnsServer) reply(q []byte, truncated bool) []byte {
+	var m dnsmessage.Message
+	if m.Unpack(q) != nil || len(m.Questions) != 1 {
+		return nil
+	}
+	question := m.Questions[0]
+	out := dnsmessage.Message{Header: dnsmessage.Header{ID: m.ID, Response: true, RecursionAvailable: true, Truncated: truncated}, Questions: m.Questions}
+	known := false
+	for key, bodies := range s.records {
+		name, typ, _ := strings.Cut(key, " ")
+		if name+"." != question.Name.String() {
+			continue
+		}
+		known = true
+		for _, body := range bodies {
+			if !truncated && typ == strings.TrimPrefix(question.Type.String(), "Type") {
+				out.Answers = append(out.Answers, dnsmessage.Resource{Header: dnsmessage.ResourceHeader{Name: question.Name, Type: question.Type, Class: dnsmessage.ClassINET, TTL: 1}, Body: body})
+			}
+		}
+	}
+	if !known {
+		out.RCode = dnsmessage.RCodeNameError
+	}
+	p, _ := out.Pack()
+	return p
+}
+
+func newDNSServer(t *testing.T, records map[string][]dnsmessage.ResourceBody) *dnsServer {
+	t.Helper()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc, err := net.ListenPacket("udp4", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close(); _ = pc.Close() })
+	s := &dnsServer{address: netip.MustParseAddrPort(l.Addr().String()), records: records}
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			s.udp.Add(1)
+			_, _ = pc.WriteTo(s.reply(buf[:n], s.truncated.Load()), from)
+		}
+	}()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = c.Close() }()
+				head := make([]byte, 2)
+				if _, err := io.ReadFull(c, head); err != nil {
+					return
+				}
+				q := make([]byte, int(head[0])<<8|int(head[1]))
+				if _, err := io.ReadFull(c, q); err != nil {
+					return
+				}
+				s.tcp.Add(1)
+				p := s.reply(q, false)
+				_, _ = c.Write(append([]byte{byte(len(p) >> 8), byte(len(p))}, p...))
+			}()
+		}
+	}()
+	return s
+}
+
+func a4(s string) dnsmessage.ResourceBody {
+	return &dnsmessage.AResource{A: netip.MustParseAddr(s).As4()}
+}
+
+func a6(s string) dnsmessage.ResourceBody {
+	return &dnsmessage.AAAAResource{AAAA: netip.MustParseAddr(s).As16()}
+}
+
+func TestBoundDNS_AsksTheNamedServerOverUDPAndTCP(t *testing.T) {
+	server := newDNSServer(t, map[string][]dnsmessage.ResourceBody{"nas.example A": {a4("192.168.1.20")}})
+	for _, truncated := range []bool{false, true} {
+		r := newBoundRun(t)
+		server.truncated.Store(truncated)
+		res := r.run("dns", "nameserver", server.address.String())
+		body := stdoutMap(t, res.Stdout)
+		if body["status"] != "online" || body["verifiedNetwork"] == nil || (server.tcp.Load() > 0) != truncated {
+			t.Fatalf("truncated %t: %v, %d over TCP", truncated, body, server.tcp.Load())
+		}
+		r.wantKinds(t, map[bool][]string{false: {"dns"}, true: {"dns", "tcp"}}[truncated]...)
+	}
+}
+
+func TestBoundDNS_WithoutANameServerItAsksThoseOfTheInterface(t *testing.T) {
+	server := newDNSServer(t, map[string][]dnsmessage.ResourceBody{"nas.example A": {a4("192.168.1.20")}})
+	r := newBoundRun(t)
+	r.binding.Nameservers = []netip.AddrPort{server.address}
+	if body := stdoutMap(t, r.run("dns").Stdout); body["status"] != "online" {
+		t.Fatal(body)
+	}
+	r = newBoundRun(t)
+	r.wantCannot(t, r.run("dns"), netguard.ErrNoNameserver)
+	r.wantKinds(t)
+}
+
+func TestBoundDNS_ANamedServerIsLookedUpThroughTheBinding(t *testing.T) {
+	asked := newDNSServer(t, map[string][]dnsmessage.ResourceBody{"nas.example A": {a4("192.168.1.20")}})
+	system := newDNSServer(t, map[string][]dnsmessage.ResourceBody{"ns.example A": {a4("127.0.0.1")}})
+	r := newBoundRun(t)
+	r.binding.Nameservers = []netip.AddrPort{system.address}
+	name := "ns.example:" + strconv.Itoa(int(asked.address.Port()))
+	if body := stdoutMap(t, r.run("dns", "nameserver", name).Stdout); body["status"] != "online" || system.udp.Load() == 0 || asked.udp.Load() == 0 {
+		t.Fatal(body)
+	}
+	// A server that has no address is the target's own fault.
+	r = newBoundRun(t)
+	r.binding.Nameservers = []netip.AddrPort{system.address}
+	if body := stdoutMap(t, r.run("dns", "nameserver", "gone.example").Stdout); body["status"] != "offline" || body["verifiedNetwork"] == nil {
+		t.Fatal(body)
+	}
+}
+
+func TestBoundNames_ReachIPv4Only(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	_, port := hostPort(t, l.Addr().String())
+	server := newDNSServer(t, map[string][]dnsmessage.ResourceBody{
+		"both.example A": {a4("127.0.0.1")}, "both.example AAAA": {a6("fe80::1")}, "six.example AAAA": {a6("fe80::1")}})
+	with := func() *boundRun {
+		r := newBoundRun(t)
+		r.binding.Nameservers = []netip.AddrPort{server.address}
+		return r
+	}
+	if body := stdoutMap(t, with().run("tcp", "target", "both.example", "port", port).Stdout); body["status"] != "online" {
+		t.Fatal(body)
+	}
+	for name, field := range map[string]string{"tcp": "target", "ping": "target", "snmp": "target", "http": "url", "dns": "nameserver"} {
+		value := "six.example"
+		if name == "http" {
+			value = "http://six.example/"
+		}
+		r := with()
+		r.wantCannot(t, r.run(name, field, value), errTargetIPv6)
+		// No name server on the interface: that is not the target's silence either.
+		r = newBoundRun(t)
+		r.wantCannot(t, r.run(name, field, value), netguard.ErrNoNameserver)
+		r.wantKinds(t)
+	}
+}
+
+// A socket on a real interface does not reach this device's loopback addresses, so a
+// check of one would call it offline.
+func TestBoundNames_ALoopbackTargetIsRefused(t *testing.T) {
+	for name, field := range map[string]string{"tcp": "target", "ping": "target", "snmp": "target", "http": "url", "dns": "nameserver"} {
+		for _, address := range []string{"127.0.0.1", "0.0.0.0"} {
+			value := address
+			if name == "http" {
+				value = "http://" + address + "/"
+			}
+			r := newBoundRun(t)
+			r.binding.SourceAddress = netip.MustParseAddr("192.168.1.10")
+			r.wantCannot(t, r.run(name, field, value), errTargetLoopback)
+			r.wantKinds(t)
+		}
+	}
+}
+
+func TestBoundTCP_TriesEachAddressOfAName(t *testing.T) {
+	r := newBoundRun(t)
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	_, port := hostPort(t, l.Addr().String())
+	server := newDNSServer(t, map[string][]dnsmessage.ResourceBody{"nas.example A": {a4("127.0.0.9"), a4("127.0.0.1")}})
+	r.binding.Nameservers = []netip.AddrPort{server.address}
+	if body := stdoutMap(t, r.run("tcp", "target", "nas.example", "port", port).Stdout); body["status"] != "online" {
+		t.Fatal(body)
+	}
+}
+
+func TestBoundSNMP_PollsTheAddressWithTheAttemptsClock(t *testing.T) {
+	r := newBoundRun(t)
+	server := newDNSServer(t, map[string][]dnsmessage.ResourceBody{"nas.example A": {a4("192.168.1.20")}})
+	r.binding.Nameservers = []netip.AddrPort{server.address}
+	previous := collectSNMPBound
+	t.Cleanup(func() { collectSNMPBound = previous })
+	collectSNMPBound = func(_ context.Context, b *netguard.Binding, d snmppoll.SNMPDevice) ([]snmppoll.SNMPMetric, error) {
+		if b.InterfaceIndex != r.binding.InterfaceIndex || d.IP != "192.168.1.20" || d.Clock == nil || d.Auth.Community != "s3cret" {
+			t.Errorf("polled %s, clock %t", d.IP, d.Clock != nil)
+		}
+		return []snmppoll.SNMPMetric{{OID: "1.3.6.1.2.1.1.5.0"}}, nil
+	}
+	if body := stdoutMap(t, r.run("snmp", "target", "nas.example").Stdout); body["verifiedNetwork"] == nil || body["protocol"] == nil {
+		t.Fatal(body)
+	}
+}

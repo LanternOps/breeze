@@ -34,6 +34,13 @@ import {
  */
 export const GUARDED_DISCOVERY_MIN_AGENT_VERSION = '999.0.0';
 
+/**
+ * Learned networks (#12369 E7): the first agent release with the guarded SNMP poll and network
+ * checks. A placeholder like the one above. The checks have their own value because they ship in
+ * a later release than the scan.
+ */
+export const GUARDED_PROBES_MIN_AGENT_VERSION = '999.0.0';
+
 export const COMMAND_MIN_AGENT_VERSION: Readonly<Record<string, string>> = Object.freeze({
   notify_user_messaging: ENDPOINT_MESSAGING_MIN_AGENT_VERSION,
   retract_message: ENDPOINT_MESSAGE_RETRACT_MIN_AGENT_VERSION,
@@ -47,6 +54,11 @@ export const COMMAND_MIN_AGENT_VERSION: Readonly<Record<string, string>> = Objec
   // Learned networks (#12369 E7). Computed key: this file names no discovery command literal
   // (services/learnedNetworks/scanCommand.contract.test.ts).
   [GUARDED_COMMAND_TYPES.network_discovery]: GUARDED_DISCOVERY_MIN_AGENT_VERSION,
+  snmp_poll_guarded: GUARDED_PROBES_MIN_AGENT_VERSION,
+  network_ping_guarded: GUARDED_PROBES_MIN_AGENT_VERSION,
+  network_tcp_check_guarded: GUARDED_PROBES_MIN_AGENT_VERSION,
+  network_http_check_guarded: GUARDED_PROBES_MIN_AGENT_VERSION,
+  network_dns_check_guarded: GUARDED_PROBES_MIN_AGENT_VERSION,
   // #14375: an older agent runs lock from its service, which can report
   // success without locking. Read by admission and, on the device's current
   // agent version, again at delivery (services/deviceLock.ts lockRefusal /

@@ -1,0 +1,266 @@
+package heartbeat
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/discovery"
+	"github.com/breeze-rmm/agent/internal/netguard"
+	"github.com/breeze-rmm/agent/internal/snmppoll"
+)
+
+// Replaced only by tests (TestGuardedSeamsAreSetOnlyByTests).
+var (
+	pingBound        = discovery.PingBound
+	collectSNMPBound = discovery.CollectSNMPBound
+)
+
+// Why a check cannot be run through a binding. None of them says anything about the
+// target, so none may end as "offline".
+var (
+	errTargetIPv6     = errors.New("a guarded check reaches IPv4 addresses only")
+	errTargetLoopback = errors.New("a guarded check cannot reach a loopback address")
+	errNoAddress      = errors.New("no IPv4 address")
+)
+
+// boundNet runs one attempt of a guarded check: everything it opens is held to the
+// proven interface, and ends with the attempt.
+type boundNet struct {
+	attempt guardAttempt
+	b       netguard.Binding
+
+	mu    sync.Mutex
+	names map[string][]netip.Addr // looked up in this attempt
+}
+
+func newBoundMonitorNet(attempt guardAttempt) monitorNet {
+	return &boundNet{attempt: attempt, b: attempt.Binding(), names: map[string][]netip.Addr{}}
+}
+
+// orDefault: a probe without a limit would never end.
+func orDefault(timeout, otherwise time.Duration) time.Duration {
+	if timeout <= 0 {
+		return otherwise
+	}
+	return timeout
+}
+
+const boundTimeout = 5 * time.Second
+
+func (n *boundNet) now() time.Time { return n.attempt.Now() }
+
+// cannot notes that the check cannot be run through the binding.
+func (n *boundNet) cannot(err error) error {
+	n.attempt.Fail(err)
+	return err
+}
+
+// addresses are the IPv4 addresses of a host. A name is looked up at the servers of
+// the bound interface.
+func (n *boundNet) addresses(ctx context.Context, host string) ([]netip.Addr, error) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return n.reachable([]netip.Addr{ip})
+	}
+	n.mu.Lock()
+	known := n.names[host]
+	n.mu.Unlock()
+	if known != nil {
+		return known, nil
+	}
+	if len(n.b.Nameservers) == 0 {
+		return nil, n.cannot(netguard.ErrNoNameserver)
+	}
+	all, err := n.b.LookupResolver(ctx, n.b.Nameservers).LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	found, err := n.reachable(all)
+	if err != nil {
+		return nil, err
+	}
+	n.mu.Lock()
+	n.names[host] = found
+	n.mu.Unlock()
+	return found, nil
+}
+
+func (n *boundNet) reachable(all []netip.Addr) ([]netip.Addr, error) {
+	var found []netip.Addr
+	why := errNoAddress
+	for _, ip := range all {
+		switch ip = ip.Unmap(); {
+		case !ip.Is4():
+			why = errTargetIPv6
+		case (ip.IsLoopback() || ip.IsUnspecified()) && !n.b.SourceAddress.IsLoopback(): // both mean this device
+			why = errTargetLoopback
+		default:
+			found = append(found, ip)
+		}
+	}
+	if len(found) == 0 {
+		return nil, n.cannot(why)
+	}
+	return found, nil
+}
+
+func (n *boundNet) lookupIP(host string, timeout time.Duration) ([]net.IP, error) {
+	ctx, cancel := n.attempt.WithTimeout(orDefault(timeout, boundTimeout))
+	defer cancel()
+	found, err := n.addresses(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]net.IP, 0, len(found))
+	for _, ip := range found {
+		out = append(out, ip.AsSlice())
+	}
+	return out, nil
+}
+
+func (n *boundNet) ping(ip net.IP, count int, timeout time.Duration) []discovery.PingResult {
+	target, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		_ = n.cannot(errNoAddress)
+		return nil
+	}
+	if _, err := n.reachable([]netip.Addr{target}); err != nil {
+		return nil
+	}
+	return pingBound(n.attempt.Context(), &n.b, ip, count, timeout)
+}
+
+func (n *boundNet) dialTCP(host, port string, timeout time.Duration) (net.Conn, error) {
+	timeout = orDefault(timeout, boundTimeout)
+	return n.dialHost(n.attempt.Context(), host, port, n.now().Add(timeout), n.b.DialTCP)
+}
+
+// dialHost connects to the first address of host that answers before end, by the
+// attempt's clock. The connection ends with ctx.
+func (n *boundNet) dialHost(ctx context.Context, host, port string, end time.Time,
+	dial func(ctx context.Context, address string, timeout time.Duration) (net.Conn, error)) (net.Conn, error) {
+	lookup, cancel := n.attempt.WithTimeout(max(end.Sub(n.now()), 0))
+	defer cancel()
+	found, err := n.addresses(lookup, host)
+	if err != nil {
+		return nil, err
+	}
+	var firstErr error
+	for i, ip := range found {
+		left := end.Sub(n.now()) / time.Duration(len(found)-i)
+		if left <= 0 {
+			break
+		}
+		conn, err := dial(ctx, net.JoinHostPort(ip.String(), port), left)
+		if err == nil {
+			return conn, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	if firstErr == nil {
+		firstErr = os.ErrDeadlineExceeded
+	}
+	return nil, firstErr
+}
+
+// httpClient leaves no connection open: each ends with the returned context, also one
+// that net/http still dials when the request is over.
+func (n *boundNet) httpClient(tlsConfig *tls.Config, timeout time.Duration) (*http.Client, context.Context, func()) {
+	timeout = orDefault(timeout, 2*boundTimeout)
+	end := n.now().Add(timeout)
+	ctx, cancel := n.attempt.WithTimeout(timeout)
+	transport := &http.Transport{
+		TLSClientConfig: tlsConfig,
+		// Not the context that net/http gives: it does not end with the request.
+		DialContext: func(_ context.Context, _, address string) (conn net.Conn, err error) {
+			defer n.recovered(&err)
+			host, port, err := net.SplitHostPort(address)
+			if err != nil {
+				return nil, err
+			}
+			return n.dialHost(ctx, host, port, end, n.b.DialRequest)
+		},
+	}
+	return &http.Client{Transport: transport}, ctx, func() {
+		cancel()
+		transport.CloseIdleConnections()
+	}
+}
+
+// recovered is for code that net/http runs in a goroutine of its own, where a panic
+// would end the agent.
+func (n *boundNet) recovered(err *error) {
+	if p := recover(); p != nil {
+		*err = n.cannot(fmt.Errorf("the check stopped on an internal error (%T)", p))
+	}
+}
+
+func (n *boundNet) resolver(nameserver string, timeout time.Duration) (*net.Resolver, context.Context, context.CancelFunc, error) {
+	ctx, cancel := n.attempt.WithTimeout(orDefault(timeout, boundTimeout))
+	if nameserver == "" {
+		if len(n.b.Nameservers) == 0 {
+			return nil, ctx, cancel, n.cannot(netguard.ErrNoNameserver)
+		}
+		return n.b.LookupResolver(ctx, n.b.Nameservers), ctx, cancel, nil
+	}
+	host, port, err := splitNameserver(nameserver)
+	if err != nil {
+		return nil, ctx, cancel, n.cannot(err)
+	}
+	found, err := n.addresses(ctx, host)
+	if err != nil {
+		return nil, ctx, cancel, err
+	}
+	servers := make([]netip.AddrPort, 0, len(found))
+	for _, ip := range found {
+		servers = append(servers, netip.AddrPortFrom(ip, port))
+	}
+	return n.b.LookupResolver(ctx, servers), ctx, cancel, nil
+}
+
+// splitNameserver: "host", "host:port".
+func splitNameserver(s string) (string, uint16, error) {
+	if isIPv6(s) {
+		return "", 0, errTargetIPv6
+	}
+	if !strings.Contains(s, ":") {
+		return s, 53, nil
+	}
+	host, port, err := net.SplitHostPort(s)
+	number, portErr := strconv.ParseUint(port, 10, 16)
+	switch {
+	case err != nil || portErr != nil || number == 0 || host == "":
+		return "", 0, errors.New("nameserver must be a host, or a host and a port")
+	case isIPv6(host):
+		return "", 0, errTargetIPv6
+	}
+	return host, uint16(number), nil
+}
+
+func isIPv6(host string) bool {
+	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil && !ip.Is4()
+}
+
+func (n *boundNet) collectSNMP(device snmppoll.SNMPDevice) ([]snmppoll.SNMPMetric, error) {
+	device.Timeout = max(device.Timeout, 0) // 0 is the client's default
+	lookup, cancel := n.attempt.WithTimeout(orDefault(device.Timeout, 2*time.Second))
+	defer cancel()
+	found, err := n.addresses(lookup, device.IP)
+	if err != nil {
+		return nil, fmt.Errorf("the SNMP target could not be resolved: %w", err)
+	}
+	device.IP, device.Clock = found[0].String(), n.now
+	return collectSNMPBound(n.attempt.Context(), &n.b, device)
+}
