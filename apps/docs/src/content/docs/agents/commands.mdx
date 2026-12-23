@@ -1321,7 +1321,7 @@ Exec=/usr/local/bin/breeze-agent user-helper
 NoDisplay=true
 ```
 
-Use the entry or the user service, not both: with both, two helpers can start in one session. The agent does not install the service where the entry exists. If the service is already there, disable it with `systemctl --global disable breeze-agent-user`.
+Use the entry or the user service, not both: with both, two helpers can start in one session. The agent does not install the service where the entry exists. If the service is already there, disable it with `sudo systemctl --global disable breeze-agent-user`.
   </TabItem>
   <TabItem label="macOS">
 ```bash

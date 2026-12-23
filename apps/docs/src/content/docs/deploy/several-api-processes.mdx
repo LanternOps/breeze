@@ -22,12 +22,14 @@ This is off unless you turn it on. If the API is only slow while background jobs
 
 - **The root `docker-compose.yml`** with its bundled database and bundled proxy, on one host. Running API processes on several hosts is not supported, and neither is a proxy that is not on the API containers' Docker network, such as an external load balancer.
 - **Docker Compose 2.24.4 or later.**
-- **`APP_ENCRYPTION_KEY_ID` set in `.env`.** The processes refuse to start without it.
+- **`APP_ENCRYPTION_KEY_ID` set in `.env`.** The processes refuse to start without it. Any name made of letters, digits, `.`, `_` and `-` works, for example `key-1`. If it is already set, do not change it.
 - **Current clients.** Technicians need the desktop viewer from the release after v0.133.0 or later, and have to reload the web console once after the upgrade. With an older viewer or a console page that was left open, about half of the remote sessions fail.
 - **Three files from the same release as your images:** `docker/Caddyfile.prod`, `docker/render-caddy-api-slots.sh` and `deploy/docker-compose.multi-api.yml`.
 
-<Aside type="caution" title="The guided installer does not know this setup">
-  `guided-setup.sh`, its `--upgrade` option and the boot service it can install use `docker-compose.yml` alone. Running them here starts `api` as a single process again while the others keep running. Do not use them while you run several API processes, and remove the boot service first if you installed it.
+<Aside type="caution" title="Commands written for one API process">
+  - **Commands that name their Compose files** with `-f`, on other pages of these docs, leave this setup out. Running one recreates `api` as a single process while the others keep running. Add `-f deploy/docker-compose.multi-api.yml` after the other files.
+  - **Where another page stops, restarts or recreates `api`,** do the same for every API process. This matters most before a database dump or restore: a process that still runs keeps writing.
+  - **`guided-setup.sh`** uses `docker-compose.yml` alone. While you run several API processes, use it only with `--upgrade --no-up`, which changes `.env` and starts nothing.
 </Aside>
 
 ## What is shared and what is not
@@ -43,7 +45,7 @@ This is off unless you turn it on. If the API is only slow while background jobs
 Two kinds of work are not spread:
 
 - **Background jobs** run in the `worker` service, which this setup always starts. Run exactly one worker.
-- **AI sessions** are all served by one process, the first one unless you set `BREEZE_AI_SLOT`. While that process is down, AI requests fail and everything else works.
+- **AI sessions** are all served by one process, the first one unless you set `BREEZE_AI_SLOT`. While that process is down, AI requests fail.
 
 When a process stops, the proxy takes it out within seconds and its agents reconnect to the others. A remote session on it ends, and the technician has to connect again.
 
@@ -71,6 +73,16 @@ Turning it on recreates the API and restarts the database, so Breeze is unavaila
 
 1. **Upgrade first, and back up.** Bring the install to the new release with one API process, check that it is healthy, and take a [database backup](/deploy/production/).
 
+   If `guided-setup.sh` installed the boot service, remove it, because at each boot it would start the setup with one process. This stops Breeze until step 5:
+
+   ```bash
+   sudo systemctl disable --now breeze-rmm.service
+   sudo rm /etc/systemd/system/breeze-rmm.service
+   sudo systemctl daemon-reload
+   ```
+
+   Docker itself starts the containers again after a reboot.
+
 2. **Add the files.** From the directory that holds `docker-compose.yml`, with your release in place of `<version>`:
 
    ```bash
@@ -94,7 +106,7 @@ Turning it on recreates the API and restarts the database, so Breeze is unavaila
    COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.multi-api.yml
    ```
 
-   The commands on this page rely on it. Without it, add `-f docker-compose.yml -f deploy/docker-compose.multi-api.yml` to each of them. If you already use other Compose files, such as the monitoring file, add them to the line too.
+   The commands on this page rely on it. Without it, add `-f docker-compose.yml -f deploy/docker-compose.multi-api.yml` to each of them. If you already use other Compose files, such as the monitoring file, add them to the line too, separated by colons. That includes `docker-compose.override.yml`: once `COMPOSE_FILE` is set, Compose no longer loads it by itself.
 
 5. **Start it:**
 
@@ -133,7 +145,7 @@ If a process keeps restarting, `docker compose logs api-2` names the setting it 
 
 ## Run three or four processes
 
-`api-3` and `api-4` are in the override, switched off. To add the third, set both of these in `.env` and run `docker compose up -d`:
+`api-3` and `api-4` are in the override, switched off. To add the third, set both of these in `.env` and run `docker compose up -d`. This recreates every API process and the proxy, so Breeze is unavailable for a short time:
 
 ```bash
 BREEZE_API_SLOTS=api-1,api-2,api-3
@@ -141,6 +153,8 @@ COMPOSE_PROFILES=api-3
 ```
 
 For four, add `api-4` to both lines. Keep any profiles you already have in `COMPOSE_PROFILES`. More than four processes are not planned for.
+
+To remove a process, stop it first (`docker compose stop api-3`), then take it out of both lines and run `docker compose up -d`. Compose does not stop it for you.
 
 New processes hold few agents at first. To move some of them over, tell a full process to let go of a number of agents. They reconnect through the proxy:
 
@@ -152,11 +166,22 @@ docker compose exec -T api node dist/scripts/api-drain.cjs shed 200 --wait
 
 A plain `docker compose up -d` replaces every API process at once, and all agents disconnect together. To keep Breeze working, empty and replace one process at a time. This needs `BREEZE_API_DRAIN_TOKEN`.
 
-Leave the process that serves AI sessions for last. With the defaults that means `api-2` first, then `api`.
+Leave the process that serves AI sessions for last. With the defaults that means `api-2` first, then `api`. While `api` is being replaced, the customer portal's pages do not load.
+
+Read the [version-specific notes](/deploy/upgrades/#version-specific-notes) first. The first process you replace migrates the database while the others still run the old release. When a release tells you to stop every older API instance before you upgrade, do not use this procedure for it.
 
 <Steps>
 
-1. Set the new release in `.env`, as in the [Upgrade Guide](/deploy/upgrades/), take the release's version of the three files above, and run `docker compose pull`.
+1. Prepare the new release without starting it:
+
+   - Back up the database, and take the new release's version of `docker-compose.yml` and the three files above.
+   - Set the release in `.env`. If your images are pinned by digest, which is what the guided installer does, changing `BREEZE_VERSION` alone changes nothing: run `bash guided-setup.sh --upgrade <version> --no-up`, and do not run the commands it prints at the end. Otherwise set `BREEZE_VERSION`.
+   - Pull the images and refresh the agent downloads:
+
+   ```bash
+   docker compose pull
+   docker compose up -d --no-deps binaries-init
+   ```
 
 2. Check that every other process answers `{"status":"ok"}` on `/health/serving`. They take over the agents, so they need room for them.
 
@@ -174,23 +199,24 @@ Leave the process that serves AI sessions for last. With the defaults that means
    docker compose up -d --no-deps api-2
    ```
 
-5. Repeat steps 2 to 4 for the next process.
+5. Wait about 15 seconds, so that the other processes know it is back. Then repeat steps 2 to 4 for the next process.
 
 6. Replace the rest:
 
    ```bash
    docker compose up -d --no-deps worker web portal
+   docker compose up -d --no-deps --force-recreate caddy
    ```
+
+   The second command makes the proxy read the new release's files. It drops all connections for a moment; agents reconnect by themselves.
 
 </Steps>
 
-If the drain is refused or stops, nothing is forced. It is refused when no other process is serving, or when the others are already overloaded, and it stops when they stay overloaded. To put a drained process back to work without replacing it:
+The drain is refused when no other process is serving or when the others are already overloaded, and it stops when they stay overloaded. The process then keeps serving. If the command fails for any other reason, or you decide not to replace the process, put it back to work before you do anything else:
 
 ```bash
 docker compose exec -T api-2 node dist/scripts/api-drain.cjs cancel
 ```
-
-Read the [version-specific notes](/deploy/upgrades/#version-specific-notes) first. When a release tells you to stop every older API instance before you upgrade, do not use this procedure for it.
 
 ## Go back to one process
 
@@ -206,7 +232,7 @@ This recreates the API and restarts the database. Agents reconnect by themselves
 
    The worker must stop too, because the single API process runs the background jobs itself again.
 
-2. Remove `COMPOSE_FILE`, `BREEZE_API_SLOTS`, `BREEZE_AI_SLOT`, and `api-3` and `api-4` in `COMPOSE_PROFILES` from `.env`. If `COMPOSE_FILE` names other files, take out only the override.
+2. Remove `COMPOSE_FILE`, `BREEZE_API_SLOTS`, `BREEZE_AI_SLOT`, and `api-3` and `api-4` in `COMPOSE_PROFILES` from `.env`. If `COMPOSE_FILE` names other files, take out only the override and keep the line.
 
 3. Start the plain setup:
 
@@ -222,9 +248,9 @@ The `api_shared` volume stays, but a single process does not read it. Screenshot
 
 ## Limits
 
-- The settings of the older [monitoring integrations API](/features/monitoring-integrations/) are kept in the memory of the process that saved them, so another process does not see them.
+- Settings saved through the older `/integrations/monitoring`, `/integrations/communication`, `/integrations/ticketing` and `/integrations/psa` endpoints (see [Monitoring Integrations](/features/monitoring-integrations/)) are kept in the memory of the process that saved them, so another process does not see them.
 - The [monitoring stack](/monitoring/stack/) as shipped collects metrics from `api` and `worker` only. Add `api-2:3001` and any further process to the `breeze-api` job in `monitoring/prometheus.yml`.
-- Server-side page rendering of the web console and the portal always uses `api`, so both depend on that process.
+- The customer portal's pages are always rendered through `api`, so they do not load while that process is down. The web console keeps working; its sign-in page only shows your branding a moment later.
 - To reload the proxy by hand, use the file it generated: `docker compose exec caddy caddy reload --config /tmp/Caddyfile --adapter caddyfile`. Reloading `/etc/caddy/Caddyfile` would send all traffic to one process.
 
 ## Related

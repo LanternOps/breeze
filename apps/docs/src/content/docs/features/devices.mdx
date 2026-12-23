@@ -40,7 +40,7 @@ The list shows a compact set of columns by default — hostname, class, organiza
 - **Serial, asset tag, location** — inventory fields for manual assets (asset tag and location) and, where reported, serial number (manual assets and agent devices); see [Manual Assets](#manual-assets).
 - **Product Number** (v0.127.0, in the chooser's Inventory group) — the manufacturer's product or machine code reported by Windows and Linux agents 0.127.0 and later, such as an HP product number or a Lenovo or Dell machine type. macOS has no equivalent, so the cell stays empty. Like other columns, it is included in the CSV export when visible.
 
-Since v0.133.0 your column selection and order, page size and sort are saved to your account rather than to one browser, so each technician can tailor the list once and get the same list on any computer. The first time you open the new list, the column and page-size settings the previous list kept in that browser are carried over. **Reset to defaults** in the **Columns** chooser restores the default columns and clears your saved sort. An organization's **Devices** tab keeps its own settings. Most columns are sortable by clicking the header; **Attention**, **Disk usage** and **VPN** are not. A CPU or RAM value the device has not reported shows a dash (v0.133.0).
+Since v0.133.0 your column selection and order, page size and sort are saved to your account rather than to one browser, so each technician can tailor the list once and get the same list on any computer. The first time you open the new list, the column and page-size settings the previous list kept in that browser are carried over. **Reset to defaults** in the **Columns** chooser restores the default columns and clears your saved sort. An organization's **Devices** tab keeps its own settings. Most columns are sortable by clicking the header when the list shows agent devices; **Attention**, **Disk usage** and **VPN** are among those that can't be sorted. Fewer columns can be sorted in the other device classes. A CPU or RAM value the device has not reported shows a dash (v0.133.0).
 
 ### Agent Version Colouring
 
@@ -75,7 +75,7 @@ Conditions that need no value (**is empty**, **is not empty**, **is null**, **is
 
 ### Saving a filter as a group
 
-A filter you want to keep is saved as a device group; there are no separate saved views. Open **Groups** and choose **Save as group…**. The search text, device class, sort order, columns and page size are not part of a group, and the form names those you have set. Creating a group needs `devices:write`.
+A filter you want to keep is saved as a device group; there are no separate saved views. Open **Groups** and choose **Save as group…**. The search text, device class, sort order, columns and page size are not part of a group. Creating a group needs `devices:write`.
 
 From the **Groups** menu you can also:
 
