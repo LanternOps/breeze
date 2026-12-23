@@ -2219,7 +2219,6 @@
         },
         "errors": {
           "fetchAssets": "Impossibile recuperare le risorse di monitoraggio",
-          "generic": "Si è verificato un errore",
           "loadDetails": "Impossibile caricare i dettagli del monitoraggio",
           "update": "Impossibile aggiornare",
           "disableMonitoring": "Impossibile disattivare il monitoraggio",
@@ -2233,9 +2232,6 @@
         "everyInterval": "ogni {{interval}}",
         "lastPolled": "Ultimo polling {{time}}",
         "configureMonitoring": "Configura il monitoraggio",
-        "pauseSnmpPolling": "Metti in pausa il polling SNMP",
-        "resumeSnmpPolling": "Riprendi il polling SNMP",
-        "disableSnmpMonitoring": "Disattiva monitoraggio SNMP",
         "needsOrgSelection": "Le risorse di monitoraggio della rete hanno come ambito una singola organizzazione.",
         "loadingAssets": "Caricamento delle risorse di monitoraggio...",
         "showingAllDiscoveredAssets": "Visualizzazione di tutte le risorse scoperte",
@@ -2310,7 +2306,6 @@
         "yesDisable": "Sì, disabilita",
         "monitoringNotActive": "Il monitoraggio non è attivo per questa risorsa.",
         "saving": "Salvataggio...",
-        "openSettings": "Impostazioni…",
         "reachability": {
           "responding": "Risponde",
           "notResponding": "Non risponde",

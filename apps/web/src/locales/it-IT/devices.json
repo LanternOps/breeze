@@ -3391,7 +3391,7 @@
         "resume": "Riprendi polling",
         "disable": "Disattiva monitoraggio SNMP",
         "disableTitle": "Disattivare il monitoraggio SNMP?",
-        "disableMessage": "Interrompere le interrogazioni SNMP per questo asset? I controlli di rete restano gestiti in Monitor.",
+        "disableMessage": "Interrompere le interrogazioni SNMP per {{asset}}? I controlli di rete restano gestiti in Monitor.",
         "checksTitle": "Controlli di rete",
         "noChecks": "Nessun controllo di rete configurato.",
         "addCheck": "Aggiungi controllo",

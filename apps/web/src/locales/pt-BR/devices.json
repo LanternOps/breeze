@@ -3391,7 +3391,7 @@
         "resume": "Retomar consultas",
         "disable": "Desativar monitoramento SNMP",
         "disableTitle": "Desativar o monitoramento SNMP?",
-        "disableMessage": "Interromper as consultas SNMP deste ativo? As verificações de rede continuam sendo gerenciadas em Monitores.",
+        "disableMessage": "Interromper as consultas SNMP de {{asset}}? As verificações de rede continuam sendo gerenciadas em Monitores.",
         "checksTitle": "Verificações de rede",
         "noChecks": "Nenhuma verificação de rede configurada.",
         "addCheck": "Adicionar verificação",

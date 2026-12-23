@@ -3391,7 +3391,7 @@
         "resume": "Reanudar sondeo",
         "disable": "Deshabilitar monitoreo SNMP",
         "disableTitle": "¿Deshabilitar el monitoreo SNMP?",
-        "disableMessage": "¿Detener las consultas SNMP de este activo? Las verificaciones de red se siguen administrando en Monitores.",
+        "disableMessage": "¿Detener las consultas SNMP de {{asset}}? Las verificaciones de red se siguen administrando en Monitores.",
         "checksTitle": "Comprobaciones de red",
         "noChecks": "No hay comprobaciones de red configuradas.",
         "addCheck": "Agregar comprobación",

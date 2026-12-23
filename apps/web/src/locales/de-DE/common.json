@@ -2219,7 +2219,6 @@
         },
         "errors": {
           "fetchAssets": "Überwachungs-Assets konnten nicht abgerufen werden",
-          "generic": "Es ist ein Fehler aufgetreten",
           "loadDetails": "Überwachungsdetails konnten nicht geladen werden",
           "update": "Aktualisierung fehlgeschlagen",
           "disableMonitoring": "Die Überwachung konnte nicht deaktiviert werden",
@@ -2233,9 +2232,6 @@
         "everyInterval": "alle {{interval}}",
         "lastPolled": "Zuletzt abgefragt {{time}}",
         "configureMonitoring": "Konfigurieren Sie die Überwachung",
-        "pauseSnmpPolling": "SNMP-Abfrage pausieren",
-        "resumeSnmpPolling": "Setzen Sie die SNMP-Abfrage fort",
-        "disableSnmpMonitoring": "SNMP-Überwachung deaktivieren",
         "needsOrgSelection": "Netzwerküberwachungs-Assets sind auf eine einzelne Organisation beschränkt.",
         "loadingAssets": "Überwachungs-Assets werden geladen...",
         "showingAllDiscoveredAssets": "Alle entdeckten Assets werden angezeigt",
@@ -2310,7 +2306,6 @@
         "yesDisable": "Ja, deaktivieren",
         "monitoringNotActive": "Für dieses Asset ist die Überwachung nicht aktiv.",
         "saving": "Speichern...",
-        "openSettings": "Einstellungen…",
         "reachability": {
           "responding": "Antwortet",
           "notResponding": "Antwortet nicht",

@@ -7,6 +7,7 @@ import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../../shared/SiteScopeChip';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { showToast } from '../../shared/Toast';
@@ -63,12 +64,13 @@ const tabButtonId = (tab: PrintersTab) => `printers-tab-${tab}`;
 const tabPanelId = (tab: PrintersTab) => `printers-panel-${tab}`;
 
 /**
- * Printer supplies and page counts across the fleet (#13018). Read-only: the
- * rows link to each printer's network device page, which owns every action.
+ * Printer supplies and page counts across the fleet (#13018). The rows link to
+ * each printer's network device page and carry the row menu of a network asset.
  * Works with one organization or with all of them selected.
  */
 export default function PrintersPage() {
   const { t } = useTranslation('monitoring');
+  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const scope = useOrgScope();
   const [hashState, setHashState] = useHashState<PrintersHashState>(DEFAULT_HASH_STATE, parsePrintersHash);
   const { tab, filters, period } = hashState;
@@ -103,10 +105,12 @@ export default function PrintersPage() {
 
   const scopeKey = scope.ready ? `${scope.scope}:${scope.orgId ?? ''}` : null;
 
-  const loadFleet = useCallback(async (siteId?: string) => {
+  // `keepRows`: a change to one of the rows, in the same scope. They stay until
+  // the answer, and stay when it fails.
+  const loadFleet = useCallback(async (siteId?: string, keepRows = false) => {
     const seq = ++fleetSeq.current;
     // Drop the previous rows: after an org switch they belong to another scope.
-    setFleet({ status: 'loading' });
+    if (!keepRows) setFleet({ status: 'loading' });
     try {
       const res = await fetchWithAuth(siteId ? `/monitoring/printers?${new URLSearchParams({ siteId }).toString()}` : '/monitoring/printers');
       if (seq !== fleetSeq.current) return;
@@ -119,9 +123,14 @@ export default function PrintersPage() {
       if (seq !== fleetSeq.current) return;
       setFleet({ status: 'ready', data });
     } catch {
-      if (seq === fleetSeq.current) setFleet({ status: 'error', forbidden: false });
+      if (seq !== fleetSeq.current) return;
+      if (keepRows) showToast({ type: 'error', message: stableT('common:recordPage.refreshFailed') });
+      setFleet((prev) => (keepRows && prev.status === 'ready' ? prev : { status: 'error', forbidden: false }));
     }
-  }, []);
+  }, [stableT]);
+  // Reads the printers of the scope on screen when a row's change ends, not of the one it started in.
+  const reloadFleet = useRef<() => unknown>(() => undefined);
+  reloadFleet.current = () => (scopeKey !== null && readsAllowed ? loadFleet(scopedSiteId, true) : undefined);
 
   useEffect(() => {
     // Invalidate anything in flight for the previous scope, including while the scope is unresolved.
@@ -409,7 +418,7 @@ export default function PrintersPage() {
       const title = estimatesMissing && filters.state === 'runs_out_soon' ? t('printers.empty.runsOutUnknown') : t('printers.empty.noMatch');
       return <EmptyState size="sm" title={title} action={clearFiltersButton} testId="printers-no-match" />;
     }
-    return <PrinterSuppliesTable rows={visibleRows} showOrg={showOrg} estimatesMissing={estimatesMissing} />;
+    return <PrinterSuppliesTable rows={visibleRows} showOrg={showOrg} estimatesMissing={estimatesMissing} onChanged={() => reloadFleet.current()} />;
   };
 
   const renderUsageContent = () => {

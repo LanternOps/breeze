@@ -3391,7 +3391,7 @@
         "resume": "Reprendre les interrogations",
         "disable": "Désactiver la surveillance SNMP",
         "disableTitle": "Désactiver la surveillance SNMP ?",
-        "disableMessage": "Arrêter les interrogations SNMP de cet actif ? Les vérifications réseau restent gérées dans Moniteurs.",
+        "disableMessage": "Arrêter les interrogations SNMP de {{asset}} ? Les vérifications réseau restent gérées dans Moniteurs.",
         "checksTitle": "Contrôles réseau",
         "noChecks": "Aucun contrôle réseau configuré.",
         "addCheck": "Ajouter un contrôle",

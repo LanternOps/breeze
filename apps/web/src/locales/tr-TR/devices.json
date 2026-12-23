@@ -3391,7 +3391,7 @@
         "resume": "Yoklamayı sürdür",
         "disable": "SNMP izlemeyi devre dışı bırak",
         "disableTitle": "SNMP izleme devre dışı bırakılsın mı?",
-        "disableMessage": "Bu varlık için SNMP sorgulaması durdurulsun mu? Ağ denetimleri Monitörler altında yönetilmeye devam eder.",
+        "disableMessage": "{{asset}} için SNMP sorgulaması durdurulsun mu? Ağ denetimleri Monitörler altında yönetilmeye devam eder.",
         "checksTitle": "Ağ kontrolleri",
         "noChecks": "Yapılandırılmış ağ kontrolü yok.",
         "addCheck": "Kontrol ekle",

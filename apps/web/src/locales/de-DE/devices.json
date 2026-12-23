@@ -3391,7 +3391,7 @@
         "resume": "Abfragen fortsetzen",
         "disable": "SNMP-Überwachung deaktivieren",
         "disableTitle": "SNMP-Überwachung deaktivieren?",
-        "disableMessage": "SNMP-Abfragen für dieses Asset beenden? Netzwerkprüfungen werden weiterhin unter Monitore verwaltet.",
+        "disableMessage": "SNMP-Abfragen für {{asset}} beenden? Netzwerkprüfungen werden weiterhin unter Monitore verwaltet.",
         "checksTitle": "Netzwerkprüfungen",
         "noChecks": "Keine Netzwerkprüfungen konfiguriert.",
         "addCheck": "Prüfung hinzufügen",

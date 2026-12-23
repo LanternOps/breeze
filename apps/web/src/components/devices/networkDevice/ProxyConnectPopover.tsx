@@ -47,6 +47,7 @@ export function ProxyConnectPopover({
   onAnnounce,
   variant = 'pill',
   defaultOpen = false,
+  openRequest = 0,
 }: {
   assetId: string;
   assetIp: string;
@@ -71,9 +72,14 @@ export function ProxyConnectPopover({
   variant?: 'pill' | 'header' | 'row';
   // Open on mount: the press that asked for the panel came before its data.
   defaultOpen?: boolean;
+  // Opens the panel each time it goes up: a press outside this component, e.g. in a row menu.
+  openRequest?: number;
 }) {
   const { t } = useTranslation('devices');
   const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    if (openRequest > 0) setOpen(true);
+  }, [openRequest]);
   const portEditable = variant !== 'pill';
   const [port, setPort] = useState(initialPort);
   const [portText, setPortText] = useState(String(initialPort));

@@ -3329,7 +3329,7 @@
         "resume": "Resume polling",
         "disable": "Disable SNMP monitoring",
         "disableTitle": "Disable SNMP monitoring?",
-        "disableMessage": "Stop SNMP polling for this asset? Network checks remain managed under Monitors.",
+        "disableMessage": "Stop SNMP polling for {{asset}}? Network checks remain managed under Monitors.",
         "checksTitle": "Network checks",
         "noChecks": "No network checks configured.",
         "addCheck": "Add check",
