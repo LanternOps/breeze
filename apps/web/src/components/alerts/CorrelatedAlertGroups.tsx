@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import {
@@ -20,75 +20,40 @@ import { formatNumber } from '@/lib/i18n/format';
 import { cn } from '@/lib/utils';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
-import AlertSubjectChip, { type AlertSubjectFields } from './AlertSubjectChip';
+import AlertSubjectChip from './AlertSubjectChip';
+import { CONFIRM_BULK_FROM, isOpenTicketStatus } from './alertConfig';
+import {
+  buildRcaTicketNote, confidenceText, evidenceDomId, evidenceMetadataDetails, formatGroupDateTime, formatPercent, knownLabel,
+  type AlertGroup, type AlertItem, type RcaEvidenceItem, type RcaResult,
+} from './correlatedRca';
 import type { AlertSeverity, AlertStatus } from './AlertList';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
-import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { EntityLink } from '../shared/EntityLink';
+import { useOrgScope } from '../../hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
+import { useStableT } from '@/lib/i18n/useStableT';
 
-type AlertItem = AlertSubjectFields & {
-  id: string;
-  title: string;
-  severity: AlertSeverity;
-  status: AlertStatus;
-  device: string | null;
-  triggeredAt?: string;
-};
+/** GET /alerts/correlations answers with at most this many groups, the most recent first. */
+const GROUP_LIMIT = 50;
 
-type AlertGroup = {
-  id: string;
-  rootCause: AlertItem;
-  relatedCount: number;
-  alerts: AlertItem[];
-  correlationScore: number;
-  noiseReductionPercent?: number;
-  status?: AlertStatus | string;
-  memberCount?: number;
-  firstSeenAt?: string;
-  lastSeenAt?: string;
-};
+type FeedbackOutcome = 'split' | 'dismissed';
+type GroupTicket = { group: AlertGroup; rca: RcaResult; openTicket: { internalNumber: string | null } | null; checkFailed: boolean };
 
-type RcaEvidenceItem = {
-  id: string;
-  source: string;
-  type: string;
-  timestamp: string;
-  title: string;
-  summary: string;
-  severity?: string;
-  metadata?: Record<string, unknown>;
-};
+/** What "Resolve group" resolves: every alert of the group that is not finished yet. */
+function unfinishedAlerts(group: AlertGroup): AlertItem[] {
+  return group.alerts.filter((alert) => alert.status !== 'resolved' && alert.status !== 'dismissed');
+}
 
-type RcaCandidate = {
-  summary: string;
-  confidence: number;
-  supportingEvidenceIds: string[];
-};
+function DeviceName({ alert }: { alert: AlertItem }) {
+  if (!alert.device) return null;
+  return <EntityLink kind="device" id={alert.deviceId ?? ''} name={alert.device} tone="muted" />;
+}
 
-type RcaSuggestedNextStep = {
-  title: string;
-  rationale: string;
-  riskTier: 'low' | 'medium' | 'high';
-  evidenceIds: string[];
-};
-
-type RcaResult = {
-  groupId: string;
-  timeline: RcaEvidenceItem[];
-  rootCauseCandidates: RcaCandidate[];
-  suggestedNextSteps?: RcaSuggestedNextStep[];
-  gaps: string[];
-  scope: {
-    orgId: string;
-    deviceIds: string[];
-    alertIds: string[];
-    windowStart: string;
-    windowEnd: string;
-  };
-};
 
 const severityStyles: Record<AlertSeverity, string> = {
   critical: 'bg-red-500/15 text-red-700 border-red-500/35',
@@ -105,170 +70,9 @@ const statusStyles: Partial<Record<AlertStatus | string, string>> = {
   suppressed: 'bg-slate-500/15 text-slate-700 border-slate-500/35'
 };
 
-function formatPercent(value: number | undefined) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '0%';
-  return `${Math.round(value)}%`;
-}
-
 function formatScore(value: number | undefined) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '0.00';
   return formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function formatDateTime(value: string | undefined) {
-  if (!value) return 'Unknown';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return 'Unknown';
-  return formatUserDateTime(parsed, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit'
-  });
-}
-
-function evidenceLabel(source: string) {
-  return source.replace(/_/g, ' ');
-}
-
-function evidenceDomId(evidenceId: string) {
-  return `rca-evidence-${evidenceId.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-}
-
-function metadataRecord(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  return value as Record<string, unknown>;
-}
-
-function metadataRecordArray(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) return [];
-  return value.map(metadataRecord).filter((item): item is Record<string, unknown> => Boolean(item));
-}
-
-function metadataString(value: unknown): string | null {
-  if (typeof value === 'string' && value.trim()) return value;
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return null;
-}
-
-function metadataStringArray(record: Record<string, unknown>, key: string, maxItems = 4): string[] {
-  const value = record[key];
-  if (!Array.isArray(value)) return [];
-  return value.map(metadataString).filter((item): item is string => Boolean(item)).slice(0, maxItems);
-}
-
-function metadataNumber(record: Record<string, unknown>, key: string): number | null {
-  const value = record[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function compactDetail(value: string, maxLength = 140): string {
-  if (value.length <= maxLength) return value;
-  if (maxLength <= 3) return value.slice(0, maxLength);
-  return `${value.slice(0, maxLength - 3)}...`;
-}
-
-function appendDetail(details: Array<{ label: string; value: string }>, label: string, value: string | null | undefined) {
-  if (!value) return;
-  details.push({ label, value: compactDetail(value) });
-}
-
-function formatEvidenceList(values: string[]) {
-  return values.map(evidenceLabel).join(', ');
-}
-
-function formatMetadataConfidence(value: number | null) {
-  return value == null ? null : `${formatPercent(value * 100)} confidence`;
-}
-
-function buildCorrelationMetadataDetails(metadata: Record<string, unknown>) {
-  const details: Array<{ label: string; value: string }> = [];
-  const evidence = metadataStringArray(metadata, 'evidence', 5);
-  const logRuleNames = metadataStringArray(metadata, 'logCorrelationRuleNames', 3);
-  const logPatterns = metadataStringArray(metadata, 'logPatterns', 2);
-  const logOccurrences = metadataNumber(metadata, 'logOccurrences');
-  const logSeverity = metadataString(metadata.logSeverity);
-  const flappingRuleIds = metadataStringArray(metadata, 'flappingRuleIds', 3);
-  const flappingDeviceIds = metadataStringArray(metadata, 'flappingDeviceIds', 3);
-  const sourceParts = [
-    metadataString(metadata.ruleId) ? `rule ${metadataString(metadata.ruleId)}` : null,
-    metadataString(metadata.templateId) ? `template ${metadataString(metadata.templateId)}` : null,
-    metadataString(metadata.configPolicyId) && metadataString(metadata.configItemName)
-      ? `config ${metadataString(metadata.configPolicyId)} / ${metadataString(metadata.configItemName)}`
-      : null,
-  ].filter((item): item is string => Boolean(item));
-
-  appendDetail(details, 'Shared evidence', evidence.length > 0 ? formatEvidenceList(evidence) : null);
-  appendDetail(details, 'Source match', sourceParts.length > 0 ? sourceParts.join(', ') : null);
-
-  const logParts = [
-    logRuleNames.length > 0 ? `rules ${logRuleNames.join(', ')}` : null,
-    logPatterns.length > 0 ? `patterns ${logPatterns.join(', ')}` : null,
-    logOccurrences != null ? `${logOccurrences} occurrence${logOccurrences === 1 ? '' : 's'}` : null,
-    logSeverity ? `severity ${logSeverity}` : null,
-  ].filter((item): item is string => Boolean(item));
-  appendDetail(details, 'Log correlation', logParts.length > 0 ? logParts.join('; ') : null);
-
-  if (metadata.flappingDetected === true) {
-    const flappingParts = [
-      flappingRuleIds.length > 0 ? `rules ${flappingRuleIds.join(', ')}` : null,
-      flappingDeviceIds.length > 0 ? `devices ${flappingDeviceIds.join(', ')}` : null,
-    ].filter((item): item is string => Boolean(item));
-    appendDetail(details, 'Flapping', flappingParts.length > 0 ? flappingParts.join('; ') : 'detected');
-  }
-
-  return details;
-}
-
-function buildAlertMetadataDetails(metadata: Record<string, unknown>) {
-  const details: Array<{ label: string; value: string }> = [];
-  const rule = metadataRecord(metadata.rule);
-  const template = metadataRecord(metadata.template);
-  const configSource = metadataRecord(metadata.configSource);
-  const correlationMember = metadataRecord(metadata.correlationMember);
-  const linkedLogCorrelations = metadataRecordArray(metadata.linkedLogCorrelations);
-
-  appendDetail(details, 'Alert rule', metadataString(rule?.name));
-  appendDetail(details, 'Template', metadataString(template?.name));
-
-  if (configSource) {
-    const configParts = [
-      metadataString(configSource.configPolicyAlertRuleName),
-      metadataString(configSource.configurationPolicyName),
-      metadataString(configSource.itemName),
-    ].filter((item): item is string => Boolean(item));
-    appendDetail(details, 'Config source', configParts.length > 0 ? configParts.join(' / ') : metadataString(configSource.configPolicyAlertRuleId));
-  }
-
-  if (linkedLogCorrelations.length > 0) {
-    const logDetails = linkedLogCorrelations.slice(0, 2).map((correlation) => {
-      const name = metadataString(correlation.ruleName) ?? metadataString(correlation.detectedPattern) ?? metadataString(correlation.rulePattern);
-      const occurrences = metadataNumber(correlation, 'occurrences');
-      return [name, occurrences != null ? `${occurrences} occurrence${occurrences === 1 ? '' : 's'}` : null]
-        .filter((item): item is string => Boolean(item))
-        .join(' ');
-    }).filter(Boolean);
-    appendDetail(details, 'Linked logs', logDetails.length > 0 ? logDetails.join('; ') : null);
-  }
-
-  if (correlationMember) {
-    const memberParts = [
-      metadataString(correlationMember.role),
-      formatMetadataConfidence(metadataNumber(correlationMember, 'confidence')),
-    ].filter((item): item is string => Boolean(item));
-    appendDetail(details, 'Group member', memberParts.length > 0 ? memberParts.join(', ') : null);
-  }
-
-  appendDetail(details, 'Alert context', metadataString(metadata.contextSummary));
-  return details;
-}
-
-function evidenceMetadataDetails(item: RcaEvidenceItem) {
-  const metadata = metadataRecord(item.metadata);
-  if (!metadata) return [];
-  if (item.source === 'correlation') return buildCorrelationMetadataDetails(metadata).slice(0, 5);
-  if (item.source === 'alert') return buildAlertMetadataDetails(metadata).slice(0, 5);
-  return [];
 }
 
 function EvidenceLinks({ evidenceIds, timeline }: { evidenceIds: string[]; timeline: RcaEvidenceItem[] }) {
@@ -298,55 +102,23 @@ function EvidenceLinks({ evidenceIds, timeline }: { evidenceIds: string[]; timel
   );
 }
 
-function buildRcaTicketNote(group: AlertGroup, rca: RcaResult) {
-  const lines = [
-    `RCA draft for correlated alert group ${group.id}`,
-    `Root alert: ${group.rootCause.title}`,
-    `Subject: ${group.rootCause.subjectName || group.rootCause.device || group.rootCause.ownerLabel || '—'}`,
-    `Window: ${formatDateTime(rca.scope.windowStart)} - ${formatDateTime(rca.scope.windowEnd)}`,
-    '',
-    'Likely causes:',
-  ];
-
-  if (rca.rootCauseCandidates.length === 0) {
-    lines.push('- No likely cause candidates were found.');
-  } else {
-    for (const candidate of rca.rootCauseCandidates.slice(0, 3)) {
-      lines.push(`- ${candidate.summary} (${formatPercent(candidate.confidence * 100)} confidence)`);
-    }
-  }
-
-  if (rca.suggestedNextSteps && rca.suggestedNextSteps.length > 0) {
-    lines.push('', 'Suggested next steps:');
-    for (const step of rca.suggestedNextSteps.slice(0, 4)) {
-      lines.push(`- ${step.title}: ${step.rationale} (${step.riskTier} risk)`);
-    }
-  }
-
-  if (rca.timeline.length > 0) {
-    lines.push('', 'Evidence summary:');
-    for (const item of rca.timeline.slice(0, 6)) {
-      lines.push(`- ${item.title}: ${item.summary}`);
-    }
-  }
-
-  if (rca.gaps.length > 0) {
-    lines.push('', 'Evidence gaps:');
-    for (const gap of rca.gaps.slice(0, 3)) lines.push(`- ${gap}`);
-  }
-
-  return compactDetail(lines.join('\n'), 5000);
-}
-
 export default function CorrelatedAlertGroups() {
   const { t } = useTranslation('alerts');
+  const stableT = useStableT(t);
   const mlFlags = useMlFeatureFlags();
   const [groups, setGroups] = useState<AlertGroup[]>([]);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [rcaByGroup, setRcaByGroup] = useState<Record<string, RcaResult | undefined>>({});
-  const [ticketGroup, setTicketGroup] = useState<AlertGroup | null>(null);
-  const [loadingRcaGroupId, setLoadingRcaGroupId] = useState<string | null>(null);
-  const [busyGroupId, setBusyGroupId] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<GroupTicket | null>(null);
+  // The group and the number of alerts the question named.
+  const [resolveTarget, setResolveTarget] = useState<{ group: AlertGroup; count: number } | null>(null);
+  // What was recorded about a grouping since the page was opened; the server
+  // does not return it with the groups.
+  const [recorded, setRecorded] = useState<Record<string, FeedbackOutcome[]>>({});
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const scope = useOrgScope();
+  const organizations = useOrgStore((state) => state.organizations);
+  const orgNames = useMemo(() => new Map(organizations.map((org) => [org.id, org.name])), [organizations]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -362,40 +134,60 @@ export default function CorrelatedAlertGroups() {
   const rcaDisabled = mlFlags.isDisabled('ml.rca.enabled');
   const alertCorrelationDisabled = mlFlags.isDisabled('ml.alert_correlation.enabled');
 
-  const fetchGroups = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+  // One request per key at a time. The ref, not the state, is what stops the
+  // second of two quick presses: it runs before the next render.
+  const running = useRef(new Set<string>());
+  const [runningKeys, setRunningKeys] = useState<ReadonlySet<string>>(new Set());
+  const once = async (key: string, work: () => Promise<void>) => {
+    if (running.current.has(key)) return;
+    running.current.add(key);
+    setRunningKeys(new Set(running.current));
+    try {
+      await work();
+    } finally {
+      running.current.delete(key);
+      setRunningKeys(new Set(running.current));
+    }
+  };
+
+  // `background` re-reads groups that are already shown: they stay on screen,
+  // the open ones stay open, and a failure is said above them.
+  const newestRead = useRef(0);
+  const fetchGroups = useCallback(async ({ background = false }: { background?: boolean } = {}) => {
+    const read = ++newestRead.current;
+    if (!background) {
+      setIsLoading(true);
+      setError(null);
+    }
 
     try {
       const response = await fetchWithAuth('/alerts/correlations');
-
       if (response.status === 401) {
         void navigateTo('/login', { replace: true });
         return;
       }
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch correlated alert groups');
-      }
-
+      if (!response.ok) throw new Error(`alert groups: ${response.status}`);
       const data = await response.json();
-      const rawGroups = data?.groups ?? data?.data;
-      if (!Array.isArray(rawGroups)) {
-        throw new Error('Failed to load alert groups');
-      }
-      const nextGroups = rawGroups as AlertGroup[];
+      const nextGroups = (data?.groups ?? data?.data) as AlertGroup[];
+      if (!Array.isArray(nextGroups)) throw new Error('alert groups: malformed answer');
+      if (read !== newestRead.current) return;
       setGroups(nextGroups);
+      setRefreshFailed(false);
       setExpandedGroups((previous) => {
         const stillValid = new Set([...previous].filter((id) => nextGroups.some((group) => group.id === id)));
-        if (stillValid.size === 0 && nextGroups[0]) stillValid.add(nextGroups[0].id);
+        // The first group starts open; a refresh never opens or closes one.
+        if (!background && stillValid.size === 0 && nextGroups[0]) stillValid.add(nextGroups[0].id);
         return stillValid;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load alert groups');
+      if (read !== newestRead.current) return;
+      console.error('[alerts] reading the alert groups failed', err);
+      if (background) setRefreshFailed(true);
+      else setError(stableT('correlatedAlertGroups.loadFailed'));
     } finally {
-      setIsLoading(false);
+      if (read === newestRead.current) setIsLoading(false);
     }
-  }, []);
+  }, [stableT]);
 
   useEffect(() => {
     if (!mlFlags.loaded) return;
@@ -421,8 +213,7 @@ export default function CorrelatedAlertGroups() {
     });
   };
 
-  const handleAcknowledgeGroup = async (group: AlertGroup) => {
-    setBusyGroupId(group.id);
+  const handleAcknowledgeGroup = (group: AlertGroup) => once(group.id, async () => {
     try {
       await runAction({
         request: () => fetchWithAuth(`/alerts/correlations/${group.id}/acknowledge`, { method: 'POST' }),
@@ -430,35 +221,44 @@ export default function CorrelatedAlertGroups() {
         successMessage: t('correlatedAlertGroups.actions.acknowledged'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchGroups();
     } catch (err) {
       handleActionError(err, t('correlatedAlertGroups.actions.acknowledgeFailed'));
-    } finally {
-      setBusyGroupId(null);
+      return;
     }
+    await fetchGroups({ background: true });
+  });
+
+  // Same rule as a bulk action in the alerts list: a question from
+  // CONFIRM_BULK_FROM alerts on, with the number it is about.
+  const requestResolveGroup = (group: AlertGroup) => {
+    const count = unfinishedAlerts(group).length;
+    if (count >= CONFIRM_BULK_FROM) setResolveTarget({ group, count });
+    else void resolveGroup(group, count);
   };
 
-  const handleResolveGroup = async (group: AlertGroup) => {
-    setBusyGroupId(group.id);
+  const resolveGroup = (group: AlertGroup, asked: number) => once(group.id, async () => {
     try {
-      await runAction({
+      await runAction<{ updated?: number }>({
         request: () => fetchWithAuth(`/alerts/correlations/${group.id}/resolve`, { method: 'POST' }),
         errorFallback: t('correlatedAlertGroups.actions.resolveFailed'),
-        successMessage: t('correlatedAlertGroups.actions.resolved'),
+        // The server resolves what the group holds now, so the number is its own.
+        successMessage: (result) => {
+          const count = result?.updated ?? asked;
+          return count === asked
+            ? t('correlatedAlertGroups.actions.resolvedCount', { count })
+            : t('correlatedAlertGroups.actions.resolvedChanged', { count, asked });
+        },
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchGroups();
     } catch (err) {
       handleActionError(err, t('correlatedAlertGroups.actions.resolveFailed'));
-    } finally {
-      setBusyGroupId(null);
+      return;
     }
-  };
+    await fetchGroups({ background: true });
+  });
 
-  const handleExplainGroup = async (group: AlertGroup) => {
+  const handleExplainGroup = (group: AlertGroup) => once(`explain:${group.id}`, async () => {
     if (rcaDisabled) return;
-
-    setLoadingRcaGroupId(group.id);
     try {
       const result = await runAction<{ data?: RcaResult; rca?: RcaResult }>({
         request: () => fetchWithAuth(`/alerts/correlations/${group.id}/explain`, {
@@ -477,12 +277,10 @@ export default function CorrelatedAlertGroups() {
       setExpandedGroups((prev) => new Set(prev).add(group.id));
     } catch (err) {
       handleActionError(err, t('correlatedAlertGroups.actions.explainFailed'));
-    } finally {
-      setLoadingRcaGroupId(null);
     }
-  };
+  });
 
-  const sendRcaFeedback = async (group: AlertGroup, eventType: 'rca.helpful' | 'rca.not_helpful' | 'rca.edited' | 'rca.used_in_ticket') => {
+  const sendRcaFeedback = (group: AlertGroup, eventType: 'rca.helpful' | 'rca.not_helpful' | 'rca.edited' | 'rca.used_in_ticket') => once(`${eventType}:${group.id}`, async () => {
     const outcome = eventType.replace('rca.', '') as 'helpful' | 'not_helpful' | 'edited' | 'used_in_ticket';
     try {
       const rca = rcaByGroup[group.id];
@@ -507,12 +305,29 @@ export default function CorrelatedAlertGroups() {
     } catch (err) {
       handleActionError(err, t('correlatedAlertGroups.actions.rcaFeedbackFailed'));
     }
-  };
+  });
 
-  const sendCorrelationFeedback = async (group: AlertGroup, eventType: 'correlation.split' | 'correlation.dismissed') => {
-    const outcome = eventType.replace('correlation.', '') as 'split' | 'dismissed';
+  // The dialog opens with the answer, so it can say that a ticket is already
+  // open, or that this could not be checked, before anyone fills it in.
+  const requestTicket = (group: AlertGroup, rca: RcaResult) => once(`ticket:${group.id}`, async () => {
+    let openTicket: GroupTicket['openTicket'] = null;
+    let checkFailed = false;
+    try {
+      const response = await fetchWithAuth(`/alerts/${group.rootCause.id}/tickets`);
+      if (!response.ok) throw new Error(`linked tickets: ${response.status}`);
+      const linked = ((await response.json())?.data ?? []) as { internalNumber: string | null; status: string }[];
+      openTicket = linked.find((item) => isOpenTicketStatus(item.status)) ?? null;
+    } catch (err) {
+      console.error('[alerts] reading the tickets of a group failed', err);
+      checkFailed = true;
+    }
+    // A dialog that was opened for another group meanwhile stays.
+    setTicket((current) => current ?? { group, rca, openTicket, checkFailed });
+  });
+
+  const sendCorrelationFeedback = (group: AlertGroup, eventType: 'correlation.split' | 'correlation.dismissed') => once(group.id, async () => {
+    const outcome = eventType.replace('correlation.', '') as FeedbackOutcome;
     const isSplit = eventType === 'correlation.split';
-    setBusyGroupId(group.id);
     try {
       await runAction({
         request: () => fetchWithAuth(`/alerts/correlations/${group.id}/feedback`, {
@@ -537,10 +352,10 @@ export default function CorrelatedAlertGroups() {
       });
     } catch (err) {
       handleActionError(err, t('correlatedAlertGroups.actions.correlationFeedbackFailed'));
-    } finally {
-      setBusyGroupId(null);
+      return;
     }
-  };
+    setRecorded((prev) => ({ ...prev, [group.id]: [...new Set([...(prev[group.id] ?? []), outcome])] }));
+  });
 
   if (isLoading) {
     return (
@@ -584,7 +399,11 @@ export default function CorrelatedAlertGroups() {
     );
   }
 
-  const ticketGroupRca = ticketGroup ? rcaByGroup[ticketGroup.id] : undefined;
+  const showOrg = scope.status === 'resolved' && scope.scope === 'all';
+  const atLimit = groups.length >= GROUP_LIMIT;
+  const tileScope = atLimit && (
+    <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.tileScope', { limit: GROUP_LIMIT })}</p>
+  );
 
   return (
     <div className="space-y-5">
@@ -592,18 +411,22 @@ export default function CorrelatedAlertGroups() {
         <div className="rounded-md border bg-card px-4 py-3">
           <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.incidents')}</p>
           <p className="mt-1 text-xl font-semibold">{summary.incidentCount}</p>
+          {tileScope}
         </div>
         <div className="rounded-md border bg-card px-4 py-3">
           <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.groupedAlerts')}</p>
           <p className="mt-1 text-xl font-semibold">{summary.memberCount}</p>
+          {tileScope}
         </div>
         <div className="rounded-md border bg-card px-4 py-3">
           <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.inboxReduction')}</p>
           <p className="mt-1 text-xl font-semibold">{summary.suppressedAlerts}</p>
+          {tileScope}
         </div>
         <div className="rounded-md border bg-card px-4 py-3">
           <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.avgNoiseCut')}</p>
           <p className="mt-1 text-xl font-semibold">{formatPercent(summary.avgReduction)}</p>
+          {tileScope}
         </div>
       </div>
 
@@ -612,16 +435,27 @@ export default function CorrelatedAlertGroups() {
           <div>
             <h2 className="text-lg font-semibold">{t('correlatedAlertGroups.correlatedAlertGroups')}</h2>
             <p className="text-sm text-muted-foreground">{t('correlatedAlertGroups.clusterAlertsByLikelyIncidentAndShared')}</p>
+            {atLimit && (
+              <p className="text-sm text-muted-foreground" data-testid="groups-limit-note">
+                {t('correlatedAlertGroups.limitNote', { limit: GROUP_LIMIT })}
+              </p>
+            )}
           </div>
           <button
             type="button"
-            onClick={() => void fetchGroups()}
+            onClick={() => void fetchGroups({ background: true })}
             className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
           >
             <RefreshCw className="h-4 w-4" />
             {t('correlatedAlertGroups.refresh')}
           </button>
         </div>
+
+        {refreshFailed && (
+          <p role="alert" data-testid="groups-refresh-failed" className="border-b bg-warning/10 px-6 py-2 text-sm text-warning-ink">
+            {t('correlatedAlertGroups.refreshFailed')}
+          </p>
+        )}
 
         <div className="divide-y">
           {groups.length === 0 ? (
@@ -633,51 +467,63 @@ export default function CorrelatedAlertGroups() {
               const nonDeviceOwner = group.rootCause.ownerKind === 'topology_site' || group.rootCause.ownerKind === 'backup_workload';
               const isExpanded = expandedGroups.has(group.id);
               const groupRca = rcaByGroup[group.id];
-              const isBusy = busyGroupId === group.id;
-              const isExplaining = loadingRcaGroupId === group.id;
+              const isBusy = runningKeys.has(group.id);
+              const isExplaining = runningKeys.has(`explain:${group.id}`);
+              const orgName = showOrg && group.orgId ? orgNames.get(group.orgId) : undefined;
               return (
                 <section key={group.id}>
                   <div className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-start lg:justify-between">
-                    <button
-                      type="button"
-                      onClick={() => toggleGroup(group.id)}
-                      className="flex min-w-0 flex-1 items-start gap-3 text-left"
-                    >
-                      {isExpanded ? (
-                        <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
-                      ) : (
-                        <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
-                      )}
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{group.rootCause.title}</p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          <span
-                            className={cn(
-                              'rounded-full border px-2 py-0.5 font-medium',
-                              severityStyles[group.rootCause.severity]
-                            )}
-                          >
-                            {t(/* i18n-dynamic */ `correlatedAlertGroups.severity.${group.rootCause.severity}`)}
-                          </span>
-                          {group.status && (
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(group.id)}
+                        aria-expanded={isExpanded}
+                        className="flex w-full min-w-0 items-start gap-3 text-left"
+                      >
+                        {isExpanded ? (
+                          <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+                        ) : (
+                          <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{group.rootCause.title}</p>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                             <span
                               className={cn(
                                 'rounded-full border px-2 py-0.5 font-medium',
-                                statusStyles[group.status] ?? 'bg-muted text-muted-foreground border-border'
+                                severityStyles[group.rootCause.severity]
                               )}
                             >
-                              {t(/* i18n-dynamic */ `correlatedAlertGroups.status.${group.status}`)}
+                              {t(/* i18n-dynamic */ `correlatedAlertGroups.severity.${group.rootCause.severity}`)}
                             </span>
-                          )}
-                          {!nonDeviceOwner && <span>{group.rootCause.device}</span>}
-                          <span>{group.relatedCount} {t('correlatedAlertGroups.related')}</span>
-                          <span>{t('correlatedAlertGroups.score')} {formatScore(group.correlationScore)}</span>
-                          <span>{formatPercent(group.noiseReductionPercent)} {t('correlatedAlertGroups.noiseCut')}</span>
+                            {group.status && (
+                              <span
+                                className={cn(
+                                  'rounded-full border px-2 py-0.5 font-medium',
+                                  statusStyles[group.status] ?? 'bg-muted text-muted-foreground border-border'
+                                )}
+                              >
+                                {t(/* i18n-dynamic */ `correlatedAlertGroups.status.${group.status}`)}
+                              </span>
+                            )}
+                            <span>{group.relatedCount} {t('correlatedAlertGroups.related')}</span>
+                            <span>{t('correlatedAlertGroups.score')} {formatScore(group.correlationScore)}</span>
+                            <span>{formatPercent(group.noiseReductionPercent)} {t('correlatedAlertGroups.noiseCut')}</span>
+                          </div>
                         </div>
-                      </div>
-                    </button>
+                      </button>
 
-                    {nonDeviceOwner && <AlertSubjectChip {...group.rootCause} />}
+                      {/* Links, so beside the button that opens the group and not inside it. */}
+                      <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-7 text-xs">
+                        {group.orgId && orgName && <EntityLink kind="org" id={group.orgId} name={orgName} />}
+                        {nonDeviceOwner ? <AlertSubjectChip {...group.rootCause} /> : <DeviceName alert={group.rootCause} />}
+                        {recorded[group.id]?.map((outcome) => (
+                          <span key={outcome} className="text-muted-foreground">
+                            {t(/* i18n-dynamic */ `correlatedAlertGroups.recorded.${outcome}`)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
 
                     <div className="flex flex-wrap items-center gap-2 lg:justify-end">
                       <button
@@ -701,7 +547,7 @@ export default function CorrelatedAlertGroups() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleResolveGroup(group)}
+                        onClick={() => requestResolveGroup(group)}
                         disabled={isBusy || isExplaining}
                         className="inline-flex h-8 items-center gap-2 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
                       >
@@ -736,11 +582,11 @@ export default function CorrelatedAlertGroups() {
                           <div className="grid gap-2 sm:grid-cols-3">
                             <div className="rounded-md border bg-background px-3 py-2">
                               <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.firstSeen')}</p>
-                              <p className="text-sm font-medium">{formatDateTime(group.firstSeenAt ?? group.rootCause.triggeredAt)}</p>
+                              <p className="text-sm font-medium">{formatGroupDateTime(t, group.firstSeenAt ?? group.rootCause.triggeredAt)}</p>
                             </div>
                             <div className="rounded-md border bg-background px-3 py-2">
                               <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.lastSeen')}</p>
-                              <p className="text-sm font-medium">{formatDateTime(group.lastSeenAt)}</p>
+                              <p className="text-sm font-medium">{formatGroupDateTime(t, group.lastSeenAt)}</p>
                             </div>
                             <div className="rounded-md border bg-background px-3 py-2">
                               <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.members')}</p>
@@ -761,7 +607,7 @@ export default function CorrelatedAlertGroups() {
                                   </a>
                                   <div className="text-xs text-muted-foreground">
                                     {alert.ownerKind === 'topology_site' || alert.ownerKind === 'backup_workload'
-                                      ? <AlertSubjectChip {...alert} /> : alert.device}
+                                      ? <AlertSubjectChip {...alert} /> : <DeviceName alert={alert} />}
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-2">
@@ -840,7 +686,7 @@ export default function CorrelatedAlertGroups() {
                                       <div className="flex items-center justify-between gap-3">
                                         <p className="text-sm font-medium">{t('correlatedAlertGroups.candidate')} {index + 1}</p>
                                         <span className="rounded-full border bg-background px-2 py-0.5 text-xs">
-                                          {formatPercent(candidate.confidence * 100)} {t('correlatedAlertGroups.confidence')}
+                                          {confidenceText(t, candidate.confidence)}
                                         </span>
                                       </div>
                                       <p className="mt-1 text-sm text-muted-foreground">{candidate.summary}</p>
@@ -861,8 +707,8 @@ export default function CorrelatedAlertGroups() {
                                       <div key={step.title} className="rounded-md border bg-muted/20 px-3 py-2">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
                                           <p className="text-sm font-medium">{step.title}</p>
-                                          <span className="rounded-full border bg-background px-2 py-0.5 chart-legend-xs capitalize text-muted-foreground">
-                                            {step.riskTier} {t('correlatedAlertGroups.risk')}
+                                          <span className="rounded-full border bg-background px-2 py-0.5 chart-legend-xs text-muted-foreground">
+                                            {knownLabel(t, 'riskTier', step.riskTier)}
                                           </span>
                                         </div>
                                         <p className="mt-1 text-xs text-muted-foreground">{step.rationale}</p>
@@ -880,12 +726,12 @@ export default function CorrelatedAlertGroups() {
                                 </div>
                                 <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
                                   {groupRca.timeline.map((item) => {
-                                    const metadataDetails = evidenceMetadataDetails(item);
+                                    const metadataDetails = evidenceMetadataDetails(t, item);
                                     return (
                                       <div key={item.id} id={evidenceDomId(item.id)} className="scroll-mt-4 rounded-md border px-3 py-2">
                                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                          <span>{formatDateTime(item.timestamp)}</span>
-                                          <span className="rounded-full border bg-muted px-2 py-0.5">{evidenceLabel(item.source)}</span>
+                                          <span>{formatGroupDateTime(t, item.timestamp)}</span>
+                                          <span className="rounded-full border bg-muted px-2 py-0.5">{knownLabel(t, 'evidenceSource', item.source)}</span>
                                           <span>{item.type}</span>
                                         </div>
                                         <p className="mt-1 text-sm font-medium">{item.title}</p>
@@ -924,7 +770,8 @@ export default function CorrelatedAlertGroups() {
 
                               <button
                                 type="button"
-                                onClick={() => setTicketGroup(group)}
+                                onClick={() => void requestTicket(group, groupRca)}
+                                disabled={runningKeys.has(`ticket:${group.id}`)}
                                 className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
                               >
                                 <FileText className="h-4 w-4" />
@@ -950,18 +797,33 @@ export default function CorrelatedAlertGroups() {
           )}
         </div>
       </div>
-      {ticketGroup && ticketGroupRca && (
+      {resolveTarget && (
+        <ConfirmDialog
+          open
+          onClose={() => setResolveTarget(null)}
+          onConfirm={() => {
+            setResolveTarget(null);
+            void resolveGroup(resolveTarget.group, resolveTarget.count);
+          }}
+          title={t('correlatedAlertGroups.resolveQuestion')}
+          message={t('correlatedAlertGroups.resolveMessage', { count: resolveTarget.count, title: resolveTarget.group.rootCause.title })}
+          confirmLabel={t('correlatedAlertGroups.resolveGroup')}
+          confirmTestId="group-resolve-confirm"
+        />
+      )}
+      {ticket && (
         <CreateTicketFromAlertDialog
-          alertId={ticketGroup.rootCause.id}
-          alertTitle={ticketGroup.rootCause.title}
-          alertSeverity={ticketGroup.rootCause.severity}
-          initialDescription={buildRcaTicketNote(ticketGroup, ticketGroupRca)}
-          openTicketNumber={null}
-          onClose={() => setTicketGroup(null)}
+          alertId={ticket.group.rootCause.id}
+          alertTitle={ticket.group.rootCause.title}
+          alertSeverity={ticket.group.rootCause.severity}
+          initialDescription={buildRcaTicketNote(t, ticket.group, ticket.rca)}
+          hasOpenTicket={ticket.openTicket !== null}
+          openTicketNumber={ticket.openTicket?.internalNumber ?? null}
+          duplicateCheckFailed={ticket.checkFailed}
+          onClose={() => setTicket(null)}
           onCreated={() => {
-            const createdFromGroup = ticketGroup;
-            setTicketGroup(null);
-            void sendRcaFeedback(createdFromGroup, 'rca.used_in_ticket');
+            setTicket(null);
+            void sendRcaFeedback(ticket.group, 'rca.used_in_ticket');
           }}
         />
       )}

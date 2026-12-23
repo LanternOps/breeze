@@ -10,7 +10,7 @@ import AlertActionDialogs from './AlertActionDialogs';
 import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
-import { severityOrder, type AlertSeverity } from './alertConfig';
+import { CONFIRM_BULK_FROM, severityOrder, type AlertSeverity } from './alertConfig';
 import { EMPTY_ALERTS_HASH, encodeAlertsHash, mergeAlertsHash, parseAlertsHash, type AlertsHashState } from './alertsHash';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -725,7 +725,7 @@ export default function AlertsPage() {
       // Open the duration picker; executeBulkAction fires on confirm with `until`.
       setPendingBulk(null);
       setBulkSuppressTarget(selectedAlerts);
-    } else if (action === 'dismiss' || selectedAlerts.length >= 3) {
+    } else if (action === 'dismiss' || selectedAlerts.length >= CONFIRM_BULK_FROM) {
       // Dismiss is permanent (there is no un-dismiss), so it ALWAYS confirms —
       // even for a single alert. Ack/resolve only confirm for larger batches.
       setPendingBulk({ action, alerts: selectedAlerts });

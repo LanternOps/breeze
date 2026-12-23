@@ -16,6 +16,7 @@ import {
   formatDateTime,
   type AlertSeverity,
   type AlertStatus,
+  isOpenTicketStatus,
 } from './alertConfig';
 import AlertActionDialogs from './AlertActionDialogs';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
@@ -105,9 +106,6 @@ type LinkedTicket = {
   linkType: string;
   linkedAt: string;
 };
-
-// Statuses that no longer count as "open" for the duplicate-ticket warning.
-const NON_OPEN_TICKET_STATUSES: readonly TicketStatus[] = ['resolved', 'closed'];
 
 const SECONDARY_BUTTON =
   'h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50';
@@ -316,6 +314,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
     );
   }
 
+  const openTicket = linkedTickets.find((ticket) => isOpenTicketStatus(ticket.status));
   const actionInProgress = actions.submittingIds.has(alert.id);
   const StatusIcon = statusIcons[alert.status];
   const lifecycleLine = alertLifecycleLine(t, alert.contextData);
@@ -701,9 +700,8 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
           alertId={alert.id}
           alertTitle={alert.title}
           alertSeverity={alert.severity}
-          openTicketNumber={
-            linkedTickets.find((t) => !NON_OPEN_TICKET_STATUSES.includes(t.status))?.internalNumber ?? null
-          }
+          hasOpenTicket={openTicket !== undefined}
+          openTicketNumber={openTicket?.internalNumber ?? null}
           duplicateCheckFailed={linkedError}
           onClose={() => setTicketDialogOpen(false)}
           onCreated={() => {

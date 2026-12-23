@@ -53,6 +53,8 @@ type CreateTicketFromAlertDialogProps = {
   initialDescription?: string;
   /** internalNumber of an open linked ticket, if one exists — shows a duplicate warning. */
   openTicketNumber: string | null;
+  /** An open linked ticket exists, also when it has no number yet. */
+  hasOpenTicket?: boolean;
   /** True when the linked-tickets fetch failed — "no warning" must not read as "no duplicates". */
   duplicateCheckFailed?: boolean;
   onClose: () => void;
@@ -60,7 +62,8 @@ type CreateTicketFromAlertDialogProps = {
 };
 
 export default function CreateTicketFromAlertDialog({
-  alertId, alertTitle, alertSeverity, initialDescription = '', openTicketNumber, duplicateCheckFailed = false, onClose, onCreated
+  alertId, alertTitle, alertSeverity, initialDescription = '', openTicketNumber,
+  hasOpenTicket = Boolean(openTicketNumber), duplicateCheckFailed = false, onClose, onCreated
 }: CreateTicketFromAlertDialogProps) {
   const { t } = useTranslation('alerts');
   const [subject, setSubject] = useState(alertTitle);
@@ -127,13 +130,17 @@ export default function CreateTicketFromAlertDialog({
           </button>
         </div>
 
-        {openTicketNumber ? (
+        {hasOpenTicket ? (
           <div
             className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
             data-testid="alert-ticket-duplicate-warning"
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{t('createTicketFromAlertDialog.openTicketWarning', { ticket: openTicketNumber })}</span>
+            <span>
+              {openTicketNumber
+                ? t('createTicketFromAlertDialog.openTicketWarning', { ticket: openTicketNumber })
+                : t('createTicketFromAlertDialog.openTicketNoNumberWarning')}
+            </span>
           </div>
         ) : duplicateCheckFailed ? (
           <div
