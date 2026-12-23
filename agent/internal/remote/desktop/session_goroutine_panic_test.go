@@ -64,7 +64,7 @@ func TestInputBlockWatchdogPanicReachesTheHelper(t *testing.T) {
 	wantPanicIn(t, seen, "input block watchdog")
 }
 
-func TestSessionLifetimeWatcherPanicReachesTheHelper(t *testing.T) {
+func TestStreamLeaseWatcherPanicReachesTheHelper(t *testing.T) {
 	seen := catchHelperPanics(t)
 	m := &WsSessionManager{
 		sessions: map[string]*WsStreamSession{},

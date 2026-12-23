@@ -2363,7 +2363,7 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 	//
 	// Some goroutines recover on their own and leave the helper running: IPC
 	// handlers (userhelper safeGo) and the capture, metrics, adaptive and
-	// cursor loops of a desktop session.
+	// cursor loops and the GDI capture thread of a desktop session.
 	//
 	// recover() works only in the goroutine that panics, so any goroutine
 	// outside a desktop session without a recover of its own still ends the

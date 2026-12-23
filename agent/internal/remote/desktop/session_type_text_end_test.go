@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // pasteRecorder records what a paste injects. It stops inside the first piece
@@ -127,6 +129,11 @@ func TestLongPasteInALiveSessionIsComplete(t *testing.T) {
 	}
 	if got := strings.Join(rec.typed(), ""); got != line+line {
 		t.Errorf("typed %d bytes that differ from the %d pasted", len(got), 2*len(line))
+	}
+	for i, piece := range rec.typed() {
+		if n := len(utf16.Encode([]rune(piece))); !utf8.ValidString(piece) || n > pastePieceUnits {
+			t.Errorf("piece %d has %d units and valid UTF-8 = %v, want at most %d and true", i, n, utf8.ValidString(piece), pastePieceUnits)
+		}
 	}
 	if calls := rec.snapshot(); !slices.Equal(calls, []string{"press:return"}) {
 		t.Errorf("keys = %q, want one return", calls)

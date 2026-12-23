@@ -96,6 +96,10 @@ func TestWebRTCCallbackPanicExitCode(t *testing.T) {
 		if code != 2 || strings.Contains(stdout, "helper panic") {
 			t.Fatalf("exit code = %d, want Go's own 2 and no helper report\n%s\n%s", code, stdout, stderr)
 		}
+		// A child that only ran into its test timeout exits with 2 as well.
+		if !strings.Contains(stderr, "panic: injection failed") {
+			t.Errorf("stderr is not Go's own report of the panic:\n%s", stderr)
+		}
 	})
 
 	t.Run("last log flush of a helper process", func(t *testing.T) {
