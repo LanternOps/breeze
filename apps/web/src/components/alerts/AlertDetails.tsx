@@ -29,6 +29,8 @@ import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AlertDeviceInfo from './AlertDeviceInfo';
 import { isDeviceAlert } from './AlertSubjectChip';
+import AlertSuppressedUntil from './AlertSuppressedUntil';
+import ResolveButton from './ResolveButton';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
 import { anomalyDeepLinkHash, formatAnomalyConfidence, formatAnomalyType, formatAnomalyValue } from './alertMlContext';
 
@@ -67,8 +69,10 @@ type AlertDetailsProps = {
   isOpen: boolean;
   onClose: () => void;
   onAcknowledge?: (alert: Alert) => void;
-  onResolve?: (alert: Alert, note: string) => void;
+  onResolve?: (alert: Alert) => void;
+  onResolveWithNote?: (alert: Alert) => void;
   onSuppress?: (alert: Alert) => void;
+  onUnsuppress?: (alert: Alert) => void;
   onDismiss?: (alert: Alert) => void;
   submitting?: boolean;
 };
@@ -93,7 +97,9 @@ export default function AlertDetails({
   onClose,
   onAcknowledge,
   onResolve,
+  onResolveWithNote,
   onSuppress,
+  onUnsuppress,
   onDismiss,
   submitting = false
 }: AlertDetailsProps) {
@@ -108,8 +114,6 @@ export default function AlertDetails({
   const canCreateTicket = serviceManagementMode === 'native' && can('tickets', 'write');
   const openLinkedTicket = linkedTickets.find((tk) => !NON_OPEN_TICKET_STATUSES.includes(tk.status));
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
-  const [resolutionNote, setResolutionNote] = useState('');
-  const [showResolveForm, setShowResolveForm] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   // Trap Escape key
@@ -132,12 +136,6 @@ export default function AlertDetails({
   if (!isOpen) return null;
 
   const SeverityIcon = severityConfig[alert.severity].icon;
-
-  const handleResolve = () => {
-    onResolve?.(alert, resolutionNote);
-    setResolutionNote('');
-    setShowResolveForm(false);
-  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={t('alertDetails.alertDetailsLabel', { title: alert.title })}>
@@ -191,6 +189,7 @@ export default function AlertDetails({
                   />
                 )}
               </div>
+              <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1.5" />
               {alert.aiVerdict && (
                 <p className="mt-1.5 text-sm text-muted-foreground">{alert.aiVerdict.rationale}</p>
               )}
@@ -374,37 +373,6 @@ export default function AlertDetails({
               </div>
             </div>
           )}
-
-          {/* Resolution Note Form */}
-          {showResolveForm && (
-            <div className="rounded-md border border-success/40 bg-success/5 p-4">
-              <h3 className="text-sm font-semibold mb-3">{t('alertDetails.resolutionNote')}</h3>
-              <textarea
-                value={resolutionNote}
-                onChange={e => setResolutionNote(e.target.value)}
-                placeholder={t('alertDetails.describeHowTheIssueWasResolved')}
-                rows={3}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring resize-none"
-              />
-              <div className="mt-3 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowResolveForm(false)}
-                  className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
-                >
-                  {t('alertDetails.cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResolve}
-                  disabled={submitting}
-                  className="h-9 rounded-md bg-success px-4 text-sm font-medium text-success-foreground hover:bg-success/90 disabled:opacity-50"
-                >
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : t('alertDetails.resolveAlert')}
-                </button>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Footer Actions — pinned to bottom */}
@@ -450,6 +418,17 @@ export default function AlertDetails({
               {t('alertDetails.suppress')}
             </button>
           )}
+          {canWrite && alert.status === 'suppressed' && (
+            <button
+              type="button"
+              onClick={() => onUnsuppress?.(alert)}
+              disabled={submitting}
+              title={t('alertActions.endSuppressionHint')}
+              className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            >
+              {t('alertActions.endSuppression')}
+            </button>
+          )}
           {canWrite && alert.status !== 'dismissed' && (
             <button
               type="button"
@@ -482,17 +461,14 @@ export default function AlertDetails({
               )}
             </button>
           )}
-          {canWrite && (alert.status === 'active' || alert.status === 'acknowledged') && !showResolveForm && (
-            <button
-              type="button"
-              onClick={() => setShowResolveForm(true)}
+          {canWrite && (alert.status === 'active' || alert.status === 'acknowledged') && (
+            <ResolveButton
+              alertTitle={alert.title}
+              look="bar"
               disabled={submitting}
-              title={t('alertDetails.closeThisAlertMarksTheIssueAs')}
-              className="h-9 whitespace-nowrap rounded-md bg-success px-4 text-sm font-medium text-success-foreground hover:bg-success/90 disabled:opacity-50"
-            >
-              <CheckCircle className="mr-1.5 inline-block h-4 w-4" />
-              {t('alertDetails.resolve')}
-            </button>
+              onResolve={() => onResolve?.(alert)}
+              onResolveWithNote={() => onResolveWithNote?.(alert)}
+            />
           )}
         </div>
       </div>

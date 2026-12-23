@@ -137,12 +137,33 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
   });
 
-  it('resolve asks for a note, POSTs it, and refetches', async () => {
+  it('resolve is one press, without a question', async () => {
     h.granted.add('alerts:write');
     await renderIt();
     fireEvent.click(btn('resolve', 'a1')!);
-    fireEvent.change(screen.getByTestId('device-alert-resolve-note-a1'), { target: { value: 'rebooted' } });
-    fireEvent.click(screen.getByTestId('device-alert-resolve-confirm-a1'));
+    await waitFor(() =>
+      expect(h.fetch).toHaveBeenCalledWith('/alerts/a1/resolve', expect.objectContaining({ method: 'POST', body: '{"note":""}' })),
+    );
+  });
+
+  it('ends a suppression without sending a status', async () => {
+    h.granted.add('alerts:write');
+    actionResponse = () => json({ status: 'active', suppressedUntil: null });
+    await renderIt();
+    fireEvent.click(btn('unsuppress', 'a4')!);
+    await waitFor(() =>
+      expect(h.fetch).toHaveBeenCalledWith('/alerts/a4/unsuppress', expect.objectContaining({ method: 'POST', body: '{}' })),
+    );
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+  });
+
+  it('resolve with a note POSTs the note and refetches', async () => {
+    h.granted.add('alerts:write');
+    await renderIt();
+    fireEvent.click(within(screen.getByTestId('device-alert-row-a1')).getByTestId('alert-resolve-options'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Resolve with a note' }));
+    fireEvent.change(await screen.findByTestId('alert-resolve-note'), { target: { value: 'rebooted' } });
+    fireEvent.click(screen.getByTestId('alert-resolve-note-confirm'));
     await waitFor(() =>
       expect(h.fetch).toHaveBeenCalledWith(
         '/alerts/a1/resolve',
@@ -157,7 +178,6 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     actionResponse = () => json({ error: 'already resolved' }, false, 409);
     await renderIt();
     fireEvent.click(btn('resolve', 'a1')!);
-    fireEvent.click(screen.getByTestId('device-alert-resolve-confirm-a1'));
     await waitFor(() => expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
   });
@@ -167,7 +187,6 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     actionResponse = () => json({ error: 'boom' }, false, 500);
     await renderIt();
     fireEvent.click(btn('resolve', 'a1')!);
-    fireEvent.click(screen.getByTestId('device-alert-resolve-confirm-a1'));
     await waitFor(() => expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(listCalls).toBe(1);
   });
@@ -196,7 +215,7 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     expect(screen.getByTestId('device-alert-status-a1')).toHaveTextContent('Active');
   });
 
-  it('suppress failure reverts the optimistic badge and shows the server reason', async () => {
+  it('suppress failure never shows the new badge and shows the server reason', async () => {
     h.granted.add('alerts:write');
     actionResponse = () => json({ error: 'Cannot suppress a resolved alert' }, false, 409);
     await renderIt();
@@ -212,7 +231,7 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2)); // 409 re-syncs from the server
   });
 
-  it('undo reverts an optimistic suppress and the request carries an `until`', async () => {
+  it('undo lifts the suppression and the request carries an `until`', async () => {
     h.granted.add('alerts:write');
     await renderIt();
     fireEvent.click(btn('suppress', 'a1')!);
@@ -231,7 +250,7 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     await renderIt();
     fireEvent.click(btn('suppress', 'a1')!);
     const dialog = await screen.findByRole('dialog');
-    const confirm = within(dialog).getAllByRole('button').find((b) => /suppress|mute/i.test(b.textContent ?? '') && !/cancel/i.test(b.textContent ?? ''));
+    const confirm = within(dialog).getAllByRole('button').find((b) => /suppress/i.test(b.textContent ?? '') && !/cancel/i.test(b.textContent ?? ''));
     fireEvent.click(confirm!);
     await waitFor(() =>
       expect(h.fetch).toHaveBeenCalledWith('/alerts/a1/suppress', expect.objectContaining({ method: 'POST' })),

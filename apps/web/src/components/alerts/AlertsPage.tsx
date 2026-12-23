@@ -6,6 +6,7 @@ import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { DEFAULT_ALERT_LIST_QUERY, type Alert, type AlertListQuery, type AlertListServerMode } from './AlertList';
 import AlertDetails, { type NotificationHistory, type LinkedAlertTicket } from './AlertDetails';
 import SuppressAlertDialog from './SuppressAlertDialog';
+import AlertActionDialogs from './AlertActionDialogs';
 import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
@@ -171,6 +172,15 @@ function normalizeNotifications(raw: unknown): NotificationHistory[] {
       : 'pending',
     errorMessage: (n.errorMessage as string | null) ?? null,
   }));
+}
+
+/** The fields an action changes, from a GET /alerts/:id body: what the drawer re-reads after one. */
+const LIFECYCLE_FIELDS = [
+  'status', 'suppressedUntil', 'acknowledgedAt', 'acknowledgedBy', 'acknowledgedByName',
+  'resolvedAt', 'resolvedBy', 'resolvedByName', 'resolutionNote', 'resolutionReason',
+] as const;
+function pickLifecycle(data: Record<string, unknown>): Partial<Alert> {
+  return Object.fromEntries(LIFECYCLE_FIELDS.filter((f) => f in data).map((f) => [f, data[f]])) as Partial<Alert>;
 }
 
 export default function AlertsPage() {
@@ -468,6 +478,7 @@ export default function AlertsPage() {
         // has no Status History section.
         if (activeDetailIdRef.current === alertId) {
           setSelectedAlertNotifications(normalizeNotifications(data.notifications));
+          setSelectedAlert(prev => (prev?.id === alertId ? { ...prev, ...pickLifecycle(data) } : prev));
         }
       }
     } catch (err) {
@@ -633,38 +644,27 @@ export default function AlertsPage() {
 
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts(prev => prev.map(a => (a.id === id ? ({ ...a, ...patch } as Alert) : a)));
+    setSelectedAlert(prev => (prev?.id === id ? ({ ...prev, ...patch } as Alert) : prev));
   }, []);
 
   const refreshInBackground = useCallback(async () => {
     await Promise.all([fetchAlerts({ background: true }), fetchSummary()]);
   }, [fetchAlerts, fetchSummary]);
 
-  const {
-    submitting: actionSubmitting,
-    submittingId,
-    suppressTarget,
-    acknowledge: handleAcknowledge,
-    resolve: handleResolve,
-    requestSuppress: handleSuppress,
-    cancelSuppress,
-    confirmSuppress: performSuppress,
-  } = useAlertActions<Alert>({
+  const actions = useAlertActions<Alert>({
     refresh: refreshInBackground,
     patchAlert,
-    onAcknowledged: async (alert) => {
-      if (detailOpen && selectedAlert?.id === alert.id) {
-        await fetchAlertDetails(alert.id);
-        setSelectedAlert(prev =>
-          prev ? { ...prev, status: 'acknowledged', acknowledgedAt: new Date().toISOString() } : null
-        );
-      }
+    onSettled: (action, alert) => {
+      // The drawer may show another alert by now; only that alert's own drawer reacts.
+      if (activeDetailIdRef.current !== alert.id) return;
+      if (action === 'acknowledge') void fetchAlertDetails(alert.id);
+      else if (action !== 'unsuppress') handleCloseDetail();
     },
-    onResolveSettled: handleCloseDetail,
-    onSuppressStarted: (alert) => {
-      if (detailOpen && selectedAlert?.id === alert.id) handleCloseDetail();
+    // The drawer stays open and shows what the server has now.
+    onConflict: (alert) => {
+      if (activeDetailIdRef.current === alert.id) void fetchAlertDetails(alert.id);
     },
   });
-  const submitting = actionSubmitting || bulkSubmitting;
 
   const executeBulkAction = async (action: string, selectedAlerts: Alert[], until?: Date | null) => {
     if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
@@ -723,6 +723,7 @@ export default function AlertsPage() {
     if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
     if (action === 'suppress') {
       // Open the duration picker; executeBulkAction fires on confirm with `until`.
+      setPendingBulk(null);
       setBulkSuppressTarget(selectedAlerts);
     } else if (action === 'dismiss' || selectedAlerts.length >= 3) {
       // Dismiss is permanent (there is no un-dismiss), so it ALWAYS confirms —
@@ -731,12 +732,6 @@ export default function AlertsPage() {
     } else {
       await executeBulkAction(action, selectedAlerts);
     }
-  };
-
-  // Single-alert dismiss routes through the same confirm bar + bulk endpoint:
-  // the permanence warning and outcome-count toast come for free.
-  const handleDismiss = (alert: Alert) => {
-    setPendingBulk({ action: 'dismiss', alerts: [alert] });
   };
 
   const handleFilterBySeverity = (severity: AlertSeverity) => {
@@ -871,10 +866,10 @@ export default function AlertsPage() {
             <button
               type="button"
               onClick={() => executeBulkAction(pendingBulk.action, pendingBulk.alerts)}
-              disabled={submitting}
+              disabled={bulkSubmitting}
               className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
-              {submitting ? t('common:states.processing') : t('common:actions.confirm')}
+              {bulkSubmitting ? t('common:states.processing') : t('common:actions.confirm')}
             </button>
           </div>
         </div>
@@ -939,13 +934,15 @@ export default function AlertsPage() {
         <AlertList
           alerts={alerts}
           onSelect={handleSelect}
-          onAcknowledge={handleAcknowledge}
-          onResolve={alert => void handleSelect(alert)}
-          onSuppress={handleSuppress}
-          onDismiss={handleDismiss}
+          onAcknowledge={alert => void actions.acknowledge(alert)}
+          onResolve={alert => void actions.resolve(alert)}
+          onResolveWithNote={actions.requestResolveNote}
+          onSuppress={actions.requestSuppress}
+          onUnsuppress={alert => void actions.unsuppress(alert)}
+          onDismiss={actions.requestDismiss}
           onBulkAction={handleBulkAction}
           actionsBlocked={actionsBlocked}
-          submittingId={submittingId}
+          submittingIds={actions.submittingIds}
           alertCorrelationDisabled={alertCorrelationDisabled}
           showOrgColumn={isFleetView}
           hideAiNoise={hideAiNoise}
@@ -966,24 +963,17 @@ export default function AlertsPage() {
           onTicketCreated={() => void fetchLinkedTickets(selectedAlert.id)}
           isOpen={true}
           onClose={handleCloseDetail}
-          onAcknowledge={handleAcknowledge}
-          onResolve={handleResolve}
-          onSuppress={handleSuppress}
-          onDismiss={alert => {
-            handleCloseDetail();
-            handleDismiss(alert);
-          }}
-          submitting={submitting}
+          onAcknowledge={alert => void actions.acknowledge(alert)}
+          onResolve={alert => void actions.resolve(alert)}
+          onResolveWithNote={actions.requestResolveNote}
+          onSuppress={actions.requestSuppress}
+          onUnsuppress={alert => void actions.unsuppress(alert)}
+          onDismiss={actions.requestDismiss}
+          submitting={bulkSubmitting || actions.submittingIds.has(selectedAlert.id)}
         />
       )}
 
-      {suppressTarget && (
-        <SuppressAlertDialog
-          alertTitle={suppressTarget.title}
-          onCancel={cancelSuppress}
-          onConfirm={(until) => void performSuppress(suppressTarget, until)}
-        />
-      )}
+      <AlertActionDialogs actions={actions} />
 
       {bulkSuppressTarget && (
         <SuppressAlertDialog

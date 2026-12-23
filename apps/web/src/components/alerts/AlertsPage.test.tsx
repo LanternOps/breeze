@@ -620,7 +620,7 @@ describe('AlertsPage — suppress duration picker', () => {
     expect(body).not.toHaveProperty('until');
   });
 
-  it('reverts the optimistic update and surfaces the server error when suppression fails', async () => {
+  it('leaves the row as it was and surfaces the server error when suppression fails', async () => {
     listOnlyMock(() => Promise.resolve(makeJsonResponse({ error: 'Cannot suppress a resolved alert' }, false, 400)));
 
     render(<AlertsPage />);
@@ -633,7 +633,7 @@ describe('AlertsPage — suppress duration picker', () => {
         expect.objectContaining({ type: 'error', message: 'Cannot suppress a resolved alert' }),
       );
     });
-    // Optimistic suppression is rolled back: the row's Suppress button returns.
+    // The new status was never shown: the row still offers Suppress.
     expect(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i })).toBeInTheDocument();
   });
 
@@ -687,7 +687,7 @@ describe('AlertsPage — suppress duration picker', () => {
     });
   });
 
-  it('hides the Mute button on resolved alerts (the suppress endpoint rejects them)', async () => {
+  it('hides the Suppress button on resolved alerts (the suppress endpoint rejects them)', async () => {
     const resolvedAlert = { ...activeAlert, status: 'resolved' };
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
@@ -704,7 +704,7 @@ describe('AlertsPage — suppress duration picker', () => {
     render(<AlertsPage />);
     // The row renders...
     expect(await screen.findByText('High CPU on SRV-01')).toBeInTheDocument();
-    // ...but with no Mute/Suppress action, since the backend returns
+    // ...but with no Suppress action, since the backend returns
     // "Cannot suppress a resolved alert" for resolved alerts.
     expect(screen.queryByRole('button', { name: /Suppress: High CPU on SRV-01/i })).not.toBeInTheDocument();
   });
@@ -856,7 +856,7 @@ describe('AlertsPage — dismiss', () => {
       if (url.startsWith('/devices/options?') && method === 'GET') {
         return Promise.resolve(makeJsonResponse({ data: [] }));
       }
-      if (url === '/alerts/bulk' && method === 'POST') {
+      if (url === `/alerts/${ALERT_ID}/dismiss` && method === 'POST') {
         return Promise.resolve(makeJsonResponse({ updated: 1, skipped: 0, failed: 0 }));
       }
       return Promise.resolve(makeJsonResponse({ error: `unexpected ${method} ${url}` }, false, 404));
@@ -866,39 +866,32 @@ describe('AlertsPage — dismiss', () => {
     dismissMock([resolvedAlert]);
     render(<AlertsPage />);
 
-    // Resolved alerts have no Ack/Resolve/Mute, but Dismiss must still be there —
+    // Resolved alerts have no Ack/Resolve/Suppress, but Dismiss must still be there —
     // this is the exact dead-end the feature exists to fix.
     expect(await screen.findByRole('button', { name: /Dismiss: High CPU on SRV-01/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Suppress: High CPU on SRV-01/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Resolve: High CPU on SRV-01/i })).not.toBeInTheDocument();
   });
 
-  it('shows the confirm bar for a SINGLE dismiss (unlike ack/resolve) and POSTs action:dismiss', async () => {
+  it('asks before a SINGLE dismiss (unlike ack/resolve) and POSTs to the single dismiss route', async () => {
     dismissMock([resolvedAlert]);
     render(<AlertsPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Dismiss: High CPU on SRV-01/i }));
 
     // A single dismiss must still confirm (permanent, no un-dismiss) — the
-    // "Permanently dismiss" confirm bar appears and no POST has fired yet.
-    expect(await screen.findByText(/Permanently dismiss 1 alert\?/i)).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalledWith('/alerts/bulk', expect.anything());
+    // question names the alert and no POST has fired yet.
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('High CPU on SRV-01');
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Confirm$/i }));
+    fireEvent.click(screen.getByTestId('alert-dismiss-confirm'));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/alerts/bulk',
-        expect.objectContaining({ method: 'POST', body: expect.any(String) }),
-      );
+      expect(fetchMock).toHaveBeenCalledWith(`/alerts/${ALERT_ID}/dismiss`, expect.objectContaining({ method: 'POST' }));
     });
-    const call = fetchMock.mock.calls.find(([url]) => url === '/alerts/bulk')!;
-    const body = JSON.parse((call[1] as RequestInit).body as string);
-    expect(body.action).toBe('dismiss');
-    expect(body.alertIds).toEqual([ALERT_ID]);
-
     await waitFor(() => {
-      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '1 alert dismissed' }));
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: '“High CPU on SRV-01” dismissed' }));
     });
   });
 

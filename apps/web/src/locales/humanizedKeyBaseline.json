@@ -161,8 +161,6 @@
   "alerts.alertDetails.deviceInformation",
   "alerts.alertDetails.notificationsSent",
   "alerts.alertDetails.openDeviceAnomalies",
-  "alerts.alertDetails.resolutionNote",
-  "alerts.alertDetails.resolveAlert",
   "alerts.alertDetails.statusHistory",
   "alerts.alertDetails.unknownMetric",
   "alerts.alertDetails.unknownUser",
