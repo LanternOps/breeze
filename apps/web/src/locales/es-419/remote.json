@@ -844,6 +844,10 @@
       "preparing": "La conexión se está preparando y ya no se puede cancelar. Podrá cerrar esta ventana en un momento."
     }
   },
+  "connectDevice": {
+    "title": "Conectar",
+    "chooseTitle": "Conectar con…"
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Detalles de la sesión",
     "errors": {

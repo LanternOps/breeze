@@ -844,6 +844,10 @@
       "preparing": "Bağlantı hazırlanıyor ve artık iptal edilemez. Bu pencereyi birazdan kapatabilirsiniz."
     }
   },
+  "connectDevice": {
+    "title": "Bağlan",
+    "chooseTitle": "Şununla bağlan…"
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Oturum ayrıntıları",
     "errors": {

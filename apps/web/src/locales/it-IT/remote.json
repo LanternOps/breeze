@@ -844,6 +844,10 @@
       "preparing": "La connessione è in preparazione e non può più essere annullata. Tra un momento potrai chiudere questa finestra."
     }
   },
+  "connectDevice": {
+    "title": "Connetti",
+    "chooseTitle": "Connetti con…"
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Dettagli della sessione",
     "errors": {

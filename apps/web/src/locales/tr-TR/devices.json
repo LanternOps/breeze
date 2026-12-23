@@ -5537,6 +5537,7 @@
       "restore": "Geri yükle",
       "permanentDelete": "Kalıcı olarak sil",
       "connect": "Bağlan",
+      "connectWith": "Şununla bağlan…",
       "view": "Görüntüle",
       "edit": "Düzenle",
       "reasons": {

@@ -844,6 +844,10 @@
       "preparing": "La connexion est en cours de préparation et ne peut plus être annulée. Vous pourrez fermer cette fenêtre dans un instant."
     }
   },
+  "connectDevice": {
+    "title": "Se connecter",
+    "chooseTitle": "Se connecter avec…"
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Détails de la session",
     "errors": {

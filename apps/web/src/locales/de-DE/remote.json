@@ -844,6 +844,10 @@
       "preparing": "Die Verbindung wird vorbereitet und lässt sich jetzt nicht mehr abbrechen. Sie können dieses Fenster gleich schließen."
     }
   },
+  "connectDevice": {
+    "title": "Verbinden",
+    "chooseTitle": "Verbinden mit…"
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Sitzungsdetails",
     "errors": {

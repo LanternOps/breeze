@@ -5537,6 +5537,7 @@
       "restore": "Wiederherstellen",
       "permanentDelete": "Endgültig löschen",
       "connect": "Verbinden",
+      "connectWith": "Verbinden mit…",
       "view": "Anzeigen",
       "edit": "Bearbeiten",
       "reasons": {

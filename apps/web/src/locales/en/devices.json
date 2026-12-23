@@ -5537,6 +5537,7 @@
       "restore": "Restore",
       "permanentDelete": "Delete permanently",
       "connect": "Connect",
+      "connectWith": "Connect with…",
       "view": "View",
       "edit": "Edit",
       "reasons": {

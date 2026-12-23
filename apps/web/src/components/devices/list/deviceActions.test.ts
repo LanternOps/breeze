@@ -45,7 +45,7 @@ vi.mock('../../shared/Toast', () => ({ showToast: nav.showToast }));
 const t = i18n.getFixedT('en', 'devices');
 
 const BULK_IDS = DEVICE_STANDARD_BULK_ACTION_IDS;
-const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'start-chat', 'terminal', 'edit-details'] as const;
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'start-chat', 'terminal', 'connect-with', 'edit-details'] as const;
 
 function row(overrides: Partial<DeviceRow> = {}): DeviceRow {
   const cls = overrides.class ?? 'agent';
@@ -318,7 +318,7 @@ describe('row menus', () => {
     const ids = build()
       .filter(a => a.surfaces.includes('row') && !a.primary && a.visibleFor?.(row()) !== false)
       .map(a => a.id);
-    expect(ids.slice(0, 4)).toEqual(['terminal', 'run-script', 'start-chat', 'edit-details']);
+    expect(ids.slice(0, 5)).toEqual(['terminal', 'connect-with', 'run-script', 'start-chat', 'edit-details']);
     expect(ids[ids.length - 1]).toBe('decommission');
   });
 
@@ -403,6 +403,7 @@ describe('permissions', () => {
     ['restore', 'devices:delete'],
     ['permanent-delete', 'devices:delete'],
     ['connect', 'remote:access'],
+    ['connect-with', 'remote:access'],
     ['view', 'devices:read'],
     ['edit', 'devices:write'],
   ];
@@ -565,7 +566,7 @@ describe('individual menus', () => {
     expect(menu.map(a => a.id)).not.toContain('wake');
     expect(menu.at(-1)).toMatchObject({ id: 'decommission', group: 'removal', tone: 'destructive' });
     expect(deviceMenuEntries(actions, { ...facts, wakeAvailability: { show: true } }, 'row').map(a => a.id))
-      .toEqual(['terminal', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site', 'maintenance-on', 'decommission']);
+      .toEqual(['terminal', 'connect-with', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site', 'maintenance-on', 'decommission']);
   });
 });
 

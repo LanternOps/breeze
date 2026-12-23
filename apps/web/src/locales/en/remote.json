@@ -844,6 +844,10 @@
       "preparing": "The connection is being prepared and cannot be taken back now. You can close this in a moment."
     }
   },
+  "connectDevice": {
+    "title": "Connect",
+    "chooseTitle": "Connect with…"
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Session details",
     "errors": {

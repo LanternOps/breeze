@@ -107,6 +107,17 @@ interface Props {
    * also told of the end when this button has gone in the meantime.
    */
   onPreparingChange?: (preparing: boolean) => void;
+  /**
+   * Starts the main click once, by itself: the person pressed Connect in a list
+   * and this button was mounted for that press. Not while the button is
+   * unavailable or disabled, and not when the main click opens a browser tab,
+   * which needs a press of its own.
+   */
+  autoStart?: boolean;
+  /** The viewer has connected, or a tool or a browser tab was opened: nothing is left to show here. */
+  onConnected?: () => void;
+  /** Shows why the full-size button cannot be used as text, not only to a screen reader. */
+  showReason?: boolean;
 }
 
 /**
@@ -131,7 +142,7 @@ function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean 
   return typeof errorMessage === 'string' && errorMessage.includes(LOGIN_WINDOW_REFUSAL_CODE);
 }
 
-export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false, renderMenu, onPreparingChange }: Props) {
+export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false, renderMenu, onPreparingChange, autoStart = false, onConnected, showReason = false }: Props) {
   const { t } = useTranslation('remote');
   // #11621: every Connect entry point renders this component, so the
   // `remote:access` gate lives here. Grants still loading (undefined) are not
@@ -173,6 +184,9 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const sessionIdRef = useRef<string | null>(null);
   const onPreparingChangeRef = useRef(onPreparingChange);
   onPreparingChangeRef.current = onPreparingChange;
+  const onConnectedRef = useRef(onConnected);
+  onConnectedRef.current = onConnected;
+  const autoStarted = useRef(false);
   // The Windows session that hand-off was for, on a host with several.
   const handOffTargetRef = useRef<number | undefined>(undefined);
 
@@ -276,6 +290,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           const data = await res.json();
           if (data.status === 'active') {
             setStatus((cur) => cur === 'launching' || cur === 'fallback' ? 'idle' : cur);
+            onConnectedRef.current?.();
             return;
           }
           if (data.status === 'failed') {
@@ -362,6 +377,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           tryDeepLink(url);
         }
         setTimeout(() => setStatus('idle'), 1500);
+        onConnectedRef.current?.();
         return;
       }
       // Defense in depth: server should have returned 422, but the
@@ -639,6 +655,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             if (sessionStatus && sessionStatus !== 'pending') {
               // Viewer connected — silently go back to idle
               setStatus((cur) => cur === 'launching' || cur === 'fallback' ? 'idle' : cur);
+              onConnectedRef.current?.();
               return;
             }
           }
@@ -693,6 +710,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     }
     setError(null);
     window.open(buildBrowserDesktopUrl(deviceId, { targetSessionId }), '_blank', 'noopener,noreferrer');
+    onConnectedRef.current?.();
   }, [deviceId, status, vncFallback, endSession]);
 
   // Every connect click, with the pick from the menu (#10922) or without one
@@ -754,6 +772,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const handleOpenInBrowser = useCallback(() => {
     if (vncFallback) {
       window.open(buildRemoteVncPageUrl(vncFallback.tunnelId), '_blank');
+      onConnectedRef.current?.();
     }
     setVncFallback(null);
     setStatus('idle');
@@ -1214,6 +1233,12 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     : t('connectDesktopButton.desktopUnavailable');
 
   const unavailable = lacksRemoteAccess || policyDisabled || isHeadless || Boolean(desktopAccessUnavailable);
+  useEffect(() => {
+    if (!autoStart || autoStarted.current) return;
+    autoStarted.current = true;
+    if (!unavailable && primaryChoice !== 'browser') handleChoose();
+  }, [autoStart, unavailable, primaryChoice, handleChoose]);
+  const reasonClass = showReason ? 'mt-2 block text-sm text-warning-ink' : 'sr-only';
   if (unavailable && !renderMenu) {
     if (iconOnly) {
       return (
@@ -1258,7 +1283,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <MonitorOff className="h-4 w-4" aria-hidden="true" />
           {unavailableLabel}
         </button>
-        {unavailableTitle && <span id={reasonId} className="sr-only">{unavailableTitle}</span>}
+        {unavailableTitle && <span id={reasonId} className={reasonClass}>{unavailableTitle}</span>}
       </div>
     );
   }
@@ -1423,7 +1448,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         />
       )}
       </div>
-      {disabled && disabledTitle && <span id={reasonId} className="sr-only">{disabledTitle}</span>}
+      {disabled && disabledTitle && <span id={reasonId} className={reasonClass}>{disabledTitle}</span>}
 
       {fallbackContent}
       {deniedContent}
