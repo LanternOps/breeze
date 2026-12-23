@@ -423,6 +423,12 @@
       "on-demand": "Manuell",
       "webhooks": "Webhooks",
       "event-rules": "Alarmabläufe"
+    },
+    "run": {
+      "started": "Lauf von „{{name}}“ wurde gestartet.",
+      "view": "Lauf anzeigen",
+      "noAnswer": "Zum Lauf von „{{name}}“ kam keine Antwort. Er wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie ihn erneut starten.",
+      "viewHistory": "Ausführungsverlauf anzeigen"
     }
   },
   "executionDetails": {

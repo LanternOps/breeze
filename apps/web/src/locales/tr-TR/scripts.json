@@ -423,6 +423,12 @@
       "on-demand": "İsteğe bağlı",
       "webhooks": "Webhook'lar",
       "event-rules": "Uyarı iş akışları"
+    },
+    "run": {
+      "started": "“{{name}}” çalıştırması başlatıldı.",
+      "view": "Çalıştırmayı görüntüle",
+      "noAnswer": "“{{name}}” çalıştırması için yanıt gelmedi. Başlamış olabilir: yeniden çalıştırmadan önce çalıştırma geçmişine bakın.",
+      "viewHistory": "Çalıştırma geçmişini görüntüle"
     }
   },
   "executionDetails": {

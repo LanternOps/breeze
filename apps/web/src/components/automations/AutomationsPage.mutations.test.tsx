@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
@@ -107,6 +107,62 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
     );
     expect(fetchMock).toHaveBeenCalledWith('/automations/automation-1/trigger', expect.objectContaining({ method: 'POST' }));
     expect(listFetches()).toBe(1);
+  });
+
+  describe('run now says what happened', () => {
+    const RUN = { id: 'run-7', automationId: 'automation-1', status: 'running', triggeredBy: 'manual', startedAt: '2026-09-02T00:00:00.000Z', devicesTargeted: 1 };
+    const OTHER = { ...RUN, id: 'run-6', status: 'completed', startedAt: '2026-09-01T00:00:00.000Z' };
+    const runNow = async (trigger: () => Response | Promise<Response>) => {
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (init?.method === 'POST') return trigger();
+        if (url === '/automations') return jsonResponse({ data: [AUTOMATION] });
+        if (url.startsWith('/automations/automation-1/runs')) return jsonResponse({ data: [RUN, OTHER], pagination: { total: 2 } });
+        if (url.startsWith('/automations/runs/')) return jsonResponse({ ...RUN, deviceResults: [] });
+        return jsonResponse({ data: [] });
+      });
+      render(<AutomationsPage />);
+      await screen.findByText('Nightly cleanup');
+      fireEvent.click(screen.getByTestId('automation-run-automation-1'));
+      await waitFor(() => expect(toastMock).toHaveBeenCalled());
+      return toastMock.mock.calls[0]![0];
+    };
+
+    it('started: names the job, keeps the list on screen and links to that run', async () => {
+      const toast = await runNow(() => jsonResponse({ message: 'Automation triggered', run: RUN }));
+      expect(toast).toMatchObject({ type: 'success', message: 'Run of “Nightly cleanup” started.', action: { label: 'View run' } });
+      expect(screen.getByText('Nightly cleanup')).toBeInTheDocument();
+      await waitFor(() => expect(listFetches()).toBe(2));
+
+      act(() => toast.action!.onClick());
+      // The run that was started is open, the others are not.
+      await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/automations/runs/run-7'));
+      expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/automations/runs/run-6');
+      expect(await screen.findByText('Device Results')).toBeInTheDocument();
+    });
+
+    it('refused: says the reason of the server', async () => {
+      const toast = await runNow(() => jsonResponse({ error: 'Cannot trigger disabled automation' }, 400));
+      expect(toast).toMatchObject({ type: 'error', message: 'Cannot trigger disabled automation' });
+      expect(toastMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('refused for a job an AI agent owns: says that, not the machine token', async () => {
+      const toast = await runNow(() => jsonResponse({ error: 'automation_managed_by_agent', agentId: 'agent-1' }, 409));
+      expect(toast).toMatchObject({ type: 'error', message: expect.stringMatching(/AI agent/) });
+      expect(toast.message).not.toContain('_');
+    });
+
+    it.each([
+      ['the connection broke', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['a gateway answered', () => jsonResponse(null, 504)],
+    ])('no answer (%s): says that it may have started and links to the history', async (_case, trigger) => {
+      const toast = await runNow(trigger);
+      expect(toast).toMatchObject({ type: 'warning', message: expect.stringMatching(/may have started/), action: { label: 'View run history' } });
+      expect(toastMock).toHaveBeenCalledTimes(1);
+      act(() => toast.action!.onClick());
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/automations/automation-1/runs'))).toBe(true));
+    });
   });
 
   it('toggle failure: toasts and leaves the switch in its previous state', async () => {

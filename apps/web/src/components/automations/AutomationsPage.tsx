@@ -7,6 +7,7 @@ import AutomationRunHistory from './AutomationRunHistory';
 export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { useHashState, useHashTab } from '@/lib/useHashState';
@@ -123,6 +124,13 @@ function toListAutomation(raw: unknown, t: ScriptsT): Automation {
 const CONVERSION_PAGE_SIZE = 100;
 const CONVERSION_PAGES_MAX = 20;
 
+/** Long enough to read which job it was and press the link. */
+const RUN_TOAST_MS = 10_000;
+
+/** Nothing came back, or a gateway answered in place of the API: the run may have started. */
+const gaveNoAnswer = (status: number, body: unknown): boolean =>
+  status === 0 || (status >= 500 && !(isPlainRecord(body) && body.error));
+
 export default function AutomationsPage() {
   const { t } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -136,6 +144,8 @@ export default function AutomationsPage() {
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
+  // The run the history opens on; null opens it on the list of runs.
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [tab, setTab] = useHashTab<JobTab>(JOB_TABS, 'all');
   const switchTab = (next: JobTab) => {
@@ -249,17 +259,35 @@ export default function AutomationsPage() {
   const handleRun = async (automation: Automation) => {
     setSubmitting(true);
     try {
-      await runAction({
+      const answer = await runAction<{ run?: { id?: string } } | null>({
         request: () =>
           fetchWithAuth(`/automations/${automation.id}/trigger`, {
             method: 'POST'
           }),
         errorFallback: t('automationsPage.errors.run'),
         onUnauthorized: handleSessionExpired,
-        friendly: conversionErrorMessage,
+        friendly: (code) => (code === 'automation_managed_by_agent'
+          ? t('automationEditPage.managed.description')
+          : conversionErrorMessage(code)),
+        suppressErrorToast: (status, _code, body) => gaveNoAnswer(status, body),
       });
-      await fetchAutomations();
+      showToast({
+        type: 'success',
+        message: t('automationsPage.run.started', { name: automation.name }),
+        action: { label: t('automationsPage.run.view'), onClick: () => handleViewHistory(automation, answer?.run?.id) },
+        duration: RUN_TOAST_MS,
+      });
+      void fetchAutomations(true);
     } catch (err) {
+      if (err instanceof ActionError && gaveNoAnswer(err.status, err.body)) {
+        showToast({
+          type: 'warning',
+          message: t('automationsPage.run.noAnswer', { name: automation.name }),
+          action: { label: t('automationsPage.run.viewHistory'), onClick: () => handleViewHistory(automation) },
+          duration: RUN_TOAST_MS,
+        });
+        return;
+      }
       handleActionError(err, t('automationsPage.errors.run'));
     } finally {
       setSubmitting(false);
@@ -287,8 +315,9 @@ export default function AutomationsPage() {
     }
   };
 
-  const handleViewHistory = (automation: Automation) => {
+  const handleViewHistory = (automation: Automation, runId?: string) => {
     setSelectedAutomation(automation);
+    setOpenRunId(runId ?? null);
     setModalMode('history');
   };
 
@@ -423,7 +452,7 @@ export default function AutomationsPage() {
         onDelete={handleDelete}
         onRun={handleRun}
         onToggle={handleToggle}
-        onViewHistory={handleViewHistory}
+        onViewHistory={(automation) => handleViewHistory(automation)}
         triggerFilter={triggerFilterForTab(tab)}
         onTriggerFilterChange={(value) => switchTab(FILTER_TO_TAB[value])}
         moveToFlows={moveToFlows}
@@ -477,7 +506,9 @@ export default function AutomationsPage() {
       {/* Run History Modal */}
       {modalMode === 'history' && selectedAutomation && (
         <AutomationRunHistory
+          key={`${selectedAutomation.id}:${openRunId ?? ''}`}
           source={{ kind: 'automation', id: selectedAutomation.id }}
+          openRunId={openRunId}
           isOpen={true}
           onClose={handleCloseModal}
           automationName={selectedAutomation.name}

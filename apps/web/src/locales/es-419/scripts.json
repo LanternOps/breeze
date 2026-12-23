@@ -423,6 +423,12 @@
       "on-demand": "Bajo demanda",
       "webhooks": "Webhooks",
       "event-rules": "Flujos de alertas"
+    },
+    "run": {
+      "started": "Se inició la ejecución de “{{name}}”.",
+      "view": "Ver ejecución",
+      "noAnswer": "No hubo respuesta para la ejecución de “{{name}}”. Es posible que se haya iniciado: revisa su historial de ejecuciones antes de volver a ejecutarla.",
+      "viewHistory": "Ver historial de ejecuciones"
     }
   },
   "executionDetails": {

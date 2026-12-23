@@ -423,6 +423,12 @@
       "on-demand": "On demand",
       "webhooks": "Webhooks",
       "event-rules": "Alert workflows"
+    },
+    "run": {
+      "started": "Run of “{{name}}” started.",
+      "view": "View run",
+      "noAnswer": "No answer came back for the run of “{{name}}”. It may have started: check its run history before you run it again.",
+      "viewHistory": "View run history"
     }
   },
   "executionDetails": {
