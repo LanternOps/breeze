@@ -179,6 +179,8 @@ describe('Log time: when the entry stands, in the zone of the person', () => {
   it.each([
     ['0026-12-20', 'Choose a day from Jun 10, 2025 up to today.'],
     ['2025-06-09', 'Choose a day from Jun 10, 2025 up to today.'],
+    // As text this lies between 2025 and today.
+    ['20260-01-01', 'Choose a day from Jun 10, 2025 up to today.'],
     ['', 'Choose the day the work was done.'],
     ['2026-06-11', 'The day cannot be in the future.'],
   ])('refuses %s beside the field, before Save as well', (day, message) => {
