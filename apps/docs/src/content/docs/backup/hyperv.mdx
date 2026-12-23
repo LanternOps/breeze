@@ -32,6 +32,8 @@ Before you can back up VMs, Breeze needs to discover what's running on your Hype
   Discovery is not automatic. A profile protects every VM on an assigned host, but only against the **discovered** inventory — scheduled runs don't query the host themselves. Run **Discover VMs** again after creating a new VM, or it won't be backed up until you do.
 </Aside>
 
+The state and the checkpoints in the table are from the last discovery, and each row says when that was. After you start, stop or checkpoint a VM from this page, Breeze asks the host again and updates the row. If the host cannot be asked, the page says that it still shows the state from before the action. If no answer to an action comes back, the row says that it is not known whether it ran. The same action then stays off until a new discovery shows its effect: the state the action leads to, a new checkpoint with that name, or the deleted checkpoint gone. A discovery cannot show that a checkpoint was applied, nor that the last checkpoint of a machine was deleted. In every other case, confirm that you want to run the action again; the question says what a second run does. Breeze remembers this for each organization until you sign out or close the browser tab, also while you are on another page.
+
 The VM list shows:
 
 | Column | Description |

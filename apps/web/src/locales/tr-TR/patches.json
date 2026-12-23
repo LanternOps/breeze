@@ -164,7 +164,8 @@
       "installAction": "Yamaları yükleyin",
       "messageOne": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
       "messageMany": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
-      "messageMultiOrg": "{{action}}, {{orgNames}} dahil {{orgCount}} kuruluşta bulunan {{count}} cihazda uygulansın mı?"
+      "messageMultiOrg": "{{action}}, {{orgNames}} dahil {{orgCount}} kuruluşta bulunan {{count}} cihazda uygulansın mı?",
+      "chosen": "Yamalar sekmesinde seçilenler: {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} / {{total}}",
@@ -389,6 +390,13 @@
       "version": "Paket sürümü {{version}}",
       "id": "Katalog kimliği {{id}}",
       "title": "Başka bir katalog girdisi aynı başlığa sahip. Her biri ayrı ayrı onaylanır."
+    },
+    "bulkDecline": {
+      "titleOne": "{{count}} yama reddedilsin mi?",
+      "titleMany": "{{count}} yama reddedilsin mi?",
+      "allRingsMessage": "Tüm iş ortağı için ve her güncelleme halkasında verilen onayları temizlenir. Yeniden onaylanana kadar yüklenmezler.",
+      "ringMessage": "{{ring}} halkasında reddedilir. Diğer halkalardaki onaylar temizlenmez, ancak yeniden onaylanana kadar elle yükleme tüm halkalarda engellenir.",
+      "partnerMessage": "İş ortağının geneli için reddedilir. Tek tek halkalardaki önceki onaylar temizlenmez, ancak bir halka yeniden onaylayana kadar bu yeni karar geçerli olur."
     }
   },
   "patchesPage": {
@@ -430,7 +438,6 @@
       "approvePatches": "Yamalar onaylanamadı",
       "approveCountOne": "{{count}} yaması onaylanamadı",
       "approveCountMany": "{{count}} yaması onaylanamadı",
-      "declineCount": "{{count}} yaması reddedilemedi",
       "loadDevicesForScan": "Cihazlar tarama için yüklenemedi",
       "noDevicesForScan": "Tarama için uygun cihaz yok",
       "updateRing": "Zil güncellenemedi",
@@ -438,13 +445,14 @@
       "deleteRing": "Zil silinemedi",
       "approveUnknown": "Onay durumu bilinmiyor — sunucu yanıtı okunamadı. Hangi yamaların onaylandığını onaylamak için yenileyin.",
       "approveAbortedWithFailures": "{{message}} ({{count}} yamaları da bundan önce sunucu tarafından reddedilmişti.)",
-      "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi"
+      "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi",
+      "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}."
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",
       "ringCreated": "Güncelleme halkası oluşturuldu",
       "ringDeleted": "Güncelleme halkası silindi",
-      "chooseDevicesForInstall": "Uyumluluk sekmesinden bu yamanın yükleneceği cihazları seçin."
+      "chooseDevicesForInstall": "Bu yükleme için cihazları seçin."
     },
     "scan": {
       "confirmTitle": "Yama taramasını onaylayın",
@@ -476,6 +484,15 @@
       "messageOne": "1 ilke, siz başka bir halka seçene kadar zamanlanmış yama uygulamayı durduracak.",
       "messageMany": "{{count}} ilke, siz başka bir halka seçene kadar zamanlanmış yama uygulamayı durduracak.",
       "confirm": "Halkayı sil"
+    },
+    "installChoice": {
+      "headingOne": "{{patch}} şu cihazlara yüklensin…",
+      "headingMany": "{{count}} yama şu cihazlara yüklensin…",
+      "neededBy": "Hâlâ ihtiyaç duyan",
+      "howTo": "Aşağıdaki listeden cihazları, ardından “{{action}}” seçeneğini belirleyin.",
+      "installsAllApproved": "Her cihaz yalnızca bu seçimi değil, sırası gelen tüm onaylı yamaları alır.",
+      "listNotNarrowed": "Liste yamaya göre filtrelenemediği için bu seçime ihtiyaç duymayan cihazları da gösterir.",
+      "dismiss": "Seçilen yamaları bırak"
     }
   },
   "patchJobsList": {

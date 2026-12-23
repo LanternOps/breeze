@@ -1,0 +1,37 @@
+v=0
+o=mozilla...THIS_IS_SDPARTA-99.0 1 0 2 IN IP4 0.0.0.0
+s=-
+t=0 0
+a=group:BUNDLE 0
+m=video 9 UDP/TLS/RTP/SAVPF 120 124 121 125 126 127 97 98
+c=IN IP4 0.0.0.0
+a=rtcp:9 IN IP4 0.0.0.0
+a=ice-ufrag:test
+a=ice-pwd:testtesttesttesttesttest
+a=ice-options:trickle
+a=fingerprint:sha-256 00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00
+a=setup:actpass
+a=mid:0
+a=recvonly
+a=rtcp-mux
+a=rtcp-rsize
+a=fmtp:120 max-fs=12288;max-fr=60
+a=rtpmap:124 rtx/90000
+a=fmtp:124 apt=120
+a=rtcp-fb:120 nack
+a=rtcp-fb:120 nack pli
+a=rtpmap:120 VP8/90000
+a=fmtp:121 max-fs=12288;max-fr=60
+a=rtpmap:125 rtx/90000
+a=fmtp:125 apt=121
+a=rtpmap:121 VP9/90000
+a=fmtp:126 profile-level-id=42e01f;level-asymmetry-allowed=1;packetization-mode=1
+a=rtpmap:127 rtx/90000
+a=fmtp:127 apt=126
+a=rtcp-fb:126 nack
+a=rtpmap:126 H264/90000
+a=fmtp:97 profile-level-id=42e01f;level-asymmetry-allowed=1
+a=rtpmap:98 rtx/90000
+a=fmtp:98 apt=97
+a=rtcp-fb:97 nack
+a=rtpmap:97 H264/90000

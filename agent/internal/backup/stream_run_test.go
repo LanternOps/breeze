@@ -475,6 +475,10 @@ func traceRun(t *testing.T, roots []string, mode string, budget int, pair *resul
 
 var runIndex = flag.String("run-index", "", "write whole-run records for TestStreamingRunResult")
 
+// streamManyFailures is how many failed uploads TestStreamWholeRun/many puts
+// in one run.
+const streamManyFailures = 500
+
 func TestStreamWholeRun(t *testing.T) {
 	var output *json.Encoder
 	if name := *runIndex; name != "" {
@@ -521,7 +525,18 @@ func TestStreamWholeRun(t *testing.T) {
 	for _, mode := range []string{"legacy", "attested", "resume", "adopt"} {
 		check(mode, []string{one}, mode, 0, 1)
 	}
-	check("many", append(slices.Repeat([]string{bad}, streamManyFailures), one), "many", 4096, 4)
+	if raceEnabled {
+		// Every failed upload waits out a retry timer inside a synctest bubble.
+		// With many of them in one run the race runtime itself has stopped the
+		// test process on the macOS CI runners, with an internal
+		// ThreadSanitizer CHECK and no reported race, also at a count of 50
+		// (#14205). The build without the detector runs the case in full.
+		t.Run("many", func(t *testing.T) {
+			t.Skip("the race runtime can stop the process on many retry timers in one synctest bubble (#14205); runs without -race")
+		})
+	} else {
+		check("many", append(slices.Repeat([]string{bad}, streamManyFailures), one), "many", 4096, 4)
+	}
 	check("all", slices.Repeat([]string{bad}, 9), "all", 4096, 1)
 	t.Run("large-scan", func(t *testing.T) {
 		missing := make([]string, 100000)

@@ -164,7 +164,8 @@
       "installAction": "Patches installieren",
       "messageOne": "Aktion „{{action}}“ auf {{count}} Gerät in {{org}} ausführen?",
       "messageMany": "Aktion „{{action}}“ auf {{count}} Geräten in {{org}} ausführen?",
-      "messageMultiOrg": "Aktion „{{action}}“ auf {{count}} Geräten in {{orgCount}} Organisationen ({{orgNames}}) ausführen?"
+      "messageMultiOrg": "Aktion „{{action}}“ auf {{count}} Geräten in {{orgCount}} Organisationen ({{orgNames}}) ausführen?",
+      "chosen": "Auf der Registerkarte „Patches“ ausgewählt: {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} von {{total}}",
@@ -389,6 +390,13 @@
       "version": "Paketversion {{version}}",
       "id": "Katalog-ID {{id}}",
       "title": "Ein anderer Katalogeintrag hat denselben Titel. Jeder wird separat freigegeben."
+    },
+    "bulkDecline": {
+      "titleOne": "{{count}} Patch ablehnen?",
+      "titleMany": "{{count}} Patches ablehnen?",
+      "allRingsMessage": "Ihre Freigaben für den gesamten Partner und in jedem Update-Ring werden aufgehoben. Sie werden erst nach einer erneuten Freigabe installiert.",
+      "ringMessage": "Die Ablehnung gilt im Ring {{ring}}. Freigaben in anderen Ringen werden nicht aufgehoben, die manuelle Installation ist jedoch in allen Ringen bis zu einer erneuten Freigabe gesperrt.",
+      "partnerMessage": "Die Ablehnung gilt für den Partner insgesamt. Frühere Freigaben in einzelnen Ringen werden nicht aufgehoben, aber von dieser neueren Entscheidung überstimmt, bis ein Ring erneut freigibt."
     }
   },
   "patchesPage": {
@@ -430,7 +438,6 @@
       "approvePatches": "Patches konnten nicht freigegeben werden",
       "approveCountOne": "{{count}} Patch konnte nicht freigegeben werden",
       "approveCountMany": "{{count}} Patches konnten nicht freigegeben werden",
-      "declineCount": "{{count}} Patches konnten nicht abgelehnt werden",
       "loadDevicesForScan": "Geräte für den Scan konnten nicht geladen werden",
       "noDevicesForScan": "Keine Geräte zum Scannen verfügbar",
       "updateRing": "Ring konnte nicht aktualisiert werden",
@@ -438,13 +445,14 @@
       "deleteRing": "Ring konnte nicht gelöscht werden",
       "approveUnknown": "Freigabestatus unbekannt — die Serverantwort konnte nicht gelesen werden. Aktualisieren Sie, um zu prüfen, welche Patches freigegeben wurden.",
       "approveAbortedWithFailures": "{{message}} ({{count}} Patches wurden zuvor außerdem vom Server abgelehnt.)",
-      "checkRingLinks": "Richtlinien, die diesen Ring verwenden, konnten nicht geprüft werden – es wurde nichts gelöscht"
+      "checkRingLinks": "Richtlinien, die diesen Ring verwenden, konnten nicht geprüft werden – es wurde nichts gelöscht",
+      "declineResult": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}."
     },
     "toast": {
       "ringSaved": "Updatering gespeichert",
       "ringCreated": "Updatering erstellt",
       "ringDeleted": "Updatering gelöscht",
-      "chooseDevicesForInstall": "Auf der Registerkarte „Compliance“ die Geräte auswählen, auf denen dieser Patch installiert werden soll."
+      "chooseDevicesForInstall": "Wählen Sie die Geräte für diese Installation aus."
     },
     "scan": {
       "confirmTitle": "Patch-Scan bestätigen",
@@ -476,6 +484,15 @@
       "messageOne": "1 Richtlinie führt keine geplanten Patches mehr aus, bis Sie einen anderen Ring wählen.",
       "messageMany": "{{count}} Richtlinien führen keine geplanten Patches mehr aus, bis Sie einen anderen Ring wählen.",
       "confirm": "Ring löschen"
+    },
+    "installChoice": {
+      "headingOne": "{{patch}} installieren auf …",
+      "headingMany": "{{count}} Patches installieren auf …",
+      "neededBy": "Noch benötigt von",
+      "howTo": "Wählen Sie unten in der Liste die Geräte und dann „{{action}}“ aus.",
+      "installsAllApproved": "Jedes Gerät erhält alle freigegebenen Patches, die für es anstehen, nicht nur diese Auswahl.",
+      "listNotNarrowed": "Die Liste lässt sich nicht nach Patch filtern und zeigt daher auch Geräte, die diese Auswahl nicht benötigen.",
+      "dismiss": "Ausgewählte Patches verwerfen"
     }
   },
   "patchJobsList": {
