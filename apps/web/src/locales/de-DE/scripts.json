@@ -255,6 +255,17 @@
       "lastRun": "Letzter Lauf"
     },
     "empty": "Keine Automatisierungen gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
+    "read": {
+      "reading": "Aufträge werden gelesen: bisher {{read}} von {{total}}.",
+      "limit": "Die {{read}} zuletzt geänderten von {{total}} Aufträgen. Suche, Tabs und Filter suchen nur in diesen.",
+      "monitors": "{{count}} davon gehören zu einem Monitor und stehen nicht in dieser Liste.",
+      "monitors_one": "{{count}} davon gehört zu einem Monitor und steht nicht in dieser Liste.",
+      "monitors_other": "{{count}} davon gehören zu einem Monitor und stehen nicht in dieser Liste.",
+      "failed": "Nur {{read}} von {{total}} Aufträgen konnten gelesen werden. Suche, Tabs und Filter suchen nur in diesen.",
+      "changed": "Die Liste hat sich beim Lesen geändert. Ein Auftrag kann fehlen.",
+      "emptySoFar": "Kein Treffer in den bisher gelesenen {{read}} Aufträgen. Der Rest wird noch gelesen.",
+      "emptyPart": "Kein Treffer in den {{read}} gelesenen Aufträgen. In den übrigen kann es einen geben."
+    },
     "partnerWideTitle": "Partnerweite Automatisierung – gilt für jedes Unternehmen",
     "allOrgs": "Partnerweit",
     "managedByAgent": "Von KI-Agent verwaltet",
@@ -407,6 +418,11 @@
       "delete": "Die Automatisierung konnte nicht gelöscht werden"
     },
     "loading": "Automatisierungen werden geladen...",
+    "refreshFailed": "Die Liste konnte nicht erneut gelesen werden. Sie zeigt die Aufträge auf dem früheren Stand.",
+    "link": {
+      "missing": "Der Auftrag aus diesem Link ist nicht hier. Er wurde gelöscht, gehört zu einem Monitor, oder Sie haben keinen Zugriff darauf.",
+      "failed": "Der Auftrag aus diesem Link konnte nicht gelesen werden."
+    },
     "title": "Aufträge",
     "description": "Geplante, manuelle, Webhook- und ereignisgesteuerte Automatisierungen.",
     "actions": {

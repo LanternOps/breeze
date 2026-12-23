@@ -255,6 +255,17 @@
       "lastRun": "Última execução"
     },
     "empty": "Nenhuma automação encontrada. Tente ajustar a busca ou os filtros.",
+    "read": {
+      "reading": "Lendo os jobs: {{read}} de {{total}} até agora.",
+      "limit": "Os {{read}} jobs alterados mais recentemente, de {{total}}. A busca, as abas e os filtros procuram só nestes.",
+      "monitors": "{{count}} deles pertencem a um monitor e não aparecem aqui.",
+      "monitors_one": "{{count}} deles pertence a um monitor e não aparece aqui.",
+      "monitors_other": "{{count}} deles pertencem a um monitor e não aparecem aqui.",
+      "failed": "Só foi possível ler {{read}} de {{total}} jobs. A busca, as abas e os filtros procuram só nestes.",
+      "changed": "A lista mudou durante a leitura. Pode faltar um job.",
+      "emptySoFar": "Nenhum resultado nos {{read}} jobs lidos até agora. O restante ainda está sendo lido.",
+      "emptyPart": "Nenhum resultado nos {{read}} jobs lidos. Pode haver um nos demais."
+    },
     "partnerWideTitle": "Automação em todo o parceiro — aplica-se a todas as organizações",
     "allOrgs": "Todo o parceiro",
     "managedByAgent": "Gerenciada por um agente de IA",
@@ -407,6 +418,11 @@
       "delete": "Falha ao excluir automação"
     },
     "loading": "Carregando automações...",
+    "refreshFailed": "Não foi possível ler a lista de novo. Ela mostra os jobs como estavam antes.",
+    "link": {
+      "missing": "O job deste link não está aqui. Ele foi excluído, pertence a um monitor ou você não tem acesso a ele.",
+      "failed": "Não foi possível ler o job deste link."
+    },
     "title": "Jobs",
     "description": "Automações agendadas, sob demanda, por webhook e por evento.",
     "actions": {

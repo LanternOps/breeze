@@ -255,6 +255,17 @@
       "lastRun": "Son Çalıştırma"
     },
     "empty": "Otomasyon bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
+    "read": {
+      "reading": "İşler okunuyor: şu ana kadar {{read}} / {{total}}.",
+      "limit": "{{total}} işten en son değiştirilen {{read}} tanesi. Arama, sekmeler ve filtreler yalnızca bunlara bakar.",
+      "monitors": "Bunların {{count}} tanesi bir monitöre ait ve burada listelenmiyor.",
+      "monitors_one": "Bunların {{count}} tanesi bir monitöre ait ve burada listelenmiyor.",
+      "monitors_other": "Bunların {{count}} tanesi bir monitöre ait ve burada listelenmiyor.",
+      "failed": "{{total}} işten yalnızca {{read}} tanesi okunabildi. Arama, sekmeler ve filtreler yalnızca bunlara bakar.",
+      "changed": "Liste okunurken değişti. Bir iş eksik olabilir.",
+      "emptySoFar": "Şu ana kadar okunan {{read}} işte eşleşme yok. Kalanı hâlâ okunuyor.",
+      "emptyPart": "Okunan {{read}} işte eşleşme yok. Diğerlerinde olabilir."
+    },
     "partnerWideTitle": "İş ortağı çapında otomasyon — her kuruluş için geçerlidir",
     "allOrgs": "İş ortağı çapında",
     "managedByAgent": "Yapay zeka aracısı tarafından yönetiliyor",
@@ -407,6 +418,11 @@
       "delete": "Otomasyon silinemedi"
     },
     "loading": "Otomasyonlar yükleniyor...",
+    "refreshFailed": "Liste yeniden okunamadı. İşleri önceki hâlleriyle gösteriyor.",
+    "link": {
+      "missing": "Bu bağlantıdaki iş burada değil. Silinmiş, bir monitöre ait veya erişiminiz yok.",
+      "failed": "Bu bağlantıdaki iş okunamadı."
+    },
     "title": "İşler",
     "description": "Zamanlanmış, isteğe bağlı, webhook ve olay tabanlı otomasyonlar.",
     "actions": {

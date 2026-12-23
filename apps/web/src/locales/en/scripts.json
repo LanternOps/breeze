@@ -255,6 +255,17 @@
       "lastRun": "Last Run"
     },
     "empty": "No automations found. Try adjusting your search or filters.",
+    "read": {
+      "reading": "Reading the jobs: {{read}} of {{total}} so far.",
+      "limit": "The {{read}} of {{total}} jobs that were changed last. Search, tabs and filters look only in these.",
+      "monitors": "{{count}} of them belong to a monitor and are not listed here.",
+      "monitors_one": "{{count}} of them belongs to a monitor and is not listed here.",
+      "monitors_other": "{{count}} of them belong to a monitor and are not listed here.",
+      "failed": "Only {{read}} of {{total}} jobs could be read. Search, tabs and filters look only in these.",
+      "changed": "The list changed while it was being read. A job can be missing.",
+      "emptySoFar": "No match in the {{read}} jobs read so far. The rest is still being read.",
+      "emptyPart": "No match in the {{read}} jobs that were read. There can be one in the others."
+    },
     "partnerWideTitle": "Partner-wide automation — applies to every organization",
     "allOrgs": "Partner-wide",
     "managedByAgent": "Managed by AI agent",
@@ -407,6 +418,11 @@
       "delete": "Failed to delete automation"
     },
     "loading": "Loading automations...",
+    "refreshFailed": "The list could not be read again. It shows the jobs as they were before.",
+    "link": {
+      "missing": "The job in this link is not here. It was deleted, belongs to a monitor, or you have no access to it.",
+      "failed": "The job in this link could not be read."
+    },
     "title": "Jobs",
     "description": "Scheduled, on-demand, webhook and event-driven automations.",
     "actions": {

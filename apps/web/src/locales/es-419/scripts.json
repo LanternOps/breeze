@@ -255,6 +255,17 @@
       "lastRun": "Última ejecución"
     },
     "empty": "No se encontraron automatizaciones. Intente ajustar su búsqueda o filtros.",
+    "read": {
+      "reading": "Leyendo los trabajos: {{read}} de {{total}} hasta ahora.",
+      "limit": "Los {{read}} trabajos modificados más recientemente, de {{total}}. La búsqueda, las pestañas y los filtros solo miran en estos.",
+      "monitors": "{{count}} de ellos pertenecen a un monitor y no aparecen aquí.",
+      "monitors_one": "{{count}} de ellos pertenece a un monitor y no aparece aquí.",
+      "monitors_other": "{{count}} de ellos pertenecen a un monitor y no aparecen aquí.",
+      "failed": "Solo se pudieron leer {{read}} de {{total}} trabajos. La búsqueda, las pestañas y los filtros solo miran en estos.",
+      "changed": "La lista cambió mientras se leía. Puede faltar un trabajo.",
+      "emptySoFar": "No hay coincidencias en los {{read}} trabajos leídos hasta ahora. El resto todavía se está leyendo.",
+      "emptyPart": "No hay coincidencias en los {{read}} trabajos leídos. Puede haber alguna en los demás."
+    },
     "partnerWideTitle": "Automatización en todo el socio: se aplica a todas las organizaciones",
     "allOrgs": "En todo el socio",
     "managedByAgent": "Gestionada por un agente de IA",
@@ -407,6 +418,11 @@
       "delete": "No se pudo eliminar la automatización"
     },
     "loading": "Cargando automatizaciones...",
+    "refreshFailed": "No se pudo volver a leer la lista. Muestra los trabajos como estaban antes.",
+    "link": {
+      "missing": "El trabajo de este enlace no está aquí. Se eliminó, pertenece a un monitor o usted no tiene acceso a él.",
+      "failed": "No se pudo leer el trabajo de este enlace."
+    },
     "title": "Trabajos",
     "description": "Automatizaciones programadas, bajo demanda, por webhook y por eventos.",
     "actions": {

@@ -255,6 +255,17 @@
       "lastRun": "Ultima esecuzione"
     },
     "empty": "Nessuna automazione trovata. Prova a modificare la ricerca o i filtri.",
+    "read": {
+      "reading": "Lettura delle attività: finora {{read}} di {{total}}.",
+      "limit": "Le {{read}} attività modificate più di recente, su {{total}}. Ricerca, schede e filtri cercano solo in queste.",
+      "monitors": "{{count}} di queste appartengono a un monitor e non sono elencate qui.",
+      "monitors_one": "{{count}} di queste appartiene a un monitor e non è elencata qui.",
+      "monitors_other": "{{count}} di queste appartengono a un monitor e non sono elencate qui.",
+      "failed": "È stato possibile leggere solo {{read}} attività su {{total}}. Ricerca, schede e filtri cercano solo in queste.",
+      "changed": "L’elenco è cambiato durante la lettura. Può mancare un’attività.",
+      "emptySoFar": "Nessun risultato nelle {{read}} attività lette finora. Il resto è ancora in lettura.",
+      "emptyPart": "Nessun risultato nelle {{read}} attività lette. Può essercene uno nelle altre."
+    },
     "partnerWideTitle": "Automazione a livello di partner - si applica a ogni organizzazione",
     "allOrgs": "A livello di partner",
     "managedByAgent": "Gestita da un agente AI",
@@ -407,6 +418,11 @@
       "delete": "Impossibile eliminare l'automazione"
     },
     "loading": "Caricamento automazioni...",
+    "refreshFailed": "Non è stato possibile rileggere l’elenco. Mostra le attività com’erano prima.",
+    "link": {
+      "missing": "L’attività di questo link non è qui. È stata eliminata, appartiene a un monitor oppure non hai accesso.",
+      "failed": "Non è stato possibile leggere l’attività di questo link."
+    },
     "title": "Attività",
     "description": "Automazioni pianificate, su richiesta, via webhook e basate su eventi.",
     "actions": {

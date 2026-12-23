@@ -33,7 +33,7 @@ const AUTOMATION = {
 
 function routeFetch(mutation: { status: number; payload: unknown }) {
   fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
-    if (!init?.method && String(input) === '/automations') {
+    if (!init?.method && String(input).startsWith('/automations?')) {
       return jsonResponse({ data: [AUTOMATION] });
     }
     return jsonResponse(mutation.payload, mutation.status);
@@ -41,7 +41,7 @@ function routeFetch(mutation: { status: number; payload: unknown }) {
 }
 
 const listFetches = () =>
-  fetchMock.mock.calls.filter(([url, init]) => url === '/automations' && !init?.method).length;
+  fetchMock.mock.calls.filter(([url, init]) => String(url).startsWith('/automations?') && !init?.method).length;
 
 async function openDeleteDialog() {
   render(<AutomationsPage />);
@@ -126,7 +126,7 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       fetchMock.mockImplementation(async (input, init) => {
         const url = String(input);
         if (init?.method === 'POST') return trigger();
-        if (url === '/automations') return jsonResponse({ data: [AUTOMATION] });
+        if (String(url).startsWith('/automations?')) return jsonResponse({ data: [AUTOMATION] });
         if (url.startsWith('/automations/automation-1/runs')) return jsonResponse({ data: [RUN, OTHER], pagination: { total: 2 } });
         if (url.startsWith('/automations/runs/')) return jsonResponse({ ...RUN, deviceResults: [] });
         return jsonResponse({ data: [] });
@@ -184,7 +184,7 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
       const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').length;
       fetchMock.mockImplementation((input, init) => {
         if (init?.method === 'POST') return new Promise<Response>((resolve) => { answer = resolve; });
-        return Promise.resolve(jsonResponse({ data: String(input) === '/automations' ? [AUTOMATION, { ...AUTOMATION, id: 'automation-2', name: 'Other' }] : [] }));
+        return Promise.resolve(jsonResponse({ data: String(input).startsWith('/automations?') ? [AUTOMATION, { ...AUTOMATION, id: 'automation-2', name: 'Other' }] : [] }));
       });
       render(<AutomationsPage />);
       const button = await screen.findByTestId('automation-run-automation-1');
