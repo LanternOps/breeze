@@ -978,3 +978,11 @@ describe.each(Object.entries(SCENARIOS))('%s', (_group, scenarios) => {
     expect(lines).toMatchSnapshot();
   });
 });
+
+it('host.strings overrides one key and leaves the rest English', async () => {
+  const english = (await desktop()).before;
+  cleanup();
+  const { before } = await desktop('windows', { strings: { moreOptions: 'Weitere Optionen' } });
+  expect(before).toContain('button[title]: Weitere Optionen');
+  expect(before).toEqual(english.map((line) => line.replace('More options', 'Weitere Optionen')));
+});
