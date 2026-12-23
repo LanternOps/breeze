@@ -58,3 +58,19 @@ describe('ScansTab findings column (#9682)', () => {
     expect(findingsText(cellsZ)).toContain('0');
   });
 });
+
+describe('ScansTab device link (F2)', () => {
+  it('links the device of a scan to its record, by its short id when there is no name', async () => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [makeScan('a', {}), { ...makeScan('b', {}), deviceId: 'abcdef12-3456', deviceName: undefined }],
+      }),
+    } as Response);
+    render(<ScansTab />);
+    expect(await screen.findByRole('link', { name: 'host-a' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'abcdef12' })).toHaveAttribute('href', '/devices/abcdef12-3456');
+  });
+});

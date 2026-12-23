@@ -2507,10 +2507,8 @@
     "finished": "Bitti: {{date}}",
     "loadingScans": "Taramalar yükleniyor...",
     "loadingThreats": "Tehditler yükleniyor...",
-    "quarantine": "Karantina",
     "recentScans": "Son Taramalar",
     "recentThreats": "Son Tehditler",
-    "restore": "Geri Yükle",
     "runFullScan": "Tam taramayı çalıştır",
     "scanStatus": {
       "completed": "Tamamlandı",

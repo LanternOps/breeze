@@ -38,6 +38,9 @@ import {
 import { useStableT } from '@/lib/i18n/useStableT';
 import { DeviceCell } from '../shared/list';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
+import { endOfLocalDayIso, localDateInputValue } from '../../lib/localDate';
+import { formatNumber } from '../../lib/utils';
+import { showToast } from '../shared/Toast';
 
 const STATUS_OPTIONS: Array<ElevationStatus | ''> = [
   '',
@@ -145,8 +148,11 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
       const params = new URLSearchParams();
       if (status) params.set('status', status);
       if (flowType) params.set('flowType', flowType);
-      if (from) params.set('from', new Date(from).toISOString());
-      if (to) params.set('to', new Date(to).toISOString());
+      // Whole days where the user is. A bare `new Date('YYYY-MM-DD')` is midnight
+      // UTC, which left the chosen "To" day out.
+      if (from) params.set('from', new Date(`${from}T00:00:00`).toISOString());
+      const toEnd = to ? endOfLocalDayIso(to) : null;
+      if (toEnd) params.set('to', toEnd);
       params.set('page', String(pageNum));
       params.set('limit', String(limit));
       return params;
@@ -210,6 +216,7 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
     try {
       const all: ElevationRequest[] = [];
       let exportPage = 1;
+      let total = 0;
       for (;;) {
         const res = await fetchWithAuth(
           `/pam/elevation-requests?${buildParams(exportPage, 100).toString()}`,
@@ -225,18 +232,30 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
         const body = await res.json();
         const batch = (body.requests ?? []) as ElevationRequest[];
         all.push(...batch);
-        const total = Number(body.pagination?.total ?? all.length);
+        total = Number(body.pagination?.total ?? all.length);
         if (batch.length === 0 || all.length >= Math.min(total, EXPORT_MAX_ROWS)) break;
         exportPage += 1;
       }
-      const csv = buildAuditCsv(all.slice(0, EXPORT_MAX_ROWS));
+      const exported = all.slice(0, EXPORT_MAX_ROWS);
+      const isPartial = exported.length < total;
+      const csv = buildAuditCsv(exported);
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `pam-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+      // The file travels without this page, so its name says that it is a part.
+      link.download = `pam-audit-${localDateInputValue()}${isPartial ? `-newest-${exported.length}` : ''}.csv`;
       link.click();
       URL.revokeObjectURL(url);
+      if (isPartial) {
+        showToast({
+          type: 'warning',
+          message: t('pamPamAuditTab.export.partial', {
+            exported: formatNumber(exported.length),
+            total: formatNumber(total),
+          }),
+        });
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -336,6 +355,15 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
             : t('pamPamAuditTab.actions.exportCsv', { defaultValue: 'Export CSV' })}
         </button>
       </div>
+
+      {pagination.total > EXPORT_MAX_ROWS && (
+        <p className="text-right text-xs text-muted-foreground" data-testid="pam-audit-export-limit">
+          {t('pamPamAuditTab.export.limit', {
+            limit: formatNumber(EXPORT_MAX_ROWS),
+            total: formatNumber(pagination.total),
+          })}
+        </p>
+      )}
 
       {error && <ErrorAlert>{error}</ErrorAlert>}
 

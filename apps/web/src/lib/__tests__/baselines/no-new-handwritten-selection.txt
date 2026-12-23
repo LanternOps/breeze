@@ -21,7 +21,6 @@ components/scripts/ScriptBundleImport.tsx
 components/scripts/ScriptTagManager.tsx
 components/security/SecurityScanManager.tsx
 components/security/ThreatList.tsx
-components/security/VulnerabilitiesPage.tsx
 components/sensitiveData/FindingsTab.tsx
 components/settings/ContactsCard.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx

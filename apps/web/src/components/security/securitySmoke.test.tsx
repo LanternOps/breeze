@@ -137,6 +137,7 @@ describe('security UI smoke', () => {
     const checkboxes = desktop.getAllByRole('checkbox');
     fireEvent.click(checkboxes[1]);
     fireEvent.click(screen.getByRole('button', { name: /quarantine selected/i }));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
 
     await waitFor(() => {
       expect(fetchWithAuthMock).toHaveBeenCalledWith('/security/threats/thr-1/quarantine', expect.objectContaining({ method: 'POST' }));

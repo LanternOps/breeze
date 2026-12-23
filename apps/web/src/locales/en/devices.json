@@ -2507,10 +2507,8 @@
     "finished": "Finished: {{date}}",
     "loadingScans": "Loading scans...",
     "loadingThreats": "Loading threats...",
-    "quarantine": "Quarantine",
     "recentScans": "Recent Scans",
     "recentThreats": "Recent Threats",
-    "restore": "Restore",
     "runFullScan": "Run full scan",
     "scanStatus": {
       "completed": "Completed",
