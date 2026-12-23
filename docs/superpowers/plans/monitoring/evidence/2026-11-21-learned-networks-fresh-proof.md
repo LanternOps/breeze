@@ -38,8 +38,8 @@ Results, row 4.
   Windows was still resolving an earlier ping.
 - The planted MAC `3c:37:86:aa:bb:10` was not seen on either segment before the runs. With a static planted
   entry, a ping to the gateway went unanswered on every system.
-- Not covered by this rig: a physical router and switch, consumer router firmware, Wi-Fi, a gateway that is
-  the default route, Apple silicon, arm64.
+- Not covered by this rig: a physical router and switch, consumer router firmware, Wi-Fi, Apple silicon,
+  arm64. A gateway that is the default route was tested later, on Windows only (own section below).
 
 ## Windows
 
@@ -119,6 +119,95 @@ The lost ping, Windows 11, extended run with W2:
 21:15:46.709362 ARP reply   a4:2b:b0:11:22:9c > 00:1a:8c:00:00:01, 192.168.1.1 is-at a4:2b:b0:11:22:9c
 ```
 
+## Windows: the gateway as the default route
+
+2026-12-22/23, agent commit `55f12ae2fe9fddb27bae00d1311af57e35e6f16e`, method W2 (delete, then resolve), as
+LocalSystem. Follow-up of the runs above, where the gateway under test was not the default route.
+
+### Verdict
+
+| Version | Calls | Network, category, connectivity, default route, firewall profile | Ping loss in the first three groups | Verdict |
+|---|---|---|---|---|
+| 11 Pro (build 22000) | 3903 of 3903 `match=expected` | no change, no network event | 0, baseline 0 | pass |
+| Server 2022 (build 20348) | 4203 of 4203 `match=expected` | no change, no network event | 1 in the first run of the 300 calls, baseline 0; 0 in the repeat | pass, except the first run of the 300 calls |
+
+### Rig
+
+- The virtual router of the first runs is the only default gateway of the machine: 192.168.1.1 for the machine
+  192.168.1.57, static address. No other default route exists, IPv4 or IPv6. The router translates the test
+  range to the Internet, and Windows showed `IPv4Connectivity : Internet` before the first case.
+- Category `Private`, set by hand. The state was stable for 5 minutes before the first case.
+- The machine's second adapter carries the remote control. It has an address, no gateway and an unidentified
+  network of its own (Public), so the firewall shows the profiles Private and Public throughout.
+- Ping (about 130 per second) and a TCP session (a timestamp every 100 ms) run to 198.51.100.7 behind the
+  router in every case. The capture shows these frames going to the router's MAC, and its forward counters rise.
+- Two recorders: PowerShell cmdlets about every 0.8 s (largest gap 2.5 s, between the first two rows of a window;
+  1.3 s otherwise) and the COM interfaces about every 0.13 s (largest gap 0.81 s). The event logs of NetworkProfile, NCSI
+  and the firewall were exported for each window.
+
+### Results
+
+Each group had a baseline of the same length directly before it.
+
+| Group | Version | Result | Pings lost, run / baseline | Largest TCP gap ms, run / baseline | Network events, run / baseline |
+|---|---|---|---|---|---|
+| 3 calls, 60 s apart | 11 | pass | 0 / 0 | 101 / 109 | 0 / 0 |
+| 3 calls, 60 s apart | Server 2022 | pass | 0 / 0 | 101 / 108 | 0 / 0 |
+| 300 calls, 1 s apart | 11 | pass | 0 / 0 | 111 / 109 | 0 / 0 |
+| 300 calls, 1 s apart, run 1 | Server 2022 | fail, ping loss | 1 / 0 | 109 / 110 | 0 / 0 |
+| 300 calls, 1 s apart, run 2 | Server 2022 | pass | 0 / 0 | 160 / 113 | 0 / 0 |
+| 100 calls back to back | 11 | pass | 0 / 0 | 101 / 100 | 0 / 0 |
+| 100 calls back to back | Server 2022 | pass | 0 / 0 | 104 / 101 | 0 / 0 |
+| 3500 calls back to back | 11 | pass, loss counted | 1 / 0 | 100 / 103 | 0 / 0 |
+| 3500 calls back to back | Server 2022 | pass, loss counted | 0 / 0 | 101 / 100 | 0 / 0 |
+
+Every call has one broadcast request and one reply, on the machine and on the router. The slowest answered call
+took 74.3 ms.
+
+The two lost pings have different traces. On Windows 11 the echo request left for the all-zero MAC 19
+microseconds before the request of the running call, as in the first runs. On Server 2022 the echo request
+never left the machine: its sequence number is missing in the capture, and by the rhythm of the loop it was due
+during a call.
+
+```text
+Windows 11
+01:55:39.119693 ICMP echo request 25004 > all-zero MAC   (no reply)
+01:55:39.119712 ARP request 00:1a:8c:00:00:01 > broadcast, who-has 192.168.1.1
+01:55:39.119891 ARP reply   a4:2b:b0:11:22:9c > 00:1a:8c:00:00:01, 192.168.1.1 is-at a4:2b:b0:11:22:9c
+
+Server 2022
+02:40:13.430522 ICMP echo request 39974 > a4:2b:b0:11:22:9c
+02:40:13.430911 ICMP echo reply   39974
+call=1 start=2026-12-23T02:40:13.438107Z end=2026-12-23T02:40:13.4400001Z ms=1.9 result=ok match=expected
+02:40:13.438894 ARP request 00:1a:8c:00:00:01 > broadcast, who-has 192.168.1.1
+02:40:13.439120 ARP reply   a4:2b:b0:11:22:9c > 00:1a:8c:00:00:01, 192.168.1.1 is-at a4:2b:b0:11:22:9c
+02:40:17.373000 ICMP echo request 39976 > a4:2b:b0:11:22:9c   (39975 is not in the capture)
+```
+
+### Control: the recorders can see a change
+
+| Change, no calls | Windows 11 | Server 2022 |
+|---|---|---|
+| Router gets another MAC, the machine's link stays up | no change, no event | no change, no event |
+| Machine's link down for 8 s, then up, router with the new MAC | recorded: disconnect, identification, same network again, Private | recorded: new network, Private to Public |
+| Link down, router gets a third MAC, link up | recorded: disconnect, same network again, Private | recorded: another new network, Public |
+
+On Windows 11 the firewall log shows about 40 ms of the Public profile during the second change, which both
+recorders missed. For the calls, the event logs therefore decide, and they show nothing.
+
+So on Server 2022 a new gateway MAC does lead to a new network and to the Public profile, but only when Windows
+identifies the network again. The calls did not make it do that.
+
+### Router silent for 51 s (record only)
+
+Without calls and with 100 calls, on both versions: no change of network, category, connectivity, default route
+or firewall profile, no network event, and the TCP session continued afterwards. With calls: 41 `no_answer`,
+slowest 1008.6 ms, then 59 `match=expected`.
+
+### Not covered
+
+A gateway learned by DHCP, a physical router, Wi-Fi, a domain network, IPv6.
+
 ## macOS
 
 One Intel Mac on Ethernet. Apple silicon was not run.
@@ -197,7 +286,7 @@ call=2 start=2026-12-22T20:46:54.240640984Z end=2026-12-22T20:46:54.258629889Z m
 | W1: and for a `Permanent` entry | no; it returns the entry's MAC and sends nothing | 10 of 10 calls on both versions; the entry stays unchanged |
 | W1: how long it blocks with no answer, and the error code | about 3.2 s, then 67 | Server 2022, harness timeout raised to 12 s, 2 calls each with W1 and W2; `SendARP` (W3, 11) also returns 67, after 3.1 s |
 | W1: administrator rights | not needed for W1; needed for W2 | Server 2022, standard user: W1 3 of 3 `match=expected`; W2 `DeleteIpNetEntry2 returned 5` |
-| W2: does the delete interrupt the machine's traffic | rarely, yes: single packets | 1 ping lost in 7700 calls on Windows 11, sent to the all-zero MAC; 0 in 6400 calls on Server 2022; W1 and W3 do the same |
+| W2: does the delete interrupt the machine's traffic | rarely, yes: single packets (also with the default route, own section) | 1 ping lost in 7700 calls on Windows 11, sent to the all-zero MAC; 0 in 6400 calls on Server 2022; W1 and W3 do the same |
 | W2: can the machine's own traffic re-learn the entry between the two calls | not seen | about 110 pings per second during the calls: no more than two requests above one per call in a whole run |
 | W3: `SendARP` answers from the table when an entry exists | not checked | W3 always deletes a dynamic entry first; after the delete it sent one request per call |
 | W4: `FlushIpNetTable2` drops every neighbour | not checked | W4 not run |
@@ -227,6 +316,11 @@ call=2 start=2026-12-22T20:46:54.240640984Z end=2026-12-22T20:46:54.258629889Z m
 - **Deadline.** One answered W2 call took 514 ms. A caller that sets a deadline under about 600 ms could take
   an answering gateway for a silent one. The default of one second is enough.
 - **Known limit.** With a static gateway entry on Windows the result is `ErrNoAnswer`, and nothing is sent.
-- **Still open, checked before W02c starts:** a gateway that is the machine's default route on Windows, where
-  deleting its entry could also make Windows identify the network again. The rig did not cover it.
-- **Not run, for the W05 lab proof:** Apple silicon, Wi-Fi, a physical router.
+- **The gateway as the default route on Windows: passed, with one more lost ping accepted.** In 8106 calls on
+  Windows 11 and Server 2022, Windows did not identify the network again: the network, its category, the
+  connectivity, the default route and the firewall profile stayed the same. The run's own condition "no ping
+  lost" failed once: 1 of about 53,000 in the first 300 calls at one per second on Server 2022, none in the
+  repeat. So the loss is not limited to calls made back to back. In all default-route runs it is 2 lost pings
+  in 8106 calls. A guarded scan makes three calls, so at about 130 packets per second it is roughly one packet
+  in a thousand scans, from very few events. The TCP session never stalled.
+- **Not run, for the W05 lab proof:** Apple silicon, Wi-Fi, a physical router, a gateway learned by DHCP, a domain network.
