@@ -605,7 +605,7 @@ Invoices bill the minutes of time entries, so a mistyped year or date must not t
 - An entry is **at most 24 hours** long. Log longer work as one entry per day.
 - The start **cannot be in the future** (up to five minutes are allowed for clocks that differ) and cannot be before **2000-01-01**.
 
-**Timers are not limited.** A timer that ran for more than 24 hours can always be stopped, also from a phone that was offline, and is recorded with the time it really ran. Starting a new timer still stops it.
+**A running timer is not limited.** A timer that ran for more than 24 hours can always be stopped, and is recorded with the time it really ran; a phone that was offline sends the stop later. Starting a new timer still stops it. A timer that was started offline and is only on the phone is a new entry when the phone sends it, so the 24 hours apply to it.
 
 An entry that is **longer than 24 hours already** keeps all other edits: description, ticket, billing and approval. Its start and end can be corrected through the API (`PATCH /time-entries/:id`) or the AI assistant, but only to make the entry shorter. The result may still be longer than 24 hours.
 
