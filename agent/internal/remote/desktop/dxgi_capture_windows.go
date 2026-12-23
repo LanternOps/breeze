@@ -198,7 +198,7 @@ func (c *dxgiCapturer) Capture() (*image.RGBA, error) {
 		// Back on Default desktop
 		c.desktopSwitchFlag.Store(true)
 		c.secureDesktopFlag.Store(false)
-		if err := c.initDXGI(); err != nil {
+		if err := c.startDXGILocked(); err != nil {
 			slog.Warn("DXGI reinit failed, falling back to GDI", "error", err.Error())
 			c.switchToGDI()
 			return c.captureFromGDIFallbackLocked()
@@ -218,7 +218,7 @@ func (c *dxgiCapturer) Capture() (*image.RGBA, error) {
 		}
 		c.switchToInputDesktop()
 		time.Sleep(500 * time.Millisecond)
-		if err := c.initDXGI(); err != nil {
+		if err := c.startDXGILocked(); err != nil {
 			c.switchToGDI()
 			return c.captureFromGDIFallbackLocked()
 		}
@@ -499,7 +499,7 @@ func (c *dxgiCapturer) CaptureTexture() (uintptr, error) {
 
 		c.desktopSwitchFlag.Store(true)
 		c.secureDesktopFlag.Store(false)
-		if err := c.initDXGI(); err != nil {
+		if err := c.startDXGILocked(); err != nil {
 			slog.Warn("DXGI reinit failed after access lost (GPU capture), falling back to GDI", "error", err.Error())
 			c.switchToGDI()
 		}
@@ -517,7 +517,7 @@ func (c *dxgiCapturer) CaptureTexture() (uintptr, error) {
 		}
 		c.switchToInputDesktop()
 		time.Sleep(500 * time.Millisecond)
-		if err := c.initDXGI(); err != nil {
+		if err := c.startDXGILocked(); err != nil {
 			c.switchToGDI()
 			return 0, nil
 		}

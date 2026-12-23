@@ -45,6 +45,23 @@ func gdiFallbackRegion(onSecure bool, displayIndex int, listMonitors func() ([]M
 	return image.Rectangle{}, fmt.Errorf("display %d: %w", displayIndex, ErrDisplayNotFound)
 }
 
+// pictureOrigin is where the capturer's current source, DXGI or the fallback,
+// starts in the virtual screen. A source can be replaced by one at another
+// origin without a frame in between, and then no frame tells the session to
+// move the input offset.
+type pictureOrigin struct {
+	at    image.Point
+	known bool
+}
+
+// moved records the origin of a new source and reports whether it differs from
+// the previous source's. The first source has nothing to differ from.
+func (p *pictureOrigin) moved(next image.Point) bool {
+	was := *p
+	*p = pictureOrigin{at: next, known: true}
+	return was.known && was.at != next
+}
+
 // gdiFallbackOriginReporter is a capturer that can be on a GDI fallback.
 // origin is where the fallback's picture starts in the virtual screen; active
 // is false while the capturer is not on the fallback.

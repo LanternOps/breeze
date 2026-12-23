@@ -55,6 +55,19 @@ func TestGDIFallbackRegion(t *testing.T) {
 	}
 }
 
+func TestPictureOriginMoved(t *testing.T) {
+	var p pictureOrigin
+	a, b := image.Pt(1920, 0), image.Pt(-1920, 0)
+	for i, step := range []struct {
+		at   image.Point
+		want bool
+	}{{a, false}, {a, false}, {b, true}, {b, false}, {image.Point{}, true}, {b, true}} {
+		if got := p.moved(step.at); got != step.want {
+			t.Fatalf("step %d to %v: moved = %v, want %v", i, step.at, got, step.want)
+		}
+	}
+}
+
 // Every GDI capturer but the one-shot's own is built by the one helper that
 // applies gdiFallbackRegion, so no path can go back to an undecided region.
 func TestEveryGDIFallbackIsBuiltByTheHelper(t *testing.T) {

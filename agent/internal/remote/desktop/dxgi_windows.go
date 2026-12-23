@@ -166,9 +166,10 @@ type dxgiCapturer struct {
 	texHeight int
 	rotation  uint32 // DXGI_MODE_ROTATION (0=unspecified, 1=identity, 2=90, 3=180, 4=270)
 	inited    bool
-	// outputMonitor is the HMONITOR of the duplicated output, from
-	// IDXGIOutput::GetDesc (0 if unknown), and outputRect its desktop
-	// rectangle in virtual-screen coordinates. The one-shot GDI fallback
+	// outputMonitor is the HMONITOR of the selected output, from
+	// IDXGIOutput::GetDesc (0 if unknown), stored even when DuplicateOutput
+	// then fails. outputRect is the duplicated output's desktop rectangle in
+	// virtual-screen coordinates. The one-shot GDI fallback
 	// blits exactly this rectangle, and only while the monitor still has it.
 	outputMonitor uintptr
 	outputRect    image.Rectangle
@@ -207,6 +208,13 @@ type dxgiCapturer struct {
 	gdiNoFrameCount   int
 	lastGDIRepair     time.Time
 	lastRegionLog     time.Time // rate limit for newGDIFallbackLocked's warning
+
+	// origin is the current source's; see notePictureOriginLocked.
+	origin pictureOrigin
+	// dxgiInit is initDXGI and listMonitors is ListMonitors; nil means the
+	// real one. Tests set fakes (gdi_fallback_windows_test.go).
+	dxgiInit     func(*dxgiCapturer) error
+	listMonitors func() ([]MonitorInfo, error)
 
 	// Diagnostic counters for debugging capture failures
 	diagTimeouts      int
@@ -255,9 +263,9 @@ func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dx
 	// handle as currentDesktop, which Close releases. Left attached, the
 	// handle could not be closed, and every standalone capture (one capturer
 	// each) left one Desktop handle open.
-	c := &dxgiCapturer{config: config, desktopCalls: calls}
+	c := &dxgiCapturer{config: config, desktopCalls: calls, dxgiInit: initDXGI}
 	var initErr error
-	res := runInitOnInputDesktop(calls, func() { initErr = initDXGI(c) })
+	res := runInitOnInputDesktop(calls, func() { initErr = c.startDXGILocked() })
 	c.currentDesktop = res.owned
 	if res.attachErr != nil {
 		slog.Debug("DXGI capturer init: could not attach to the input desktop", "error", res.attachErr.Error())
@@ -285,6 +293,22 @@ func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dx
 	slog.Info("DXGI Desktop Duplication initialized",
 		"display", config.DisplayIndex, "width", c.width, "height", c.height)
 	return c
+}
+
+// startDXGILocked is initDXGI, and records where the output starts. Caller holds
+// c.mu (or is the constructor).
+func (c *dxgiCapturer) startDXGILocked() error {
+	init := c.dxgiInit
+	if init == nil {
+		init = (*dxgiCapturer).initDXGI
+	}
+	if err := init(c); err != nil {
+		return err
+	}
+	if !c.outputRect.Empty() {
+		c.notePictureOriginLocked(c.outputRect.Min)
+	}
+	return nil
 }
 
 func (c *dxgiCapturer) initDXGI() error {
@@ -369,6 +393,9 @@ func (c *dxgiCapturer) initDXGI() error {
 		outputMonitor = outDesc.Monitor
 		outputRect = image.Rect(int(outDesc.Left), int(outDesc.Top), int(outDesc.Right), int(outDesc.Bottom))
 	}
+	// Stored now, not on success: the GDI fallback asks this monitor for its
+	// rectangle while DuplicateOutput keeps failing.
+	c.outputMonitor = outputMonitor
 
 	// QueryInterface → IDXGIOutput1
 	var output1 uintptr
@@ -504,7 +531,6 @@ func (c *dxgiCapturer) initDXGI() error {
 	c.width = alignedW
 	c.height = alignedH
 	c.rotation = rot
-	c.outputMonitor = outputMonitor
 	c.outputRect = outputRect
 	c.inited = true
 
