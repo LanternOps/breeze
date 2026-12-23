@@ -10,6 +10,7 @@ import { backupJobs, backupVerifications, devices, IN_FLIGHT_BACKUP_JOB_STATUSES
 import { BACKUP_SNAPSHOT_ID_MAX_LENGTH } from '../db/schema/backupConstants';
 import { UUID_REGEX } from '../utils/uuid';
 import { refreshDispatchedExpectation } from './agentWorkExpectation';
+import { findBackupJobIdByCommandId, findBackupJobOfCommand } from './backupCommandLink';
 import { findForeignSnapshotClaim } from './backupSnapshotOwnership';
 import { applyRestoreProgress } from './restoreResultPersistence';
 import { captureException } from './sentry';
@@ -173,11 +174,32 @@ function parseBackupProgressPayload(
   return { ok: false };
 }
 
+async function selectProgressJob(jobId: string) {
+  const [job] = await db
+    .select({
+      id: backupJobs.id,
+      deviceId: backupJobs.deviceId,
+      orgId: backupJobs.orgId,
+      agentId: devices.agentId,
+      status: backupJobs.status,
+      seedOrdinal: backupJobs.seedOrdinal,
+    })
+    .from(backupJobs)
+    .innerJoin(devices, eq(backupJobs.deviceId, devices.id))
+    .where(eq(backupJobs.id, jobId))
+    .limit(1);
+  return job;
+}
+
 /**
  * Apply an in-flight `backup_progress` WS message from the agent to the
  * corresponding `backup_jobs` row. Drops (no throw) on validation failure,
  * unknown job, agent mismatch, or terminal status — this is a best-effort
  * live-progress signal, not a source of truth for job completion.
+ *
+ * `commandId` is the job's own id for a scheduled backup. An on-demand SQL
+ * Server or Hyper-V backup reports under its command's id instead; its job is
+ * found through that command (backupCommandLink.ts) and written the same way.
  *
  * File restores with completed counters use the device command ID. Older
  * per-file messages without those counters retain the unmatched cache.
@@ -245,19 +267,11 @@ export async function applyBackupProgress(params: {
     return applied ? { applied } : { applied: false, reason: 'not-found' };
   }
 
-  const [job] = await db
-    .select({
-      id: backupJobs.id,
-      deviceId: backupJobs.deviceId,
-      orgId: backupJobs.orgId,
-      agentId: devices.agentId,
-      status: backupJobs.status,
-      seedOrdinal: backupJobs.seedOrdinal,
-    })
-    .from(backupJobs)
-    .innerJoin(devices, eq(backupJobs.deviceId, devices.id))
-    .where(eq(backupJobs.id, params.commandId))
-    .limit(1);
+  let job = await selectProgressJob(params.commandId);
+  if (!job) {
+    const linkedJobId = await findBackupJobIdByCommandId(params.commandId);
+    if (linkedJobId) job = await selectProgressJob(linkedJobId);
+  }
 
   if (!job) {
     rememberUnmatched(unmatchedKey, 'not-found', nowMs);
@@ -573,4 +587,18 @@ export async function applyBackupStartedAck(params: {
 
   await refreshDispatchedExpectation('backup', params.deviceId, params.jobId);
   return true;
+}
+
+/**
+ * The same acknowledgement for a backup that has a command row (on-demand SQL
+ * Server and Hyper-V). Called where the reply is received, so the job records
+ * it whoever queued the command and whether or not they still wait.
+ */
+export async function applyBackupCommandAck(params: {
+  command: { deviceId: string; payload: unknown };
+  queued: boolean;
+}): Promise<boolean> {
+  const job = await findBackupJobOfCommand(params.command);
+  if (!job) return false;
+  return applyBackupStartedAck({ jobId: job.id, deviceId: job.deviceId, queued: params.queued });
 }

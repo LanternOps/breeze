@@ -50,6 +50,7 @@ import {
 } from '../services/vaultSyncPersistence';
 import { claimConsumeOnce, consumeDispatchedExpectation, recordDispatchedExpectation } from '../services/agentWorkExpectation';
 import {
+  applyBackupCommandAck,
   applyBackupProgress,
   applyBackupStartedAck,
   isBackupStartedAck,
@@ -3196,7 +3197,22 @@ async function processCommandResult(
       console.warn(`[AgentWs] Ignoring stale or already-processed command result ${result.commandId} for agent ${agentId}`);
       return 'handled';
     }
-    if (finalized === 'queue_ack') return 'handled';
+    if (finalized === 'queue_ack') {
+      // The job records that the device took the backup, whoever queued it. In
+      // its own transaction: the command's ack is settled, and a failure here
+      // must not undo it — the helper's next progress frame repairs the job.
+      try {
+        await runWithAgentOrgDbAccess('agentWs.commandResult.backupAck', orgId, partnerId, () =>
+          applyBackupCommandAck({
+            command: { deviceId: resolvedDeviceId!, payload: finalizedCommand.payload },
+            queued: isBackupQueuedAck(tryParseBackupResultPayload(normalizedResult.result, stdout)),
+          }));
+      } catch (err) {
+        console.error(`[AgentWs] Failed to record the backup acknowledgement of command ${result.commandId}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+      return 'handled';
+    }
 
     // #12502: the finalize transaction (and any lock its handler took) has
     // committed. Awaited, so the agent is acknowledged only after the queue

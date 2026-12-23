@@ -43,6 +43,7 @@ import { finalizeContainmentAction } from '../services/incidentContainmentResult
 import { recordBackupCommandTimeout, recordRestoreTimeout } from '../services/backupMetrics';
 import { revokeViewerSession } from '../services/viewerTokenRevocation';
 import { runTerminalWrite, terminalIntentSet } from '../services/remoteDesktopTerminalIntent';
+import { backupJobIdFromCommandPayload } from '../services/backupCommandLink';
 import { SEED_INVENTORY_TIMEOUT_MS } from '../services/backupProgress';
 import { backupHelperSupportsQueue } from '../services/backupHelperCapabilities';
 import { catchUpExpiryReason } from './backupCatchUp';
@@ -1650,17 +1651,6 @@ const BACKUP_JOB_OWNING_COMMAND_TYPES = new Set<string>([
   CommandTypes.HYPERV_BACKUP,
 ]);
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function backupJobIdFromCommandPayload(payload: Record<string, unknown> | null): string | null {
-  for (const key of ['jobId', 'backupJobId'] as const) {
-    const value = payload?.[key];
-    // A non-uuid would abort the lookup with 22P02, not merely miss.
-    if (typeof value === 'string' && UUID_RE.test(value)) return value;
-  }
-  return null;
-}
-
 /**
  * Fail the backup job a timed-out backup command owns. Stamped with the stale
  * reaper marker, like every other reaper-driven failure, so a late genuine
@@ -1718,7 +1708,10 @@ async function failBackupJobForTimedOutCommand(
  *                BACKUP_OFFLINE_GRACE_MS
  *  D (no transfer): liveness is fresh but coalesce(lastProgressAt,
  *                startedAt, createdAt) is stale past backupNoTransferWindowMs
- *                — a live agent whose upload has wedged
+ *                — a live agent whose upload has wedged. An on-demand SQL
+ *                Server or Hyper-V backup is held to C's cap instead while
+ *                no counter has ever advanced: its helper reports only that
+ *                it is still running (see reportsNoCounters)
  *  C (absolute): no signal was ever reported (legacy agent) and
  *                startedAt is stale past BACKUP_ABSOLUTE_TIMEOUT_MS
  *
@@ -1807,6 +1800,19 @@ function inventoryOnlyTimeout(cutoff: Date) {
     AND COALESCE(${backupJobs.verifiedSize}, 0) = 0 AND COALESCE(${backupJobs.verifiedFiles}, 0) = 0`;
 }
 
+/**
+ * An on-demand SQL Server or Hyper-V backup whose helper has reported no bytes
+ * or files. That is the normal course for these: the helper says "executing"
+ * every 15 seconds and never a counter, so "nothing transferred" is no
+ * evidence of a wedge and only the total duration bounds the run. Once a
+ * counter has advanced, the no-transfer rule applies as for any other backup.
+ */
+function reportsNoCounters(job: { type: string; backupType: string | null; lastProgressAt: Date | null }): boolean {
+  return job.type === 'manual'
+    && (job.backupType === 'database' || job.backupType === 'application')
+    && job.lastProgressAt === null;
+}
+
 async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Promise<number> {
   let reaped = 0;
   // A silence clock starts at the later of its recorded signal and the
@@ -1825,6 +1831,8 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
   const runningCandidates = await db
     .select({
       id: backupJobs.id,
+      type: backupJobs.type,
+      backupType: backupJobs.backupType,
       seedOrdinal: backupJobs.seedOrdinal,
       seedResult: backupJobs.seedResult,
       fileCount: backupJobs.fileCount,
@@ -1894,6 +1902,10 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
       !job.transferredSize && !job.fileCount && !job.verifiedSize && !job.verifiedFiles
     ) {
       errorMsg = 'seed_inventory_timeout';
+    } else if (liveness && reportsNoCounters(job)) {
+      if (now - (job.startedAt ?? job.createdAt).getTime() > BACKUP_ABSOLUTE_TIMEOUT_MS) {
+        errorMsg = 'Backup timed out (no completion after 24h)';
+      }
     } else if (liveness && now - countedFrom(transferRef) > noTransferWindowMs) {
       const discounted = windowStart > transferRef.getTime()
         ? `${formatWindow(now - windowStart)} since the server could record signals again; `

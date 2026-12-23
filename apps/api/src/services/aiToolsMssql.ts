@@ -32,6 +32,7 @@ import {
   resolveBackupDestinationError,
 } from './backupProviderConfig';
 import { backupReadCredentialPayload, backupWriteCredentialPayload } from './backupCommandCredentials';
+import { backupPublishLeaseExpiresAt } from './backupGcKnobs';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
 
@@ -348,6 +349,7 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
           // persisted from this job copies it, and restores of that snapshot are
           // only served through a storage session when it is present.
           storageIdentity: normalizeStorageIdentity(destination.provider, destination.providerConfig),
+          publishLeaseExpiresAt: backupPublishLeaseExpiresAt(new Date()),
           createdAt: new Date(),
           updatedAt: new Date(),
         })

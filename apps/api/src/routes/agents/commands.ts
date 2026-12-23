@@ -60,7 +60,7 @@ import {
 } from '../../services/commandResultAcceptance';
 import { commandIncarnationIsCurrentCondition, commandStampMatchesCaller } from '../../services/commandIncarnation';
 import { QUEUED_BACKUP_WORKLOAD_COMMAND_TYPES } from '../../services/commandTypes';
-import { tryParseBackupResultPayload, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
+import { applyBackupCommandAck, tryParseBackupResultPayload, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
 import {
   pamAgentResultV2Schema,
   toV1PamResultClassification,
@@ -828,7 +828,20 @@ commandsRoutes.post(
       await recordSupplementalCleanup();
       return c.json({ success: true });
     }
-    if (finalized === 'queue_ack') return c.json({ success: true });
+    if (finalized === 'queue_ack') {
+      // REST twin of agentWs.ts: the job records that the device took the
+      // backup. A savepoint of its own, so a failure cannot undo the ack.
+      try {
+        await withDbTransaction(() => applyBackupCommandAck({
+          command: { deviceId: command.deviceId, payload: command.payload },
+          queued: isBackupQueuedAck(tryParseBackupResultPayload(normalizedData.result, stdout)),
+        }));
+      } catch (err) {
+        console.error(`[agents] Failed to record the backup acknowledgement of command ${commandId}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
+      return c.json({ success: true });
+    }
 
     // #12502: registered only now that the savepoint returned 'recorded' (a work item registered inside a
     // savepoint that rolls back would still run when the request commits). It starts after the request

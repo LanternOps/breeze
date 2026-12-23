@@ -57,6 +57,7 @@ import {
 } from './resilienceAuthorization';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
+import { backupPublishLeaseExpiresAt } from '../../services/backupGcKnobs';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
 import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelperGate';
 import {
@@ -470,6 +471,7 @@ hypervRoutes.post(
           // persisted from this job copies it, and restores of that snapshot are
           // only served through a storage session when it is present.
           storageIdentity: normalizeStorageIdentity(destination.provider, destination.providerConfig),
+          publishLeaseExpiresAt: backupPublishLeaseExpiresAt(new Date()),
           createdAt: new Date(),
           updatedAt: new Date(),
         })

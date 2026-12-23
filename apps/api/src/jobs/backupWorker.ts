@@ -39,7 +39,7 @@ import { hypervMethodFromTargets, hypervMethodPayload } from '../services/hyperv
 import { getBullMQConnection } from '../services/redis';
 import { dispatchCommandToAgent, isAgentConnectedAnywhere } from '../services/agentCommandRelay';
 import type { AgentCommand } from '../routes/agentWs';
-import { resolveBackupBaseLeaseMs } from '../services/backupGcKnobs';
+import { backupPublishLeaseExpiresAt } from '../services/backupGcKnobs';
 import { normalizeStorageIdentity } from './backupRetention';
 import * as backupEnqueue from './backupEnqueue';
 import { buildBackupWriteCommandDestination } from '../services/backupProviderConfig';
@@ -1243,9 +1243,8 @@ async function stampDispatchPinAndIdentity(params: {
   }
   const mode = params.mode;
 
-  const leaseMs = resolveBackupBaseLeaseMs();
   const dispatchedAt = new Date();
-  const publishLeaseExpiresAt = new Date(dispatchedAt.getTime() + leaseMs);
+  const publishLeaseExpiresAt = backupPublishLeaseExpiresAt(dispatchedAt);
   // #7081 (I4): the key root this run's new snapshot id will be reserved
   // under. A dedupe base must be recorded under the same root, so a chain
   // never spans roots; after a prefix change the first run is a full backup.
