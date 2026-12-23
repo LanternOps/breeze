@@ -284,6 +284,38 @@ it('does not carry partner affirmations across organization scope changes',async
  rerender({id:undefined});await waitFor(()=>expect(result.current.view).not.toBeNull());
  expect(result.current.affirmations).toEqual({notified:false,cost:false});
 });
+it.each([
+  ['autopay-reminders-before', '32', /whole days from 1 to 31/i],
+  ['autopay-card-fee-bps', '301', /basis points from 0 to 300/i],
+  ['autopay-ach-fee', '25.01', /from 0\.00 to 25\.00/i],
+  ['autopay-offset-days', '61', /days from 0 to 60/i],
+])('says at the field %s what is wrong with it, and nowhere else', async (field, value, message) => {
+  mount();
+  const input = await screen.findByTestId(field);
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.change(input, { target: { value } });
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(screen.getByTestId(`${field}-error`)).toHaveTextContent(message);
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input).toHaveAccessibleDescription(message);
+  expect(screen.getByTestId('autopay-settings-save')).toBeDisabled();
+});
+it('names the amount and the currency of a limit separately', async () => {
+  mount();
+  fireEvent.change(await screen.findByTestId('autopay-cap-enabled'), { target: { value: 'true' } });
+  fireEvent.change(screen.getByTestId('autopay-cap-amount'), { target: { value: '10.00' } });
+  expect(screen.queryByTestId('autopay-cap-amount-error')).toBeNull();
+  expect(screen.getByTestId('autopay-cap-currency-error')).toHaveTextContent(/three-letter/i);
+  fireEvent.change(screen.getByTestId('autopay-cap-currency'), { target: { value: 'usd' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+it('asks for both fee statements or neither, at the statements', async () => {
+  render(<I18nextProvider i18n={i18n}><PaymentsSettingsTab /></I18nextProvider>);
+  fireEvent.click(await screen.findByTestId('autopay-attest-notified'));
+  expect(screen.getByTestId('autopay-attest-error')).toHaveTextContent(/both statements, or neither/i);
+  fireEvent.click(screen.getByTestId('autopay-attest-cost'));
+  expect(screen.queryByTestId('autopay-attest-error')).toBeNull();
+});
 it.each(['25.01','-0.01','1e1','1.001','01.00'])('disables Save for invalid ACH fee %s',async value=>{
  mount();fireEvent.change(await screen.findByTestId('autopay-ach-fee'),{target:{value}});
  expect(screen.getByTestId('autopay-settings-save')).toBeDisabled();

@@ -34,6 +34,37 @@ const posts = () => fetchWithAuthMock.mock.calls.filter(([, init]) => init?.meth
 describe("GoogleWorkspaceIntegration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: "org-1", allOrgs: false });
+  });
+
+  it("says that a connection whose last check failed needs attention, with the reason", async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeResponse({
+        ...CONNECTED,
+        lastProbeStatus: "failed",
+        lastProbeError: "Delegation was removed",
+        lastProbeAt: "2026-11-02T10:00:00.000Z",
+      }),
+    );
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByTestId("google-workspace-needs-attention")).toBeInTheDocument();
+    expect(screen.getByTestId("google-workspace-probe-failed")).toHaveTextContent("Delegation was removed");
+    expect(screen.queryByText("Active")).toBeNull();
+  });
+
+  it.each(["ok", "unavailable", null])("shows Active when the last check says %s", async (lastProbeStatus) => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ ...CONNECTED, lastProbeStatus }));
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByText("Active")).toBeInTheDocument();
+    expect(screen.queryByTestId("google-workspace-needs-attention")).toBeNull();
+  });
+
+  it("asks for an organization, and reads nothing, while all organizations are open", () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+    render(<GoogleWorkspaceIntegration />);
+    expect(screen.getByText(/belongs to one organization/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Save & verify/i })).toBeNull();
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
   });
 
   it("renders a calm not-enabled state (no red error, no connect form) when the feature flag is off (404 not enabled)", async () => {
@@ -92,9 +123,12 @@ describe("GoogleWorkspaceIntegration", () => {
     ).not.toBeInTheDocument();
     // A connection may be stored behind the failure: no form, only Retry.
     expect(screen.queryByRole("button", { name: /Save & verify/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).toBeNull();
+    expect(screen.queryByPlaceholderText("example.com")).toBeNull();
     fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
     fireEvent.click(screen.getByTestId("google-workspace-load-error-retry"));
     expect(await screen.findByDisplayValue("acme.test")).toBeInTheDocument();
+    expect(screen.queryByTestId("google-workspace-load-error")).toBeNull();
   });
 
   it("a save without a key leaves the key out of the request", async () => {
@@ -155,6 +189,8 @@ describe("GoogleWorkspaceIntegration", () => {
     expect(
       screen.queryByTestId("google-workspace-not-enabled"),
     ).not.toBeInTheDocument();
+    expect(screen.getByTestId("google-workspace-load-error-retry")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Save & verify/i })).toBeNull();
   });
   it("lists every DWD scope the API requests, including the Gmail inbound connector scopes", async () => {
     fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));

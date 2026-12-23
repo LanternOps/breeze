@@ -33,6 +33,8 @@ interface InheritedFieldProps {
    *  (e.g. a URL scheme check) that lives outside this component. */
   ariaInvalid?: boolean;
   ariaDescribedBy?: string;
+  /** What is wrong with the value: shown at the field, and announced with it. */
+  error?: string;
 }
 
 /**
@@ -56,6 +58,7 @@ export default function InheritedField({
   inputWidthClassName = 'w-full',
   ariaInvalid,
   ariaDescribedBy,
+  error,
   ...rest
 }: InheritedFieldProps) {
   const { t } = useTranslation('common');
@@ -80,11 +83,16 @@ export default function InheritedField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={inheritedValue ?? undefined}
         aria-label={hideLabel ? label : undefined}
-        aria-invalid={ariaInvalid || undefined}
-        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid || !!error || undefined}
+        aria-describedby={[ariaDescribedBy, error ? `${id}-error` : null].filter(Boolean).join(' ') || undefined}
         data-testid={testId}
         className={`mt-1 ${inputWidthClassName} rounded-md border bg-background px-3 py-1.5 text-sm disabled:opacity-50`}
       />
+      {error && (
+        <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-destructive" data-testid={testId ? `${testId}-error` : undefined}>
+          {error}
+        </p>
+      )}
       {isInheriting ? (
         inheritedValue !== null ? (
           <p className="mt-1 text-xs text-muted-foreground">

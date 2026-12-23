@@ -2616,7 +2616,6 @@
   "accessReviewForm": {
     "reviewNameIsRequired": "İnceleme adı gerekli",
     "basics": "Temel Bilgiler",
-    "scopeReviewers": "Kapsam ve İnceleyenler",
     "deadline": "Son Tarih",
     "createAccessReview": "Erişim İncelemesi Oluştur",
     "startANewAccessReviewToAuditUserPermissionsThisWillGener": "Kullanıcı izinlerini denetlemek için yeni bir erişim incelemesi başlatın. Bu, kapsamdaki tüm kullanıcılar için inceleme öğeleri oluşturacaktır.",
@@ -2625,25 +2624,20 @@
     "q12024AccessReview": "2024 1. Çeyrek Erişim İncelemesi",
     "descriptionOptional": "Açıklama (isteğe bağlı)",
     "describeThePurposeOfThisAccessReview": "Bu erişim incelemesinin amacını açıklayın...",
-    "scope": "Kapsam",
-    "currentWorkspace": "Mevcut çalışma alanı",
-    "organization": "Organizasyon",
-    "partner": "Ortak",
-    "scopeIsDeterminedByYourCurrentOrganizationOrPartnerConte": "Kapsam, mevcut kuruluşunuza veya iş ortağı bağlamınıza göre belirlenir.",
-    "reviewers": "İnceleyenler",
     "searchReviewers": "İncelemecileri arayın",
     "noReviewersFound": "İnceleyen bulunamadı.",
-    "reviewer": "yorumcu",
-    "selected": "seçildi.",
+    "reviewer": "İnceleyen",
     "setADeadlineToKeepReviewersOnSchedule": "İncelemecileri programa uygun tutmak için bir son tarih belirleyin.",
-    "emailReviewersWhenTheCampaignStarts": "Kampanya başladığında incelemecilere e-posta gönderin.",
     "cancel": "İptal",
     "back": "Geri",
     "next": "Sonraki",
     "creating": "Oluşturuluyor...",
     "createReview": "İnceleme Oluştur",
-    "reviewersSelectedCount_one": "{{count}} incelemeci seçildi.",
-    "reviewersSelectedCount_other": "{{count}} inceleyenler seçildi."
+    "oneReviewer": "Bir incelemenin tek bir inceleyeni vardır. Kimseyi seçmezseniz inceleyen siz olursunuz.",
+    "youDefault": "Siz (varsayılan)",
+    "coversPartnerStaff": "İş ortağınızın tüm personeli incelenir. Müşteri kuruluşlarındaki kişiler buna dahil değildir.",
+    "coversOrganization": "Kuruluşunuzdaki herkes incelenir.",
+    "emailReviewerWhenTheReviewStarts": "İnceleme başladığında inceleyene e-posta gönder."
   },
   "accessReviewList": {
     "noDeadline": "Son tarih yok",
@@ -2749,7 +2743,6 @@
     "noReviewerEmailsAvailableForNotifications": "Bildirimler için inceleme e-postası yok",
     "unableToLaunchEmailNotification": "E-posta bildirimi başlatılamıyor",
     "reviewersEmailed": "Atanan gözden geçirici e-posta ile bilgilendirildi",
-    "assignedReviewerEmailedOnly": "Atanan gözden geçirici e-posta ile bilgilendirildi. Seçilen diğer gözden geçiriciler e-posta almadı — bir inceleme yalnızca tek bir atanmış gözden geçirici saklar.",
     "fallbackToMailClient": "{{reason}} Bunun yerine e-posta istemciniz açılıyor.",
     "fallbackEmailNotConfigured": "Bu sunucuda e-posta gönderimi yapılandırılmamış.",
     "fallbackNoReviewerEmail": "Atanan gözden geçiricinin kayıtlı bir e-posta adresi yok.",
@@ -2774,7 +2767,11 @@
     "selfDecidedHint": "Başka hiçbir yönetici inceleyemediği için, ilgili kullanıcının kendisi tarafından karara bağlandı (tek yönetici istisnası).",
     "ownItemBlocked": "Kendi erişiminiz hakkında karar veremezsiniz. Kullanıcı yönetimi yetkisi olan başka bir yönetici bu öğeyi incelemelidir.",
     "ownItemBlockedShort": "Başka bir inceleyici gerekli",
-    "ownItemSelfDecisionWarning": "Bunu inceleyebilecek tek yönetici sizsiniz, bu yüzden kendi erişiminiz hakkında karar verebilirsiniz. Bu, kendi kararı olarak kaydedilecek."
+    "ownItemSelfDecisionWarning": "Bunu inceleyebilecek tek yönetici sizsiniz, bu yüzden kendi erişiminiz hakkında karar verebilirsiniz. Bu, kendi kararı olarak kaydedilecek.",
+    "reviewCreated": "Erişim incelemesi oluşturuldu",
+    "reviewCompleted": "Erişim incelemesi tamamlandı",
+    "createdButNotNotified": "İnceleme oluşturuldu, ancak inceleyene haber verilmedi.",
+    "reviewerNotNotified": "İnceleyene bu inceleme hakkında haber verilmedi."
   },
   "aiUsagePage": {
     "aIUsageBudget": "Yapay Zeka Kullanımı",
@@ -5690,10 +5687,10 @@
     "close": "Kapat",
     "imported": "\"{{name}}\" kataloğa aktarıldı",
     "importedWithoutCleanup": "İçe aktarılan \"{{name}}\" — Yapay zeka temizleme kullanılamıyordu, orijinal başlık korundu.",
-    "couldNotImportTheDistributorItem": "Distribütör öğesi içe aktarılamadı."
+    "couldNotImportTheDistributorItem": "Distribütör öğesi içe aktarılamadı.",
+    "markupNotRead": "Varsayılan kâr oranı okunamadı. Başlangıç fiyatı liste fiyatıdır."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Bu öğenin bileşenleri ve fiyatı yüklenemedi. Kaydetmeden önce yeniden denemek için yeniden açın.",
     "pickAnOrganization": "Bir kuruluş seçin.",
     "enterAValidOverridePrice": "Geçerli bir geçersiz kılma fiyatı girin.",
     "overrideSaved": "Geçersiz kılma kaydedildi",
@@ -5789,7 +5786,11 @@
     "frequencyAnnual": "Yıllık",
     "commitmentTerm": "Taahhüt süresi (ay)",
     "commitmentTermPlaceholder": "ör. 12",
-    "commitmentTermRange": "Taahhüt süresi: 1 ile 120 ay arasında bir tam sayı girin."
+    "commitmentTermRange": "Taahhüt süresi: 1 ile 120 ay arasında bir tam sayı girin.",
+    "itemDetails": "Öğe ayrıntıları",
+    "detailNotRead": "Bu öğenin kuruluş başına fiyatları ve paket içeriği okunamadı",
+    "orgPricesUnknown": "Bilinmiyor: kuruluş başına fiyatlar okunamadı.",
+    "choicesNotRead": "Ekleyebileceğiniz öğeler okunamadı"
   },
   "catalogItemsTab": {
     "viewActive": "Etkin",
@@ -5810,12 +5811,10 @@
     "importFromPax8": "Pax8'den içe aktar",
     "addItem": "Öğe ekle",
     "catalogFailedToLoad": "Katalog yüklenemedi.",
-    "tryAgain": "Tekrar deneyin",
     "noArchivedItems": "Arşivlenmiş öğe yok.",
     "buildYourCatalog": "Kataloğunuzu oluşturun",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Sattığınız donanım, yazılım ve hizmet öğelerini ekleyin. Katalog öğeleri fiyat tekliflerini, sözleşmeleri ve faturaları destekler.",
     "addYourFirstItem": "İlk öğenizi ekleyin",
-    "noItemsMatchTheseFilters": "Bu filtrelerle eşleşen öğe yok.",
     "type": "Tür",
     "sKU": "Ürün Kodu",
     "cost": "Maliyet",
@@ -5827,7 +5826,6 @@
     "onInvoice": "faturada",
     "componentCost": "Bileşen maliyeti",
     "bundleMargin": "Paket marjı",
-    "capNote": "İlk {{limit}} öğe gösteriliyor. Listeyi daraltmak için aramayı kullanın.",
     "archiveItem": "Öğeyi arşivle",
     "rowActions": "Satır işlemleri",
     "edit": "Düzenle",
@@ -5849,7 +5847,8 @@
     "marginUnavailable": "Marj kullanılamıyor",
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",
     "marginUnknownMissingCost_one": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
-    "marginUnknownMissingCost_other": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok"
+    "marginUnknownMissingCost_other": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
+    "listLabel": "Katalog öğeleri"
   },
   "catalogSettingsPage": {
     "productCatalog": "Ürün Kataloğu",
@@ -6507,7 +6506,6 @@
     "description": "Açıklama",
     "cancel": "İptal",
     "imported": "İçe aktarıldı {{name}}",
-    "failed": "başarısız oldu",
     "tDSYNNEXSettingsFailedToSave": "TD SYNNEX ayarları kaydedilemedi.",
     "tDSYNNEXConnectionTestFailed": "TD SYNNEX bağlantı testi başarısız oldu.",
     "tDSYNNEXItemImportFailed": "TD SYNNEX öğesinin içe aktarımı başarısız oldu.",
@@ -8041,7 +8039,7 @@
   },
   "userList": {
     "title": "Kullanıcılar",
-    "description": "Kuruluşunuz için erişimi, rolleri ve etkinliği yönetin.",
+    "description": "Erişimi ve rolleri yönetin.",
     "actions": {
       "invite": "Kullanıcıyı davet et",
       "resendInvite": "Daveti yeniden gönder",
@@ -8071,7 +8069,11 @@
       "suspended": "Askıya alındı",
       "pending": "Beklemede"
     },
-    "empty": "Aramanızla eşleşen kullanıcı yok."
+    "empty": "Aramanızla eşleşen kullanıcı yok.",
+    "partnerTitle": "İş ortağı personeli",
+    "partnerDescription": "Hangi müşteri seçili olursa olsun kendi ekibinizdeki kişiler. Bir müşterinin kullanıcıları burada listelenmez.",
+    "organizationTitle": "Kuruluş kullanıcıları",
+    "organizationDescription": "Bu kuruluş için oturum açan kişiler, rolleri ve son oturum açmaları."
   },
   "usersPage": {
     "loading": "Kullanıcılar yükleniyor...",
@@ -8144,8 +8146,7 @@
       "save": "Kaydet",
       "cancel": "İptal",
       "edit": "Değişkeni düzenle",
-      "delete": "Değişkeni sil",
-      "confirmDelete": "Onayla"
+      "delete": "Değişkeni sil"
     },
     "fields": {
       "key": "Anahtar",
@@ -8194,6 +8195,18 @@
       "saveFailed": "Değişken kaydedilemedi",
       "deleted": "Değişken silindi",
       "deleteFailed": "Değişken silinemedi"
+    },
+    "delete": {
+      "title": "{{name}} silinsin mi?",
+      "message": "Saklanan değer kaldırılır ve geri getirilemez. Cihazın kuruluşu için başka bir değer geçerli değilse değişkeni kullanan betik başarısız olur.",
+      "usageLoading": "Hangi betiklerin kullandığı denetleniyor…",
+      "usageUnknown": "Bu değişkeni hangi betiklerin kullandığı denetlenemedi.",
+      "usageNone": "Görebildiğiniz hiçbir betik bu değişkeni kullanmıyor.",
+      "usedBy_one": "{{count}} betik bu değişkeni kullanıyor:",
+      "usedBy_other": "{{count}} betik bu değişkeni kullanıyor:",
+      "moreScripts_one": "ve {{count}} tane daha",
+      "moreScripts_other": "ve {{count}} tane daha",
+      "packagesNote": "Yazılım paketleri de değişken kullanabilir; bunlar burada denetlenmez."
     }
   },
   "officeAddinBindings": {

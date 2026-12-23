@@ -20,11 +20,15 @@ import {
   setOrgPriceOverride, removeOrgPriceOverride, setItemPrice, removeItemPrice,
   uploadCatalogItemImage, importCatalogItemImageFromUrl, catalogItemImagePath, deleteCatalogItemImageRequest,
   computeMargin, formatMargin, marginTone,
-  CATALOG_TYPE_ORDER,
+  CATALOG_TYPE_ORDER, CATALOG_PAGE_LIMIT, listCatalog,
   type CatalogItem, type CatalogItemType, type CatalogItemDetail, type OrgPriceOverride,
   type CatalogBillingType, type CatalogBillingFrequency,
   type PriceBookEntry, type EnrichResult, type EnrichmentProvenance,
 } from '../../lib/api/catalog';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import CatalogEnrichButton from '../catalog/CatalogEnrichButton';
 import PolishButton from '../catalog/PolishButton';
 
@@ -57,8 +61,6 @@ interface Props {
   open: boolean;
   /** The item being edited, or null to create a new one. */
   item: CatalogItem | null;
-  /** Active catalog items, used to populate the bundle component picker. */
-  allItems: CatalogItem[];
   onClose: () => void;
   /** Called after a fully-successful save (item + components) so the host reloads. */
   onSaved: () => void;
@@ -77,7 +79,34 @@ function bundleFriendly(code: string): string | undefined {
   }
 }
 
-export default function CatalogItemEditorDrawer({ open, item, allItems, onClose, onSaved }: Props) {
+const samePrices = (rows: PriceDraft[], base: PriceBookEntry[]) =>
+  rows.length === base.length && rows.every((r, i) => r.currencyCode === base[i]?.currencyCode && r.unitPrice === base[i]?.unitPrice);
+
+interface ComponentChoices { items: CatalogItem[]; error: LoadError | null; unauthorized: boolean }
+
+/** All active items that can be part of a bundle, page after page. */
+async function listComponentChoices(): Promise<ComponentChoices> {
+  const items: CatalogItem[] = [];
+  let cursor: string | undefined;
+  try {
+    do {
+      const res = await listCatalog({ isActive: true, isBundle: false, limit: CATALOG_PAGE_LIMIT, cursor });
+      if (res.status === 401) return { items: [], error: null, unauthorized: true };
+      const body = (await res.json().catch(() => null)) as { data?: CatalogItem[]; nextCursor?: string | null } | null;
+      if (!res.ok || !body?.data) {
+        return { items: [], error: loadErrorFromStatus(res.ok ? 500 : res.status, body), unauthorized: false };
+      }
+      items.push(...body.data);
+      cursor = body.nextCursor ?? undefined;
+    } while (cursor);
+  } catch (err) {
+    return { items: [], error: loadErrorFromThrown(err), unauthorized: false };
+  }
+  items.sort((a, b) => a.name.localeCompare(b.name));
+  return { items, error: null, unauthorized: false };
+}
+
+export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }: Props) {
   const { t } = useTranslation('settings');
   const editId = item?.id ?? null;
 
@@ -119,11 +148,15 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
   // save can diff rows into setItemPrice / removeItemPrice calls.
   const [priceRows, setPriceRows] = useState<PriceDraft[]>([]);
   const [basePrices, setBasePrices] = useState<PriceBookEntry[]>([]);
+  const basePricesRef = useRef<PriceBookEntry[]>([]);
+  basePricesRef.current = basePrices;
   const [costBasis, setCostBasis] = useState('');
   const [costCurrency, setCostCurrency] = useState('');
   const [isBundle, setIsBundle] = useState(false);
   const [components, setComponents] = useState<ComponentDraft[]>([]);
-  const [componentsLoading, setComponentsLoading] = useState(false);
+  const [componentNames, setComponentNames] = useState<Record<string, string>>({});
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<LoadError | null>(null);
   // True when the detail load (components + overrides) failed for an existing
   // item. Empty `components` is then "we couldn't load them", NOT "this item has
   // none" — so the bundle save path must be blocked to avoid wiping the bundle.
@@ -157,6 +190,45 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
   const triggerRef = useRef<Element | null>(null);
   const titleId = useId();
 
+  // Bundle components + per-org prices of a saved item. Until they are read,
+  // nothing is said about them: "no own prices" and "empty bundle" are answers.
+  const detailSeq = useRef(0);
+  const loadDetail = useCallback(async (id: string) => {
+    const seq = ++detailSeq.current;
+    const current = () => seq === detailSeq.current;
+    setDetailLoading(true);
+    const fail = (error: LoadError | null) => {
+      setDetailError(error);
+      setDetailLoadFailed(true);
+      setDetailLoading(false);
+    };
+    try {
+      const res = await getCatalogItem(id);
+      if (!current()) return;
+      if (res.status === 401) return UNAUTHORIZED();
+      const body = (await res.json().catch(() => null)) as { data?: CatalogItemDetail } | null;
+      if (!current()) return;
+      if (!res.ok || !body?.data) return fail(loadErrorFromStatus(res.ok ? 500 : res.status, body));
+      const rows = body.data.components ?? [];
+      setComponents(rows.map((r) => ({
+        componentItemId: r.componentItemId,
+        quantity: r.quantity,
+        showOnInvoice: r.showOnInvoice,
+      })));
+      setComponentNames(Object.fromEntries(rows.flatMap((r) => (r.componentName ? [[r.componentItemId, r.componentName]] : []))));
+      setOverrides(body.data.overrides ?? []);
+      const detailPrices = (body.data.prices ?? []).map((p) => ({ currencyCode: p.currencyCode, unitPrice: p.unitPrice }));
+      // A retry must not take back a price typed while the detail was missing.
+      setPriceRows((rows) => (samePrices(rows, basePricesRef.current) ? detailPrices : rows));
+      setBasePrices(detailPrices);
+      setDetailError(null);
+      setDetailLoadFailed(false);
+      setDetailLoading(false);
+    } catch (err) {
+      if (current()) fail(loadErrorFromThrown(err));
+    }
+  }, []);
+
   // ---- hydrate form when opened -------------------------------------------
   useEffect(() => {
     if (!open) return;
@@ -168,6 +240,7 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
     setNewOverridePrice('');
     setNewOverrideCurrency('');
     setDetailLoadFailed(false);
+    setDetailError(null);
     if (item) {
       setItemType(item.itemType);
       setBillingType(item.billingType);
@@ -185,40 +258,10 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
       setCostCurrency(item.costCurrency ?? '');
       setIsBundle(item.isBundle);
       setComponents([]);
+      setComponentNames({});
       // Existing items carry sub-resources (bundle components + per-org price
       // overrides) — load the detail once and hydrate both.
-      setComponentsLoading(item.isBundle);
-      const failDetailLoad = () => {
-        // The detail load is load-bearing: it drives what the bundle save writes
-        // back. Surfacing the failure (and flagging it) prevents a silent "empty
-        // bundle" that a save would persist as zero components (#1944). Contrast
-        // QuoteEditor's loadEcStatus, where `if (!res.ok) return` is intentional
-        // optional context.
-        setDetailLoadFailed(true);
-        showToast({
-          message: t('catalogItemEditorDrawer.couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe'),
-          type: 'error',
-        });
-      };
-      void getCatalogItem(item.id)
-        .then(async (res) => {
-          if (res.status === 401) return UNAUTHORIZED();
-          if (!res.ok) return failDetailLoad();
-          const body = (await res.json().catch(() => null)) as { data?: CatalogItemDetail } | null;
-          if (!body?.data) return failDetailLoad();
-          const rows = body.data.components ?? [];
-          setComponents(rows.map((r) => ({
-            componentItemId: r.componentItemId,
-            quantity: r.quantity,
-            showOnInvoice: r.showOnInvoice,
-          })));
-          setOverrides(body.data.overrides ?? []);
-          const detailPrices = (body.data.prices ?? []).map((p) => ({ currencyCode: p.currencyCode, unitPrice: p.unitPrice }));
-          setPriceRows(detailPrices);
-          setBasePrices(detailPrices);
-        })
-        .catch(() => failDetailLoad())
-        .finally(() => setComponentsLoading(false));
+      void loadDetail(item.id);
     } else {
       setItemType('service');
       setBillingType('one_time');
@@ -235,8 +278,11 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
       setCostCurrency('');
       setIsBundle(false);
       setComponents([]);
+      setComponentNames({});
+      detailSeq.current += 1;
+      setDetailLoading(false);
     }
-  }, [open, item]);
+  }, [open, item, loadDetail]);
 
   // Partner currency arrives asynchronously: seed the create form's single
   // price row and default the cost currency once it is known. Existing rows /
@@ -282,15 +328,36 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
   // ---- bundle component editing -------------------------------------------
   const selectedIds = useMemo(() => new Set(components.map((c) => c.componentItemId)), [components]);
 
+  // Every active item, read when the bundle builder is open: the catalog list
+  // behind this drawer holds one filtered page only.
+  const [componentChoices, setComponentChoices] = useState<CatalogItem[]>([]);
+  const [choicesError, setChoicesError] = useState<LoadError | null>(null);
+  const [choicesLoading, setChoicesLoading] = useState(false);
+  const choicesSeq = useRef(0);
+  const loadChoices = useCallback(async () => {
+    const seq = ++choicesSeq.current;
+    setChoicesLoading(true);
+    const result = await listComponentChoices();
+    if (seq !== choicesSeq.current) return;
+    setChoicesLoading(false);
+    if (result.unauthorized) return UNAUTHORIZED();
+    setChoicesError(result.error);
+    setComponentChoices(result.items);
+  }, []);
+  useEffect(() => {
+    if (open && isBundle && canWrite) void loadChoices();
+    return () => { choicesSeq.current += 1; };
+  }, [open, isBundle, canWrite, loadChoices]);
+
   // Items eligible to add as a component: active, not a bundle, not this item.
   const eligible = useMemo(
-    () => allItems.filter((i) => i.isActive && !i.isBundle && i.id !== effectiveId),
-    [allItems, effectiveId],
+    () => componentChoices.filter((i) => i.isActive && !i.isBundle && i.id !== effectiveId),
+    [componentChoices, effectiveId],
   );
 
   const itemName = useCallback(
-    (id: string) => allItems.find((i) => i.id === id)?.name ?? t('catalogItemEditorDrawer.unknownItem'),
-    [allItems, t],
+    (id: string) => componentNames[id] ?? componentChoices.find((i) => i.id === id)?.name ?? t('catalogItemEditorDrawer.unknownItem'),
+    [componentNames, componentChoices, t],
   );
 
   const addComponent = () => setComponents((cs) => [...cs, { componentItemId: '', quantity: '1', showOnInvoice: false }]);
@@ -457,7 +524,7 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
   // Block saving a bundle whose components never loaded — an empty save would
   // wipe the real components (#1944). Also block until the partner currency is
   // known: the price-book default row and the cost currency depend on it.
-  const canSave = !saving && name.trim() !== '' && pricesValid && !!partnerCurrency && !(isBundle && detailLoadFailed);
+  const canSave = !saving && name.trim() !== '' && pricesValid && !!partnerCurrency && !(isBundle && (detailLoadFailed || detailLoading));
 
   const save = useCallback(async () => {
     if (saving) return;
@@ -468,7 +535,7 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
     // If the detail load failed, our `components` state is unknown — not empty.
     // Saving a bundle would overwrite its real components with this stale/empty
     // set, wiping the bundle (#1944). Block until the user reopens and reloads.
-    if (isBundle && detailLoadFailed) {
+    if (isBundle && (detailLoadFailed || detailLoading)) {
       showToast({
         message: t('catalogItemEditorDrawer.thisBundleSComponentsCouldNotBeLoadedReopenTheItemToRetr'),
         type: 'error',
@@ -648,7 +715,16 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
         </div>
 
         {/* Body (scrolls) */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-5">
+        <StateRegion className="flex-1 space-y-4 overflow-y-auto px-5 py-5" label={t('catalogItemEditorDrawer.itemDetails')}>
+          {detailLoadFailed && item && (
+            <ErrorState
+              title={t('catalogItemEditorDrawer.detailNotRead')}
+              message={detailError?.message}
+              onRetry={!detailError || detailError.retryable ? () => void loadDetail(item.id) : undefined}
+              busy={detailLoading}
+              testId="catalog-detail-error"
+            />
+          )}
           {/* AI auto-fill — new items only */}
           {!editId && canWrite && (
             <div className="rounded-md border border-dashed p-3" data-testid="catalog-form-enrich">
@@ -984,7 +1060,7 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
             <div className="space-y-2 rounded-md border p-3" data-testid="catalog-bundle-builder">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-muted-foreground">{t('catalogItemEditorDrawer.itemsIncludedInThisBundle')}</span>
-                {canWrite && (
+                {canWrite && !detailLoading && !detailLoadFailed && (
                   <button
                     type="button"
                     onClick={addComponent}
@@ -995,7 +1071,18 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
                 )}
               </div>
 
-              {componentsLoading ? (
+              {choicesError && (
+                <ErrorState
+                  size="sm"
+                  title={t('catalogItemEditorDrawer.choicesNotRead')}
+                  message={choicesError.message}
+                  onRetry={choicesError.retryable ? () => void loadChoices() : undefined}
+                  busy={choicesLoading}
+                  testId="catalog-bundle-choices-error"
+                />
+              )}
+
+              {detailLoading ? (
                 <p className="py-2 text-center text-xs text-muted-foreground">{t('catalogItemEditorDrawer.loadingComponents')}</p>
               ) : detailLoadFailed ? (
                 <p
@@ -1073,7 +1160,12 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
               <p className="text-xs text-muted-foreground">
                 {t('catalogItemEditorDrawer.overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse')}</p>
 
-              {overrides.length === 0 ? (
+              {detailLoading ? (
+                <LoadingState layout="block" rows={2} testId="catalog-org-pricing-loading" />
+              ) : detailLoadFailed ? (
+                <p className="py-2 text-center text-xs text-muted-foreground" data-testid="catalog-org-pricing-unknown">
+                  {t('catalogItemEditorDrawer.orgPricesUnknown')}</p>
+              ) : overrides.length === 0 ? (
                 <p className="py-2 text-center text-xs text-muted-foreground" data-testid="catalog-org-pricing-empty">
                   {t('catalogItemEditorDrawer.noOverridesEveryOrganizationIsBilledTheBasePrice')}</p>
               ) : (
@@ -1103,6 +1195,7 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
                 </ul>
               )}
 
+              {!detailLoading && !detailLoadFailed && (
               <div className="flex items-center gap-2">
                 <select
                   value={newOverrideOrgId}
@@ -1145,12 +1238,13 @@ export default function CatalogItemEditorDrawer({ open, item, allItems, onClose,
                 >
                   {t('catalogItemEditorDrawer.set')}</button>
               </div>
+              )}
               {organizations.length > 0 && orgsWithoutOverride.length === 0 && (
                 <p className="text-center chart-legend-xs text-muted-foreground">{t('catalogItemEditorDrawer.allOrganizationsHaveAnOverride')}</p>
               )}
             </div>
           )}
-        </div>
+        </StateRegion>
 
         {/* Footer (sticky) */}
         <div className="flex items-center justify-end gap-2 border-t px-5 py-4">

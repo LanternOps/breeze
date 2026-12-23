@@ -2616,7 +2616,6 @@
   "accessReviewForm": {
     "reviewNameIsRequired": "El nombre de la revisión es obligatorio.",
     "basics": "Lo esencial",
-    "scopeReviewers": "Alcance y revisores",
     "deadline": "Fecha límite",
     "createAccessReview": "Crear revisión de acceso",
     "startANewAccessReviewToAuditUserPermissionsThisWillGener": "Inicie una nueva revisión de acceso para auditar los permisos de los usuarios. Esto generará elementos de revisión para todos los usuarios dentro del alcance.",
@@ -2625,25 +2624,20 @@
     "q12024AccessReview": "Revisión de acceso Q1 2024",
     "descriptionOptional": "Descripción (opcional)",
     "describeThePurposeOfThisAccessReview": "Describa el propósito de esta revisión de acceso...",
-    "scope": "Alcance",
-    "currentWorkspace": "Espacio de trabajo actual",
-    "organization": "Organización",
-    "partner": "Socio",
-    "scopeIsDeterminedByYourCurrentOrganizationOrPartnerConte": "El alcance está determinado por su organización actual o el contexto de su socio.",
-    "reviewers": "Revisores",
     "searchReviewers": "Buscar revisores",
     "noReviewersFound": "No se encontraron revisores.",
-    "reviewer": "revisor",
-    "selected": "seleccionado.",
+    "reviewer": "Revisor",
     "setADeadlineToKeepReviewersOnSchedule": "Establezca una fecha límite para mantener a los revisores al día.",
-    "emailReviewersWhenTheCampaignStarts": "Envíe un correo electrónico a los revisores cuando comience la campaña.",
     "cancel": "Cancelar",
     "back": "Atrás",
     "next": "Siguiente",
     "creating": "Creando...",
     "createReview": "Crear revisión",
-    "reviewersSelectedCount_one": "Revisor {{count}} seleccionado.",
-    "reviewersSelectedCount_other": "Revisores {{count}} seleccionados."
+    "oneReviewer": "Una revisión tiene un solo revisor. Si no eliges a nadie, el revisor eres tú.",
+    "youDefault": "Tú (predeterminado)",
+    "coversPartnerStaff": "Se revisa a todo el personal de tu partner. Las personas de las organizaciones cliente no forman parte.",
+    "coversOrganization": "Se revisa a todas las personas de tu organización.",
+    "emailReviewerWhenTheReviewStarts": "Enviar un correo al revisor cuando empiece la revisión."
   },
   "accessReviewList": {
     "noDeadline": "Sin fecha límite",
@@ -2749,7 +2743,6 @@
     "noReviewerEmailsAvailableForNotifications": "No hay correos electrónicos de revisores disponibles para notificaciones",
     "unableToLaunchEmailNotification": "No se puede iniciar la notificación por correo electrónico",
     "reviewersEmailed": "Revisor asignado notificado por correo electrónico",
-    "assignedReviewerEmailedOnly": "Revisor asignado notificado por correo electrónico. Los demás revisores seleccionados no recibieron correo: una revisión almacena un solo revisor asignado.",
     "fallbackToMailClient": "{{reason}} Se abrirá su cliente de correo en su lugar.",
     "fallbackEmailNotConfigured": "El envío de correo electrónico no está configurado en este servidor.",
     "fallbackNoReviewerEmail": "El revisor asignado no tiene una dirección de correo electrónico registrada.",
@@ -2774,7 +2767,11 @@
     "selfDecidedHint": "Lo decidió el propio usuario evaluado, porque ningún otro administrador podía revisarlo (excepción de administrador único).",
     "ownItemBlocked": "No puedes decidir sobre tu propio acceso. Otro administrador con permisos de gestión de usuarios debe revisar este elemento.",
     "ownItemBlockedShort": "Requiere otro revisor",
-    "ownItemSelfDecisionWarning": "Eres el único administrador que puede revisar esto, así que puedes decidir sobre tu propio acceso. Se registrará como autodecisión."
+    "ownItemSelfDecisionWarning": "Eres el único administrador que puede revisar esto, así que puedes decidir sobre tu propio acceso. Se registrará como autodecisión.",
+    "reviewCreated": "Revisión de acceso creada",
+    "reviewCompleted": "Revisión de acceso completada",
+    "createdButNotNotified": "La revisión se creó, pero no se avisó al revisor.",
+    "reviewerNotNotified": "No se avisó al revisor de esta revisión."
   },
   "aiUsagePage": {
     "aIUsageBudget": "Uso de IA",
@@ -5690,10 +5687,10 @@
     "close": "Cerrar",
     "imported": "Importado \"{{name}}\" al catálogo",
     "importedWithoutCleanup": "\"{{name}}\" importado: la limpieza de AI no estaba disponible, se mantuvo el título original.",
-    "couldNotImportTheDistributorItem": "No se pudo importar el artículo del distribuidor."
+    "couldNotImportTheDistributorItem": "No se pudo importar el artículo del distribuidor.",
+    "markupNotRead": "No se pudo leer el margen predeterminado. El precio inicial es el precio de lista."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "No se pudieron cargar los componentes ni el precio de este artículo. Vuelva a abrir para volver a intentarlo antes de guardar.",
     "pickAnOrganization": "Elija una organización.",
     "enterAValidOverridePrice": "Introduzca un precio de anulación válido.",
     "overrideSaved": "Anular guardado",
@@ -5789,7 +5786,11 @@
     "frequencyAnnual": "Anual",
     "commitmentTerm": "Plazo de compromiso (meses)",
     "commitmentTermPlaceholder": "p.ej. 12",
-    "commitmentTermRange": "Plazo de compromiso: ingresa un número entero de 1 a 120 meses."
+    "commitmentTermRange": "Plazo de compromiso: ingresa un número entero de 1 a 120 meses.",
+    "itemDetails": "Detalles del artículo",
+    "detailNotRead": "No se pudieron leer los precios por organización ni el contenido del paquete de este artículo",
+    "orgPricesUnknown": "Se desconoce: no se pudieron leer los precios por organización.",
+    "choicesNotRead": "No se pudieron leer los artículos que puede agregar"
   },
   "catalogItemsTab": {
     "viewActive": "Activos",
@@ -5810,12 +5811,10 @@
     "importFromPax8": "Importar desde Pax8",
     "addItem": "Agregar artículo",
     "catalogFailedToLoad": "No se pudo cargar el catálogo.",
-    "tryAgain": "Intentar otra vez",
     "noArchivedItems": "No hay elementos archivados.",
     "buildYourCatalog": "Cree su catálogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Agregue los elementos de hardware, software y servicio que vende. Los elementos del catálogo sirven de base para cotizaciones, contratos y facturas.",
     "addYourFirstItem": "Agregue su primer artículo",
-    "noItemsMatchTheseFilters": "Ningún artículo coincide con estos filtros.",
     "type": "Tipo",
     "sKU": "SKU",
     "cost": "Costo",
@@ -5827,7 +5826,6 @@
     "onInvoice": "en factura",
     "componentCost": "Costo del componente",
     "bundleMargin": "Margen del paquete",
-    "capNote": "Mostrando los primeros {{limit}} elementos. Utilice la búsqueda para limitar la lista.",
     "archiveItem": "Archivar elemento",
     "rowActions": "Acciones de fila",
     "edit": "Editar",
@@ -5849,7 +5847,8 @@
     "marginUnavailable": "Margen no disponible",
     "marginUnavailableCostIn": "Costo en {{currency}} — margen no disponible",
     "marginUnknownMissingCost_one": "Margen desconocido — {{count}} componente no tiene costo",
-    "marginUnknownMissingCost_other": "Margen desconocido — {{count}} componentes no tienen costo"
+    "marginUnknownMissingCost_other": "Margen desconocido — {{count}} componentes no tienen costo",
+    "listLabel": "Artículos del catálogo"
   },
   "catalogSettingsPage": {
     "productCatalog": "Catálogo de productos",
@@ -6507,7 +6506,6 @@
     "description": "Descripción",
     "cancel": "Cancelar",
     "imported": "Importado {{name}}",
-    "failed": "fallido",
     "tDSYNNEXSettingsFailedToSave": "La configuración de TD SYNNEX no se pudo guardar.",
     "tDSYNNEXConnectionTestFailed": "TD SYNNEX falló la prueba de conexión.",
     "tDSYNNEXItemImportFailed": "Error al importar el elemento TD SYNNEX.",
@@ -7978,7 +7976,7 @@
   },
   "userList": {
     "title": "Usuarios",
-    "description": "Administre el acceso, los roles y la actividad de su organización.",
+    "description": "Administre el acceso y los roles.",
     "actions": {
       "invite": "Invitar usuario",
       "resendInvite": "Reenviar invitación",
@@ -8008,7 +8006,11 @@
       "suspended": "Suspendido",
       "pending": "Pendiente"
     },
-    "empty": "Ningún usuario coincide con su búsqueda."
+    "empty": "Ningún usuario coincide con su búsqueda.",
+    "partnerTitle": "Personal del partner",
+    "partnerDescription": "Las personas de su propio equipo, sea cual sea el cliente seleccionado. Los usuarios de un cliente no aparecen aquí.",
+    "organizationTitle": "Usuarios de la organización",
+    "organizationDescription": "Las personas que inician sesión en esta organización, con su rol y último inicio de sesión."
   },
   "usersPage": {
     "loading": "Cargando usuarios...",
@@ -8144,8 +8146,7 @@
       "save": "Guardar",
       "cancel": "Cancelar",
       "edit": "Editar variable",
-      "delete": "Eliminar variable",
-      "confirmDelete": "Confirmar"
+      "delete": "Eliminar variable"
     },
     "fields": {
       "key": "Clave",
@@ -8194,6 +8195,18 @@
       "saveFailed": "No se pudo guardar la variable",
       "deleted": "Variable eliminada",
       "deleteFailed": "No se pudo eliminar la variable"
+    },
+    "delete": {
+      "title": "¿Eliminar {{name}}?",
+      "message": "El valor guardado se elimina y no se puede recuperar. Un script que use la variable falla, salvo que otro valor se aplique a la organización del dispositivo.",
+      "usageLoading": "Comprobando qué scripts la usan…",
+      "usageUnknown": "No se pudo comprobar qué scripts usan esta variable.",
+      "usageNone": "Ningún script que usted pueda ver usa esta variable.",
+      "usedBy_one": "{{count}} script usa esta variable:",
+      "usedBy_other": "{{count}} scripts usan esta variable:",
+      "moreScripts_one": "y {{count}} más",
+      "moreScripts_other": "y {{count}} más",
+      "packagesNote": "Los paquetes de software también pueden usar variables; aquí no se comprueban."
     }
   },
   "officeAddinBindings": {

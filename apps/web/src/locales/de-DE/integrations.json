@@ -64,7 +64,8 @@
       "syncNow": "Jetzt synchronisieren",
       "syncFailed": "Die Mandantensynchronisierung konnte nicht angefordert werden.",
       "syncSucceeded": "Mandantensynchronisierung angefordert.",
-      "connectTenant": "Mandanten verbinden"
+      "connectTenant": "Mandanten verbinden",
+      "retestNeedsAttention": "Die erneute Prüfung ist abgeschlossen, aber die Verbindung erfordert weiterhin Aufmerksamkeit."
     },
     "sync": {
       "lastSynced": "Zuletzt synchronisiert {{relative}}",
@@ -284,8 +285,8 @@
   },
   "connectionHealthPanel": {
     "title": "Verbindungsstatus",
-    "allHealthy": "Alle Verbindungen sind in Ordnung",
-    "allHealthyDetail": "Verbundene Integrationen werden automatisch geprüft. Probleme erscheinen hier und neben der Integration in der Liste.",
+    "allHealthy": "Keine Probleme bei den Verbindungen, die Sie sehen können",
+    "allHealthyDetail": "Das umfasst verbundene Integrationen, die Breeze automatisch prüft und auf die Sie Zugriff haben. Probleme erscheinen hier und neben der Integration in der Liste.",
     "loadError": "Der Verbindungsstatus konnte nicht geladen werden.",
     "retry": "Erneut versuchen",
     "since": "seit {{time}}",
@@ -395,6 +396,10 @@
     "showKey": "Schlüssel anzeigen",
     "updateConnection": "Verbindung aktualisieren",
     "saveAndVerify": "Speichern und überprüfen",
+    "chooseOrganization": "Ein Google Workspace gehört zu einer Organisation. Wählen Sie die Organisation, um deren Workspace anzuzeigen oder zu verbinden.",
+    "needsAttention": "Eingriff erforderlich",
+    "checkFailedAt": "Die letzte Prüfung dieser Verbindung ist fehlgeschlagen ({{time}}). Breeze kann den Workspace erst wieder nutzen, wenn das behoben ist.",
+    "checkFailed": "Die letzte Prüfung dieser Verbindung ist fehlgeschlagen. Breeze kann den Workspace erst wieder nutzen, wenn das behoben ist.",
     "loadFailed": "Die Google Workspace-Verbindung konnte nicht geladen werden",
     "disconnectConfirm": {
       "title": "Google Workspace trennen?",
@@ -628,6 +633,7 @@
     "unmappedWorkloadsSummary": "{{customers}} nicht zugeordnete Kunden, {{devices}} Arbeitslasten",
     "workloadMappingHelp": "Ordnen Sie jeden Kunden des Anbieters einer Breeze-Organisation zu. Arbeitslasten nicht zugeordneter Kunden werden gezählt, aber nicht gespeichert.",
     "deleteWorkloadsConfirm": "„{{name}}“ löschen? Die synchronisierten Arbeitslasten und der Verlauf werden aus Breeze entfernt. Das Backup-Produkt selbst bleibt unverändert.",
+    "errorLoadCustomers": "Die Kunden dieser Verbindung konnten nicht geladen werden",
     "remapConfirm": {
       "title": "Organisation von {{customer}} ändern?",
       "message": "{{customer}} wechselt von {{from}} zu {{to}}. Breeze löscht jetzt die gespeicherten Geräte ({{devices}}) und deren Backup-Verlauf. Die nächste Synchronisierung bringt die Geräte unter der neuen Organisation zurück, den früheren Verlauf jedoch nicht. Die Backups beim Anbieter bleiben unberührt.",
@@ -889,7 +895,9 @@
     "observingQuantity": "Menge wird beobachtet",
     "observationPaused": "Beobachtung pausiert",
     "pauseObservations": "Beobachtungen pausieren",
-    "resumeObservations": "Beobachtungen fortsetzen"
+    "resumeObservations": "Beobachtungen fortsetzen",
+    "searchSubscriptions": "Nach Produkt, Hersteller oder Firma suchen",
+    "subscriptionsLoadFailed": "Die Abonnements konnten nicht geladen werden"
   },
   "accountingProviders": {
     "connected": "Verbunden",
@@ -1456,9 +1464,7 @@
     "errorLink": "Der Endpoint konnte nicht verknüpft werden.",
     "errorLoadTenants": "Die Anbieter-Mandanten konnten nicht geladen werden. Versuchen Sie es erneut.",
     "errorLoadEndpoints": "Die Endpoints konnten nicht geladen werden. Versuchen Sie es erneut.",
-    "errorLoadDevices": "Geräte konnten nicht geladen werden",
     "tenantRemapConfirm": "Wenn Sie die Zuordnung von {{tenant}} von {{from}} zu {{to}} ändern, werden die synchronisierten Endpoints dieses Mandanten aus {{from}} entfernt und seine Erkennungen getrennt. Sie werden unter der neuen Zuordnung erneut synchronisiert. Fortfahren?",
-    "devicesTruncated": "Die ersten 200 Geräte werden angezeigt.",
     "createdToast": "Verbindung hinzugefügt",
     "savedToast": "Verbindung gespeichert",
     "deletedToast": "Verbindung gelöscht",
@@ -1543,7 +1549,6 @@
     "stateAsOf": "Stand: {{time}}",
     "health": "Zustand",
     "device": "Gerät",
-    "selectDevice": "Gerät auswählen",
     "link": "Verknüpfen",
     "healthValue": {
       "healthy": "Fehlerfrei",
@@ -1578,7 +1583,9 @@
     "pushTestError": "Das Testereignis konnte nicht gesendet werden.",
     "pushTestNote": "Das Testereignis kann einige Minuten brauchen, bis es eintrifft.",
     "pushLast": "Letztes Push-Ereignis: {{relative}}",
-    "pushNone": "Noch keine Push-Ereignisse empfangen"
+    "pushNone": "Noch keine Push-Ereignisse empfangen",
+    "linkDevice": "Mit einem Gerät verknüpfen",
+    "linkEndpointTitle": "{{name}} mit einem Gerät verknüpfen"
   },
   "externalMatch": {
     "suggested": "Vorschlag: {{target}}",

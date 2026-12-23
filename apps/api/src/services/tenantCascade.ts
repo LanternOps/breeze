@@ -51,7 +51,7 @@ import { assertNoUnresolvedIsolation, findUnresolvedIsolations, NetworkIsolation
 // internal calls interceptable by `vi.spyOn(mod, ...)` (an ESM live-binding
 // reference, which bare in-module calls bypass).
 import * as self from './tenantCascade';
-import { pgErrorCode } from '../utils/pgErrors';
+import { pgErrorCode, retryOnTransientLockError } from '../utils/pgErrors';
 import { deleteObjectKeys } from './ticketAttachmentStorage';
 import { getBlobStorage } from './artifacts/blobStorage';
 import { deleteObjects } from './s3Storage';
@@ -2577,11 +2577,14 @@ async function cascadeDeleteOrgInternal(
   //    inside an open DB context (nesting poisons the pool).
   for (const assoc of ASSOCIATED_SYSTEM_SCOPED_TABLES) {
     try {
-      const count = await dbModule.withSystemDbAccessContext(async () => {
+      // Retried when it loses a deadlock: each clear is a transaction of its own.
+      // Deleting a command also locks the caller verification that refers to it,
+      // which others lock first.
+      const count = await retryOnTransientLockError('tenantCascade.preClear', () => dbModule.withSystemDbAccessContext(async () => {
         await setBackupErasureContext(orgId);
         const result = await dbModule.db.execute(assoc.clearSql(orgId));
         return extractRowCount(result);
-      });
+      }));
       stats.tablesDeleted[assoc.table] = (stats.tablesDeleted[assoc.table] ?? 0) + count;
       stats.totalRowsDeleted += count;
       // Rows this entry deliberately left behind. Counted AFTER the delete (so

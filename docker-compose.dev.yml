@@ -206,17 +206,21 @@ services:
       # every image built before it landed (#11623). node_modules stays the image's.
       - ./packages/shared:/app/packages/shared:cached
       - ./packages/document-ui/src:/app/packages/document-ui/src:cached
+      - ./packages/remote-desktop-ui/src:/app/packages/remote-desktop-ui/src:cached
       # Mount config files
       - ./apps/web/package.json:/app/apps/web/package.json:ro
       - ./apps/web/tsconfig.json:/app/apps/web/tsconfig.json:ro
       - ./apps/web/astro.config.mjs:/app/apps/web/astro.config.mjs:ro
       - ./packages/document-ui/package.json:/app/packages/document-ui/package.json:ro
+      - ./packages/remote-desktop-ui/package.json:/app/packages/remote-desktop-ui/package.json:ro
       - ./packages/document-ui/tsconfig.json:/app/packages/document-ui/tsconfig.json:ro
+      - ./packages/remote-desktop-ui/tsconfig.json:/app/packages/remote-desktop-ui/tsconfig.json:ro
       # Exclude node_modules (use container's)
       - /app/node_modules
       - /app/apps/web/node_modules
       - /app/packages/shared/node_modules
       - /app/packages/document-ui/node_modules
+      - /app/packages/remote-desktop-ui/node_modules
     networks:
       - breeze-dev-network
     depends_on:

@@ -72,6 +72,7 @@ func orderedMatch[T any](ctx context.Context, drain func(func(T) error) error, k
 }
 
 type joinWalk struct {
+	names             *autoSelection
 	sorted            *extsort.Sorter
 	resumed, examined taintedOrdinals
 }
@@ -80,7 +81,7 @@ func (w *joinWalk) each(ctx context.Context, j *snapshotJournal, visit func(back
 	var lookup func(string) (*journalEntryLine, error)
 	if j != nil && j.replay != nil {
 		var finish func(*error)
-		lookup, finish = orderedMatch(ctx, j.replay.Drain, func(l journalEntryLine) string { return journalEntryKey(l.SnapshotFile) })
+		lookup, finish = orderedMatch(ctx, j.replay.Drain, func(l journalEntryLine) string { return w.names.liveKey(journalEntryKey(l.SnapshotFile)) })
 		defer finish(&err)
 	}
 	var group, index uint64
@@ -394,7 +395,11 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 			err = errors.Join(err, s.Close())
 		}
 	}()
-	w := joinWalk{sorted: p.dir.New(p.budget, walkLess), resumed: make(taintedOrdinals, (walk.seq+63)/64), examined: make(taintedOrdinals, (walk.seq+63)/64)}
+	var names *autoSelection
+	if base != nil {
+		names = base.names
+	}
+	w := joinWalk{names: names, sorted: p.dir.New(p.budget, walkLess), resumed: make(taintedOrdinals, (walk.seq+63)/64), examined: make(taintedOrdinals, (walk.seq+63)/64)}
 	defer func() { err = errors.Join(err, w.sorted.Close()) }()
 	// H1 drains in emission order, keeping the first walked snapshot
 	// path. The stable re-sort preserves that order within each join key.
@@ -406,7 +411,7 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 		if err != nil {
 			return err
 		}
-		return w.sorted.Add(append(spoolKey(journalLookupKey(f)), b...))
+		return w.sorted.Add(append(spoolKey(names.liveKey(journalLookupKey(f))), b...))
 	})
 	if err != nil {
 		return nil, err
@@ -422,14 +427,14 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	var lookup func(string) (*SnapshotFile, error)
 	if base != nil {
 		var finish func(*error)
-		lookup, finish = orderedMatch(ctx, base.Drain, journalEntryKey)
+		lookup, finish = orderedMatch(ctx, base.Drain, names.entryKey)
 		defer finish(&err)
 	}
 	err = w.each(ctx, p.journal, func(f backupFile, group uint64, line *journalEntryLine) error {
 		// Seed coverage is by exact live name. Leave covered entries untouched
 		// until reconciliation, including directories and overlapping roots.
 		if p.seed != nil && p.seed.reconcile == nil && lookup != nil {
-			covered, err := lookup(journalLookupKey(f))
+			covered, err := lookup(names.liveKey(journalLookupKey(f)))
 			if err != nil {
 				return err
 			}
@@ -456,7 +461,7 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 		default:
 			if lookup != nil && (p.seed == nil || p.seed.reconcile != nil) {
 				var err error
-				d.base, err = lookup(journalLookupKey(f))
+				d.base, err = lookup(names.liveKey(journalLookupKey(f)))
 				if err != nil {
 					return err
 				}
@@ -510,6 +515,7 @@ type streamRun struct {
 	resumePlain  bool                              // exercise cross-mode journal replay before rollout
 	seedNow      func() time.Time                  // synthetic dispatch clock for series tests
 	mountStat    func(string) (os.FileInfo, error) // synthetic device IDs for series tests
+	nameStat     func(string) (os.FileInfo, error) // synthetic folder lookups for series tests
 	dropSeed     bool
 	seed         *seedCheckpoint
 	seedVisit    func(seedinventory.Record) error // test observer for pending inventory records
@@ -604,6 +610,14 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 				}
 				opts.checkpoint = true
 				opts.ordinaryOrder = block.AutoSlice
+				if block.AutoSlice {
+					opts.auto = m.autoSelection(ctx)
+				} else if block.SliceKind == "reconcile" && r.autoSliceEnabled() {
+					opts.auto = m.selectionNames(ctx)
+				}
+				if opts.auto != nil && r.nameStat != nil {
+					opts.auto.stat = r.nameStat
+				}
 				if block.SeriesID == nil {
 					opts.ordinaryFallback = &r.dropSeed
 				}
@@ -621,6 +635,9 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 				return errors.New("base_unavailable: missing seed base id")
 			}
 		} else if id := m.config.BaseSnapshotID; id != nil {
+			if r.dropSeed {
+				opts.auto = m.retrySelection(ctx)
+			}
 			r.base, r.reason, err = opts.server(ctx, m.config.Provider, *id, m.runBackupIdentity(), m.config.BaseAttestation)
 		} else {
 			r.base, r.reason, err = opts.legacy(ctx, m.config.Provider, m.runBackupIdentity())
@@ -630,6 +647,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 		}
 		if r.base != nil {
 			count = r.base.count
+			r.workspace.names = r.base.names
 		}
 	}
 	// A fresh dispatch has no prior walk count. Use at least one row per

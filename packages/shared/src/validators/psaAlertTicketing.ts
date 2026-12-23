@@ -126,6 +126,8 @@ export const ALERT_TICKETING_INACTIVE_REASONS = [
   'not_bound',
   'disabled',
   'invalid_config',
+  /** Somebody paused the connection; `paused` is a refusal of its credentials. */
+  'connection_paused',
   'paused',
   'credentials_unusable',
   'company_links_unverified',
