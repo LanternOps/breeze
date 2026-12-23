@@ -596,13 +596,10 @@
     "adminAccountAudit": "Yönetici Hesabı Denetimi",
     "antivirusCoverage": "Antivirüs Kapsamı",
     "bitlockerEnabled": "BitLocker etkin",
-    "complianceRate": "Uyumluluk oranı",
-    "compliant": "uyumlu",
     "critical": "Kritik",
     "dataUnavailable": "Veri mevcut değil",
     "defaultAdmins": "Varsayılan yöneticiler",
     "devicesAudited": "{{count}} cihazlar denetlendi",
-    "devicesFlagged": "{{count}} cihaz işaretlendi",
     "devicesReviewed_one": "{{countLabel}} cihaz incelendi",
     "devicesReviewed_other": "{{countLabel}} cihazlar incelendi",
     "devicesTracked": "{{count}} cihaz takip edildi",
@@ -656,7 +653,18 @@
     "unknown": "Bilinmiyor",
     "bitlockerPartial": "BitLocker kısmi",
     "filevaultPartial": "FileVault kısmi",
-    "refreshTooltip": "En son güvenlik anlık görüntüsünü yeniden yükler. Puanlar tıklamayla değil, zamanlanmış olarak yeniden hesaplanır."
+    "refreshTooltip": "En son güvenlik anlık görüntüsünü yeniden yükler. Puanlar tıklamayla değil, zamanlanmış olarak yeniden hesaplanır.",
+    "averageScore": "Ortalama puan",
+    "outOf100": "/ 100",
+    "devicesFlagged_one": "{{countLabel}} cihaz işaretlendi",
+    "devicesFlagged_other": "{{countLabel}} cihaz işaretlendi",
+    "devicesFlaggedAtLeast_one": "En az {{countLabel}} cihaz işaretlendi",
+    "devicesFlaggedAtLeast_other": "En az {{countLabel}} cihaz işaretlendi",
+    "viewAllFlagged": "İşaretlenen tüm cihazları görüntüle",
+    "adminReportingUnknown": "Kaç cihazın yönetici hesaplarını bildirdiği bilinmiyor.",
+    "adminNotReported_one": "{{countLabel}} cihaz yönetici hesaplarını bildirmedi.",
+    "adminNotReported_other": "{{countLabel}} cihaz yönetici hesaplarını bildirmedi.",
+    "adminNoDevices": "Hiç cihaz yok."
   },
   "securitySecurityPageHeader": {
     "refresh": "Yenile",
@@ -760,6 +768,56 @@
     "status2": "Durum",
     "type": "Tür"
   },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Sonlandır",
+      "title": "{{device}} üzerindeki tehdit sonlandırılsın mı?",
+      "message": "SentinelOne, tehdidin çalışan işlemini durdurur. Bu işlemdeki kaydedilmemiş çalışmalar kaybolur."
+    },
+    "rollback": {
+      "label": "Geri al",
+      "title": "Tehdidin {{device}} üzerindeki değişiklikleri geri alınsın mı?",
+      "message": "SentinelOne, tehdidin değiştirdiği dosyaların önceki kopyalarını geri yükler. O zamandan beri bu dosyalarda yapılan değişiklikler kaybolabilir."
+    },
+    "s1Quarantine": {
+      "message": "SentinelOne dosyayı karantinaya taşır. Orada dosyayı kimse açamaz ve dosyaya ihtiyaç duyan bir program çalışmaz olur."
+    },
+    "quarantine": {
+      "label": "Karantinaya al",
+      "title": "{{device}} üzerindeki tehdit karantinaya alınsın mı?",
+      "titleMany_one": "{{count}} tehdit karantinaya alınsın mı?",
+      "titleMany_other": "{{count}} tehdit karantinaya alınsın mı?",
+      "message_one": "Cihaz isteği aldığında dosyayı karantinaya taşır. Orada dosyayı kimse açamaz ve dosyaya ihtiyaç duyan bir program çalışmaz olur.",
+      "message_other": "Bir cihaz isteğini aldığında dosyayı karantinaya taşır. Orada dosyaları kimse açamaz ve bunlara ihtiyaç duyan programlar çalışmaz olur."
+    },
+    "remove": {
+      "label": "Kaldır",
+      "title": "{{device}} üzerindeki tehdit kaldırılsın mı?",
+      "titleMany_one": "{{count}} tehdit kaldırılsın mı?",
+      "titleMany_other": "{{count}} tehdit kaldırılsın mı?",
+      "message_one": "Cihaz isteği aldığında dosyayı diskinden siler. Breeze dosyayı geri getiremez.",
+      "message_other": "Bir cihaz isteğini aldığında dosyayı diskinden siler. Breeze dosyaları geri getiremez."
+    },
+    "restore": {
+      "label": "Geri yükle",
+      "title": "{{device}} üzerindeki dosya geri yüklensin mi?",
+      "message": "Breeze, cihazdan dosyayı bulunduğu yere geri koymasını ister. Cihaz bunu yapabilirse dosya zararlı olsa bile orada açılabilir ve yeniden çalışabilir. Yapamazsa dosya karantinada kalır."
+    },
+    "target": "{{device}} üzerinde “{{threat}}”",
+    "targetInOrganization": "{{device}} üzerinde “{{threat}}”, kuruluş: {{organization}}",
+    "more_one": "ve {{count}} tane daha",
+    "more_other": "ve {{count}} tane daha",
+    "devices_one": "{{count}} cihazda.",
+    "devices_other": "{{count}} cihazda.",
+    "unknownDevice": "Bilinmeyen cihaz",
+    "unknownThreat": "Bilinmeyen tehdit",
+    "deviceInFlight": "Bu cihaz için bir istek hâlâ gönderiliyor",
+    "threatInFlight": "Bu tehdit için bir istek hâlâ gönderiliyor",
+    "s1Requested": "{{action}}: istek SentinelOne'a gönderildi",
+    "s1RequestedWithWarning": "{{action}}: istek SentinelOne'a gönderildi, bir uyarı var",
+    "s1Failed": "{{action}}: istek başarısız oldu",
+    "onlyActive": "Yalnızca etkin bir tehdit karantinaya alınabilir veya kaldırılabilir"
+  },
   "securityThreatDetail": {
     "actionFailed": "İşlem başarısız oldu",
     "detected": "Algılandı",
@@ -773,12 +831,9 @@
     "otherDetectionsOnThisDevice": "Bu cihazdaki diğer algılamalar.",
     "provider": "Sağlayıcı",
     "providerUnknown": "Bilinmiyor",
-    "quarantine": "Karantina",
     "quarantineQueued": "Karantina sıraya alındı. Cihaz sonucu bildirecek.",
     "relatedThreats": "İlgili Tehditler",
-    "remove": "Kaldır",
     "removeQueued": "Kaldırma sıraya alındı. Cihaz sonucu bildirecek.",
-    "restore": "Geri Yükle",
     "restoreQueued": "Geri yükleme sıraya alındı. Cihaz sonucu bildirecek.",
     "severity": "Önem",
     "status": "Durum",
@@ -810,7 +865,10 @@
       "copy": "SHA-256 değerini kopyala",
       "quarantinedTo": "Karantinaya alındığı yer (tarama anında)",
       "quarantineFailed": "Otomatik karantina başarısız oldu"
-    }
+    },
+    "noneAmongThreatsRead": "Bu cihazın incelenen tehditleri arasında başka tehdit bulunamadı. Daha fazlası olabilir.",
+    "moreRelatedPossible": "Bu cihazda gösterilenlerden daha fazla tehdit olabilir.",
+    "relatedShownOfTotal": "Bu cihazdaki {{total}} diğer tehdidin {{shown}} tanesi gösteriliyor."
   },
   "securityThreatList": {
     "active": "Aktif",
@@ -878,7 +936,7 @@
     "failedToLoadUserRiskEvaluation": "Kullanıcı risk değerlendirmesi yüklenemedi",
     "failedToLoadUserRiskScores": "Kullanıcı risk puanları yüklenemedi",
     "falsePositive": "Yanlış pozitif",
-    "falsePositiveLabelSaved": "Yanlış pozitif etiketi kaydedildi",
+    "falsePositiveLabelSaved": "{{name}} için yanlış pozitif etiketi kaydedildi",
     "labels": "Etiketler",
     "loadingEvidence": "Kanıt yükleniyor",
     "noRecentEvidenceFoundForThisScore": "Bu puan için yeni bir kanıt bulunamadı.",
@@ -896,7 +954,7 @@
     "topDrivers": "En iyi sürücüler",
     "trainingCompletion": "Eğitimin tamamlanması",
     "truePositive": "Gerçek pozitif",
-    "truePositiveLabelSaved": "Gerçek pozitif etiketi kaydedildi",
+    "truePositiveLabelSaved": "{{name}} için gerçek pozitif etiketi kaydedildi",
     "userRisk": "Kullanıcı Riski",
     "userRiskScoringIsDisabledForThis": "Bu kuruluş için kullanıcı risk puanlaması devre dışı bırakıldı.",
     "factors": {
@@ -955,10 +1013,8 @@
     "pageOfTotal": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
     "previous": "Önceki",
     "pup": "YAVRU",
-    "quarantine": "Karantina",
     "quarantined": "Karantinaya alındı",
     "ransomware": "Fidye yazılımı",
-    "remove": "Kaldır",
     "removed": "Kaldırıldı",
     "searchThreats": "Arama tehditleri...",
     "selectAllThreats": "Tüm tehditleri seç",
@@ -973,7 +1029,16 @@
     "vulnerabilities": "Tehditler",
     "severityFilterLabel": "Önem derecesi",
     "statusFilterLabel": "Tehdit durumu",
-    "categoryFilterLabel": "Kategori"
+    "categoryFilterLabel": "Kategori",
+    "quarantineSent": "Karantina isteği gönderildi, cihaz henüz onaylamadı",
+    "removalSent": "Kaldırma isteği gönderildi, cihaz henüz onaylamadı",
+    "quarantineSentCount_one": "{{count}} tehdit için karantina isteği gönderildi. Cihaz bekleniyor.",
+    "quarantineSentCount_other": "{{count}} tehdit için karantina isteği gönderildi. Her biri kendi cihazını bekliyor.",
+    "removalSentCount_one": "{{count}} tehdit için kaldırma isteği gönderildi. Cihaz bekleniyor.",
+    "removalSentCount_other": "{{count}} tehdit için kaldırma isteği gönderildi. Her biri kendi cihazını bekliyor.",
+    "requestFailed": "İstek gönderilemedi",
+    "requestsFailed_one": "{{count}} istek başarısız oldu ve tehdidi seçili kaldı. Neden: {{reason}}",
+    "requestsFailed_other": "{{count}} istek başarısız oldu ve tehditleri seçili kaldı. Son neden: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Reddedildi: cihazın karar kaydı kullanılamıyor",
@@ -1024,6 +1089,10 @@
     "pagination": {
       "previous": "Önceki",
       "pageOf": "Sayfa {{page}} / {{totalPages}}"
+    },
+    "export": {
+      "limit": "Bir dışa aktarma, bu {{total}} isteğin en yeni {{limit}} tanesini içerir. Kalanını dışa aktarmak için filtreleri daraltın.",
+      "partial": "{{total}} istekten {{exported}} tanesi dışa aktarıldı. Daha eski olanlar dosyada yok."
     }
   },
   "pamPamOverviewTab": {
@@ -1060,7 +1129,11 @@
     },
     "recent": {
       "title": "Son kararlar",
-      "empty": "Henüz kararlaştırılan bir istek yok."
+      "empty": "Henüz kararlaştırılan bir istek yok.",
+      "amongNewest_one": "En yeni istekte",
+      "amongNewest_other": "En yeni {{count}} istek arasında",
+      "noneAmongNewest_one": "En yeni istek henüz karara bağlanmadı.",
+      "noneAmongNewest_other": "En yeni {{count}} istekten hiçbiri henüz karara bağlanmadı."
     },
     "expires": {
       "expired": "süresi doldu"
@@ -1897,6 +1970,16 @@
     "addDomainsHelp": "(her satıra bir tane, virgülle ayrılmış olarak veya bir liste yapıştırın)",
     "placeholders": {
       "domains": "kötü amaçlı yazılım.example.com\nphish.example.com"
+    },
+    "sync": {
+      "synced": "Eşitlendi",
+      "syncedAt": "{{time}} tarihinde eşitlendi",
+      "pending": "Eşitleme bekleniyor",
+      "failed": "Eşitleme başarısız oldu",
+      "unknown": "Eşitleme durumu bilinmiyor",
+      "lastSynced": "Son eşitleme: {{time}}",
+      "never": "Hiç eşitlenmedi",
+      "reason": "Neden: {{reason}}"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {
