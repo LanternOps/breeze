@@ -181,7 +181,7 @@ export function armTouchTailGuard(at: { clientX: number; clientY: number }) {
   };
 
   const isNear = (e: Event) => {
-    const point = 'changedTouches' in e ? (e as TouchEvent).changedTouches[0] : (e as MouseEvent);
+    const point = 'changedTouches' in e ? (e as globalThis.TouchEvent).changedTouches[0] : (e as globalThis.MouseEvent);
     return point !== undefined
       && Math.abs(point.clientX - clientX) <= TOUCH_TAIL_PX
       && Math.abs(point.clientY - clientY) <= TOUCH_TAIL_PX;
@@ -190,16 +190,16 @@ export function armTouchTailGuard(at: { clientX: number; clientY: number }) {
   function onEvent(e: Event) {
     if (e.type === 'pointerdown') {
       // A new press after the time, or a mouse: neither is the rest of a double tap.
-      if (over || (e as PointerEvent).pointerType === 'mouse') return disarm();
+      if (over || (e as globalThis.PointerEvent).pointerType === 'mouse') return disarm();
       swallowing = isNear(e);
       lifted = false;
     }
     // A key or a script presses without a pointer and reports 0.
-    if (e.type === 'click' && (e as MouseEvent).detail === 0 && !swallowing) return;
+    if (e.type === 'click' && (e as globalThis.MouseEvent).detail === 0 && !swallowing) return;
     if (!(swallowing ?? isNear(e))) return;
 
     e.stopImmediatePropagation();
-    if (e instanceof MouseEvent && !e.type.startsWith('pointer')) e.preventDefault();
+    if ((GUARDED_EVENTS as readonly string[]).includes(e.type)) e.preventDefault();
     if (e.type === 'click' || e.type === 'pointercancel') {
       swallowing = null;
       if (over) disarm();
