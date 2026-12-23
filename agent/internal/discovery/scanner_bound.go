@@ -46,6 +46,29 @@ func (s *Scanner) boundTargets() (scanTargets, error) {
 	return t, nil
 }
 
+// Names are optional, and the DNS servers known for the bound interface may not
+// answer through it: they must not hold up a scan for long.
+const (
+	boundLookupTimeout     = 2 * time.Second
+	boundLookupMaxTimeouts = 5 // in a row
+)
+
+// ready tells whether the probes can be sent at all. A probe that cannot be sent
+// looks like a host that does not answer, and a network must not look empty
+// because of that.
+func (s *Scanner) ready(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	if err := openers.checkBinding(ctx, s.config.Bind); err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return fmt.Errorf("discovery: no socket opens on the bound interface: %w", err)
+	}
+	return nil
+}
+
 // ScanContext is the part of a guarded scan that needs no credentials: ARP,
 // ping, ports, neighbours, host names, fingerprint and classification. All of
 // it goes through ScanConfig.Bind, routed ranges included. SNMP waits for
@@ -64,6 +87,16 @@ func (s *Scanner) ScanContext(ctx context.Context) ([]DiscoveredHost, error) {
 		if portRanges, err = parsePortRanges(s.config.PortRanges); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.ready(ctx); err != nil {
+		return nil, err
+	}
+	if t.methods["ping"] && !scanPorts { // with a port scan, that one tries every address
+		conn, err := openers.listenICMP(ctx, b)
+		if err != nil {
+			return nil, fmt.Errorf("discovery: ping is not possible: %w", err)
+		}
+		_ = conn.Close()
 	}
 	slog.Info("Starting guarded network discovery scan", "targets", len(t.ips), "interface", b.InterfaceName)
 	hosts := make(map[string]*DiscoveredHost)
@@ -104,8 +137,9 @@ func (s *Scanner) ScanContext(ctx context.Context) ([]DiscoveredHost, error) {
 	}
 
 	s.fillMACs(ctx, hosts)
+	nameHost := s.hostNamer(boundLookupTimeout)
 	for _, host := range hosts {
-		s.nameHost(ctx, host)
+		nameHost(ctx, host)
 		s.classifyHost(host)
 	}
 	if ctx.Err() != nil {
@@ -133,6 +167,9 @@ func (s *Scanner) CredentialedPassContext(ctx context.Context, hosts []Discovere
 	if !t.methods["snmp"] {
 		return hosts, nil
 	}
+	if err := s.ready(ctx); err != nil {
+		return nil, err
+	}
 	merged := make(map[string]*DiscoveredHost, len(hosts))
 	for _, host := range hosts {
 		host.Methods = slices.Clone(host.Methods)
@@ -148,8 +185,9 @@ func (s *Scanner) CredentialedPassContext(ctx context.Context, hosts []Discovere
 		merged[ip].Methods = addMethod(merged[ip].Methods, "snmp")
 	}
 	s.fillMACs(ctx, merged)
+	nameHost := s.hostNamer(boundLookupTimeout)
 	for _, host := range found {
-		s.nameHost(ctx, host)
+		nameHost(ctx, host)
 	}
 	for _, host := range merged {
 		s.classifyHost(host)
@@ -172,12 +210,24 @@ func (s *Scanner) fillMACs(ctx context.Context, hosts map[string]*DiscoveredHost
 	}
 }
 
-func (s *Scanner) nameHost(ctx context.Context, host *DiscoveredHost) {
-	if !s.config.ResolveHostnames || ctx.Err() != nil {
-		return
-	}
-	if hostname := resolveHostname(ctx, s.config.Bind, host.IP); hostname != "" {
-		host.Hostname = hostname
+// hostNamer looks up one host after another, and gives up when several lookups
+// in a row are not answered.
+func (s *Scanner) hostNamer(timeout time.Duration) func(ctx context.Context, host *DiscoveredHost) {
+	timeouts := 0
+	return func(ctx context.Context, host *DiscoveredHost) {
+		if !s.config.ResolveHostnames || ctx.Err() != nil || timeouts >= boundLookupMaxTimeouts {
+			return
+		}
+		lookup, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if hostname := resolveHostname(lookup, s.config.Bind, host.IP); hostname != "" {
+			host.Hostname = hostname
+		}
+		if lookup.Err() == nil {
+			timeouts = 0
+		} else if timeouts++; timeouts == boundLookupMaxTimeouts && ctx.Err() == nil {
+			slog.Warn("no answer to host name lookups on the bound interface, the other hosts stay without names")
+		}
 	}
 }
 

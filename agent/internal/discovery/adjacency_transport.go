@@ -529,7 +529,11 @@ func (t *AdjacencyTransport) sendOne(ctx context.Context, target TargetPhysical)
 	}, finished)
 	result.Accepted = accepted
 	if !accepted {
-		slog.Warn("adjacency report not accepted", "target", target.Target, "kind", report.ReportKind, "reason", result.Reason)
+		attrs := []any{"kind", report.ReportKind, "reason", result.Reason}
+		if t.VerifiedNetwork == nil { // a guarded run logs no list of hosts
+			attrs = append([]any{"target", target.Target}, attrs...)
+		}
+		slog.Warn("adjacency report not accepted", attrs...)
 	}
 	return result
 }

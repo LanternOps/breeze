@@ -645,7 +645,7 @@ func (s *Scanner) CollectPhysicalFor(ctx context.Context, hosts []DiscoveredHost
 			defer wg.Done()
 			for i := range jobs {
 				out[i] = failedPhysical(targets[i], req, "walk_error") // stays if the collection panics
-				runProbe("discovery.physicalWorker", func() {
+				runProbe("discovery.physicalWorker", bind != nil, func() {
 					tctx, cancel := context.WithTimeout(ctx, physicalTargetBudget)
 					defer cancel()
 					out[i] = collectPhysicalFor(tctx, targets[i], creds, s.config.Timeout, req)

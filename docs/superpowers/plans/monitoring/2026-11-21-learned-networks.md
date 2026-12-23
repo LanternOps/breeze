@@ -476,7 +476,7 @@ func (s *Session) Reprove(ctx context.Context) error
 func (s *Session) Close()
 
 type MismatchError struct{ Observed []ObservedGateway } // -> network_mismatch
-type ObservedGateway struct { InterfaceName string; Address netip.Addr; MAC net.HardwareAddr } // MAC nil: no answer
+type ObservedGateway struct { InterfaceName string; Address netip.Addr; MAC net.HardwareAddr } // proven, else as cached; nil: neither
 var ErrNetworkChanged = errors.New("netguard: network changed") // -> network_changed
 var ErrWatchUnavailable error                                   // -> network_changed; Begin only
 var ErrNoNameserver error                                       // a lookup through Resolver without a server

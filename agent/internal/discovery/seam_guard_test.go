@@ -248,6 +248,14 @@ func callersOf(f *ast.File, callee string) []string {
 
 // CI never compiles arp.go (cgo), but macOS release builds do; there this is
 // the only test of its binding.
+func lastArgIsBinding(call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	id, ok := call.Args[len(call.Args)-1].(*ast.Ident)
+	return ok && id.Name == "b"
+}
+
 func TestArpSweepFiltersByBinding(t *testing.T) {
 	f := parseFile(t, "arp.go")
 	if got := callersOf(f, "pcap.OpenLive"); !reflect.DeepEqual(got, []string{"scanARPOnInterface"}) {
@@ -277,18 +285,61 @@ func TestArpSweepFiltersByBinding(t *testing.T) {
 				return true
 			}
 			branch, ok := stmt.Body.List[0].(*ast.BranchStmt)
-			if id, isIdent := call.Fun.(*ast.Ident); ok && isIdent && id.Name == filter && branch.Tok == token.CONTINUE {
+			if id, isIdent := call.Fun.(*ast.Ident); ok && isIdent && id.Name == filter && branch.Tok == token.CONTINUE && lastArgIsBinding(call) {
 				skips = true
 			}
 			return true
 		})
 		if !skips {
-			t.Errorf("scanARPWith does not skip what %s refuses", filter)
+			t.Errorf("scanARPWith does not skip what %s refuses for the binding", filter)
 		}
+	}
+	passed := false
+	ast.Inspect(sweep, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok && len(call.Args) > 1 {
+			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "scanARPOnInterface" {
+				arg, ok := call.Args[1].(*ast.Ident)
+				passed = ok && arg.Name == "b"
+			}
+		}
+		return true
+	})
+	if !passed {
+		t.Error("scanARPOnInterface is not given the binding")
 	}
 	for _, name := range []string{"scanARPOnInterface", "sendARPRequests"} {
 		if callsIn(funcNamed(f, name), "ctx.Err") == 0 {
 			t.Errorf("%s goes on after a cancel", name)
 		}
+	}
+}
+
+// The system's whole table names hosts on every interface, so only an unbound
+// scan reads it.
+func TestBoundNeighborsNeverReadTheWholeTable(t *testing.T) {
+	f := parseFile(t, "netops.go")
+	if got := callersOf(f, "readARPTable"); !reflect.DeepEqual(got, []string{"systemNeighbors"}) {
+		t.Fatal(got)
+	}
+	fn := funcNamed(f, "systemNeighbors")
+	unbound, ok := fn.Body.List[0].(*ast.IfStmt)
+	if !ok || callsIn(fn, "readARPTable") != 1 || callsIn(fn, "boundNeighborsFrom") != 1 {
+		t.Fatal("systemNeighbors does not choose between the two readers")
+	}
+	cond, ok := unbound.Cond.(*ast.BinaryExpr)
+	if !ok || cond.Op != token.EQL {
+		t.Fatal("systemNeighbors does not ask first whether the scan is bound")
+	}
+	inBranch := 0
+	ast.Inspect(unbound.Body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "readARPTable" {
+				inBranch++
+			}
+		}
+		return true
+	})
+	if inBranch != 1 {
+		t.Fatal("the whole table is read outside the unbound branch")
 	}
 }

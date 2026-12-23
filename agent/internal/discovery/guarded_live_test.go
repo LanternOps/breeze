@@ -54,7 +54,7 @@ func TestLive_GuardedScan(t *testing.T) {
 			t.Fatalf("outcome: want a mismatch, got %T", err)
 		}
 		for _, o := range mismatch.Observed {
-			t.Logf("observed a gateway on %q, answered: %t", o.InterfaceName, len(o.MAC) > 0)
+			t.Logf("observed a gateway on %q, MAC known: %t", o.InterfaceName, len(o.MAC) > 0)
 		}
 		t.Logf("outcome: mismatch, %d gateways observed, nothing scanned", len(mismatch.Observed))
 		return

@@ -45,7 +45,7 @@ func scanPortsWith(ctx context.Context, b *netguard.Binding, targets []net.IP, p
 			defer wg.Done()
 			for job := range jobs {
 				open := false
-				runProbe("discovery.portWorker", func() {
+				runProbe("discovery.portWorker", b != nil, func() {
 					open = ctx.Err() == nil && scanPort(ctx, b, job.IP, job.Port, timeout)
 				})
 				if open {

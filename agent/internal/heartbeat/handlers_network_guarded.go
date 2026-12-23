@@ -184,7 +184,7 @@ func guardRefusal(err error, durationMs int64) tools.CommandResult {
 	seen := mismatch.Observed[:min(len(mismatch.Observed), netguard.MaxObserved)]
 	observed := make([]map[string]any, 0, len(seen))
 	for _, o := range seen {
-		var mac any // null: nothing answered
+		var mac any // null: neither an answer nor a neighbour entry
 		if len(o.MAC) > 0 {
 			mac = o.MAC.String()
 		}

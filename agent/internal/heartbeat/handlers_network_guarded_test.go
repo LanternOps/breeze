@@ -124,22 +124,32 @@ func newGuardedRun(t *testing.T) *guardedRun {
 		}
 		return r, nil
 	}
-	runGuardedScan = func(ctx context.Context, _ *discovery.Scanner) ([]discovery.DiscoveredHost, error) {
+	// Any scanner the handler hands on must carry the binding: without one its
+	// bound methods refuse to run.
+	bound := func(s *discovery.Scanner) {
+		if _, err := s.ScanContext(canceledContext()); errors.Is(err, discovery.ErrScanNotBound) {
+			t.Error("a stage got a scanner without the binding")
+		}
+	}
+	runGuardedScan = func(ctx context.Context, s *discovery.Scanner) ([]discovery.DiscoveredHost, error) {
 		r.note("scan")
+		bound(s)
 		if ctx != r.ctx {
 			t.Error("the scan does not run in the session's context")
 		}
 		return r.hosts, r.scanErr
 	}
-	runCredentialedPass = func(ctx context.Context, _ *discovery.Scanner, h []discovery.DiscoveredHost) ([]discovery.DiscoveredHost, error) {
+	runCredentialedPass = func(ctx context.Context, s *discovery.Scanner, h []discovery.DiscoveredHost) ([]discovery.DiscoveredHost, error) {
 		r.note("credentialed")
+		bound(s)
 		if ctx != r.ctx {
 			t.Error("the credentialed pass does not run in the session's context")
 		}
 		return h, nil
 	}
-	collectDiscoveryPhysical = func(_ *discovery.Scanner, ctx context.Context, _ []discovery.DiscoveredHost, _ []string, _ string) []discovery.TargetPhysical {
+	collectDiscoveryPhysical = func(s *discovery.Scanner, ctx context.Context, _ []discovery.DiscoveredHost, _ []string, _ string) []discovery.TargetPhysical {
 		r.note("physical")
+		bound(s)
 		if ctx != r.ctx {
 			t.Error("the physical collection does not run in the session's context")
 		}
@@ -229,25 +239,6 @@ func TestGuardedDiscovery_OrderIsProveScanProveCredentialsProvePost(t *testing.T
 	}
 	if raw, _ := json.Marshal(res); !bytes.Contains(raw, []byte(`\"verifiedNetwork\":`)) {
 		t.Fatalf("over REST %s", raw)
-	}
-}
-
-// The scanner every stage gets carries the binding: without one its bound
-// methods refuse to run.
-func TestGuardedDiscovery_ScannerCarriesTheBinding(t *testing.T) {
-	r := newGuardedRun(t)
-	r.payload["methods"] = []any{}
-	runGuardedScan = func(_ context.Context, s *discovery.Scanner) ([]discovery.DiscoveredHost, error) {
-		if _, err := s.ScanContext(canceledContext()); errors.Is(err, discovery.ErrScanNotBound) {
-			t.Error("the scanner has no binding")
-		}
-		if _, err := s.Scan(); err == nil {
-			t.Error("the scanner would run unbound")
-		}
-		return nil, nil
-	}
-	if res := r.run(t); res.Status != "completed" {
-		t.Fatal(res)
 	}
 }
 

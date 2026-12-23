@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -392,5 +393,24 @@ func TestAdjacencyTransport_VerifiedNetworkOnlyWhenSet(t *testing.T) {
 	}
 	if !reflect.DeepEqual(body["verifiedNetwork"], fixtureVerified) {
 		t.Fatal(body["verifiedNetwork"])
+	}
+}
+
+// A refused report of a guarded scan is logged without the host.
+func TestAdjacencyTransport_GuardedRefusalLogsNoHost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
+	defer srv.Close()
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	for _, verified := range []map[string]any{nil, fixtureVerified} {
+		var log strings.Builder
+		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+		now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+		tr, _ := newTestTransport(t, srv, &now)
+		tr.VerifiedNetwork = verified
+		tr.Send(context.Background(), []TargetPhysical{testTarget("192.168.1.20", 1)})
+		if got := log.String(); !strings.Contains(got, "not accepted") || strings.Contains(got, "192.168.1.20") != (verified == nil) {
+			t.Errorf("guarded %t: %s", verified != nil, got)
+		}
 	}
 }

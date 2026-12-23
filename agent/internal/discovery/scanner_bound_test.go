@@ -3,7 +3,9 @@ package discovery
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
+	"net/netip"
 	"reflect"
 	"runtime"
 	"slices"
@@ -62,6 +64,10 @@ func recordOpeners(t *testing.T) *openRecorder {
 	prev := openers
 	t.Cleanup(func() { openers = prev })
 	openers = probeOpeners{
+		checkBinding: func(_ context.Context, b *netguard.Binding) error {
+			rec.add("checkBinding", "", b)
+			return nil
+		},
 		dialTCP: func(_ context.Context, b *netguard.Binding, address string, _ time.Duration) (net.Conn, error) {
 			rec.add("dialTCP", address, b)
 			if address != "192.168.1.20:22" {
@@ -283,6 +289,78 @@ func TestScanContext_CancelAtTheEndReturnsNoHosts(t *testing.T) {
 	}
 }
 
+// Probes that cannot be sent must not make the network look empty.
+func TestBoundScan_FailsWhenNoSocketOpens(t *testing.T) {
+	refused := errors.New("refused by the system")
+	known := []DiscoveredHost{{IP: "192.168.1.20", Methods: []string{"ping"}}}
+	rec := recordOpeners(t)
+	openers.checkBinding = func(context.Context, *netguard.Binding) error { return refused }
+	if hosts, err := boundScanner("arp", "ping", "port_scan").ScanContext(context.Background()); hosts != nil || !errors.Is(err, refused) || len(rec.all()) != 0 {
+		t.Fatal(hosts, err, rec.all())
+	}
+	if hosts, err := boundScanner("snmp").CredentialedPassContext(context.Background(), known); hosts != nil || !errors.Is(err, refused) || len(rec.all()) != 0 {
+		t.Fatal(hosts, err, rec.all())
+	}
+	// Without a port scan, nothing makes up for a ping that cannot be sent.
+	recordOpeners(t)
+	if hosts, err := boundScanner("ping").ScanContext(context.Background()); hosts != nil || !errors.Is(err, errFixture) {
+		t.Fatal(hosts, err)
+	}
+}
+
+func TestSystemCheckBinding_FailsOnAMissingInterface(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows may take an index that does not exist")
+	}
+	b := fixtureBinding
+	b.InterfaceIndex, b.SourceAddress = 1<<30, netip.MustParseAddr("127.0.0.1")
+	if err := systemCheckBinding(context.Background(), &b); err == nil {
+		t.Fatal("a socket opened on an interface that does not exist")
+	}
+	if err := systemCheckBinding(context.Background(), &netguard.Binding{}); err == nil {
+		t.Fatal("a socket opened without an interface")
+	}
+}
+
+func TestBoundScan_GivesUpOnDNSThatDoesNotAnswer(t *testing.T) {
+	recordOpeners(t)
+	lookups, wait := 0, false
+	openers.lookupAddr = func(ctx context.Context, _ *netguard.Binding, _ string) ([]string, error) {
+		lookups++
+		if wait {
+			<-ctx.Done()
+		}
+		return nil, errFixture
+	}
+	name := boundScanner().hostNamer(10 * time.Millisecond)
+	ask := func(times int) {
+		for range times {
+			name(context.Background(), &DiscoveredHost{IP: "192.168.1.20"})
+		}
+	}
+	ask(20) // answered, though without a name
+	if lookups != 20 {
+		t.Fatalf("%d of 20 lookups", lookups)
+	}
+	lookups, wait = 0, true
+	ask(20)
+	if lookups != boundLookupMaxTimeouts {
+		t.Fatalf("%d lookups without an answer, want %d", lookups, boundLookupMaxTimeouts)
+	}
+}
+
+// The value of a panic in a guarded probe reaches no log.
+func TestRunProbe_GuardedPanicLogsNoValue(t *testing.T) {
+	var log strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	runProbe("test.worker", true, func() { panic("community s3cret") })
+	if got := log.String(); strings.Contains(got, "s3cret") || !strings.Contains(got, "test.worker") {
+		t.Fatal(got)
+	}
+}
+
 func TestScanContext_RequiresBind(t *testing.T) {
 	rec := recordOpeners(t)
 	s := NewScanner(ScanConfig{Subnets: []string{"192.168.1.20/32"}})
@@ -491,5 +569,19 @@ func TestCollectPhysical_PanicClosesTheSession(t *testing.T) {
 	got := s.CollectPhysicalFor(context.Background(), []DiscoveredHost{snmpHost("192.168.1.20")}, []string{SectionLLDP}, "default")
 	if !session.closed || len(got) != 1 || len(got[0].Sections) != 1 || got[0].Sections[0].Outcome != OutcomeFailed {
 		t.Fatalf("closed=%v %+v", session.closed, got)
+	}
+}
+
+// A change while the neighbour tables are read leaves no rows, not failed ones.
+func TestCollectPhysicalFor_CancelMidwayReturnsNothing(t *testing.T) {
+	recordOpeners(t)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	openers.newSNMPClient = func(context.Context, *netguard.Binding, snmppoll.SNMPClientConfig) (*snmppoll.SNMPClient, error) {
+		cancel(netguard.ErrNetworkChanged)
+		return nil, errFixture
+	}
+	if got := boundScanner("snmp").CollectPhysicalFor(ctx, []DiscoveredHost{snmpHost("192.168.1.20")}, []string{SectionLLDP}, "default"); got != nil {
+		t.Fatal(got)
 	}
 }

@@ -73,7 +73,7 @@ func pingSweepWith(ctx context.Context, b *netguard.Binding, targets []net.IP, t
 			// A cancel ends the wait for an answer.
 			defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 			for ip := range jobs {
-				runProbe("discovery.pingWorker", func() {
+				runProbe("discovery.pingWorker", b != nil, func() {
 					if ctx.Err() != nil {
 						return
 					}

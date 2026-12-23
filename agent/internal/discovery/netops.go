@@ -3,6 +3,7 @@ package discovery
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -26,6 +27,9 @@ import (
 //
 // TestNoSocketOpensOutsideTheSeam fails on an open anywhere else in the scan.
 type probeOpeners struct {
+	// checkBinding opens a bound socket and closes it: an error means that no
+	// probe of a guarded scan could be sent. It sends nothing itself.
+	checkBinding  func(ctx context.Context, b *netguard.Binding) error
 	dialTCP       func(ctx context.Context, b *netguard.Binding, address string, timeout time.Duration) (net.Conn, error)
 	listenICMP    func(ctx context.Context, b *netguard.Binding) (net.PacketConn, error)
 	newSNMPClient func(ctx context.Context, b *netguard.Binding, cfg snmppoll.SNMPClientConfig) (*snmppoll.SNMPClient, error)
@@ -40,6 +44,7 @@ var openers = systemOpeners()
 
 func systemOpeners() probeOpeners {
 	return probeOpeners{
+		checkBinding:  systemCheckBinding,
 		dialTCP:       systemDialTCP,
 		listenICMP:    systemListenICMP,
 		newSNMPClient: systemNewSNMPClient,
@@ -47,6 +52,15 @@ func systemOpeners() probeOpeners {
 		neighbors:     systemNeighbors,
 		arpSweep:      scanARPWith,
 	}
+}
+
+func systemCheckBinding(ctx context.Context, b *netguard.Binding) error {
+	lc := b.ListenConfig()
+	conn, err := lc.ListenPacket(ctx, "udp4", netip.AddrPortFrom(b.SourceAddress, 0).String())
+	if err != nil {
+		return err
+	}
+	return conn.Close()
 }
 
 func systemDialTCP(ctx context.Context, b *netguard.Binding, address string, timeout time.Duration) (net.Conn, error) {
@@ -225,8 +239,17 @@ func arpSourceAllowed(source net.IP, b *netguard.Binding) bool {
 }
 
 // runProbe runs the probe of one target. A panic in it is reported and costs
-// that target's answer; the worker goes on, so that nothing waits for it.
-func runProbe(where string, probe func()) {
+// that target's answer; the worker goes on, so that nothing waits for it. Of a
+// guarded run only the panic's type is reported: its value may hold what the
+// probe had in hand.
+func runProbe(where string, guarded bool, probe func()) {
 	defer observability.Recoverer(where)
+	if guarded {
+		defer func() {
+			if p := recover(); p != nil {
+				panic(fmt.Sprintf("guarded probe: %T", p))
+			}
+		}()
+	}
 	probe()
 }

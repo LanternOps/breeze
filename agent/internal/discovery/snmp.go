@@ -51,7 +51,7 @@ func discoverSNMPWith(ctx context.Context, b *netguard.Binding, targets []net.IP
 			for ip := range jobs {
 				var info *SNMPInfo
 				var outcomes []snmpProbeOutcome
-				runProbe("discovery.snmpWorker", func() { info, outcomes = querySNMPVia(ctx, b, ip.String(), creds, timeout) })
+				runProbe("discovery.snmpWorker", b != nil, func() { info, outcomes = querySNMPVia(ctx, b, ip.String(), creds, timeout) })
 				mu.Lock()
 				if info != nil {
 					results[ip.String()] = info
