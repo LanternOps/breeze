@@ -2,6 +2,7 @@ package websocket
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -155,6 +156,39 @@ func TestSendDesktopFrame_ChannelFull(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "frame channel full") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// ---------- SendTunnelData ----------
+
+func TestSendTunnelData_GivesUpWhenItsTunnelIsClosed(t *testing.T) {
+	c := newTestClient("http://localhost", noopHandler)
+	for i := 0; i < cap(c.binaryFrameChan); i++ {
+		c.binaryFrameChan <- []byte("filler")
+	}
+	closed := make(chan struct{})
+	got := make(chan error, 1)
+	go func() { got <- c.SendTunnelData("tunnel-1", []byte{1}, closed) }()
+	select {
+	case err := <-got:
+		t.Fatalf("a full queue did not block the send: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(closed)
+	select {
+	case err := <-got:
+		if !errors.Is(err, ErrTunnelClosed) {
+			t.Fatalf("error = %v, want ErrTunnelClosed", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the send still hangs after its tunnel was closed")
+	}
+
+	<-c.binaryFrameChan // with room, too, a closed tunnel sends nothing
+	for i := 0; i < 50; i++ {
+		if err := c.SendTunnelData("tunnel-1", []byte{1}, closed); !errors.Is(err, ErrTunnelClosed) {
+			t.Fatalf("error = %v, want ErrTunnelClosed", err)
+		}
 	}
 }
 

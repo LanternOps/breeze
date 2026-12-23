@@ -2,10 +2,12 @@ package heartbeat
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/tunnel"
 	"github.com/breeze-rmm/agent/internal/websocket"
@@ -23,6 +25,21 @@ var (
 	openTunnelSession        = (*tunnel.Manager).OpenTunnel
 	fetchTunnelHTTP          = tunnel.Fetch
 )
+
+// tunnelLogs limits the lines that would be written for each piece of a tunnel's
+// data to one per tunnel and reason every 10 seconds.
+var tunnelLogs logging.RepeatLimit
+
+// noteTunnelSend logs a piece of tunnel data that could not be sent. One that
+// was not sent because its tunnel was closed meanwhile is no failure.
+func noteTunnelSend(tunnelID string, err error) {
+	if err == nil || errors.Is(err, websocket.ErrTunnelClosed) {
+		return
+	}
+	if write, held := tunnelLogs.Allow("send:" + tunnelID + ":" + err.Error()); write {
+		log.Warn("failed to send tunnel data", "tunnelId", tunnelID, "error", err.Error(), "moreSinceLastReport", held)
+	}
+}
 
 func init() {
 	handlerRegistry[tools.CmdTunnelOpen] = handleTunnelOpen
@@ -106,11 +123,9 @@ func handleTunnelOpen(h *Heartbeat, cmd Command) tools.CommandResult {
 	}
 
 	// Wire onData to send binary frames back through WebSocket.
-	onData := func(tid string, data []byte) {
+	onData := func(tid string, data []byte, closed <-chan struct{}) {
 		if h.wsClient != nil {
-			if err := h.wsClient.SendTunnelData(tid, data); err != nil {
-				log.Warn("failed to send tunnel data", "tunnelId", tid, "error", err.Error())
-			}
+			noteTunnelSend(tid, h.wsClient.SendTunnelData(tid, data, closed))
 		}
 	}
 

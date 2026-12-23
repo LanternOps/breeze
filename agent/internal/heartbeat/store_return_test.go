@@ -129,7 +129,7 @@ func testHeldReconnect(t *testing.T, letGo func(p *intakeAgentProcess, tunnelID 
 	awaitCond(t, "a connection without a session", func() bool { return api.connections() == 2 })
 	open := uuid.NewString()
 	if err := p.tunnelMgr.OpenTunnel(open, "127.0.0.1", listener.Addr().(*net.TCPAddr).Port, "proxy",
-		func(string, []byte) {}, nil); err != nil {
+		func(string, []byte, <-chan struct{}) {}, nil); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.tunnelMgr.Stop)

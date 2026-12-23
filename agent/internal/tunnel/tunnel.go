@@ -25,8 +25,10 @@ const (
 // the bound via the Session.writeTimeout field.
 const defaultWriteTimeout = 30 * time.Second
 
-// DataCallback is called when data is read from the TCP connection.
-type DataCallback func(tunnelID string, data []byte)
+// DataCallback takes the data read from the TCP connection, in order, one call
+// at a time. The callee may keep data. It may block, which slows the target
+// down; it must return once closed is closed, because the tunnel is gone then.
+type DataCallback func(tunnelID string, data []byte, closed <-chan struct{})
 
 // CloseCallback is called when the tunnel is closed.
 type CloseCallback func(tunnelID string, err error)
@@ -43,20 +45,20 @@ type Session struct {
 	// Set before the session is used (tests only) — never mutated afterwards.
 	writeTimeout time.Duration
 	// closeReason records why the session was torn down (e.g. a write
-	// timeout) so readLoop's onClose reports the true cause instead of the
+	// timeout) so sendLoop's onClose reports the true cause instead of the
 	// read-side symptom ("use of closed network connection").
 	closeReason atomic.Value // stores error
 	done        chan struct{}
-	closeOnce  sync.Once
-	onData     DataCallback
-	onClose    CloseCallback
-	bytesSent  atomic.Int64
-	bytesRecv  atomic.Int64
-	lastActive atomic.Int64 // unix timestamp
-	createdAt  time.Time
+	closeOnce   sync.Once
+	onData      DataCallback
+	onClose     CloseCallback
+	bytesSent   atomic.Int64
+	bytesRecv   atomic.Int64
+	lastActive  atomic.Int64 // unix timestamp
+	createdAt   time.Time
 }
 
-// Open dials the target and starts a read loop that calls onData for each chunk.
+// Open dials the target and starts a relay that calls onData for each piece.
 // The session runs until Close is called or the TCP connection is broken.
 func Open(id, host string, port int, tunnelType string, onData DataCallback, onClose CloseCallback) (*Session, error) {
 	if onData == nil {
@@ -83,7 +85,7 @@ func Open(id, host string, port int, tunnelType string, onData DataCallback, onC
 	}
 	s.touch()
 
-	go s.readLoop()
+	s.start()
 
 	log.Info("tunnel opened",
 		"tunnelId", id,
@@ -133,7 +135,7 @@ func (s *Session) Write(data []byte) error {
 	return nil
 }
 
-// Close tears down the TCP connection and signals the read loop to stop.
+// Close tears down the TCP connection and ends the relay's goroutines.
 func (s *Session) Close() {
 	s.closeOnce.Do(func() {
 		close(s.done)
@@ -163,12 +165,50 @@ func (s *Session) touch() {
 	s.lastActive.Store(time.Now().Unix())
 }
 
-func (s *Session) readLoop() {
-	buf := make([]byte, readBufSize)
-	var closeErr error
+// start runs the two halves of the relay. Reading and sending are apart, so that
+// what the target sends during a slow send goes out together afterwards.
+func (s *Session) start() {
+	gathered := newPieceBuffer()
+	readErr := make(chan error, 1)
+	go func() { readErr <- s.readLoop(gathered) }()
+	go s.sendLoop(gathered, readErr)
+}
 
+// readLoop gathers what the target sends until it closes, or the session does.
+func (s *Session) readLoop(gathered *pieceBuffer) error {
+	defer gathered.end()
+	buf := make([]byte, readBufSize)
+	for {
+		select {
+		case <-s.done:
+			return nil
+		default:
+		}
+
+		n, err := s.conn.Read(buf)
+		if n > 0 {
+			s.bytesRecv.Add(int64(n))
+			s.touch()
+			if !gathered.add(buf[:n], s.done) {
+				return nil
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// sendLoop hands the gathered data to onData, and calls onClose after the last
+// of it. When the session is closed from this side, the rest is of no use to
+// anyone and is dropped.
+func (s *Session) sendLoop(gathered *pieceBuffer, readErr <-chan error) {
 	defer func() {
 		s.Close()
+		closeErr := <-readErr // the read ends with the connection, at the latest
 		// A recorded close reason (e.g. write timeout) is the true cause;
 		// the read error here is usually just its symptom.
 		if reason, ok := s.closeReason.Load().(error); ok {
@@ -180,27 +220,10 @@ func (s *Session) readLoop() {
 	}()
 
 	for {
-		select {
-		case <-s.done:
-			return
-		default:
-		}
-
-		n, err := s.conn.Read(buf)
-		if n > 0 {
-			s.bytesRecv.Add(int64(n))
-			s.touch()
-
-			// Make a copy — buf is reused.
-			chunk := make([]byte, n)
-			copy(chunk, buf[:n])
-			s.onData(s.ID, chunk)
-		}
-		if err != nil {
-			if err != io.EOF {
-				closeErr = err
-			}
+		piece := gathered.next(s.done)
+		if piece == nil {
 			return
 		}
+		s.onData(s.ID, piece, s.done)
 	}
 }

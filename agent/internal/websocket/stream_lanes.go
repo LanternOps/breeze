@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/observability"
 )
 
@@ -83,6 +84,7 @@ type streamLanes struct {
 	endedTunnels map[string]struct{}
 	endedOrder   []string
 	failures     streamFailureLog
+	pieceLogs    logging.RepeatLimit
 	// clock is replaced by tests.
 	clock func() time.Time
 }
@@ -335,8 +337,23 @@ func (c *Client) runInLane(lane *streamLane, cmd Command) {
 func (c *Client) runUnanswered(cmd Command) (result CommandResult) {
 	result = CommandResult{Status: "failed", Error: "the handler panicked"}
 	defer observability.Recoverer("websocket.streamCommand")
-	log.Debug("dispatching command", "commandId", cmd.ID, "commandType", cmd.Type)
+	c.logUnanswered(cmd)
 	return c.cmdHandler(cmd)
+}
+
+// logUnanswered notes a command that runUnanswered runs. tunnel_data is one
+// command per piece of a byte stream, so it is noted once per tunnel every 10
+// seconds.
+func (c *Client) logUnanswered(cmd Command) {
+	if cmd.Type != cmdTunnelData {
+		log.Debug("dispatching command", "commandId", cmd.ID, "commandType", cmd.Type)
+		return
+	}
+	id := payloadString(cmd, "tunnelId")
+	if write, held := c.streams.pieceLogs.Allow(id); write {
+		log.Debug("dispatching command", "commandId", cmd.ID, "commandType", cmd.Type,
+			"tunnelId", id, "moreSinceLastReport", held)
+	}
 }
 
 // closeTunnelPastLane runs a tunnel_close. No data is taken for the tunnel from

@@ -1681,14 +1681,24 @@ func (c *Client) BinaryFrameChanStats() (length, capacity int) {
 	return len(c.binaryFrameChan), cap(c.binaryFrameChan)
 }
 
+// ErrTunnelClosed is returned for tunnel data that was not sent because its
+// tunnel was closed.
+var ErrTunnelClosed = errors.New("tunnel is closed")
+
 // SendTunnelData sends binary tunnel data to the server.
 // Format: [0x03][36-byte tunnelId UTF-8][payload]
 //
 // Unlike WebRTC frames, tunnel data is a bidirectional byte stream and dropped
 // chunks corrupt the underlying protocol (VNC, proxy, etc.). This call BLOCKS
 // when the send channel is full, which naturally pushes back on the TCP read
-// loop and lets the OS's TCP flow control throttle the remote end.
-func (c *Client) SendTunnelData(tunnelId string, data []byte) error {
+// loop and lets the OS's TCP flow control throttle the remote end. It gives up
+// with ErrTunnelClosed once closed is closed.
+func (c *Client) SendTunnelData(tunnelId string, data []byte, closed <-chan struct{}) error {
+	select {
+	case <-closed: // do not leave it to chance when there is room as well
+		return ErrTunnelClosed
+	default:
+	}
 	msg := make([]byte, 1+36+len(data))
 	msg[0] = 0x03
 	copy(msg[1:37], []byte(tunnelId))
@@ -1697,6 +1707,8 @@ func (c *Client) SendTunnelData(tunnelId string, data []byte) error {
 	select {
 	case c.binaryFrameChan <- msg:
 		return nil
+	case <-closed:
+		return ErrTunnelClosed
 	case <-c.done:
 		return fmt.Errorf("client is stopped")
 	}
