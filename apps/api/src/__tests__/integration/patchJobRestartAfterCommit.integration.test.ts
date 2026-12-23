@@ -96,6 +96,7 @@ import {
 } from '../../db/schema';
 import { __testOnly as patchExecutorTestOnly } from '../../jobs/patchJobExecutor';
 import { disconnectAgent, registerConnection } from '../../routes/agentWs';
+import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { executeReboot } from '../../services/patchRebootHandler';
 
 const sent = () => transport.sent as Sent[];
@@ -232,8 +233,8 @@ describe('the restart a patch install owes, from the per-device patch task (#144
   }, 30_000);
 
   // The push takes a follow-up turn for the agent, as a result handler's does (`followUpAfterCommit`): a newer restart
-  // schedule queued meanwhile on this process waits for it, so the agent (which keeps the last schedule it receives)
-  // ends with the newer one, not the older.
+  // schedule queued meanwhile on this process waits for it, and then for its answer (#15086), so the agent (which keeps
+  // the last schedule it receives) ends with the newer one, not the older.
   it('a newer restart schedule sent while the task\'s restart is being pushed reaches the agent after it', async () => {
     const fx = await fixture();
     let release!: () => void;
@@ -254,11 +255,16 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     }
     await expect(task).resolves.toMatchObject({ success: true, applied: true });
     await expect(newer).resolves.toMatchObject({ success: true });
-    await vi.waitFor(() => { expect(fx.written).toHaveLength(3); }, { timeout: 10_000 });
-
     const restartsSent = fx.frames.filter(({ type }) => type === 'schedule_reboot');
-    expect(restartsSent.map(({ id }) => id)[0]).toBe(transport.heldRestartId);
-    expect(restartsSent.map(({ payload }) => payload?.reason)).toEqual(['Reboot policy is always', 'a newer schedule']);
+    expect(restartsSent.map(({ id }) => id)).toEqual([transport.heldRestartId]);
+
+    const heartbeat = async () => (await withSystemDbAccessContext(() => claimPendingCommandsForDevice(
+      { deviceId: fx.deviceId, agentId: fx.agentId, installIncarnation: 1 },
+    ))).map(({ payload }) => (payload as { reason: string }).reason);
+    expect(await heartbeat()).toEqual([]);
+    await getTestDb().update(deviceCommands).set({ status: 'completed', completedAt: new Date() })
+      .where(eq(deviceCommands.id, transport.heldRestartId!));
+    expect(await heartbeat()).toEqual(['a newer schedule']);
   }, 30_000);
 
   // The claim commits `sent` before the socket write. A process that dies in between leaves the restart `sent`,

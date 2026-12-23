@@ -25,6 +25,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 vi.mock('../../jobs/workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 
+import { eq } from 'drizzle-orm';
+import * as dbA from '../../db';
+import * as commandDispatchA from '../../services/commandDispatch';
+import { deviceCommands, devices } from '../../db/schema';
+import { createOrganization, createPartner, createSite } from './db-utils';
+import { getTestDb } from './setup';
+import { insertDevice } from './unassignedPoolFixtures';
 import * as redisA from '../../services/redis';
 import * as relayA from '../../services/agentCommandRelay';
 import * as presenceA from '../../services/agentPresence';
@@ -42,6 +49,8 @@ interface Owner {
   ws: typeof import('../../routes/agentWs');
   worker: typeof import('../../jobs/agentCommandRelayWorker');
   followUp: typeof import('../../services/commandResultFollowUp');
+  db: typeof import('../../db');
+  dispatch: typeof import('../../services/dispatchDeviceCommand');
 }
 
 /** The owner, B. Imports run one at a time (#11483). */
@@ -54,7 +63,9 @@ async function loadOwner(): Promise<Owner> {
   const ws = await import('../../routes/agentWs');
   const worker = await import('../../jobs/agentCommandRelayWorker');
   const followUp = await import('../../services/commandResultFollowUp');
-  return { id: identity.INSTANCE_ID, redis, presence, relay, ws, worker, followUp };
+  const db = await import('../../db');
+  const dispatch = await import('../../services/dispatchDeviceCommand');
+  return { id: identity.INSTANCE_ID, redis, presence, relay, ws, worker, followUp, db, dispatch };
 }
 
 const RUN = randomUUID().slice(0, 8);
@@ -278,6 +289,60 @@ describe('a relayed send waits on the owner for its follow-up deliveries (#14423
     expect(replacement).toEqual([]);
     await expect(relayA.pollRelayAck(data.relayId, 1_000)).resolves.toEqual({ status: 'owner_mismatch' });
     expect(await B.redis.getRedis()!.get(`agent-relay-claim:${agentId}:${frame.id}`)).toBeNull();
+    B.ws.disconnectAgent(agentId);
+  }, 20_000);
+});
+
+// #15086. The owner writes in the order of arrival. What another process has claimed and relayed arrives later than
+// what the owner itself sends meanwhile, so the claim of the newer one has to see that the older one is on its way.
+/** B's consumer waits for `go` where it claims this command's one write. */
+function holdRelayClaim(commandId: string): { reached: Promise<void>; go: () => void } {
+  const client = B.redis.getRedis()!;
+  const evalScript = client.eval.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  let go!: () => void;
+  let reach!: () => void;
+  const gate = new Promise<void>((resolve) => { go = resolve; });
+  const reached = new Promise<void>((resolve) => { reach = resolve; });
+  const spy = vi.spyOn(client, 'eval').mockImplementation((async (...args: unknown[]) => {
+    if (args.some((arg) => typeof arg === 'string' && arg.startsWith('agent-relay-claim:') && arg.endsWith(commandId))) {
+      spy.mockRestore();
+      reach();
+      await gate;
+    }
+    return evalScript(...args);
+  }) as never);
+  return { reached, go };
+}
+
+describe('two restart schedules, the older one relayed and the newer one sent on the owner', () => {
+  it('the newer one is not written while the older one is still in the relay', async () => {
+    const partner = await createPartner({});
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    const { id: deviceId } = await insertDevice(org.id, site.id);
+    const [device] = await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, deviceId)).returning();
+    const agentId = device!.agentId!;
+    await B.worker.initializeAgentCommandRelayWorker();
+    const received = socketOnB(agentId);
+    await B.presence.setAgentPresence(agentId, { instanceId: B.id, connectionToken: 'tok-b' });
+
+    const [older] = await getTestDb().insert(deviceCommands).values({ deviceId, type: 'schedule_reboot', payload: { delayMinutes: 5 } }).returning();
+    const claimed = await dbA.withSystemDbAccessContext(() => commandDispatchA.claimPendingCommandForDelivery(older!.id));
+    expect(claimed.status).toBe('claimed');
+    const consumer = holdRelayClaim(older!.id);
+    const relayed = relayA.dispatchCommandToAgent(agentId, { id: older!.id, type: 'schedule_reboot', payload: {} }, { forceRelay: true });
+    await consumer.reached; // B has the job and has not written it yet
+
+    const newer = await B.db.withSystemDbAccessContext(() => B.dispatch.dispatchDeviceCommand({
+      deviceId, type: 'schedule_reboot', payload: { delayMinutes: 60 }, deferDelivery: true,
+    }));
+    if (!newer.ok) throw new Error(newer.error);
+    const delivered = await newer.deliver!();
+    consumer.go();
+    await expect(relayed).resolves.toEqual({ status: 'sent', via: 'relay' });
+
+    expect(received).toEqual([older!.id]);
+    expect(delivered).toMatchObject({ ok: true, delivery: 'queued_live' });
     B.ws.disconnectAgent(agentId);
   }, 20_000);
 });

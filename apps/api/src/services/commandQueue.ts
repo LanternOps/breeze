@@ -24,7 +24,7 @@ import {
   claimPendingCommandForDelivery,
   releaseClaimedCommandDelivery,
 } from './commandDispatch';
-import { mustStillWaitBehindOlder, mustWaitBehindOlder } from './commandOrderCheck';
+import { mustWaitBehindOlder } from './commandOrderCheck';
 import { refreshClaimedPayloadForPush } from './commandDelivery';
 import { cancelledCommandError } from './commandCancelMessage';
 import { BACKUP_WRITE_CREDENTIAL_COMMAND_TYPES } from './backupCommandCredentials';
@@ -2075,7 +2075,7 @@ function onceOlderHasEnded(
     const now = Date.now();
     if (now < nextLookAt || now > lastLookAt) return;
     nextLookAt = now + OLDER_COMMAND_RECHECK_MS;
-    if (await mustStillWaitBehindOlder(command) || Date.now() > lastLookAt) return;
+    if (await mustWaitBehindOlder(command) || Date.now() > lastLookAt) return;
     nextLookAt = Infinity;
     await push();
   };
