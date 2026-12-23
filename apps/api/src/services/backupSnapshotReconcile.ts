@@ -254,6 +254,7 @@ type ClaimingJob = {
   configId: string | null;
   status: string;
   createdAt: Date | null;
+  firstClaimAt: Date | null;
   // D18 W01 review fix: needed to detect a job the late-result fence
   // (backupResultPersistence.ts) already rejected.
   errorLog: string | null;
@@ -599,6 +600,7 @@ async function loadClaimsAndSharing(params: {
             configId: row.configId ?? null,
             status: row.status,
             createdAt: row.createdAt ?? null,
+            firstClaimAt: row.createdAt ?? null,
             errorLog: row.errorLog ?? null,
           };
           if (claim.orgId !== orgId) {
@@ -613,6 +615,15 @@ async function loadClaimsAndSharing(params: {
           const existingHolds = !!existing && holder(row.snapshotId, existing.jobId);
           if (!existing || (claimHolds && !existingHolds) || (claimHolds === existingHolds && outranks(claim, existing))) {
             jobs.set(row.snapshotId, claim);
+          }
+        }
+        // A journal resume may have inherited an already written manifest.
+        // Keep the winning job, but date the id from its first matching claim.
+        for (const row of jobRows) {
+          const winner = row.snapshotId && jobs.get(row.snapshotId);
+          if (winner && row.orgId === winner.orgId && row.deviceId === winner.deviceId &&
+              row.configId === winner.configId && row.createdAt && (!winner.firstClaimAt || row.createdAt < winner.firstClaimAt)) {
+            winner.firstClaimAt = row.createdAt;
           }
         }
       }
@@ -696,6 +707,12 @@ async function loadUnattributedJobs(params: {
   return rows.filter((row) => !claimedJobIds.has(row.id));
 }
 
+// Apply the same clock allowance to explicit snapshot IDs and time matches.
+// Some storage listings do not include a last-modified time.
+function predatesJob(writtenAt: Date | null, createdAt: Date | null): boolean {
+  return !!writtenAt && !!createdAt && writtenAt.getTime() < createdAt.getTime() - RECONCILE_TIME_WINDOW_SKEW_MS;
+}
+
 /**
  * True when `writtenAt` falls inside the job's run window (both ends widened
  * by RECONCILE_TIME_WINDOW_SKEW_MS). The manifest is uploaded LAST, so its
@@ -703,7 +720,7 @@ async function loadUnattributedJobs(params: {
  */
 function jobCoversWriteTime(job: AdoptableJob, writtenAt: Date, now: Date): boolean {
   const start = job.startedAt ?? job.createdAt;
-  if (!start) {
+  if (!start || predatesJob(writtenAt, job.createdAt)) {
     return false;
   }
   // An open-ended (still `running`) window is capped so an old hung job cannot
@@ -1147,7 +1164,8 @@ export async function reconcileOrphanedBackupSnapshots(params: {
         skip('late-result-fenced');
         continue;
       }
-      if (allowedDeviceIdSet && !allowedDeviceIdSet.has(claimingJob.deviceId)) {
+      if ((allowedDeviceIdSet && !allowedDeviceIdSet.has(claimingJob.deviceId)) ||
+          predatesJob(writtenAt, claimingJob.firstClaimAt)) {
         skip('no-matching-job');
         continue;
       }

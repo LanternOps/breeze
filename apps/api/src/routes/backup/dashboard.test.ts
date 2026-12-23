@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { dashboardRoutes } from './dashboard';
+import { dashboardRoutes, withLargeBackupAttention } from './dashboard';
 import type { SQL } from 'drizzle-orm';
 import { backupDestinationObservation } from '../../services/connectionHealth/sources/backupDestination';
 
@@ -122,7 +122,9 @@ const getProviderCoverageMock = vi.fn(async () => new Map());
 const getFirstPartyCoverageMock = vi.fn(async () => new Map());
 const getProviderAttentionItemsMock = vi.fn((..._args: unknown[]) => Promise.resolve([] as unknown[]));
 
+const getLargeBackupAttentionMock = vi.fn((..._args: unknown[]) => Promise.resolve([] as unknown[]));
 vi.mock('../../services/backupHealthReadModel', () => ({
+  getLargeBackupAttention: (...a: unknown[]) => getLargeBackupAttentionMock(...(a as [])),
   getProviderCoverageForDevices: (...a: unknown[]) => getProviderCoverageMock(...(a as [])),
   getFirstPartyCoverageForDevices: (...a: unknown[]) => getFirstPartyCoverageMock(...(a as [])),
   getProviderAttentionItems: (...a: unknown[]) => getProviderAttentionItemsMock(...(a as [])),
@@ -665,6 +667,16 @@ describe('backup dashboard routes', () => {
       expect(data).toMatchObject({ attentionTotal: 29, attentionTotalIsMinimum: false });
     });
 
+    it('counts a large backup in parts once, also when its failed item is past the cap (#14633)', async () => {
+      const large = (deviceId: string) => ({ deviceId, name: deviceId, severity: 'warning', stalled: false });
+      getLargeBackupAttentionMock.mockResolvedValueOnce([large('m24'), large('no-failure')]);
+      const data = await dashboardWith(Array.from({ length: 25 }, (_, n) =>
+        row({ deviceId: `m${n}`, completedAt: new Date(Date.now() - 1000 * n), createdAt: new Date(Date.now() - 1000 * n) })));
+      expect(data.attentionItems).toHaveLength(20);
+      // 25 failing devices, their destination, and the one device without a failed backup.
+      expect(data).toMatchObject({ attentionTotal: 27, attentionTotalIsMinimum: false });
+    });
+
     it('does not blame the destination for Breeze API refusals or ended sessions', async () => {
       const data = await dashboardWith([
         row({ deviceId: 'd1', errorLog: 'storage session: mint refused with status 403' }),
@@ -1165,6 +1177,28 @@ describe('backup dashboard routes', () => {
         ...overrides,
       };
     }
+
+    it('counts an ordinary completion while a later series is open', async () => {
+      const protectedAt = new Date('2026-02-02T00:00:00Z');
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A, protectedAt }]))
+        .mockReturnValueOnce(chainMock([makeJob()]));
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data.lastSuccessAt).toBe(makeJob().completedAt.toISOString());
+    });
+
+    it('keeps the final part in history without counting it before promotion', async () => {
+      mockStatusQueries(makeJob({unpromotedPart: true}));
+      const {data} = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data.lastJob.id).toBe('job-vss');
+      expect(data.lastSuccessAt).toBeNull();
+    });
+
+    it('identifies a later part in both device job summaries', async () => {
+      mockStatusQueries(makeJob({status: 'checkpointed', laterSeries: true}));
+      const {data} = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data).toMatchObject({lastJob: {laterSeries: true}, lastFinishedJob: {laterSeries: true}});
+    });
 
     it('labels a terminal checkpoint without advancing last success', async () => {
       mockStatusQueries(makeJob({ status: 'checkpointed' }));
@@ -1774,6 +1808,28 @@ describe('backup dashboard routes', () => {
       await app.request('/backup/dashboard');
 
       expect(getProviderAttentionItemsMock.mock.calls[0]![1]).toMatchObject({ allowedDeviceIds: [DEVICE_ID] });
+    });
+
+    it('lists a large backup in parts under the caller\'s sites, and says when that read failed (#14633)', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+      getLargeBackupAttentionMock.mockResolvedValueOnce([{ deviceId: DEVICE_ID, name: 'FILES-01', severity: 'critical', stalled: true }]);
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(getLargeBackupAttentionMock.mock.calls.at(-1)).toEqual([ORG_ID, { allowedDeviceIds: [DEVICE_ID] }]);
+      expect(data.attentionItems).toMatchObject([{ id: `backup-parts-${DEVICE_ID}`, kind: 'large_backup_in_parts',
+        deviceName: 'FILES-01', severity: 'critical', stalled: true }]);
+
+      getLargeBackupAttentionMock.mockRejectedValueOnce(new Error('boom'));
+      expect((await (await app.request('/backup/dashboard')).json()).data.attentionError).toBe(true);
+    });
+
+    it('raises the item of a device that already failed instead of listing it twice (#14633)', () => {
+      const failing = { id: `backup-failing-${DEVICE_ID}`, title: 'latest backup failed', description: '', severity: 'warning' as const };
+      const large = { deviceId: DEVICE_ID, name: 'FILES-01', stalled: false };
+      expect(withLargeBackupAttention([failing], [{ ...large, severity: 'critical' }])).toEqual([{ ...failing, severity: 'critical' }]);
+      const critical = { ...failing, severity: 'critical' as const };
+      expect(withLargeBackupAttention([critical], [{ ...large, severity: 'warning' }])).toEqual([critical]);
     });
 
     it('survives a read-model failure without 500ing the dashboard', async () => {

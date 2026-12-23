@@ -123,3 +123,17 @@ export async function markDeliveryQueueFailed(deliveryId: string, errorCode: str
     .set({ status: 'failed', errorCode, updatedAt: new Date() })
     .where(transitionWhere('failed', eq(endpointMessageDeliveries.id, deliveryId))));
 }
+
+/**
+ * How the withdrawal of a message retracted while it was being sent went on. The
+ * delivery already reads `retracted`; this ties it to the retract command that
+ * has to confirm it, or marks that none could be queued.
+ */
+export async function recordMidSendWithdrawal(
+  deliveryId: string,
+  outcome: { retractCommandId: string } | { errorCode: 'retract_failed' },
+): Promise<void> {
+  await inSystem(() => db.update(endpointMessageDeliveries)
+    .set({ ...outcome, updatedAt: new Date() })
+    .where(and(eq(endpointMessageDeliveries.id, deliveryId), eq(endpointMessageDeliveries.status, 'retracted'))));
+}

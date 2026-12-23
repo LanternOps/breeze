@@ -16,7 +16,11 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     ok,
     status,
     statusText: ok ? 'OK' : 'ERROR',
-    json: vi.fn().mockResolvedValue(payload)
+    // The server sends totals with every answer.
+    json: vi.fn().mockResolvedValue({
+      stats: { totalSessions: 0, totalDurationSeconds: 0, avgDurationSeconds: 0, totalBytesTransferred: null },
+      ...(payload as object)
+    })
   }) as unknown as Response;
 
 describe('SessionHistory filter selects accessible name (#7156)', () => {
@@ -24,12 +28,11 @@ describe('SessionHistory filter selects accessible name (#7156)', () => {
     vi.clearAllMocks();
   });
 
-  it('gives the type/user/date filter selects a real accessible name', async () => {
+  it('gives the type and date filter selects a real accessible name', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ data: [], pagination: { page: 1, limit: 100, total: 0 } }));
     render(<SessionHistory />);
 
     expect(await screen.findByRole('combobox', { name: 'Session type' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'User' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Date range' })).toBeInTheDocument();
   });
 });
@@ -65,7 +68,7 @@ describe('SessionHistory', () => {
     render(<SessionHistory />);
 
     await waitFor(() => {
-      expect(fetchWithAuthMock).toHaveBeenCalledWith('/remote/sessions/history?limit=100');
+      expect(fetchWithAuthMock).toHaveBeenCalledWith('/remote/sessions/history?limit=25&page=1');
     });
 
     expect(await screen.findByText('host-1')).toBeTruthy();
@@ -213,7 +216,7 @@ describe('SessionHistory end reason (#10190)', () => {
     expect(onViewDetails).not.toHaveBeenCalled();
   });
 
-  it('shows the device display name, and the search matches it as well as the hostname (#14589)', async () => {
+  it('shows the device display name (#14589)', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(
       makeJsonResponse({
         data: [
@@ -228,15 +231,6 @@ describe('SessionHistory end reason (#10190)', () => {
     expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', `/devices/${base.deviceId}`);
     expect(screen.getByRole('link', { name: 'host-plain' })).toBeInTheDocument();
     expect(screen.getByText('host-named')).toHaveAttribute('title', 'host-named');
-
-    const search = screen.getByRole('searchbox');
-    fireEvent.change(search, { target: { value: 'front desk' } });
-    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'host-plain' })).toBeNull();
-
-    fireEvent.change(search, { target: { value: 'host-named' } });
-    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'host-plain' })).toBeNull();
   });
 
   it('normalizeRemoteSession maps errorMessage, defaulting to null', () => {

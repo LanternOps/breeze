@@ -384,6 +384,24 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     expect(deleteBackupObjectKeysMock).not.toHaveBeenCalled();
   });
 
+  it('rechecks the original complete base after locking the candidate and before retirement', async () => {
+    const row = { id: 'base', snapshotId: 'original', deviceId: 'device-1', configId: 'config-1',
+      storageIdentity: 'storage', keyLayout: 'legacy_flat', backupType: 'file' };
+    selectQueue.push([row], groupWith(row), [{ ...row, orgId: 'org-1', expiresAt: new Date(0) }], RESTORABLE_READ, []);
+    mockDb.execute.mockImplementation(async (...args: unknown[]) => {
+      const query = new PgDialect().sqlToQuery(args[0] as Parameters<PgDialect['sqlToQuery']>[0]);
+      if (!query.sql.includes('seed_ordinal')) return [];
+      expect(query.params).toContain(row.id);
+      expect(query.sql).toContain('series.closed_at is not null');
+      expect(query.sql).toMatch(/for share.*skip locked/i);
+      return [{ protectedAt: new Date() }];
+    });
+    try {
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ skippedPinned: 1, deleted: 0 });
+      expect(insertedRows).toEqual([]);
+    } finally { mockDb.execute.mockReset(); }
+  });
+
   it('skips a row pinned by an in-flight backup_jobs base pin and counts it as skippedPinned (no retirement written)', async () => {
     selectQueue.push([
       { id: 'snap-pinned', snapshotId: 'snap-pinned-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' },
@@ -802,6 +820,31 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
   const checkpoint = (extra: Record<string, unknown> = {}) => expiredRow('old', {
     orgId: 'org-1', coverageKind: 'seed_checkpoint', seedSeriesId: 'series', seedOrdinal: 1, jobId: 'job',
     seedPromotedAt: new Date(), captureEndedAt: new Date(), fileIndexStatus: 'complete', ...extra,
+  });
+
+  it('includes final parts without expiry and keeps a retired part out of successful history', async () => {
+    const row = checkpoint({coverageKind: 'selection_complete', seedOrdinal: 2, seedPromotedAt: null,
+      jobStatus: 'completed', expiresAt: null});
+    const initialUpdates = updateCalls.length;
+    const enumeration = chainable([row]);
+    const where = vi.fn((_condition: Parameters<PgDialect['sqlToQuery']>[0]) => enumeration);
+    enumeration.where = where;
+    mockDb.select.mockReturnValueOnce(enumeration);
+    selectQueue.push([], [row], [{base: 'ordinary', pending: null, closedAt: new Date(), laterSeries: true}]);
+    const result = await cleanupExpiredSnapshots('org-1');
+    const query = new PgDialect().sqlToQuery(where.mock.calls[0]![0]);
+    expect(query.params).toContain('selection_complete');
+    expect(result.deleted).toBe(1);
+    expect(updateCalls.slice(initialUpdates).map(call => call.payload)).toContainEqual(expect.objectContaining({status: 'checkpointed'}));
+  });
+
+  it('keeps the job of a promoted final part completed when it expires like any backup', async () => {
+    const row = checkpoint({coverageKind: 'selection_complete', seedOrdinal: 2, seedPromotedAt: new Date(),
+      jobStatus: 'completed', expiresAt: new Date(0)});
+    const initialUpdates = updateCalls.length;
+    selectQueue.push([row], groupWith(row), [row], RESTORABLE_READ);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({deleted: 1});
+    expect(updateCalls.slice(initialUpdates).map(call => call.payload)).not.toContainEqual(expect.objectContaining({status: 'checkpointed'}));
   });
 
   it.each(['pending', 'mismatch', 'failed integrity', 'bad root', 'verified'])(

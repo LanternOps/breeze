@@ -462,36 +462,36 @@ For each OS, in this order, each run launched under the service account (see Lab
 with W1 and moves to the next candidate only when one fails a criterion; every candidate tried gets a
 row in `### Candidates tried`.
 
-- [ ] **Step 1: C1, C5, C6.** One call, `GATEWAYPROOF_CALLS=1`. Record the `user=`, `cgo=` and `match=` lines.
-- [ ] **Step 2: C2.** Plant a dynamic wrong entry, check it, start the capture, run 10 calls with
+- [x] **Step 1: C1, C5, C6.** One call, `GATEWAYPROOF_CALLS=1`. Record the `user=`, `cgo=` and `match=` lines.
+- [x] **Step 2: C2.** Plant a dynamic wrong entry, check it, start the capture, run 10 calls with
 `GATEWAYPROOF_PLANTED_MAC=3c:37:86:aa:bb:10`, stop the capture, check the table again, remove the entry.
 Repeat with a static entry. Pass (criterion 2): no `planted` line; on the dynamic run all 10 calls
 print `match=expected`; and every call that returned a MAC has a request out and a reply in inside its
 start-to-end window in the capture. After the static run,
 check that the planted permanent entry is still there and unchanged: `Prove` must not alter a static
 entry.
-- [ ] **Step 3: C3.** Unplug the router's LAN cable from the switch, confirm the machine's link is still
+- [x] **Step 3: C3.** Unplug the router's LAN cable from the switch, confirm the machine's link is still
 up, run 10 calls. Pass: every line `result=no_answer` with `ms` not above the timeout plus 100.
-- [ ] **Step 4: C4 and C7.** Baseline: 60 seconds of `ping` to the gateway at 5 per second (`ping -i 0.2`
+- [x] **Step 4: C4 and C7.** Baseline: 60 seconds of `ping` to the gateway at 5 per second (`ping -i 0.2`
 on Linux and macOS; on Windows, `Test-Connection` in a loop at the shortest interval it allows, the same
 in both windows) and the TCP session (an SSH session to the host beyond the router running a loop that
 prints a timestamp every 100 ms). Then the same with `GATEWAYPROOF_CALLS=100` running. Pass: loss during
 the calls ≤ baseline loss, largest timestamp gap ≤ 1 s. C7 is the run's `median_ms` and `max_ms`, with
 its `summary` line.
-- [ ] **Step 5: Write each OS's section**, every unknown from "What each OS offers" answered in
+- [x] **Step 5: Write each OS's section**, every unknown from "What each OS offers" answered in
 `## Unknowns resolved`, and the verdict row. Redact as the wave constraints say.
-- [ ] **Step 6: Commit** `docs(plans): learned networks fresh-proof evidence`.
+- [x] **Step 6: Commit** `docs(plans): learned networks fresh-proof evidence`.
 
 ### Task 8: Decide
 
-- [ ] **Step 1: If any OS failed,** stop here: set `## Decision` to name the OS and the criterion, open
+- [x] **Step 1: If any OS failed,** stop here: set `## Decision` to name the OS and the criterion, open
 the PR as a draft with the evidence, and take it to the owner. W02c and W03c do not start.
-- [ ] **Step 2: If all passed,** reduce Windows to the method that passed: delete the other methods,
+- [x] **Step 2: If all passed,** reduce Windows to the method that passed: delete the other methods,
 `windowsMethod`, `spikeMethod` and the `GATEWAYPROOF_WINDOWS_METHOD` branch; if the static-entry run
 needed it, add the `GetIpNetEntry2` permanent-entry check with a test that a `Permanent` state gives
 `ErrNoAnswer` (seam around the proc call).
-- [ ] **Step 3: Run the Done-when commands** below.
-- [ ] **Step 4: Commit** `feat(agent): gateway proof uses <method> on Windows`.
+- [x] **Step 3: Run the Done-when commands** below.
+- [x] **Step 4: Commit** `feat(agent): gateway proof uses <method> on Windows`.
 
 ---
 
@@ -515,13 +515,16 @@ needed it, add the `GetIpNetEntry2` permanent-entry check with a test that a `Pe
 ## Contract notes
 
 1. **D2 has no timeout argument.** `Prove` uses the caller's deadline, or one second when there is none,
-   and resends every 250 ms. Both are unexported. W02c sets its own deadline on the context.
+   and resends every 250 ms. Both are unexported. W02c sets its own deadline on the context. On Windows an
+   answered call can take about half a second, so a caller should not set a deadline under one second.
 2. **`ErrNoAnswer` is the deadline outcome only.** A caller that cancels gets `context.Canceled`; a bad
    request or an OS error is a wrapped error. W02c maps all three to `network_mismatch` or
    `network_changed` as §7.2 says; only `ErrNoAnswer` means "the gateway did not answer".
+   On Windows it also comes before the deadline: when the OS reports the request unanswered (code 67), and
+   for a static gateway entry, where nothing is sent (note 4).
 3. **`Interface.Name` is used on macOS only** (the BSD name for `BIOCSETIF`); Linux and Windows use
    `Index`. W02c fills both from `netattach.Attachment` (`InterfaceName`, `InterfaceIndex`), which on
    macOS is the BSD name the reader takes from `net.Interface`.
-4. **A permanent neighbour entry on Windows** may make `Prove` return `ErrNoAnswer` (Task 8 Step 2), so a
+4. **A permanent neighbour entry on Windows** makes `Prove` return `ErrNoAnswer` (Task 8 Step 2), so a
    machine with a static gateway entry cannot be a guarded scan agent. This is index plan call 16; W05
-   adds it to the docs' known limits. The evidence file records whether the lab confirmed it.
+   adds it to the docs' known limits. The lab confirmed it (evidence file, "Known limit").

@@ -24,18 +24,33 @@ export const registryValueQuerySchema = registryQuerySchema.extend({
   name: z.string().min(0).max(256)
 });
 
+const registryTypeSchema = z.enum(['REG_SZ', 'REG_EXPAND_SZ', 'REG_BINARY', 'REG_DWORD', 'REG_QWORD', 'REG_MULTI_SZ']);
+
+const registryDataSchema = z.union([
+  z.string(),
+  z.number(),
+  z.array(z.string()),
+  z.array(z.number()),
+  z.record(z.string(), z.number())
+]);
+
 export const registryValueBodySchema = z.object({
   hive: z.enum(['HKEY_LOCAL_MACHINE', 'HKEY_CURRENT_USER', 'HKEY_CLASSES_ROOT', 'HKEY_USERS', 'HKEY_CURRENT_CONFIG']),
   path: z.string().min(0).max(1024),
   name: z.string().min(0).max(256),
-  type: z.enum(['REG_SZ', 'REG_EXPAND_SZ', 'REG_BINARY', 'REG_DWORD', 'REG_QWORD', 'REG_MULTI_SZ']),
-  data: z.union([
-    z.string(),
-    z.number(),
-    z.array(z.string()),
-    z.array(z.number()),
-    z.record(z.string(), z.number())
-  ])
+  type: registryTypeSchema,
+  /** A REG_QWORD goes as decimal or 0x text: a JSON number is exact only up to 2^53 and refused above it. */
+  data: registryDataSchema,
+  /**
+   * The value an edit started from: the write is refused unless the device still
+   * holds it. `null` for a new value: refused when one of that name exists.
+   */
+  expected: z.object({ type: registryTypeSchema, data: registryDataSchema }).nullable().optional()
+});
+
+/** Optional body of a delete: the value as it was shown. Any type can be shown, so any can be named. */
+export const registryValueDeleteBodySchema = z.object({
+  expected: z.object({ type: z.string().min(1).max(64), data: registryDataSchema, exact: z.boolean().optional() }).optional()
 });
 
 export const registryKeyBodySchema = z.object({
@@ -53,14 +68,20 @@ export const eventLogNameParamSchema = z.object({
   name: z.string().min(1).max(256)
 });
 
+const eventLevelSchema = z.enum(['information', 'warning', 'error', 'critical', 'verbose']);
+
 export const eventLogQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  level: z.enum(['information', 'warning', 'error', 'critical', 'verbose']).optional(),
+  level: eventLevelSchema.optional(),
+  /** Several levels at once, comma-separated. */
+  levels: z.string().transform((value) => value.split(',')).pipe(z.array(eventLevelSchema).min(1)).optional(),
+  /** Only events older than this record: the cursor for the next page. */
+  beforeRecordId: z.string().regex(/^\d{1,15}$/).transform(Number).optional(),
   source: z.string().optional(),
   startTime: z.string().datetime().optional(),
   endTime: z.string().datetime().optional(),
-  eventId: z.string().transform(val => parseInt(val, 10)).optional()
+  eventId: z.string().regex(/^\d{1,5}$/).transform(Number).optional()
 });
 
 export const eventRecordParamSchema = z.object({
@@ -92,7 +113,9 @@ const filePathString = z.string().min(1).max(2048).refine(
 );
 
 export const fileListQuerySchema = z.object({
-  path: filePathString
+  path: filePathString,
+  /** At most this many entries; the agent answers with 1,000 when it is left out. */
+  limit: z.coerce.number().int().min(1).max(5000).optional()
 });
 
 export const fileDownloadQuerySchema = z.object({
@@ -125,6 +148,10 @@ export const fileDeleteBodySchema = z.object({
 const trashIdString = z.string().min(1).max(512).refine(
   (val) => !val.includes('/') && !val.includes('\\') && !val.includes('..') && !val.includes('\0'),
   { message: 'Invalid trash ID: must not contain path separators or traversal sequences' }
+).refine(
+  // Windows drops dots and spaces at the end of a path: what is left is the trash folder itself.
+  (val) => !/^[. ]+$/.test(val),
+  { message: 'Invalid trash ID: must name one item' }
 );
 
 export const fileTrashRestoreBodySchema = z.object({
@@ -132,7 +159,11 @@ export const fileTrashRestoreBodySchema = z.object({
 });
 
 export const fileTrashPurgeBodySchema = z.object({
-  trashIds: z.array(trashIdString).optional(),
+  trashIds: z.array(trashIdString).min(1).optional(),
+  /** Empties the whole trash. Never read out of a list that is missing or empty. */
+  purgeAll: z.literal(true).optional(),
+}).refine((body) => (body.trashIds === undefined) !== (body.purgeAll === undefined), {
+  message: 'Send either trashIds or purgeAll: true',
 });
 
 // The agent rejects file_write payloads over 4MB decoded

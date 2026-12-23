@@ -2964,11 +2964,22 @@ jobs:
       # tests replace an existing file; TestReadHardwareInterfaces_Live and
       # TestCurrent_Live read the runner's real tables. It stays cgo-free and
       # does not depend on remote/desktop.
+      #
+      # ./internal/gatewayproof (#12369 W02b) carries windows-tagged tests that
+      # run nowhere else: that the ResolveIpNetEntry2, GetIpNetEntry2 and
+      # DeleteIpNetEntry2 exports resolve on the runner, that a missing export
+      # is an error, the SOCKADDR_INET bytes the calls are given, that a row is
+      # newly allocated each time, and that a rejected request reaches no
+      # iphlpapi call (the MIB_IPNET_ROW2 layout is also asserted at compile
+      # time). None of them sends a frame; TestProve_Lab skips unless
+      # GATEWAYPROOF_LAB=1. Verified with GOOS=windows GOARCH=amd64
+      # CGO_ENABLED=0: it vets, its test binary compiles, and its dependency
+      # graph has no remote/desktop and no cgo.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog ./internal/netattach
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog ./internal/netattach ./internal/gatewayproof
 
       # See the same step in test-agent: these tests exist only under the tag.
       - name: Run Windows command store fault-point tests (must not skip)
@@ -3488,6 +3499,26 @@ jobs:
           foreach ($must in $required) {
             if (-not ($out | Select-String -SimpleMatch "--- PASS: $must ")) { throw "$must did not PASS" }
           }
+
+      # File copy and move across junctions and 8.3 short names: a folder must
+      # not be copied into itself through a junction, and a short name must not
+      # replace another file. They run by name for the same reason as the step
+      # above, which also switches short names on for the temp volume. The tests
+      # skip where no junction can be made; here one can, so a skip fails.
+      - name: Run Windows folder copy tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/remote/tools -run '^TestFolder(Junction|ShortName)' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the folder copy tests SKIPPED" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 5) { throw "expected exactly 5 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # sd_windows.go/winpriv_windows.go are the HiveNightmare-class fix
       # (CVE-2021-36934) this wave depends on: a rebuilt C:\ with no

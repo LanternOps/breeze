@@ -540,7 +540,9 @@ it.each(['fit', 'decline', 'adopted'])('preserves a %s retry until late verifica
     : await publish(kind === 'fit' ? fit : ordinary);
   expect(outcome.snapshotDbId).toBeTruthy();
   await getTestDb().update(backupSeedSeries).set({pendingSince: new Date(0)}).where(eq(backupSeedSeries.id, id));
+  const expired = Date.now();
   await settlePendingSeedSnapshot(id, outcome.snapshotDbId!, 'monitor');
+  expect(+(await series(t))[0]!.nextEligibleAt!).toBeGreaterThanOrEqual(expired + 86_400_000);
   expect(await series(t)).toMatchObject([{pendingSnapshotDbId: null, closedAt: null}]);
   expect(await snapshots(t.jobId)).toMatchObject([{seedDroppedAt: null}]);
   expect(await job(t.jobId)).toMatchObject({status: 'completed'});
@@ -578,4 +580,55 @@ it.each([false, true])('finishes skipped ordinary runs without publishing (retry
     expect(rows).toMatchObject([{closedAt: null, pendingSnapshotDbId: null, hold: null}]);
     expect(rows[0]!.nextEligibleAt!.getTime()).toBeGreaterThan(now + 300_000);
   }
+});
+
+it.each(['fit', 'decline', 'adopted', 'checkpoint'])('handles a %s after an ordinary verification closed the retry series', async kind => {
+  const t = await trial();
+  const other = await dispatch(t);
+  await unstamp(t.jobId);
+  const id = await openSeries(t);
+  const complete = await other({});
+  const retry = await dispatch(t, await next(t), id);
+  await finish(complete.snapshotDbId!, 'verified');
+  expect(await series(t)).toMatchObject([{closeReason: 'selection_complete'}]);
+  if (kind === 'adopted') await getTestDb().update(backupJobs).set({status: 'failed'}).where(eq(backupJobs.id, retry.jobId));
+  const outcome = kind === 'adopted' ? await retry({}, {source: 'reconcile', verified: false})
+    : await retry(kind === 'fit' ? fit : kind === 'decline' ? ordinary : checkpoint);
+  if (kind === 'checkpoint') {
+    expect(outcome.snapshotDbId).toBeNull();
+    expect(await job(retry.jobId)).toMatchObject({status: 'failed'});
+  } else {
+    expect(outcome.snapshotDbId).toBeTruthy();
+    expect(await job(retry.jobId)).toMatchObject({status: 'completed', seedSeriesId: null, seedOrdinal: null});
+    expect(await snapshots(retry.jobId)).toMatchObject([{seedSeriesId: null, coverageKind: null, parentSnapshotId: t.base.id}]);
+  }
+  expect(await series(t)).toMatchObject([{id, baseSnapshotDbId: complete.snapshotDbId, pendingSnapshotDbId: null}]);
+});
+
+it('waits for the next weekly occurrence when verification remains undecided', async () => {
+  const t = await trial();
+  const {configurationPolicies, configPolicyAssignments, configPolicyFeatureLinks, configPolicyBackupSettings} =
+    await import('../../db/schema');
+  const fixture = getTestDb();
+  const [policy] = await fixture.insert(configurationPolicies).values({orgId: t.orgId, name: 'Weekly'}).returning();
+  const [link] = await fixture.insert(configPolicyFeatureLinks).values({
+    configPolicyId: policy!.id, featureType: 'backup',
+  }).returning();
+  const featureLinkId = link!.id;
+  await fixture.insert(configPolicyBackupSettings).values({orgId: t.orgId, featureLinkId, destinationConfigId: t.configId,
+    schedule: {frequency: 'weekly', dayOfWeek: 2, time: '05:35', timezone: 'UTC'}, targets: {paths: ['data']}});
+  await fixture.insert(configPolicyAssignments).values({configPolicyId: policy!.id, level: 'device', targetId: t.deviceId});
+  const id = await openSeries(t);
+  await fixture.update(backupSeedSeries).set({featureLinkId}).where(eq(backupSeedSeries.id, id));
+  await fixture.update(backupJobs).set({featureLinkId}).where(eq(backupJobs.deviceId, t.deviceId));
+  const retry = await dispatch(t, t.jobId, id);
+  const out = await retry(fit);
+  expect(out.snapshotDbId).toBeTruthy();
+  await fixture.update(backupSeedSeries).set({pendingSince: new Date(0)}).where(eq(backupSeedSeries.id, id));
+  const now = Date.now();
+  await settlePendingSeedSnapshot(id, out.snapshotDbId!, 'monitor');
+  const due = (await series(t))[0]!.nextEligibleAt!;
+  expect(+due).toBeGreaterThan(now);
+  expect(due.getUTCDay()).toBe(2);
+  expect(due.toISOString()).toContain('T05:35:00.000Z');
 });

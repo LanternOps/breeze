@@ -802,6 +802,52 @@ describe('remote sessions — site-scope enforcement', () => {
       expect(listWhere).toHaveBeenCalledTimes(1);
     });
 
+    const reads = (condition: unknown, needle: string): boolean => {
+      const seen = new Set<unknown>();
+      const walk = (node: unknown): boolean => {
+        if (typeof node === 'string') return node === needle;
+        if (!node || typeof node !== 'object' || seen.has(node)) return false;
+        seen.add(node);
+        return Object.values(node).some(walk);
+      };
+      return walk(condition);
+    };
+
+    it('searches the device name in the rows and in the totals, with the wildcards of the caller taken as text', async () => {
+      const { statsWhere, listWhere } = rigSessionHistoryUnrestricted([]);
+
+      const res = await app.request(`/remote/sessions/history?search=${encodeURIComponent(' desk_1 ')}`, {
+        headers: { Authorization: 'Bearer t' },
+      });
+
+      expect(res.status).toBe(200);
+      expect(reads(statsWhere.mock.calls[0]![0], '%desk\\_1%')).toBe(true);
+      expect(reads(listWhere.mock.calls[0]![0], '%desk\\_1%')).toBe(true);
+    });
+
+    it('sends the bytes of all sessions that match, and null when no session reported any', async () => {
+      const { statsWhere } = rigSessionHistoryUnrestricted([]);
+      statsWhere.mockResolvedValue([{ count: 250, totalDuration: 90, avgDuration: 45, totalBytes: '9007199' }]);
+      const get = async () => (await app.request('/remote/sessions/history', { headers: { Authorization: 'Bearer t' } })).json();
+      expect((await get()).stats).toEqual({
+        totalSessions: 250, totalDurationSeconds: 90, avgDurationSeconds: 45, totalBytesTransferred: 9007199,
+      });
+
+      rigSessionHistoryUnrestricted([]);
+      expect((await get()).stats.totalBytesTransferred).toBeNull();
+    });
+
+    it.each(['startDate', 'endDate'])('refuses a %s it cannot read with 400', async (name) => {
+      const res = await app.request(`/remote/sessions/history?${name}=soon`, { headers: { Authorization: 'Bearer t' } });
+      expect(res.status).toBe(400);
+    });
+
+    it('reads an empty date as no date', async () => {
+      rigSessionHistoryUnrestricted([]);
+      const res = await app.request('/remote/sessions/history?startDate=&endDate=', { headers: { Authorization: 'Bearer t' } });
+      expect(res.status).toBe(200);
+    });
+
     // #5537 — this is the endpoint SessionHistory.tsx renders, so
     // a pending teardown must reach the wire distinctly from a confirmed end.
     it('serializes terminationPhase on every history row', async () => {
