@@ -129,11 +129,7 @@
         "executeCommand": "Execute Command",
         "deploySoftware": "Deploy Software",
         "stop": "Stop",
-        "haltExecutionOnFirstFailure": "Halt execution on first failure.",
         "continue": "Continue",
-        "skipFailedStepAndContinue": "Skip failed step and continue.",
-        "notify": "Notify",
-        "continueAndSendANotification": "Continue and send a notification.",
         "every5Min": "Every 5 min",
         "everyHour": "Every hour",
         "every6Hours": "Every 6 hours",
@@ -217,7 +213,11 @@
         "errEventDuplicate": "Each event can be used by one trigger only.",
         "errEventUnsupported": "This event is no longer offered. Choose another event.",
         "errTriggerInvalid": "This trigger is not valid.",
-        "errQuietPeriod": "Enter a whole number of minutes from {{min}} to {{max}}."
+        "errQuietPeriod": "Enter a whole number of minutes from {{min}} to {{max}}.",
+        "stopHelp": "If a step cannot be started on a device, the remaining steps do not run on that device.",
+        "continueHelp": "If a step cannot be started on a device, the remaining steps still run on that device.",
+        "stopAndNotify": "Stop and notify",
+        "stopAndNotifyHelp": "If a step cannot be started on a device, the remaining steps do not run on that device, and the channels of this automation’s Send Notification steps are told. Without such a step, nobody is notified."
       },
       "backupTab": {
         "daily": "Daily",

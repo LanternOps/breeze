@@ -129,11 +129,7 @@
         "executeCommand": "Executar comando",
         "deploySoftware": "Implantar software",
         "stop": "Interromper",
-        "haltExecutionOnFirstFailure": "Interromper a execução na primeira falha.",
         "continue": "Continuar",
-        "skipFailedStepAndContinue": "Ignorar a etapa com falha e continuar.",
-        "notify": "Notificar",
-        "continueAndSendANotification": "Continuar e enviar uma notificação.",
         "every5Min": "A cada 5 min",
         "everyHour": "A cada hora",
         "every6Hours": "A cada 6 horas",
@@ -217,7 +213,11 @@
         "errEventDuplicate": "Cada evento só pode ser usado por um gatilho.",
         "errEventUnsupported": "Este evento não é mais oferecido. Escolha outro evento.",
         "errTriggerInvalid": "Este gatilho não é válido.",
-        "errQuietPeriod": "Informe um número inteiro de minutos de {{min}} a {{max}}."
+        "errQuietPeriod": "Informe um número inteiro de minutos de {{min}} a {{max}}.",
+        "stopHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes não serão executadas nesse dispositivo.",
+        "continueHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes ainda serão executadas nesse dispositivo.",
+        "stopAndNotify": "Parar e notificar",
+        "stopAndNotifyHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes não serão executadas nesse dispositivo e os canais das etapas “Enviar notificação” desta automação serão avisados. Sem uma etapa desse tipo, ninguém é notificado."
       },
       "backupTab": {
         "daily": "Diário",

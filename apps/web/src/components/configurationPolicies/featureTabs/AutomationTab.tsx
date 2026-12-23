@@ -106,6 +106,9 @@ const actionTypeOptions: {
     labelKey: "configurationPolicies.featureTabs.automationTab.deploySoftware",
   },
 ];
+// What the server does (executeAutomationActionsInOrder): a step "fails" when it
+// cannot be started on a device. "notify" skips the rest there, as "stop" does,
+// and writes to the channels of the automation's own notification steps.
 const onFailureOptions: {
   value: OnFailure;
   labelKey: string;
@@ -114,17 +117,17 @@ const onFailureOptions: {
   {
     value: "stop",
     labelKey: "configurationPolicies.featureTabs.automationTab.stop",
-    descriptionKey: "configurationPolicies.featureTabs.automationTab.haltExecutionOnFirstFailure",
+    descriptionKey: "configurationPolicies.featureTabs.automationTab.stopHelp",
   },
   {
     value: "continue",
     labelKey: "configurationPolicies.featureTabs.automationTab.continue",
-    descriptionKey: "configurationPolicies.featureTabs.automationTab.skipFailedStepAndContinue",
+    descriptionKey: "configurationPolicies.featureTabs.automationTab.continueHelp",
   },
   {
     value: "notify",
-    labelKey: "configurationPolicies.featureTabs.automationTab.notify",
-    descriptionKey: "configurationPolicies.featureTabs.automationTab.continueAndSendANotification",
+    labelKey: "configurationPolicies.featureTabs.automationTab.stopAndNotify",
+    descriptionKey: "configurationPolicies.featureTabs.automationTab.stopAndNotifyHelp",
   },
 ];
 // The field each action type must carry; mirrors the API's save-time check

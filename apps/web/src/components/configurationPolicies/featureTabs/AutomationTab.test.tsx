@@ -292,6 +292,26 @@ describe('AutomationTab — featurePolicyId payload (#5080)', () => {
   });
 });
 
+describe('AutomationTab — what a failed step does', () => {
+  // The words mirror executeAutomationActionsInOrder on the server: "stop" and
+  // "notify" both skip the rest on that device, only "continue" goes on.
+  it('says for each choice whether the remaining steps run', () => {
+    render(
+      <AutomationTab policyId="policy-1" existingLink={undefined} linkedPolicyId={null} onLinkChanged={vi.fn()} />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /add automation/i })[0]!);
+    const choice = (value: string) =>
+      document.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`)!.closest('label')!.textContent;
+
+    expect(choice('stop')).toMatch(/remaining steps do not run on that device/i);
+    expect(choice('continue')).toMatch(/remaining steps still run on that device/i);
+    expect(choice('notify')).toMatch(/stop and notify/i);
+    expect(choice('notify')).toMatch(/remaining steps do not run on that device/i);
+    expect(choice('notify')).toMatch(/without such a step, nobody is notified/i);
+    expect(choice('notify')).not.toMatch(/continue/i);
+  });
+});
+
 describe('AutomationTab — read-only viewer (#12469)', () => {
   it('a read-only viewer can read an automation\'s actions (#12469)', () => {
     render(

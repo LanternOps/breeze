@@ -129,11 +129,7 @@
         "executeCommand": "Komutu Yürüt",
         "deploySoftware": "Yazılımı Dağıtın",
         "stop": "Durdur",
-        "haltExecutionOnFirstFailure": "İlk başarısızlıkta yürütmeyi durdurun.",
         "continue": "Devam et",
-        "skipFailedStepAndContinue": "Başarısız olan adımı atlayın ve devam edin.",
-        "notify": "Bildir",
-        "continueAndSendANotification": "Devam edin ve bir bildirim gönderin.",
         "every5Min": "Her 5 dakikada bir",
         "everyHour": "Her saat",
         "every6Hours": "Her 6 saatte bir",
@@ -217,7 +213,11 @@
         "errEventDuplicate": "Her etkinlik yalnızca bir tetikleyicide kullanılabilir.",
         "errEventUnsupported": "Bu etkinlik artık sunulmuyor. Başka bir etkinlik seçin.",
         "errTriggerInvalid": "Bu tetikleyici geçerli değil.",
-        "errQuietPeriod": "{{min}} ile {{max}} arasında tam sayı olarak dakika girin."
+        "errQuietPeriod": "{{min}} ile {{max}} arasında tam sayı olarak dakika girin.",
+        "stopHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda çalışmaz.",
+        "continueHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda yine de çalışır.",
+        "stopAndNotify": "Durdur ve bildir",
+        "stopAndNotifyHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda çalışmaz ve bu otomasyonun “Bildirim Gönder” adımlarındaki kanallara haber verilir. Böyle bir adım yoksa kimseye bildirim gönderilmez."
       },
       "backupTab": {
         "daily": "Günlük",

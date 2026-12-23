@@ -129,11 +129,7 @@
         "executeCommand": "Ejecutar comando",
         "deploySoftware": "Implementar software",
         "stop": "Detener",
-        "haltExecutionOnFirstFailure": "Detener la ejecución en el primer fallo.",
         "continue": "Continuar",
-        "skipFailedStepAndContinue": "Omita el paso fallido y continúe.",
-        "notify": "Notificar",
-        "continueAndSendANotification": "Continuar y enviar una notificación.",
         "every5Min": "Cada 5 minutos",
         "everyHour": "Cada hora",
         "every6Hours": "Cada 6 horas",
@@ -217,7 +213,11 @@
         "errEventDuplicate": "Cada evento solo puede usarse en un desencadenador.",
         "errEventUnsupported": "Este evento ya no se ofrece. Elija otro evento.",
         "errTriggerInvalid": "Este desencadenador no es válido.",
-        "errQuietPeriod": "Ingrese un número entero de minutos entre {{min}} y {{max}}."
+        "errQuietPeriod": "Ingrese un número entero de minutos entre {{min}} y {{max}}.",
+        "stopHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes no se ejecutan en ese dispositivo.",
+        "continueHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes se ejecutan igualmente en ese dispositivo.",
+        "stopAndNotify": "Detener y notificar",
+        "stopAndNotifyHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes no se ejecutan en ese dispositivo y se avisa a los canales de los pasos «Enviar notificación» de esta automatización. Sin un paso de ese tipo, no se notifica a nadie."
       },
       "backupTab": {
         "daily": "A diario",

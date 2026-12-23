@@ -64,7 +64,7 @@
       "valueRequired": "Wert ist erforderlich",
       "nameRequired": "Automatisierungsname ist erforderlich",
       "actionRequired": "Es ist mindestens eine Aktion erforderlich",
-      "failureChannelRequired": "„Benachrichtigen und fortfahren“ braucht einen Kanal. Wählen Sie einen aus oder nehmen Sie oben eine andere Option."
+      "failureChannelRequired": "„Stoppen und benachrichtigen“ braucht einen Kanal. Wählen Sie einen aus oder nehmen Sie oben eine andere Option."
     },
     "triggerTypes": {
       "schedule": {
@@ -129,15 +129,15 @@
     "failure": {
       "stop": {
         "label": "Ausführung stoppen",
-        "description": "Stoppen Sie alle verbleibenden Aktionen"
+        "description": "Wenn eine Aktion auf einem Gerät nicht gestartet werden kann, laufen die übrigen Aktionen auf diesem Gerät nicht."
       },
       "continue": {
         "label": "Weiter",
-        "description": "Fahren Sie mit den verbleibenden Aktionen fort"
+        "description": "Wenn eine Aktion auf einem Gerät nicht gestartet werden kann, laufen die übrigen Aktionen auf diesem Gerät trotzdem."
       },
       "notify": {
-        "label": "Benachrichtigen und fortfahren",
-        "description": "Benachrichtigung senden und fortfahren",
+        "label": "Stoppen und benachrichtigen",
+        "description": "Wenn eine Aktion auf einem Gerät nicht gestartet werden kann, laufen die übrigen Aktionen auf diesem Gerät nicht, und der Kanal unten wird informiert.",
         "alsoNotified": "Ebenfalls benachrichtigt:",
         "unknownChannel": "Unbekannter Kanal ({{id}})",
         "removeChannel": "{{name}} nicht mehr benachrichtigen"

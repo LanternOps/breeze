@@ -129,11 +129,7 @@
         "executeCommand": "Befehl ausführen",
         "deploySoftware": "Software bereitstellen",
         "stop": "Stopp",
-        "haltExecutionOnFirstFailure": "Stoppen Sie die Ausführung beim ersten Fehler.",
         "continue": "Weiter",
-        "skipFailedStepAndContinue": "Überspringen Sie den fehlgeschlagenen Schritt und fahren Sie fort.",
-        "notify": "Benachrichtigen",
-        "continueAndSendANotification": "Fahren Sie fort und senden Sie eine Benachrichtigung.",
         "every5Min": "Alle 5 Min",
         "everyHour": "Jede Stunde",
         "every6Hours": "Alle 6 Stunden",
@@ -217,7 +213,11 @@
         "errEventDuplicate": "Jedes Ereignis kann nur von einem Auslöser verwendet werden.",
         "errEventUnsupported": "Dieses Ereignis wird nicht mehr angeboten. Wählen Sie ein anderes Ereignis.",
         "errTriggerInvalid": "Dieser Auslöser ist ungültig.",
-        "errQuietPeriod": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} Minuten ein."
+        "errQuietPeriod": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} Minuten ein.",
+        "stopHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät nicht.",
+        "continueHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät trotzdem.",
+        "stopAndNotify": "Stoppen und benachrichtigen",
+        "stopAndNotifyHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät nicht, und die Kanäle der Schritte „Benachrichtigung senden“ dieser Automatisierung werden informiert. Ohne einen solchen Schritt wird niemand benachrichtigt."
       },
       "backupTab": {
         "daily": "Täglich",

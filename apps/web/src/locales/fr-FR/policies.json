@@ -129,11 +129,7 @@
         "executeCommand": "Exécuter la commande",
         "deploySoftware": "Déployer un logiciel",
         "stop": "Arrêter",
-        "haltExecutionOnFirstFailure": "Arrêtez l’exécution au premier échec.",
         "continue": "Continuer",
-        "skipFailedStepAndContinue": "Ignorer l’étape en échec et continuer.",
-        "notify": "Prévenez",
-        "continueAndSendANotification": "Continuez et envoyez une notification.",
         "every5Min": "Toutes les 5 minutes",
         "everyHour": "Toutes les heures",
         "every6Hours": "Toutes les 6 heures",
@@ -217,7 +213,11 @@
         "errEventDuplicate": "Chaque événement ne peut être utilisé que par un seul déclencheur.",
         "errEventUnsupported": "Cet événement n’est plus proposé. Choisissez un autre événement.",
         "errTriggerInvalid": "Ce déclencheur n’est pas valide.",
-        "errQuietPeriod": "Saisissez un nombre entier de minutes entre {{min}} et {{max}}."
+        "errQuietPeriod": "Saisissez un nombre entier de minutes entre {{min}} et {{max}}.",
+        "stopHelp": "Si une étape ne peut pas être lancée sur un appareil, les étapes restantes ne s’exécutent pas sur cet appareil.",
+        "continueHelp": "Si une étape ne peut pas être lancée sur un appareil, les étapes restantes s’exécutent quand même sur cet appareil.",
+        "stopAndNotify": "Arrêter et notifier",
+        "stopAndNotifyHelp": "Si une étape ne peut pas être lancée sur un appareil, les étapes restantes ne s’exécutent pas sur cet appareil et les canaux des étapes « Envoyer une notification » de cette automatisation sont avertis. Sans une telle étape, personne n’est averti."
       },
       "backupTab": {
         "daily": "Quotidien",

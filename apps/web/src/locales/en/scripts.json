@@ -64,7 +64,7 @@
       "valueRequired": "Value is required",
       "nameRequired": "Automation name is required",
       "actionRequired": "At least one action is required",
-      "failureChannelRequired": "“Notify & Continue” needs a channel. Choose one, or pick another option above."
+      "failureChannelRequired": "“Stop & Notify” needs a channel. Choose one, or pick another option above."
     },
     "triggerTypes": {
       "schedule": {
@@ -129,15 +129,15 @@
     "failure": {
       "stop": {
         "label": "Stop Execution",
-        "description": "Stop all remaining actions"
+        "description": "If an action cannot be started on a device, the remaining actions do not run on that device."
       },
       "continue": {
         "label": "Continue",
-        "description": "Continue with remaining actions"
+        "description": "If an action cannot be started on a device, the remaining actions still run on that device."
       },
       "notify": {
-        "label": "Notify & Continue",
-        "description": "Send notification and continue",
+        "label": "Stop & Notify",
+        "description": "If an action cannot be started on a device, the remaining actions do not run on that device, and the channel below is told.",
         "alsoNotified": "Also notified:",
         "unknownChannel": "Unknown channel ({{id}})",
         "removeChannel": "Stop notifying {{name}}"
