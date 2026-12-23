@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetailPage from './DeviceDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { executeScript } from '../../services/deviceActions';
+import { navigateTo } from '@/lib/navigation';
+import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -105,6 +107,28 @@ describe('DeviceDetailPage script admission', () => {
     await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledTimes(1));
     const { message } = vi.mocked(showToast).mock.calls[0][0] as { message: string };
     expect(message).not.toContain('brand_new_code');
+  });
+
+  it('says that the result is not known after no answer, and links to the runs', async () => {
+    vi.mocked(executeScript).mockRejectedValue(new UnknownOutcomeError('It is not known whether the script was queued.'));
+    render(<DeviceDetailPage deviceId={DEVICE_ID} />);
+    fireEvent.click(await screen.findByText('Run Script'));
+    fireEvent.click(await screen.findByText('Choose Cleanup'));
+
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledTimes(1));
+    const toast = vi.mocked(showToast).mock.calls[0][0] as { action: { label: string; onClick: () => void } };
+    expect(toast).toMatchObject({ type: 'warning', message: 'It is not known whether the script was queued.', duration: 0 });
+    toast.action.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/scripts/script-1/executions');
+    expect(window.location.hash).toBe('');
+  });
+
+  it('keeps a refusal of the server an error', async () => {
+    vi.mocked(executeScript).mockRejectedValue(new Error('Script not found'));
+    render(<DeviceDetailPage deviceId={DEVICE_ID} />);
+    fireEvent.click(await screen.findByText('Run Script'));
+    fireEvent.click(await screen.findByText('Choose Cleanup'));
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith({ type: 'error', message: 'Script not found' }));
   });
 
   // #4886 — after a successful queue, the operator should land where the
