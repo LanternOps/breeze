@@ -29,10 +29,10 @@ const (
 // SafeInput wraps a platform InputHandler so that one worker goroutine owns
 // every injection for a session (spec §2):
 //
-//   - Windows binds SendInput to the thread's desktop. The platform handler
-//     calls LockOSThread/SetThreadDesktop on whichever goroutine first injects,
-//     and pion delivers each data channel's messages on its own goroutine, so
-//     input, pasted text and offsets used to land on different threads (M5).
+//   - pion delivers each data channel's messages on its own goroutine; one
+//     worker keeps input, pasted text and releases in one order (M5). On
+//     Windows the worker hands each injection to the process's input thread
+//     (inputThread), which all sessions share.
 //   - The macOS handler's drag state has no lock; one goroutine needs none.
 //   - It records what is held and releases it all on ReleaseAll/Close, so a
 //     viewer that vanishes mid-chord cannot leave Shift down on the customer's
