@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeviceGroupFormDialog } from './DeviceGroupFormDialog';
@@ -19,14 +19,35 @@ const mockFetch = vi.mocked(fetchWithAuth);
 const settle = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
 
 const DEVICES = [
-  { id: 'd1', hostname: 'DESKTOP-4F2K9', displayName: 'Front desk PC', osType: 'windows', siteId: 's1', siteName: 'HQ' },
-  { id: 'd2', hostname: 'srv-files', displayName: 'srv-files', osType: 'linux', siteId: 's1', siteName: 'HQ' },
-  { id: 'd3', hostname: 'lab-mac', osType: 'macos', siteId: 's1', siteName: 'HQ' },
+  { id: 'd1', hostname: 'DESKTOP-4F2K9', displayName: 'Front desk PC', osType: 'windows', status: 'online', siteId: 's1', siteName: 'HQ' },
+  { id: 'd2', hostname: 'srv-files', displayName: 'srv-files', osType: 'linux', status: 'online', siteId: 's1', siteName: 'HQ' },
+  { id: 'd3', hostname: 'lab-mac', displayName: null, osType: 'macos', status: 'offline', siteId: 's1', siteName: 'HQ' },
 ];
+type Row = (typeof DEVICES)[number];
+
+const json = (body: unknown, status = 200) =>
+  ({ ok: status >= 200 && status < 300, status, json: async () => body }) as unknown as Response;
+/** One page of `GET /devices/options`. */
+const options = (rows: Row[], page: object = {}) =>
+  json({ data: rows, page: { nextCursor: null, returned: rows.length, total: rows.length, hasMore: false, observedAt: '', ...page } });
+/** One page of `POST /devices/query`. */
+const matches = (rows: Row[]) => json({
+  data: rows.map(({ osType, ...row }) => ({ ...row, rowId: row.id, os: osType, class: 'agent' })),
+  pagination: { page: 1, pageSize: 200, total: rows.length },
+});
+
+let answer: (url: string, init?: RequestInit) => Response | undefined;
+const urls = (path: string) => mockFetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith(path));
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockFetch.mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ data: [], total: 0 }) }) as Response);
+  answer = () => undefined;
+  mockFetch.mockImplementation(async (url, init) => {
+    const own = answer(String(url), init as RequestInit);
+    if (own) return own;
+    if (String(url).startsWith('/devices/options')) return options(DEVICES);
+    return json({ data: [], total: 0 });
+  });
   useAuthStore.setState({
     user: { canManagePartnerWide: true } as never,
     tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'partner-1' }))}.x` } as never,
@@ -39,30 +60,87 @@ beforeEach(() => {
 });
 
 async function openStaticPicker() {
-  render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1" devices={DEVICES} onClose={vi.fn()} onSaved={vi.fn()} />);
+  render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1" onClose={vi.fn()} onSaved={vi.fn()} />);
   await settle();
   await userEvent.click(screen.getByRole('button', { name: /^Static$/i }));
 }
 
+const editGroup = (deviceIds: string[]) => {
+  answer = (url) => url === '/device-groups/g1/devices' ? json({ data: deviceIds.map((deviceId) => ({ deviceId })) }) : undefined;
+  render(<DeviceGroupFormDialog open mode="edit" group={{ id: 'g1', orgId: 'org-1', name: 'Servers', type: 'static', deviceIds }} onClose={vi.fn()} onSaved={vi.fn()} />);
+};
+
 describe('DeviceGroupFormDialog static device picker (#14316)', () => {
   it('lists the display name first with the hostname beside it only where they differ', async () => {
     await openStaticPicker();
-    const front = screen.getByText('Front desk PC').closest('label') as HTMLElement;
+    const front = (await screen.findByText('Front desk PC')).closest('label') as HTMLElement;
     expect(within(front).getByText(/^DESKTOP-4F2K9 · /)).toBeInTheDocument();
     const files = screen.getByText('srv-files').closest('label') as HTMLElement;
     expect(within(files).getAllByText(/srv-files/)).toHaveLength(1);
     expect(screen.getByText('lab-mac')).toBeInTheDocument();
   });
 
-  it('search matches the display name and the hostname', async () => {
+  it('offers the devices of the organization that owns the group', async () => {
     await openStaticPicker();
-    const search = screen.getByRole('searchbox');
-    await userEvent.type(search, 'front desk');
-    expect(screen.getByText('Front desk PC')).toBeInTheDocument();
-    expect(screen.queryByText('srv-files')).not.toBeInTheDocument();
-    await userEvent.clear(search);
-    await userEvent.type(search, 'desktop-4f2k9');
-    expect(screen.getByText('Front desk PC')).toBeInTheDocument();
-    expect(screen.queryByText('lab-mac')).not.toBeInTheDocument();
+    await screen.findByText('lab-mac');
+    expect(new URL(urls('/devices/options')[0]!, 'http://x').searchParams.get('orgId')).toBe('org-1');
+  });
+
+  it('searches names, hostnames and tags on the server', async () => {
+    answer = (url) => url === '/devices/query' ? matches([DEVICES[0]!]) : undefined;
+    await openStaticPicker();
+    await screen.findByText('lab-mac');
+    await userEvent.type(screen.getByRole('searchbox'), 'front');
+    await waitFor(() => expect(screen.queryByText('lab-mac')).not.toBeInTheDocument());
+    expect(await screen.findByText('Front desk PC')).toBeInTheDocument();
+    const body = JSON.stringify(JSON.parse(String((mockFetch.mock.calls.find(([url]) => url === '/devices/query')![1] as RequestInit).body)));
+    for (const field of ['hostname', 'displayName', 'tags']) {
+      expect(body).toContain(JSON.stringify({ field, operator: 'contains', value: 'front' }));
+    }
+  });
+
+  it('says that there are more devices than it lists, and reads the next page', async () => {
+    answer = (url) => !url.startsWith('/devices/options') ? undefined
+      : url.includes('cursor=c2') ? options([DEVICES[2]!], { total: 3 })
+        : options(DEVICES.slice(0, 2), { total: 3, hasMore: true, nextCursor: 'c2' });
+    await openStaticPicker();
+    expect(await screen.findByText('2 of 3 devices listed')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('lab-mac')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
+  it('shows a failed read with Retry instead of an empty list', async () => {
+    let fail = true;
+    answer = (url) => url.startsWith('/devices/options') && fail ? json({ error: 'Database is busy' }, 500) : undefined;
+    await openStaticPicker();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Database is busy');
+    expect(screen.queryByText(/No devices match/)).not.toBeInTheDocument();
+    fail = false;
+    fireEvent.click(screen.getByTestId('group-member-chooser-error-retry'));
+    expect(await screen.findByText('Front desk PC')).toBeInTheDocument();
+  });
+
+  it('asks for the members by id, so one beyond the first page is listed and ticked', async () => {
+    editGroup(['d3']);
+    await waitFor(() => expect(screen.getByText('lab-mac').closest('label')!.querySelector('input')).toBeChecked());
+    expect(urls('/devices/options').at(-1)).toContain('includeIds=d3');
+  });
+
+  it('says so when a member cannot be listed', async () => {
+    editGroup(['d1', 'gone']);
+    expect(await screen.findByTestId('group-member-chooser-unlisted')).toHaveTextContent(/1 selected device/);
+  });
+
+  it('offers Retry when the members of the group cannot be read', async () => {
+    let fail = true;
+    answer = (url) => url !== '/device-groups/g1/devices' ? undefined
+      : fail ? json({ error: 'Database is busy' }, 500) : json({ data: [{ deviceId: 'd1' }] });
+    render(<DeviceGroupFormDialog open mode="edit" group={{ id: 'g1', orgId: 'org-1', name: 'Servers', type: 'static', deviceIds: ['d1'] }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByTestId('group-form-submit')).toBeDisabled();
+    fail = false;
+    fireEvent.click(screen.getByTestId('group-membership-error-retry'));
+    await waitFor(() => expect(screen.getByTestId('group-form-submit')).toBeEnabled());
   });
 });

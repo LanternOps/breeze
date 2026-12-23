@@ -1386,6 +1386,11 @@
     },
     "failedToApplyPolicyToGroups": "Impossible d’appliquer la politique aux groupes",
     "failedToMoveDevice": "Impossible de déplacer l’appareil",
+    "move": {
+      "done": "{{device}} a été déplacé de {{source}} vers {{target}}.",
+      "notKnown": "Aucune réponse n’est arrivée. On ne sait donc pas si {{device}} a été déplacé de {{source}} vers {{target}}. Les groupes ont été relus.",
+      "inBoth": "{{device}} est maintenant dans {{target}} et toujours dans {{source}} : {{reason}}"
+    },
     "loadingGroupMembership": "Chargement des membres du groupe...",
     "failedToLoadGroupMembership": "Impossible de charger les membres du groupe",
     "failedToUpdateGroupMembership": "Impossible de mettre à jour les membres du groupe",
@@ -1412,6 +1417,14 @@
     "devices": "Dispositifs",
     "dragDevicesBetweenGroups": "Dispositifs de traînage entre groupes",
     "dropDevicesHereOrAssignThem": "Laissez tomber les appareils ici ou assignez-les dans l’éditeur de groupes.",
+    "members": {
+      "showing_one": "{{shown}} appareil sur {{count}} affiché.",
+      "showing_other": "{{shown}} appareils sur {{count}} affichés.",
+      "readingRest_one": "{{shown}} appareil sur {{count}} affiché. Lecture du reste…",
+      "readingRest_other": "{{shown}} appareils sur {{count}} affichés. Lecture du reste…",
+      "loadFailed_one": "{{shown}} appareil sur {{count}} affiché. Le reste n’a pas pu être lu.",
+      "loadFailed_other": "{{shown}} appareils sur {{count}} affichés. Le reste n’a pas pu être lu."
+    },
     "createDeviceGroup": "Créer un groupe de périphériques",
     "editDeviceGroup": "Modifier le groupe de périphériques",
     "defineMembershipRulesOrManuallyAssign": "Définir des règles d’appartenance ou assigner manuellement les appareils.",
@@ -5554,6 +5567,15 @@
   "deviceGroupForm": {
     "createdWithSomeDevices": "{{name}} a été créé avec {{added}} appareils sur {{total}}. Modifiez le groupe pour ajouter les autres.",
     "description": "Description (facultative)",
+    "members": {
+      "loading": "Chargement des appareils…",
+      "loadFailed": "Impossible de charger les appareils",
+      "listed_one": "{{shown}} appareil sur {{count}} dans la liste",
+      "listed_other": "{{shown}} appareils sur {{count}} dans la liste",
+      "loadMore": "Charger plus",
+      "unlisted_one": "{{count}} appareil sélectionné n’est pas dans cette liste. Il reste sélectionné.",
+      "unlisted_other": "{{count}} appareils sélectionnés ne sont pas dans cette liste. Ils restent sélectionnés."
+    },
     "partnerRefusedReason": "Non disponible : la règle utilise une condition portant sur une organisation ou un groupe d’appareils, ce qui est impossible pour un groupe à l’échelle du partenaire.",
     "lagHint": "La fenêtre temporelle de cette règle est inférieure à {{minutes}} minutes. Les règles qui dépendent du temps sont réévaluées toutes les {{minutes}} minutes. La mise à jour de l’appartenance au groupe peut donc avoir jusqu’à {{minutes}} minutes de retard.",
     "notSavedTitle": "Non enregistré avec le groupe",

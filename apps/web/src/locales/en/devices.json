@@ -1386,6 +1386,11 @@
     },
     "failedToApplyPolicyToGroups": "Failed to apply policy to groups",
     "failedToMoveDevice": "Failed to move device",
+    "move": {
+      "done": "{{device}} moved from {{source}} to {{target}}.",
+      "notKnown": "No answer came back, so it is not known whether {{device}} was moved from {{source}} to {{target}}. The groups were read again.",
+      "inBoth": "{{device}} is now in {{target}} and still in {{source}}: {{reason}}"
+    },
     "loadingGroupMembership": "Loading group membership...",
     "failedToLoadGroupMembership": "Failed to load group membership",
     "failedToUpdateGroupMembership": "Failed to update group membership",
@@ -1412,6 +1417,14 @@
     "devices": "Devices",
     "dragDevicesBetweenGroups": "Drag devices between groups",
     "dropDevicesHereOrAssignThem": "Drop devices here or assign them in the group editor.",
+    "members": {
+      "showing_one": "Showing {{shown}} of {{count}} device.",
+      "showing_other": "Showing {{shown}} of {{count}} devices.",
+      "readingRest_one": "Showing {{shown}} of {{count}} device. Reading the rest…",
+      "readingRest_other": "Showing {{shown}} of {{count}} devices. Reading the rest…",
+      "loadFailed_one": "Showing {{shown}} of {{count}} device. The rest could not be read.",
+      "loadFailed_other": "Showing {{shown}} of {{count}} devices. The rest could not be read."
+    },
     "createDeviceGroup": "Create Device Group",
     "editDeviceGroup": "Edit Device Group",
     "defineMembershipRulesOrManuallyAssign": "Define membership rules or manually assign devices.",
@@ -5554,6 +5567,15 @@
   "deviceGroupForm": {
     "createdWithSomeDevices": "{{name}} was created with {{added}} of {{total}} devices. Edit the group to add the rest.",
     "description": "Description (optional)",
+    "members": {
+      "loading": "Loading devices…",
+      "loadFailed": "The devices could not be loaded",
+      "listed_one": "{{shown}} of {{count}} device listed",
+      "listed_other": "{{shown}} of {{count}} devices listed",
+      "loadMore": "Load more",
+      "unlisted_one": "{{count}} selected device is not in this list. It stays selected.",
+      "unlisted_other": "{{count}} selected devices are not in this list. They stay selected."
+    },
     "partnerRefusedReason": "Not available: the rule uses an organization or device group condition, which a partner-wide group cannot use.",
     "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
     "notSavedTitle": "Not saved with the group",

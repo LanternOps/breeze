@@ -29,9 +29,11 @@ import { useOrgStore } from "@/stores/orgStore";
 import { runAction, ActionError } from "@/lib/runAction";
 import { usePermissions } from "@/lib/permissions";
 import { asList } from "@/lib/asList";
+import { extractApiError } from "@/lib/apiError";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { Dialog } from "../shared/Dialog";
+import { ErrorState } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import { FilterBuilder } from "../filters/FilterBuilder";
 import { FilterPreview } from "../filters/FilterPreview";
@@ -41,8 +43,8 @@ import { useFilterPreview } from "../../hooks/useFilterPreview";
 import { GroupOwnerScopeField } from "./GroupOwnerScopeField";
 import { membershipBatches } from "./bulkGroupMembership";
 import { legacyRulesToFilterConditions } from "./filterMigration";
-import { deviceLabel } from "./linkGroupSelection";
-import { deviceOsType, type DeviceGroupRule } from "./deviceGroupMatching";
+import { GroupMemberChooser } from "./GroupMemberChooser";
+import type { DeviceGroupRule } from "./deviceGroupMatching";
 import {
   usePartnerGroupCapabilities,
   partnerGroupFilterFields,
@@ -79,18 +81,6 @@ export interface DeviceGroupFormGroup {
   execution?: GroupExecutionSummary | null;
 }
 
-/** A device the static member chooser lists (what `/devices` returns). */
-export interface DeviceGroupFormDevice {
-  id: string;
-  hostname?: string;
-  displayName?: string | null;
-  osType?: string;
-  os?: string;
-  siteId?: string;
-  siteName?: string;
-  tags?: string[];
-}
-
 interface DeviceGroupFormDialogBaseProps {
   open: boolean;
   mode: "create" | "edit";
@@ -100,10 +90,6 @@ interface DeviceGroupFormDialogBaseProps {
   initialFilter?: FilterConditionGroup | null;
   /** Labels of list state that is not part of a rule and is not saved. */
   notSaved?: string[];
-  /** Devices for the static member chooser. Read from `/devices` when not given. */
-  devices?: DeviceGroupFormDevice[];
-  /** Site names for the chooser's device lines. */
-  sites?: Array<{ id: string; name: string }>;
   onClose(): void;
   onSaved(group: DeviceGroupFormGroup): void;
   /** Something was written but the dialog stays open (a membership step failed after the group saved). */
@@ -204,8 +190,6 @@ function initialForm(
   };
 }
 
-const osLabels: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux" };
-
 export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const { open, mode, group, initialFilter, notSaved, onClose, onSaved, onChanged, ownerOrgId } = props;
   const partnerOnly = props.partnerOnly === true;
@@ -241,8 +225,6 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const [form, setForm] = useState<GroupFormState>(() => initialForm(props, startOwner()));
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string>();
-  const [assignmentQuery, setAssignmentQuery] = useState("");
-  const [loadedDevices, setLoadedDevices] = useState<DeviceGroupFormDevice[]>([]);
   const [orgGroups, setOrgGroups] = useState<DeviceGroupFormGroup[]>([]);
   // `null` until the owner organization's sites have loaded; a failed read leaves it null
   // so a Site condition stays typed ids rather than an empty list of names.
@@ -262,7 +244,6 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const { can } = usePermissions();
 
   const isPartnerForm = mode === "edit" ? group?.ownerScope === "partner" : ownerScope === "partner";
-  const devices = props.devices ?? loadedDevices;
 
   const formOrgId = (mode === "edit" ? group?.orgId : undefined) ?? (mode === "create" ? fleet.bodyOrgId : undefined);
   // A Device Group condition names a group of the same organization by id (#13448).
@@ -313,19 +294,19 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
    * be the authoritative one read at open time.
    */
   const fetchGroupMembership = useCallback(
-    async (groupId: string, options: { seedSelection?: boolean } = {}) => {
+    async (groupId: string, options: { seedSelection?: boolean; showLoading?: boolean } = {}) => {
       const seedSelection = options.seedSelection ?? true;
       // Only the newest read may write state: a stale response for another
       // group would otherwise become this group's baseline.
       const requestId = ++membershipRequestId.current;
       const isCurrent = () => membershipRequestId.current === requestId;
-      setMembershipLoading(seedSelection);
+      setMembershipLoading(options.showLoading ?? seedSelection);
       setMembershipError(undefined);
       if (seedSelection) setBaselineDeviceIds(undefined);
       try {
         const response = await fetchWithAuth(`/device-groups/${groupId}/devices`);
-        if (!response.ok) throw new Error(t("deviceGroupsPage.failedToLoadGroupMembership"));
-        const body = await response.json();
+        const body: unknown = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(extractApiError(body, t("deviceGroupsPage.failedToLoadGroupMembership")));
         const memberIds = asList<{ deviceId: string }>(body, "devices")
           .map((member) => member.deviceId)
           .filter((id): id is string => typeof id === "string");
@@ -349,7 +330,6 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     const owner = startOwner();
     setOwnerScope(owner);
     setForm(initialForm({ mode, group, initialFilter }, owner));
-    setAssignmentQuery("");
     setFormError(undefined);
     setMembershipError(undefined);
     setReviewPrompt(null);
@@ -369,18 +349,6 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     }
     // Open edge only: the props are read as they are when the dialog opens.
   }, [open]);
-
-  useEffect(() => {
-    if (!open || props.devices) return;
-    let active = true;
-    void fetchWithAuth("/devices", { orgIdOverride: readOrgId })
-      .then(async (response) => {
-        if (response.ok && active) setLoadedDevices(asList<DeviceGroupFormDevice>(await response.json(), "devices"));
-      })
-      // The chooser lists what loaded; an empty list says "no devices match".
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, [open, props.devices, readOrgId]);
 
   useEffect(() => {
     if (!open) return;
@@ -416,21 +384,6 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     })().catch(() => undefined);
     return () => { active = false; };
   }, [open, isPartnerForm, formOrgId]);
-
-  const siteNameById = useMemo(() => {
-    const names = new Map<string, string>();
-    props.sites?.forEach((site) => names.set(site.id, site.name));
-    return names;
-  }, [props.sites]);
-
-  const filteredAssignmentDevices = useMemo(() => {
-    const query = assignmentQuery.trim().toLowerCase();
-    if (!query) return devices;
-    return devices.filter((device) =>
-      String(device.hostname ?? "").toLowerCase().includes(query) ||
-      String(device.displayName ?? "").toLowerCase().includes(query) ||
-      Boolean(device.tags?.some((tag) => String(tag ?? "").toLowerCase().includes(query))));
-  }, [assignmentQuery, devices]);
 
   // The chooser is inert until the server's membership answer is in hand: an
   // unloaded or failed baseline makes every diff on save a guess.
@@ -682,11 +635,6 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     }
   };
 
-  const osLabel = (device: DeviceGroupFormDevice) => {
-    const os = deviceOsType(device as Parameters<typeof deviceOsType>[0]);
-    return osLabels[os] ?? os;
-  };
-
   return (
     <>
     <Dialog
@@ -834,56 +782,33 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                   {form.deviceIds.length} {t("deviceGroupsPage.selected")}
                 </span>
               </div>
-              <div className="mt-3">
-                <input
-                  type="search"
-                  value={assignmentQuery}
-                  onChange={(event) => setAssignmentQuery(event.target.value)}
-                  placeholder={t("deviceGroupsPage.searchDevicesByHostnameOrTag")}
-                  disabled={membershipUnavailable}
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+              {membershipLoading ? (
+                <p role="status" className="mt-3 text-xs text-muted-foreground">{t("deviceGroupsPage.loadingGroupMembership")}</p>
+              ) : membershipError ? (
+                <div className="mt-3">
+                  <ErrorState
+                    title={t("deviceGroupsPage.failedToLoadGroupMembership")}
+                    message={membershipError === t("deviceGroupsPage.failedToLoadGroupMembership") ? undefined : membershipError}
+                    onRetry={() => {
+                      // Picks made before a failed save stay; a first read that failed starts from the server's.
+                      if (group) void fetchGroupMembership(group.id, { seedSelection: baselineDeviceIds === undefined, showLoading: true });
+                    }}
+                    size="sm"
+                    testId="group-membership-error"
+                  />
+                </div>
+              ) : !membershipUnavailable && (
+                <GroupMemberChooser
+                  selectedIds={form.deviceIds}
+                  orgId={formOrgId}
+                  onChange={(deviceId, checked) => setForm((prev) => ({
+                    ...prev,
+                    deviceIds: checked
+                      ? [...new Set([...prev.deviceIds, deviceId])]
+                      : prev.deviceIds.filter((id) => id !== deviceId),
+                  }))}
                 />
-              </div>
-              <div className="mt-3 max-h-56 overflow-y-auto space-y-2">
-                {membershipLoading ? (
-                  <p className="text-xs text-muted-foreground">{t("deviceGroupsPage.loadingGroupMembership")}</p>
-                ) : membershipError ? (
-                  <p className="text-xs text-destructive">{membershipError}</p>
-                ) : filteredAssignmentDevices.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">{t("deviceGroupsPage.noDevicesMatchYourSearch")}</p>
-                ) : (
-                  filteredAssignmentDevices.map((device) => (
-                    <label
-                      key={device.id}
-                      className="flex items-center gap-3 rounded-md border bg-background px-3 py-2 text-xs transition hover:bg-muted/40"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={form.deviceIds.includes(device.id)}
-                        disabled={membershipUnavailable}
-                        onChange={(event) => {
-                          const isChecked = event.target.checked;
-                          setForm((prev) => {
-                            const nextIds = new Set(prev.deviceIds);
-                            if (isChecked) nextIds.add(device.id);
-                            else nextIds.delete(device.id);
-                            return { ...prev, deviceIds: Array.from(nextIds) };
-                          });
-                        }}
-                        className="h-4 w-4 rounded border-muted text-primary focus:ring-primary"
-                      />
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-foreground">{deviceLabel({ hostname: device.hostname ?? "", displayName: device.displayName })}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {device.displayName && device.hostname && device.displayName !== device.hostname ? `${device.hostname} · ` : ""}
-                          {osLabel(device)} ·{" "}
-                          {device.siteName ?? (device.siteId ? (siteNameById.get(device.siteId) ?? "") : "")}
-                        </p>
-                      </div>
-                    </label>
-                  ))
-                )}
-              </div>
+              )}
             </div>
           )}
 

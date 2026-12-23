@@ -1386,6 +1386,11 @@
     },
     "failedToApplyPolicyToGroups": "Die Richtlinie konnte nicht auf Gruppen angewendet werden",
     "failedToMoveDevice": "Gerät konnte nicht verschoben werden",
+    "move": {
+      "done": "{{device}} wurde von {{source}} nach {{target}} verschoben.",
+      "notKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{device}} von {{source}} nach {{target}} verschoben wurde. Die Gruppen wurden neu gelesen.",
+      "inBoth": "{{device}} ist jetzt in {{target}} und noch in {{source}}: {{reason}}"
+    },
     "loadingGroupMembership": "Gruppenmitgliedschaft wird geladen...",
     "failedToLoadGroupMembership": "Gruppenmitgliedschaft konnte nicht geladen werden",
     "failedToUpdateGroupMembership": "Gruppenmitgliedschaft konnte nicht aktualisiert werden",
@@ -1412,6 +1417,14 @@
     "devices": "Geräte",
     "dragDevicesBetweenGroups": "Ziehen Sie Geräte zwischen Gruppen",
     "dropDevicesHereOrAssignThem": "Legen Sie Geräte hier ab oder weisen Sie sie im Gruppeneditor zu.",
+    "members": {
+      "showing_one": "{{shown}} von {{count}} Gerät wird angezeigt.",
+      "showing_other": "{{shown}} von {{count}} Geräten werden angezeigt.",
+      "readingRest_one": "{{shown}} von {{count}} Gerät wird angezeigt. Der Rest wird gelesen…",
+      "readingRest_other": "{{shown}} von {{count}} Geräten werden angezeigt. Der Rest wird gelesen…",
+      "loadFailed_one": "{{shown}} von {{count}} Gerät wird angezeigt. Der Rest konnte nicht gelesen werden.",
+      "loadFailed_other": "{{shown}} von {{count}} Geräten werden angezeigt. Der Rest konnte nicht gelesen werden."
+    },
     "createDeviceGroup": "Gerätegruppe erstellen",
     "editDeviceGroup": "Gerätegruppe bearbeiten",
     "defineMembershipRulesOrManuallyAssign": "Definieren Sie Mitgliedschaftsregeln oder weisen Sie Geräte manuell zu.",
@@ -5554,6 +5567,15 @@
   "deviceGroupForm": {
     "createdWithSomeDevices": "{{name}} wurde mit {{added}} von {{total}} Geräten erstellt. Bearbeiten Sie die Gruppe, um die übrigen hinzuzufügen.",
     "description": "Beschreibung (optional)",
+    "members": {
+      "loading": "Geräte werden geladen…",
+      "loadFailed": "Die Geräte konnten nicht geladen werden",
+      "listed_one": "{{shown}} von {{count}} Gerät aufgelistet",
+      "listed_other": "{{shown}} von {{count}} Geräten aufgelistet",
+      "loadMore": "Mehr laden",
+      "unlisted_one": "{{count}} ausgewähltes Gerät ist nicht in dieser Liste. Es bleibt ausgewählt.",
+      "unlisted_other": "{{count}} ausgewählte Geräte sind nicht in dieser Liste. Sie bleiben ausgewählt."
+    },
     "partnerRefusedReason": "Nicht verfügbar: Die Regel verwendet eine Bedingung für eine Organisation oder Gerätegruppe. Solche Bedingungen sind in partnerweiten Gruppen nicht zulässig.",
     "lagHint": "Das Zeitfenster dieser Regel beträgt weniger als {{minutes}} Minuten. Zeitabhängige Regeln werden alle {{minutes}} Minuten erneut ausgewertet. Die Mitgliedschaft kann daher mit bis zu {{minutes}} Minuten Verzögerung aktualisiert werden.",
     "notSavedTitle": "Nicht mit der Gruppe gespeichert",

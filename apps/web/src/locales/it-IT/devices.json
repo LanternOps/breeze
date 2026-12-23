@@ -1386,6 +1386,11 @@
     },
     "failedToApplyPolicyToGroups": "Impossibile applicare il criterio ai gruppi",
     "failedToMoveDevice": "Impossibile spostare il dispositivo",
+    "move": {
+      "done": "{{device}} spostato da {{source}} a {{target}}.",
+      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{device}} è stato spostato da {{source}} a {{target}}. I gruppi sono stati riletti.",
+      "inBoth": "{{device}} ora è in {{target}} ed è ancora in {{source}}: {{reason}}"
+    },
     "loadingGroupMembership": "Caricamento dei membri del gruppo...",
     "failedToLoadGroupMembership": "Impossibile caricare i membri del gruppo",
     "failedToUpdateGroupMembership": "Impossibile aggiornare i membri del gruppo",
@@ -1412,6 +1417,14 @@
     "devices": "Dispositivi",
     "dragDevicesBetweenGroups": "Trascina i dispositivi tra i gruppi",
     "dropDevicesHereOrAssignThem": "Rilascia qui i dispositivi o assegnali nell'editor del gruppo.",
+    "members": {
+      "showing_one": "{{shown}} di {{count}} dispositivo visualizzato.",
+      "showing_other": "{{shown}} di {{count}} dispositivi visualizzati.",
+      "readingRest_one": "{{shown}} di {{count}} dispositivo visualizzato. Lettura degli altri…",
+      "readingRest_other": "{{shown}} di {{count}} dispositivi visualizzati. Lettura degli altri…",
+      "loadFailed_one": "{{shown}} di {{count}} dispositivo visualizzato. Impossibile leggere gli altri.",
+      "loadFailed_other": "{{shown}} di {{count}} dispositivi visualizzati. Impossibile leggere gli altri."
+    },
     "createDeviceGroup": "Crea gruppo di dispositivi",
     "editDeviceGroup": "Modifica gruppo di dispositivi",
     "defineMembershipRulesOrManuallyAssign": "Definisci regole di appartenenza o assegna manualmente i dispositivi.",
@@ -5554,6 +5567,15 @@
   "deviceGroupForm": {
     "createdWithSomeDevices": "{{name}} è stato creato con {{added}} dispositivi su {{total}}. Modifica il gruppo per aggiungere gli altri.",
     "description": "Descrizione (facoltativa)",
+    "members": {
+      "loading": "Caricamento dei dispositivi…",
+      "loadFailed": "Impossibile caricare i dispositivi",
+      "listed_one": "{{shown}} di {{count}} dispositivo in elenco",
+      "listed_other": "{{shown}} di {{count}} dispositivi in elenco",
+      "loadMore": "Carica altri",
+      "unlisted_one": "{{count}} dispositivo selezionato non è in questo elenco. Resta selezionato.",
+      "unlisted_other": "{{count}} dispositivi selezionati non sono in questo elenco. Restano selezionati."
+    },
     "partnerRefusedReason": "Non disponibile: la regola usa una condizione relativa a un’organizzazione o a un gruppo di dispositivi, che non è consentita nei gruppi a livello di partner.",
     "lagHint": "La finestra temporale di questa regola è inferiore a {{minutes}} minuti. Le regole che dipendono dal tempo vengono rivalutate ogni {{minutes}} minuti, quindi l’aggiornamento dell’appartenenza al gruppo può avere un ritardo massimo di {{minutes}} minuti.",
     "notSavedTitle": "Non salvato con il gruppo",

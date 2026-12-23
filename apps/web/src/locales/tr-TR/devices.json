@@ -1386,6 +1386,11 @@
     },
     "failedToApplyPolicyToGroups": "Politika gruplara uygulanamadı",
     "failedToMoveDevice": "Cihaz taşınamadı",
+    "move": {
+      "done": "{{device}}, {{source}} grubundan {{target}} grubuna taşındı.",
+      "notKnown": "Yanıt gelmedi, bu nedenle {{device}} cihazının {{source}} grubundan {{target}} grubuna taşınıp taşınmadığı bilinmiyor. Gruplar yeniden okundu.",
+      "inBoth": "{{device}} artık {{target}} grubunda ve hâlâ {{source}} grubunda: {{reason}}"
+    },
     "loadingGroupMembership": "Grup üyeliği yükleniyor...",
     "failedToLoadGroupMembership": "Grup üyeliği yüklenemedi",
     "failedToUpdateGroupMembership": "Grup üyeliği güncellenemedi",
@@ -1412,6 +1417,14 @@
     "devices": "Cihazlar",
     "dragDevicesBetweenGroups": "Cihazları gruplar arasında sürükleyin",
     "dropDevicesHereOrAssignThem": "Cihazları buraya bırakın veya grup düzenleyicide atayın.",
+    "members": {
+      "showing_one": "{{count}} cihazdan {{shown}} tanesi gösteriliyor.",
+      "showing_other": "{{count}} cihazdan {{shown}} tanesi gösteriliyor.",
+      "readingRest_one": "{{count}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunuyor…",
+      "readingRest_other": "{{count}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunuyor…",
+      "loadFailed_one": "{{count}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunamadı.",
+      "loadFailed_other": "{{count}} cihazdan {{shown}} tanesi gösteriliyor. Kalanlar okunamadı."
+    },
     "createDeviceGroup": "Cihaz Grubu Oluştur",
     "editDeviceGroup": "Cihaz Grubunu Düzenle",
     "defineMembershipRulesOrManuallyAssign": "Üyelik kurallarını tanımlayın veya cihazları manuel olarak atayın.",
@@ -5554,6 +5567,15 @@
   "deviceGroupForm": {
     "createdWithSomeDevices": "{{name}}, {{total}} cihazın {{added}} tanesiyle oluşturuldu. Kalanları eklemek için grubu düzenleyin.",
     "description": "Açıklama (isteğe bağlı)",
+    "members": {
+      "loading": "Cihazlar yükleniyor…",
+      "loadFailed": "Cihazlar yüklenemedi",
+      "listed_one": "{{count}} cihazdan {{shown}} tanesi listelendi",
+      "listed_other": "{{count}} cihazdan {{shown}} tanesi listelendi",
+      "loadMore": "Daha fazla yükle",
+      "unlisted_one": "Seçili {{count}} cihaz bu listede değil. Seçili kalır.",
+      "unlisted_other": "Seçili {{count}} cihaz bu listede değil. Seçili kalırlar."
+    },
     "partnerRefusedReason": "Kullanılamıyor: Kural, iş ortağı genelindeki gruplarda kullanılamayan bir kuruluş veya cihaz grubu koşulu içeriyor.",
     "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
     "notSavedTitle": "Grupla birlikte kaydedilmedi",

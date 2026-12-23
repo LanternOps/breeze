@@ -3,6 +3,7 @@ import {
   useEffect,
   useMemo,
   useCallback,
+  useRef,
   type DragEvent,
 } from "react";
 import { Plus, Pencil, Trash2, Shield, Play, ListFilter, LayoutDashboard } from "lucide-react";
@@ -28,7 +29,6 @@ import { deviceGroupDevicesHref } from "./list/devicesHref";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
 import { describeFilterConditions } from "./filterMigration";
 import {
-  deviceOsType,
   matchDeviceIds,
   type DeviceGroupRule,
 } from "./deviceGroupMatching";
@@ -41,6 +41,10 @@ import { replaceUrl } from "../../lib/replaceUrl";
 import type { GroupExecutionSummary } from "@breeze/shared";
 import { GroupReviewCounts, readReviewSummary } from "./admissions/GroupReviewCounts";
 import { useGroupScriptRun } from "./GroupScriptRun";
+import { StaticGroupMembers, type GroupMember } from "./StaticGroupMembers";
+import { moveGroupDevice } from "./moveGroupDevice";
+import { deviceDisplayLabel } from "@/lib/deviceDisplayLabel";
+import { EntityLink } from "../shared/EntityLink";
 import { usePermissions } from "@/lib/permissions";
 import { useScopeChange } from "@/hooks/useScopeChange";
 
@@ -54,6 +58,7 @@ type OSType = "windows" | "macos" | "linux";
 type Device = {
   id: string;
   hostname?: string;
+  displayName?: string | null;
   osType?: OSType;
   /** Legacy alias this page used to assume; tolerated on read only. */
   os?: OSType;
@@ -111,18 +116,8 @@ const CREATE_HASH = "create";
 type DragPayload = {
   deviceId: string;
   fromGroupId: string;
-};
-
-const osLabels: Record<OSType, string> = {
-  windows: "Windows",
-  macos: "macOS",
-  linux: "Linux",
-};
-
-/** OS label for a device, tolerating the missing/renamed OS field. */
-const osLabel = (device: Device): string => {
-  const os = deviceOsType(device);
-  return osLabels[os as OSType] ?? os;
+  /** The name on screen, for the message after the move. */
+  deviceName?: string;
 };
 
 const normalizeGroup = (group: DeviceGroup): DeviceGroup => {
@@ -245,6 +240,7 @@ export default function DeviceGroupsPage() {
     [groups, ownerFilter, needsReview],
   );
   const [devices, setDevices] = useState<Device[]>([]);
+  const [devicesSettled, setDevicesSettled] = useState(false);
   const [sites, setSites] = useState<Site[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
@@ -264,6 +260,8 @@ export default function DeviceGroupsPage() {
     null,
   );
   const [dragOverGroupId, setDragOverGroupId] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const movingRef = useRef(false);
 
 
   const deviceById = useMemo(() => {
@@ -345,7 +343,9 @@ export default function DeviceGroupsPage() {
         setDevices(asList<Device>(data, "devices"));
       }
     } catch {
-      // Devices are optional for the page to render.
+      // A group whose members are not among these reads them itself.
+    } finally {
+      setDevicesSettled(true);
     }
   }, []);
 
@@ -474,47 +474,6 @@ export default function DeviceGroupsPage() {
     return getGroupDeviceIds(group).length;
   };
 
-  /**
-   * Apply a membership change through the membership endpoints.
-   *
-   * Membership is NOT part of the group's definition: `PATCH /device-groups/:id`
-   * has no `deviceIds` field, so folding membership into it is a write that
-   * silently does nothing (#3554). Its one caller moves a single device
-   * between two groups: the add is one `POST /:id/devices` and the removal one
-   * `DELETE /:id/devices/:deviceId`. A caller with more than
-   * `BULK_GROUP_MEMBERSHIP_CAP` devices sends them in batches
-   * (`membershipBatches`).
-   */
-  const applyMembershipChanges = async (
-    groupId: string,
-    change: { add: string[]; remove: string[] },
-  ) => {
-    const failed = async (response: Response) => {
-      const body = (await response.json().catch(() => null)) as {
-        error?: string;
-      } | null;
-      throw new Error(
-        body?.error ?? t("deviceGroupsPage.failedToUpdateGroupMembership"),
-      );
-    };
-
-    if (change.add.length > 0) {
-      const response = await fetchWithAuth(`/device-groups/${groupId}/devices`, {
-        method: "POST",
-        body: JSON.stringify({ deviceIds: change.add }),
-      });
-      if (!response.ok) await failed(response);
-    }
-
-    for (const deviceId of change.remove) {
-      const response = await fetchWithAuth(
-        `/device-groups/${groupId}/devices/${deviceId}`,
-        { method: "DELETE" },
-      );
-      if (!response.ok) await failed(response);
-    }
-  };
-
   const handleConfirmDelete = async () => {
     if (!selectedGroup) return;
     setSubmitting(true);
@@ -628,51 +587,40 @@ export default function DeviceGroupsPage() {
     if (!sourceGroup || !targetGroup) return;
     if (sourceGroup.type !== "static" || targetGroup.type !== "static") return;
 
-    const sourceIds = sourceGroup.deviceIds ?? [];
-    const targetIds = targetGroup.deviceIds ?? [];
-    if (!sourceIds.includes(dragPayload.deviceId)) return;
-
-    const nextSourceIds = sourceIds.filter((id) => id !== dragPayload.deviceId);
-    const nextTargetIds = Array.from(
-      new Set([...targetIds, dragPayload.deviceId]),
-    );
-
-    setGroups((prev) =>
-      prev.map((group) => {
-        if (group.id === sourceGroup.id) {
-          return { ...group, deviceIds: nextSourceIds };
-        }
-        if (group.id === targetGroup.id) {
-          return { ...group, deviceIds: nextTargetIds };
-        }
-        return group;
-      }),
-    );
+    if (!(sourceGroup.deviceIds ?? []).includes(dragPayload.deviceId)) return;
 
     setDraggingDevice(null);
     setDragOverGroupId(null);
-
+    // One move at a time: a second drop meanwhile sends nothing.
+    if (movingRef.current) return;
+    movingRef.current = true;
+    setMoving(true);
     try {
-      // One device moves between two static groups: remove it there, add it
-      // here. This used to go through a `PUT /device-groups/:id` that has no
-      // handler at all (#3554) and carried a `deviceIds` the update route
-      // ignores regardless — the optimistic state above was the only thing that
-      // ever changed.
-      await applyMembershipChanges(sourceGroup.id, {
-        add: [],
-        remove: [dragPayload.deviceId],
-      });
-      await applyMembershipChanges(targetGroup.id, {
-        add: [dragPayload.deviceId],
-        remove: [],
-      });
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t("deviceGroupsPage.failedToMoveDevice"),
-      );
-      await fetchGroups();
+      const { deviceId } = dragPayload;
+      const device = deviceById.get(deviceId);
+      const name = dragPayload.deviceName ?? deviceDisplayLabel(device?.displayName, device?.hostname, deviceId);
+      const outcome = await moveGroupDevice({ id: deviceId, name }, sourceGroup, targetGroup);
+      if (outcome === "refused") return;
+      if (outcome === "moved") {
+        const without = (ids: string[] = []) => ids.filter((id) => id !== deviceId);
+        setGroups((prev) =>
+          prev.map((group) => {
+            if (group.id !== sourceGroup.id && group.id !== targetGroup.id) return group;
+            const ids = group.id === targetGroup.id ? [...without(group.deviceIds), deviceId] : without(group.deviceIds);
+            const change = ids.length - (group.deviceIds ?? []).length;
+            return {
+              ...group,
+              deviceIds: ids,
+              ...(typeof group.deviceCount === "number" ? { deviceCount: group.deviceCount + change } : {}),
+            };
+          }),
+        );
+        return;
+      }
+      await reloadGroupsQuietly();
+    } finally {
+      movingRef.current = false;
+      setMoving(false);
     }
   };
 
@@ -852,9 +800,6 @@ export default function DeviceGroupsPage() {
               const isPartner = group.ownerScope === "partner";
               const isRedacted = isPartner && group.filterConditions == null && group.evaluation == null;
               const deviceIds = getGroupDeviceIds(group);
-              const groupDevices = deviceIds
-                .map((id) => deviceById.get(id))
-                .filter((device): device is Device => Boolean(device));
               const deviceCount = getGroupDeviceCount(group);
               const reviewSummary = readReviewSummary(group.execution);
               // Describe what the server actually evaluates. Legacy `rules`
@@ -906,6 +851,15 @@ export default function DeviceGroupsPage() {
                               : t("deviceGroupsPage.static")}
                           </span>
                           {isPartner && <AllOrgsBadge groupId={group.id} />}
+                          {!isPartner && ownerName(group) && (
+                            <EntityLink
+                              kind="org"
+                              id={can("organizations", "read") ? group.orgId ?? "" : ""}
+                              name={ownerName(group) ?? ""}
+                              tone="muted"
+                              className="text-sm"
+                            />
+                          )}
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
                           {reviewSummary ? (
@@ -916,7 +870,15 @@ export default function DeviceGroupsPage() {
                             </span>
                           )}
                           {!isRedacted && <span className="rounded-full border bg-muted px-2 py-0.5">
-                            Group assignment: {group.policy?.name || "None"}
+                            Group assignment: {group.policy?.name ? (
+                              <EntityLink
+                                kind="policy"
+                                id={can("devices", "read") ? group.policy.id : ""}
+                                name={group.policy.name}
+                                tone="muted"
+                                className="min-h-0"
+                              />
+                            ) : "None"}
                           </span>}
                         </div>
                         {group.evaluation && (
@@ -1013,6 +975,7 @@ export default function DeviceGroupsPage() {
                     </div>
                   ) : (
                     <div
+                      data-testid={`group-members-${group.id}`}
                       className={`mt-4 rounded-md border border-dashed p-4 transition ${
                         isDragOver
                           ? "border-primary/60 bg-primary/5"
@@ -1037,40 +1000,24 @@ export default function DeviceGroupsPage() {
                           {t("deviceGroupsPage.dragDevicesBetweenGroups")}
                         </span>
                       </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {groupDevices.length === 0 ? (
-                          <span className="text-xs text-muted-foreground">
-                            {t(
-                              "deviceGroupsPage.dropDevicesHereOrAssignThem",
-                            )}{" "}
-                          </span>
-                        ) : (
-                          groupDevices.map((device) => (
-                            <div
-                              key={device.id}
-                              draggable
-                              onDragStart={(event) => {
-                                const payload = {
-                                  deviceId: device.id,
-                                  fromGroupId: group.id,
-                                };
-                                setDraggingDevice(payload);
-                                event.dataTransfer.setData(
-                                  "text/plain",
-                                  JSON.stringify(payload),
-                                );
-                              }}
-                              onDragEnd={() => setDraggingDevice(null)}
-                              className="flex items-center gap-2 rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground transition hover:border-primary/40 cursor-grab"
-                            >
-                              <span className="font-medium text-foreground">
-                                {device.hostname}
-                              </span>
-                              <span>{osLabel(device)}</span>
-                            </div>
-                          ))
-                        )}
-                      </div>
+                      <StaticGroupMembers
+                        groupId={group.id}
+                        deviceIds={deviceIds}
+                        count={deviceCount}
+                        known={deviceById as ReadonlyMap<string, GroupMember>}
+                        knownSettled={devicesSettled}
+                        draggable={!moving}
+                        onDragStart={(event, member) => {
+                          const payload: DragPayload = {
+                            deviceId: member.id,
+                            fromGroupId: group.id,
+                            deviceName: deviceDisplayLabel(member.displayName, member.hostname, member.id),
+                          };
+                          setDraggingDevice(payload);
+                          event.dataTransfer.setData("text/plain", JSON.stringify(payload));
+                        }}
+                        onDragEnd={() => setDraggingDevice(null)}
+                      />
                     </div>
                   )}
                   {isPartner && <PartnerGroupMembers groupId={group.id} />}
@@ -1104,8 +1051,6 @@ export default function DeviceGroupsPage() {
         open={modalMode === "create" || modalMode === "edit"}
         mode={modalMode === "edit" ? "edit" : "create"}
         group={modalMode === "edit" ? selectedGroup ?? undefined : undefined}
-        devices={devices}
-        sites={siteOptions}
         onClose={handleCloseModal}
         onSaved={async (saved) => {
           const saveRow = (await fetchGroups())?.find((g) => g.id === saved.id);

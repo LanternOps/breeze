@@ -1386,6 +1386,11 @@
     },
     "failedToApplyPolicyToGroups": "No se pudo aplicar la política a los grupos",
     "failedToMoveDevice": "No se pudo mover el dispositivo",
+    "move": {
+      "done": "{{device}} se movió de {{source}} a {{target}}.",
+      "notKnown": "No llegó ninguna respuesta, así que no se sabe si {{device}} se movió de {{source}} a {{target}}. Los grupos se leyeron de nuevo.",
+      "inBoth": "{{device}} ahora está en {{target}} y sigue en {{source}}: {{reason}}"
+    },
     "loadingGroupMembership": "Cargando los miembros del grupo...",
     "failedToLoadGroupMembership": "No se pudieron cargar los miembros del grupo",
     "failedToUpdateGroupMembership": "No se pudieron actualizar los miembros del grupo",
@@ -1412,6 +1417,14 @@
     "devices": "Dispositivos",
     "dragDevicesBetweenGroups": "Arrastrar dispositivos entre grupos",
     "dropDevicesHereOrAssignThem": "Suelte los dispositivos aquí o asígnelos en el editor de grupos.",
+    "members": {
+      "showing_one": "Se muestran {{shown}} de {{count}} dispositivo.",
+      "showing_other": "Se muestran {{shown}} de {{count}} dispositivos.",
+      "readingRest_one": "Se muestran {{shown}} de {{count}} dispositivo. Leyendo el resto…",
+      "readingRest_other": "Se muestran {{shown}} de {{count}} dispositivos. Leyendo el resto…",
+      "loadFailed_one": "Se muestran {{shown}} de {{count}} dispositivo. No se pudo leer el resto.",
+      "loadFailed_other": "Se muestran {{shown}} de {{count}} dispositivos. No se pudo leer el resto."
+    },
     "createDeviceGroup": "Crear grupo de dispositivos",
     "editDeviceGroup": "Editar grupo de dispositivos",
     "defineMembershipRulesOrManuallyAssign": "Defina reglas de membresía o asigne dispositivos manualmente.",
@@ -5554,6 +5567,15 @@
   "deviceGroupForm": {
     "createdWithSomeDevices": "{{name}} se creó con {{added}} de {{total}} dispositivos. Edita el grupo para agregar el resto.",
     "description": "Descripción (opcional)",
+    "members": {
+      "loading": "Cargando dispositivos…",
+      "loadFailed": "No se pudieron cargar los dispositivos",
+      "listed_one": "{{shown}} de {{count}} dispositivo en la lista",
+      "listed_other": "{{shown}} de {{count}} dispositivos en la lista",
+      "loadMore": "Cargar más",
+      "unlisted_one": "{{count}} dispositivo seleccionado no está en esta lista. Sigue seleccionado.",
+      "unlisted_other": "{{count}} dispositivos seleccionados no están en esta lista. Siguen seleccionados."
+    },
     "partnerRefusedReason": "No disponible: la regla usa una condición por organización o grupo de dispositivos, que no se puede usar en un grupo de todo el socio.",
     "lagHint": "La ventana de tiempo de esta regla es inferior a {{minutes}} minutos. Las reglas que dependen del tiempo se vuelven a evaluar cada {{minutes}} minutos, por lo que la actualización de la membresía puede demorarse hasta {{minutes}} minutos.",
     "notSavedTitle": "No se guardó con el grupo",
