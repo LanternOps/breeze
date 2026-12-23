@@ -9,7 +9,8 @@
  * failed or ran out of its turn), or was claimed a moment ago and may be on its
  * way (#15086). The newer one stays `pending`: the heartbeat claims in the order
  * of creation. It does not depend on the older one, which may as well expire or be
- * cancelled, and one that is never answered holds it back for `inFlightWindowMs`.
+ * cancelled, and one that is never answered holds it back for `inFlightWindowMs`
+ * (a restart that is due soon, not at all).
  *
  * The claim asks by the same rule (services/commandOlderInFlight.ts), and that is
  * what holds under concurrency. Asked here first, a command that must wait is not

@@ -20,6 +20,7 @@ import { COMMAND_DELIVERY_RECORD_WAIT_MS } from '../../services/commandDeliveryR
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { dispatchDeviceCommand } from '../../services/dispatchDeviceCommand';
 import { executeCommand } from '../../services/commandQueue';
+import * as orderCheck from '../../services/commandOrderCheck';
 import { getRedis } from '../../services/redis';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
@@ -67,8 +68,8 @@ afterEach(() => {
 });
 
 /** As a route does it: the row commits, then the push goes out. */
-async function send(type: string, n: string): Promise<{ id: string; delivery: string }> {
-  const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({ deviceId, type, payload: { n }, deferDelivery: true }));
+async function send(type: string, n: string, delayMinutes = 15): Promise<{ id: string; delivery: string }> {
+  const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({ deviceId, type, payload: { n, delayMinutes }, deferDelivery: true }));
   if (!queued.ok) throw new Error(queued.error);
   const delivered = queued.deliver ? await queued.deliver() : queued;
   if (!delivered.ok) throw new Error(delivered.error);
@@ -402,6 +403,24 @@ describe('a log level that could not be sent, and a newer one after the agent ca
     }, 25_000);
   });
 
+  it('one that only its claim finds behind an older one goes out without a heartbeat too, once that has ended', async () => {
+    const look = orderCheck.mustWaitBehindOlder;
+    vi.spyOn(orderCheck, 'mustWaitBehindOlder').mockImplementationOnce(async (command) => {
+      const waits = await look(command);
+      // Committed after the look and before the claim.
+      await insertCommand('set_log_level', 'older', { status: 'sent', executedAt: new Date(), createdAt: new Date(Date.now() - 1_000) });
+      return waits;
+    });
+    const newer = setLevel('newer', 9_000);
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+    await sleep(500);
+    expect(received).toEqual([]);
+    await end('older', 'completed');
+    await vi.waitFor(() => expect(received).toEqual(['newer']), { timeout: 6_000 });
+    await end('newer', 'completed');
+    expect(await newer).toMatchObject({ status: 'completed' });
+  }, 20_000);
+
   it('goes out at once when nothing older waits', async () => {
     await setLevel('only', 1);
     expect(received).toEqual(['only']);
@@ -455,6 +474,16 @@ describe.each(['off', 'on'])('a newer command while an older one is on its way, 
     expect(await Promise.all([older, newer])).toMatchObject([{ status: 'completed' }, { status: 'completed' }]);
   }, 20_000);
 
+  // The agent took the older schedule and its answer was lost. Held, the newer one would come with the first heartbeat
+  // after that restart, and restart the device again.
+  it('a restart is due in a minute and its answer was lost: a newer schedule goes out at once and replaces it, and none is left for the next heartbeat', async () => {
+    expect((await send('schedule_reboot', 'in a minute', 1)).delivery).toBe('delivered');
+    expect((await send('schedule_reboot', 'in an hour', 60)).delivery).toBe('delivered');
+    expect(received).toEqual(['in a minute', 'in an hour']);
+    await getTestDb().update(deviceCommands).set({ executedAt: new Date(Date.now() - 90_000) }).where(eq(deviceCommands.deviceId, deviceId)); // restarted meanwhile
+    expect((await heartbeatClaims()).claimed).toEqual([]);
+  });
+
   it('a push has claimed the older one: a heartbeat does not take the newer one', async () => {
     const older = await insertCommand('schedule_reboot', 'older');
     await insertCommand('schedule_reboot', 'newer');
@@ -472,7 +501,7 @@ describe.each(['off', 'on'])('a newer command while an older one is on its way, 
 /** A command row as its sender committed it; the oldest of a test first unless `createdAt` says otherwise. */
 async function insertCommand(type: string, n: string, values: Partial<typeof deviceCommands.$inferInsert> = {}): Promise<string> {
   const [row] = await getTestDb().insert(deviceCommands)
-    .values({ deviceId, type, payload: { n }, status: 'pending', ...values })
+    .values({ deviceId, type, payload: { n, delayMinutes: 15 }, status: 'pending', ...values })
     .returning({ id: deviceCommands.id });
   return row!.id;
 }

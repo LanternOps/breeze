@@ -12,7 +12,7 @@ import {
 } from './commandClaimEligibility';
 import { isTransientLockError, pgErrorCode } from '../utils/pgErrors';
 import { commandDeliveryRecordTtlMs, recordCommandDeliveries } from './commandDeliveryRecord';
-import { holdBehindOlder } from './commandOlderInFlight';
+import { claimOrder, holdBehindOlder } from './commandOlderInFlight';
 import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
@@ -577,8 +577,7 @@ export async function claimPendingCommandsForDevice(
             : []),
         ),
       )
-      // The order they were created in, equal times too: `holdBehindOlder` goes by it.
-      .orderBy(deviceCommands.createdAt, deviceCommands.id)
+      .orderBy(...claimOrder())
       .limit(limit)
       .for('update', { skipLocked: true }));
 

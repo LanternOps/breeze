@@ -326,7 +326,7 @@ describe('two restart schedules, the older one relayed and the newer one sent on
     const received = socketOnB(agentId);
     await B.presence.setAgentPresence(agentId, { instanceId: B.id, connectionToken: 'tok-b' });
 
-    const [older] = await getTestDb().insert(deviceCommands).values({ deviceId, type: 'schedule_reboot', payload: { delayMinutes: 5 } }).returning();
+    const [older] = await getTestDb().insert(deviceCommands).values({ deviceId, type: 'schedule_reboot', payload: { delayMinutes: 15 } }).returning();
     const claimed = await dbA.withSystemDbAccessContext(() => commandDispatchA.claimPendingCommandForDelivery(older!.id));
     expect(claimed.status).toBe('claimed');
     const consumer = holdRelayClaim(older!.id);

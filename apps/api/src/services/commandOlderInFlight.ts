@@ -5,7 +5,20 @@
  * one which is
  * - `pending` within its delivery deadline, or
  * - `sent` without an answer, and claimed less than `inFlightWindowMs` ago: the
- *   time a delivery can be on its way, as command reconcile counts it.
+ *   time a delivery can be on its way, as command reconcile counts it. A restart
+ *   schedule holds this way only with a delay of `RESTART_HOLDS_FROM_MINUTES` or more.
+ *
+ * Why the delay of a restart matters. The agent may have taken the older schedule
+ * and only its answer was lost. Were the newer one held until after that restart,
+ * the first heartbeat would bring it and the device would restart a second time.
+ * With a short delay the newer one goes out at once and replaces the older, and may
+ * be overtaken by it as before #15086. A command is held for `inFlightWindowMs` and
+ * then until the next heartbeat, so with a heartbeat interval above about 9 minutes
+ * (the default is 1, an agent's own configuration allows 60) the second restart is
+ * still possible with a delay just over the limit, as it is when a person answers the
+ * prompt with "restart now". Accepted: it takes a lost answer as well, the second
+ * restart is announced like any other, and a longer limit would leave the default
+ * delay of 15 minutes without an order.
  *
  * Why it holds when two processes claim at the same moment. A claim turns
  * `pending` into `sent` in one committed UPDATE, so in every snapshot the older
@@ -16,20 +29,49 @@
  * command waits only for strictly older ones (`created_at`, then `id`), so two
  * claims cannot wait for each other.
  *
- * Not seen: an older one whose insert commits after the newer one was claimed, and
- * one whose delivery is still tried, or given back, when the time is over.
+ * Not seen, so the newer one goes ahead:
+ * - an older one whose insert commits after the newer one was claimed;
+ * - one whose delivery is still tried, or given back, when the time is over;
+ * - one that command reconcile has just sent again: that keeps the time of its claim.
+ *
+ * Limits of a hold:
+ * - A held command keeps its place in the heartbeat's batch. Ten or more of them for
+ *   one device keep everything behind them waiting until the hold ends.
+ * - An older one that is held itself because its eligibility cannot be checked holds
+ *   the newer one for as long, at most until the older one's delivery deadline.
+ * - A stranded patch restart is not given back once a newer schedule was handed over
+ *   (`releaseStrandedPatchRestart`). Was that one lost too, neither arrives.
  */
-import { and, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { RECONCILE_LIMITS } from '@breeze/shared';
 import type { db } from '../db';
 import { neverAutoPrepare } from '../db/autoPrepare';
 import { deviceCommands } from '../db/schema';
 import type { HoldBehindOlder } from './commandClaimEligibility';
-import { typesDeliveredInOrder } from './commandReconcilePolicy';
+import { TYPES_DELIVERED_IN_ORDER, typesDeliveredInOrder } from './commandReconcilePolicy';
 
 type Reader = Pick<typeof db, 'select'>;
 type OrderedCommand = { readonly id: string; readonly type: string };
+
+/** The least delay with which a restart schedule on its way holds a newer one. */
+export const RESTART_HOLDS_FROM_MINUTES = 10;
+
+/** A delay that is missing or not a number counts as short. The cast is reached only for a number, so no payload can fail the query. */
+const restartIsNotNear = (): SQL => sql`CASE WHEN jsonb_typeof(${deviceCommands.payload}->'delayMinutes') = 'number'
+  THEN (${deviceCommands.payload}->'delayMinutes')::numeric >= ${RESTART_HOLDS_FROM_MINUTES} ELSE false END`;
+
+/**
+ * The order in which a heartbeat takes the waiting commands: by age. Commands queued
+ * in one transaction have the same age. Those of the types above then go by id, as
+ * the rule compares them, and after the others, which go in the order they were
+ * written (`ctid`): a stop and the start after it must not change places.
+ */
+export const claimOrder = (): SQL[] => [
+  sql`${deviceCommands.createdAt}`,
+  sql`CASE WHEN ${inArray(deviceCommands.type, [...TYPES_DELIVERED_IN_ORDER])} THEN ${deviceCommands.id} END NULLS FIRST`,
+  sql`${deviceCommands}.ctid`,
+];
 
 const isOrdered = ({ type }: OrderedCommand): boolean => typesDeliveredInOrder(type).length > 0;
 
@@ -74,6 +116,7 @@ export async function commandsBehindOlder(
           gt(deviceCommands.executedAt, new Date(now.getTime() - windowMs)),
           // A claim stamped by a clock that ran ahead must not hold for as long as it did.
           lt(deviceCommands.executedAt, new Date(now.getTime() + windowMs)),
+          or(ne(deviceCommands.type, 'schedule_reboot'), restartIsNotNear()),
         ),
       ),
       ignore.length > 0 ? notInArray(deviceCommands.id, [...ignore]) : undefined,

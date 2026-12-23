@@ -20,7 +20,8 @@ import { deviceCommands, devices } from '../../db/schema';
 import { hasRecentRebootCommand, lockRebootDecision, processRebootCandidate, rebootWarranted, decideRebootCommand } from '../../jobs/maintenanceRebootWorker';
 import { __resetTypeHoldsForTests, registerTypeHold, typeHolds } from '../../services/commandClaimEligibility';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
-import { queueCommandForExecution } from '../../services/commandQueue';
+import { mustWaitBehindOlder } from '../../services/commandOrderCheck';
+import { queueCommand, queueCommandForExecution } from '../../services/commandQueue';
 import { executeReboot } from '../../services/patchRebootHandler';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -53,8 +54,9 @@ afterEach(() => {
 });
 
 type Row = typeof deviceCommands.$inferInsert;
+/** The delay is the default one of a restart schedule; other types do not read it. */
 async function insert(type: string, n: string, values: Partial<Row> = {}): Promise<string> {
-  const [row] = await getTestDb().insert(deviceCommands).values({ deviceId, type, payload: { n }, ...values }).returning({ id: deviceCommands.id });
+  const [row] = await getTestDb().insert(deviceCommands).values({ deviceId, type, payload: { n, delayMinutes: 15 }, ...values }).returning({ id: deviceCommands.id });
   return row!.id;
 }
 const change = (id: string, values: Partial<Row>) => getTestDb().update(deviceCommands).set(values).where(eq(deviceCommands.id, id));
@@ -130,6 +132,83 @@ describe('what never holds a command back', () => {
     await insert('set_auto_update', 'newer', { status: 'sent', executedAt: new Date() });
     expect(await push(older)).toMatchObject({ status: 'claimed' });
   });
+});
+
+/** An older schedule that the agent took, and whose answer was lost, restarts the device after its delay. */
+describe('a restart schedule that is sent and not answered', () => {
+  const holds = async (type: string, older: Partial<Row>): Promise<boolean> => {
+    await insert(type, 'older', { status: 'sent', executedAt: new Date(), ...older });
+    const newer = await insert(type, 'newer');
+    const asked = await mustWaitBehindOlder({ id: newer, type, agentId });
+    // The check before a push and both claims must agree.
+    if (asked) {
+      expect(await push(newer)).toMatchObject({ status: 'held', reason: 'behind_older_command' });
+      expect(await heartbeat()).not.toContain('newer');
+      return true;
+    }
+    const claim = await push(newer);
+    expect(claim).toMatchObject({ status: 'claimed' });
+    await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(newer, (claim as { executedAt: Date }).executedAt));
+    expect(await heartbeat()).toContain('newer');
+    return false;
+  };
+
+  it.each([10, 15, 60, 10_080])('with a delay of %s minutes it holds a newer one', async (delayMinutes) => {
+    expect(await holds('schedule_reboot', { payload: { n: 'older', delayMinutes } })).toBe(true);
+  });
+
+  it.each([1, 9, 9.99, 0, -5])('with a delay of %s minutes it does not: the newer one has to replace it in time', async (delayMinutes) => {
+    expect(await holds('schedule_reboot', { payload: { n: 'older', delayMinutes } })).toBe(false);
+  });
+
+  it.each([
+    ['no delay', {}],
+    ['a null delay', { delayMinutes: null }],
+    ['a delay that is no number', { delayMinutes: 'soon' }],
+    ['a delay that is a string', { delayMinutes: '15' }],
+    ['a delay that is an object', { delayMinutes: { minutes: 15 } }],
+    ['a delay that is a list', { delayMinutes: [15] }],
+    ['a delay that is true', { delayMinutes: true }],
+    ['no payload', null],
+    ['a payload that is a list', [15]],
+    ['a payload that is a string', 'delayMinutes'],
+  ])('with %s it counts as short, and nothing fails', async (_name, payload) => {
+    expect(await holds('schedule_reboot', { payload })).toBe(false);
+  });
+
+  it('one that still waits holds a newer one whatever its delay', async () => {
+    const older = await insert('schedule_reboot', 'older', { payload: { n: 'older', delayMinutes: 1 } });
+    const newer = await insert('schedule_reboot', 'newer');
+    expect(await mustWaitBehindOlder({ id: newer, type: 'schedule_reboot', agentId })).toBe(true);
+    expect(await push(newer)).toMatchObject({ status: 'held' });
+    expect(await push(older)).toMatchObject({ status: 'claimed' });
+    expect(await push(newer)).toMatchObject({ status: 'claimed' });
+  });
+
+  it('a setting has no such exception', async () => {
+    expect(await holds('set_auto_update', { payload: { n: 'older', delayMinutes: 1 } })).toBe(true);
+  });
+});
+
+/** Commands queued in one transaction have the same time to the microsecond. */
+describe('commands of other types queued in one transaction', () => {
+  it.each([
+    ['two', ['stop_service', 'start_service']],
+    ['many, with a setting and a restart schedule among them',
+      ['stop_service', 'registry_set', 'set_log_level', 'script_cancel', 'schedule_reboot', 'start_service', 'file_write', 'restart_service', 'registry_delete']],
+  ])('%s: a heartbeat takes them in the order they were queued', async (_name, types) => {
+    const ordered = new Set(['set_log_level', 'schedule_reboot']);
+    const others = types.filter((type) => !ordered.has(type));
+    const taken: string[][] = [];
+    for (let round = 0; round < 20; round++) {
+      await withSystemDbAccessContext(async () => { for (const type of types) await queueCommand(deviceId, type, { n: type }); });
+      const claimed = await heartbeat();
+      expect([...claimed].sort()).toEqual([...types].sort());
+      taken.push(claimed.filter((type) => !ordered.has(type)));
+      await getTestDb().delete(deviceCommands).where(eq(deviceCommands.deviceId, deviceId));
+    }
+    expect(taken.filter((order) => order.join() !== others.join())).toEqual([]);
+  }, 60_000);
 });
 
 describe('commands created at the same time', () => {

@@ -189,12 +189,15 @@ describe('the look for an older command that waits or is on its way', () => {
     }
   });
 
-  it('the claim of a heartbeat takes equal times by id, and is planned as it was without', async () => {
+  it('the claim of a heartbeat has a rule for equal times, and is planned as it was by age alone', async () => {
     await busyFleet('refresh_inventory');
     await queueCommand(device.deviceId, 'refresh_inventory', {});
     const scan = await sentBy('select "id", "device_id"', beat);
-    const byAge = { ...scan, query: scan.query.replace(/, "device_commands"."id" (limit \$\d+ for update skip locked)$/, ' $1') };
-    expect(byAge.query).not.toBe(scan.query);
+    const [select, order] = scan.query.split(' order by ') as [string, string];
+    expect(order).toMatch(/^"device_commands"."created_at", CASE WHEN .* NULLS FIRST, "device_commands".ctid limit \$\d+ for update skip locked$/);
+    // The types in the CASE are the last parameters but one.
+    const params = [...scan.params.slice(0, -1 - ORDERED.length), scan.params.at(-1)];
+    const byAge = { query: `${select} order by "device_commands"."created_at" limit $${params.length} for update skip locked`, params };
     expect(await readsOf(scan)).toEqual(await readsOf(byAge));
   });
 
