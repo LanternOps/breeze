@@ -1130,10 +1130,8 @@
     "recent": {
       "title": "Decisiones recientes",
       "empty": "Aún no hay solicitudes decididas.",
-      "amongNewest_one": "En la solicitud más reciente",
-      "amongNewest_other": "Entre las {{count}} solicitudes más recientes",
-      "noneAmongNewest_one": "La solicitud más reciente aún no se ha decidido.",
-      "noneAmongNewest_other": "Ninguna de las {{count}} solicitudes más recientes se ha decidido aún."
+      "newest": "Las {{count}} más recientes",
+      "partFailed": "No se pudieron leer algunas decisiones, por lo que pueden faltar otras más recientes."
     },
     "expires": {
       "expired": "venció"

@@ -17,7 +17,9 @@ import {
   CardField,
 } from "../shared/ResponsiveTable";
 import { FilterSelect } from "../shared/FilterSelect";
-import { DeviceCell } from "../shared/list";
+import { DeviceCell, ListPager } from "../shared/list";
+import { ErrorState } from "../shared/states";
+import type { ListPageSize } from "@breeze/shared";
 import {
   ThreatActionDialog,
   threatActionLabel,
@@ -29,6 +31,7 @@ import {
   useThreatRequests,
 } from "./threatRequests";
 import { S1_ACTIONS, s1ActionName, sendS1ThreatRequest } from "./s1ThreatRequest";
+const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 const severityBadge: Record<string, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
   medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
@@ -75,7 +78,16 @@ export default function S1ThreatList() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [threats, setThreats] = useState<S1Threat[]>([]);
-  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<ListPageSize>(100);
+  // What the server counted for these filters; null until it has answered.
+  const [total, setTotal] = useState<number | null>(null);
+  /** Another filter is another list: it starts at page 1, and its count is not known yet. */
+  const changeFilter = (set: (value: string) => void, value: string) => {
+    set(value);
+    setPage(1);
+    setTotal(null);
+  };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
@@ -91,7 +103,8 @@ export default function S1ThreatList() {
     setErrorKind("none");
     try {
       const result = await fetchS1Threats({
-        limit: 100,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
         search: query.trim() || undefined,
         severity: severityFilter === "all" ? undefined : severityFilter,
         status: statusFilter === "all" ? undefined : statusFilter,
@@ -108,11 +121,10 @@ export default function S1ThreatList() {
       // 'denied' renders AccessDenied, which supplies its own copy.
       if (kind === "other") setError(friendlyFetchError(err));
       setThreats([]);
-      setTotal(0);
     } finally {
       if (seq === readSeq.current) setLoading(false);
     }
-  }, [endDate, query, severityFilter, startDate, statusFilter]);
+  }, [endDate, page, pageSize, query, severityFilter, startDate, statusFilter]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -223,6 +235,8 @@ export default function S1ThreatList() {
       </div>
     );
   };
+  // The page on screen is gone, and the pager steps back to the last one.
+  const waiting = loading || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
   // before the table: `threats` was reset to [] on failure, so falling through
   // would show a confident "no threats" all-clear to someone who simply is not
@@ -242,15 +256,6 @@ export default function S1ThreatList() {
       className="rounded-lg border bg-card p-6 shadow-xs"
       data-testid="s1-list"
     >
-      {error && (
-        <div
-          className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          data-testid="s1-error"
-        >
-          {error}
-        </div>
-      )}
-
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-lg font-semibold">
@@ -259,7 +264,9 @@ export default function S1ThreatList() {
           <p className="text-sm text-muted-foreground">
             {loading
               ? t("securityS1ThreatList.loadingFleetThreats")
-              : t("securityS1ThreatList.threatsMatchYourFilters", {
+              : error || total === null
+                ? null
+                : t("securityS1ThreatList.threatsMatchYourFilters", {
                   count: total,
                 })}
           </p>
@@ -272,7 +279,7 @@ export default function S1ThreatList() {
               data-testid="s1-filter-search"
               placeholder={t("securityS1ThreatList.searchThreats")}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => changeFilter(setQuery, event.target.value)}
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </div>
@@ -281,7 +288,7 @@ export default function S1ThreatList() {
               label={t("securityS1ThreatList.severityFilterLabel")}
               data-testid="s1-filter-severity"
               value={severityFilter}
-              onChange={(event) => setSeverityFilter(event.target.value)}
+              onChange={(event) => changeFilter(setSeverityFilter, event.target.value)}
             >
               <option value="all">
                 {t("securityS1ThreatList.allSeverities")}
@@ -297,7 +304,7 @@ export default function S1ThreatList() {
               label={t("securityS1ThreatList.statusFilterLabel")}
               data-testid="s1-filter-status"
               value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+              onChange={(event) => changeFilter(setStatusFilter, event.target.value)}
             >
               <option value="all">
                 {t("securityS1ThreatList.allStatuses")}
@@ -319,7 +326,7 @@ export default function S1ThreatList() {
                 type="date"
                 aria-label={t("securityS1ThreatList.startDate")}
                 value={startDate}
-                onChange={(event) => setStartDate(event.target.value)}
+                onChange={(event) => changeFilter(setStartDate, event.target.value)}
                 className="bg-transparent text-sm focus:outline-hidden"
               />
               <span className="text-muted-foreground">to</span>
@@ -327,7 +334,7 @@ export default function S1ThreatList() {
                 type="date"
                 aria-label={t("securityS1ThreatList.endDate")}
                 value={endDate}
-                onChange={(event) => setEndDate(event.target.value)}
+                onChange={(event) => changeFilter(setEndDate, event.target.value)}
                 className="bg-transparent text-sm focus:outline-hidden"
               />
             </div>
@@ -343,6 +350,11 @@ export default function S1ThreatList() {
         </div>
       </div>
 
+      {error ? (
+        <div className="mt-6">
+          <ErrorState message={error} onRetry={() => void load()} testId="s1-error" />
+        </div>
+      ) : (
       <ResponsiveTable
         className="mt-6"
         table={
@@ -370,7 +382,7 @@ export default function S1ThreatList() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {loading ? (
+              {waiting ? (
                 <tr>
                   <td
                     colSpan={6}
@@ -428,7 +440,7 @@ export default function S1ThreatList() {
           </table>
         }
         cards={
-          loading ? (
+          waiting ? (
             <DataCard>
               <p className="inline-flex items-center justify-center gap-2 py-2 text-center text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -479,6 +491,20 @@ export default function S1ThreatList() {
             ))
           )
         }
+      />
+      )}
+      <ListPager
+        page={page}
+        pageSize={pageSize}
+        pageSizes={PAGE_SIZES}
+        total={total}
+        pageRowCount={threats.length}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+        testId="s1-pages"
       />
       {pendingAction && (
         <ThreatActionDialog
