@@ -1935,6 +1935,7 @@
       "failedToImportPackage": "No se pudo agregar el paquete",
       "installMethods": "Métodos de instalación",
       "addedPackage": "Se agregó {{name}}. La biblioteca muestra ahora su búsqueda.",
+      "addedPackageVersion": "Se agregó {{name}}, versión {{version}}. La biblioteca muestra ahora su búsqueda.",
       "installerType": "Tipo de instalador",
       "autoDetectFromUrl": "Detectar automáticamente desde la URL",
       "autoDetectedType": "Detección automática ({{type}})",

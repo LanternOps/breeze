@@ -1935,6 +1935,7 @@
       "failedToImportPackage": "Paket eklenemedi",
       "installMethods": "Yükleme yöntemleri",
       "addedPackage": "{{name}} eklendi. Kitaplık şimdi bu adın aramasını gösteriyor.",
+      "addedPackageVersion": "{{name}} eklendi, sürüm {{version}}. Kitaplık şimdi bu adın aramasını gösteriyor.",
       "installerType": "Yükleyici türü",
       "autoDetectFromUrl": "URL'den otomatik algıla",
       "autoDetectedType": "Otomatik algıla ({{type}})",

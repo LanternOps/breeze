@@ -1935,6 +1935,7 @@
       "failedToImportPackage": "Failed to add package",
       "installMethods": "Install methods",
       "addedPackage": "Added {{name}}. The library now shows the search for it.",
+      "addedPackageVersion": "Added {{name}}, version {{version}}. The library now shows the search for it.",
       "installerType": "Installer type",
       "autoDetectFromUrl": "Auto-detect from URL",
       "autoDetectedType": "Auto-detect ({{type}})",
