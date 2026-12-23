@@ -787,7 +787,7 @@
       },
       "version": {
         "open": "v{{number}} öffnen",
-        "title": "Version {{number}}",
+        "title": "Vorlagenversion {{number}}",
         "unknownTitle": "Version nicht gefunden",
         "unknown": "Diese Vorlage hat keine solche Version.",
         "notEdited": "Nur zum Lesen. Dies ist nicht die Version, die bearbeitet wird.",

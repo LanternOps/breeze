@@ -43,7 +43,7 @@ export interface DeviceRecordActionsHost {
   /** The device was removed or deleted and the host still shows it. */
   onRemoved: () => void;
   /** A script was queued for the device the host still shows. */
-  onScriptQueued?: (executionId: string) => void;
+  onScriptQueued?: (executionId?: string) => void;
   /** Where the fields of the device are edited; only its record has that place. */
   onEditDetails?: () => void;
   /** A command was sent for the device the host still shows, and nothing here reads it again. */
@@ -651,20 +651,22 @@ export function useDeviceRecordActions({
           void reload();
         }}
       />
-      <MoveDeviceOrgDialog
-        open={moveOrgDialogOpen}
-        device={{ id: device.id, hostname: device.hostname, orgId: device.orgId, orgName: device.orgName }}
-        onClose={() => setMoveOrgDialogOpen(false)}
-        onCompleted={({ targetOrgName }) => {
-          showToast({
-            type: "success",
-            message: t("deviceDetailPage.movedToOrg", { hostname: device.hostname, orgName: targetOrgName }),
-          });
-          // Refetch rather than trust the echoed row: the route disconnects
-          // the agent after commit, so status and org fields settle server-side.
-          void reload();
-        }}
-      />
+      {moveOrgDialogOpen && (
+        <MoveDeviceOrgDialog
+          open
+          device={{ id: device.id, hostname: device.hostname, orgId: device.orgId, orgName: device.orgName }}
+          onClose={() => setMoveOrgDialogOpen(false)}
+          onCompleted={({ targetOrgName }) => {
+            showToast({
+              type: "success",
+              message: t("deviceDetailPage.movedToOrg", { hostname: device.hostname, orgName: targetOrgName }),
+            });
+            // Refetch rather than trust the echoed row: the route disconnects
+            // the agent after commit, so status and org fields settle server-side.
+            void reload();
+          }}
+        />
+      )}
       <ScriptPickerModal
         isOpen={scriptPickerOpen}
         onClose={() => setScriptPickerOpen(false)}
