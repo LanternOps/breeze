@@ -27,9 +27,12 @@ const (
 	ReconcileRequestType = "reconcile_request"
 	ReconcileAnswerType  = "reconcile_answer"
 
-	ReconcileCommandsPerRequest    = 100
-	ReconcileRequestsPerConnection = 5
-	ReconcileAnswerTTL             = 30 * time.Second
+	ReconcileCommandsPerRequest = 100
+	// The server sends at most ReconcileRequestsPerWindow requests on a connection
+	// in any ReconcileRequestWindow. What the agent takes is reconcileRequestsTaken.
+	ReconcileRequestsPerWindow = 5
+	ReconcileRequestWindow     = 5 * time.Minute
+	ReconcileAnswerTTL         = 30 * time.Second
 	// ReconcileInFlightWindow: a command delivered more recently than this may
 	// still be in flight, so the server does not ask about it.
 	ReconcileInFlightWindow        = 45 * time.Second

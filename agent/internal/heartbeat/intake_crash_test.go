@@ -85,8 +85,11 @@ func TestIntakeCrashHelper(t *testing.T) {
 		time.Sleep(5 * time.Minute)
 	case "acked-not-recorded":
 		// The ack removes the stored result and records itself, each in the
-		// background. The kill comes before either.
+		// background. The kill comes before either. Whoever uses the outbox's disk
+		// next removes the result as well, and the replay that the connect starts
+		// can come to that after the ack, so there is none in this process.
 		p.resultOutbox.cleaner.Add(func() { select {} })
+		p.replays.Add(func() { select {} })
 		before, _ := when("Acked")
 		p.store.hook(before, nil)
 		if os.Getenv(crashPathEnv) != "heartbeat" { // there REST acknowledges it

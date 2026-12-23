@@ -5,7 +5,8 @@
   "states": ["running", "finished", "never_accepted", "indeterminate"],
   "limits": {
     "commandsPerRequest": 100,
-    "requestsPerConnection": 5,
+    "requestsPerWindow": 5,
+    "requestWindowMs": 300000,
     "answerTtlMs": 30000,
     "inFlightWindowMs": 45000,
     "lostHeartbeatAskAfterMs": 120000,
