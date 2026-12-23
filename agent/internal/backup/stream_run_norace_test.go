@@ -2,6 +2,5 @@
 
 package backup
 
-// streamManyFailures is how many failed uploads TestStreamWholeRun/many puts
-// in one run. See stream_run_race_test.go for the race-detector bound.
-const streamManyFailures = 500
+// raceEnabled lets TestStreamWholeRun skip its "many" case under -race.
+const raceEnabled = false

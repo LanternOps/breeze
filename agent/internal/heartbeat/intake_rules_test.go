@@ -50,7 +50,7 @@ var serverSends = map[string]func(t *testing.T, p *intakeAgentProcess, api *rest
 		}
 	},
 	"heartbeat": func(_ *testing.T, p *intakeAgentProcess, _ *restAPI, ids ...string) {
-		session := p.commandJournal.Session()
+		session := p.heartbeatSession()
 		cmds := make([]Command, len(ids))
 		for i, id := range ids {
 			cmds[i] = Command{ID: id, Type: deliveryTestType, session: session}
@@ -203,8 +203,9 @@ func TestLifecycleCommandsNeitherWaitForTheDiskNorAreRefused(t *testing.T) {
 	}
 }
 
-// For a heartbeat the last welcome counts, also when its connection is gone.
-func TestHeartbeatGoesByTheLastWelcome(t *testing.T) {
+// What a heartbeat brings under the session it named needs its record, whatever
+// has become of the connection that offered reconcile meanwhile.
+func TestCommandOfABeatThatNamedASessionNeedsItsRecord(t *testing.T) {
 	p, api := startConnected(t, websocket.CommandReconcileCapability)
 	p.store.hook(storeFull, nil)
 	session := p.commandJournal.Session()
@@ -226,20 +227,17 @@ func TestNoSessionNoRefusal(t *testing.T) {
 }
 
 // While the disk is stuck, a command that must be recorded waits for it, as long
-// as it may, and then runs on its record. One that need not be recorded does not
-// wait at all, and its record follows.
+// as it may, and then runs on its record. One that need not be recorded waits for
+// nothing but its turn, and its record follows.
 func TestWhoWaitsForAStuckDisk(t *testing.T) {
 	onEachPath(t, 200, nil, func(t *testing.T, p *intakeAgentProcess, _ *restAPI, deliver func(Command) *websocket.CommandResult) {
 		session := p.commandJournal.Session()
-		p.commandJournal.store.wait = 3 * time.Second
+		p.commandJournal.store.wait = time.Second
 		release := p.stall(t)
-		must := uuid.NewString()
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: must, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}))
-		}()
-		awaitCond(t, "the session to be withdrawn", func() bool { return p.commandJournal.Session() == "" })
+		deliver(Command{ID: uuid.NewString()}) // finds out
+		if p.commandJournal.Session() != "" {
+			t.Fatal("setup: the disk does not count as stuck")
+		}
 		need := uuid.NewString()
 		start := time.Now()
 		if res := deliver(Command{ID: need}); res == nil || res.Status != "completed" {
@@ -248,6 +246,13 @@ func TestWhoWaitsForAStuckDisk(t *testing.T) {
 		if waited := time.Since(start); waited >= p.commandJournal.store.wait {
 			t.Fatalf("waited %v for a disk known to be stuck", waited)
 		}
+		must := uuid.NewString()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: must, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}))
+		}()
+		time.Sleep(p.commandJournal.store.wait + 200*time.Millisecond)
 		p.wantRuns(t, must, 0)
 		release()
 		<-done
@@ -282,9 +287,10 @@ func TestBatchIsHeldBackForOneWaitOnly(t *testing.T) {
 }
 
 // A command that ran under a session without a record makes the store unfit to
-// answer for that session. A heartbeat can come from an API process that asks
-// while the last welcome came from one that does not. So when the store is
-// trusted again it goes by a new session, and its lineage has forgotten the old.
+// answer for that session: the delivery can have been handed over by an API
+// process that asks although the welcome came from one that does not. So when the
+// store is trusted again it goes by a new session, and its lineage has forgotten
+// the old.
 func TestSessionWithAnUnrecordedRunIsNeverNamedAgain(t *testing.T) {
 	for name, breakStore := range map[string]func(p *intakeAgentProcess){
 		"the write fails": func(p *intakeAgentProcess) { p.store.hook(storeFull, nil) },
@@ -305,7 +311,7 @@ func TestSessionWithAnUnrecordedRunIsNeverNamedAgain(t *testing.T) {
 			before := p.store.Identity()
 			breakStore(p)
 			ran := uuid.NewString()
-			p.takePolled([]Command{{ID: ran, Type: deliveryTestType, session: before.SessionID}})
+			p.handOverWithoutOffer(ran, before.SessionID)
 			p.awaitOver(t, ran)
 			p.wantRuns(t, ran, 1)
 			guard.lates.Wait()
