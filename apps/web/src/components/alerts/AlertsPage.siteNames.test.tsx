@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterCondition } from '@breeze/shared';
 import AlertsPage from './AlertsPage';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { parseAlertsHash } from './alertsHash';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 
@@ -25,7 +26,8 @@ const siteBody = (sites: unknown[]) => json({ data: sites, pagination: { page: 1
 const siteReads = () => fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/orgs/sites?')).length;
 let answerSites: () => Response | Promise<Response>;
 
-const option = { id: 'd1', hostname: 'web-01', displayName: null, osType: 'linux', status: 'online', siteId: SOUTH, siteName: 'South Office' };
+const DEVICE = '9a8b7c6d-1111-4222-8333-444455556666';
+const option = { id: DEVICE, hostname: 'web-01', displayName: null, osType: 'linux', status: 'online', siteId: SOUTH, siteName: 'South Office' };
 const linkTo = (condition: FilterCondition) => `#filters=${encodeListFilter({ operator: 'AND', conditions: [condition] })}`;
 const AT_NORTH = linkTo({ field: 'device.siteId', operator: 'equals', value: NORTH });
 
@@ -40,7 +42,7 @@ beforeEach(() => {
     const url = String(input);
     if (url.startsWith('/orgs/sites?')) return answerSites();
     if (url.startsWith('/devices/options')) return json({ data: [option], page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } });
-    if (url.startsWith('/alerts?')) return json({ data: [{ id: 'a1', title: 'Disk full', message: 'm', severity: 'high', status: 'active', deviceId: 'd1', triggeredAt: '2026-08-24T16:00:00Z' }], pagination: { total: 1 } });
+    if (url.startsWith('/alerts?')) return json({ data: [{ id: 'a1', title: 'Disk full', message: 'm', severity: 'high', status: 'active', deviceId: DEVICE, triggeredAt: '2026-08-24T16:00:00Z' }], pagination: { total: 1 } });
     return json({ data: [] });
   });
 });
@@ -97,6 +99,28 @@ describe('Device: Site on the Alerts filter bar', () => {
     expect(editor.queryByTestId('alert-sites-failed')).toBeNull();
   });
 
+  it('text typed before the sites were there does not go out beside a site chosen then', async () => {
+    let answer!: (r: Response) => void;
+    answerSites = () => new Promise((resolve) => { answer = resolve; });
+    window.location.hash = linkTo({ field: 'device.siteId', operator: 'in', value: ['Nor'] });
+    const editor = await openEditor();
+    await act(async () => answer(siteBody(SITES.slice(0, 1))));
+    fireEvent.click(await editor.findByTestId(`filter-site-picker-option-${NORTH}`));
+    fireEvent.click(editor.getByRole('button', { name: 'Apply' }));
+    expect(parseAlertsHash(window.location.hash).filter!.conditions).toEqual([{ field: 'device.siteId', operator: 'in', value: [NORTH] }]);
+  });
+
+  it('what is being typed stays in its box when the read fails', async () => {
+    let answer!: (r: Response) => void;
+    answerSites = () => new Promise((resolve) => { answer = resolve; });
+    window.location.hash = AT_NORTH;
+    const editor = await openEditor();
+    const box = editor.getByRole('textbox');
+    await act(async () => answer(json({ error: 'x' }, 500)));
+    await editor.findByTestId('alert-sites-failed');
+    expect(editor.getByRole('textbox')).toBe(box);
+  });
+
   it('reads them again for another organization, and an answer for the one before never lands', async () => {
     const answers: Array<(r: Response) => void> = [];
     answerSites = () => new Promise((resolve) => { answers.push(resolve); });
@@ -119,7 +143,7 @@ describe('the device picker', () => {
     await screen.findByText('Disk full');
     fireEvent.click(screen.getByTestId('alert-filter-add'));
     fireEvent.click(await screen.findByTestId('alert-filter-field-deviceId'));
-    return screen.findByTestId('alert-device-picker-option-d1');
+    return screen.findByTestId(`alert-device-picker-option-${DEVICE}`);
   };
 
   it('names the organization of each device when all organizations are in view', async () => {
@@ -131,5 +155,23 @@ describe('the device picker', () => {
   it('does not when one is', async () => {
     const row = (await pick()).closest('label')!;
     expect(row).toHaveTextContent(/^web-01$/);
+  });
+
+  it('says so when the organizations cannot be named, and reads them again', async () => {
+    const working = answerSites;
+    answerSites = () => json({ error: 'x' }, 500);
+    everyOrg();
+    const row = (await pick()).closest('label')!;
+    const failed = await screen.findByTestId('alert-sites-failed');
+    answerSites = working;
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(row).toHaveTextContent('web-01Globex'));
+  });
+
+  it('the chip of a device names its organization too', async () => {
+    everyOrg();
+    window.location.hash = linkTo({ field: 'deviceId', operator: 'equals', value: DEVICE });
+    render(<AlertsPage />);
+    await waitFor(() => expect(screen.getByTestId('alert-filter-chip-deviceId')).toHaveTextContent('web-01 (Globex)'));
   });
 });

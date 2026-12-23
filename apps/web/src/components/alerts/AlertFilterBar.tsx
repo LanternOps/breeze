@@ -40,6 +40,10 @@ export interface AlertFilterBarProps {
 
 const NAMED_FIELDS = ['orgId', 'siteId', 'groupId'];
 const PICKED_FIELDS = [...NAMED_FIELDS, 'software.installed', 'software.notInstalled'];
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** A choice from the sites without what was typed before they were there: it names none, and the list would be refused. */
+const withoutTypedText = (condition: FilterCondition): FilterCondition =>
+  Array.isArray(condition.value) ? { ...condition, value: (condition.value as unknown[]).map(String).filter((v) => ID.test(v)) } : condition;
 const isDeviceField = (field: FilterFieldDefinition) => field.key.startsWith(DEVICE_PREFIX);
 
 /**
@@ -77,27 +81,42 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
     (field, condition) => {
       if (field.key === 'deviceId') {
         const device = devices.find((d) => d.id === condition.value);
-        return device && t('alertFilters.deviceIs', { name: device.displayName || device.hostname });
+        if (!device) return undefined;
+        const name = device.displayName || device.hostname;
+        const org = orgNameOf(device.siteId);
+        return t('alertFilters.deviceIs', { name: org ? `${name} (${org})` : name });
       }
       const base = { ...field, key: fieldBaseKey(field) };
       return canReadDevices && isDeviceField(field) && PICKED_FIELDS.includes(base.key)
         ? summarizeCondition(base, condition, { orgs, sites, groups })
         : undefined;
     },
-    [t, canReadDevices, devices, orgs, sites, groups],
+    [t, canReadDevices, devices, orgNameOf, orgs, sites, groups],
   );
   const conditionEditor = useCallback<NonNullable<FilterBarProps['conditionEditor']>>(
     (field, condition, onChange) => {
       if (!canReadDevices) return undefined;
+      const sitesNotice = sitesFailed && (
+        <div role="alert" data-testid="alert-sites-failed" className="flex items-center justify-between gap-2 text-xs">
+          <span>{t('alertFilters.sitesFailed')}</span>
+          <button type="button" onClick={retrySites} className="rounded-md border px-2 py-1 font-medium hover:bg-muted">
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      );
       if (field.key === 'deviceId') {
         return (
-          <AlertDevicePicker
-            value={String(condition.value ?? '')}
-            onChange={(value) => onChange({ ...condition, value })}
-            orgId={orgId}
-            siteId={site?.id}
-            orgNameOf={orgNameOf}
-          />
+          <>
+            <AlertDevicePicker
+              value={String(condition.value ?? '')}
+              onChange={(value) => onChange({ ...condition, value })}
+              orgId={orgId}
+              siteId={site?.id}
+              orgNameOf={orgNameOf}
+            />
+            {/* The organization beside a device is that of its site. */}
+            {!orgId && sitesNotice}
+          </>
         );
       }
       const base = { ...field, key: fieldBaseKey(field) };
@@ -106,7 +125,7 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
         <FilterValueEditor
           field={base}
           condition={condition}
-          onChange={onChange}
+          onChange={(next) => onChange(base.key === 'siteId' && sites ? withoutTypedText(next) : next)}
           orgs={orgs ?? []}
           // Undefined until read: the value is then typed, not looked for in an empty list.
           sites={sites}
@@ -115,16 +134,10 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
           onSoftwareSearch={onSoftwareSearch}
         />
       );
-      if (base.key !== 'siteId' || !sitesFailed) return editor;
       return (
         <>
           {editor}
-          <div role="alert" data-testid="alert-sites-failed" className="flex items-center justify-between gap-2 text-xs">
-            <span>{t('alertFilters.sitesFailed')}</span>
-            <button type="button" onClick={retrySites} className="rounded-md border px-2 py-1 font-medium hover:bg-muted">
-              {t('common:actions.retry')}
-            </button>
-          </div>
+          {base.key === 'siteId' && sitesNotice}
         </>
       );
     },

@@ -96,7 +96,7 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
       <ConditionGroup
         value={rows}
         onChange={(next) => {
-          const shown = normalize(rows, next) ?? next;
+          const shown = normalize(start, next) ?? next;
           setRows(shown);
           // Merged again without the rows still being built: those keep two choices on their field apart.
           const applicable = (group: FilterConditionGroup) => {

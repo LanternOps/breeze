@@ -33,7 +33,7 @@ export function useMenuGroups(reloadKey = 0, scopeKey = '', orgId: string | null
   const mounted = useRef(true);
   const loadSeq = useRef(0);
   const legacySeq = useRef(0);
-  const loadedScopeKey = useRef(scopeKey);
+  const loadedScopeKey = useRef<string | null>(scopeKey);
 
   useEffect(() => {
     mounted.current = true;
@@ -86,6 +86,8 @@ export function useMenuGroups(reloadKey = 0, scopeKey = '', orgId: string | null
     if (!enabled) {
       // An answer on its way is for a caller who may no longer read it.
       loadSeq.current += 1;
+      // Nothing is on screen for the next read to keep.
+      loadedScopeKey.current = null;
       setGroups([]);
       setStatus('loading');
       return;

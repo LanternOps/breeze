@@ -276,7 +276,6 @@ export default function AlertsPage() {
     : fleetDeviceOptions.state === 'loading' || fleetDeviceOptions.state === 'stale'
       ? 'loading'
       : 'success';
-  const deviceCount = fleetDeviceOptions.page?.total ?? fleetDeviceOptions.options.length;
   // Fleet (All-organizations) view — the list shows an Organization column so
   // cross-org rows stay legible (mirrors the Devices list).
   const isFleetView = !currentOrgId && allOrgs;
@@ -736,7 +735,7 @@ export default function AlertsPage() {
   // A site that is resolving, unreadable, refused or under another organization:
   // its state, and no rows and no counts. The filter bar stays: it is the way out.
   const siteHeld = !readsAllowed || siteRefused !== null;
-  const noDevicesKnown = readsAllowed && deviceStatus === 'success' && deviceCount === 0;
+  const noDevicesKnown = deviceStatus === 'success' && fleetDeviceOptions.page?.total === 0;
   const noDevices = showEmptyState && noDevicesKnown;
   // Nothing to show yet for this filter: not an empty list, and not the failure of the read before.
   const waitsForRows = loading || waitsForPermissions || (alerts.length === 0 && !rowsCurrent && !listFailed);
