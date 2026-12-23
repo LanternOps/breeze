@@ -1769,13 +1769,9 @@
         },
         "consentSuccess": "Connexion Microsoft 365 créée",
         "errors": {
-          "fetchConnections": "Impossible de récupérer des connexions",
           "loadConnections": "Impossible de charger les connexions",
-          "fetchConfigs": "Impossible de récupérer les configurations",
           "loadConfigs": "Impossible de charger les configurations",
-          "fetchJobs": "Impossible de récupérer des tâches",
           "loadJobs": "Impossible de charger des jobs",
-          "fetchItems": "Impossible de récupérer des éléments",
           "loadItems": "Impossible de charger des éléments"
         },
         "tabs": {
@@ -1788,7 +1784,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Chargement des données de sauvegarde cloud...",
         "alphaDisclaimer": "La sauvegarde cloud-to-cloud est en accès anticipé. La configuration de la connexion est disponible pour évaluation, mais les tâches de synchronisation et de restauration ne sont pas encore implémentées.",
         "consentFailed": "Consentement M365 échoué : {{error}}",
         "title": "Sauvegarde cloud-à-cloud",
@@ -1813,10 +1808,60 @@
           "connections": "Aucune connexion configurée pour l’instant. Cliquez sur « Ajouter une connexion » pour commencer.",
           "configs": "Pas encore de configurations de sauvegarde. Ajoutez d’abord une connexion, puis configurez les sauvegardes.",
           "jobs": "Aucun job de synchronisation n’a encore été exécuté.",
-          "items": "Aucun élément trouvé. Faites une synchronisation pour remplir les éléments de sauvegarde."
+          "items": "Aucun élément trouvé. Les éléments apparaissent ici dès qu’une sauvegarde cloud a été effectuée."
+        },
+        "jobsLimit": "Cette liste affiche au maximum les {{limit}} tâches les plus récentes. Il peut en exister de plus anciennes.",
+        "jobNames": {
+          "connection": "Connexion : {{name}}",
+          "connectionUnread": "Connexion {{id}} : son nom n’est pas connu",
+          "configUnread": "Configuration {{id}} : son nom n’a pas pu être lu",
+          "configNotListed": "Configuration {{id}} : elle ne figure pas dans la liste des configurations"
+        },
+        "jobReasons": {
+          "none": "Aucune raison n’a été indiquée",
+          "syncNotImplemented": "La synchronisation n’est pas encore disponible ; rien n’a été sauvegardé.",
+          "restoreNotImplemented": "La restauration n’est pas encore disponible ; rien n’a été restauré."
         },
         "syncNotImplemented": "Les jobs de synchronisation ne sont pas encore implémentés",
+        "connectionActions": {
+          "sync": "Synchroniser",
+          "syncName": "Synchroniser {{name}}",
+          "test": "Tester",
+          "testName": "Tester {{name}}",
+          "testFailed": "La connexion « {{name}} » n’a pas pu être testée",
+          "testUnknown": "Aucune réponse n’est parvenue pour le test de « {{name}} ». Le résultat n’est pas connu.",
+          "testNoMessage": "Le serveur n’a envoyé aucun message.",
+          "resultFailed": "Échec du test : {{message}}",
+          "triedToken": "Breeze a vérifié s’il dispose d’un jeton d’accès Microsoft valide ou s’il peut en obtenir un nouveau. Aucune boîte aux lettres ni aucun fichier n’a été lu.",
+          "triedStatus": "Breeze a uniquement consulté l’état enregistré. Il n’a pas contacté le fournisseur ni essayé les identifiants.",
+          "checkedAt": "Vérifié : {{time}}",
+          "removeName": "Supprimer {{name}}",
+          "removeTitle": "Supprimer la connexion « {{name}} » ?",
+          "removeMessage": "Breeze marque la connexion comme révoquée. Elle reste dans cette liste. Breeze ne retire pas l’accès auprès du fournisseur. Cette suppression est irréversible : pour l’utiliser à nouveau, vous devez ajouter la connexion une nouvelle fois.",
+          "uses": "Ces configurations l’utilisent. Elles ne sont ni modifiées ni supprimées : une configuration active reste active. Désactivez-les ou supprimez-les dans « {{tab}} » :",
+          "usesNone": "Aucune configuration ne l’utilise.",
+          "usesLoading": "Lecture des configurations qui l’utilisent…",
+          "usesUnknown": "On ignore quelles configurations l’utilisent, car les configurations n’ont pas pu être lues. Aucune n’est modifiée ni supprimée : une configuration active reste active. Désactivez-les ou supprimez-les dans « {{tab}} ».",
+          "removed": "La connexion « {{name}} » est marquée comme révoquée",
+          "removeFailed": "La connexion « {{name}} » n’a pas pu être supprimée",
+          "removeUnknown": "Aucune réponse n’est parvenue pour « {{name}} ». On ignore si la connexion a été supprimée ; la liste est relue."
+        },
         "targetUsersCount": "{{count}} utilisateur(s)",
+        "targetUsersUnreadable": "Affichage impossible",
+        "configActions": {
+          "new": "Nouvelle configuration",
+          "needsConnection": "Ajoutez d’abord une connexion : une configuration en nécessite une qui n’est pas révoquée.",
+          "connectionsUnread": "Les connexions n’ont pas pu être lues ; aucune configuration ne peut être créée pour le moment.",
+          "connectionRemoved": "Sa connexion « {{name}} » a été supprimée.",
+          "switchOffRemoved": "Désactivez la configuration ou supprimez-la.",
+          "editName": "Modifier {{name}}",
+          "deleteName": "Supprimer {{name}}",
+          "deleteTitle": "Supprimer la configuration « {{name}} » ?",
+          "deleteMessage": "La configuration est supprimée et ne peut pas être récupérée. Si elle comporte déjà des tâches ou des éléments sauvegardés, le serveur refuse et rien n’est supprimé.",
+          "deleted": "La configuration « {{name}} » a été supprimée",
+          "deleteFailed": "La configuration « {{name}} » n’a pas pu être supprimée",
+          "deleteUnknown": "Aucune réponse n’est parvenue pour « {{name}} ». On ignore si la configuration a été supprimée ; la liste est relue."
+        },
         "searchItemsPlaceholder": "Rechercher des éléments...",
         "filters": {
           "allTypes": "Tous types"
@@ -1828,15 +1873,83 @@
           "contact": "Contact",
           "chat": "Conversation"
         },
-        "filterByUserEmail": "Filtrer par email utilisateur",
-        "restoreSelected": "Restaurer la sélection"
+        "filterByUserEmail": "Adresse e-mail complète de l’utilisateur",
+        "browseItems": "Parcourir les éléments",
+        "userFilterHint": "Le filtre par utilisateur ne trouve que l’adresse complète, pas une partie de celle-ci.",
+        "olderRows": "Ces lignes proviennent d’une recherche précédente."
+      },
+      "configForm": {
+        "editTitle": "Modifier la configuration « {{name}} »",
+        "connection": "Connexion",
+        "unknownConnection": "Absente de la liste des connexions ({{id}})",
+        "unreadConnection": "{{id}} (les connexions n’ont pas été lues, son nom n’est donc pas connu)",
+        "choose": "Choisir…",
+        "notSet": "Non défini",
+        "storedOption": "{{value}} (valeur enregistrée, absente de la liste)",
+        "storedOptionUnread": "{{value}} (valeur enregistrée)",
+        "scope": "Éléments à sauvegarder",
+        "scopes": {
+          "mail": "E-mails",
+          "calendar": "Calendrier",
+          "contacts": "Contacts",
+          "gcalendar": "Google Agenda",
+          "gcontacts": "Google Contacts"
+        },
+        "parts": {
+          "targetUsers": "Utilisateurs",
+          "schedule": "Planification",
+          "retention": "Rétention"
+        },
+        "usersHint": "Une adresse e-mail complète par ligne.",
+        "activeAtOnce": "Une nouvelle configuration est active dès qu’elle est créée.",
+        "storage": "Stockage",
+        "storageUnread": "La liste des stockages n’a pas pu être lue.",
+        "storedKept": "Le choix enregistré est conservé.",
+        "frequencies": {
+          "hourly": "Toutes les heures",
+          "daily": "Quotidienne",
+          "weekly": "Hebdomadaire"
+        },
+        "time": "Heure (UTC)",
+        "day": "Jour",
+        "weekdays": {
+          "0": "Dimanche",
+          "1": "Lundi",
+          "2": "Mardi",
+          "3": "Mercredi",
+          "4": "Jeudi",
+          "5": "Vendredi",
+          "6": "Samedi"
+        },
+        "keepDays": "Jours de conservation",
+        "keepVersions": "Versions à conserver",
+        "keptValue": "Le formulaire ne peut pas afficher la valeur enregistrée. Elle est conservée à l’enregistrement :",
+        "setNew": "Définir une nouvelle valeur",
+        "keepStored": "Garder la valeur enregistrée",
+        "problems": {
+          "name": "Saisissez un nom de 200 caractères au maximum.",
+          "connectionId": "Choisissez une connexion.",
+          "backupScope": "Choisissez les éléments à sauvegarder.",
+          "targetUsers": "« {{value}} » n’est pas une adresse e-mail complète.",
+          "noUsers": "Saisissez au moins une adresse.",
+          "frequency": "Choisissez la fréquence d’exécution.",
+          "time": "Saisissez une heure.",
+          "dayOfWeek": "Choisissez un jour.",
+          "retention": "Saisissez les jours ou les versions à conserver.",
+          "wholeNumber": "Saisissez un nombre entier de 1 à {{max}} ou laissez le champ vide."
+        },
+        "saved": "La configuration « {{name}} » a été enregistrée",
+        "saveFailed": "La configuration « {{name}} » n’a pas pu être enregistrée",
+        "saveUnknown": "Aucune réponse n’est parvenue pour « {{name}} ». On ignore si la configuration a été enregistrée.",
+        "checkFirst": "On ignore si l’enregistrement a eu lieu. Fermez le formulaire et consultez la liste avant d’enregistrer à nouveau."
       },
       "C2CConnectionWizard": {
         "errors": {
           "generateConsentUrl": "Impossible de générer une URL de consentement",
           "noConsentUrl": "Aucun consentement URL rendu",
           "initiateConsentFlow": "Impossible d’initier le flux de consentement",
-          "saveConnection": "Impossible d’enregistrer la connexion"
+          "saveConnection": "Impossible d’enregistrer la connexion",
+          "saveUnknown": "Aucune réponse n’est parvenue. On ignore si la connexion a été enregistrée. Consultez la liste avant d’enregistrer à nouveau."
         },
         "steps": {
           "provider": "Fournisseur",
@@ -1871,8 +1984,9 @@
         "useOwnAppRegistration": "Ou utilisez votre propre inscription à l’application",
         "switchToManual": "Passer à la saisie manuelle des identifiants",
         "switchToGrantAccess": "Passer à l’octroi d’accès en un clic (recommandé)",
+        "platformCheckFailed": "Impossible de vérifier si l’accès à Microsoft 365 en un clic est disponible.",
         "enterCredentials": "Saisissez vos identifiants de l’application {{provider}}.",
-        "tenantId": "Locataire ID",
+        "tenantId": "ID du locataire",
         "clientId": "ID client",
         "clientIdPlaceholder": "ID d’application (client)",
         "clientSecret": "Secret client",
@@ -1884,7 +1998,7 @@
           "displayName": "Nom affiché :",
           "scopes": "Lunettes :",
           "auth": "Authentification :",
-          "tenantId": "Locataire ID :"
+          "tenantId": "ID du locataire :"
         },
         "platformAppConsent": "Application plateforme (consentement en un clic)",
         "redirectingToMicrosoft": "Redirection vers Microsoft...",
@@ -1893,17 +2007,11 @@
         "saveConnection": "Enregistrer la connexion"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
-          "loadBackupItems": "Impossible de charger les éléments de sauvegarde",
-          "loadRestoreTargets": "Impossible de charger les cibles de restauration",
-          "startRestore": "Impossible de démarrer la restauration"
+          "loadBackupItems": "Impossible de charger les éléments de sauvegarde"
         },
-        "title": "Restaurer les éléments du cloud",
-        "description": "Recherchez maintenant les éléments sauvegardés ; Restaurer l’exécution n’est pas encore implémentée.",
+        "title": "Parcourir les éléments cloud",
+        "description": "La restauration n’est pas encore disponible. Vous pouvez rechercher et consulter les éléments sauvegardés.",
         "searchItems": "Rechercher des éléments",
         "searchPlaceholder": "Rechercher par objet ou nom de fichier",
         "allTypes": "Tous types",
@@ -1914,35 +2022,20 @@
           "contact": "Contact",
           "chat_message": "Conversation"
         },
-        "filterByUserEmail": "Filtrer par email utilisateur",
         "reset": "Réinitialiser",
         "selectItems": "Éléments sélectionnés",
-        "resultCount": "{{count}} résultats, {{selected}} sélectionnés",
-        "resultCount_one": "{{count}} résultat, {{selected}} sélectionné",
-        "resultCount_other": "{{count}} résultats, {{selected}} sélectionnés",
-        "restoreSetReady": "Ensemble de restauration prêt",
+        "shownOfTotal": "{{shown}} éléments affichés sur {{total}}, {{selected}} sélectionnés",
+        "shownTotalUnknown": "{{shown}} éléments affichés, {{selected}} sélectionnés. Il peut y en avoir davantage.",
         "table": {
           "item": "élément",
           "path": "Chemin",
           "size": "Taille",
           "date": "Date"
         },
-        "loadingItems": "Chargement d’articles...",
         "emptySearch": "Aucun élément de sauvegarde ne correspondait à la recherche actuelle.",
         "untitledItem": "élément sans titre",
-        "restoreTarget": "Cible de restauration",
-        "restoreOriginalTenant": "Restaurer dans le tenant d’origine",
-        "restoreOriginalDescription": "Utilisez la connexion source qui protégeait à l’origine les éléments.",
-        "restoreAnotherConnection": "Restaurer vers une autre connexion",
-        "restoreAnotherDescription": "Redirigez les éléments sélectionnés vers une autre cible active cloud.",
-        "targetConnection": "Connexion cible",
-        "selectConnection": "Sélectionnez une connexion",
         "selectedItems": "Éléments sélectionnés",
-        "originalConnection": "Connexion d’origine",
-        "selectTarget": "Sélectionnez une cible",
-        "noUser": "Aucun utilisateur",
-        "restoreDisabled": "La soumission de restauration est désactivée jusqu’à ce que l’exécution de restauration cloud-to-cloud soit implémentée.",
-        "restoreComingSoon": "Restauration bientôt disponible"
+        "noUser": "Aucun utilisateur"
       }
     },
     "time": {
