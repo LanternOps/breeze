@@ -130,12 +130,12 @@ func (l *linksWithContent) notes(targetBase string, links *entrySpool, junctions
 		return nil, nil
 	}
 	return l.Notes(func(visit func(linkcontent.Noted) error) error {
-		note := func(recorded string) error {
+		note := func(recorded, target string) error {
 			volume, relative, ok := linkPlace(recorded)
 			if !ok {
 				return nil
 			}
-			return visit(linkcontent.Noted{Group: volume, Path: relative, Display: recorded, Now: func() linkcontent.Place {
+			return visit(linkcontent.Noted{Group: volume, Path: relative, Display: recorded, Target: target, Now: func() linkcontent.Place {
 				info, err := securefs.StatFile(targetBase, relative) // refuses a link
 				switch {
 				case err != nil:
@@ -150,7 +150,7 @@ func (l *linksWithContent) notes(targetBase string, links *entrySpool, junctions
 		}
 		if err := links.replay(func(batch []SnapshotFile) error {
 			for _, f := range batch {
-				if err := note(restoreSourcePath(f)); err != nil {
+				if err := note(restoreSourcePath(f), f.LinkTarget); err != nil {
 					return err
 				}
 			}
@@ -159,7 +159,7 @@ func (l *linksWithContent) notes(targetBase string, links *entrySpool, junctions
 			return err
 		}
 		for _, j := range junctions {
-			if err := note(j.restorePath()); err != nil {
+			if err := note(j.restorePath(), j.Target); err != nil {
 				return err
 			}
 		}

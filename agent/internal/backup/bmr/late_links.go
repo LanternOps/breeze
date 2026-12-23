@@ -2,6 +2,7 @@ package bmr
 
 import (
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,7 +17,7 @@ import (
 // (carrier_owner.go). It comes back when all content is in place, or gives
 // way if an entry belonged there.
 type lateLink struct {
-	dest, target string
+	recordedLink
 	// used is set when the recovery comes to an entry that belongs at the
 	// link's place or below it. The entry can still fail: a later recovery
 	// must not find the link there.
@@ -30,17 +31,18 @@ type setAside struct{ place, aside string }
 // the first file, once, and puts no link in place: one that leads through a
 // recorded link that is still missing comes late too.
 func (r *recoveryLinks) findLateLinks(files []manifestFile) map[int]*lateLink {
-	if len(r.madeBy) == 0 {
+	if len(r.makers) == 0 {
 		return nil
 	}
-	r.findPending()
-	missing := func(place string) error {
-		if r.pending[r.key(longNames(place))] != nil {
+	var missing func(place string) error
+	missing = func(place string) error {
+		if r.missingAt(place) != nil {
 			return errUsersLink
 		}
-		return nil
+		return r.pass(place, missing)
 	}
 	late := map[int]*lateLink{}
+	r.late = map[string]*lateLink{}
 	for i := range files {
 		f := &files[i]
 		if f.Kind != "symlink" {
@@ -50,60 +52,42 @@ func (r *recoveryLinks) findLateLinks(files []manifestFile) map[int]*lateLink {
 		if !ok || rt.mapped {
 			continue
 		}
-		k := r.key(rt.path)
-		if certain, possible, _ := r.found.Lookup(e.Group, e.Path); certain || possible || r.verdicts[k] {
-			continue // Content belongs there, or the link stands.
+		if certain, possible, _ := r.found.Lookup(e.Group, e.Path); certain || possible {
+			continue // Content belongs there.
 		}
-		users := slices.Clone(r.madeBy[k])
-		if len(r.carriers) > 0 {
-			for dir := filepath.Dir(filepath.Clean(rt.path)); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-				if dk := r.key(dir); r.carriers[dk] != nil {
-					users = append(users, r.madeBy[dk]...)
-				}
-			}
-		}
-		l := &recordedLink{Entry: e, dest: rt.path, target: f.LinkTarget, file: f}
-		if len(users) == 0 || r.leadsToFolderOf(l, users, missing) {
+		users := r.users(rt.path)
+		l := &lateLink{recordedLink: recordedLink{dest: filepath.Clean(rt.path), target: f.LinkTarget}}
+		if len(users) == 0 || l.standsAt(l.dest) || r.leadsHome(l.dest, l.target, users, missing) {
 			continue
 		}
-		late[i] = &lateLink{dest: filepath.Clean(rt.path), target: f.LinkTarget}
-		r.late = append(r.late, late[i])
+		k := r.key(l.dest)
+		if r.late[k] == nil { // It can be recorded again.
+			r.late[k] = l
+		}
+		late[i] = r.late[k]
 	}
-	r.pending = nil
 	r.placeLateLinks()
 	return late
 }
 
-// placeLateLinks finds where the late links really belong. Call it again when
+// placeLateLinks makes the places of the late links free. Call it again when
 // links changed. Another link in such a place would carry content as well, and
 // the recorded link would replace it, so it is set aside. A link that may
 // carry content, or stood there as recorded, stays: this is only another name
-// of it. So does everything behind a link that is not decided yet.
+// of it. So does everything behind a link that content may not pass.
 func (r *recoveryLinks) placeLateLinks() {
-	if len(r.late) == 0 {
-		return
-	}
-	r.lateAt = map[string][]*lateLink{}
-	folders, undecided := map[string]string{}, map[string]bool{}
-	for _, l := range r.late {
-		parent := filepath.Dir(l.dest)
-		folder, known := folders[parent]
-		if !known {
-			folder, _ = follow(r.behindCarriers(parent), nil) // As far as it goes.
-			undecided[parent] = r.behindCarriers(parent) != parent
-			folders[parent] = folder
+	for _, k := range slices.Sorted(maps.Keys(r.late)) {
+		l := r.late[k]
+		if r.blocked(l.dest, false) != "" {
+			continue // Nothing may change there.
 		}
-		place := filepath.Join(folder, filepath.Base(l.dest))
-		k := r.key(longNames(place))
-		r.lateAt[k] = append(r.lateAt[k], l)
+		place := r.realPath(l.dest)
 		info, err := os.Lstat(place)
-		if err != nil || !isLink(place, info) || r.refused(l.dest) {
+		c := r.carriers[r.key(longNames(place))]
+		if err != nil || !isLink(place, info) || r.refused(l.dest) || l.standsAt(place) || c != nil && c.state != gaveWay {
 			continue
 		}
-		if undecided[parent] || l.standsAt(place) || r.carriers[k] != nil && r.carriers[k].state != gaveWay {
-			continue
-		}
-		aside, err := integrity.StagingPath(folder)
+		aside, err := integrity.StagingPath(filepath.Dir(place))
 		if err == nil {
 			err = os.Rename(place, aside)
 		}
@@ -113,11 +97,11 @@ func (r *recoveryLinks) placeLateLinks() {
 		}
 		r.aside = append(r.aside, setAside{place, aside})
 	}
-	r.lastFolder, r.usedFolder = "", "" // Paths can lead elsewhere now.
+	r.linksChanged()
 }
 
 // standsAt reports whether the recorded link is at place, its real place.
-func (l *lateLink) standsAt(place string) bool {
+func (l *recordedLink) standsAt(place string) bool {
 	info, err := os.Lstat(place)
 	return err == nil && (&recordedLink{dest: place, target: l.target}).stands(info)
 }
@@ -142,7 +126,7 @@ func (r *recoveryLinks) behindCarriers(path string) string {
 
 // uses takes note that the recovery comes to the entry f.
 func (r *recoveryLinks) uses(f manifestFile) {
-	if len(r.lateAt) == 0 {
+	if len(r.late) == 0 {
 		return
 	}
 	_, rt, ok := r.place(f)
@@ -150,25 +134,24 @@ func (r *recoveryLinks) uses(f manifestFile) {
 		return
 	}
 	mark := func(place string) (known bool) {
-		at := r.lateAt[r.key(longNames(place))]
-		for _, l := range at {
-			l.used = true
+		for _, l := range slices.Concat(r.recordedAt(place), r.soonAt[r.key(longNames(place))]) {
+			if late := r.late[r.key(l.dest)]; late != nil {
+				late.used, known = true, true
+			}
 		}
-		return len(at) > 0
+		return known
 	}
 	dest := filepath.Clean(rt.path)
-	if parent := filepath.Dir(dest); parent != r.usedParent || r.usedFolder == "" {
-		folder, _ := follow(parent, nil)
-		r.usedParent, r.usedFolder = parent, folder
-		for ; folder != filepath.Dir(folder); folder = filepath.Dir(folder) {
+	if parent := filepath.Dir(dest); parent != r.seenParent || r.seenFolder == "" {
+		r.look(parent)
+		for folder := r.seenFolder; folder != filepath.Dir(folder); folder = filepath.Dir(folder) {
 			mark(folder)
 		}
 	}
 	name := filepath.Base(dest)
-	place := filepath.Join(r.usedFolder, name)
+	place := filepath.Join(r.seenFolder, name)
 	switch _, named := r.linkNames[strings.ToLower(name)]; {
 	case f.Kind == "symlink":
-		r.usedFolder = "" // Paths can lead elsewhere after it.
 	case named && mark(place) && f.Kind != "dir":
 		// The link would replace an empty folder, so the file does. A folder
 		// with content cannot be removed, and refuses the file.

@@ -111,10 +111,7 @@ func TestRecoveryLinks_RestoredPlacesWithOneHash(t *testing.T) {
 		if err := os.WriteFile(name, []byte(name), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		place, ok := r.realPlace(name)
-		if !ok {
-			t.Fatal("no place")
-		}
+		place := r.realPlace(name)
 		r.kept[place], r.keptToo[place] = a, []string{b}
 	}
 	for name, want := range map[string]bool{a: true, b: true, other: false} {
@@ -133,12 +130,12 @@ func TestRecoveryLinks_ANewLinkChangesPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &recoveryLinks{seed: maphash.MakeSeed()}
-	before, _ := r.realPlace(filepath.Join(cur, "a"))
+	before := r.realPlace(filepath.Join(cur, "a"))
 	if err := r.create(&recordedLink{dest: cur, target: "real"}); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := r.realPlace(filepath.Join(cur, "a"))
-	if real, _ := r.realPlace(filepath.Join(folder, "a")); before == after || after != real {
+	after := r.realPlace(filepath.Join(cur, "a"))
+	if real := r.realPlace(filepath.Join(folder, "a")); before == after || after != real {
 		t.Fatalf("places before %x, after %x, behind the link %x", before, after, real)
 	}
 }

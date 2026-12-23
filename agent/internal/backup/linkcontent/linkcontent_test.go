@@ -45,7 +45,7 @@ func TestLinks_RuleAndNotes(t *testing.T) {
 	}
 	for _, place := range []Place{PlainFolder, Other} { // not the file it stands for
 		notes, err := links.Notes(func(visit func(Noted) error) error {
-			return visit(Noted{"C:", "file", "/file", func() Place { return place }})
+			return visit(Noted{"C:", "file", "/file", "v1", func() Place { return place }})
 		})
 		if err != nil || len(notes) != 1 || !strings.Contains(notes[0], "could not be restored there") {
 			t.Fatalf("notes = %q %v", notes, err)
@@ -54,7 +54,7 @@ func TestLinks_RuleAndNotes(t *testing.T) {
 	places := map[string]Place{"file": PlainFile, "folder": PlainFolder, "outer": Other}
 	notes, err := links.Notes(func(visit func(Noted) error) error {
 		for _, path := range []string{"file", "folder", "outer", "neighbour"} { // the last one was created
-			if err := visit(Noted{"C:", filepath.FromSlash(path), "/" + path, func() Place { return places[path] }}); err != nil {
+			if err := visit(Noted{"C:", filepath.FromSlash(path), "/" + path, "v1", func() Place { return places[path] }}); err != nil {
 				return err
 			}
 		}
@@ -64,9 +64,9 @@ func TestLinks_RuleAndNotes(t *testing.T) {
 		t.Fatalf("notes = %q %v", notes, err)
 	}
 	for i, want := range [][2]string{
-		{"Breeze restores the file, not the link", ": /file"},
-		{"ordinary folder", ": /folder"},
-		{"could not be restored there", ": /outer"},
+		{"Breeze restores the file, not the link", ": /file (led to v1)"},
+		{"ordinary folder", ": /folder (led to v1)"},
+		{"could not be restored there", ": /outer (led to v1)"},
 	} {
 		if !strings.HasPrefix(notes[i], "1 link(s)") || !strings.Contains(notes[i], want[0]) || !strings.HasSuffix(notes[i], want[1]) {
 			t.Errorf("note %q, want %q", notes[i], want)

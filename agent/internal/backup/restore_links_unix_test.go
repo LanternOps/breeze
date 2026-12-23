@@ -280,7 +280,7 @@ func TestRestoreLinks_FailedContentThenRetry(t *testing.T) {
 		t.Fatalf("first run = %+v", res)
 	}
 	wantLinkNotes(t, res, nil, nil)
-	wantUnrestoredNote(t, res, "/data/cur", "/data/link.txt")
+	wantUnrestoredNote(t, res, "/data/cur (led to v1)", "/data/link.txt (led to real.txt)")
 	for _, name := range []string{"data/cur", "data/link.txt"} {
 		if _, err := os.Lstat(filepath.Join(target, name)); !os.IsNotExist(err) {
 			t.Fatalf("%s: %v, want nothing there", name, err)

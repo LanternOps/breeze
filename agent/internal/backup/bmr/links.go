@@ -29,20 +29,21 @@ type recoveryLinks struct {
 	each func(visit func(l recordedLink) error) error
 	// carriers holds the links that carry the content below them.
 	carriers map[string]*carrier
-	// madeBy holds who else than the system can have made a link, and
-	// verdicts whether a link may carry content (carrier_owner.go).
-	madeBy   map[string][]string
-	verdicts map[string]bool
-	// late holds the links that come last, lateAt the same by where they
-	// belong, aside what stood there (late_links.go). usedParent is the folder
-	// uses was asked for last, and usedFolder where it is.
-	late                   []*lateLink
-	lateAt                 map[string][]*lateLink
-	aside                  []setAside
-	usedParent, usedFolder string
-	// pending holds the links not in place yet, by where they belong. nil
-	// means unknown (findPending).
-	pending map[string]*recordedLink
+	// makers holds who made a link, by its key, if not the system. verdicts
+	// tells whether a link to be created may carry content, followed whether
+	// one that stands at a real place may (carrier_owner.go).
+	makers             map[string][]maker
+	verdicts, followed map[string]bool
+	// placeOf holds the recorded links by where they really belong, soonAt
+	// those behind undecided carriers. nil means unknown (findPlaces).
+	placeOf, soonAt map[string][]*recordedLink
+	// seenParent is the folder look was asked for last, seenFolder where it
+	// is, and barrier why nothing may be written there.
+	seenParent, seenFolder, barrier string
+	// late holds the links that come last, by their key, and aside what
+	// stood in their places (late_links.go).
+	late  map[string]*lateLink
+	aside []setAside
 	// standing maps the destination of every link that gives way, or may, to
 	// where the recorded link leads. Such a link can already be on the disk.
 	standing map[string]string
@@ -58,7 +59,7 @@ type recoveryLinks struct {
 	kept      map[uint64]string
 	keptToo   map[uint64][]string
 	seed      maphash.Seed
-	// lastParent is the folder realPlace was asked for last, and where it is.
+	// lastParent is the folder realPath was asked for last, and where it is.
 	lastParent, lastFolder string
 	// forContent holds the links left out for what stood at their place, with
 	// its kind. The rule learns of them for the notes only: the same link can
@@ -83,8 +84,7 @@ type recordedLink struct {
 	linkcontent.Entry
 	orig, dest, target string
 	mapped             bool
-	file               *manifestFile   // of a symlink
-	junction           *junctionAction // of a junction
+	file               *manifestFile // of a symlink, nil for a junction
 }
 
 // recoveryNameFold is a var for tests.
@@ -125,7 +125,7 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 				// A rewritten target means a mapping, like a mapped place.
 				rt, err := plan.resolve(a.display)
 				mapped := err != nil || rt.mapped || a.walkRelative != ""
-				if err := visit(recordedLink{Entry: e, orig: a.display, dest: dest, target: a.target, mapped: mapped, junction: a}); err != nil {
+				if err := visit(recordedLink{Entry: e, orig: a.display, dest: dest, target: a.target, mapped: mapped}); err != nil {
 					return err
 				}
 			}
@@ -175,7 +175,7 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	}); err != nil {
 		return nil, err
 	}
-	return r, r.judgeLinks(manifest.Files)
+	return r, r.findMakers(manifest.Files)
 }
 
 // restored takes note of an entry that is in place now. A link can have stood
@@ -188,19 +188,14 @@ func (r *recoveryLinks) restored(f manifestFile, dest string) {
 		if !linkOpensFolder(dest) {
 			r.fileLinks = append(r.fileLinks, recordedLink{dest: dest, target: f.LinkTarget})
 		}
+		r.seenFolder, r.lastFolder = "", "" // Paths can lead elsewhere now.
+		clear(r.followed)
 		return
 	}
-	if _, ok := r.linkNames[strings.ToLower(filepath.Base(dest))]; ok {
-		r.keep(dest)
-	}
-}
-
-// keep takes note that what stands at dest is not to be replaced by a link.
-func (r *recoveryLinks) keep(dest string) {
-	place, ok := r.realPlace(dest)
-	if !ok {
+	if _, ok := r.linkNames[strings.ToLower(filepath.Base(dest))]; !ok {
 		return
 	}
+	place := r.realPlace(dest)
 	if first, taken := r.kept[place]; !taken {
 		r.kept[place] = dest
 	} else if first != dest && !slices.Contains(r.keptToo[place], dest) {
@@ -214,10 +209,7 @@ func (r *recoveryLinks) restoredAt(dest string) (os.FileInfo, bool) {
 	if len(r.kept) == 0 {
 		return nil, false
 	}
-	place, ok := r.realPlace(dest)
-	if !ok {
-		return nil, false
-	}
+	place := r.realPlace(dest)
 	first, ok := r.kept[place]
 	if !ok {
 		return nil, false
@@ -234,18 +226,19 @@ func (r *recoveryLinks) restoredAt(dest string) (os.FileInfo, bool) {
 	return nil, false
 }
 
-// realPlace is the hash of the place that dest names, a link at dest itself
-// not followed.
-func (r *recoveryLinks) realPlace(dest string) (uint64, bool) {
+// realPath is dest without the links above it, as far as they go.
+func (r *recoveryLinks) realPath(dest string) string {
 	dest = filepath.Clean(dest)
 	if parent := filepath.Dir(dest); parent != r.lastParent || r.lastFolder == "" {
-		folder, err := follow(parent, nil)
-		if err != nil {
-			return 0, false
-		}
-		r.lastParent, r.lastFolder = parent, folder
+		r.lastParent = parent
+		r.lastFolder, _ = follow(parent, nil)
 	}
-	return maphash.String(r.seed, r.key(longNames(filepath.Join(r.lastFolder, filepath.Base(dest))))), true
+	return filepath.Join(r.lastFolder, filepath.Base(dest))
+}
+
+// realPlace is the hash of realPath.
+func (r *recoveryLinks) realPlace(dest string) uint64 {
+	return maphash.String(r.seed, r.key(longNames(r.realPath(dest))))
 }
 
 // keepsContent reports whether the link f gives way to what this recovery
@@ -418,7 +411,7 @@ func (r *recoveryLinks) notes() []string {
 			if c := r.carriers[r.key(l.dest)]; c != nil && c.state != gaveWay {
 				return nil
 			}
-			return visit(linkcontent.Noted{Group: l.Group, Path: l.Path, Display: l.orig, Now: func() linkcontent.Place {
+			return visit(linkcontent.Noted{Group: l.Group, Path: l.Path, Display: l.orig, Target: l.target, Now: func() linkcontent.Place {
 				info, err := os.Lstat(l.dest)
 				switch {
 				case err != nil:

@@ -10,7 +10,7 @@ import (
 )
 
 // The rule with real accounts: what a recovery puts in a user's folder never
-// lands in the system's folder, unless the machine has the link already.
+// lands in the system's folder.
 func TestRecoveryLinks_WhichLinksCarryWithRealOwners(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("only root can give a folder to another account")
@@ -21,6 +21,7 @@ func TestRecoveryLinks_WhichLinksCarryWithRealOwners(t *testing.T) {
 		place   int // -1: missing
 		prepare func(t *testing.T, home, link, place, elsewhere string)
 		carries bool
+		refused bool
 	}{
 		{name: "nothing there", uid: testUser},
 		{name: "home missing", uid: testUser, prepare: func(t *testing.T, home, _, _, _ string) { check(t, os.RemoveAll(home)) }},
@@ -29,7 +30,13 @@ func TestRecoveryLinks_WhichLinksCarryWithRealOwners(t *testing.T) {
 			check(t, os.Mkdir(link, 0o755))
 			check(t, os.WriteFile(filepath.Join(link, "other"), []byte("other"), 0o644))
 		}},
-		{name: "the same link", uid: testUser, carries: true, prepare: func(t *testing.T, _, link, place, _ string) { check(t, os.Symlink(place, link)) }},
+		{name: "the same link", uid: testUser, refused: true, prepare: func(t *testing.T, _, link, place, _ string) {
+			check(t, os.Symlink(place, link))
+			check(t, os.Lchown(link, testUser, testUser))
+		}},
+		{name: "the same link, put there by a recovery", uid: testUser, refused: true, prepare: func(t *testing.T, _, link, place, _ string) { check(t, os.Symlink(place, link)) }},
+		{name: "the same link, to his place", uid: testUser, place: testUser, carries: true, prepare: func(t *testing.T, _, link, place, _ string) { check(t, os.Symlink(place, link)) }},
+		{name: "the system's link stands", carries: true, prepare: func(t *testing.T, _, link, place, _ string) { check(t, os.Symlink(place, link)) }},
 		{name: "another link", uid: testUser, prepare: func(t *testing.T, _, link, _, elsewhere string) { check(t, os.Symlink(elsewhere, link)) }},
 		{name: "place missing", uid: testUser, place: -1},
 		{name: "his place", uid: testUser, place: testUser, carries: true},
@@ -59,6 +66,14 @@ func TestRecoveryLinks_WhichLinksCarryWithRealOwners(t *testing.T) {
 				}
 				for run := 1; run <= 2; run++ {
 					res := recoverOwned(t, attested, order(entries)...)
+					if c.refused {
+						if res.Status != "partial" || res.FailedFiles != 1 || !strings.Contains(strings.Join(res.Warnings, "\n"), "the link "+link+" leads to "+place) {
+							t.Fatalf("run %d: %+v", run, res)
+						}
+						wantLinkTo(t, link, place)
+						wantNothingIn(t, place)
+						continue
+					}
 					if res.Status != "completed" || res.FailedFiles != 0 {
 						t.Fatalf("run %d: %+v", run, res)
 					}

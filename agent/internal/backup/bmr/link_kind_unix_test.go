@@ -88,14 +88,14 @@ func emulateWindowsLinks(t *testing.T) {
 	}
 }
 
-// The recoveries in place again, with links as Windows has them.
+// The recoveries in place again, with links as Windows has them. No link
+// comes back there while its volume is away: only one that stands can carry.
 func TestRecoveryLinks_WithWindowsLinks(t *testing.T) {
 	for name, test := range map[string]func(*testing.T){
 		"the link comes back":         TestRecoveryLinks_InPlaceTheLinkComesBackAndCarriesItsContent,
 		"chains and missing targets":  TestRecoveryLinks_InPlaceChainsAndMissingTargets,
 		"a link that leads nowhere":   TestRecoveryLinks_InPlaceALinkThatLeadsNowhereGivesWay,
 		"a real folder":               TestRecoveryLinks_InPlaceARealFolderStays,
-		"the volume is away":          TestRecoveryLinks_InPlaceTheLinkStaysWhenItsVolumeIsAway,
 		"a target below a later link": TestRecoveryLinks_InPlaceTheTargetLiesBelowALaterLink,
 		"an existing link":            TestRecoveryLinks_NeverWritesThroughAnExistingLink,
 		"case":                        TestRecoveryLinks_CaseFollowsTheVolume,

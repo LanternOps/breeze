@@ -102,9 +102,10 @@ func raiseOne(t *testing.T, l recordedLink) *carrier {
 	r.carriers[r.key(l.dest)] = c
 	r.standing[r.key(l.dest)] = linkDestination(l.dest, l.target)
 	r.each = func(visit func(recordedLink) error) error { return visit(l) }
-	if err := r.judgeLinks(nil); err != nil {
+	if err := r.findMakers(nil); err != nil {
 		t.Fatal(err)
 	}
+	r.makers = nil // The system's.
 	r.raise(0)
 	return c
 }
@@ -125,7 +126,7 @@ func TestRecoveryLinks_AStandingJunctionBelowALinkStays(t *testing.T) {
 	}
 	t.Cleanup(func() { installJunctionFn = orig })
 	dest := filepath.Join(top, "A", "app", "cur")
-	c := raiseOne(t, recordedLink{dest: dest, target: v1, junction: &junctionAction{display: dest, relative: dest, target: v1}})
+	c := raiseOne(t, recordedLink{dest: dest, target: v1})
 	if c.state != carries {
 		t.Fatal("the junction gave way")
 	}
@@ -184,6 +185,7 @@ func TestRecoveryLinks_InPlaceTheTargetLiesBelowALaterLink(t *testing.T) {
 			{path: filepath.Join(root, "C"), link: filepath.Join(later, "new", "deep")},
 			{path: filepath.Join(root, "C", "c"), content: "c"},
 			{path: filepath.Join(root, "P"), link: filepath.Join(disk, "p")},
+			{path: filepath.Join(root, "P", "x")},
 			{path: filepath.Join(root, "P", "x", "h"), content: "h"},
 			{path: filepath.Join(root, "P", "x", "B"), link: filepath.Join(disk, "r")},
 		}
@@ -206,51 +208,31 @@ func TestRecoveryLinks_InPlaceTheTargetLiesBelowALaterLink(t *testing.T) {
 	})
 }
 
-// The installer never replaces a junction that leads elsewhere: it can be the
-// operator's. Neither does a link that passes through its place.
+// A recorded junction does not carry, so nothing is changed where another one
+// stands, not even for a link that passes through its place.
 func TestRecoveryLinks_AnotherJunctionOnTheWayStays(t *testing.T) {
 	root := t.TempDir()
-	moved, old := filepath.Join(root, "moved"), filepath.Join(root, "old")
+	moved, dest := filepath.Join(root, "moved"), filepath.Join(root, "J")
 	if err := os.Mkdir(moved, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dest := filepath.Join(root, "J")
 	symlinkOrSkip(t, moved, dest)
-	orig := installJunctionFn
-	installJunctionFn = func(base, relative, target string, _ uint32) ([]error, error) {
-		return nil, os.Symlink(target, base+relative)
-	}
-	t.Cleanup(func() { installJunctionFn = orig })
 	e, ok := placeEntry(dest, dest, linkcontent.Link)
-	if !ok {
-		t.Fatal("cannot place the junction")
-	}
 	found, err := linkcontent.Find(func(_ bool, visit func(linkcontent.Entry) error) error { return visit(e) }, linkcontent.MapIndex{}, nil)
-	if err != nil {
-		t.Fatal(err)
+	if !ok || err != nil {
+		t.Fatal(ok, err)
 	}
 	r := &recoveryLinks{found: found, standing: map[string]string{}, carriers: map[string]*carrier{}}
 	r.each = func(visit func(recordedLink) error) error {
-		return visit(recordedLink{Entry: e, orig: dest, dest: dest, target: old, junction: &junctionAction{display: dest, relative: dest, target: old}})
+		return visit(recordedLink{Entry: e, orig: dest, dest: dest, target: filepath.Join(root, "old")})
 	}
-	folder, err := filepath.EvalSymlinks(root)
-	if err != nil {
+	if err := r.findMakers(nil); err != nil {
 		t.Fatal(err)
 	}
-	place := filepath.Join(folder, "J")
-	if err := r.putLinkAt(place); err != nil {
+	if err := r.putLinkAt(r.realPath(dest)); !errors.Is(err, errUsersLink) {
 		t.Fatal(err)
 	}
 	wantLinkTo(t, dest, moved)
-	// Where nothing stands it is created.
-	if err := os.Remove(dest); err != nil {
-		t.Fatal(err)
-	}
-	r.pending = nil
-	if err := r.putLinkAt(place); err != nil {
-		t.Fatal(err)
-	}
-	wantLinkTo(t, dest, old)
 }
 
 // The target of a link can name a folder with a short name (`PROGRA~1`), the
@@ -279,6 +261,10 @@ func TestRecoveryLinks_ShortNamesOnTheWay(t *testing.T) {
 	r.each = func(visit func(recordedLink) error) error {
 		return visit(recordedLink{Entry: e, orig: dest, dest: dest, target: "v1", file: &manifestFile{SourcePath: dest, Kind: "symlink", LinkTarget: "v1"}})
 	}
+	if err := r.findMakers(nil); err != nil {
+		t.Fatal(err)
+	}
+	r.makers = nil // The system's.
 	if err := r.putLinkAt(filepath.Join(short, "cur")); err != nil {
 		t.Fatal(err)
 	}

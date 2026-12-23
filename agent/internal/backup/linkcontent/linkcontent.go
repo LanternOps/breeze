@@ -243,10 +243,11 @@ const (
 	PlainFolder              // a folder that is no link
 )
 
-// Noted is one link for Notes. Display names it, Now looks at its path.
+// Noted is one link for Notes. Display names it, Target is where it led, and
+// Now looks at its path.
 type Noted struct {
-	Group, Path, Display string
-	Now                  func() Place
+	Group, Path, Display, Target string
+	Now                          func() Place
 }
 
 // Notes describes the links left out, by what stands in their place at the
@@ -263,6 +264,7 @@ func (l *Links) Notes(each func(visit func(Noted) error) error) ([]string, error
 			return err
 		}
 		isFile := Kind(content[0]) == File
+		n.Display += " (led to " + n.Target + ")"
 		switch place := n.Now(); {
 		case place == PlainFile && isFile:
 			file.Add(n.Display)

@@ -7,19 +7,13 @@ import (
 	"syscall"
 )
 
-// pathOwner returns the owner of the file or folder that path leads to, and
-// others who can create something in it. A var for tests.
-var pathOwner = func(path string) (owner string, others []string, err error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", nil, err
+// ownerOf returns the owner of what stands at path, a link itself not
+// followed. A var for tests.
+var ownerOf = func(path string) string {
+	if info, err := os.Lstat(path); err == nil {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			return recordedOwner(&manifestFileOwner{UID: int(st.Uid)})
+		}
 	}
-	owner = unknownOwner
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		owner = recordedOwner(&manifestFileOwner{UID: int(st.Uid)})
-	}
-	if info.Mode().Perm()&0o022 != 0 {
-		others = []string{unknownOwner}
-	}
-	return owner, others, nil
+	return unknownOwner
 }

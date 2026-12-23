@@ -35,6 +35,7 @@ type carrier struct {
 	spelling string
 	state    carrierState
 	never    bool // it loops, or leads to a file or through a link that carries nothing
+	stood    bool // the machine had it already
 }
 
 type carrierState byte
@@ -188,17 +189,23 @@ func (r *recoveryLinks) depth(path string) int {
 // carry. last is true when no carrier lies deeper.
 func (r *recoveryLinks) raise(layer int) (last bool) {
 	last = true
-	r.pending = nil
+	r.linksChanged()
 	var standing []*carrier
 	for _, k := range slices.Sorted(maps.Keys(r.carriers)) {
 		c := r.carriers[k]
-		switch n := r.depth(c.dest); {
+		n := r.depth(c.dest)
+		if info, err := os.Lstat(c.dest); n == layer {
+			c.stood = err == nil && c.stands(info)
+		}
+		switch {
 		case n > layer:
 			last = false
 		case n < layer:
 		case r.refused(c.dest):
 			c.state = carries // The link and its content are refused in their turn.
-		case !r.mayCarry(&c.recordedLink):
+		case c.stood && !r.follows(r.realPath(c.dest), r.putLinkAt):
+			c.state = carries // It stays, and its content is refused (look).
+		case !c.stood && !r.mayCarry(&c.recordedLink):
 			// Like the link, the folder takes the place of a file.
 			if info, err := os.Lstat(c.dest); err == nil && info.Mode().IsRegular() {
 				if _, restored := r.restoredAt(c.dest); !restored {
@@ -206,7 +213,7 @@ func (r *recoveryLinks) raise(layer int) (last bool) {
 				}
 			}
 			r.giveWay(c)
-		case r.create(&c.recordedLink) != nil:
+		case !c.stood && r.create(&c.recordedLink) != nil:
 			r.giveWay(c)
 		case !c.meetsContent():
 			c.state = carries // Another name on this volume.
@@ -257,32 +264,13 @@ func (r *recoveryLinks) refused(dest string) bool {
 }
 
 // create puts the link at its path: over another link, a file or an empty
-// folder, never over a folder with content. A link that is there already is
-// not touched. The backup holds content behind the link, so it leads to a
-// folder, also when that is missing now.
+// folder, never over a folder with content.
 func (r *recoveryLinks) create(l *recordedLink) error {
 	if _, restored := r.restoredAt(l.dest); restored {
 		return errors.New("something this recovery restored stands there")
 	}
-	defer func() { r.lastFolder = "" }() // Paths can lead elsewhere now.
-	info, err := os.Lstat(l.dest)
-	if err == nil && l.stands(info) {
-		return nil
-	}
-	if err == nil && info.Mode()&os.ModeIrregular != 0 && !isLink(l.dest, info) {
-		return errors.New("a volume or another special folder stands there")
-	}
-	if l.junction == nil {
-		return recreateSymlink(l.target, l.dest, linkToFolder)
-	}
-	if err == nil && (info.IsDir() || isLink(l.dest, info)) {
-		if err := os.Remove(l.dest); err != nil {
-			return err
-		}
-	}
-	a := l.junction
-	_, err = installJunctionFn(a.base, a.relative, a.target, a.winAttrs)
-	return err
+	defer r.linksChanged()
+	return recreateSymlink(l.target, l.dest)
 }
 
 // stands reports whether the recorded link is already there.
@@ -314,12 +302,7 @@ func (r *recoveryLinks) giveWay(c *carrier) {
 		// If it cannot be removed, the content is refused or fails there.
 		_ = os.Remove(c.dest)
 	}
-	// The folder stands from now on: the same link, recorded under another
-	// name, must not come back in its place.
-	if mkdirAllFn(c.dest, 0o750) == nil {
-		r.lastFolder = "" // Paths can lead elsewhere now.
-		r.keep(c.dest)
-	}
+	r.linksChanged()
 }
 
 // leadsToFolder reports whether the link leads to a folder, and creates the
@@ -355,7 +338,7 @@ func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
 		c.never = true
 		return false
 	}
-	return c.junction != nil || linkOpensFolder(c.dest) || c.remake() == nil
+	return c.file == nil || linkOpensFolder(c.dest) || c.remake() == nil
 }
 
 // remake creates a symlink of the machine anew that leads to a folder but is
@@ -366,7 +349,7 @@ func (l *recordedLink) remake() error {
 	if err != nil {
 		return err
 	}
-	if err := linkToFolder(l.target, aside); err != nil {
+	if err := symlinkFolderFn(l.target, aside); err != nil {
 		return err
 	}
 	if err := os.Remove(l.dest); err != nil {
@@ -375,7 +358,7 @@ func (l *recordedLink) remake() error {
 	}
 	if err := os.Rename(aside, l.dest); err != nil {
 		_ = os.Remove(aside)
-		return linkToFolder(l.target, l.dest)
+		return symlinkFolderFn(l.target, l.dest)
 	}
 	return nil
 }
@@ -401,39 +384,20 @@ func (r *recoveryLinks) openFolders() {
 	r.fileLinks = nil
 }
 
-// linkToFolder creates a symlink that leads to a folder. Windows has two
-// kinds of links. os.Symlink takes the kind from the target, which can be
-// missing: that makes a link to a file, which opens no folder later.
-func linkToFolder(target, path string) error {
-	if _, err := statFn(linkDestination(path, target)); err == nil {
-		return symlinkFile(target, path)
-	}
-	return symlinkFolderFn(target, path)
-}
-
 // putLinkAt puts the recorded link that belongs at place there, if one does
 // and is still missing: no folder may take its place. Its own turn comes
-// later and finds it done.
+// later and finds it done. A link that content may not pass is an error.
 func (r *recoveryLinks) putLinkAt(place string) error {
-	if r.pending == nil {
-		r.findPending()
-	}
-	l := r.pending[r.key(longNames(place))]
+	l := r.missingAt(place)
 	if l == nil {
-		return nil
+		return r.pass(place, r.putLinkAt)
 	}
 	info, err := os.Lstat(l.dest)
-	stands := err == nil && l.stands(info)
-	switch {
-	case err == nil && !stands && l.junction != nil && r.carriers[r.key(l.dest)] == nil:
-		return nil // The installer replaces nothing (securefs.InstallJunction).
-	case !r.mayCarry(l):
+	if !r.mayCarry(l) {
 		if err == nil && !isLink(l.dest, info) {
 			return nil // It stands there instead of the link.
 		}
 		return errUsersLink
-	case stands:
-		return nil // Put there since.
 	}
 	if r.refused(l.dest) {
 		return fmt.Errorf("the link at %s is refused", l.dest)
@@ -448,39 +412,67 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 		}
 		return err
 	}
-	r.pending = nil // Other links can lie behind this one.
 	return nil
 }
 
-// findPending lists the recorded links that are not in place yet, by the
-// place where each really belongs. It also lists those this recovery put in
-// place that are not the system's: they are still to be judged.
-func (r *recoveryLinks) findPending() {
-	r.pending = map[string]*recordedLink{}
-	folders := map[string]string{}
-	_ = r.each(func(l recordedLink) error {
-		if l.mapped {
-			return nil
-		}
-		if c := r.carriers[r.key(l.dest)]; c != nil && c.state == gaveWay {
-			return nil
+// recordedAt returns the recorded links that belong at place, a real place.
+func (r *recoveryLinks) recordedAt(place string) []*recordedLink {
+	if r.placeOf == nil {
+		r.findPlaces()
+	}
+	return r.placeOf[r.key(longNames(place))]
+}
+
+// missingAt returns the link that is to come to place and does not stand
+// there, unless content replaces it.
+func (r *recoveryLinks) missingAt(place string) *recordedLink {
+	links := r.recordedAt(place)
+	if slices.ContainsFunc(links, func(l *recordedLink) bool { return l.standsAt(place) }) {
+		return nil
+	}
+	for _, l := range links {
+		if c := r.carriers[r.key(l.dest)]; c != nil && c.state != gaveWay {
+			return l
 		} else if c == nil {
-			if certain, possible, _ := r.found.Lookup(l.Group, l.Path); certain || possible {
-				return nil // A file belongs there, or can.
+			if certain, possible, _ := r.found.Lookup(l.Group, l.Path); !certain && !possible {
+				return l
 			}
 		}
-		if info, err := os.Lstat(l.dest); err == nil && l.stands(info) && r.madeBy[r.key(l.dest)] == nil {
-			return nil
-		}
-		parent := filepath.Dir(filepath.Clean(l.dest))
+	}
+	return nil
+}
+
+// findPlaces finds where each recorded link really belongs. soonAt has the
+// places behind carriers that are not decided yet.
+func (r *recoveryLinks) findPlaces() {
+	r.placeOf, r.soonAt = map[string][]*recordedLink{}, map[string][]*recordedLink{}
+	folders := map[string]string{}
+	add := func(to map[string][]*recordedLink, parent string, l *recordedLink) {
 		folder, known := folders[parent]
 		if !known {
 			folder, _ = follow(parent, nil) // As far as it goes.
 			folders[parent] = folder
 		}
-		r.pending[r.key(longNames(filepath.Join(folder, filepath.Base(l.dest))))] = &l
+		k := r.key(longNames(filepath.Join(folder, filepath.Base(l.dest))))
+		to[k] = append(to[k], l)
+	}
+	_ = r.each(func(l recordedLink) error {
+		if l.mapped {
+			return nil
+		}
+		parent := filepath.Dir(filepath.Clean(l.dest))
+		add(r.placeOf, parent, &l)
+		if behind := r.behindCarriers(parent); behind != parent {
+			add(r.soonAt, behind, &l)
+		}
 		return nil
 	})
+}
+
+// linksChanged forgets what was found out about places and links.
+func (r *recoveryLinks) linksChanged() {
+	r.placeOf, r.lastFolder, r.seenFolder = nil, "", ""
+	clear(r.followed)
 }
 
 // maxLinkHops bounds a chain of links, as the system does.

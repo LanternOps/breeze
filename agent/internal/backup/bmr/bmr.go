@@ -1308,6 +1308,11 @@ func restoreFiles(
 			continue
 		}
 
+		if why := links.blocked(targetPath, overridden); why != "" {
+			addRefusal("refusing to write %s: %s", targetPath, why)
+			continue
+		}
+
 		// W02: a content-less entry (symlink/directory) is recreated
 		// directly — never downloaded, since its BackupPath is empty (see
 		// manifestFile.HasContent's doc comment and restoreContentlessEntry
@@ -1693,7 +1698,7 @@ func symlinkAncestorBase(origPath, targetPath string) string {
 func restoreContentlessEntry(targetPath string, file manifestFile) error {
 	switch file.Kind {
 	case "symlink":
-		return recreateSymlink(file.LinkTarget, targetPath, symlinkFile)
+		return recreateSymlink(file.LinkTarget, targetPath)
 	case "dir":
 		// Placeholder (review fix, #5493): mirrors backup.RestoreContentlessEntry's
 		// KindDir case (agent/internal/backup/restore.go) — an already-existing
@@ -1733,9 +1738,9 @@ func restoreContentlessEntry(targetPath string, file manifestFile) error {
 	}
 }
 
-// recreateSymlink puts a symlink at targetPath with create, over another
-// link, a file or an empty folder. One that is already right stays.
-func recreateSymlink(linkTarget, targetPath string, create func(target, path string) error) error {
+// recreateSymlink puts a symlink at targetPath, over another link, a file or
+// an empty folder. One that is already right stays.
+func recreateSymlink(linkTarget, targetPath string) error {
 	if err := mkdirAllFn(filepath.Dir(targetPath), 0o750); err != nil {
 		return err
 	}
@@ -1749,7 +1754,7 @@ func recreateSymlink(linkTarget, targetPath string, create func(target, path str
 			return err
 		}
 	}
-	return create(linkTarget, targetPath)
+	return symlinkFile(linkTarget, targetPath)
 }
 
 // clearReadOnly clears the owner-write bit on dst so a subsequent

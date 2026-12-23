@@ -122,8 +122,9 @@ func TestRecoveryLinks_InPlaceChainsAndMissingTargets(t *testing.T) {
 			{path: at("one"), link: "two"},
 			{path: at("two"), link: "gone"},
 			{path: at("two/b"), content: "b"},
-			{path: at("one/inner"), link: at("deep")},
-			{path: at("one/inner/c"), content: "c"},
+			{path: at("one/sub")},
+			{path: at("one/sub/inner"), link: at("deep")},
+			{path: at("one/sub/inner/c"), content: "c"},
 		}
 		if reversed {
 			slices.Reverse(entries)
@@ -134,10 +135,10 @@ func TestRecoveryLinks_InPlaceChainsAndMissingTargets(t *testing.T) {
 		}
 		wantLinkTo(t, at("one"), "two")
 		wantLinkTo(t, at("two"), "gone")
-		wantLinkTo(t, at("gone/inner"), at("deep"))
+		wantLinkTo(t, at("gone/sub/inner"), at("deep"))
 		wantFile(t, at("gone/b"), "b")
 		wantFile(t, at("deep/c"), "c")
-		for _, link := range []string{"one", "two", "gone/inner"} {
+		for _, link := range []string{"one", "two", "gone/sub/inner"} {
 			wantOpenFolder(t, at(link))
 		}
 	})
