@@ -1344,7 +1344,7 @@ func restoreFiles(
 		replacesLink := links.replacesLink(targetPath)
 		noteReplacedLink := func() {
 			if replacesLink && len(warnings) < maxRecoveryWarnings {
-				warnings = append(warnings, fmt.Sprintf("%s was a link on this machine. It is now the file from the backup, and the place it led to was not changed", targetPath))
+				warnings = append(warnings, fmt.Sprintf("%s was a link. It is now the file from the backup, and the place it led to was not changed", targetPath))
 			}
 		}
 		if attested {

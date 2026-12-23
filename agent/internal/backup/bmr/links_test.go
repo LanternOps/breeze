@@ -475,7 +475,7 @@ func TestRecoveryLinks_UnknownLinkIsReplacedWithAWarning(t *testing.T) {
 		}
 		symlinkOrSkip(t, victim, conf)
 		res := recoverLinks(t, attested, nil, nil, linkFile{path: conf, content: "one"}, linkFile{path: conf + "2", content: "b"})
-		if res.Status != "completed" || strings.Count(strings.Join(res.Warnings, "\n"), "was a link on this machine") != 1 {
+		if res.Status != "completed" || strings.Count(strings.Join(res.Warnings, "\n"), "was a link. It is now the file") != 1 {
 			t.Fatalf("attested %v: result = %+v", attested, res)
 		}
 		wantFile(t, conf, "one")

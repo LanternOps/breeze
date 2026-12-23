@@ -43,9 +43,10 @@ const (
 	gaveWay                 // the content goes into an ordinary folder
 )
 
-// entries yields the files to recover, without the links left out. The links
-// that carry nothing come last: the content is in place then, so nothing of
-// it is removed for a link, and most links find the folder they lead to.
+// entries yields the files to recover, without the links left out. A link
+// that only the target volume can decide about comes last, when its content
+// is in place. The others keep their turn: content recorded under another
+// name can lead through them.
 func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 	return func(yield func(manifestFile) bool) {
 		if r == nil {
@@ -56,13 +57,24 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 			}
 			return
 		}
-		var last []int
+		var undecided []int
 		offer := func(i int) bool {
-			if files[i].Kind == "symlink" {
-				last = append(last, i)
-				return true
+			f := files[i]
+			if f.Kind == "symlink" {
+				certain, possible := r.lookup(f)
+				if possible {
+					undecided = append(undecided, i)
+					return true
+				}
+				if certain && r.leftOut(f) {
+					return true
+				}
+				if r.keepsContent(f) {
+					r.leftOutFiles++
+					return true
+				}
 			}
-			return yield(files[i])
+			return yield(f)
 		}
 		// byLayer holds the entries below carriers, and links the carriers,
 		// by how many carriers stand above them.
@@ -108,12 +120,9 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 				}
 			}
 		}
-		for _, i := range last {
-			certain, _ := r.lookup(files[i])
+		for _, i := range undecided {
 			if r.leftOut(files[i]) || r.keepsContent(files[i]) {
-				if !certain { // Counted from the start.
-					r.leftOutFiles++
-				}
+				r.leftOutFiles++
 				continue
 			}
 			if !yield(files[i]) {

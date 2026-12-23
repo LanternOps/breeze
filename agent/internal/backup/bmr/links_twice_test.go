@@ -42,8 +42,8 @@ func listTree(t *testing.T, root string) string {
 }
 
 // The backup holds one place under two names: a link by one, the file behind
-// it by the other. The file stays, whatever the order, and the link is named.
-// A second recovery gives the same result.
+// it by the other. The file stays, whatever the order, and a warning names the
+// place. A second recovery gives the same result.
 func TestRecoveryLinks_ARestoredFileIsNotReplacedByALink(t *testing.T) {
 	for _, way := range []string{"a recorded link", "two recorded links", "a link of the machine"} {
 		for _, attested := range []bool{false, true} {
@@ -75,12 +75,19 @@ func TestRecoveryLinks_ARestoredFileIsNotReplacedByALink(t *testing.T) {
 					tree := ""
 					for run := range 2 {
 						res := recoverLinks(t, attested, nil, nil, entries...)
-						if res.Status != "completed" || res.FilesRestored != len(entries)-1 || res.FailedFiles != 0 {
+						if res.Status != "completed" || res.FailedFiles != 0 {
 							t.Fatalf("run %d: result = %+v", run, res)
 						}
 						wantFile(t, real, "config")
-						if notes := linkNotes(res); !strings.HasPrefix(notes, "1 link(s) not recreated: the backup also holds the file") || !strings.Contains(notes, link) {
-							t.Fatalf("run %d: notes = %q", run, notes)
+						// The link came second and is left out, or it came first
+						// and the file replaced it.
+						leftOut := strings.Contains(linkNotes(res), "1 link(s) not recreated: the backup also holds the file") && strings.Contains(linkNotes(res), link)
+						replaced := strings.Contains(strings.Join(res.Warnings, "\n"), content+" was a link. It is now the file")
+						if leftOut == replaced || leftOut && res.FilesRestored != len(entries)-1 || replaced && res.FilesRestored != len(entries) {
+							t.Fatalf("run %d: result = %+v", run, res)
+						}
+						if at("srv/42/conf/config") == content && !leftOut {
+							t.Fatalf("the file came first, but the link is not named: %q", res.Warnings)
 						}
 						now := listTree(t, root)
 						if run > 0 && now != tree {
@@ -134,6 +141,24 @@ func TestRecoveryLinks_ANewLinkChangesPlaces(t *testing.T) {
 	if real, _ := r.realPlace(filepath.Join(folder, "a")); before == after || after != real {
 		t.Fatalf("places before %x, after %x, behind the link %x", before, after, real)
 	}
+}
+
+// Content can lead through a link without content of its own, under another
+// name. The link comes first then, and the content goes through it.
+func TestRecoveryLinks_ContentUnderAnotherNamePassesALink(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "sys")
+	at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+	symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+	res := recoverLinks(t, false, nil, nil,
+		linkFile{path: at("disk/x/b"), content: "b"},
+		linkFile{path: at("d2/l0"), link: ".."},
+		linkFile{path: at("d2/l0/d2/l1/y/a"), content: "a"},
+		linkFile{path: at("d2/l1"), link: at("disk/x")})
+	if res.Status != "completed" || res.FilesRestored != 4 {
+		t.Fatalf("result = %+v", res)
+	}
+	wantLinkTo(t, at("d2/l1"), at("disk/x"))
+	wantFile(t, at("disk/x/y/a"), "a")
 }
 
 // Not even a link that carries content removes a file of this recovery. Its
