@@ -11,6 +11,7 @@ import ForcePermanentDeleteDialog, {
   type UninstallState,
 } from "./ForcePermanentDeleteDialog";
 import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from "./ScriptPickerModal";
+import { toastUnknownScriptOutcome } from "./scriptOutcomeToast";
 import MaintenanceModeDialog from "./MaintenanceModeDialog";
 import MoveDeviceOrgDialog from "./MoveDeviceOrgDialog";
 import { isInMaintenance } from "../../lib/maintenanceResource";
@@ -568,6 +569,7 @@ export function useDeviceRecordActions({
         });
       }
     } catch (err) {
+      if (toastUnknownScriptOutcome(err, script.id, t)) return;
       showToast({
         type: "error",
         message:

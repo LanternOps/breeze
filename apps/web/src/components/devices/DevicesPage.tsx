@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { admissionReasonsSummary } from '../scripts/admissionReason';
 import { useEventStream } from '../../hooks/useEventStream';
 import { List, Grid, Plus, ChevronDown, RefreshCw, Upload } from 'lucide-react';
 import { showToast } from '../shared/Toast';
@@ -10,7 +9,8 @@ import { DEVICE_BULK_ACTIONS, DEVICE_STANDARD_BULK_ACTION_IDS } from '@breeze/sh
 import { useSoftwareNameOptions } from './useSoftwareNameOptions';
 import { type Device } from './deviceTypes';
 import DeviceCard from './DeviceCard';
-import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from './ScriptPickerModal';
+import { useScriptRun } from './useScriptRun';
+import { useRemovedDeviceSkip } from './useRemovedDeviceSkip';
 import SendMessageDialog from '../endpointMessages/SendMessageDialog';
 import RemoveDeviceDialog from './RemoveDeviceDialog';
 import { BulkPurgeDialog } from './BulkPurgeDialog';
@@ -27,7 +27,7 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
-import { sendDeviceCommand, sendBulkCommand, executeScript, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
+import { sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse, RestartBitLockerOptions } from '../../services/deviceActions';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
 import { isRestartAction, isWindowsOs, restartBitLockerAnswer, restartBitLockerOptions, restartReachesWindows } from './restartBitLockerChoice';
@@ -58,8 +58,7 @@ import { fetchManualAssetForEdit } from './list/manualAssetForEdit';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirmedState, type UninstallState } from './ForcePermanentDeleteDialog';
-import { scopeConfirmMessage } from '@/lib/scopeConfirmMessage';
-import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock, isCommandQueueable } from './bulkActionGating';
+import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock } from './bulkActionGating';
 import {
   LOCK_OFFLINE_WAIT_MINUTES,
   lockSkipCountsFromResult,
@@ -494,7 +493,6 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const [showRmmImport, setShowRmmImport] = useHashState<boolean>(false, (h) =>
     dialogTokenIn(h) === 'import-definitions' || dialogTokenIn(h) === 'import-values' ? true : undefined,
   );
-  const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   // Non-null = MaintenanceModeDialog is open for exactly these devices. Holding
   // the SET (not just a flag) is what lets the completion handler name the
   // devices the server reported back on.
@@ -502,17 +500,12 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // vm_host link creation (#2308): the bulk action opens a host-picker modal
   // over the selected devices; null = closed.
   const [vmHostPickerDevices, setVmHostPickerDevices] = useState<Device[] | null>(null);
-  const [scriptTargetDevices, setScriptTargetDevices] = useState<Device[]>([]);
-  type PendingScriptRun = { script: Script; runAs: ScriptRunAsSelection; parameters?: Record<string, unknown>; devices: Device[] };
-  const [pendingScriptRun, setPendingScriptRun] = useState<PendingScriptRun | null>(null);
   // #2465: a bulk agent command whose selection included decommissioned devices
   // (the one status the API refuses). `devices` is the eligible subset the action
   // will actually run on — offline devices stay IN, since their command queues
   // and runs on reconnect. The dialog reports what is being dropped so the user
   // confirms the reduced target set rather than having part of their selection
   // silently discarded.
-  type PendingDecommissionedSkip = { action: string; devices: Device[]; skippedCount: number; totalCount: number };
-  const [pendingDecommissionedSkip, setPendingDecommissionedSkip] = useState<PendingDecommissionedSkip | null>(null);
   // #9032: bulk agent commands that fire immediately (reboot/shutdown/lock/
   // wake/maintenance-off) ask once, naming verb, online/queued split and org(s).
   // #13204: `skipBitLockerSuspend` is the confirm's "Don't suspend BitLocker
@@ -578,32 +571,26 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     };
   }, []);
 
-  const scriptTargetLabel =
-    scriptTargetDevices.length === 1
-      ? scriptTargetDevices[0].hostname
-      : scriptTargetDevices.length > 1
-        ? `${scriptTargetDevices.length} devices`
-        : 'selected devices';
-
-  const scriptTargetOs = useMemo(() => {
-    // A device the new list resolved but never showed has no OS here (#13860).
-    const unique = [...new Set(scriptTargetDevices.map(d => d.os).filter(Boolean))];
-    return unique.length > 0 ? unique : undefined;
-  }, [scriptTargetDevices]);
-
   // The new list filters on the server, so its rows are checked against the
   // rows it handed over (`devices` holds them), not this page's filters.
-  const canActOnDevices = (targets: Device[]) =>
+  const canActOnDevices = (targets: ReadonlyArray<Pick<Device, 'id'>>) =>
     targets.length > 0 && targets.every(target =>
       listV2MatchingIds.current.has(target.id) || devices.some(device => device.id === target.id));
+  const scriptRun = useScriptRun({
+    scopeKey: orgScopeKey,
+    orgId: pinnedOrgId ?? undefined,
+    canAct: canActOnDevices,
+    busy: actionInProgress,
+    setBusy: setActionInProgress,
+  });
+  const removedSkip = useRemovedDeviceSkip<Device>({
+    scopeKey: orgScopeKey,
+    onProceed: (action, targets) => proceedBulkAction(action, targets),
+  });
   useEffect(() => {
     listV2MatchingIds.current = new Set();
     setPendingBulkRemove(null);
     setPendingBulkPurge(null);
-    setPendingDecommissionedSkip(null);
-    setPendingScriptRun(null);
-    setScriptPickerOpen(false);
-    setScriptTargetDevices([]);
     setMaintenanceDialogDevices(null);
     setVmHostPickerDevices(null);
   }, [orgScopeKey]);
@@ -740,79 +727,6 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       return;
     }
     void navigateTo(`/devices/${device.id}`);
-  };
-
-  const openScriptPicker = (targetDevices: Device[]) => {
-    if (targetDevices.length === 0) {
-      showToast({ type: 'error', message: t('devicesPage.toasts.selectDeviceForScript') });
-      return;
-    }
-    setScriptTargetDevices(targetDevices);
-    setScriptPickerOpen(true);
-  };
-
-  const closeScriptPicker = () => {
-    setScriptPickerOpen(false);
-    setScriptTargetDevices([]);
-  };
-
-  const handleScriptSelect = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, _targetSessionId?: number) => {
-    if (!canActOnDevices(scriptTargetDevices)) return;
-    // Gate script execution behind a scope-naming confirm dialog. Capture the
-    // target devices now: ScriptPickerModal calls onClose() right after
-    // onSelect(), and closeScriptPicker() resets scriptTargetDevices to [] —
-    // so doExecuteScript can't read that state later or it sends an empty
-    // deviceIds array (API 400 "Array must contain at least one item").
-    setPendingScriptRun({ script, runAs, parameters, devices: scriptTargetDevices });
-  };
-
-  const doExecuteScript = async (pending: PendingScriptRun) => {
-    if (!canActOnDevices(pending.devices)) return;
-    if (actionInProgress) return;
-    try {
-      setActionInProgress(true);
-      const { script, runAs, parameters, devices } = pending;
-      const deviceIds = devices.map(d => d.id);
-      const result = await executeScript(script.id, deviceIds, parameters, runAs);
-      const admitted = result.targets.filter(target => target.admission === 'admitted');
-      const refused = result.targets.filter(target => target.admission !== 'admitted');
-
-      if (admitted.length === 0) {
-        const reasons = admissionReasonsSummary(t, refused);
-        showToast({ type: 'error', message: `${t('devicesPage.toasts.scriptQueueFailed')}: ${reasons}` });
-        return;
-      }
-
-      if (refused.length > 0) {
-        const reasons = admissionReasonsSummary(t, refused);
-        showToast({
-          type: 'warning',
-          message: t('deviceGroupsPage.bulkScriptPartiallyQueued', {
-            admitted: admitted.length,
-            total: result.targets.length,
-            refused: refused.length,
-            reasons,
-          }),
-        });
-      } else if (devices.length === 1) {
-        // #11553: an offline device only picks the script up on reconnect; say so.
-        const queuedParams = { script: script.name, hostname: devices[0].hostname };
-        showToast({
-          type: 'success',
-          message: admitted[0]?.delivery === 'queued_offline'
-            ? t('devicesPage.toasts.scriptQueuedOneOffline', queuedParams)
-            : t('devicesPage.toasts.scriptQueuedOne', queuedParams),
-        });
-      } else {
-        showToast({ type: 'success', message: t('devicesPage.toasts.scriptQueuedMany', { script: script.name, count: admitted.length }) });
-      }
-
-      closeScriptPicker();
-    } catch (err) {
-      showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.scriptQueueFailed') });
-    } finally {
-      setActionInProgress(false);
-    }
   };
 
   // #11153: `force` is only ever true when the operator chose "Delete anyway"
@@ -1029,7 +943,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           return;
 
         case 'run-script':
-          openScriptPicker([device]);
+          scriptRun.open([device]);
           break;
 
         case 'edit-details':
@@ -1424,27 +1338,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // includes them (or the #2251 "show" hint) puts them back in reach of a
     // select-all, which is how they land in a mixed batch.
     if (DECOMMISSION_BLOCKED_BULK_ACTIONS.has(action)) {
-      const eligibleDevices = selectedDevices.filter(d => isCommandQueueable(d.status));
-      const skippedDecommissionedCount = selectedDevices.length - eligibleDevices.length;
-
-      if (eligibleDevices.length === 0) {
-        showToast({
-          type: 'error',
-          message: t('devicesPage.toasts.bulkAllDecommissioned', { count: selectedDevices.length }),
-        });
-        return;
-      }
-      if (skippedDecommissionedCount > 0) {
-        setPendingDecommissionedSkip({
-          action,
-          devices: eligibleDevices,
-          skippedCount: skippedDecommissionedCount,
-          totalCount: selectedDevices.length,
-        });
-        return;
-      }
+      await removedSkip.start(action, selectedDevices);
+      return;
     }
+    await proceedBulkAction(action, selectedDevices);
+  };
 
+  // The devices are vetted. #9032: the skip question names neither verb nor
+  // orgs, so the confirm-required commands still get their own confirm.
+  const proceedBulkAction = async (action: string, selectedDevices: Device[]) => {
     if (CONFIRM_REQUIRED_BULK_COMMANDS.has(action)) {
       setPendingBulkCommand({ action, devices: selectedDevices });
       return;
@@ -1471,7 +1373,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     const deviceCount = selectedDevices.length;
 
     if (action === 'run-script') {
-      openScriptPicker(selectedDevices);
+      scriptRun.open(selectedDevices);
       return;
     }
 
@@ -2504,42 +2406,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         />
       )}
 
-      <ScriptPickerModal
-        isOpen={scriptPickerOpen}
-        orgId={pinnedOrgId ?? undefined}
-        onClose={closeScriptPicker}
-        onSelect={handleScriptSelect}
-        deviceHostname={scriptTargetLabel}
-        deviceOs={scriptTargetOs}
-      />
-
-      {pendingScriptRun && (() => {
-        const distinctOrgIds = [...new Set(pendingScriptRun.devices.map(d => d.orgId).filter(Boolean))];
-        const scriptOrgNames = distinctOrgIds.length > 0
-          ? distinctOrgIds.map(id => orgStoreOrgs.find(o => o.id === id)?.name ?? id)
-          : [t('devicesPage.selectedOrganization')];
-        return (
-          <ConfirmDialog
-            open={true}
-            onClose={() => setPendingScriptRun(null)}
-            onConfirm={() => {
-              const p = pendingScriptRun;
-              setPendingScriptRun(null);
-              void doExecuteScript(p);
-            }}
-            title={t('devicesPage.confirmScriptRun')}
-            variant="warning"
-            confirmLabel={t('common:actions.run')}
-            confirmTestId="confirm-fleet-action"
-            message={scopeConfirmMessage({
-              action: t('devicesPage.confirmRunAction', { script: pendingScriptRun.script.name }),
-              deviceCount: pendingScriptRun.devices.length,
-              orgNames: scriptOrgNames,
-            })}
-            isLoading={actionInProgress}
-          />
-        );
-      })()}
+      {scriptRun.dialogs}
 
       {pendingBulkCommand && (() => {
         const { action, devices: targets } = pendingBulkCommand;
@@ -2611,43 +2478,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           offline device is removed immediately (an immediate `DELETE`, not a
           queued command) — see DECOMMISSION_BLOCKED_BULK_ACTIONS in
           bulkActionGating.ts. */}
-      {pendingDecommissionedSkip && (
-        <ConfirmDialog
-          open={true}
-          onClose={() => setPendingDecommissionedSkip(null)}
-          // Double-click safety lives in the shared components now (#3705), not
-          // in this call site. ConfirmDialog holds a synchronous ref latch, so
-          // the fleet cannot reboot twice even if the dialog stayed mounted;
-          // and Dialog swallows the tail of the gesture after its portal is
-          // torn out, so the second press cannot hit-test through to a device
-          // row underneath. Previously only the unmount protected this, and it
-          // protected only the first of those two failures.
-          // (The set-state/dispatch ORDER below is not load-bearing either:
-          // React batches both.) The click-through half is pinned in
-          // DevicesPage.test.tsx; the latch half in ConfirmDialog.test.tsx,
-          // which can hold the dialog mounted the way this call site does not.
-          onConfirm={() => {
-            const p = pendingDecommissionedSkip;
-            setPendingDecommissionedSkip(null);
-            // #9032: the skip dialog names neither verb nor orgs, so the
-            // confirm-required commands still get their own confirm.
-            if (CONFIRM_REQUIRED_BULK_COMMANDS.has(p.action)) {
-              setPendingBulkCommand({ action: p.action, devices: p.devices });
-              return;
-            }
-            void runBulkAction(p.action, p.devices);
-          }}
-          title={t('devicesPage.confirmDecommissionedSkip.title')}
-          variant="warning"
-          confirmLabel={t('common:actions.confirm')}
-          confirmTestId="confirm-decommissioned-skip"
-          message={t('devicesPage.confirmDecommissionedSkip.message', {
-            skipped: pendingDecommissionedSkip.skippedCount,
-            total: pendingDecommissionedSkip.totalCount,
-            count: pendingDecommissionedSkip.devices.length,
-          })}
-        />
-      )}
+      {removedSkip.dialog}
 
       {connect.dialog}
 

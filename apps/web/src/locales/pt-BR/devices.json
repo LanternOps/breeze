@@ -2764,6 +2764,7 @@
       "message_other": "{{skipped}} de {{total}} dispositivos selecionados estão removidos e serão ignorados — eles não têm mais um agente gerenciado. Continuar com os {{count}} dispositivos restantes? Os que estiverem offline executarão isso na próxima conexão."
     },
     "confirmRunAction": "Executar {{script}}",
+    "confirmRunOrgsUnknown": "{{action}}? Número de dispositivos: {{total}}. A lista não mostrou todos, por isso podem pertencer a várias organizações.",
     "confirmScriptRun": "Confirmar execução do script",
     "emptyDescription": "Comece adicionando seu primeiro dispositivo. O instalador e a chave de registro são gerados automaticamente.",
     "gridView": "Visualização em grade",
@@ -2821,6 +2822,9 @@
       "permanentlyDeleted": "{{hostname}} excluído permanentemente",
       "restored": "Restaurado",
       "scriptQueueFailed": "Falha ao enfileirar o script",
+      "scriptOutcomeNotKnown": "O servidor não respondeu, por isso não se sabe se o script foi colocado na fila. A lista de execuções do script mostra isso.",
+      "openScriptRuns": "Abrir a lista de execuções",
+      "scriptNotPermitted": "Você não tem permissão para executar scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" enfileirado para {{count}} dispositivos",
       "scriptQueuedOne": "Script \"{{script}}\" enfileirado para {{hostname}}",
       "selectDeviceForScript": "Selecione pelo menos um dispositivo para executar um script",
