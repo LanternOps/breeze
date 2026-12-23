@@ -21,12 +21,15 @@
  * response; the reads run in a savepoint so that failure does not abort the
  * request's transaction.
  */
-import { withDbTransactionIfHeld } from '../db';
+import { protectedBaseQuery } from './backupSeedProtection';
+import { db, withDbTransactionIfHeld } from '../db';
 import { findPolicyBackupLegalHeldDeviceIds } from './erasureBackupLegalHold';
 import { snapshotsKeptPastExpiry, type ListedRetentionSnapshot } from '../jobs/backupRetention';
 
 export type RetentionBlockers = {
   policyHeldDeviceIds: ReadonlySet<string>;
+  /** ISO time when the series began keeping an expired restore point. */
+  seedProtectedSince?: ReadonlyMap<string, string>;
   keptRestorePointIds: ReadonlySet<string>;
 };
 
@@ -59,7 +62,13 @@ export async function resolveRetentionBlockers(
       const keptRestorePointIds = readKeptRestorePoints
         ? await snapshotsKeptPastExpiry(orgId, devices, options.listedSnapshots)
         : new Set<string>();
-      return { policyHeldDeviceIds, keptRestorePointIds };
+      const now = new Date();
+      const expired = options.listedSnapshots?.filter(row => row.expiresAt && row.expiresAt <= now);
+      if (!expired?.length) return {policyHeldDeviceIds, keptRestorePointIds};
+      const pins = await db.execute<{id: string; protectedSince: Date | string}>(
+        protectedBaseQuery({orgId, snapshotIds: expired.map(row => row.id)}));
+      const seedProtectedSince = new Map(pins.map(pin => [pin.id, new Date(pin.protectedSince).toISOString()]));
+      return { policyHeldDeviceIds, keptRestorePointIds, seedProtectedSince };
     });
   } catch (error) {
     console.error(

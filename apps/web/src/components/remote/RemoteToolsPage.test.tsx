@@ -7,7 +7,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 
 vi.mock('@/stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
   handleSessionExpired: vi.fn(),
 }));
 
@@ -553,14 +553,14 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
     ).length;
   const taskListFetches = () =>
     fetchMock.mock.calls.filter(
-      ([url, init]) => String(url).endsWith('/tasks') && !(init as RequestInit | undefined)?.method,
+      ([url, init]) => String(url).includes('/tasks?') && !(init as RequestInit | undefined)?.method,
     ).length;
 
   function route(mutationSuffix: string, mutation: Response) {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST' && url.endsWith(mutationSuffix)) return mutation;
       if (url.includes('/processes?')) return statusResponse({ data: [PROCESS] }, 200);
-      if (url.endsWith('/tasks')) return statusResponse({ data: [TASK] }, 200);
+      if (url.includes('/tasks?')) return statusResponse({ data: [TASK] }, 200);
       return makeResponse();
     });
   }
@@ -576,7 +576,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
   }
 
   it('kill failure toasts the server reason, keeps the confirm dialog open, and does not refetch', async () => {
-    route('/processes/4242/kill', statusResponse({ error: 'Access is denied' }, 500));
+    route('/processes/4242/kill', statusResponse({ error: 'Access is denied', code: 'agent_said_no' }, 500));
     await confirmKill();
 
     await waitFor(() =>

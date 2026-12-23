@@ -5,6 +5,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner, parseSlotUrl } from '@/lib/agentOwnerFetch';
 import { AGENT_MOVED_CLOSE_CODE, runRestartSchedule, statusError, type RestartRun } from '@/lib/agentMoved';
 import { extractApiError } from '@/lib/apiError';
+import { ErrorState, StateRegion } from '@/components/shared/states';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -12,6 +13,9 @@ import '@/lib/i18n';
 interface Props {
   tunnelId: string;
 }
+
+/** A session that is over while the page stays: the device refused the sign-in, or the connection was lost. */
+type EndedSession = { kind: 'password' | 'refused' | 'lost'; reason?: string };
 
 function buildTunnelWsUrl(tunnelId: string, ticket: string, slotUrl?: unknown): string {
   const apiUrl = import.meta.env.PUBLIC_API_URL || window.location.origin;
@@ -27,6 +31,8 @@ export default function VncViewerPage({ tunnelId }: Props) {
   // A rejected handshake is recoverable, unlike a hard ticket-mint failure:
   // the tunnel is still there, only the one-time ticket has been spent.
   const [rejected, setRejected] = useState(false);
+  const [ended, setEnded] = useState<EndedSession | null>(null);
+  const [reopening, setReopening] = useState(false);
   // Connection-attempt generation. The tunnel ws-ticket is single use and is
   // consumed by the handshake, so an attempt the server refused is dead — an
   // abandoned noVNC session reporting later must not disturb the live attempt.
@@ -89,7 +95,14 @@ export default function VncViewerPage({ tunnelId }: Props) {
 
   // The tunnel is released exactly once. noVNC's own `disconnect` event fires
   // in addition to the operator's Disconnect click, so both land here.
-  const releasedRef = useRef(false);
+  const releasedRef = useRef<Promise<unknown> | null>(null);
+  const leftRef = useRef(false);
+  const release = useCallback((): Promise<unknown> => {
+    releasedRef.current ??= fetchWithAuth(`/tunnels/${tunnelId}`, { method: 'DELETE' }).catch((err) => {
+      console.error(`[VncViewerPage] Failed to close tunnel ${tunnelId}:`, err);
+    });
+    return releasedRef.current;
+  }, [tunnelId]);
 
   const cancelMove = useCallback(() => {
     moveRunRef.current?.cancel();
@@ -103,13 +116,45 @@ export default function VncViewerPage({ tunnelId }: Props) {
 
   const handleDisconnect = useCallback(() => {
     cancelMove();
-    if (releasedRef.current) return;
-    releasedRef.current = true;
-    fetchWithAuth(`/tunnels/${tunnelId}`, { method: 'DELETE' }).catch((err) => {
-      console.error(`[VncViewerPage] Failed to close tunnel ${tunnelId}:`, err);
-    });
+    if (leftRef.current) return;
+    leftRef.current = true;
+    void release();
     window.location.href = '/remote';
-  }, [tunnelId, cancelMove]);
+  }, [release, cancelMove]);
+
+  // Opens a NEW tunnel for the same device and goes to its page. Throws with the
+  // server's reason; does nothing more once `token` was cancelled.
+  const openNewTunnel = useCallback(async (token: { cancelled: boolean }) => {
+    if (!moveDeviceIdRef.current) {
+      const res = await fetchWithAuth(`/tunnels/${tunnelId}`);
+      if (!res.ok) throw statusError(tRef.current('vncViewerPage.errors.connect'), res.status);
+      const body = await res.json().catch(() => ({}));
+      if (typeof body.deviceId !== 'string') throw statusError(tRef.current('vncViewerPage.errors.connect'));
+      moveDeviceIdRef.current = body.deviceId;
+    }
+    // Cancelled while the lookup was in flight: send no create.
+    if (token.cancelled) return;
+    const res = await fetchFromAgentOwner('/tunnels', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId: moveDeviceIdRef.current, type: 'vnc' }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw statusError(extractApiError(body, tRef.current('vncViewerPage.errors.connect')), res.status);
+    }
+    const created = await res.json();
+    if (token.cancelled) {
+      // Cancelled while the create was in flight: close what it made.
+      if (typeof created?.id === 'string') {
+        fetchWithAuth(`/tunnels/${created.id}`, { method: 'DELETE' }).catch((err) => {
+          console.error(`[VncViewerPage] Failed to close tunnel ${created.id}:`, err);
+        });
+      }
+      return;
+    }
+    if (typeof created?.id !== 'string') throw statusError(tRef.current('vncViewerPage.errors.connect'));
+    window.location.replace(buildRemoteVncPageUrl(created.id));
+  }, [tunnelId]);
 
   // The device's agent moved: open a NEW tunnel for the same device on the
   // schedule of agentMoved.ts and go to its page. The old tunnel is already
@@ -123,44 +168,32 @@ export default function VncViewerPage({ tunnelId }: Props) {
     const token = { cancelled: false };
     moveTokenRef.current = token;
     moveRunRef.current = runRestartSchedule({
-      attempt: async () => {
-        if (!moveDeviceIdRef.current) {
-          const res = await fetchWithAuth(`/tunnels/${tunnelId}`);
-          if (!res.ok) throw statusError(tRef.current('vncViewerPage.errors.connect'), res.status);
-          const body = await res.json().catch(() => ({}));
-          if (typeof body.deviceId !== 'string') throw statusError(tRef.current('vncViewerPage.errors.connect'));
-          moveDeviceIdRef.current = body.deviceId;
-        }
-        // Cancelled while the lookup was in flight: send no create.
-        if (token.cancelled) return;
-        const res = await fetchFromAgentOwner('/tunnels', {
-          method: 'POST',
-          body: JSON.stringify({ deviceId: moveDeviceIdRef.current, type: 'vnc' }),
-        });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw statusError(extractApiError(body, tRef.current('vncViewerPage.errors.connect')), res.status);
-        }
-        const created = await res.json();
-        if (token.cancelled) {
-          // Cancelled while the create was in flight: close what it made.
-          if (typeof created?.id === 'string') {
-            fetchWithAuth(`/tunnels/${created.id}`, { method: 'DELETE' }).catch((err) => {
-              console.error(`[VncViewerPage] Failed to close tunnel ${created.id}:`, err);
-            });
-          }
-          return;
-        }
-        if (typeof created?.id !== 'string') throw statusError(tRef.current('vncViewerPage.errors.connect'));
-        window.location.replace(buildRemoteVncPageUrl(created.id));
-      },
+      attempt: () => openNewTunnel(token),
       onGiveUp: (err) => {
         moveRunRef.current = null;
         setMoved(false);
         setError(err instanceof Error ? err.message : tRef.current('vncViewerPage.errors.connect'));
       },
     });
-  }, [tunnelId]);
+  }, [openNewTunnel]);
+
+  // The user asks for a new session after one that ended. The old tunnel is let
+  // go first, so that the two do not count together.
+  const reopen = useCallback(async () => {
+    const token = { cancelled: false };
+    moveTokenRef.current = token;
+    setReopening(true);
+    try {
+      await release();
+      if (token.cancelled) return;
+      await openNewTunnel(token);
+    } catch (err) {
+      if (token.cancelled) return;
+      setReopening(false);
+      const reason = err instanceof Error ? err.message : tRef.current('vncViewerPage.errors.connect');
+      setEnded((current) => current && { ...current, reason });
+    }
+  }, [openNewTunnel, release]);
 
   /**
    * The viewer's session went away.
@@ -172,10 +205,10 @@ export default function VncViewerPage({ tunnelId }: Props) {
    * tunnel, and offer an explicit retry that mints a fresh ticket. Deleting
    * the tunnel here would destroy the thing the retry needs.
    *
-   * Anything else (a session that opened and then ended, or an operator-driven
-   * teardown) keeps the original behaviour: release the tunnel and leave.
-   * Holding it open would leave a live network path into the device until the
-   * server-side reaper eventually closes it.
+   * An operator-driven teardown releases the tunnel and leaves. A session that
+   * ended on its own, or a sign-in the device refused, releases it too (holding
+   * it open would leave a live network path into the device until the
+   * server-side reaper closes it), but the page stays and says what happened.
    */
   const handleSessionDropped = useCallback(
     (forAttempt: number, info: VncDisconnectInfo) => {
@@ -184,14 +217,22 @@ export default function VncViewerPage({ tunnelId }: Props) {
         startMove();
         return;
       }
-      if (!info.opened && !info.clean) {
-        setWsUrl(null);
+      if (info.byUser) {
+        handleDisconnect();
+        return;
+      }
+      setWsUrl(null);
+      if (info.refused) {
+        setEnded({ kind: info.refused.status === 1 ? 'password' : 'refused', reason: info.refused.reason });
+      } else if (info.opened) {
+        setEnded({ kind: 'lost' });
+      } else {
         setRejected(true);
         return;
       }
-      handleDisconnect();
+      void release();
     },
-    [handleDisconnect, startMove],
+    [handleDisconnect, release, startMove],
   );
 
   const retry = useCallback(() => {
@@ -243,6 +284,29 @@ export default function VncViewerPage({ tunnelId }: Props) {
         ) : moved ? (
           <div className="flex h-full items-center justify-center text-sm text-gray-400">
             {t('vncViewerPage.agentMoved')}
+          </div>
+        ) : ended ? (
+          <div className="flex h-full items-center justify-center bg-background p-8">
+            <div className="w-full max-w-lg">
+              <StateRegion label={t('vncViewerPage.sessionTitle')}>
+                <ErrorState
+                  testId="vnc-session-ended"
+                  title={
+                    ended.kind === 'password'
+                      ? t('vncViewerPage.ended.password')
+                      : ended.kind === 'refused'
+                        ? t('vncViewerPage.ended.refused')
+                        : t('vncViewerPage.ended.lost')
+                  }
+                  message={ended.reason}
+                  hint={
+                    ended.kind === 'password' ? t('vncViewerPage.ended.passwordHint') : t('vncViewerPage.ended.hint')
+                  }
+                  busy={reopening}
+                  onRetry={() => void reopen()}
+                />
+              </StateRegion>
+            </div>
           </div>
         ) : rejected ? (
           <div className="flex h-full flex-col items-center justify-center gap-4">

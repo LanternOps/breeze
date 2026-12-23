@@ -139,6 +139,29 @@ describe('BackupJobList', () => {
     expect(row).toHaveTextContent('Check the file list');
   });
 
+  it.each([
+    [{laterSeries: true}, 'Part saved, continues in the next run'],
+    [{laterSeries: true, partUnused: true}, 'Part no longer needed'],
+    [{}, 'Checkpoint uploaded'],
+  ])('labels a later part without changing first backups (%s)', async (part, label) => {
+    fetchMock.mockResolvedValue(makeJsonResponse({data: [runningJob({status: 'checkpointed', ...part})]}));
+    render(<BackupJobList />);
+    expect(await screen.findByTestId('backup-job-checkpointed')).toHaveTextContent(label);
+  });
+
+  it.each([
+    ['parent_mismatch', 'The backup used a different previous restore point. Retry the backup to create a restore point.'],
+    ['newer_backup', 'A newer backup finished first. Breeze kept the newer result. No action is needed.'],
+    ['future_reason', 'Explanation from the server'],
+  ])('shows the reason for %s in the list and details', async (autoRefusal, reason) => {
+    const failed = runningJob({status: 'failed', autoRefusal, errorLog: 'Explanation from the server'});
+    fetchMock.mockImplementation(async url => makeJsonResponse(url === '/backup/jobs' ? {data: [failed]} : failed));
+    render(<BackupJobList />);
+    expect((await screen.findByTestId('backup-job-error-summary')).title).toBe(reason);
+    await viewDetails('Beta Server');
+    expect(await screen.findByText(reason, {selector: 'pre'})).toBeTruthy();
+  });
+
   it('shows a checkpoint as its own terminal outcome', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status: 'checkpointed', errorLog: 'deferred_for_update' })] }));
     render(<BackupJobList />);

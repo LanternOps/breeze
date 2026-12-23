@@ -34,6 +34,7 @@ import { cancelledCommandError } from './commandCancelMessage';
 import { decryptCommandForDelivery } from './sensitiveCommandPayload';
 import { TrustDeniedError } from './partnerTrust.commands';
 import { captureException } from './sentry';
+import { wasBeforeCommand } from './commandPhase';
 import { RestartSuspendKeyRefusedError } from './restartSuspendFence';
 import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
@@ -1041,6 +1042,37 @@ describe('command queue service', () => {
 
     expect(result.status).toBe('failed');
     expect(result.error).toBe('Device not found');
+  });
+
+  // A route may call a lost answer "not known" only when the command can exist.
+  describe('executeCommand and an error before the command is written', () => {
+    const selecting = (rows: () => Promise<unknown[]>) => ({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockImplementation(rows) }) }),
+    }) as any;
+    const inserting = (rows: () => Promise<unknown[]>) => ({
+      values: vi.fn().mockReturnValue({ returning: vi.fn().mockImplementation(rows) }),
+    }) as any;
+    const thrown = async () => executeCommand('dev-2', 'list_services').then(() => null, (err: unknown) => err);
+    const device = async () => [{ id: 'dev-2', status: 'online' }];
+
+    it('marks one from the check of the device', async () => {
+      vi.mocked(db.select).mockReturnValue(selecting(async () => { throw new Error('busy'); }));
+      expect(wasBeforeCommand(await thrown())).toBe(true);
+    });
+
+    it('marks one from the insert', async () => {
+      vi.mocked(db.select).mockReturnValue(selecting(device));
+      vi.mocked(db.insert).mockReturnValue(inserting(async () => { throw new Error('busy'); }));
+      expect(wasBeforeCommand(await thrown())).toBe(true);
+    });
+
+    it('does not mark one from waiting for the answer', async () => {
+      vi.mocked(db.select).mockReturnValueOnce(selecting(device)).mockReturnValue(selecting(async () => { throw new Error('busy'); }));
+      vi.mocked(db.insert).mockReturnValue(inserting(async () => [{ id: 'cmd-4' }]));
+      const err = await thrown();
+      expect(err).toBeInstanceOf(Error);
+      expect(wasBeforeCommand(err)).toBe(false);
+    });
   });
 
   it('should queue and return a completed result for online devices', async () => {

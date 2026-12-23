@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -724,6 +725,7 @@ mssqlRoutes.post(
         id: backupSnapshots.id,
         deviceId: backupSnapshots.deviceId,
         providerSnapshotId: backupSnapshots.snapshotId,
+        coverageKind: backupSnapshots.coverageKind,
         metadata: backupSnapshots.metadata,
         configId: backupSnapshots.configId,
       })
@@ -740,6 +742,7 @@ mssqlRoutes.post(
       return c.json({ error: 'Snapshot not found' }, 404);
     }
 
+    if (isPrivateCheckpoint(snapshot)) return c.json(PRIVATE_CHECKPOINT, 409);
     const metadata = (snapshot.metadata ?? {}) as Record<string, unknown>;
     if (metadata.backupKind !== 'mssql_database' && metadata.backupKind !== 'mssql_backup') {
       return c.json({ error: 'Snapshot is not an MSSQL backup artifact' }, 400);

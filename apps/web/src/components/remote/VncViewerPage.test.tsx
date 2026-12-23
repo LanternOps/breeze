@@ -7,6 +7,7 @@ import { fetchWithAuth } from '@/stores/auth';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 // --- WebSocket mock ---------------------------------------------------------
@@ -128,6 +129,9 @@ const installLocationRecorder = () => {
     value: {
       origin: 'http://localhost:3000',
       _href: 'http://localhost:3000/remote/vnc',
+      replace(next: string) {
+        navigations.push(next);
+      },
       get href() {
         return this._href;
       },
@@ -258,36 +262,84 @@ describe('VncViewerPage rejected handshake', () => {
   });
 
   /**
-   * The retry panel exists for handshakes the server refused. Once a session
-   * has actually opened, a disconnect is an ordinary end-of-session and MUST
-   * keep the previous behaviour: release the tunnel and leave. Holding the
-   * tunnel open here would leave a live network path into a customer device
-   * until the server-side idle reaper eventually closes it.
+   * Once a session has opened, its end releases the tunnel at once: holding it
+   * would leave a live network path into a customer device until the server-side
+   * idle reaper closes it. The page stays and says what happened.
    */
-  it('releases the tunnel and navigates away on an unclean disconnect AFTER the session opened', async () => {
+  const lookup = { deviceId: 'device-1', status: 'disconnected' };
+  const serveNewTunnel = (create: () => Response = () => makeResponse({ id: 'tunnel-new' })) =>
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (/\/ws-ticket$/.test(url)) return makeResponse({ ticket: `VTKT-${++ticketSeq}` });
+      if (url === '/tunnels' && opts?.method === 'POST') return create();
+      return makeResponse(url === `/tunnels/${TUNNEL_ID}` && !opts?.method ? lookup : {});
+    });
+
+  it.each([true, false])('a session that drops (clean: %s) releases the tunnel, says so and offers a new one', async (clean) => {
+    serveNewTunnel();
     renderPage();
     await waitForRfb(1);
     const rfb = MockRfb.instances[0]!;
-
     act(() => rfb.dispatch('connect'));
-    act(() => rfb.dispatch('disconnect', { clean: false }));
+    act(() => rfb.dispatch('disconnect', { clean }));
 
-    await waitFor(() => expect(tunnelDeleteCount()).toBe(1), { timeout: 2000 });
-    expect(navigations).toEqual(['/remote']);
-    expect(screen.queryByRole('button', { name: /^retry$/i })).not.toBeInTheDocument();
+    const lost = await screen.findByTestId('vnc-session-ended');
+    expect(lost).toHaveTextContent('The connection to the device was lost');
+    expect(tunnelDeleteCount()).toBe(1);
+    expect(navigations).toEqual([]);
+
+    await userEvent.click(screen.getByTestId('vnc-session-ended-retry'));
+    await waitFor(() => expect(navigations).toEqual(['/remote/vnc/tunnel-new']));
+    expect(tunnelDeleteCount()).toBe(1);
   });
 
-  it('releases the tunnel and navigates away on a clean disconnect AFTER the session opened', async () => {
+  it.each([
+    [{ status: 1, reason: 'bad password' }, 'The device refused the password', 'bad password'],
+    [{ status: 1 }, 'The device refused the password', 'type the password again'],
+    [{ status: 2, reason: 'no matching type' }, 'The device refused the connection', 'no matching type'],
+  ])('a refusal of the device (%j) is named, and the password can be typed again', async (detail, title, reason) => {
+    serveNewTunnel();
     renderPage();
     await waitForRfb(1);
     const rfb = MockRfb.instances[0]!;
+    act(() => rfb.dispatch('credentialsrequired', { types: ['password'] }));
+    act(() => rfb.dispatch('securityfailure', detail));
+    // noVNC then reports the socket it closes itself.
+    act(() => rfb.dispatch('disconnect', { clean: false }));
 
-    act(() => rfb.dispatch('connect'));
-    act(() => rfb.dispatch('disconnect', { clean: true }));
+    const refused = await screen.findByTestId('vnc-session-ended');
+    expect(refused).toHaveTextContent(title);
+    expect(refused).toHaveTextContent(reason);
+    expect(screen.queryByText('Failed to connect')).toBeNull();
+    expect(tunnelDeleteCount()).toBe(1);
 
-    await waitFor(() => expect(tunnelDeleteCount()).toBe(1), { timeout: 2000 });
+    await userEvent.click(screen.getByTestId('vnc-session-ended-retry'));
+    await waitFor(() => expect(navigations).toEqual(['/remote/vnc/tunnel-new']));
+  });
+
+  it('says why no new session could be opened, and lets the user try again', async () => {
+    let answer = () => makeResponse({ error: 'Device is offline' }, false);
+    serveNewTunnel(() => answer());
+    renderPage();
+    await waitForRfb(1);
+    act(() => MockRfb.instances[0]!.dispatch('connect'));
+    act(() => MockRfb.instances[0]!.dispatch('disconnect', { clean: false }));
+    await userEvent.click(await screen.findByTestId('vnc-session-ended-retry'));
+    expect(await screen.findByText('Device is offline')).toBeInTheDocument();
+    expect(navigations).toEqual([]);
+    answer = () => makeResponse({ id: 'tunnel-new' });
+    await userEvent.click(screen.getByTestId('vnc-session-ended-retry'));
+    await waitFor(() => expect(navigations).toEqual(['/remote/vnc/tunnel-new']));
+  });
+
+  it('Disconnect leaves the page after a dropped session, and releases nothing twice', async () => {
+    renderPage();
+    await waitForRfb(1);
+    act(() => MockRfb.instances[0]!.dispatch('connect'));
+    act(() => MockRfb.instances[0]!.dispatch('disconnect', { clean: false }));
+    await screen.findByTestId('vnc-session-ended');
+    await userEvent.click(screen.getByRole('button', { name: /disconnect/i }));
     expect(navigations).toEqual(['/remote']);
-    expect(screen.queryByRole('button', { name: /^retry$/i })).not.toBeInTheDocument();
+    expect(tunnelDeleteCount()).toBe(1);
   });
 
   it('releases the tunnel and navigates away when the operator disconnects the viewer itself', async () => {
