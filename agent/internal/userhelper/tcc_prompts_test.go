@@ -12,6 +12,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/macperm"
 	"github.com/breeze-rmm/agent/internal/remote/desktop"
+	"github.com/breeze-rmm/agent/internal/tccdiag"
 )
 
 // fakeMac stands in for macOS and the person at it. The clock is minutes from
@@ -374,5 +375,32 @@ func TestDialogLivesAsLongAsItSays(t *testing.T) {
 	}
 	if strings.Contains(s, "\n") {
 		t.Errorf("a raw newline inside the AppleScript string: %q", s)
+	}
+}
+
+// The TCC database holds the grant and only this process still reads denied
+// (#11292): the self-restart cures that, a dialog right after the person
+// granted it does not. A missing Screen Recording grant beside it, which rules
+// the restart out, changes nothing.
+func TestAccessibilityNotAskedWhenTheDenialIsStale(t *testing.T) {
+	m := newFakeMac(t, denied())
+	saveDiag := tccDiagnoseFn
+	t.Cleanup(func() { tccDiagnoseFn = saveDiag })
+	verdict := tccdiag.VerdictUnexplained
+	tccDiagnoseFn = func([]tccdiag.Service) tccdiag.Diagnosis {
+		return tccdiag.Diagnosis{Verdict: tccdiag.VerdictNotGranted, Services: []tccdiag.ServiceDiagnosis{
+			{Service: tccdiag.ServiceScreenCapture, Verdict: tccdiag.VerdictNotGranted},
+			{Service: tccdiag.ServiceAccessibility, Verdict: verdict},
+		}}
+	}
+	l := m.startDesktop()
+	m.run(l, time.Hour, 2*time.Minute)
+	if len(m.axAsked) != 0 {
+		t.Fatalf("asked %d times for a permission the database says is granted", len(m.axAsked))
+	}
+	verdict = tccdiag.VerdictNotGranted
+	l.check()
+	if len(m.axAsked) != 1 {
+		t.Fatalf("asked %d times once it is really missing, want 1", len(m.axAsked))
 	}
 }

@@ -173,7 +173,7 @@ func (l *tccCheckLoop) check() {
 	}
 
 	// macOS's own Accessibility dialog, at a moment macOS can show it.
-	if l.policy.promptAccessibility && !status.Accessibility {
+	if l.policy.promptAccessibility && !status.Accessibility && !accessibilityDenialIsStale(diagnosis) {
 		l.askForAccessibility()
 	}
 	if l.accessibilityMissing && status.Accessibility {

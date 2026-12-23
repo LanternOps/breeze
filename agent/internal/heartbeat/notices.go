@@ -309,12 +309,12 @@ func (h *Heartbeat) handleTCCNotice(s *sessionbroker.Session, st ipc.TCCStatus) 
 		return
 	}
 	now := time.Now()
-	alreadyNamed := false
+	answered := false
 	if host != nil {
 		now = host.Now()
-		alreadyNamed = host.IsOpen(h.notices().MacPermissionNotice(missing).ID)
+		answered = host.Decided(h.notices().MacPermissionNotice(missing).ID)
 	}
-	missing = h.tccPermissionsToName(owner.Key(), missing, now, alreadyNamed)
+	missing = h.tccPermissionsToName(owner.Key(), missing, now, answered)
 	if len(missing) == 0 {
 		return // only macOS's own dialogs, and they are still new
 	}

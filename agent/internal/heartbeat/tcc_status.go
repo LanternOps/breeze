@@ -47,6 +47,12 @@ func reportedTCCStatus(st *ipc.TCCStatus) *ipc.TCCStatus {
 	return &out
 }
 
+// tccStatusForHeartbeat is the macOS permission status the heartbeat sends
+// (nil: no helper has reported one).
+func (h *Heartbeat) tccStatusForHeartbeat() *ipc.TCCStatus {
+	return reportedTCCStatus(h.sessionBroker.TCCStatus())
+}
+
 // ownerTimes remembers when something began, per prompt owner.
 type ownerTimes struct {
 	mu sync.Mutex
@@ -75,16 +81,17 @@ func (o *ownerTimes) clear(owner string) {
 // tccPermissionsToName is missing as the permission notice may name it now.
 // Screen Recording and Accessibility are left out until macOS's own dialogs
 // for them have had macperm.DialogGrace, counted from the first report that
-// misses either one and kept across helper reconnects. alreadyNamed says a
-// notice with the whole list is open (the agent restarted under it): then
-// nothing is held back.
-func (h *Heartbeat) tccPermissionsToName(owner string, missing []string, now time.Time, alreadyNamed bool) []string {
+// misses either one and kept across helper reconnects. answered says the
+// person has acknowledged the notice with the whole list: then nothing is
+// held back, because a shorter list is a different notice and would get past
+// that answer after an agent restart.
+func (h *Heartbeat) tccPermissionsToName(owner string, missing []string, now time.Time, answered bool) []string {
 	withoutDialogs := macperm.WithoutMacOSDialogs(missing)
 	if len(withoutDialogs) == len(missing) {
 		h.tccDialogsSince.clear(owner)
 		return missing
 	}
-	if now.Sub(h.tccDialogsSince.since(owner, now)) >= macperm.DialogGrace || alreadyNamed {
+	if now.Sub(h.tccDialogsSince.since(owner, now)) >= macperm.DialogGrace || answered {
 		return missing
 	}
 	return withoutDialogs

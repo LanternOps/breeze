@@ -3,9 +3,12 @@ package userhelper
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/tccdiag"
 )
 
 // When the TCC loop asks macOS for Accessibility (#15070).
@@ -93,6 +96,15 @@ func maybeRequestAccessibility(markerPath string, screenRecordingAsked, now time
 	}
 	granted := requestAccessibilityFn()
 	log.Info("Accessibility permission request", "alreadyGranted", granted, "recentRequests", len(asked))
+}
+
+// accessibilityDenialIsStale reports whether the TCC database holds a valid
+// Accessibility grant that this process does not see yet (tcc_restart.go). A
+// dialog cannot help there.
+func accessibilityDenialIsStale(d *tccdiag.Diagnosis) bool {
+	return d != nil && slices.ContainsFunc(d.Services, func(s tccdiag.ServiceDiagnosis) bool {
+		return s.Service == tccdiag.ServiceAccessibility && s.Verdict == tccdiag.VerdictUnexplained
+	})
 }
 
 // readRequestMarker reads a marker of RFC 3339 times, one a line. No file is

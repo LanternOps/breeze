@@ -6428,7 +6428,7 @@ func (h *Heartbeat) sendHeartbeat() {
 
 	// Include TCC permission status for macOS devices
 	if runtime.GOOS == "darwin" && h.sessionBroker != nil {
-		payload.TCCPermissions = reportedTCCStatus(h.sessionBroker.TCCStatus())
+		payload.TCCPermissions = h.tccStatusForHeartbeat()
 		payload.DesktopAccess = h.computeDesktopAccess(sysInfo)
 	} else if runtime.GOOS == "linux" {
 		payload.DesktopAccess = h.computeDesktopAccess(sysInfo)

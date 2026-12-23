@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -132,5 +133,47 @@ func TestReportedTCCStatusCombinesBothChecks(t *testing.T) {
 	}
 	if reportedTCCStatus(nil) != nil {
 		t.Fatal("no helper status: nothing to report")
+	}
+}
+
+// A restarted agent forgets when macOS's dialogs were raised. It must not
+// come back with a shorter notice after the person answered the full one: OK
+// silences it for a day, whatever restarts.
+func TestTCCNoticeAfterOKStaysQuietAcrossAnAgentRestart(t *testing.T) {
+	clock := &shiftClock{}
+	probe := tccSession(t, true)
+	h := noticeHeartbeatAt(t, clock, []string{"notice.info"}, probe)
+	h.tccDialogsSince.since(noticeOwner(probe.session).Key(), clock.Now().Add(-time.Hour))
+	h.handleTCCNotice(probe.session, deniedStatus(false, false))
+	eventually(t, func() bool { return promptShows(probe) == 1 }, "the full notice")
+	s := decodeShow(t, envelopesOf(probe, ipc.TypePromptShow)[0])
+	wantLabels(t, s, macperm.FullDiskAccess, macperm.ScreenRecording, macperm.Accessibility)
+	raw, _ := json.Marshal(ipc.PromptActionRequest{PromptID: s.PromptID, Rev: s.Rev, Lease: s.Lease, ActionID: "ok", Via: ipc.PromptViaClick})
+	if _, reply := h.promptHost.HandleRendererMessage(probe.session, ipc.TypePromptAction, raw); reply.(ipc.PromptActionResult).Result != ipc.PromptActionAccepted {
+		t.Fatalf("ok = %+v", reply)
+	}
+
+	owner := noticeOwner(probe.session).Key() // a new process remembers neither
+	h.tccDialogsSince.clear(owner)
+	h.tccNotices.swap(owner, "", time.Time{})
+	h.handleTCCNotice(probe.session, deniedStatus(false, false))
+	time.Sleep(100 * time.Millisecond)
+	if n := promptShows(probe); n != 1 {
+		t.Fatalf("shown %d times: a shorter notice came back after OK", n)
+	}
+}
+
+// The heartbeat's own step, from the broker's stored status to the payload.
+func TestHeartbeatSendsTheCombinedStatusAndKeepsTheStoredOne(t *testing.T) {
+	probe := tccSession(t, true)
+	h := noticeHeartbeat(t, nil, probe)
+	stubMacFDA(t, 15, true, false)
+	probe.session.SetTCCStatus(&ipc.TCCStatus{FullDiskAccess: true, Accessibility: true})
+	got := h.tccStatusForHeartbeat()
+	if got == nil || got.FullDiskAccess || !got.Accessibility {
+		t.Fatalf("sent %+v, want Full Disk Access false: the agent lacks it", got)
+	}
+	if !probe.session.GetTCCStatus().FullDiskAccess {
+		t.Fatal("the stored status was changed")
 	}
 }
