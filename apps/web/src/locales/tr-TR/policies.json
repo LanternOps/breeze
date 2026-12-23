@@ -769,6 +769,7 @@
         "partial": "{{total}} öğenin ilk {{shown}} tanesi burada. Arama yalnızca bunlara bakar.",
         "shownOfAll": "{{total}} öğeden {{shown}} tanesi gösteriliyor. Tümünde aramak için yazın.",
         "shownOfMatches": "{{total}} eşleşmeden {{shown}} tanesi gösteriliyor.",
+        "listMoved": "Liste okunurken değişti. Bazı öğeler eksik olabilir.",
         "showMore": "Daha fazla göster"
       },
       "maintenanceTab": {
@@ -973,6 +974,7 @@
         "selectAPolicy": "Bir politika seçin...",
         "clearSelection": "Seçimi temizle",
         "allOrgs": "Tüm kuruluşlar",
+        "otherOrg": "başka bir kuruluş",
         "currentChoiceKept": "Mevcut seçim korunur.",
         "partial": "{{total}} politikadan {{shown}} tanesi gösteriliyor. Diğerleri burada seçilemez."
       },
@@ -1451,6 +1453,7 @@
       },
       "storedChoice": {
         "notInList": "Kayıtlı seçim, bu listede yok",
+        "notInFirst": "Kayıtlı seçim {{id}}, ilk {{shown}} öğe arasında yok",
         "nameNotRead": "Kayıtlı seçim, adı okunamadı"
       }
     },

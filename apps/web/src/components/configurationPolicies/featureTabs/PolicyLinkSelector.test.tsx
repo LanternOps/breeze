@@ -7,6 +7,7 @@ vi.mock('../../../stores/auth', () => ({ fetchWithAuth: m.fetchWithAuth, registe
 
 import FeatureTabShell from './FeatureTabShell';
 import PolicyLinkSelector from './PolicyLinkSelector';
+import { EntityReads } from './entityReads';
 import { FeatureDirtyReporterContext } from './featureEditing';
 
 const json = (payload: unknown, ok = true) =>
@@ -147,5 +148,54 @@ describe('PolicyLinkSelector when the list holds only a part', () => {
     render(<PolicyLinkSelector fetchUrl="/software-policies" selectedId="gone" onSelect={vi.fn()} />);
     expect(await screen.findByTestId('policy-link-selector')).toHaveValue('gone');
     expect(screen.queryByText('No existing policies found.')).toBeNull();
+  });
+});
+
+describe('PolicyLinkSelector while pages arrive', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const rows = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: `p${from + i}`, name: `Policy ${from + i}` }));
+  const labels = () => screen.getAllByRole('option').map((o) => o.textContent);
+
+  it.each([
+    ['on a later page', 'p90', 'Policy 90'],
+    ['on the first page', 'p3', 'Policy 3'],
+  ])('keeps the stored policy first and moves no other option (stored %s)', async (_where, id, name) => {
+    let second!: (r: Response) => void;
+    m.fetchWithAuth.mockImplementation((url: string) =>
+      url.includes('offset=') ? new Promise<Response>((resolve) => { second = resolve; }) : Promise.resolve(json({ data: rows(1, 50), pagination: { total: 120 } })));
+    const props = { fetchUrl: '/software-policies', selectedId: id, onSelect: vi.fn() };
+    const { rerender } = render(<PolicyLinkSelector {...props} />);
+    // There before anything was read.
+    expect(screen.getByTestId('policy-link-selector')).toHaveValue(id);
+    await screen.findByRole('option', { name: 'Policy 50' });
+    expect(screen.getByTestId('policy-link-selector')).toHaveValue(id);
+    rerender(<PolicyLinkSelector {...props} selectedName={name} />);
+    const before = labels();
+    expect(before[1]).toBe(name);
+    expect(before.filter((label) => label === name)).toHaveLength(1);
+    await waitFor(() => expect(second).toBeDefined());
+    await act(async () => second(json({ data: rows(51, 120), pagination: { total: 120 } })));
+    const after = labels();
+    expect(after).toHaveLength(121);
+    expect(after.slice(0, before.length)).toEqual(before);
+  });
+
+  it('reads the list once more after a deletion, without moving an option', async () => {
+    const all = rows(1, 120);
+    let left = all;
+    m.fetchWithAuth.mockImplementation(async (url: string) => {
+      const q = new URLSearchParams(url.split('?')[1]);
+      const [limit, offset] = [Number(q.get('limit') ?? 50), Number(q.get('offset') ?? 0)];
+      const answer = json({ data: left.slice(offset, offset + limit), pagination: { total: left.length } });
+      left = all.filter((p) => p.id !== 'p2');
+      return answer;
+    });
+    // The answers that the tab keeps are those of the first round.
+    render(<EntityReads><PolicyLinkSelector fetchUrl="/software-policies" selectedId={null} onSelect={vi.fn()} /></EntityReads>);
+    // Unread in the first round: the deletion moved it to the page before.
+    await screen.findByRole('option', { name: 'Policy 51' });
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Policy 2' })).toBeDisabled());
+    expect(labels().slice(0, 4)).toEqual(['Select a policy...', 'Policy 1', 'Policy 2', 'Policy 3']);
+    expect(screen.queryByTestId('policy-link-selector-partial')).toBeNull();
   });
 });

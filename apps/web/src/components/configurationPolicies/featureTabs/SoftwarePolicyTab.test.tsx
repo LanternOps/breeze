@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SoftwarePolicyTab from './SoftwarePolicyTab';
+import { useOrgStore } from '../../../stores/orgStore';
 import type { FeatureLink, FeatureTabProps } from './types';
 
 const saveMock = vi.fn(async () => ({ id: 'link-1' }));
@@ -127,5 +128,27 @@ describe('SoftwarePolicyTab — a linked policy outside of the list', () => {
     expect(select.selectedOptions[0]!.textContent).not.toBe('First policy');
     answerSecond(item('second', 'Second policy'));
     await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('Second policy'));
+  });
+});
+
+describe('SoftwarePolicyTab — policies of other organizations', () => {
+  it('says the organization beside the name, for the others only', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Alpha Ltd' }, { id: 'o2', name: 'Beta Ltd' }] as never });
+    const data = [
+      { id: 'a', name: 'Browsers', orgId: 'o1' },
+      { id: 'b', name: 'Browsers', orgId: 'o2' },
+      { id: 'c', name: 'Games', orgId: null },
+      { id: 'd', name: 'Tools', orgId: 'o3' },
+    ];
+    fetchWithAuthMock.mockImplementation((async (url: string) => ({
+      ok: true,
+      json: async () => (url === '/software-policies/far' ? { data: { id: 'far', name: 'Stored', mode: 'audit', orgId: 'o2' } } : { data, pagination: { total: 4 } }),
+    })) as never);
+    render(<SoftwarePolicyTab {...baseProps} orgId="o1" parentLink={parentLink('far')} />);
+    await screen.findByRole('option', { name: 'Games' });
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Select a policy...', 'Stored (Beta Ltd)', 'Browsers', 'Browsers (Beta Ltd)', 'Games', 'Tools (another organization)',
+    ]));
+    useOrgStore.setState({ organizations: [] });
   });
 });

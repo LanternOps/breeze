@@ -240,28 +240,54 @@ export default function ScriptAuthoringPage() {
   const [partnerStepUpOpen, setPartnerStepUpOpen] = useState(false);
   const [partnerCode, setPartnerCode] = useState('');
 
+  // The organization chosen now, for a save that waits: its values must not reach another one.
+  const currentOrg = useRef(orgId);
+  currentOrg.current = orgId;
+  /** The organization whose settings the form holds. */
+  const formOrg = useRef<string | null>(null);
+  const clearOrg = useCallback(() => {
+    formOrg.current = null;
+    setOrgPolicy(null);
+    setEffective(null);
+    setPartnerCeilingPresent(true);
+    setLaneState(null);
+    setOrgDraft(null);
+    setOrgError(null);
+    setReauthCode('');
+    setOrgWideningStepUpOpen(false);
+    setResetCode('');
+    setResetStepUpOpen(false);
+  }, []);
+
   // An answer for the organization chosen before must not fill the form of the current one.
   const orgReadSeq = useRef(0);
   const loadOrg = useCallback(async () => {
+    // A save that ends after a switch: the current organization is read already.
+    if (currentOrg.current !== orgId) return;
     const seq = ++orgReadSeq.current;
+    if (formOrg.current !== orgId) clearOrg();
     if (!orgId) return;
     try {
-      const res = await fetchWithAuth('/ai/script-policy');
+      const res = await fetchWithAuth('/ai/script-policy', { orgIdOverride: orgId });
       const body = res.ok ? ((await res.json()) as OrgGetResponse) : null;
       if (seq !== orgReadSeq.current) return;
       if (!body) {
+        clearOrg();
         setError(stableT('scriptAuthoringPage.loadFailed'));
         return;
       }
+      formOrg.current = orgId;
       setOrgPolicy(body.policy);
       setEffective(body.effective);
       setPartnerCeilingPresent(body.partnerCeilingPresent);
       setLaneState(body.laneState);
       setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
     } catch {
-      if (seq === orgReadSeq.current) setError(stableT('scriptAuthoringPage.loadFailed'));
+      if (seq !== orgReadSeq.current) return;
+      clearOrg();
+      setError(stableT('scriptAuthoringPage.loadFailed'));
     }
-  }, [orgId, stableT]);
+  }, [orgId, clearOrg, stableT]);
 
   // On its own, so that its Retry leaves the organization's unsaved edits alone.
   const partnerReadSeq = useRef(0);
@@ -275,9 +301,10 @@ export default function ScriptAuthoringPage() {
       if (res.ok) {
         body = (await res.json()) as PartnerGetResponse;
         access = body.canManage ? 'manage' : 'readOnly';
-      } else if (res.status === 403) {
-        // EXPECTED for an org-scoped token: the card then shows the ceiling
-        // from the organization's own answer, read-only.
+      } else if (res.status === 403 || res.status === 400) {
+        // EXPECTED for an org-scoped token (403) and for a caller without a
+        // partner (400), and Retry would change neither: the card then shows
+        // the ceiling from the organization's own answer, read-only.
         access = 'readOnly';
       }
     } catch (err) {
@@ -387,12 +414,14 @@ export default function ScriptAuthoringPage() {
         try {
           stepUpGrant = await mintLaneGrant(resource, reauthCode);
         } catch (err) {
+          if (currentOrg.current !== orgId) return;
           const message = err instanceof Error ? err.message : t('scriptAuthoringPage.saveFailed');
           setOrgError(message);
           showToast({ message, type: 'error' });
           setReauthCode('');
           return;
         }
+        if (currentOrg.current !== orgId) return;
       }
       const body: Record<string, unknown> = {
         ...values,
@@ -403,19 +432,22 @@ export default function ScriptAuthoringPage() {
         ...(stepUpGrant ? { stepUpGrant } : {}),
       };
       const result = await runAction<OrgGetResponse | { policy: ScriptPolicyDto }>({
-        request: () => fetchWithAuth('/ai/script-policy', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+        request: () => fetchWithAuth('/ai/script-policy', { orgIdOverride: orgId, method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
         errorFallback: t('scriptAuthoringPage.saveFailed'),
         successMessage: t('scriptAuthoringPage.saved'),
         // A widening save's first, grant-less attempt is how the prompt is
         // discovered — not an error worth a toast.
         suppressErrorToast: (status, code) => !stepUpGrant && status === 403 && code === 'STEP_UP_REQUIRED',
       });
+      // Another organization's form is on the page by now.
+      if (currentOrg.current !== orgId) return;
       setReauthCode('');
       setOrgWideningStepUpOpen(false);
       if ('policy' in result && result.policy) setOrgPolicy(result.policy);
       await load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      if (currentOrg.current !== orgId) return;
       // Only the FIRST grant-less 403 opens the prompt. A repeat one means the
       // page could not build a grant the server accepts (e.g. its copy of the
       // saved row is stale) — re-opening the same prompt would loop silently.
@@ -514,19 +546,23 @@ export default function ScriptAuthoringPage() {
       try {
         stepUpGrant = await mintLaneGrant({ orgId, unattendedEnabled: true, reset: true }, resetCode);
       } catch (err) {
+        if (currentOrg.current !== orgId) return;
         setError(err instanceof Error ? err.message : t('scriptAuthoringPage.lane.resetFailed'));
         return;
       }
+      if (currentOrg.current !== orgId) return;
       const result = await runAction<{ laneState: ScriptLaneStateDto }>({
-        request: () => fetchWithAuth('/ai/script-lane/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepUpGrant }) }),
+        request: () => fetchWithAuth('/ai/script-lane/reset', { orgIdOverride: orgId, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepUpGrant }) }),
         errorFallback: t('scriptAuthoringPage.lane.resetFailed'),
         successMessage: t('scriptAuthoringPage.lane.resetSuccess'),
       });
+      if (currentOrg.current !== orgId) return;
       setLaneState(result.laneState);
       setResetCode('');
       setResetStepUpOpen(false);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      if (currentOrg.current !== orgId) return;
       if (!(err instanceof ActionError)) showToast({ message: t('scriptAuthoringPage.lane.resetFailed'), type: 'error' });
       setError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.lane.resetFailed'));
     } finally {
@@ -690,9 +726,9 @@ export default function ScriptAuthoringPage() {
           <p className="text-xs text-amber-600 dark:text-amber-400 italic">{t('scriptAuthoringPage.partnerCard.missing')}</p>
         )}
 
-        {!orgId || !orgDraft || !effective ? (
+        {!orgId ? (
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.orgCard.noOrgSelected')}</p>
-        ) : (
+        ) : !orgDraft || !effective ? null : (
           <>
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -879,7 +915,8 @@ function PartnerForm({
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   return (
-    <div className="space-y-3">
+    // Disables every field in it, the shared number and list fields too.
+    <fieldset disabled={disabled} className="min-w-0 space-y-3">
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -957,6 +994,6 @@ function PartnerForm({
           {listField('script-partner-protected-devicetags', t('scriptAuthoringPage.fields.protectedDeviceTags'), draft.protectedResources.deviceTags, (v) => onChange({ ...draft, protectedResources: { ...draft.protectedResources, deviceTags: v } }))}
         </div>
       </fieldset>
-    </div>
+    </fieldset>
   );
 }

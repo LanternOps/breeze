@@ -271,6 +271,7 @@ it('does not download a partial body when the CSV stream fails', async () => {
 });
 it('clears hidden site and page filters when the global organization changes', async () => {
   window.location.hash = 'siteId=22222222-2222-4222-8222-222222222222&page=3';
+  m.currentOrgId = '44444444-4444-4444-8444-444444444444';
   const { rerender } = render(<FleetTimeSyncReport />);
   await screen.findByTestId('time-row-Member');
   m.currentOrgId = org;

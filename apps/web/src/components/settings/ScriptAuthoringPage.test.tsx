@@ -494,6 +494,110 @@ describe('ScriptAuthoringPage', () => {
     });
   });
 
+  it('takes a 400 for a caller without a partner as "may not change", without Retry', async () => {
+    mockRoutes({ partnerStatus: 400, partner: { error: 'Partner context required' } });
+    const { findByText, queryByTestId } = renderPage();
+    expect(await findByText(/Only a partner administrator/)).toBeInTheDocument();
+    expect(queryByTestId('script-partner-read-error')).toBeNull();
+  });
+
+  it('gives a caller who may not change the ceiling a form that cannot be edited', async () => {
+    mockRoutes({ partner: partnerGetBody(false, PARTNER_POLICY_ALLOWED) });
+    const { findByTestId, queryByTestId } = renderPage();
+    const card = await findByTestId('script-authoring-partner-card');
+    const fields = [...card.querySelectorAll<HTMLInputElement>('input, select, textarea')];
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) expect(field).toBeDisabled();
+    expect(queryByTestId('script-partner-save')).toBeNull();
+  });
+
+  describe('when the organization changes', () => {
+    /** Answers each GET of `url` with the next of `answers`, the rest as mocked before. */
+    const answerInTurn = (url: string, ...answers: Array<() => Promise<Response>>) => {
+      const base = fetchWithAuth.getMockImplementation()!;
+      let n = 0;
+      fetchWithAuth.mockImplementation((u: string, init?: RequestInit) =>
+        u === url && init?.method === undefined && n < answers.length ? answers[n++]!() : base(u, init));
+    };
+    const switchOrg = (rerender: (ui: React.ReactElement) => void, orgId: string | null) => {
+      orgScopeState.orgId = orgId;
+      orgScopeState.scope = orgId ? 'org' : 'all';
+      rerender(<ScriptAuthoringPage />);
+    };
+
+    it('lets the newest answer about the partner win', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      let late!: () => void;
+      answerInTurn('/partner/ai/script-policy', () => new Promise((resolve) => { late = () => resolve(jsonRes(partnerGetBody(false))); }));
+      const { findByTestId, getByTestId, rerender } = renderPage();
+      await waitFor(() => expect(late).toBeDefined());
+      switchOrg(rerender, 'org-2');
+      await findByTestId('script-partner-save');
+      await act(async () => late());
+      expect(getByTestId('script-partner-save')).toBeInTheDocument();
+    });
+
+    it('does not keep the earlier access when the next read about the partner fails', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const { findByTestId, queryByTestId, rerender } = renderPage();
+      await findByTestId('script-partner-save');
+      answerInTurn('/partner/ai/script-policy', async () => jsonRes({}, 500));
+      switchOrg(rerender, 'org-2');
+      await findByTestId('script-partner-read-error');
+      expect(queryByTestId('script-partner-save')).toBeNull();
+    });
+
+    it.each([
+      ['its read fails', async () => jsonRes({}, 500)],
+      ['its read gets no answer', () => Promise.reject(new Error('network'))],
+    ])('takes the form of the earlier one away when %s', async (_why, failure) => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const { findByTestId, queryByTestId, queryByText, rerender } = renderPage();
+      fireEvent.change(await findByTestId('script-max-per-hour'), { target: { value: '3' } });
+      answerInTurn('/ai/script-policy', failure);
+      switchOrg(rerender, 'org-2');
+      await findByTestId('script-authoring-error');
+      expect(queryByTestId('script-max-per-hour')).toBeNull();
+      expect(queryByTestId('script-authoring-save')).toBeNull();
+      // One is selected; its settings could not be read.
+      expect(queryByText(/select an organization/i)).toBeNull();
+    });
+
+    it('takes the form away when the read after a save fails', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const { findByTestId, queryByTestId } = renderPage();
+      const save = await findByTestId('script-authoring-save');
+      answerInTurn('/ai/script-policy', async () => jsonRes({}, 500));
+      fireEvent.click(save);
+      await findByTestId('script-authoring-error');
+      expect(queryByTestId('script-authoring-save')).toBeNull();
+    });
+
+    it('names the organization of the form in its save, whatever the header says by then', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const { findByTestId } = renderPage();
+      fireEvent.click(await findByTestId('script-authoring-save'));
+      await waitFor(() => expect(putCalls('/ai/script-policy')).toHaveLength(1));
+      const [, init] = fetchWithAuth.mock.calls.find(([, i]) => i?.method === 'PUT')!;
+      expect(init).toMatchObject({ orgIdOverride: 'org-1' });
+    });
+
+    it('does not save the values of the earlier one when it changes during the step-up', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      let grant!: (id: string) => void;
+      mintStepUpGrant.mockImplementation(() => new Promise((resolve) => { grant = resolve; }));
+      const { findByTestId, rerender } = renderPage();
+      fireEvent.click(await findByTestId('script-unattended-enabled'));
+      await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => u === '/users/me')).toBe(true));
+      fireEvent.click(await findByTestId('script-authoring-save'));
+      await waitFor(() => expect(mintStepUpGrant).toHaveBeenCalled());
+      switchOrg(rerender, 'org-2');
+      await act(async () => grant('grant-1'));
+      await findByTestId('script-authoring-save');
+      expect(putCalls('/ai/script-policy')).toEqual([]);
+    });
+  });
+
   it('drops an answer for the organization chosen before', async () => {
     mockRoutes({ partner: partnerGetBody(true) });
     const base = fetchWithAuth.getMockImplementation()!;

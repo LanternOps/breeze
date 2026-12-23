@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPartnerCurrencyCache } from '../../lib/usePartnerCurrency';
 
@@ -36,6 +36,17 @@ vi.mock('../../stores/auth', async (importActual) => {
   return { ...actual, fetchWithAuth: vi.fn() };
 });
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+// The button's own search is tested beside it; here it hands over one result.
+vi.mock('../catalog/CatalogEnrichButton', async (importActual) => ({
+  ...(await importActual<object>()),
+  default: ({ onApply }: { onApply: (r: unknown) => void }) => (
+    <button
+      type="button"
+      data-testid="ai-fill"
+      onClick={() => onApply({ draft: { name: 'Laptop', description: null, itemType: 'hardware' }, estimatedCost: null, provenance: {} })}
+    />
+  ),
+}));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: () => ({
@@ -595,11 +606,14 @@ describe('CatalogItemEditorDrawer — taxable', () => {
     updateMock.mockResolvedValue(json({ data: item() }));
   });
 
-  const open = async (edited: CatalogItem | null) => {
+  /** What the server holds, `edited` unless said otherwise: the row of the list can be older. */
+  const open = async (edited: CatalogItem | null, stored = edited) => {
+    if (stored) getMock.mockResolvedValue(stands(stored));
     render(<CatalogItemEditorDrawer open item={edited} onClose={vi.fn()} onSaved={vi.fn()} />);
     await screen.findByTestId('catalog-form-price-row-EUR');
     return screen.getByTestId<HTMLInputElement>('catalog-form-taxable');
   };
+  const stands = (stored: CatalogItem) => json({ data: { item: stored, prices: [priceRow('EUR', '100.00')], components: [], overrides: [] } });
   const save = async (mock: typeof createMock | typeof updateMock) => {
     await waitFor(() => expect(screen.getByTestId('catalog-form-save')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('catalog-form-save'));
@@ -647,8 +661,63 @@ describe('CatalogItemEditorDrawer — taxable', () => {
 
   it('says where it is used, and what a bundle does with it', async () => {
     await open(item());
-    expect(screen.getByTestId('catalog-form-taxable-hint')).toHaveTextContent(/new lines on quotes and invoices/i);
+    expect(screen.getByTestId('catalog-form-taxable-hint')).toHaveTextContent(
+      'Lines on quotes and invoices keep their value; the next invoice from a contract takes the item’s new value.',
+    );
     fireEvent.click(screen.getByTestId('catalog-form-bundle'));
     expect(screen.getByTestId('catalog-form-taxable-hint')).toHaveTextContent(/always taxable/i);
+  });
+
+  it('reads the list again once the item was saved, and sends a box set back after the components failed', async () => {
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    vi.mocked(catalogApi.setBundleComponents).mockResolvedValue(json({ error: 'no' }, false));
+    getMock.mockResolvedValue(stands(item({ isBundle: true, taxable: true })));
+    render(<CatalogItemEditorDrawer open item={item({ isBundle: true, taxable: true })} onClose={onClose} onSaved={onSaved} />);
+    const box = screen.getByTestId<HTMLInputElement>('catalog-form-taxable');
+    fireEvent.click(box);
+    expect((await save(updateMock)).taxable).toBe(false);
+    await waitFor(() => expect(catalogApi.setBundleComponents).toHaveBeenCalled());
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(box);
+    await waitFor(() => expect(screen.getByTestId('catalog-form-save')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('catalog-form-save'));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1]![1]).toHaveProperty('taxable', true);
+  });
+
+  it('opens with the stored value when the row of the list is older', async () => {
+    const box = await open(item({ taxable: true }), item({ taxable: false }));
+    await waitFor(() => expect(box.checked).toBe(false));
+  });
+
+  it('keeps a choice made before the stored value arrived', async () => {
+    let answer!: (r: Response) => void;
+    getMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const box = await open(item({ taxable: true }), null);
+    fireEvent.click(box);
+    await act(async () => answer(stands(item({ taxable: true }))));
+    expect(box.checked).toBe(false);
+  });
+
+  it('starts a new item from the default after an item that is not taxable', async () => {
+    const props = { onClose: vi.fn(), onSaved: vi.fn() };
+    const { rerender } = render(<CatalogItemEditorDrawer open item={item({ taxable: false })} {...props} />);
+    expect(screen.getByTestId<HTMLInputElement>('catalog-form-taxable').checked).toBe(false);
+    rerender(<CatalogItemEditorDrawer open={false} item={null} {...props} />);
+    rerender(<CatalogItemEditorDrawer open item={null} {...props} />);
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    expect(screen.getByTestId<HTMLInputElement>('catalog-form-taxable').checked).toBe(true);
+    fillNew();
+    expect(await save(createMock)).not.toHaveProperty('taxable');
+  });
+
+  it.each([true, false])('leaves the box as it is when the AI fills the form (%s)', async (taxable) => {
+    const box = await open(null);
+    if (!taxable) fireEvent.click(box);
+    fireEvent.click(screen.getByTestId('ai-fill'));
+    expect(screen.getByTestId('catalog-form-name')).toHaveValue('Laptop');
+    expect(box.checked).toBe(taxable);
   });
 });

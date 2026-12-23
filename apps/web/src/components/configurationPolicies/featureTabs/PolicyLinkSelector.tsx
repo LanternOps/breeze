@@ -11,12 +11,17 @@ type PolicyOption = {
   name: string;
   /** Present on `/configuration-policies/eligible-parents` rows (#5080). */
   ownerScope?: "organization" | "partner";
+  orgId?: string | null;
 };
 type PolicyLinkSelectorProps = {
   fetchUrl: string;
   selectedId: string | null;
   /** The name of the selected policy, when the page knows it and the list may not hold it. */
   selectedName?: string;
+  /** The organization that owns it, when the page knows it. */
+  selectedOrgId?: string | null;
+  /** The words beside a policy's name for the organization that owns it; null for none. */
+  ownerLabel?: (orgId: string) => string | null;
   onSelect: (id: string | null) => void;
   onPolicyNameResolved?: (name: string) => void;
   /** Filter out this ID from the options (e.g. to exclude the current policy) */
@@ -26,6 +31,8 @@ export default function PolicyLinkSelector({
   fetchUrl,
   selectedId,
   selectedName,
+  selectedOrgId,
+  ownerLabel,
   onSelect,
   onPolicyNameResolved,
   excludeId,
@@ -33,7 +40,7 @@ export default function PolicyLinkSelector({
   useTranslation("policies");
   const { markDirty } = useFeatureDirty();
   // These routes have no search, so every page is read: each policy can be chosen.
-  const { rows, total, error, reading, partial, readMore } = usePickerRows(fetchUrl, {
+  const { rows, gone, held, total, error, reading, partial, moved, readMore } = usePickerRows(fetchUrl, {
     all: true,
     pageBy: "offset",
   });
@@ -45,6 +52,7 @@ export default function PolicyLinkSelector({
           id: p.id,
           name: p.name,
           ownerScope: p.ownerScope === "partner" || p.ownerScope === "organization" ? p.ownerScope : undefined,
+          orgId: p.orgId,
         })),
     [rows, excludeId],
   );
@@ -54,7 +62,23 @@ export default function PolicyLinkSelector({
       if (match) onPolicyNameResolved(match.name);
     }
   }, [selectedId, options, onPolicyNameResolved]);
-  const unlisted = !!selectedId && !options.some((o) => o.id === selectedId);
+  const labelOf = (name: string, orgId: string | null | undefined, ownerScope?: PolicyOption["ownerScope"]) => {
+    const owner =
+      ownerScope === "partner"
+        ? i18n.t("policies:configurationPolicies.featureTabs.policyLinkSelector.allOrgs")
+        : orgId && ownerLabel?.(orgId);
+    return owner ? `${name} (${owner})` : name;
+  };
+  const selected = options.find((o) => o.id === selectedId);
+  // Its place is the first one from the start, so that no option moves when it is read.
+  function selectedLabel(): string {
+    if (selected) return labelOf(selected.name, selected.orgId, selected.ownerScope);
+    if (selectedName) return labelOf(selectedName, selectedOrgId);
+    if (reading) return i18n.t("common:states.loading");
+    return error
+      ? i18n.t("policies:configurationPolicies.featureTabs.storedChoice.nameNotRead")
+      : i18n.t("policies:configurationPolicies.featureTabs.storedChoice.notInList");
+  }
   const spinner = (
     <div role="status" data-state-loading="" className="flex items-center gap-2 text-sm text-muted-foreground">
       <Loader2 className="h-4 w-4 animate-spin" />
@@ -63,7 +87,7 @@ export default function PolicyLinkSelector({
       )}
     </div>
   );
-  const none = options.length === 0 && !unlisted;
+  const none = options.length === 0 && !selectedId;
   return (
     <StateRegion
       className="space-y-2"
@@ -111,29 +135,14 @@ export default function PolicyLinkSelector({
                 "policies:configurationPolicies.featureTabs.policyLinkSelector.selectAPolicy",
               )}
             </option>
-            {unlisted && (
-              <option value={selectedId}>
-                {selectedName ||
-                  (reading
-                    ? i18n.t("common:states.loading")
-                    : error
-                      ? i18n.t(
-                          "policies:configurationPolicies.featureTabs.storedChoice.nameNotRead",
-                        )
-                      : i18n.t(
-                          "policies:configurationPolicies.featureTabs.storedChoice.notInList",
-                        ))}
-              </option>
-            )}
-            {options.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.ownerScope === "partner"
-                  ? `${opt.name} (${i18n.t(
-                      "policies:configurationPolicies.featureTabs.policyLinkSelector.allOrgs",
-                    )})`
-                  : opt.name}
-              </option>
-            ))}
+            {selectedId && <option value={selectedId}>{selectedLabel()}</option>}
+            {options
+              .filter((opt) => opt.id !== selectedId)
+              .map((opt) => (
+                <option key={opt.id} value={opt.id} disabled={gone.has(opt.id)}>
+                  {labelOf(opt.name, opt.orgId, opt.ownerScope)}
+                </option>
+              ))}
           </select>
           {selectedId && (
             <button
@@ -153,10 +162,14 @@ export default function PolicyLinkSelector({
         </div>
         {partial && !reading && !error && (
           <p data-testid="policy-link-selector-partial" className="mt-1 text-xs text-muted-foreground">
-            {i18n.t(
-              "policies:configurationPolicies.featureTabs.policyLinkSelector.partial",
-              { shown: rows.length, total },
-            )}
+            {moved
+              ? i18n.t(
+                  "policies:configurationPolicies.featureTabs.inlineEntityPicker.listMoved",
+                )
+              : i18n.t(
+                  "policies:configurationPolicies.featureTabs.policyLinkSelector.partial",
+                  { shown: held, total },
+                )}
           </p>
         )}
         <MspTradeNote />

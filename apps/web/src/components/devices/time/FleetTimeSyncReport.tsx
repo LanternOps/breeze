@@ -25,6 +25,7 @@ import { localDateInputValue } from '../../../lib/localDate';
 export default function FleetTimeSyncReport() {
   const { t } = useTranslation('devices');
   const currentOrgId = useOrgStore((s) => s.currentOrgId),
+    allOrgs = useOrgStore((s) => s.allOrgs),
     organizations = useOrgStore((s) => s.organizations);
   const [state, setState] = useHashState(INITIAL_FLEET_STATE, readFleetHash);
   const [result, setResult] = useState<FleetTimeResult | null>(null),
@@ -42,19 +43,27 @@ export default function FleetTimeSyncReport() {
     [state, currentOrgId],
   );
   const org = currentOrgId || state.orgId;
-  const previousOrg = useRef(currentOrgId);
+  // The organization of the header; undefined until the store knows it.
+  const previousOrg = useRef<string | null | undefined>(undefined);
   const change = (patch: Partial<FleetState>) => {
     const next = { ...state, ...patch };
     setState(next);
     window.location.hash = fleetHash(next);
   };
   useEffect(() => {
-    if (previousOrg.current === currentOrgId) return;
+    // Until the store is filled, "no organization" says nothing.
+    if (previousOrg.current === undefined && !currentOrgId && !allOrgs) return;
+    const known = previousOrg.current;
     previousOrg.current = currentOrgId;
-    const next = { ...state, orgId: currentOrgId ?? '', siteId: '', domain: '', page: 1 };
+    if (known === currentOrgId) return;
+    // The address, not `state`: at the first run, `state` does not hold it yet.
+    const address = readFleetHash(window.location.hash.replace(/^#/, ''));
+    // The first organization is no switch, unless the address was made for another one.
+    if (known === undefined && (!currentOrgId || !address.orgId || address.orgId === currentOrgId)) return;
+    const next = { ...address, orgId: currentOrgId ?? '', siteId: '', domain: '', page: 1 };
     setState(next);
     window.location.hash = fleetHash(next);
-  }, [currentOrgId, state, setState]);
+  }, [currentOrgId, allOrgs, setState]);
   useEffect(() => {
     const end = new Date();
     setTo(localDateInputValue(end));

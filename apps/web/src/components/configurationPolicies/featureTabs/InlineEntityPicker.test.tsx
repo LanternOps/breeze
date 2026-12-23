@@ -42,12 +42,12 @@ describe('InlineEntityPicker when its list holds only a part', () => {
   });
 
   it.each([
-    ['its id cannot be read', '/scripts'],
-    ['there is no read by id', undefined],
-  ])('says "not in this list" when %s, never the empty choice', async (_why, itemEndpoint) => {
+    ['its id cannot be read', '/scripts', 'Stored choice, not in this list'],
+    ['there is no read by id', undefined, 'Stored choice s9, not in the first 1'],
+  ])('says where it looked when %s, never the empty choice', async (_why, itemEndpoint, text) => {
     serve(json(PART));
     open('s9', itemEndpoint);
-    await waitFor(() => expect(trigger()).toHaveTextContent('Stored choice, not in this list'));
+    await waitFor(() => expect(trigger()).toHaveTextContent(text));
     expect(trigger()).not.toHaveTextContent('Select a script');
   });
 
@@ -78,7 +78,7 @@ const listRoute = (all: { id: string; name: string }[], fail?: (url: string) => 
     if (fail?.(url)) return json({}, 500);
     const q = new URLSearchParams(url.split('?')[1]);
     const page = Number(q.get('page') ?? 1);
-    const found = all.filter((r) => r.name.includes(q.get('search') ?? ''));
+    const found = all.filter((r) => `${r.name}\n${r.description ?? ''}`.includes(q.get('search') ?? ''));
     return json({ data: found.slice((page - 1) * 100, page * 100), pagination: { page, limit: 100, total: found.length } });
   });
 const urls = () => m.fetchWithAuth.mock.calls.map(([url]) => String(url));
@@ -108,7 +108,7 @@ describe('InlineEntityPicker with the search of the server', () => {
 
   it('shows what the server found, also when the name does not hold the text', async () => {
     m.fetchWithAuth.mockImplementation(async (url: string) =>
-      json({ data: url.includes('search=') ? [{ id: 'd', name: 'Found by its description' }] : PART.data }));
+      json(url.includes('search=') ? { data: [{ id: 'd', name: 'Found by its description' }] } : PART));
     mount();
     fireEvent.click(trigger());
     await screen.findByText('Alpha');
@@ -152,7 +152,7 @@ describe('InlineEntityPicker with the search of the server', () => {
   });
 
   it('keeps focus in the search while the results change', async () => {
-    listRoute([...rowsOf(3, 'Alpha'), { id: 'z', name: 'Zulu' }]);
+    listRoute([...rowsOf(120, 'Alpha'), { id: 'z', name: 'Zulu' }]);
     mount();
     fireEvent.click(trigger());
     await screen.findByText('Alpha 1');
@@ -182,7 +182,7 @@ describe('InlineEntityPicker with the search of the server', () => {
 
   it('says that there is no match only when the server said so; a failed search has Retry', async () => {
     let broken = true;
-    listRoute(rowsOf(3, 'Alpha'), (url) => broken && url.includes('search='));
+    listRoute(rowsOf(120, 'Alpha'), (url) => broken && url.includes('search='));
     mount();
     fireEvent.click(trigger());
     await screen.findByText('Alpha 1');
@@ -242,10 +242,22 @@ describe('InlineEntityPicker for a route without a search', () => {
     expect(screen.queryByTestId('inline-entity-picker-partial')).toBeNull();
   });
 
-  it('finds the name of a stored choice on a further page', async () => {
-    listRoute([...rowsOf(140, 'Mail'), { id: 'z', name: 'Pager' }]);
-    mount('z');
+  it('reads one page to name a stored choice, and the others only when it is opened', async () => {
+    listRoute([...rowsOf(140, 'Mail'), { id: 'zebra-5678', name: 'Pager' }]);
+    mount('zebra-5678');
+    await waitFor(() => expect(trigger()).toHaveTextContent('Stored choice zebra-56, not in the first 100'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(urls()).toEqual(['/alerts/channels?limit=200']);
+    fireEvent.click(trigger());
     await waitFor(() => expect(trigger()).toHaveTextContent('Pager'));
+  });
+
+  it('says that a stored choice is not in the list once all of it was read', async () => {
+    listRoute(rowsOf(140, 'Mail'));
+    mount('gone');
+    await waitFor(() => expect(trigger()).toHaveTextContent('not in the first 100'));
+    fireEvent.click(trigger());
+    await waitFor(() => expect(trigger()).toHaveTextContent('Stored choice, not in this list'));
   });
 
   it('does not say "no matches" while a page is missing', async () => {
@@ -258,14 +270,32 @@ describe('InlineEntityPicker for a route without a search', () => {
     expect(screen.getByTestId('inline-entity-picker-error')).toBeInTheDocument();
   });
 
-  it('says that a row is missing when the list moved between two pages', async () => {
-    const rows = rowsOf(150, 'Mail');
-    m.fetchWithAuth.mockImplementation(async (url: string) =>
-      json({ data: url.includes('page=2') ? rows.slice(99, 149) : rows.slice(0, 100), pagination: { total: 150 } }));
+  it('reads the list once more when it moved between two pages, and then holds every row', async () => {
+    const all = rowsOf(150, 'Mail');
+    let rows = all;
+    m.fetchWithAuth.mockImplementation(async (url: string) => {
+      const from = url.includes('page=2') ? 100 : 0;
+      const answer = json({ data: rows.slice(from, from + 100), pagination: { total: rows.length } });
+      // Deleted after the first page was read: row 101 moves to the page that was read already.
+      rows = all.slice(1);
+      return answer;
+    });
     mount();
     fireEvent.click(trigger());
-    expect(await screen.findByTestId('inline-entity-picker-partial')).toHaveTextContent('149 of 150');
-    expect(urls()).toHaveLength(2);
+    expect(await screen.findByText('Mail 101')).toBeInTheDocument();
+    await waitFor(() => expect(urls()).toHaveLength(4));
+    await waitFor(() => expect(screen.getByText('Mail 1').closest('button')).toBeDisabled());
+    expect(screen.queryByTestId('inline-entity-picker-partial')).toBeNull();
+  });
+
+  it('says that the list may not be complete when it moves again', async () => {
+    let total = 150;
+    m.fetchWithAuth.mockImplementation(async (url: string) =>
+      json({ data: url.includes('page=2') ? rowsOf(150, 'Mail').slice(100) : rowsOf(100, 'Mail'), pagination: { total: total-- } }));
+    mount();
+    fireEvent.click(trigger());
+    expect(await screen.findByTestId('inline-entity-picker-partial')).toHaveTextContent('The list changed while it was read');
+    expect(urls()).toHaveLength(4);
   });
 
   it('stops at a limit and names it', async () => {
@@ -277,4 +307,144 @@ describe('InlineEntityPicker for a route without a search', () => {
     expect(notice).toHaveTextContent('2000 of 2400');
     expect(notice).toHaveTextContent(/search looks only at these/i);
   }, 15_000);
+});
+
+describe('InlineEntityPicker finds what the rows show', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const SCRIPTS = [
+    { id: 'abcd1234-0000', name: 'Update Google Chrome', language: 'PowerShell', category: 'Maintenance' },
+    { id: 'ffff9999-0000', name: 'Restart spooler', language: 'Bash', category: 'Printing' },
+  ];
+  const mount = (value = '') => {
+    const props = {
+      onChange: vi.fn(), endpoint: '/scripts?limit=200', itemEndpoint: '/scripts', serverSearch: true, label: 'Script',
+      transform: (items: any[]) => items.map((s) => ({ id: s.id, name: s.name, extra: s.language && `${s.language} — ${s.category}` })),
+    };
+    return { props, ...render(<InlineEntityPicker {...props} value={value} />) };
+  };
+  const listed = () => [...document.querySelectorAll('[data-picker-row] .font-medium')].map((e) => e.textContent);
+
+  it.each(['chrome', 'powershell', 'maintenance', 'ABCD12'])('searches a whole list here, without a request (%s)', async (text) => {
+    listRoute(SCRIPTS);
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Restart spooler');
+    type(text);
+    await waitFor(() => expect(listed()).toEqual(['Update Google Chrome']));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    expect(listed()).toEqual(['Update Google Chrome']);
+    expect(urls()).toEqual(['/scripts?limit=200']);
+    type('nothing like it');
+    expect(screen.getByText('No matches')).toBeInTheDocument();
+  });
+
+  it('shows the matches among the rows it has, then those of the server, each once', async () => {
+    const both = { id: 'both', name: 'Remove chrome' };
+    listRoute([SCRIPTS[0]!, both, ...rowsOf(120, 'Other'), { id: 'far', name: 'Old chrome cleanup' }]);
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Remove chrome');
+    type('chrome');
+    // The rows that are here answer at once.
+    expect(listed()).toEqual(['Update Google Chrome', 'Remove chrome']);
+    await screen.findByText('Old chrome cleanup');
+    expect(listed()).toEqual(['Update Google Chrome', 'Remove chrome', 'Old chrome cleanup']);
+    expect(screen.queryByTestId('inline-entity-picker-partial')).toBeNull();
+  });
+
+  it('says that there is no match only when the server has answered too', async () => {
+    let answer!: (r: Response) => void;
+    m.fetchWithAuth.mockImplementation((url: string) =>
+      url.includes('search=') ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(json(PART)));
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha');
+    type('disk');
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.queryByText('No matches')).toBeNull();
+    await act(async () => answer(json({ data: [], pagination: { total: 0 } })));
+    expect(screen.getByText('No matches')).toBeInTheDocument();
+  });
+
+  it('counts its own matches and those of the server together', async () => {
+    listRoute([SCRIPTS[0]!, ...rowsOf(150, 'chrome')]);
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Update Google Chrome');
+    type('chrome');
+    // 150 on the server, and one that only the browser finds.
+    await waitFor(() => expect(screen.getByTestId('inline-entity-picker-partial')).toHaveTextContent('Shows 101 of 151'));
+    expect(listed()).toHaveLength(101);
+    fireEvent.click(screen.getByTestId('inline-entity-picker-more'));
+    await waitFor(() => expect(listed()).toHaveLength(151));
+    expect(screen.queryByTestId('inline-entity-picker-partial')).toBeNull();
+  });
+
+  it('counts right after more pages of the list were read than of the search', async () => {
+    listRoute(rowsOf(350, 'chrome'));
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('chrome 1');
+    fireEvent.click(screen.getByTestId('inline-entity-picker-more'));
+    await screen.findByText('chrome 200');
+    type('chrome');
+    await waitFor(() => expect(screen.getByTestId('inline-entity-picker-partial')).toHaveTextContent('Shows 200 of 350'));
+  });
+
+  it('does not say "no matches" when the list itself could not be read', async () => {
+    listRoute(rowsOf(120, 'Alpha'), (url) => !url.includes('search='));
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByTestId('inline-entity-picker-error');
+    type('zulu');
+    await waitFor(() => expect(urls()).toContain('/scripts?limit=200&search=zulu'));
+    await screen.findByTestId('inline-entity-picker-error');
+    expect(screen.queryByText('No matches')).toBeNull();
+  });
+
+  it('takes the results of the earlier text away with the next key', async () => {
+    listRoute([...rowsOf(120, 'Alpha'), { id: 'z', name: 'Zulu' }]);
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    type('Zulu');
+    await screen.findByText('Zulu');
+    type('Zulus');
+    expect(screen.queryByText('Zulu')).toBeNull();
+  });
+
+  it('shows the name of a picked row only for that row', async () => {
+    listRoute([...rowsOf(120, 'Alpha'), { id: 'z', name: 'Zulu' }]);
+    const { props, rerender } = mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    type('Zulu');
+    fireEvent.click(await screen.findByText('Zulu'));
+    rerender(<InlineEntityPicker {...props} value="z" />);
+    expect(trigger()).toHaveTextContent('Zulu');
+    rerender(<InlineEntityPicker {...props} value="another" />);
+    expect(trigger()).not.toHaveTextContent('Zulu');
+  });
+
+  it('keeps the focus request of "Show more" when it is pressed before the last render has settled', async () => {
+    let list!: (r: Response) => void;
+    m.fetchWithAuth.mockImplementation((url: string) =>
+      url.includes('page=2') ? Promise.resolve(json({}, 500)) : new Promise<Response>((resolve) => { list = resolve; }));
+    mount();
+    fireEvent.click(trigger());
+    let pressed = false;
+    // Runs right after the button is drawn, before the effects of that render.
+    const observer = new MutationObserver(() => {
+      const more = screen.queryByTestId('inline-entity-picker-more');
+      if (!more || pressed) return;
+      pressed = true;
+      more.focus();
+      more.click();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    list(json(PART));
+    const retry = await screen.findByTestId('inline-entity-picker-error-retry');
+    observer.disconnect();
+    await waitFor(() => expect(retry).toHaveFocus());
+  });
 });

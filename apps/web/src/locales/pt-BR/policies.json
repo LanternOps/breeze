@@ -769,6 +769,7 @@
         "partial": "Aqui estão os primeiros {{shown}} de {{total}}. A pesquisa abrange apenas estes.",
         "shownOfAll": "Mostra {{shown}} de {{total}}. Digite para pesquisar em todos.",
         "shownOfMatches": "Mostra {{shown}} de {{total}} correspondências.",
+        "listMoved": "A lista mudou durante a leitura. Alguns itens podem estar faltando.",
         "showMore": "Mostrar mais"
       },
       "maintenanceTab": {
@@ -973,6 +974,7 @@
         "selectAPolicy": "Selecionar a política...",
         "clearSelection": "Limpar seleção",
         "allOrgs": "Todas as orgs",
+        "otherOrg": "outra organização",
         "currentChoiceKept": "A escolha atual é mantida.",
         "partial": "Mostra {{shown}} de {{total}} políticas. As demais não podem ser escolhidas aqui."
       },
@@ -1451,6 +1453,7 @@
       },
       "storedChoice": {
         "notInList": "Escolha salva, fora desta lista",
+        "notInFirst": "Escolha salva {{id}}, fora dos primeiros {{shown}}",
         "nameNotRead": "Escolha salva, não foi possível ler o nome"
       }
     },

@@ -58,19 +58,36 @@ export default function InlineEntityPicker({
 
   const typed = search.trim();
   const settled = useDebouncedSearch(search);
-  const searchUrl =
-    serverSearch && typed && settled ? withParams(endpoint, { search: settled }) : null;
   const [walk, setWalk] = useState(false);
   const base = usePickerRows(endpoint, { all: !serverSearch && walk, pageBy: "page" });
-  const found = usePickerRows(searchUrl, { all: false, pageBy: "page" });
+  const baseUnread = base.rows.length === 0 && !!base.error;
+  // The server is asked only for what the rows that are here cannot answer.
+  const askServer = serverSearch && typed !== "" && !base.loading && (base.partial || baseUnread);
+  const found = usePickerRows(
+    askServer && settled ? withParams(endpoint, { search: settled }) : null,
+    // As many rows as the list has here. Both have the same order, so a match among the rows that
+    // are here and not in this answer is one that the server does not count.
+    { all: false, atLeast: base.received, pageBy: "page" },
+  );
   const baseOptions = useMemo(() => transformRef.current(base.rows), [base.rows]);
   const foundOptions = useMemo(() => transformRef.current(found.rows), [found.rows]);
 
-  const searching = serverSearch && typed !== "";
-  const list = searching ? found : base;
-  const options = searching ? foundOptions : baseOptions;
+  const q = typed.toLowerCase();
+  const matches = useMemo(
+    () => baseOptions.filter((o) => [o.name, o.id, o.extra].some((text) => text?.toLowerCase().includes(q))),
+    [baseOptions, q],
+  );
   // Between the last key and the request, nothing is known about the text.
-  const loading = list.loading || (searching && (searchUrl === null || settled !== typed));
+  const answered = askServer && settled === typed && !found.loading;
+  const options = useMemo(() => {
+    if (!answered) return matches;
+    const here = new Set(matches.map((o) => o.id));
+    return [...matches, ...foundOptions.filter((o) => !here.has(o.id))];
+  }, [answered, matches, foundOptions]);
+  /** The list that "Show more", Retry and the count are about. */
+  const list = askServer ? found : base;
+  const loading = base.loading || (askServer && !answered);
+  const failed = list.error && !loading ? list : askServer && answered && baseUnread ? base : null;
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -84,35 +101,33 @@ export default function InlineEntityPicker({
     baseOptions.find((o) => o.id === value) ?? (picked?.id === value ? picked : undefined);
   const unlisted = !base.loading && !!value && !selected;
   const stored = useStoredName(unlisted ? itemEndpoint : undefined, value);
-  // A route without a search is read to its end once it is needed: to search it, or to name a stored
-  // choice that it alone can name.
-  const needsAll = !serverSearch && (open || (unlisted && !itemEndpoint));
+  // A route without a search is read to its end once somebody opens the picker, not before: a tab
+  // that only shows a stored choice asks for one page.
+  const needsAll = !serverSearch && open;
   useEffect(() => {
     if (needsAll) setWalk(true);
   }, [needsAll]);
 
-  const q = typed.toLowerCase();
-  // The server's answer to a search is shown as it is.
-  const filtered = serverSearch
-    ? options
-    : options.filter((o) => [o.name, o.id, o.extra].some((text) => text?.toLowerCase().includes(q)));
   // Rows are still missing that could change what is shown.
-  const readingOn = !serverSearch && (base.reading || (base.more && !walk));
+  const readingOn =
+    list.readsOn || (!serverSearch && open && !loading && (base.reading || (base.more && !walk && !base.error)));
 
   const rowsRef = useRef<HTMLDivElement>(null);
-  // Set by "Show more": the row that takes focus once it is there, for the button may be gone.
-  const focusRow = useRef<number | null>(null);
+  // Set by "Show more": the row that takes focus once the answer is there, for the button may be gone.
+  const focusRow = useRef<{ index: number; answers: number } | null>(null);
   useEffect(() => {
-    const index = focusRow.current;
-    if (index === null || list.reading) return;
+    const asked = focusRow.current;
+    // An effect of the render before the press can run after it: nothing was answered yet.
+    if (!asked || list.reading || list.answers === asked.answers) return;
     focusRow.current = null;
     const active = document.activeElement;
     if (active && active !== document.body && !active.hasAttribute("data-picker-more")) return;
+    const rows = rowsRef.current?.querySelectorAll<HTMLElement>("[data-picker-row]");
     const next = list.error
       ? ref.current?.querySelector<HTMLElement>('[data-testid="inline-entity-picker-error-retry"]')
-      : rowsRef.current?.querySelectorAll<HTMLElement>("[data-picker-row]")[index];
+      : (rows?.[asked.index] ?? rows?.[rows.length - 1]);
     next?.focus();
-  }, [list.reading, list.error, options]);
+  }, [list.reading, list.answers, list.error, options]);
 
   const height = compact ? "h-8" : "h-9";
   const textSize = compact ? "text-xs" : "text-sm";
@@ -123,6 +138,12 @@ export default function InlineEntityPicker({
     if (stored.status === "known") return stored.name;
     if (stored.status === "loading") return i18n.t("common:states.loading");
     if (!itemEndpoint && readingOn) return i18n.t("common:states.loading");
+    if (!itemEndpoint && !base.error && base.more) {
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.storedChoice.notInFirst",
+        { id: value.slice(0, 8), shown: base.held },
+      );
+    }
     return base.error || (itemEndpoint && !stored.missing)
       ? i18n.t(
           "policies:configurationPolicies.featureTabs.storedChoice.nameNotRead",
@@ -132,14 +153,21 @@ export default function InlineEntityPicker({
         );
   }
   function partialText(): string {
-    const count = { shown: list.rows.length, total: list.total };
+    if (list.moved) {
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.inlineEntityPicker.listMoved",
+      );
+    }
+    // The matches that only the browser finds count on both sides.
+    const extra = askServer ? options.length - found.rows.length : 0;
+    const count = { shown: list.held + extra, total: (list.total ?? 0) + extra };
     if (!serverSearch) {
       return i18n.t(
         "policies:configurationPolicies.featureTabs.inlineEntityPicker.partial",
         count,
       );
     }
-    return searching
+    return askServer
       ? i18n.t(
           "policies:configurationPolicies.featureTabs.inlineEntityPicker.shownOfMatches",
           count,
@@ -209,11 +237,12 @@ export default function InlineEntityPicker({
             />
           </div>
           <StateRegion label={label} className="max-h-48 overflow-y-auto py-1">
-            {!loading && <div ref={rowsRef}>{filtered.map((option) => (
+            {!base.loading && <div ref={rowsRef}>{options.map((option) => (
                 <button
                   key={option.id}
                   type="button"
                   data-picker-row=""
+                  disabled={base.gone.has(option.id) || found.gone.has(option.id)}
                   onClick={() => {
                     markDirty();
                     setPicked(option);
@@ -222,7 +251,7 @@ export default function InlineEntityPicker({
                     setSearch("");
                   }}
                   className={cn(
-                    "flex w-full items-center justify-between px-2 py-1.5 text-left text-sm hover:bg-accent",
+                    "flex w-full items-center justify-between px-2 py-1.5 text-left text-sm hover:bg-accent disabled:opacity-50",
                     option.id === value && "bg-accent",
                   )}
                 >
@@ -247,26 +276,26 @@ export default function InlineEntityPicker({
                 <span className="sr-only">{i18n.t("common:states.loading")}</span>
               </div>
             )}
-            {!loading && list.error && (
+            {failed?.error && (
               <div className="p-2">
                 <ErrorState
                   size="sm"
                   testId="inline-entity-picker-error"
                   title={
-                    list.error.status
+                    failed.error.status
                       ? i18n.t(
                           "policies:configurationPolicies.featureTabs.inlineEntityPicker.failedToLoadHttp",
-                          { status: list.error.status },
+                          { status: failed.error.status },
                         )
                       : undefined
                   }
-                  onRetry={list.readMore}
+                  onRetry={failed.readMore}
                 />
               </div>
             )}
-            {!loading && !readingOn && !list.error && filtered.length === 0 && (
+            {!loading && !readingOn && !failed && options.length === 0 && (
               <div className="px-2 py-3 text-center text-xs text-muted-foreground">
-                {typed === "" || (!serverSearch && options.length === 0)
+                {typed === "" || (!askServer && baseOptions.length === 0)
                   ? i18n.t(
                       "policies:configurationPolicies.featureTabs.inlineEntityPicker.noneAvailable",
                     )
@@ -276,7 +305,7 @@ export default function InlineEntityPicker({
               </div>
             )}
           </StateRegion>
-          {!loading && !readingOn && list.partial && (
+          {!loading && !readingOn && !(askServer && baseUnread) && list.partial && (
             <div className="flex items-center justify-between gap-2 border-t px-2 py-1.5 text-xs text-muted-foreground">
               <p data-testid="inline-entity-picker-partial">{partialText()}</p>
               {serverSearch && list.more && !list.error && (
@@ -288,7 +317,7 @@ export default function InlineEntityPicker({
                   aria-disabled={list.reading || undefined}
                   onClick={() => {
                     if (list.reading) return;
-                    focusRow.current = options.length;
+                    focusRow.current = { index: options.length, answers: list.answers };
                     list.readMore();
                   }}
                   className="shrink-0 rounded-md border bg-background px-2 py-1 font-medium text-foreground hover:bg-muted aria-disabled:opacity-50"

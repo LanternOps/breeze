@@ -769,6 +769,7 @@
         "partial": "Hier sind die ersten {{shown}} von {{total}}. Die Suche durchsucht nur diese.",
         "shownOfAll": "Zeigt {{shown}} von {{total}}. Tippen Sie, um alle zu durchsuchen.",
         "shownOfMatches": "Zeigt {{shown}} von {{total}} Treffern.",
+        "listMoved": "Die Liste hat sich beim Lesen geändert. Einige Einträge fehlen möglicherweise.",
         "showMore": "Mehr anzeigen"
       },
       "maintenanceTab": {
@@ -973,6 +974,7 @@
         "selectAPolicy": "Wählen Sie eine Richtlinie aus...",
         "clearSelection": "Auswahl aufheben",
         "allOrgs": "Alle Orgs",
+        "otherOrg": "andere Organisation",
         "currentChoiceKept": "Die aktuelle Auswahl bleibt erhalten.",
         "partial": "Zeigt {{shown}} von {{total}} Richtlinien. Die übrigen können hier nicht gewählt werden."
       },
@@ -1451,6 +1453,7 @@
       },
       "storedChoice": {
         "notInList": "Gespeicherte Auswahl, nicht in dieser Liste",
+        "notInFirst": "Gespeicherte Auswahl {{id}}, nicht unter den ersten {{shown}}",
         "nameNotRead": "Gespeicherte Auswahl, ihr Name konnte nicht gelesen werden"
       }
     },

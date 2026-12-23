@@ -159,6 +159,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   // `baseTaxable` is what the server has, or would give a new item: only another value is sent.
   const [taxable, setTaxable] = useState(NEW_ITEM_TAXABLE);
   const [baseTaxable, setBaseTaxable] = useState(NEW_ITEM_TAXABLE);
+  const baseTaxableRef = useRef(baseTaxable);
+  baseTaxableRef.current = baseTaxable;
   const [components, setComponents] = useState<ComponentDraft[]>([]);
   const [componentNames, setComponentNames] = useState<Record<string, string>>({});
   const [detailLoading, setDetailLoading] = useState(false);
@@ -227,6 +229,12 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       // A retry must not take back a price typed while the detail was missing.
       setPriceRows((rows) => (samePrices(rows, basePricesRef.current) ? detailPrices : rows));
       setBasePrices(detailPrices);
+      // The row of the list can be older than the item. A choice made meanwhile stays.
+      const storedTaxable = body.data.item?.taxable;
+      if (storedTaxable !== undefined) {
+        setTaxable((shown) => (shown === baseTaxableRef.current ? storedTaxable : shown));
+        setBaseTaxable(storedTaxable);
+      }
       setDetailError(null);
       setDetailLoadFailed(false);
       setDetailLoading(false);
@@ -595,6 +603,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
     };
 
     setSaving(true);
+    let moreSaved = false;
     try {
       const targetId = effectiveId;
       // Create carries the whole price book in the POST (no deprecated
@@ -610,6 +619,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
       // Remember the id so a component-step retry edits rather than re-creates.
       if (!editId) setCommittedId(savedId);
       setBaseTaxable(taxable);
+      // The item is stored now, whatever becomes of its prices and components.
+      onSaved();
 
       if (targetId) {
         // Upserts first, removals last, so the item never transiently loses its
@@ -624,6 +635,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             errorFallback: t('catalogItemEditorDrawer.priceCouldNotBeSavedRetry', { currency: row.currencyCode }),
             onUnauthorized: UNAUTHORIZED,
           });
+          moreSaved = true;
           setBasePrices((cur) => [
             ...cur.filter((p) => p.currencyCode !== row.currencyCode),
             { currencyCode: row.currencyCode, unitPrice: row.unitPrice.toFixed(2) },
@@ -637,6 +649,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             errorFallback: t('catalogItemEditorDrawer.priceCouldNotBeRemovedRetry', { currency: base.currencyCode }),
             onUnauthorized: UNAUTHORIZED,
           });
+          moreSaved = true;
           setBasePrices((cur) => cur.filter((p) => p.currencyCode !== base.currencyCode));
         }
       } else {
@@ -654,6 +667,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
           friendly: bundleFriendly,
           onUnauthorized: UNAUTHORIZED,
         });
+        moreSaved = true;
       }
 
       showToast({
@@ -662,7 +676,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
           : t('catalogItemEditorDrawer.itemCreated', { name: body.name }),
         type: 'success'
       });
-      onSaved();
+      if (moreSaved) onSaved();
       onClose();
     } catch (err) {
       handleActionError(err, 'Save failed. Retry.');
