@@ -10,10 +10,14 @@ import type { PresentedFrame } from './host';
  * frame can leave before it. Video and messages also travel separately. So a
  * frame counts as new only when
  *
- * - it has the announced size, and the old monitor's frames had another; or
+ * - it has the announced size, and every monitor before had another; or
  * - it arrived SWITCH_SETTLE_MS after the message, when no old one should be
- *   left. A frame that still has the old size although another one was announced
+ *   left. A frame that still has an old size although another one was announced
  *   waits as long as one without a time of arrival.
+ *
+ * When the agent stayed on its monitor (the switch failed, or was to the same
+ * one), the picture is already the right one and the answer ends the wait: on a
+ * still screen no frame would follow.
  */
 export const SWITCH_SETTLE_MS = 250;
 /**
@@ -21,18 +25,34 @@ export const SWITCH_SETTLE_MS = 250;
  * when it was shown, so it also covers the time a frame waits to be shown.
  */
 export const SWITCH_SETTLE_SHOWN_MS = 1_000;
+/** A frame that seems to have waited longer than this to be shown has its time of arrival from another clock. */
+const MAX_SHOW_DELAY_MS = 10_000;
 
 interface Size { width: number; height: number }
 
+/** A monitor the operator asks for, with its size when that is known. */
+export interface SwitchTarget { index: number; width?: number; height?: number }
+
 interface Wait {
   /** Requests the agent has not answered yet. It answers them in order. */
-  unanswered: number;
+  asked: SwitchTarget[];
+  /** Requests that had no answer when the operator chose again. One may still come, or none. */
+  givenUp: SwitchTarget[];
+  /** The last monitor asked for; null when the agent moved unasked. */
+  target: SwitchTarget | null;
+  /** Whether the last answer can only be the one to the last request. */
+  sure: boolean;
   /** The monitor whose picture was on the screen when the wait began. */
   from: number;
   /** The size of the last frame before the wait; null when there was none. */
   shown: Size | null;
-  /** Every size a frame of the old monitor may have. */
-  oldSizes: Size[];
+  /** Every size a frame of an earlier monitor may have. null: one of them is not known. */
+  oldSizes: (Size | null)[];
+  /** The announced sizes of the monitor of the answer. They are old once the agent moves on. */
+  answerSizes: (Size | null)[];
+  /** The sizes of the frames since the wait began, and of those before the last request for another monitor. */
+  seen: Size[];
+  seenBeforeTarget: Size[];
   /** How often the agent changed the monitor since. 0: every switch so far failed, or was to the same one. */
   moves: number;
   answer: { index: number; size: Size | null; at: number } | null;
@@ -58,10 +78,19 @@ export class MonitorSwitchHold {
     return this.wait !== null;
   }
 
-  /** The operator asks for a monitor. `giveUpEarlier`: the requests so far get no answer any more. */
-  onRequest(giveUpEarlier: boolean): void {
+  /** The operator asks for a monitor. `giveUpEarlier`: the requests so far may get no answer any more. */
+  onRequest(target: SwitchTarget, giveUpEarlier: boolean): void {
     const wait = this.wait ??= this.begin();
-    wait.unanswered = giveUpEarlier ? 1 : wait.unanswered + 1;
+    if (wait.target?.index !== target.index) wait.seenBeforeTarget = [...wait.seen];
+    if (giveUpEarlier) {
+      // The agent may go there without an answer that says how large it is.
+      const elsewhere = wait.asked.filter(({ index }) => index !== target.index);
+      wait.oldSizes.push(...elsewhere.map((t) => announcedSize({ ...t })));
+      wait.givenUp.push(...wait.asked);
+      wait.asked = [];
+    }
+    wait.asked.push(target);
+    wait.target = target;
   }
 
   /** Whether the message says that the agent moved to another monitor by itself, or later than it seemed. */
@@ -83,28 +112,57 @@ export class MonitorSwitchHold {
       return;
     }
     const index = typeof msg.index === 'number' ? msg.index : 0;
-    if (wait.unanswered > 0) wait.unanswered -= 1;
+    const unasked = wait.asked.length === 0 && wait.givenUp.length === 0;
+    this.countAnswer(wait, index);
     if (index !== (wait.answer?.index ?? wait.from)) {
+      if (wait.moves > 0) wait.oldSizes.push(...wait.answerSizes, ...(unasked ? wait.seen : wait.seenBeforeTarget));
       wait.moves += 1;
+      wait.answerSizes = [size];
       wait.answer = { index, size, at: now };
     } else {
+      wait.answerSizes.push(size);
       wait.answer = { index, size, at: wait.answer?.at ?? now };
     }
+    if (wait.asked.length > 0 || !wait.sure) return;
     // The first new frame may have come before the message, and be the only one for a while.
-    if (this.lastFrame && this.hasNewSize(this.lastFrame, wait)) this.finish(wait);
+    if (wait.moves === 0 || (this.lastFrame && this.hasNewSize(this.lastFrame, wait))) this.finish(wait);
   }
 
   /** Every frame that is shown. */
   onFrame(frame: PresentedFrame): void {
-    this.lastFrame = { width: frame.width, height: frame.height };
+    const size = { width: frame.width, height: frame.height };
+    this.lastFrame = size;
     const { wait } = this;
-    if (!wait?.answer || wait.unanswered > 0) return;
-    if (wait.moves === 0 || this.hasNewSize(frame, wait) || this.isSettled(frame, wait)) this.finish(wait);
+    if (!wait) return;
+    if (!wait.seen.some((s) => sameSize(s, size))) wait.seen.push(size);
+    if (!wait.answer || wait.asked.length > 0) return;
+    if (this.hasNewSize(frame, wait) || this.isSettled(frame, wait)) this.finish(wait);
   }
 
   private begin(): Wait {
-    const oldSizes = [this.lastFrame, this.announced].filter((size) => size !== null);
-    return { unanswered: 0, from: this.monitor, shown: this.lastFrame, oldSizes, moves: 0, answer: null };
+    return {
+      asked: [], givenUp: [], target: null, sure: true,
+      from: this.monitor, shown: this.lastFrame,
+      oldSizes: [this.lastFrame, this.announced].filter((size) => size !== null),
+      answerSizes: [], seen: [], seenBeforeTarget: [], moves: 0, answer: null,
+    };
+  }
+
+  /**
+   * The answer to a request that was given up can come late, and looks like one
+   * to the last request. It is that only when it names the last target and no
+   * request that is still open can lead anywhere else.
+   */
+  private countAnswer(wait: Wait, index: number): void {
+    if (wait.givenUp.length === 0) {
+      wait.asked.shift();
+      wait.sure = true;
+      return;
+    }
+    wait.givenUp.shift();
+    // The agent may have dropped the others: do not wait for more answers.
+    wait.asked = [];
+    wait.sure = index === wait.target?.index && wait.givenUp.every((t) => t.index === index);
   }
 
   /** The monitor the agent is on changed its size or place: no answer to a request. */
@@ -112,22 +170,23 @@ export class MonitorSwitchHold {
     if (!size) return;
     const { wait } = this;
     if (!wait) this.announced = size;
-    else if (wait.moves === 0) wait.oldSizes.push(size);
+    else (wait.moves === 0 ? wait.oldSizes : wait.answerSizes).push(size);
     if (wait?.answer) wait.answer.size = size;
   }
 
-  private hasNewSize(frame: Size, { unanswered, shown, oldSizes, moves, answer }: Wait): boolean {
-    // After two moves a frame of the first of them could have that size as well.
-    return unanswered === 0 && moves === 1 && shown !== null && !!answer?.size
-      && sameSize(frame, answer.size) && !oldSizes.some((old) => sameSize(old, frame));
+  private hasNewSize(frame: Size, { sure, shown, oldSizes, moves, answer }: Wait): boolean {
+    return sure && moves > 0 && shown !== null && !!answer?.size
+      && sameSize(frame, answer.size) && !oldSizes.some((old) => old === null || sameSize(old, frame));
   }
 
-  private isSettled(frame: PresentedFrame, { oldSizes, answer }: Wait): boolean {
+  private isSettled(frame: PresentedFrame, { sure, oldSizes, answer }: Wait): boolean {
     if (!answer) return false;
     const { receivedAt, presentedAt } = frame;
-    const looksOld = !!answer.size && !sameSize(frame, answer.size) && oldSizes.some((old) => sameSize(old, frame));
-    // A frame cannot arrive after it was shown: such a time is on another clock.
-    return receivedAt !== undefined && receivedAt <= presentedAt && !looksOld
+    const looksOld = !!answer.size && !sameSize(frame, answer.size)
+      && oldSizes.some((old) => old !== null && sameSize(old, frame));
+    // Later than it was shown, or far too early: such a time is on another clock.
+    const isTime = receivedAt !== undefined && receivedAt <= presentedAt && presentedAt - receivedAt <= MAX_SHOW_DELAY_MS;
+    return isTime && sure && !looksOld
       ? receivedAt >= answer.at + SWITCH_SETTLE_MS
       : presentedAt >= answer.at + SWITCH_SETTLE_SHOWN_MS;
   }
