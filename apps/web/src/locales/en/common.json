@@ -1806,7 +1806,7 @@
           "connections": "No connections configured yet. Click \"Add Connection\" to get started.",
           "configs": "No backup configs yet. Add a connection first, then configure backups.",
           "jobs": "No sync jobs have run yet.",
-          "items": "No items found. Run a sync to populate backup items."
+          "items": "No items found. Items appear here once a cloud backup has run."
         },
         "jobsLimit": "This list shows at most the newest {{limit}} jobs. There can be older ones.",
         "jobNames": {
@@ -1835,11 +1835,11 @@
           "checkedAt": "Checked: {{time}}",
           "removeName": "Remove {{name}}",
           "removeTitle": "Remove the connection \"{{name}}\"?",
-          "removeMessage": "Breeze marks the connection as revoked. It stays in this list. Breeze does not withdraw the access at the provider.",
-          "uses": "These configurations use it. They are not changed and not deleted:",
+          "removeMessage": "Breeze marks the connection as revoked. It stays in this list. Breeze does not withdraw the access at the provider. A removal cannot be undone: to use it again, you have to add the connection again.",
+          "uses": "These configurations use it. They are not changed and not deleted: an active one stays active. Switch them off or delete them under \"{{tab}}\":",
           "usesNone": "No configuration uses it.",
           "usesLoading": "Reading which configurations use it…",
-          "usesUnknown": "Which configurations use it is not known, because the configurations could not be read. None is changed or deleted.",
+          "usesUnknown": "Which configurations use it is not known, because the configurations could not be read. None is changed or deleted: an active one stays active. Switch them off or delete them under \"{{tab}}\".",
           "removed": "The connection \"{{name}}\" is marked as revoked",
           "removeFailed": "The connection \"{{name}}\" could not be removed",
           "removeUnknown": "No answer came for \"{{name}}\". Whether the connection was removed is not known; the list is read again."
@@ -1850,6 +1850,7 @@
           "new": "New configuration",
           "needsConnection": "Add a connection first: a configuration needs one that is not revoked.",
           "connectionsUnread": "The connections could not be read, so no configuration can be created now.",
+          "connectionRemoved": "Its connection \"{{name}}\" was removed. Switch the configuration off or delete it.",
           "editName": "Edit {{name}}",
           "deleteName": "Delete {{name}}",
           "deleteTitle": "Delete the configuration \"{{name}}\"?",
@@ -1897,6 +1898,7 @@
           "retention": "Retention"
         },
         "usersHint": "One whole email address per line.",
+        "activeAtOnce": "A new configuration is active as soon as it is created.",
         "storage": "Storage",
         "storageUnread": "The list of storage could not be read.",
         "storedKept": "The stored choice is kept.",
@@ -1920,14 +1922,17 @@
         "keepVersions": "Versions to keep",
         "keptValue": "The form cannot show the stored value. It is kept when you save:",
         "setNew": "Set a new value",
+        "keepStored": "Keep the stored value",
         "problems": {
           "name": "Enter a name of at most 200 characters.",
           "connectionId": "Choose a connection.",
           "backupScope": "Choose what to back up.",
           "targetUsers": "\"{{value}}\" is not a whole email address.",
+          "noUsers": "Enter at least one address.",
           "frequency": "Choose how often it runs.",
           "time": "Enter a time.",
           "dayOfWeek": "Choose a day.",
+          "retention": "Enter the days or the versions to keep.",
           "wholeNumber": "Enter a whole number from 1 to {{max}}, or leave it empty."
         },
         "saved": "The configuration \"{{name}}\" was saved",
@@ -2000,8 +2005,7 @@
       },
       "C2CRestoreDialog": {
         "errors": {
-          "loadBackupItems": "Failed to load backup items",
-          "loadRestoreTargets": "Failed to load restore targets"
+          "loadBackupItems": "Failed to load backup items"
         },
         "title": "Browse cloud items",
         "description": "Restore is not available yet. You can search and look at the backed-up items.",
@@ -2027,16 +2031,7 @@
         },
         "emptySearch": "No backup items matched the current search.",
         "untitledItem": "Untitled item",
-        "restoreTarget": "Restore target",
-        "restoreOriginalTenant": "Restore to original tenant",
-        "restoreOriginalDescription": "Use the source connection that originally protected the items.",
-        "restoreAnotherConnection": "Restore to another connection",
-        "restoreAnotherDescription": "Redirect the selected items into a different active cloud target.",
-        "targetConnection": "Target connection",
-        "selectConnection": "Select a connection",
         "selectedItems": "Selected items",
-        "originalConnection": "Original connection",
-        "selectTarget": "Select a target",
         "noUser": "No user"
       }
     },

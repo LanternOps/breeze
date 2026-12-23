@@ -665,4 +665,78 @@ describe('BareMetalRecoveryPanel', () => {
       expect(screen.getByRole('option', { name: /Device not known — Fourth/ })).toBeTruthy();
     });
   });
+
+  describe('a late answer (the recovery that is followed)', () => {
+    const recovery = (id: string, n: number, over: Record<string, unknown> = {}) => ({
+      id, deviceId: `device-${n}`, snapshotId: `snap-${n}`, identity: 'original', status: 'restoring',
+      overdue: false, codeExpiresAt: '2026-03-28T10:15:00Z', failureReason: null, ...over,
+    });
+    const A = recovery('rec-a', 1);
+    const B = recovery('rec-b', 2, { status: 'created' });
+    const snapshots = [1, 2].map((n) => ({
+      id: `snap-${n}`, deviceId: `device-${n}`, deviceName: n === 1 ? 'SERVER-A' : 'SERVER-B', label: 'Nightly', createdAt: `2026-0${n}-02T10:00:00Z`,
+    }));
+    let list: () => Promise<Response>;
+    let one: (id: string) => Promise<Response>;
+    const pending = () => {
+      let resolve!: (r: Response) => void;
+      return { promise: new Promise<Response>((r) => { resolve = r; }), resolve: (r: Response) => resolve(r) };
+    };
+    const readsOf = (id: string) => fetchMock.mock.calls.filter(([url]) => String(url).startsWith(`/backup/bmr/recoveries/${id}?`)).length;
+    const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    const createB = async () => {
+      fireEvent.change(screen.getByLabelText('Snapshot'), { target: { value: 'snap-2' } });
+      fireEvent.click(screen.getByText('Create recovery code'));
+      await flush();
+      expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('BBB-BBB-BBB');
+    };
+    beforeEach(() => {
+      list = async () => makeJsonResponse({ data: [A] });
+      one = async (id) => makeJsonResponse(id === 'rec-a' ? A : B);
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (init?.method === 'POST') return makeJsonResponse({ ...B, code: 'BBB-BBB-BBB' }, true, 201);
+        if (url.startsWith('/backup/snapshots?')) return makeJsonResponse({ data: snapshots });
+        const id = /recoveries\/([^?]+)/.exec(url)?.[1];
+        return id ? one(id) : list();
+      });
+    });
+
+    it('of the recovery before does not come back over the new one, and the new one is read next', async () => {
+      const slow = pending();
+      one = (id) => (id === 'rec-a' ? slow.promise : Promise.resolve(makeJsonResponse(B)));
+      render(<BareMetalRecoveryPanel />);
+      await flush();
+      await tick();
+      expect(readsOf('rec-a')).toBe(1);
+
+      await createB();
+      slow.resolve(makeJsonResponse(A));
+      await flush();
+      const subject = screen.getByTestId('bare-metal-recovery-subject');
+      expect(subject).toHaveTextContent('SERVER-B');
+      expect(subject).not.toHaveTextContent('SERVER-A');
+
+      await tick();
+      expect(readsOf('rec-b')).toBe(1);
+      expect(readsOf('rec-a')).toBe(1);
+    });
+
+    it('of the first list does not come over a recovery that was created meanwhile', async () => {
+      const slow = pending();
+      let first = true;
+      const served = fetchMock.getMockImplementation()!;
+      // The snapshots are there, the recoveries of the re-read are slow.
+      list = () => { const answer = first ? Promise.resolve(makeJsonResponse({ data: [] })) : slow.promise; first = false; return answer; };
+      fetchMock.mockImplementation(served);
+      const view = render(<BareMetalRecoveryPanel orgId="org-1" />);
+      await flush();
+      view.rerender(<BareMetalRecoveryPanel orgId="org-2" />);
+      await flush();
+      await createB();
+      slow.resolve(makeJsonResponse({ data: [A] }));
+      await flush();
+      expect(screen.getByTestId('bare-metal-recovery-subject')).toHaveTextContent('SERVER-B');
+    });
+  });
 });

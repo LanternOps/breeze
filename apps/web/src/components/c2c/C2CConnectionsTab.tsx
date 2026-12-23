@@ -8,7 +8,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import FeatureGate from '../shared/FeatureGate';
 import { runC2cAction } from './c2cAction';
 import { C2CStatus, DateCell, ROW_BUTTON, useProviderLabel } from './c2cCells';
-import type { C2CConfig, C2CConnection } from './c2cTypes';
+import { isRevoked, type C2CConfig, type C2CConnection } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';
 import type { ConnectionTests } from './useConnectionTests';
 import type { KeptList } from './useKeptList';
@@ -25,8 +25,6 @@ const TONES = {
   neutral: 'border-border bg-muted/40',
   failed: 'border-destructive/40 bg-destructive/10',
 } as const;
-
-const isRevoked = (connection: C2CConnection) => connection.status.toLowerCase() === 'revoked';
 
 // Cloud Backup is a hidden feature: a file that calls its API carries the gate.
 export function C2CConnectionsTab(props: C2CConnectionsTabProps): JSX.Element {
@@ -94,7 +92,7 @@ function ConnectionsTable({ orgId, connections, configs, tests }: C2CConnections
                     rows.map((conn) => {
                       const name = conn.displayName;
                       const busy = tests.running.has(conn.id);
-                      const result = tests.results[conn.id];
+                      const result = isRevoked(conn) ? undefined : tests.results[conn.id];
                       return (
                         <Fragment key={conn.id}>
                           <tr className="border-b last:border-0 hover:bg-muted/30">
@@ -150,12 +148,13 @@ function ConnectionsTable({ orgId, connections, configs, tests }: C2CConnections
                                   data-tone={result.tone}
                                   data-testid={`c2c-connection-test-${conn.id}`}
                                 >
-                                  <p className="font-medium text-foreground">
-                                    {result.tone === 'failed'
-                                      ? t('longTail.c2c.C2CDashboard.connectionActions.resultFailed', { message: result.message })
-                                      : result.message}
-                                  </p>
-                                  <p className="text-muted-foreground">
+                                  {result.tone === 'failed' && (
+                                    <p className="font-medium text-foreground">
+                                      {t('longTail.c2c.C2CDashboard.connectionActions.resultFailed', { message: result.message })}
+                                    </p>
+                                  )}
+                                  {/* A passed test: the server's sentence claims more than was tested, so only this one stands. */}
+                                  <p className={result.tone === 'failed' ? 'text-muted-foreground' : 'font-medium text-foreground'}>
                                     {result.askedForToken
                                       ? t('longTail.c2c.C2CDashboard.connectionActions.triedToken')
                                       : t('longTail.c2c.C2CDashboard.connectionActions.triedStatus')}
@@ -213,7 +212,7 @@ function ConnectionUses({ connection, configs }: { connection: C2CConnection; co
       <p className="text-sm text-muted-foreground">
         {configs.loading
           ? t('longTail.c2c.C2CDashboard.connectionActions.usesLoading')
-          : t('longTail.c2c.C2CDashboard.connectionActions.usesUnknown')}
+          : t('longTail.c2c.C2CDashboard.connectionActions.usesUnknown', { tab: t('longTail.c2c.C2CDashboard.tabs.configs') })}
       </p>
     );
   }
@@ -221,7 +220,7 @@ function ConnectionUses({ connection, configs }: { connection: C2CConnection; co
   if (uses.length === 0) return <p className="text-sm text-muted-foreground">{t('longTail.c2c.C2CDashboard.connectionActions.usesNone')}</p>;
   return (
     <div className="text-sm text-muted-foreground">
-      <p>{t('longTail.c2c.C2CDashboard.connectionActions.uses')}</p>
+      <p>{t('longTail.c2c.C2CDashboard.connectionActions.uses', { tab: t('longTail.c2c.C2CDashboard.tabs.configs') })}</p>
       <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5 text-foreground">
         {uses.map((config) => <li key={config.id}>{config.name}</li>)}
       </ul>

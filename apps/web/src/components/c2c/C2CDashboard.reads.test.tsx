@@ -98,6 +98,24 @@ describe('Cloud Backup: the page stays while you search', () => {
     expect(screen.queryByText('Item older')).toBeNull();
   });
 
+  it('starts at the first page when a filter is chosen again that was left on a later page', async () => {
+    handlers.items = (url) => answer({ data: [item(`${itemParams(url).get('itemType') ?? 'all'}-${itemParams(url).get('offset') ?? 0}`)], total: 150 });
+    render(<C2CDashboard />);
+    await screen.findByText('Head office mail');
+    openTab('items');
+    await screen.findByText('Item all-0');
+    const type = screen.getByDisplayValue('All types');
+    fireEvent.change(type, { target: { value: 'email' } });
+    await screen.findByText('Item email-0');
+    fireEvent.click(screen.getByTestId('c2c-items-pager-page-3'));
+    await screen.findByText('Item email-100');
+    fireEvent.change(type, { target: { value: 'file' } });
+    await screen.findByText('Item file-0');
+    fireEvent.change(type, { target: { value: 'email' } });
+    await screen.findByText('Item email-0');
+    expect(screen.queryByText('Item email-100')).toBeNull();
+  });
+
   it('says that the user filter needs the whole address', async () => {
     await openItems();
     const box = screen.getByPlaceholderText('Whole email address of the user');

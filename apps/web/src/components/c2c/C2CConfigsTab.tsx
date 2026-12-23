@@ -8,7 +8,7 @@ import FeatureGate from '../shared/FeatureGate';
 import { runC2cAction } from './c2cAction';
 import { C2CConfigForm } from './C2CConfigForm';
 import { DateCell, ROW_BUTTON } from './c2cCells';
-import type { C2CConfig, C2CConnection } from './c2cTypes';
+import { isRevoked, type C2CConfig, type C2CConnection } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';
 import type { KeptList } from './useKeptList';
 
@@ -35,7 +35,8 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
   const [deleting, setDeleting] = useState<C2CConfig | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
-  const usable = connections.rows?.filter((connection) => connection.status.toLowerCase() !== 'revoked') ?? [];
+  const usable = connections.rows?.filter((connection) => !isRevoked(connection)) ?? [];
+  const removed = new Map(connections.rows?.filter(isRevoked).map((connection) => [connection.id, connection.displayName]));
   let noNewReason: string | null = null;
   if (usable.length === 0) {
     if (connections.rows) noNewReason = t('longTail.c2c.C2CDashboard.configActions.needsConnection');
@@ -102,7 +103,14 @@ function ConfigsTable({ orgId, connections, configs }: C2CConfigsTabProps): JSX.
                 ) : (
                   rows.map((cfg) => (
                     <tr key={cfg.id} className="border-b last:border-0 hover:bg-muted/30">
-                      <td className="px-4 py-3 font-medium">{cfg.name}</td>
+                      <td className="px-4 py-3 font-medium">
+                        {cfg.name}
+                        {removed.has(cfg.connectionId) && (
+                          <p className="text-xs font-normal text-muted-foreground">
+                            {t('longTail.c2c.C2CDashboard.configActions.connectionRemoved', { name: removed.get(cfg.connectionId) })}
+                          </p>
+                        )}
+                      </td>
                       <td className="px-4 py-3">{cfg.backupScope}</td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {cfg.targetUsers == null || Array.isArray(cfg.targetUsers)

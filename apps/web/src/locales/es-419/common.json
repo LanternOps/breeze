@@ -1806,7 +1806,7 @@
           "connections": "Aún no hay conexiones configuradas. Haga clic en \"Agregar conexión\" para comenzar.",
           "configs": "Aún no hay configuraciones de respaldo. Primero agregue una conexión, luego configure las copias de seguridad.",
           "jobs": "Aún no se han ejecutado trabajos de sincronización.",
-          "items": "No se encontraron artículos. Ejecute una sincronización para completar los elementos de la copia de seguridad."
+          "items": "No se encontraron elementos. Aparecen aquí cuando se haya ejecutado un respaldo de la nube."
         },
         "jobsLimit": "Esta lista muestra como máximo los {{limit}} trabajos más recientes. Puede haber otros más antiguos.",
         "jobNames": {
@@ -1835,11 +1835,11 @@
           "checkedAt": "Comprobado: {{time}}",
           "removeName": "Quitar {{name}}",
           "removeTitle": "¿Quitar la conexión \"{{name}}\"?",
-          "removeMessage": "Breeze marca la conexión como revocada. Permanece en esta lista. Breeze no retira el acceso en el proveedor.",
-          "uses": "Estas configuraciones la usan. No se modifican ni se eliminan:",
+          "removeMessage": "Breeze marca la conexión como revocada. Permanece en esta lista. Breeze no retira el acceso en el proveedor. Esta acción no se puede deshacer: para volver a usarla, debe agregar la conexión de nuevo.",
+          "uses": "Estas configuraciones la usan. No se modifican ni se eliminan: una activa sigue activa. Desactívelas o elimínelas en \"{{tab}}\":",
           "usesNone": "Ninguna configuración la usa.",
           "usesLoading": "Leyendo qué configuraciones la usan…",
-          "usesUnknown": "No se sabe qué configuraciones la usan, porque no se pudieron leer las configuraciones. Ninguna se modifica ni se elimina.",
+          "usesUnknown": "No se sabe qué configuraciones la usan, porque no se pudieron leer las configuraciones. Ninguna se modifica ni se elimina: una activa sigue activa. Desactívelas o elimínelas en \"{{tab}}\".",
           "removed": "La conexión \"{{name}}\" está marcada como revocada",
           "removeFailed": "No se pudo quitar la conexión \"{{name}}\"",
           "removeUnknown": "No llegó respuesta para \"{{name}}\". No se sabe si la conexión se quitó; la lista se lee de nuevo."
@@ -1850,6 +1850,7 @@
           "new": "Nueva configuración",
           "needsConnection": "Agregue primero una conexión: una configuración necesita una que no esté revocada.",
           "connectionsUnread": "No se pudieron leer las conexiones, por lo que ahora no se puede crear ninguna configuración.",
+          "connectionRemoved": "Se quitó su conexión \"{{name}}\". Desactive la configuración o elimínela.",
           "editName": "Editar {{name}}",
           "deleteName": "Eliminar {{name}}",
           "deleteTitle": "¿Eliminar la configuración \"{{name}}\"?",
@@ -1897,6 +1898,7 @@
           "retention": "Retención"
         },
         "usersHint": "Una dirección de correo completa por línea.",
+        "activeAtOnce": "Una configuración nueva queda activa en cuanto se crea.",
         "storage": "Almacenamiento",
         "storageUnread": "No se pudo leer la lista de almacenamiento.",
         "storedKept": "Se conserva la opción guardada.",
@@ -1920,14 +1922,17 @@
         "keepVersions": "Versiones que conservar",
         "keptValue": "El formulario no puede mostrar el valor guardado. Se conserva al guardar:",
         "setNew": "Definir un valor nuevo",
+        "keepStored": "Conservar el valor guardado",
         "problems": {
           "name": "Escriba un nombre de 200 caracteres como máximo.",
           "connectionId": "Elija una conexión.",
           "backupScope": "Elija qué respaldar.",
           "targetUsers": "\"{{value}}\" no es una dirección de correo completa.",
+          "noUsers": "Escriba al menos una dirección.",
           "frequency": "Elija con qué frecuencia se ejecuta.",
           "time": "Escriba una hora.",
           "dayOfWeek": "Elija un día.",
+          "retention": "Indique los días o las versiones que se conservan.",
           "wholeNumber": "Escriba un número entero de 1 a {{max}} o deje el campo vacío."
         },
         "saved": "Se guardó la configuración \"{{name}}\"",
@@ -2000,8 +2005,7 @@
       },
       "C2CRestoreDialog": {
         "errors": {
-          "loadBackupItems": "No se pudieron cargar los elementos de respaldo",
-          "loadRestoreTargets": "No se pudieron cargar los objetivos de restauración"
+          "loadBackupItems": "No se pudieron cargar los elementos de respaldo"
         },
         "title": "Explorar elementos de la nube",
         "description": "La restauración aún no está disponible. Puede buscar y ver los elementos respaldados.",
@@ -2027,16 +2031,7 @@
         },
         "emptySearch": "Ningún elemento de respaldo coincidió con la búsqueda actual.",
         "untitledItem": "Artículo sin título",
-        "restoreTarget": "Restaurar objetivo",
-        "restoreOriginalTenant": "Restaurar al inquilino original",
-        "restoreOriginalDescription": "Utilice la conexión de origen que protegió originalmente los elementos.",
-        "restoreAnotherConnection": "Restaurar a otra conexión",
-        "restoreAnotherDescription": "Redirija los elementos seleccionados a un destino de nube activo diferente.",
-        "targetConnection": "Conexión de destino",
-        "selectConnection": "Seleccione una conexión",
         "selectedItems": "Artículos seleccionados",
-        "originalConnection": "Conexión original",
-        "selectTarget": "Seleccione un objetivo",
         "noUser": "Ningún usuario"
       }
     },

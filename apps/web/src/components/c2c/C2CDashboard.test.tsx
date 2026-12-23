@@ -93,7 +93,7 @@ describe('C2CDashboard', () => {
 
     fireEvent.click(screen.getByTestId('c2c-tab-more'));
     fireEvent.click(screen.getByTestId('c2c-tab-items'));
-    await screen.findByText('No items found. Run a sync to populate backup items.');
+    await screen.findByText('No items found. Items appear here once a cloud backup has run.');
   });
 
   it('wraps every tab table in a horizontally scrollable container so mobile content stays inside the card (#7155)', async () => {
@@ -117,7 +117,7 @@ describe('C2CDashboard', () => {
 
     fireEvent.click(screen.getByTestId('c2c-tab-more'));
     fireEvent.click(screen.getByTestId('c2c-tab-items'));
-    const itemsMessage = await screen.findByText('No items found. Run a sync to populate backup items.');
+    const itemsMessage = await screen.findByText('No items found. Items appear here once a cloud backup has run.');
     expect(itemsMessage.closest('table')!.parentElement!.className).toContain('overflow-x-auto');
   });
 

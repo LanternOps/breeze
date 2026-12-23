@@ -1806,7 +1806,7 @@
           "connections": "Aucune connexion configurée pour l’instant. Cliquez sur « Ajouter une connexion » pour commencer.",
           "configs": "Pas encore de configurations de sauvegarde. Ajoutez d’abord une connexion, puis configurez les sauvegardes.",
           "jobs": "Aucune tâche de synchronisation n’a encore été exécutée.",
-          "items": "Aucun élément trouvé. Faites une synchronisation pour remplir les éléments de sauvegarde."
+          "items": "Aucun élément trouvé. Les éléments apparaissent ici une fois qu’une sauvegarde infonuagique a été effectuée."
         },
         "jobsLimit": "Cette liste montre au plus les {{limit}} tâches les plus récentes. Il peut y en avoir de plus anciennes.",
         "jobNames": {
@@ -1835,11 +1835,11 @@
           "checkedAt": "Vérifié : {{time}}",
           "removeName": "Retirer {{name}}",
           "removeTitle": "Retirer la connexion « {{name}} » ?",
-          "removeMessage": "Breeze marque la connexion comme révoquée. Elle reste dans cette liste. Breeze ne retire pas l’accès chez le fournisseur.",
-          "uses": "Ces configurations l’utilisent. Elles ne sont ni modifiées ni supprimées :",
+          "removeMessage": "Breeze marque la connexion comme révoquée. Elle reste dans cette liste. Breeze ne retire pas l’accès chez le fournisseur. Ce retrait est irréversible : pour l’utiliser de nouveau, vous devez ajouter la connexion une nouvelle fois.",
+          "uses": "Ces configurations l’utilisent. Elles ne sont ni modifiées ni supprimées : une configuration active reste active. Désactivez-les ou supprimez-les sous « {{tab}} » :",
           "usesNone": "Aucune configuration ne l’utilise.",
           "usesLoading": "Lecture des configurations qui l’utilisent…",
-          "usesUnknown": "On ne sait pas quelles configurations l’utilisent, car les configurations n’ont pas pu être lues. Aucune n’est modifiée ni supprimée.",
+          "usesUnknown": "On ne sait pas quelles configurations l’utilisent, car les configurations n’ont pas pu être lues. Aucune n’est modifiée ni supprimée : une configuration active reste active. Désactivez-les ou supprimez-les sous « {{tab}} ».",
           "removed": "La connexion « {{name}} » est marquée comme révoquée",
           "removeFailed": "La connexion « {{name}} » n’a pas pu être retirée",
           "removeUnknown": "Aucune réponse n’est arrivée pour « {{name}} ». On ne sait pas si la connexion a été retirée; la liste est relue."
@@ -1850,6 +1850,7 @@
           "new": "Nouvelle configuration",
           "needsConnection": "Ajoutez d’abord une connexion : une configuration en exige une qui n’est pas révoquée.",
           "connectionsUnread": "Les connexions n’ont pas pu être lues; aucune configuration ne peut être créée pour l’instant.",
+          "connectionRemoved": "Sa connexion « {{name}} » a été retirée. Désactivez la configuration ou supprimez-la.",
           "editName": "Modifier {{name}}",
           "deleteName": "Supprimer {{name}}",
           "deleteTitle": "Supprimer la configuration « {{name}} » ?",
@@ -1897,6 +1898,7 @@
           "retention": "Conservation"
         },
         "usersHint": "Une adresse courriel complète par ligne.",
+        "activeAtOnce": "Une nouvelle configuration est active dès sa création.",
         "storage": "Stockage",
         "storageUnread": "La liste des stockages n’a pas pu être lue.",
         "storedKept": "Le choix enregistré est conservé.",
@@ -1920,14 +1922,17 @@
         "keepVersions": "Versions à conserver",
         "keptValue": "Le formulaire ne peut pas afficher la valeur enregistrée. Elle est conservée à l’enregistrement :",
         "setNew": "Définir une nouvelle valeur",
+        "keepStored": "Conserver la valeur enregistrée",
         "problems": {
           "name": "Entrez un nom d’au plus 200 caractères.",
           "connectionId": "Choisissez une connexion.",
           "backupScope": "Choisissez les éléments à sauvegarder.",
           "targetUsers": "« {{value}} » n’est pas une adresse courriel complète.",
+          "noUsers": "Entrez au moins une adresse.",
           "frequency": "Choisissez la fréquence d’exécution.",
           "time": "Entrez une heure.",
           "dayOfWeek": "Choisissez un jour.",
+          "retention": "Entrez les jours ou les versions à conserver.",
           "wholeNumber": "Entrez un nombre entier de 1 à {{max}} ou laissez le champ vide."
         },
         "saved": "La configuration « {{name}} » a été enregistrée",
@@ -2000,8 +2005,7 @@
       },
       "C2CRestoreDialog": {
         "errors": {
-          "loadBackupItems": "Impossible de charger les éléments de sauvegarde",
-          "loadRestoreTargets": "Impossible de charger les cibles de restauration"
+          "loadBackupItems": "Impossible de charger les éléments de sauvegarde"
         },
         "title": "Parcourir les éléments infonuagiques",
         "description": "La restauration n’est pas encore offerte. Vous pouvez rechercher et consulter les éléments sauvegardés.",
@@ -2027,16 +2031,7 @@
         },
         "emptySearch": "Aucun élément de sauvegarde ne correspondait à la recherche actuelle.",
         "untitledItem": "élément sans titre",
-        "restoreTarget": "Cible de restauration",
-        "restoreOriginalTenant": "Restaurer dans le tenant d’origine",
-        "restoreOriginalDescription": "Utilisez la connexion source qui protégeait à l’origine les éléments.",
-        "restoreAnotherConnection": "Restaurer vers une autre connexion",
-        "restoreAnotherDescription": "Redirigez les éléments sélectionnés vers une autre cible infonuagique active.",
-        "targetConnection": "Connexion cible",
-        "selectConnection": "Sélectionnez une connexion",
         "selectedItems": "Éléments sélectionnés",
-        "originalConnection": "Connexion d’origine",
-        "selectTarget": "Sélectionnez une cible",
         "noUser": "Aucun utilisateur"
       }
     },

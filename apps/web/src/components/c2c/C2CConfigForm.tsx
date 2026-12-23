@@ -9,10 +9,10 @@ import { Switch } from '../shared/Switch';
 import { runC2cAction } from './c2cAction';
 import {
   ALL_SCOPES, changesOf, createBodyOf, draftOf, EMPTY_DRAFT, FREQUENCIES, problemsOf, PRODUCT_SCOPES, SCOPES_BY_PROVIDER, showsDay, showsTime,
-  unreadableParts, WEEKDAYS, type ConfigDraft, type DraftProblem, type JsonPart,
+  unreadableParts, WEEKDAYS, withStoredPart, type ConfigDraft, type DraftProblem, type JsonPart,
 } from './c2cConfigDraft';
 import { useProviderLabel } from './c2cCells';
-import type { C2CConfig, C2CConnection } from './c2cTypes';
+import { isRevoked, type C2CConfig, type C2CConnection } from './c2cTypes';
 import { useKeptList, type KeptList } from './useKeptList';
 
 interface C2CConfigFormProps {
@@ -142,7 +142,24 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
 
   /** A stored part the form has no field for: named, kept, and only replaced on purpose. */
   const orKept = (part: JsonPart, fields: ReactNode): ReactNode => {
-    if (!config || !kept.includes(part) || replaced.has(part)) return fields;
+    if (!config || !kept.includes(part)) return fields;
+    if (replaced.has(part)) {
+      return (
+        <div>
+          {fields}
+          <button
+            type="button"
+            className="mt-1 text-xs font-medium underline"
+            onClick={() => {
+              setReplaced((prev) => new Set([...prev].filter((other) => other !== part)));
+              setDraft((prev) => withStoredPart(prev, stored, part));
+            }}
+          >
+            {t('longTail.c2c.configForm.keepStored')}
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid={`c2c-config-kept-${part}`}>
         <p className="font-medium">{t(/* i18n-dynamic */ `longTail.c2c.configForm.parts.${part}`)}</p>
@@ -170,12 +187,17 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
         </Field>
 
         {config ? (
-          <p className="text-sm">
+          <div className="text-sm">
             <span className="font-medium">{t('longTail.c2c.configForm.connection')}: </span>
             {connection?.displayName ?? (connections.rows === null
               ? t('longTail.c2c.configForm.unreadConnection', { id: config.connectionId })
               : t('longTail.c2c.configForm.unknownConnection', { id: config.connectionId }))}
-          </p>
+            {connection && isRevoked(connection) && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t('longTail.c2c.C2CDashboard.configActions.connectionRemoved', { name: connection.displayName })}
+              </p>
+            )}
+          </div>
         ) : (
           <Field id="c2c-config-connection" label={t('longTail.c2c.configForm.connection')} error={errorOf('connectionId')}>
             <select
@@ -192,7 +214,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
               }}
             >
               <option value="">{t('longTail.c2c.configForm.choose')}</option>
-              {connectionRows.filter((row) => row.status.toLowerCase() !== 'revoked').map((row) => (
+              {connectionRows.filter((row) => !isRevoked(row)).map((row) => (
                 <option key={row.id} value={row.id}>{`${row.displayName} · ${providerLabel(row.provider)}`}</option>
               ))}
             </select>
@@ -216,7 +238,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
             id="c2c-config-users"
             label={t('longTail.c2c.configForm.parts.targetUsers')}
             hint={t('longTail.c2c.configForm.usersHint')}
-            error={errorOf('targetUsers')}
+            error={errorOf('noUsers') ?? errorOf('targetUsers')}
           >
             <textarea
               id="c2c-config-users"
@@ -286,7 +308,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
 
         {orKept('retention', (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field id="c2c-config-days" label={t('longTail.c2c.configForm.keepDays')} error={errorOf('keepDays')}>
+            <Field id="c2c-config-days" label={t('longTail.c2c.configForm.keepDays')} error={errorOf('retention') ?? errorOf('keepDays')}>
               <input id="c2c-config-days" type="text" inputMode="numeric" className={FIELD} value={draft.keepDays} onChange={(e) => set({ keepDays: e.target.value.trim() })} />
             </Field>
             <Field id="c2c-config-versions" label={t('longTail.c2c.configForm.keepVersions')} error={errorOf('keepVersions')}>
@@ -295,11 +317,13 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
           </div>
         ))}
 
-        {config && (
+        {config ? (
           <div className="flex items-center gap-3">
             <Switch checked={draft.isActive} onToggle={() => set({ isActive: !draft.isActive })} ariaLabel={t('common:states.active')} />
             <span className="text-sm">{t('common:states.active')}</span>
           </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t('longTail.c2c.configForm.activeAtOnce')}</p>
         )}
 
         {unknown && (

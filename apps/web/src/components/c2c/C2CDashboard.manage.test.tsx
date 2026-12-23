@@ -70,6 +70,19 @@ async function open(tab: Parameters<typeof openTab>[0] = 'connections') {
 const button = (name: string, within_: ReturnType<typeof within> | typeof screen = screen) => within_.getByRole('button', { name });
 const dialog = () => within(screen.getByRole('dialog'));
 
+/** What the server says of a token, and of a stored status (`routes/c2c/connections.ts`). */
+const TOKEN_VALID = 'Platform app token is valid and Graph API is accessible';
+const STATUS_ACTIVE = 'Connection is active and credentials are configured';
+
+/** Has a list read again while a question or a form is open: a test without an answer does that for the connections. */
+async function rereadConnections(rows: unknown[]) {
+  routes['GET /c2c/connections'] = () => answer({ data: rows });
+  const before = reads('/c2c/connections');
+  await act(async () => pendingTest.resolve(answer(null, 504)));
+  await waitFor(() => expect(reads('/c2c/connections')).toBe(before + 1));
+}
+let pendingTest: ReturnType<typeof deferred<Response>>;
+
 describe('a connection: Test', () => {
   const TEST = 'POST /c2c/connections/conn-1/test';
 
@@ -81,20 +94,22 @@ describe('a connection: Test', () => {
     fireEvent.click(button('Test Head office mail'));
     expect(sent()).toEqual([{ method: 'POST', url: '/c2c/connections/conn-1/test', org: 'org-1' }]);
 
-    await act(async () => wait.resolve(answer({ status: 'success', message: 'Platform app token is valid', checkedAt: '2026-03-29T10:00:00.000Z' })));
+    await act(async () => wait.resolve(answer({ status: 'success', message: TOKEN_VALID, checkedAt: '2026-03-29T10:00:00.000Z' })));
     const result = screen.getByTestId('c2c-connection-test-conn-1');
-    expect(result.textContent).toContain('Platform app token is valid');
-    expect(result.textContent).toContain('It read no mailbox and no file.');
+    // Only the page's own sentence: the server's one claims more than was tested.
+    expect(result.textContent).not.toContain('Graph API');
+    expect(result.querySelector('.font-medium')?.textContent).toContain('It read no mailbox and no file.');
     expect(result.getAttribute('data-tone')).toBe('success');
   });
 
   it('does not draw a look at the stored status as a passed test', async () => {
     routes['GET /c2c/connections'] = () => answer({ data: [{ ...CONNECTION, authMethod: 'manual' }] });
-    routes[TEST] = () => answer({ status: 'success', message: 'Connection is active and credentials are configured', checkedAt: '2026-03-29T10:00:00.000Z' });
+    routes[TEST] = () => answer({ status: 'success', message: STATUS_ACTIVE, checkedAt: '2026-03-29T10:00:00.000Z' });
     await open();
     fireEvent.click(button('Test Head office mail'));
     const result = await screen.findByTestId('c2c-connection-test-conn-1');
-    expect(result.textContent).toContain('Breeze looked only at the stored status.');
+    expect(result.textContent).not.toContain(STATUS_ACTIVE);
+    expect(result.querySelector('.font-medium')?.textContent).toContain('Breeze looked only at the stored status.');
     expect(result.getAttribute('data-tone')).toBe('neutral');
   });
 
@@ -135,8 +150,8 @@ describe('a connection: a test that outlives its tab', () => {
     openTab('connections');
     fireEvent.click(button('Test Head office mail'));
     expect(sent()).toHaveLength(1);
-    await act(async () => wait.resolve(answer({ status: 'success', message: 'Platform app token is valid', checkedAt: null })));
-    expect(screen.getByTestId('c2c-connection-test-conn-1').textContent).toContain('Platform app token is valid');
+    await act(async () => wait.resolve(answer({ status: 'success', message: TOKEN_VALID, checkedAt: null })));
+    expect(screen.getByTestId('c2c-connection-test-conn-1').textContent).toContain('It read no mailbox');
   });
 });
 
@@ -189,6 +204,64 @@ describe('a connection: Remove', () => {
     // Nothing is left to do on a connection that is revoked.
     expect(screen.queryByRole('button', { name: 'Remove Head office mail' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Test Head office mail' })).toBeNull();
+  });
+
+  it('says that the configurations stay active, what to do with them, and that there is no way back', async () => {
+    await open();
+    fireEvent.click(button('Remove Head office mail'));
+    const text = screen.getByRole('dialog').textContent!;
+    expect(text).toContain('an active one stays active');
+    expect(text).toContain('Switch them off or delete them under "Configs"');
+    expect(text).toContain('cannot be undone');
+    expect(text).toContain('add the connection again');
+  });
+
+  it.each([
+    ['the list was read again', true],
+    ['the list could not be read again', false],
+  ])('leaves no green result of a test that was running, when %s', async (_name, readable) => {
+    const wait = deferred<Response>();
+    routes['POST /c2c/connections/conn-1/test'] = () => wait.promise;
+    routes[REMOVE] = () => answer({ deleted: true });
+    await open();
+    fireEvent.click(button('Test Head office mail'));
+    fireEvent.click(button('Remove Head office mail'));
+    routes['GET /c2c/connections'] = () => (readable ? answer({ data: [{ ...CONNECTION, status: 'revoked' }] }) : answer({ error: 'away' }, 500));
+    fireEvent.click(button('Remove', dialog()));
+    await waitFor(() => expect(reads('/c2c/connections')).toBe(2));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => wait.resolve(answer({ status: 'success', message: TOKEN_VALID, checkedAt: null })));
+    expect(screen.queryByTestId('c2c-connection-test-conn-1')).toBeNull();
+  });
+
+  it('shows no result under a connection that somebody else removed meanwhile', async () => {
+    routes['POST /c2c/connections/conn-1/test'] = () => answer({ status: 'success', message: TOKEN_VALID, checkedAt: null });
+    pendingTest = deferred<Response>();
+    routes['POST /c2c/connections/conn-2/test'] = () => pendingTest.promise;
+    routes['GET /c2c/connections'] = () => answer({ data: [CONNECTION, { ...CONNECTION, id: 'conn-2', displayName: 'Branch' }] });
+    await open();
+    fireEvent.click(button('Test Branch'));
+    fireEvent.click(button('Test Head office mail'));
+    await screen.findByTestId('c2c-connection-test-conn-1');
+    await rereadConnections([{ ...CONNECTION, status: 'revoked' }]);
+    await screen.findByText('revoked');
+    expect(screen.queryByTestId('c2c-connection-test-conn-1')).toBeNull();
+  });
+
+  it('removes the connection that the question named, also when the list was read again in another order', async () => {
+    const other = { ...CONNECTION, id: 'conn-2', displayName: 'Branch mail' };
+    routes['GET /c2c/connections'] = () => answer({ data: [other, CONNECTION] });
+    pendingTest = deferred<Response>();
+    routes['POST /c2c/connections/conn-2/test'] = () => pendingTest.promise;
+    routes[REMOVE] = () => answer({ deleted: true });
+    await open();
+    fireEvent.click(button('Test Branch mail'));
+    fireEvent.click(button('Remove Head office mail'));
+    await rereadConnections([{ ...CONNECTION, id: 'conn-3', displayName: 'New first' }, other]);
+    await screen.findByText('New first');
+    expect(screen.getByRole('dialog').textContent).toContain('Head office mail');
+    fireEvent.click(button('Remove', dialog()));
+    await waitFor(() => expect(sent().at(-1)).toEqual({ method: 'DELETE', url: '/c2c/connections/conn-1', org: 'org-1' }));
   });
 
   it('says that the uses are not known when the configurations could not be read', async () => {
@@ -269,6 +342,7 @@ describe('a configuration: create', () => {
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Files' } });
     fireEvent.change(form.getByLabelText('Connection'), { target: { value: 'conn-1' } });
     fireEvent.change(form.getByLabelText('What to back up'), { target: { value: 'onedrive' } });
+    expect(form.getByText('A new configuration is active as soon as it is created.')).toBeTruthy();
     // Only what the provider of the connection has.
     expect(form.queryByRole('option', { name: 'Gmail' })).toBeNull();
     fireEvent.change(form.getByLabelText('Schedule'), { target: { value: 'weekly' } });
@@ -315,6 +389,17 @@ describe('a configuration: create', () => {
     expect(sent()).toHaveLength(1);
   });
 
+  it('offers no connection that was removed, and reads the storage of the organization of the page', async () => {
+    routes['GET /c2c/connections'] = () => answer({ data: [CONNECTION, { ...CONNECTION, id: 'conn-2', displayName: 'Old mail', status: 'revoked' }] });
+    await open('configs');
+    fireEvent.click(button('New configuration'));
+    const names = Array.from((dialog().getByLabelText('Connection') as HTMLSelectElement).options, (option) => option.textContent);
+    expect(names).toEqual(['Choose…', 'Head office mail · Microsoft 365']);
+    const storage = fetchMock.mock.calls.filter(([url]) => String(url) === '/backup/configs');
+    expect(storage).toHaveLength(1);
+    expect(storage[0]![1]).toMatchObject({ orgIdOverride: 'org-1' });
+  });
+
   it('says why no configuration can be created without a connection', async () => {
     routes['GET /c2c/connections'] = () => answer({ data: [{ ...CONNECTION, status: 'revoked' }] });
     await open('configs');
@@ -355,14 +440,101 @@ describe('a configuration: edit', () => {
     expect(sent()[0]!.body).toEqual({ isActive: false });
   });
 
-  it('writes to the configuration that was opened, also when the list was read again', async () => {
+  describe('when the list was read again in another order', () => {
+    const second = { ...CONFIG, id: 'cfg-2', name: 'Files', backupScope: 'onedrive' };
+    /** Something is open for the second row; a request without an answer then has the list read again with another first row. */
+    const reread = async (openIt: () => void, run: () => void) => {
+      routes['GET /c2c/configs'] = () => answer({ data: [CONFIG, second] });
+      await open('configs');
+      openIt();
+      routes['GET /c2c/configs'] = () => answer({ data: [{ ...CONFIG, id: 'cfg-9', name: 'New first' }, CONFIG, second] });
+      run();
+      await screen.findByText('New first');
+    };
+    it('Edit writes to the configuration that was opened', async () => {
+      let tries = 0;
+      routes['PATCH /c2c/configs/cfg-2'] = () => ((tries += 1) === 1 ? answer(null, 504) : answer(second));
+      await reread(
+        () => {
+          fireEvent.click(button('Edit Files'));
+          fireEvent.change(dialog().getByLabelText('Name'), { target: { value: 'Drive' } });
+        },
+        () => fireEvent.click(button('Save', dialog())),
+      );
+      expect(reads('/c2c/configs')).toBe(2);
+      fireEvent.click(button('Save', dialog()));
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent().map(({ url, body }) => [url, body])).toEqual(Array(2).fill(['/c2c/configs/cfg-2', { name: 'Drive' }]));
+    });
+
+    it('Delete goes to the configuration that the question named', async () => {
+      routes['DELETE /c2c/configs/cfg-2'] = () => answer({ deleted: true });
+      // The list is read once more while the question is open.
+      const wait = deferred<Response>();
+      let lists = 0;
+      routes['GET /c2c/configs'] = () => {
+        lists += 1;
+        if (lists === 1) return answer({ data: [CONFIG, second] });
+        return wait.promise;
+      };
+      routes['DELETE /c2c/configs/cfg-1'] = () => answer(null, 504);
+      await open('configs');
+      fireEvent.click(button('Delete Nightly mail'));
+      fireEvent.click(button('Delete', dialog()));
+      await waitFor(() => expect(lists).toBe(2));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      fireEvent.click(button('Delete Files'));
+      await act(async () => wait.resolve(answer({ data: [{ ...CONFIG, id: 'cfg-9', name: 'New first' }, second, CONFIG] })));
+      expect(screen.getByText('New first')).toBeTruthy();
+      expect(screen.getByRole('dialog').textContent).toContain('Delete the configuration "Files"?');
+      fireEvent.click(button('Delete', dialog()));
+      await waitFor(() => expect(sent().at(-1)!.url).toBe('/c2c/configs/cfg-2'));
+    });
+  });
+
+  it.each([
+    ['schedule', { frequency: 'daily', time: '02:00', timezone: 'Europe/Berlin' }],
+    ['retention', { keepDays: 90, keepMonths: 12 }],
+    ['targetUsers', { group: 'all' }],
+  ])('names a stored %s that it cannot show, and does not send it', async (part, value) => {
+    routes['GET /c2c/configs'] = () => answer({ data: [{ ...CONFIG, [part]: value }] });
     routes[PATCH] = () => answer(CONFIG);
     await open('configs');
     fireEvent.click(button('Edit Nightly mail'));
-    routes['GET /c2c/configs'] = () => answer({ data: [{ ...CONFIG, id: 'cfg-9', name: 'Another' }] });
+    expect(dialog().getByTestId(`c2c-config-kept-${part}`).textContent).toContain(JSON.stringify(value));
     fireEvent.change(dialog().getByLabelText('Name'), { target: { value: 'Mail' } });
     fireEvent.click(button('Save', dialog()));
-    expect(sent()[0]!.url).toBe('/c2c/configs/cfg-1');
+    expect(sent()[0]!.body).toEqual({ name: 'Mail' });
+  });
+
+  it.each([
+    ['schedule', { cron: '0 2 * * *' }, 'Choose how often it runs.'],
+    ['retention', { keepMonths: 12 }, 'Enter the days or the versions to keep.'],
+    ['targetUsers', { group: 'all' }, 'Enter at least one address.'],
+  ])('"Set a new value" left empty for %s sends nothing, names what is missing, and can be taken back', async (part, value, message) => {
+    routes['GET /c2c/configs'] = () => answer({ data: [{ ...CONFIG, [part]: value }] });
+    routes[PATCH] = () => answer(CONFIG);
+    await open('configs');
+    fireEvent.click(button('Edit Nightly mail'));
+    fireEvent.click(button('Set a new value', dialog()));
+    fireEvent.change(dialog().getByLabelText('Name'), { target: { value: 'Mail' } });
+    fireEvent.click(button('Save', dialog()));
+    expect(sent()).toEqual([]);
+    expect(dialog().getByText(message)).toBeTruthy();
+
+    fireEvent.click(button('Keep the stored value', dialog()));
+    expect(dialog().getByTestId(`c2c-config-kept-${part}`)).toBeTruthy();
+    fireEvent.click(button('Save', dialog()));
+    expect(sent()[0]!.body).toEqual({ name: 'Mail' });
+  });
+
+  it('says in the row and in the form that the connection was removed', async () => {
+    routes['GET /c2c/connections'] = () => answer({ data: [{ ...CONNECTION, status: 'revoked' }] });
+    await open('configs');
+    const said = 'Its connection "Head office mail" was removed.';
+    expect(button('Edit Nightly mail').closest('tr')!.textContent).toContain(said);
+    fireEvent.click(button('Edit Nightly mail'));
+    expect(screen.getByRole('dialog').textContent).toContain(said);
   });
 });
 
@@ -449,5 +621,34 @@ describe('a job', () => {
     routes['GET /c2c/configs'] = () => answer({ error: 'away' }, 500);
     await open('jobs');
     expect(await screen.findByText(/name could not be read/)).toBeTruthy();
+  });
+});
+
+describe('the wizard on the page', () => {
+  const fill = () => {
+    const next = () => fireEvent.click(button('Next'));
+    fireEvent.click(button('Add Connection'));
+    fireEvent.click(screen.getByRole('button', { name: /Google/ }));
+    next();
+    for (const box of Array.from(document.querySelectorAll('.fixed input'))) fireEvent.change(box, { target: { value: 'abc' } });
+    next();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    next();
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+  };
+
+  it('keeps a wizard open that was opened after the one whose answer comes, and reads the list again', async () => {
+    const wait = deferred<Response>();
+    routes['GET /c2c/m365/config'] = () => answer({ platformAppAvailable: false });
+    routes['POST /c2c/connections'] = () => wait.promise;
+    await open();
+    fill();
+    expect(sent()).toHaveLength(1);
+    fireEvent.click(document.querySelector('.fixed .border-b button')!);
+    expect(screen.queryByText('Select your cloud provider to connect.')).toBeNull();
+    fireEvent.click(button('Add Connection'));
+    await act(async () => wait.resolve(answer({ id: 'conn-2' }, 201)));
+    expect(screen.getByRole('button', { name: /Google/ })).toBeTruthy();
+    await waitFor(() => expect(reads('/c2c/connections')).toBe(2));
   });
 });

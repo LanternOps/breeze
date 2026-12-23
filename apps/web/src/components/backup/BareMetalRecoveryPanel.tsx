@@ -150,12 +150,15 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
 
   const orgQuery = useMemo(() => (orgId ? `orgId=${encodeURIComponent(orgId)}&` : ''), [orgId]);
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Counts the loads and the created recoveries: a list read before the latest of them picks no recovery to follow.
+  const followed = useRef(0);
 
   const onUnauthorized = useCallback(() => {
     navigateTo(loginPathWithNext());
   }, []);
 
   const loadInitialData = useCallback(async () => {
+    const load = ++followed.current;
     setSnapshotsState('loading');
     try {
       const [snapshotsRes, recoveriesRes] = await Promise.all([
@@ -176,7 +179,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
         // failure reason, or just settle the timeline) even though the
         // polling effect below will never start a timer for it.
         const mostRecent = recoveries[0];
-        if (mostRecent) setActive(mostRecent);
+        if (mostRecent && load === followed.current) setActive(mostRecent);
       }
     } catch (err) {
       // Best-effort background load — the create form still renders, but the
@@ -207,20 +210,25 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       return;
     }
     stopPolling();
+    // False once another recovery is followed: a late answer of this one is not taken then.
+    let current = true;
     pollTimer.current = setInterval(() => {
       void (async () => {
         try {
           const res = await fetchWithAuth(`/backup/bmr/recoveries/${activeId}?${orgQuery.slice(0, -1)}`);
           if (!res.ok) return;
           const summary = parseRecoverySummary(await res.json().catch(() => null));
-          if (summary) setActive(summary);
+          if (summary && current) setActive(summary);
         } catch {
           // A transient poll failure just leaves the current status showing
           // until the next tick — no need to surface a toast for this.
         }
       })();
     }, POLL_INTERVAL_MS);
-    return stopPolling;
+    return () => {
+      current = false;
+      stopPolling();
+    };
   }, [activeId, activeStatus, orgQuery, stopPolling]);
 
   useEffect(() => stopPolling, [stopPolling]);
@@ -261,6 +269,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       }));
       if (!outcome.confirmed) return false;
       const result = outcome.value;
+      followed.current += 1;
       setCreated(result);
       setActive(result);
       return true;

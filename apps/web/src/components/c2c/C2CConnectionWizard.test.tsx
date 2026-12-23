@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
@@ -98,8 +98,8 @@ describe('C2CConnectionWizard: Save', () => {
   const posts = () => fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST');
   const toSave = async () => {
     const onComplete = vi.fn();
-    const onUnknown = vi.fn();
-    render(<C2CConnectionWizard orgId="org-1" onClose={vi.fn()} onComplete={onComplete} onUnknown={onUnknown} />);
+    const onReload = vi.fn();
+    render(<C2CConnectionWizard orgId="org-1" onClose={vi.fn()} onComplete={onComplete} onReload={onReload} />);
     const next = () => fireEvent.click(screen.getByRole('button', { name: /Next/ }));
     fireEvent.click(screen.getByRole('button', { name: /Google/ }));
     next();
@@ -110,7 +110,7 @@ describe('C2CConnectionWizard: Save', () => {
     const button = screen.getByRole('button', { name: /Save/ });
     fireEvent.click(button);
     fireEvent.click(button);
-    return { onComplete, onUnknown };
+    return { onComplete, onReload };
   };
   beforeEach(() => {
     vi.clearAllMocks();
@@ -128,19 +128,140 @@ describe('C2CConnectionWizard: Save', () => {
 
   it('shows the message of the server after a refusal', async () => {
     save = async () => reply({ error: 'The secret is too short' }, 400);
-    const { onComplete, onUnknown } = await toSave();
+    const { onComplete, onReload } = await toSave();
     expect(await screen.findByText('The secret is too short')).toBeTruthy();
     expect(onComplete).not.toHaveBeenCalled();
-    expect(onUnknown).not.toHaveBeenCalled();
+    expect(onReload).not.toHaveBeenCalled();
   });
 
   it('says that the result is not known when no answer came, and has the list read again', async () => {
     save = () => Promise.reject(new TypeError('Failed to fetch'));
-    const { onComplete, onUnknown } = await toSave();
+    const { onComplete, onReload } = await toSave();
     expect(await screen.findByText(/is not known/)).toBeTruthy();
     expect(screen.queryByText('Failed to fetch')).toBeNull();
-    expect(onUnknown).toHaveBeenCalledTimes(1);
+    expect(onReload).toHaveBeenCalledTimes(1);
     expect(onComplete).not.toHaveBeenCalled();
     expect(posts()).toHaveLength(1);
+  });
+});
+
+describe('C2CConnectionWizard: what is sent, and answers that come late', () => {
+  const reply = (body: unknown, status = 200) =>
+    ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(body) }) as unknown as Response;
+  const next = () => fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+  const pick = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+  const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).startsWith(part));
+  let platform: boolean;
+  let post: () => Promise<Response>;
+  let consent: () => Promise<Response>;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
+    platform = false;
+    post = async () => reply({ id: 'c' }, 201);
+    consent = async () => reply({ error: 'no consent today' }, 400);
+    fetchMock.mockImplementation((input, options) => {
+      if (options?.method === 'POST') return post();
+      return String(input).startsWith('/c2c/m365/consent-url') ? consent() : Promise.resolve(reply({ platformAppAvailable: platform }));
+    });
+  });
+  const draw = () => {
+    const props = { onClose: vi.fn(), onComplete: vi.fn(), onReload: vi.fn() };
+    return { ...props, ...render(<C2CConnectionWizard orgId="org-1" {...props} />) };
+  };
+  const credentials = () => {
+    fireEvent.change(screen.getByPlaceholderText('Application (client) ID'), { target: { value: 'app' } });
+    fireEvent.change(document.querySelector('input[type="password"]')!, { target: { value: 'pw' } });
+  };
+  const toGrant = async () => {
+    platform = true;
+    const drawn = draw();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await act(async () => {});
+    pick(/Microsoft 365/);
+    next();
+    fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    next();
+    pick(/Grant Access with Microsoft/);
+    return drawn;
+  };
+
+  it('sends nothing of one provider for the other, and goes to the organization of the page', async () => {
+    draw();
+    pick(/Microsoft 365/);
+    next();
+    credentials();
+    fireEvent.change(screen.getByPlaceholderText(/^xxxxxxxx-/), { target: { value: 'tenant-1' } });
+    next();
+    fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    for (let i = 0; i < 2; i += 1) pick(/Back/);
+    pick(/Google/);
+    next();
+    // The application and its secret belong to the other provider too.
+    expect((screen.getByPlaceholderText('Application (client) ID') as HTMLInputElement).value).toBe('');
+    credentials();
+    next();
+    expect(screen.getAllByRole('checkbox').every((box) => !(box as HTMLInputElement).checked)).toBe(true);
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    next();
+    pick(/Save/);
+    await waitFor(() => expect(calls('/c2c/connections')).toHaveLength(1));
+    const [, options] = calls('/c2c/connections')[0]!;
+    expect(options).toMatchObject({ method: 'POST', orgIdOverride: 'org-1' });
+    expect(JSON.parse(String(options!.body))).toEqual({
+      provider: 'google_workspace', displayName: 'Google Workspace', clientId: 'app', clientSecret: 'pw', scopes: 'gmail', authMethod: 'manual',
+    });
+  });
+
+  it('keeps what was entered when the same provider is pressed again', () => {
+    draw();
+    pick(/Google/);
+    next();
+    credentials();
+    pick(/Back/);
+    pick(/Google/);
+    next();
+    expect((screen.getByPlaceholderText('Application (client) ID') as HTMLInputElement).value).toBe('app');
+  });
+
+  it('asks for the consent link in the organization of the page', async () => {
+    await toGrant();
+    expect(await screen.findByText('no consent today')).toBeTruthy();
+    expect(calls('/c2c/m365/consent-url')).toHaveLength(1);
+    expect(calls('/c2c/m365/consent-url')[0]![1]).toMatchObject({ orgIdOverride: 'org-1' });
+  });
+
+  it.each([
+    ['leads away while the wizard is open', false, '#to-microsoft'],
+    ['does not lead away once the wizard was closed', true, ''],
+  ])('a consent link %s', async (_name, closed, hash) => {
+    window.location.hash = '';
+    let resolve!: (r: Response) => void;
+    consent = () => new Promise((r) => { resolve = r; });
+    const { unmount } = await toGrant();
+    if (closed) unmount();
+    await act(async () => resolve(reply({ url: '#to-microsoft' })));
+    expect(window.location.hash).toBe(hash);
+    window.location.hash = '';
+  });
+
+  it.each([
+    ['saved', () => reply({ id: 'c' }, 201)],
+    ['unknown', () => reply(null, 504)],
+  ])('an answer (%s) after the wizard was closed only has the list read again', async (_name, late) => {
+    let resolve!: (r: Response) => void;
+    post = () => new Promise((r) => { resolve = r; });
+    const { unmount, onComplete, onReload } = draw();
+    pick(/Google/);
+    next();
+    credentials();
+    next();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    next();
+    pick(/Save/);
+    unmount();
+    await act(async () => resolve(late()));
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onReload).toHaveBeenCalledTimes(1);
   });
 });

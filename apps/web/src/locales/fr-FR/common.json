@@ -1806,7 +1806,7 @@
           "connections": "Aucune connexion configurée pour l’instant. Cliquez sur « Ajouter une connexion » pour commencer.",
           "configs": "Pas encore de configurations de sauvegarde. Ajoutez d’abord une connexion, puis configurez les sauvegardes.",
           "jobs": "Aucun job de synchronisation n’a encore été exécuté.",
-          "items": "Aucun élément trouvé. Faites une synchronisation pour remplir les éléments de sauvegarde."
+          "items": "Aucun élément trouvé. Les éléments apparaissent ici dès qu’une sauvegarde cloud a été effectuée."
         },
         "jobsLimit": "Cette liste affiche au maximum les {{limit}} tâches les plus récentes. Il peut en exister de plus anciennes.",
         "jobNames": {
@@ -1835,11 +1835,11 @@
           "checkedAt": "Vérifié : {{time}}",
           "removeName": "Supprimer {{name}}",
           "removeTitle": "Supprimer la connexion « {{name}} » ?",
-          "removeMessage": "Breeze marque la connexion comme révoquée. Elle reste dans cette liste. Breeze ne retire pas l’accès auprès du fournisseur.",
-          "uses": "Ces configurations l’utilisent. Elles ne sont ni modifiées ni supprimées :",
+          "removeMessage": "Breeze marque la connexion comme révoquée. Elle reste dans cette liste. Breeze ne retire pas l’accès auprès du fournisseur. Cette suppression est irréversible : pour l’utiliser à nouveau, vous devez ajouter la connexion une nouvelle fois.",
+          "uses": "Ces configurations l’utilisent. Elles ne sont ni modifiées ni supprimées : une configuration active reste active. Désactivez-les ou supprimez-les dans « {{tab}} » :",
           "usesNone": "Aucune configuration ne l’utilise.",
           "usesLoading": "Lecture des configurations qui l’utilisent…",
-          "usesUnknown": "On ignore quelles configurations l’utilisent, car les configurations n’ont pas pu être lues. Aucune n’est modifiée ni supprimée.",
+          "usesUnknown": "On ignore quelles configurations l’utilisent, car les configurations n’ont pas pu être lues. Aucune n’est modifiée ni supprimée : une configuration active reste active. Désactivez-les ou supprimez-les dans « {{tab}} ».",
           "removed": "La connexion « {{name}} » est marquée comme révoquée",
           "removeFailed": "La connexion « {{name}} » n’a pas pu être supprimée",
           "removeUnknown": "Aucune réponse n’est parvenue pour « {{name}} ». On ignore si la connexion a été supprimée ; la liste est relue."
@@ -1850,6 +1850,7 @@
           "new": "Nouvelle configuration",
           "needsConnection": "Ajoutez d’abord une connexion : une configuration en nécessite une qui n’est pas révoquée.",
           "connectionsUnread": "Les connexions n’ont pas pu être lues ; aucune configuration ne peut être créée pour le moment.",
+          "connectionRemoved": "Sa connexion « {{name}} » a été supprimée. Désactivez la configuration ou supprimez-la.",
           "editName": "Modifier {{name}}",
           "deleteName": "Supprimer {{name}}",
           "deleteTitle": "Supprimer la configuration « {{name}} » ?",
@@ -1897,6 +1898,7 @@
           "retention": "Rétention"
         },
         "usersHint": "Une adresse e-mail complète par ligne.",
+        "activeAtOnce": "Une nouvelle configuration est active dès qu’elle est créée.",
         "storage": "Stockage",
         "storageUnread": "La liste des stockages n’a pas pu être lue.",
         "storedKept": "Le choix enregistré est conservé.",
@@ -1920,14 +1922,17 @@
         "keepVersions": "Versions à conserver",
         "keptValue": "Le formulaire ne peut pas afficher la valeur enregistrée. Elle est conservée à l’enregistrement :",
         "setNew": "Définir une nouvelle valeur",
+        "keepStored": "Garder la valeur enregistrée",
         "problems": {
           "name": "Saisissez un nom de 200 caractères au maximum.",
           "connectionId": "Choisissez une connexion.",
           "backupScope": "Choisissez les éléments à sauvegarder.",
           "targetUsers": "« {{value}} » n’est pas une adresse e-mail complète.",
+          "noUsers": "Saisissez au moins une adresse.",
           "frequency": "Choisissez la fréquence d’exécution.",
           "time": "Saisissez une heure.",
           "dayOfWeek": "Choisissez un jour.",
+          "retention": "Saisissez les jours ou les versions à conserver.",
           "wholeNumber": "Saisissez un nombre entier de 1 à {{max}} ou laissez le champ vide."
         },
         "saved": "La configuration « {{name}} » a été enregistrée",
@@ -1978,7 +1983,7 @@
         "switchToGrantAccess": "Passer à l’octroi d’accès en un clic (recommandé)",
         "platformCheckFailed": "Impossible de vérifier si l’accès à Microsoft 365 en un clic est disponible.",
         "enterCredentials": "Saisissez vos identifiants de l’application {{provider}}.",
-        "tenantId": "Locataire ID",
+        "tenantId": "ID du locataire",
         "clientId": "ID client",
         "clientIdPlaceholder": "ID d’application (client)",
         "clientSecret": "Secret client",
@@ -1990,7 +1995,7 @@
           "displayName": "Nom affiché :",
           "scopes": "Lunettes :",
           "auth": "Authentification :",
-          "tenantId": "Locataire ID :"
+          "tenantId": "ID du locataire :"
         },
         "platformAppConsent": "Application plateforme (consentement en un clic)",
         "redirectingToMicrosoft": "Redirection vers Microsoft...",
@@ -2000,8 +2005,7 @@
       },
       "C2CRestoreDialog": {
         "errors": {
-          "loadBackupItems": "Impossible de charger les éléments de sauvegarde",
-          "loadRestoreTargets": "Impossible de charger les cibles de restauration"
+          "loadBackupItems": "Impossible de charger les éléments de sauvegarde"
         },
         "title": "Parcourir les éléments cloud",
         "description": "La restauration n’est pas encore disponible. Vous pouvez rechercher et consulter les éléments sauvegardés.",
@@ -2027,16 +2031,7 @@
         },
         "emptySearch": "Aucun élément de sauvegarde ne correspondait à la recherche actuelle.",
         "untitledItem": "élément sans titre",
-        "restoreTarget": "Cible de restauration",
-        "restoreOriginalTenant": "Restaurer dans le tenant d’origine",
-        "restoreOriginalDescription": "Utilisez la connexion source qui protégeait à l’origine les éléments.",
-        "restoreAnotherConnection": "Restaurer vers une autre connexion",
-        "restoreAnotherDescription": "Redirigez les éléments sélectionnés vers une autre cible active cloud.",
-        "targetConnection": "Connexion cible",
-        "selectConnection": "Sélectionnez une connexion",
         "selectedItems": "Éléments sélectionnés",
-        "originalConnection": "Connexion d’origine",
-        "selectTarget": "Sélectionnez une cible",
         "noUser": "Aucun utilisateur"
       }
     },

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import MssqlDashboard from './MssqlDashboard';
@@ -209,7 +209,7 @@ describe('MssqlDashboard', () => {
         }),
       })
     ));
-    expect(await screen.findByText('Backup started for AppDb.')).toBeTruthy();
+    expect(await screen.findByText('Backup started for AppDb (MSSQLSERVER, Server 01).')).toBeTruthy();
   });
 
   describe('Discover in the header (F31)', () => {
@@ -337,6 +337,113 @@ describe('MssqlDashboard', () => {
       fireEvent.click(button());
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The SQL Browser service is off' })));
       expect(screen.queryByTestId('mssql-discovery-result')).toBeNull();
+    });
+  });
+
+  describe('Backup Now and the devices of the rows', () => {
+    const two = [
+      mockInstances[0]!,
+      { ...mockInstances[0]!, id: 'instance-2', deviceId: 'device-2' },
+      { ...mockInstances[0]!, id: 'instance-3', deviceId: 'device-3-long-id' },
+    ];
+    let backup: () => Promise<Response>;
+    let discover: () => Promise<Response>;
+    let instances: () => Promise<Response>;
+    const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(part));
+    beforeEach(() => {
+      backup = async () => makeJsonResponse({ data: { backupJobId: 'job-1', status: 'running' } }, true, 202);
+      discover = async () => makeJsonResponse({ data: [{}], discovery: { outcome: 'stored', found: 1 } });
+      instances = async () => makeJsonResponse({ data: two });
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/mssql/backup') return backup();
+        if (url.includes('/discover/')) return discover();
+        if (url === '/backup/mssql/instances') return instances();
+        if (url === '/backup/mssql/discovery-targets') {
+          return makeJsonResponse({ data: [{ id: 'device-1', displayName: 'Server 01', eligible: true }, { id: 'device-2', hostname: 'srv02', eligible: true }] });
+        }
+        return makeJsonResponse({ data: [] });
+      });
+    });
+    const press = async (row = 0) => {
+      await screen.findAllByText('MSSQLSERVER');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Expand' })[row]!);
+      const button = screen.getByRole('button', { name: /Backup Now/ });
+      fireEvent.click(button);
+      fireEvent.click(button);
+    };
+
+    it('names the device in every row, also one that is no longer a discovery target', async () => {
+      render(<MssqlDashboard orgId="org-1" />);
+      await screen.findAllByText('MSSQLSERVER');
+      const links = screen.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]);
+      expect(links).toEqual([
+        ['Server 01', '/devices/device-1'],
+        ['srv02', '/devices/device-2'],
+        ['Device device-3', '/devices/device-3-long-id'],
+      ]);
+    });
+
+    it('sends one request for two presses, to the device of the row, in the organization of the page', async () => {
+      render(<MssqlDashboard orgId="org-1" />);
+      await press(1);
+      expect(await screen.findByTestId('mssql-backup-result')).toHaveTextContent('Backup started for AppDb (MSSQLSERVER, srv02).');
+      expect(calls('/mssql/backup')).toHaveLength(1);
+      const [, init] = calls('/mssql/backup')[0]!;
+      expect(init).toMatchObject({ method: 'POST', orgIdOverride: 'org-1' });
+      expect(JSON.parse(String(init!.body))).toMatchObject({ deviceId: 'device-2' });
+    });
+
+    it('keeps a refusal readable when a discovery that was running ends', async () => {
+      let end!: (r: Response) => void;
+      discover = () => new Promise((resolve) => { end = resolve; });
+      backup = async () => makeJsonResponse({ error: 'The backup helper must be updated' }, false, 409);
+      render(<MssqlDashboard orgId="org-1" />);
+      await screen.findAllByText('MSSQLSERVER');
+      fireEvent.click(screen.getByRole('button', { name: 'Discover instances' }));
+      await press();
+      const said = await screen.findByTestId('mssql-backup-result');
+      expect(said).toHaveTextContent('AppDb (MSSQLSERVER, Server 01): The backup helper must be updated');
+      expect(said).toHaveAttribute('data-tone', 'error');
+      await act(async () => end(makeJsonResponse({ data: [{}], discovery: { outcome: 'stored', found: 1 } })));
+      await screen.findByTestId('mssql-discovery-result');
+      expect(screen.getByTestId('mssql-backup-result')).toHaveTextContent('The backup helper must be updated');
+    });
+
+    it.each([
+      ['a lost connection', async () => { throw new TypeError('Failed to fetch'); }],
+      ['a 504', async () => makeJsonResponse(null, false, 504)],
+    ])('says that the result is not known after %s, reads the list again and does not repeat', async (_name, answer) => {
+      backup = answer as () => Promise<Response>;
+      render(<MssqlDashboard orgId="org-1" />);
+      await press();
+      const said = await screen.findByTestId('mssql-backup-result');
+      expect(said).toHaveTextContent('is not known');
+      expect(said).toHaveTextContent('was read again');
+      expect(said).not.toHaveTextContent(/failed/i);
+      expect(said).toHaveAttribute('data-tone', 'warning');
+      expect(calls('/mssql/instances')).toHaveLength(2);
+      expect(calls('/mssql/backup')).toHaveLength(1);
+    });
+
+    it('says so when the list could not be read again, also without any row left', async () => {
+      backup = async () => { instances = async () => makeJsonResponse({ error: 'x' }, false, 500); throw new TypeError('Failed to fetch'); };
+      render(<MssqlDashboard orgId="org-1" />);
+      await press();
+      expect(await screen.findByTestId('mssql-backup-result')).toHaveTextContent('could not be read again');
+    });
+
+    it('never lets an older answer of the list replace a newer one', async () => {
+      const waits: ((r: Response) => void)[] = [];
+      render(<MssqlDashboard orgId="org-1" />);
+      await screen.findAllByText('MSSQLSERVER');
+      instances = () => new Promise((resolve) => { waits.push(resolve); });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await act(async () => waits[1]!(makeJsonResponse({ data: [{ ...two[0], instanceName: 'NEWER' }] })));
+      await act(async () => waits[0]!(makeJsonResponse({ data: [{ ...two[0], instanceName: 'OLDER' }] })));
+      expect(screen.getByText('NEWER')).toBeTruthy();
+      expect(screen.queryByText('OLDER')).toBeNull();
     });
   });
 });

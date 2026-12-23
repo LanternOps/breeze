@@ -1,10 +1,7 @@
-import { useMemo, useState } from 'react';
 import {
-  Cloud,
   Loader2,
   RefreshCw,
   Search,
-  Server,
   Undo2,
   X,
 } from 'lucide-react';
@@ -16,13 +13,11 @@ import FeatureGate from '../shared/FeatureGate';
 import { formatNumber } from '@/lib/i18n/format';
 import { ListPager } from '../shared/list/ListPager';
 import { useListSelection } from '../shared/list/useListSelection';
-import ReadFailed from '../shared/ReadFailed';
 import { MissingValue } from '../shared/states';
-import { DateCell, formatBytes, useProviderLabel } from './c2cCells';
-import type { C2CConnection, C2CItem } from './c2cTypes';
+import { DateCell, formatBytes } from './c2cCells';
+import type { C2CItem } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';
 import { useC2cItems } from './useC2cItems';
-import { useKeptList } from './useKeptList';
 
 type C2CRestoreDialogProps = {
   /** The organization the page showed when it opened this dialog. */
@@ -45,23 +40,13 @@ function C2CRestoreDialogBody({
   onClose,
 }: C2CRestoreDialogProps) {
   const { t } = useTranslation('common');
-  const providerLabel = useProviderLabel();
   const items = useC2cItems((query, signal) =>
     fetchWithAuth(`/c2c/items?${query}`, { orgIdOverride: orgId, signal }));
-  const connections = useKeptList<C2CConnection>('connections', (signal) =>
-    fetchWithAuth('/c2c/connections', { orgIdOverride: orgId, signal }));
   // One key: a selection outlives other filters and pages, until Reset.
   const selection = useListSelection<C2CItem, never>({ getRowId: (item) => item.id, resetKey: orgId });
   const { selectedCount, clear: clearSelection } = selection;
-  const [targetMode, setTargetMode] = useState<'original' | 'alternate'>('original');
-  const [targetConnectionId, setTargetConnectionId] = useState('');
-
   const selectedItems = Array.from(selection.tickedRows().values(), (ticked) => ticked.row);
 
-  const availableTargets = useMemo(
-    () => (connections.rows ?? []).filter((connection) => connection.status === 'active'),
-    [connections.rows]
-  );
   const itemTypeLabel = (type: string) => {
     const key = `longTail.c2c.C2CRestoreDialog.itemTypes.${type}`;
     const label = t(/* i18n-dynamic */ key);
@@ -257,101 +242,21 @@ function C2CRestoreDialogBody({
           </KeptListRegion>
         </section>
 
-        <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-          <div className="space-y-3 rounded-lg border p-4">
-            <div className="flex items-center gap-2 text-sm font-medium text-primary">
-              <Server className="h-4 w-4" />
-              {t('longTail.c2c.C2CRestoreDialog.restoreTarget')}
-            </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setTargetMode('original')}
-                className={cn(
-                  'rounded-lg border p-4 text-left transition-colors',
-                  targetMode === 'original' ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
-                )}
-              >
-                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                  <Undo2 className="h-4 w-4 text-primary" />
-                  {t('longTail.c2c.C2CRestoreDialog.restoreOriginalTenant')}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t('longTail.c2c.C2CRestoreDialog.restoreOriginalDescription')}
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTargetMode('alternate')}
-                className={cn(
-                  'rounded-lg border p-4 text-left transition-colors',
-                  targetMode === 'alternate' ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
-                )}
-              >
-                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                  <Cloud className="h-4 w-4 text-primary" />
-                  {t('longTail.c2c.C2CRestoreDialog.restoreAnotherConnection')}
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t('longTail.c2c.C2CRestoreDialog.restoreAnotherDescription')}
-                </p>
-              </button>
-            </div>
-            {targetMode === 'alternate' && (
-              <div>
-                <label htmlFor="restore-target" className="mb-1 block text-xs font-medium text-muted-foreground">
-                  {t('longTail.c2c.C2CRestoreDialog.targetConnection')}
-                </label>
-                <select
-                  id="restore-target"
-                  value={targetConnectionId}
-                  onChange={(event) => setTargetConnectionId(event.target.value)}
-                  disabled={connections.rows === null}
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                >
-                  <option value="">{t('longTail.c2c.C2CRestoreDialog.selectConnection')}</option>
-                  {availableTargets.map((connection) => (
-                    <option key={connection.id} value={connection.id}>
-                      {connection.displayName} · {providerLabel(connection.provider)}
-                    </option>
-                  ))}
-                </select>
-                {connections.error && (
-                  <ReadFailed
-                    message={t('longTail.c2c.C2CRestoreDialog.errors.loadRestoreTargets')}
-                    onRetry={connections.reload}
-                    retrying={connections.loading}
-                    testId="c2c-restore-targets-error"
-                  />
-                )}
-              </div>
-            )}
+        <section className="space-y-3 rounded-lg border bg-muted/20 p-4">
+          <div className="flex items-center gap-2 text-sm font-medium text-primary">
+            {t('longTail.c2c.C2CRestoreDialog.selectedItems')}
           </div>
-
-          <div className="space-y-3 rounded-lg border bg-muted/20 p-4">
-            <div className="flex items-center gap-2 text-sm font-medium text-primary">
-              {t('longTail.c2c.C2CRestoreDialog.selectedItems')}
-            </div>
-            <div className="rounded-md border bg-background px-3 py-2">
-              <p className="text-lg font-semibold text-foreground">{selectedCount}</p>
-            </div>
-            <div className="rounded-md border bg-background px-3 py-2">
-              <p className="text-xs text-muted-foreground">{t('longTail.c2c.C2CRestoreDialog.restoreTarget')}</p>
-              <p className="mt-1 text-sm font-medium text-foreground">
-                {targetMode === 'original'
-                  ? t('longTail.c2c.C2CRestoreDialog.originalConnection')
-                  : availableTargets.find((connection) => connection.id === targetConnectionId)?.displayName ?? t('longTail.c2c.C2CRestoreDialog.selectTarget')}
-              </p>
-            </div>
-            <div className="space-y-3" data-testid="c2c-restore-selection">
-              {selectedItems.slice(0, 3).map((item) => (
-                <div key={item.id} className="rounded-md bg-background px-3 py-2 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">{item.subjectOrName ?? t('longTail.c2c.C2CRestoreDialog.untitledItem')}</span>
-                  {' · '}
-                  {item.userEmail ?? t('longTail.c2c.C2CRestoreDialog.noUser')}
-                </div>
-              ))}
-            </div>
+          <div className="rounded-md border bg-background px-3 py-2">
+            <p className="text-lg font-semibold text-foreground">{selectedCount}</p>
+          </div>
+          <div className="space-y-3" data-testid="c2c-restore-selection">
+            {selectedItems.slice(0, 3).map((item) => (
+              <div key={item.id} className="rounded-md bg-background px-3 py-2 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">{item.subjectOrName ?? t('longTail.c2c.C2CRestoreDialog.untitledItem')}</span>
+                {' · '}
+                {item.userEmail ?? t('longTail.c2c.C2CRestoreDialog.noUser')}
+              </div>
+            ))}
           </div>
         </section>
       </div>

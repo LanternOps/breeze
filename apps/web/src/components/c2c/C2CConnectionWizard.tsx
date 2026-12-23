@@ -12,8 +12,8 @@ interface C2CConnectionWizardProps {
   orgId: string;
   onClose: () => void;
   onComplete: () => void;
-  /** No answer says whether the connection was saved: the list must be read again. */
-  onUnknown?: () => void;
+  /** The list must be read again: whether the connection was saved is not known, or the answer came after the wizard was closed. */
+  onReload?: () => void;
 }
 
 type Provider = 'microsoft_365' | 'google_workspace';
@@ -44,7 +44,7 @@ export default function C2CConnectionWizard(props: C2CConnectionWizardProps) {
   );
 }
 
-function C2CConnectionWizardBody({ orgId, onClose, onComplete, onUnknown }: C2CConnectionWizardProps) {
+function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CConnectionWizardProps) {
   const { t } = useTranslation('common');
   const [step, setStep] = useState<Step>(1);
   const [provider, setProvider] = useState<Provider | null>(null);
@@ -61,6 +61,26 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onUnknown }: C2CC
   const [saveError, setSaveError] = useState<string>();
   const [showManualFallback, setShowManualFallback] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
+
+  // False once the wizard was closed: an answer that comes later belongs to no wizard on the page.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // What was entered for one provider means nothing to the other.
+  const chooseProvider = (next: Provider, name: string) => {
+    if (next === provider) return;
+    setProvider(next);
+    setDisplayName(name);
+    setTenantId('');
+    setClientId('');
+    setClientSecret('');
+    setSelectedScopes([]);
+  };
 
   // Check if platform multi-tenant app is available. A check that failed is not
   // "not available": it is said, and can be repeated.
@@ -120,6 +140,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onUnknown }: C2CC
       }
 
       const data = await res.json();
+      if (!mounted.current) return;
       if (data?.url) {
         window.location.href = data.url;
       } else {
@@ -155,15 +176,19 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onUnknown }: C2CC
       errorFallback: t('longTail.c2c.C2CConnectionWizard.errors.saveConnection'),
       unknownMessage: t('longTail.c2c.C2CConnectionWizard.errors.saveUnknown'),
     });
+    if (!mounted.current) {
+      if (outcome.kind === 'done' || outcome.kind === 'unknown') onReload?.();
+      return;
+    }
     inFlight.current = false;
     setSaving(false);
     if (outcome.kind === 'done') onComplete();
     else if (outcome.kind === 'refused') setSaveError(outcome.message);
     else if (outcome.kind === 'unknown') {
       setSaveError(t('longTail.c2c.C2CConnectionWizard.errors.saveUnknown'));
-      onUnknown?.();
+      onReload?.();
     }
-  }, [orgId, provider, displayName, tenantId, clientId, clientSecret, selectedScopes, onComplete, onUnknown, t]);
+  }, [orgId, provider, displayName, tenantId, clientId, clientSecret, selectedScopes, onComplete, onReload, t]);
 
   // For platform auth mode, steps 2+3 are merged: credentials/scopes in one step
   const isPlatformMode = provider === 'microsoft_365' && platformAppAvailable && authMode === 'platform';
@@ -238,7 +263,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onUnknown }: C2CC
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => { setProvider('microsoft_365'); setDisplayName('Microsoft 365'); }}
+                  onClick={() => chooseProvider('microsoft_365', 'Microsoft 365')}
                   className={cn(
                     'flex flex-col items-center gap-2 rounded-lg border p-6 transition-colors',
                     provider === 'microsoft_365' ? 'border-primary bg-primary/5' : 'hover:bg-muted'
@@ -251,7 +276,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onUnknown }: C2CC
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setProvider('google_workspace'); setDisplayName('Google Workspace'); }}
+                  onClick={() => chooseProvider('google_workspace', 'Google Workspace')}
                   className={cn(
                     'flex flex-col items-center gap-2 rounded-lg border p-6 transition-colors',
                     provider === 'google_workspace' ? 'border-primary bg-primary/5' : 'hover:bg-muted'

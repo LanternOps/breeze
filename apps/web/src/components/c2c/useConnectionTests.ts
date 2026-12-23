@@ -21,6 +21,7 @@ export interface ConnectionTests {
   running: ReadonlySet<string>;
   results: Record<string, TestResult>;
   run(connection: C2CConnection): Promise<void>;
+  /** Drops the result; a test that still runs will not show one. */
   forget(id: string): void;
 }
 
@@ -35,7 +36,7 @@ export function useConnectionTests(
 ): ConnectionTests {
   const { t } = useTranslation('common');
   // Read at the press: a second press comes before the next render.
-  const inTest = useRef(new Set<string>());
+  const inTest = useRef(new Map<string, symbol>());
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const [results, setResults] = useState<Record<string, TestResult>>({});
   const setResult = (id: string, result: TestResult | null) =>
@@ -44,16 +45,19 @@ export function useConnectionTests(
   const run = async (connection: C2CConnection) => {
     const { id, displayName: name } = connection;
     if (inTest.current.has(id)) return;
-    inTest.current.add(id);
-    setRunning(new Set(inTest.current));
+    const token = Symbol(id);
+    inTest.current.set(id, token);
+    setRunning(new Set(inTest.current.keys()));
     setResult(id, null);
     const outcome = await runC2cAction<TestAnswer>({
       request: () => request(id),
       errorFallback: t('longTail.c2c.C2CDashboard.connectionActions.testFailed', { name }),
       unknownMessage: t('longTail.c2c.C2CDashboard.connectionActions.testUnknown', { name }),
     });
+    // Forgotten meanwhile.
+    if (inTest.current.get(id) !== token) return;
     inTest.current.delete(id);
-    setRunning(new Set(inTest.current));
+    setRunning(new Set(inTest.current.keys()));
     if (outcome.kind === 'done') {
       const { status, message, checkedAt } = outcome.data;
       const askedForToken = connection.authMethod === 'platform_app' && !!connection.tenantId;
@@ -66,5 +70,11 @@ export function useConnectionTests(
     } else if (outcome.kind !== 'signedOut') onNoResult();
   };
 
-  return { running, results, run, forget: (id) => setResult(id, null) };
+  const forget = (id: string) => {
+    inTest.current.delete(id);
+    setRunning(new Set(inTest.current.keys()));
+    setResult(id, null);
+  };
+
+  return { running, results, run, forget };
 }

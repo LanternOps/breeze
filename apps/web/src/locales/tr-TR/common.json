@@ -1806,7 +1806,7 @@
           "connections": "Henüz yapılandırılmış bağlantı yok. Başlamak için \"Bağlantı Ekle\"yi tıklayın.",
           "configs": "Henüz yedekleme yapılandırması yok. Önce bir bağlantı ekleyin, ardından yedeklemeleri yapılandırın.",
           "jobs": "Henüz hiçbir senkronizasyon işi çalıştırılmadı.",
-          "items": "Hiçbir öğe bulunamadı. Yedekleme öğelerini doldurmak için bir senkronizasyon çalıştırın."
+          "items": "Öğe bulunamadı. Bir bulut yedeklemesi çalıştıktan sonra öğeler burada görünür."
         },
         "jobsLimit": "Bu liste en fazla en yeni {{limit}} işi gösterir. Daha eskileri olabilir.",
         "jobNames": {
@@ -1835,11 +1835,11 @@
           "checkedAt": "Denetlendi: {{time}}",
           "removeName": "{{name}} bağlantısını kaldır",
           "removeTitle": "\"{{name}}\" bağlantısı kaldırılsın mı?",
-          "removeMessage": "Breeze bağlantıyı iptal edildi olarak işaretler. Bağlantı bu listede kalır. Breeze sağlayıcıdaki erişimi geri almaz.",
-          "uses": "Bu yapılandırmalar onu kullanıyor. Değiştirilmez ve silinmezler:",
+          "removeMessage": "Breeze bağlantıyı iptal edildi olarak işaretler. Bağlantı bu listede kalır. Breeze sağlayıcıdaki erişimi geri almaz. Kaldırma işlemi geri alınamaz: yeniden kullanmak için bağlantıyı tekrar eklemeniz gerekir.",
+          "uses": "Bu yapılandırmalar onu kullanıyor. Değiştirilmez ve silinmezler: etkin olan etkin kalır. Onları \"{{tab}}\" altında kapatın veya silin:",
           "usesNone": "Hiçbir yapılandırma onu kullanmıyor.",
           "usesLoading": "Onu kullanan yapılandırmalar okunuyor…",
-          "usesUnknown": "Yapılandırmalar okunamadığı için hangilerinin onu kullandığı bilinmiyor. Hiçbiri değiştirilmez veya silinmez.",
+          "usesUnknown": "Yapılandırmalar okunamadığı için hangilerinin onu kullandığı bilinmiyor. Hiçbiri değiştirilmez veya silinmez: etkin olan etkin kalır. Onları \"{{tab}}\" altında kapatın veya silin.",
           "removed": "\"{{name}}\" bağlantısı iptal edildi olarak işaretlendi",
           "removeFailed": "\"{{name}}\" bağlantısı kaldırılamadı",
           "removeUnknown": "\"{{name}}\" için yanıt gelmedi. Bağlantının kaldırılıp kaldırılmadığı bilinmiyor; liste yeniden okunuyor."
@@ -1850,6 +1850,7 @@
           "new": "Yeni yapılandırma",
           "needsConnection": "Önce bir bağlantı ekleyin: yapılandırma için iptal edilmemiş bir bağlantı gerekir.",
           "connectionsUnread": "Bağlantılar okunamadığı için şu anda yapılandırma oluşturulamıyor.",
+          "connectionRemoved": "Bağlantısı \"{{name}}\" kaldırıldı. Yapılandırmayı kapatın veya silin.",
           "editName": "{{name}} yapılandırmasını düzenle",
           "deleteName": "{{name}} yapılandırmasını sil",
           "deleteTitle": "\"{{name}}\" yapılandırması silinsin mi?",
@@ -1897,6 +1898,7 @@
           "retention": "Saklama"
         },
         "usersHint": "Her satıra bir tam e-posta adresi.",
+        "activeAtOnce": "Yeni bir yapılandırma oluşturulduğu anda etkin olur.",
         "storage": "Depolama",
         "storageUnread": "Depolama listesi okunamadı.",
         "storedKept": "Kayıtlı seçim korunur.",
@@ -1920,14 +1922,17 @@
         "keepVersions": "Saklanacak sürüm sayısı",
         "keptValue": "Form kayıtlı değeri gösteremiyor. Kaydettiğinizde korunur:",
         "setNew": "Yeni değer ayarla",
+        "keepStored": "Kayıtlı değeri koru",
         "problems": {
           "name": "En fazla 200 karakterlik bir ad girin.",
           "connectionId": "Bir bağlantı seçin.",
           "backupScope": "Neyin yedekleneceğini seçin.",
           "targetUsers": "\"{{value}}\" tam bir e-posta adresi değil.",
+          "noUsers": "En az bir adres girin.",
           "frequency": "Ne sıklıkta çalışacağını seçin.",
           "time": "Bir saat girin.",
           "dayOfWeek": "Bir gün seçin.",
+          "retention": "Saklanacak günleri veya sürümleri girin.",
           "wholeNumber": "1 ile {{max}} arasında bir tam sayı girin veya boş bırakın."
         },
         "saved": "\"{{name}}\" yapılandırması kaydedildi",
@@ -2000,8 +2005,7 @@
       },
       "C2CRestoreDialog": {
         "errors": {
-          "loadBackupItems": "Yedekleme öğeleri yüklenemedi",
-          "loadRestoreTargets": "Geri yükleme hedefleri yüklenemedi"
+          "loadBackupItems": "Yedekleme öğeleri yüklenemedi"
         },
         "title": "Bulut öğelerine göz at",
         "description": "Geri yükleme henüz kullanılamıyor. Yedeklenen öğeleri arayabilir ve görüntüleyebilirsiniz.",
@@ -2027,16 +2031,7 @@
         },
         "emptySearch": "Mevcut aramayla eşleşen hiçbir yedek öğe yok.",
         "untitledItem": "Başlıksız öğe",
-        "restoreTarget": "Hedefi geri yükle",
-        "restoreOriginalTenant": "Orijinal kiracıya geri yükleme",
-        "restoreOriginalDescription": "Öğeleri orijinal olarak koruyan kaynak bağlantısını kullanın.",
-        "restoreAnotherConnection": "Başka bir bağlantıya geri yükleyin",
-        "restoreAnotherDescription": "Seçilen öğeleri farklı bir etkin bulut hedefine yönlendirin.",
-        "targetConnection": "Hedef bağlantı",
-        "selectConnection": "Bir bağlantı seçin",
         "selectedItems": "Seçilen öğeler",
-        "originalConnection": "Orijinal bağlantı",
-        "selectTarget": "Bir hedef seçin",
         "noUser": "Kullanıcı yok"
       }
     },

@@ -10,6 +10,9 @@ export interface C2CConnection {
   createdAt: string;
 }
 
+/** Removed in Breeze: the row stays, with this status. */
+export const isRevoked = (connection: C2CConnection): boolean => connection.status.toLowerCase() === 'revoked';
+
 export interface C2CConfig {
   id: string;
   connectionId: string;

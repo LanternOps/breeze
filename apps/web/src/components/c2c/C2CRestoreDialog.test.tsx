@@ -9,10 +9,9 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import C2CRestoreDialog from './C2CRestoreDialog';
-import { answer, CONNECTION, item, itemParams } from './c2cTestApi';
+import { answer, item, itemParams } from './c2cTestApi';
 
 const fetchMock = vi.mocked(fetchWithAuth);
-let connections: () => Response;
 let items: (url: string) => Response;
 
 const draw = () => render(<C2CRestoreDialog orgId="org-1" onClose={vi.fn()} />);
@@ -22,12 +21,8 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
-    connections = () => answer({ data: [CONNECTION] });
     items = () => answer({ data: [item('a'), item('b')], total: 120 });
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-      return url.startsWith('/c2c/items') ? items(url) : connections();
-    });
+    fetchMock.mockImplementation(async (input) => items(String(input)));
   });
 
   it('not previewed: renders nothing and never requests the c2c API', async () => {
@@ -39,10 +34,10 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('previewed: reads connections and items of its organization', async () => {
+  it('previewed: reads only the items, of its organization', async () => {
     draw();
     await screen.findByText('Item a');
-    expect(fetchMock.mock.calls.map(([url]) => String(url).split('?')[0]).sort()).toEqual(['/c2c/connections', '/c2c/items']);
+    expect(fetchMock.mock.calls.map(([url]) => String(url).split('?')[0]).sort()).toEqual(['/c2c/items']);
     for (const [, options] of fetchMock.mock.calls) expect(options).toMatchObject({ orgIdOverride: 'org-1' });
   });
 
@@ -95,8 +90,9 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
     expect(screen.getByTestId('c2c-restore-count').textContent).toContain('1 selected');
     expect(dialog.textContent).not.toMatch(/ready/i);
     const names = screen.getAllByRole('button').map((button) => button.textContent ?? '');
-    // The two choices of a target are not a way to start one.
-    expect(names.filter((name) => /restore/i.test(name) && !/^Restore to /.test(name))).toEqual([]);
+    expect(names.filter((name) => /restore/i.test(name))).toEqual([]);
+    // Without a restore there is no target to choose either.
+    expect(dialog.textContent).not.toMatch(/target|original|another connection/i);
     expect(screen.getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
   });
 

@@ -43,6 +43,8 @@ export function useC2cItems(request: (query: string, signal: AbortSignal) => Pro
   params.set('limit', String(pageSize));
   const filters = params.toString();
   // A page belongs to the filters it was opened with: other filters start at the first page.
+  // The old page is forgotten at once, so it does not come back with its filters.
+  if (paging.filters !== filters) setPaging({ filters, page: 1 });
   const page = paging.filters === filters ? paging.page : 1;
   if (page > 1) params.set('offset', String((page - 1) * pageSize));
   const query = params.toString();

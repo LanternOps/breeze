@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changesOf, createBodyOf, draftOf, EMPTY_DRAFT, problemsOf, unreadableParts, type JsonPart } from './c2cConfigDraft';
+import { changesOf, createBodyOf, draftOf, EMPTY_DRAFT, problemsOf, showsDay, showsTime, unreadableParts, type JsonPart } from './c2cConfigDraft';
 import { CONFIG } from './c2cTestApi';
 
 const stored = draftOf(CONFIG);
@@ -39,6 +39,23 @@ describe('the changes of a configuration', () => {
     expect(changesOf({ ...draft, frequency: 'hourly' }, draft, replaced)).toEqual({ schedule: { frequency: 'hourly' }, targetUsers: [] });
   });
 
+  it.each<[JsonPart, Record<string, unknown>]>([
+    ['schedule', { frequency: 'daily', time: '02:00', timezone: 'Europe/Berlin' }],
+    ['retention', { keepDays: 90, keepMonths: 12 }],
+  ])('counts a %s with a key that the form has no field for as unreadable', (part, value) => {
+    expect(unreadableParts({ ...CONFIG, [part]: value })).toEqual([part]);
+  });
+
+  it('drops the old day and the old time with a frequency that has none', () => {
+    const weekly = draftOf({ ...CONFIG, schedule: { frequency: 'weekly', time: '02:00', dayOfWeek: 3 } });
+    const daily = { ...weekly, frequency: 'daily' };
+    expect(showsDay(daily, weekly)).toBe(false);
+    expect(changesOf(daily, weekly)).toEqual({ schedule: { frequency: 'daily', time: '02:00' } });
+    const hourly = { ...weekly, frequency: 'hourly' };
+    expect(showsTime(hourly, weekly)).toBe(false);
+    expect(changesOf(hourly, weekly)).toEqual({ schedule: { frequency: 'hourly' } });
+  });
+
   it('keeps a stored time and day in view and in the schedule when another part changes', () => {
     const odd = draftOf({ ...CONFIG, schedule: { frequency: 'daily', time: '02:00', dayOfWeek: 3 } });
     expect(changesOf({ ...odd, time: '04:00' }, odd)).toEqual({ schedule: { frequency: 'daily', time: '04:00', dayOfWeek: 3 } });
@@ -54,6 +71,21 @@ describe('the changes of a configuration', () => {
 });
 
 describe('what stops a save', () => {
+  it.each<[JsonPart, unknown, { field: string }]>([
+    ['targetUsers', { group: 'all' }, { field: 'noUsers' }],
+    ['schedule', { cron: '0 2 * * *' }, { field: 'frequency' }],
+    ['retention', { keepDays: 9999 }, { field: 'retention' }],
+  ])('names the missing value when %s is to be set anew and nothing was entered', (part, value, problem) => {
+    const odd = draftOf({ ...CONFIG, [part]: value });
+    const replaced = new Set<JsonPart>([part]);
+    expect(problemsOf(odd, changesOf(odd, odd, replaced), replaced)).toEqual([problem]);
+  });
+
+  it('asks for an address and a limit also when the stored ones were cleared', () => {
+    const draft = { ...stored, targetUsers: ' \n', keepDays: '', keepVersions: '' };
+    expect(problemsOf(draft, changesOf(draft, stored))).toEqual([{ field: 'noUsers' }, { field: 'retention' }]);
+  });
+
   it('names the address, the limit and the missing time', () => {
     const draft = { ...stored, targetUsers: 'ann@example.com\nbob', keepDays: '4000', time: '' };
     expect(problemsOf(draft, changesOf(draft, stored))).toEqual([

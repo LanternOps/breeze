@@ -106,11 +106,16 @@ export function draftOf(config: C2CConfig): ConfigDraft {
 export const usersOf = (draft: ConfigDraft): string[] =>
   draft.targetUsers.split(/[\n,]/).map((user) => user.trim()).filter(Boolean);
 
-/** Hourly runs have no time, and only weekly ones have a day; a value already in the draft stays in view. */
+/**
+ * Hourly runs have no time, and only weekly ones have a day. One that is stored beside such a
+ * frequency anyway stays in view; with another frequency it goes.
+ */
+const keptWith = (draft: ConfigDraft, stored: ConfigDraft, field: 'time' | 'dayOfWeek') =>
+  draft.frequency !== '' && draft.frequency === stored.frequency && stored[field] !== '';
 export const showsTime = (draft: ConfigDraft, stored: ConfigDraft): boolean =>
-  draft.frequency === 'daily' || draft.frequency === 'weekly' || (draft.frequency !== '' && stored.time !== '');
+  draft.frequency === 'daily' || draft.frequency === 'weekly' || keptWith(draft, stored, 'time');
 export const showsDay = (draft: ConfigDraft, stored: ConfigDraft): boolean =>
-  draft.frequency === 'weekly' || (draft.frequency !== '' && stored.dayOfWeek !== '');
+  draft.frequency === 'weekly' || keptWith(draft, stored, 'dayOfWeek');
 
 const scheduleOf = (draft: ConfigDraft, stored: ConfigDraft) => ({
   frequency: draft.frequency,
@@ -137,6 +142,13 @@ export function changesOf(draft: ConfigDraft, stored: ConfigDraft, replaced: Rea
   return changes;
 }
 
+/** The draft with one part as it is stored: what "Set a new value" had opened is taken back. */
+export function withStoredPart(draft: ConfigDraft, stored: ConfigDraft, part: JsonPart): ConfigDraft {
+  if (part === 'targetUsers') return { ...draft, targetUsers: stored.targetUsers };
+  if (part === 'retention') return { ...draft, keepDays: stored.keepDays, keepVersions: stored.keepVersions };
+  return { ...draft, frequency: stored.frequency, time: stored.time, dayOfWeek: stored.dayOfWeek };
+}
+
 /** The body for the create route: only the fields that were filled in. */
 export function createBodyOf(draft: ConfigDraft): Record<string, unknown> {
   const { isActive: _never, ...changes } = changesOf(draft, EMPTY_DRAFT);
@@ -144,7 +156,7 @@ export function createBodyOf(draft: ConfigDraft): Record<string, unknown> {
 }
 
 export type DraftProblem =
-  | { field: 'connectionId' | 'name' | 'backupScope' | 'time' | 'dayOfWeek' | 'frequency' }
+  | { field: 'connectionId' | 'name' | 'backupScope' | 'noUsers' | 'time' | 'dayOfWeek' | 'frequency' | 'retention' }
   | { field: 'targetUsers'; value: string }
   | { field: 'keepDays' | 'keepVersions'; max: number };
 
@@ -158,7 +170,10 @@ export function problemsOf(draft: ConfigDraft, changes: Record<string, unknown>,
   if (!name || name.length > 200) problems.push({ field: 'name' });
   if (!draft.backupScope) problems.push({ field: 'backupScope' });
   if ('targetUsers' in changes) {
-    const bad = usersOf(draft).find((user) => !EMAIL.test(user));
+    const users = usersOf(draft);
+    // What the backup would do with an empty list is not decided anywhere, so none is sent.
+    if (users.length === 0) problems.push({ field: 'noUsers' });
+    const bad = users.find((user) => !EMAIL.test(user));
     if (bad !== undefined) problems.push({ field: 'targetUsers', value: bad });
   }
   if (replaced.has('schedule') && !draft.frequency) problems.push({ field: 'frequency' });
@@ -167,6 +182,7 @@ export function problemsOf(draft: ConfigDraft, changes: Record<string, unknown>,
     if (draft.frequency === 'weekly' && draft.dayOfWeek === '') problems.push({ field: 'dayOfWeek' });
   }
   if ('retention' in changes) {
+    if (!draft.keepDays && !draft.keepVersions) problems.push({ field: 'retention' });
     for (const field of ['keepDays', 'keepVersions'] as const) {
       if (draft[field] && (!/^\d+$/.test(draft[field]) || !wholeUpTo(Number(draft[field]), 1, LIMITS[field]))) {
         problems.push({ field, max: LIMITS[field] });

@@ -144,7 +144,7 @@ function C2CDashboardInner({ orgId }: { orgId: string }) {
           orgId={orgId}
           onClose={() => setShowWizard(false)}
           onComplete={handleWizardComplete}
-          onUnknown={reloadConnections}
+          onReload={reloadConnections}
         />
       )}
 
