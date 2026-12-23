@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRightLeft, Bot, Link2 } from 'lucide-react';
 import AutomationForm, { type AutomationFormValues } from './AutomationForm';
@@ -14,12 +14,17 @@ import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
 import { useListLoad, type ListLoadResult } from '../monitoring/useListLoad';
 import ListLoadNotice from '../monitoring/ListLoadNotice';
 import { fetchWithAuth } from '../../stores/auth';
-import { fetchAllSites } from '@/lib/fetchAllSites';
+import { getJwtClaims } from '@/lib/authScope';
+import { nameWithOrg } from '@/lib/nameWithOrg';
+import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
+import { NewRecordListsFailed, NewRecordOrgField } from '../shared/NewRecordOrgField';
+import { useJobLists } from './useJobLists';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import type { DeploymentTargetConfig } from '@breeze/shared';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { navigateTo } from '@/lib/navigation';
 import Breadcrumbs from '../layout/Breadcrumbs';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -32,15 +37,7 @@ import { conversionErrorMessage } from './conversion/conversionApi';
 import { AutomationSaveWarnings } from './AutomationSaveWarnings';
 import { parseGroupTargetWarnings } from '@/lib/groupExecutionVerdicts';
 
-type Site = { id: string; name: string };
-type Group = { id: string; name: string };
-// `runAs` (#4888): `GET /scripts` selects whole rows, so the saved run
-// context is already on the wire — surfaced on the type so the run_script
-// action's control can name the default it inherits ("Script default
-// (System)") the way the other launch surfaces do.
-type Script = { id: string; name: string; runAs?: 'system' | 'user' | 'elevated' };
-type NotificationChannel = { id: string; name: string; type: string };
-type SoftwareCatalogItem = { id: string; name: string; vendor?: string };
+type NotificationChannel = { id: string; name: string; type: string; orgId?: string | null };
 
 type AutomationEditPageProps = {
   automationId?: string;
@@ -49,13 +46,14 @@ type AutomationEditPageProps = {
 
 /**
  * Every page of the notification channels; a page that fails fails the whole read.
- * Without `orgId` the organization the console is on bounds them.
+ * Without `orgId` the organization the console is on bounds them; null reads every organization.
  */
-async function loadChannels(orgId?: string): Promise<ListLoadResult<NotificationChannel>> {
+async function loadChannels(orgId?: string | null): Promise<ListLoadResult<NotificationChannel>> {
   let truncated = false;
   const scope = orgId ? `&orgId=${encodeURIComponent(orgId)}` : '';
   const data = await fetchAllPages<NotificationChannel>(async (page, limit) => {
-    const response = await fetchWithAuth(`/alerts/channels?page=${page}&limit=${limit}${scope}`);
+    const url = `/alerts/channels?page=${page}&limit=${limit}${scope}`;
+    const response = await (orgId === null ? fetchWithAuth(url, { orgIdOverride: null }) : fetchWithAuth(url));
     if (!response.ok) throw new ListFetchError(response.status, `Channels read failed (status ${response.status})`);
     return response.json();
   }, { aliasKeys: ['channels'], strictShape: true, onTruncated: () => { truncated = true; } });
@@ -90,17 +88,13 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   // #8599: the stored owner org (null/undefined for a partner-wide automation).
   // Scopes the group picker and decides which target modes are offered.
   const [storedOwnerOrgId, setStoredOwnerOrgId] = useState<string>();
-  const [sites, setSites] = useState<Site[]>([]);
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [scripts, setScripts] = useState<Script[]>([]);
-  const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
   // #13871: a save answered with warnings (a chosen group runs on no device)
   // stays on the page to show them instead of returning to the list.
   const [savedWarnings, setSavedWarnings] = useState<{ warnings: string[]; groupIds: string[] } | null>(null);
 
   // Ownership axis (#2133, mirrors software/ComplianceDashboard #2126):
   // partner-scope creators may own an automation partner-wide.
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   // JWT claims exist only in the browser, so the server always renders the
   // claims-less (org-scope) markup. Reveal the partner-only owner selector after
@@ -110,6 +104,20 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   // remounted (key) with the real default; nothing is typed yet at that point.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+
+  // A new job belongs to the organization in view when the page opened, or to the one chosen in the form.
+  const newOrg = useNewRecordOrg(getJwtClaims().scope === 'organization');
+  const [partnerOwned, setPartnerOwned] = useState(false);
+  const orgUnset = isNew && !partnerOwned && newOrg.asks && newOrg.orgId === null;
+  // Save was held because no organization is chosen.
+  const [orgUnsetHeld, setOrgUnsetHeld] = useState(false);
+  const orgRef = useRef<HTMLSelectElement>(null);
+  // Whose sites, groups, scripts, software and channels the form offers; null is every organization's.
+  const listOrg = !isNew ? undefined : partnerOwned ? null : newOrg.listOrg;
+  const lists = useJobLists(listOrg);
+  const orgName = listOrg === null && organizations.length > 1
+    ? (id: string) => organizations.find((org) => org.id === id)?.name
+    : undefined;
 
   const fetchAutomation = useCallback(async () => {
     if (!automationId || isNew) return;
@@ -196,66 +204,27 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
 
   // The automation's own organization decides which channels it may name: a list
   // of the organization that is open would call its channels unknown.
-  const loadOwnerChannels = useCallback(() => loadChannels(storedOwnerOrgId), [storedOwnerOrgId]);
+  const loadOwnerChannels = useCallback(() => loadChannels(isNew ? listOrg : storedOwnerOrgId), [isNew, listOrg, storedOwnerOrgId]);
   const channels = useListLoad(loadOwnerChannels, !loading);
+  // A list could not be read. While the header shows another organization, Save waits for it.
+  const [targetReadFailed, setTargetReadFailed] = useState(false);
+  const [targetReadKey, setTargetReadKey] = useState(0);
+  const listsBlocked = isNew && !partnerOwned && newOrg.elsewhere
+    && (lists.failed || channels.status === 'error' || targetReadFailed);
   const channelsLoaded = channels.status === 'success' && !channels.truncated;
 
-  const fetchSites = useCallback(async () => {
-    try {
-      setSites(await fetchAllSites<Site>('/orgs/sites'));
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchGroups = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/groups');
-      if (response.ok) {
-        const data = await response.json();
-        setGroups(data.data ?? data.groups ?? []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchScripts = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/scripts');
-      if (response.ok) {
-        const data = await response.json();
-        setScripts(data.data ?? data.scripts ?? []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchSoftwareCatalog = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/software/catalog');
-      if (response.ok) {
-        const data = await response.json();
-        setSoftwareCatalog(data.data ?? data.catalog ?? []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchAutomation();
-    fetchSites();
-    fetchGroups();
-    fetchScripts();
-    fetchSoftwareCatalog();
-  }, [fetchAutomation, fetchSites, fetchGroups, fetchScripts, fetchSoftwareCatalog]);
+  useEffect(() => { void fetchAutomation(); }, [fetchAutomation]);
 
   // Only a schedule made here takes the zone of the browser; a stored one keeps its own.
   const scheduleTimezone = storedTimezone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
 
   const handleSubmit = async (values: AutomationFormValues) => {
+    if (orgUnset) {
+      setOrgUnsetHeld(true);
+      orgRef.current?.focus();
+      return;
+    }
+    if (listsBlocked) return; // the page says why, with Retry
     setSaving(true);
     setError(undefined);
 
@@ -314,7 +283,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           enabled: true,
           // The API reads orgId from the body only (not ?orgId=), and 400s for a
           // multi-org partner without it. Partner-wide rows have no org.
-          ...(values.ownerScope !== 'partner' && currentOrgId ? { orgId: currentOrgId } : {}),
+          ...(values.ownerScope !== 'partner' && newOrg.orgId ? { orgId: newOrg.orgId } : {}),
           ...(isPartnerScope && values.ownerScope ? { ownerScope: values.ownerScope } : {})
         });
       }
@@ -323,7 +292,12 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       const method = isNew ? 'POST' : 'PUT';
 
       const warnings = await runAction({
-        request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
+        request: () => fetchWithAuth(url, {
+          method,
+          body: JSON.stringify(payload),
+          // The job names its organization itself; the one in the header can be another.
+          ...(isNew ? { orgIdOverride: values.ownerScope === 'partner' ? null : newOrg.orgId ?? undefined } : {}),
+        }),
         parseSuccess: parseGroupTargetWarnings,
         errorFallback: t('automationEditPage.errors.save'),
         successMessage: t('common:states.saved'),
@@ -349,7 +323,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         setSavedWarnings({ warnings, groupIds: target?.type === 'groups' ? target.groupIds ?? [] : [] });
         return;
       }
-      void navigateTo('/jobs');
+      setSaved(true);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('automationEditPage.errors.generic') });
@@ -359,9 +333,14 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     }
   };
 
-  const handleCancel = () => {
-    void navigateTo('/jobs');
-  };
+  // Saved without warnings: the page goes back to the list.
+  const [saved, setSaved] = useState(false);
+  const [formChanged, setFormChanged] = useState(false);
+  useUnsavedGuard((formChanged || (isNew && newOrg.chosen)) && !saved, t('scriptForm.unsavedConfirm'));
+  // In an effect, so that the guard has let go before the page is left.
+  useEffect(() => {
+    if (saved) void navigateTo('/jobs');
+  }, [saved]);
 
   if (loading) {
     return (
@@ -425,8 +404,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         <AutomationSaveWarnings
           warnings={savedWarnings.warnings}
           groupIds={savedWarnings.groupIds}
-          groupName={(id) => groups.find((group) => group.id === id)?.name}
-          onDone={handleCancel}
+          groupName={(id) => lists.groups.find((group) => group.id === id)?.name}
+          onDone={() => void navigateTo('/jobs')}
         />
       ) : movedToFlowId ? (
         <div className="rounded-lg border border-primary/30 bg-primary/5 p-6" data-testid="automation-moved-notice">
@@ -482,23 +461,45 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         <AutomationForm
           key={isNew && mounted ? 'mounted' : 'ssr'}
           onSubmit={handleSubmit}
-          onCancel={handleCancel}
+          onChangedChange={setFormChanged}
+          onPartnerOwnedChange={setPartnerOwned}
+          onTargetReadFailedChange={setTargetReadFailed}
+          targetReadKey={targetReadKey}
+          organizationField={isNew && mounted && newOrg.asks ? (
+            <NewRecordOrgField
+              org={newOrg}
+              id="automation-org"
+              unsetMessage={orgUnsetHeld ? t('automationForm.scope.orgUnset') : null}
+              selectRef={orgRef}
+            />
+          ) : undefined}
           defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
           scheduleTimezone={scheduleTimezone}
           showOwnerScope={isNew && isPartnerScope && mounted}
-          ownerOrgId={isNew ? currentOrgId ?? undefined : storedOwnerOrgId}
+          ownerOrgId={isNew ? newOrg.orgId ?? undefined : storedOwnerOrgId}
           submitLabel={isNew ? t('automationEditPage.actions.create') : t('automationEditPage.actions.saveChanges')}
-          loading={saving}
-          sites={sites}
-          groups={groups}
-          scripts={scripts}
-          notificationChannels={channels.data}
+          loading={saving || (isNew && saved)}
+          sites={nameWithOrg(lists.sites, orgName)}
+          groups={nameWithOrg(lists.groups, orgName)}
+          scripts={nameWithOrg(lists.scripts, orgName)}
+          notificationChannels={nameWithOrg(channels.data, orgName)}
           channelsLoaded={channelsLoaded}
           channelsNotice={
             <ListLoadNotice list={channels} failedText={t('automationForm.channels.loadFailed')} testId="automation-channels" />
           }
-          softwareCatalog={softwareCatalog}
+          softwareCatalog={nameWithOrg(lists.softwareCatalog, orgName)}
+        />
+      )}
+      {listsBlocked && !savedWarnings && (
+        <NewRecordListsFailed
+          org={newOrg}
+          onRetry={() => {
+            lists.reload();
+            channels.reload();
+            setTargetReadFailed(false);
+            setTargetReadKey((n) => n + 1);
+          }}
         />
       )}
     </div>

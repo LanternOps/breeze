@@ -18,6 +18,7 @@ import DeviceCard from './DeviceCard';
 import { type Device } from './deviceTypes';
 import { DeviceListView } from './list/DeviceListView';
 import { DEVICE_ACTION_IDS } from './list/deviceActions';
+import { DEVICE_RECORD_ONLY_ACTION_IDS } from './list/deviceRecordActions';
 
 const state = vi.hoisted(() => ({
   phone: false,
@@ -39,7 +40,10 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth: vi.fn(),
 }));
 vi.mock('./DeviceFilterToolbar', () => ({ DeviceFilterToolbar: () => null }));
-vi.mock('../remote/ConnectDesktopButton', () => ({ default: () => null }));
+vi.mock('../remote/ConnectDesktopButton', () => ({
+  // At phone width it draws the page's menu around its own item.
+  default: ({ renderMenu }: { renderMenu?: (item: object) => unknown }) => renderMenu?.({ label: 'Connect Desktop', start: vi.fn() }) ?? null,
+}));
 
 const base: Device = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -103,7 +107,7 @@ function pageActions(device: Device): string[] {
 const rowActions = (device: Device) => newListRowActions(device);
 
 /** The new list's row menu for `base`, mounted with every action the Devices page hands it. */
-async function newListRowActions(device: Device = base): Promise<string[]> {
+async function mountList(device: Device) {
   vi.mocked(fetchWithAuth).mockImplementation(async (url) =>
     url === '/devices/query'
       ? Response.json({
@@ -114,12 +118,18 @@ async function newListRowActions(device: Device = base): Promise<string[]> {
         })
       : Response.json({}, { status: 404 }),
   );
+  // The record page's own actions are handed over too: the list must not draw them (#14902).
   const handlers = Object.fromEntries(
-    DEVICE_ACTION_IDS.filter((id) => !['connect', 'view', 'edit'].includes(id)).map((id) => [id, vi.fn()]),
+    [...DEVICE_ACTION_IDS, ...DEVICE_RECORD_ONLY_ACTION_IDS].filter((id) => !['connect', 'view', 'edit'].includes(id)).map((id) => [id, vi.fn()]),
   );
   render(<DeviceListView context={{ scope: 'all' }} handlers={handlers as never} messagingEnabled />);
   const table = within(await screen.findByTestId('devices-list-v2-table'));
   await table.findAllByText(device.hostname);
+  return table;
+}
+
+async function newListRowActions(device: Device = base): Promise<string[]> {
+  const table = await mountList(device);
   // A row with no action left draws no menu button.
   const trigger = table.queryByTestId('devices-list-v2-menu-agent:' + device.id);
   if (!trigger) {
@@ -187,17 +197,32 @@ describe('one registry for the device menus (#14030)', () => {
     expect(page.filter((id) => ROW_ONLY.includes(id))).toEqual([]);
   });
 
-  describe.each(['compact', 'phone'])('%s device page', variant => {
+  describe('device page at phone width', () => {
     it.each(['online', 'offline', 'maintenance', 'decommissioned'] as const)('offers every shared action for a %s device', async status => {
       const device = { ...base, status };
       const shared = (await rowActions(device)).filter(id => !ROW_ONLY.includes(id));
-      state.phone = variant === 'phone';
-      render(<DeviceActions device={device} compact={variant === 'compact'} onAction={vi.fn()} />);
-      fireEvent.click(screen.getByTestId(state.phone ? 'device-actions-sheet-trigger' : 'device-actions-menu'));
+      state.phone = true;
+      render(<DeviceActions device={device} onAction={vi.fn()} />);
+      fireEvent.click(screen.getByTestId('device-actions-menu'));
       const page = actionIds(document.body);
       expect(page).toEqual(expect.arrayContaining(shared));
       expect(page.filter(id => ROW_ONLY.includes(id))).toEqual([]);
     });
+  });
+
+  it('draws none of the record page\'s own actions on the row, the card or the bulk bar (#14902)', async () => {
+    const own: readonly string[] = DEVICE_RECORD_ONLY_ACTION_IDS;
+    expect((await rowActions(base)).filter((id) => own.includes(id))).toEqual([]);
+    expect(cardActions(base).filter((id) => own.includes(id))).toEqual([]);
+    const table = await mountList(base);
+    fireEvent.click(table.getByTestId('devices-list-v2-table-select-agent:' + base.id));
+    const bar = await screen.findByTestId('devices-list-v2-bulk');
+    const more = within(bar).queryByTestId('devices-list-v2-bulk-more');
+    if (more) fireEvent.click(more);
+    const bulk = [...document.body.querySelectorAll('[data-testid^="devices-list-v2-bulk-action-"]')]
+      .map((el) => el.getAttribute('data-testid')!.slice('devices-list-v2-bulk-action-'.length));
+    expect(bulk).toContain('decommission'); // the whole bar was read
+    expect(bulk.filter((id) => own.includes(id))).toEqual([]);
   });
 
   it('offers Wake on the device page when the row offers it', async () => {

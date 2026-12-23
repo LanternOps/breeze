@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} dei {{total}} flussi selezionati hanno un passaggio che richiede approvazione. Attenderanno una persona in quel passaggio a ogni esecuzione. Per approvare i passaggi in anticipo, abilita ogni flusso da solo.",
     "enableNoneWaiting": "Nessuno dei {{total}} flussi selezionati ha un passaggio che richiede approvazione.",
     "webhookSecretCleared": "L'abilitazione ha cancellato il segreto del webhook dei flussi seguenti. Ogni richiesta viene rifiutata finché non crei un nuovo segreto e lo dai al mittente.",
+    "webhookSecretUnread": "I flussi seguenti sono stati abilitati, ma non è stato possibile leggere se il loro segreto del webhook è stato cancellato. In tal caso le richieste vengono rifiutate finché non crei un nuovo segreto.",
     "alreadyEnabled": "Già abilitato",
     "notEnabled": "Non abilitato",
     "notDraft": "Si può eliminare solo una bozza mai pubblicata",
@@ -380,8 +381,13 @@
     "draftDeleted": "Bozza eliminata"
   },
   "disable": {
-    "title": "Disattiva flusso",
-    "message": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito."
+    "title_one": "Disattiva flusso",
+    "title_other": "Disattiva {{count}} flussi",
+    "message_one": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito.",
+    "message_other": "La disattivazione interrompe le nuove esecuzioni di questi flussi e annulla quelle in corso. Potrai riattivare i flussi in seguito.",
+    "leftOut_one": "{{count}} dei flussi selezionati viene escluso perché non è abilitato.",
+    "leftOut_other": "{{count}} dei flussi selezionati vengono esclusi perché non sono abilitati.",
+    "none": "Nessuno dei flussi selezionati è abilitato, quindi non c’è nulla da disattivare."
   },
   "webhook": {
     "title": "Webhook",
@@ -839,7 +845,9 @@
     "owner": {
       "title": "Proprietario",
       "organization": "Solo questa organizzazione",
-      "partner": "Tutte le organizzazioni"
+      "oneOrganization": "Una sola organizzazione",
+      "partner": "Tutte le organizzazioni",
+      "unset": "Prima di salvare, scegli se questo flusso è per una sola organizzazione o per tutte."
     },
     "enabledReadOnly": "Questo flusso è abilitato, quindi non può essere modificato. Disattivalo per apportare modifiche, poi abilitalo di nuovo.",
     "disableAndEdit": "Disattiva e modifica",
@@ -983,6 +991,7 @@
     "shadowLine": "Questo flusso è in modalità ombra per un'attività. Va in produzione dal passaggio dell'attività, non da qui.",
     "triggersInvalid": "Correggi i trigger segnalati sopra prima di salvare.",
     "targetUnset": "Scegli i dispositivi nella sezione Dispositivi prima di salvare.",
+    "orgUnset": "Scegli l’organizzazione a cui appartiene questo flusso prima di salvare.",
     "validation": {
       "name": "Dai un nome al flusso (fino a 120 caratteri).",
       "steps": "Un flusso richiede almeno un’azione, entro il limite massimo.",

@@ -28,6 +28,7 @@
     "enableWaiting_other": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi beklerler. Adımları önceden onaylamak için her akışı tek başına etkinleştirin.",
     "enableNoneWaiting": "Seçilen {{total}} akışın hiçbirinde onay gerektiren bir adım yok.",
     "webhookSecretCleared": "Etkinleştirme, aşağıdaki akışların webhook gizli anahtarını sildi. Yeni bir anahtar oluşturup göndericiye verene kadar bu akışlara gelen her istek reddedilir.",
+    "webhookSecretUnread": "Aşağıdaki akışlar etkinleştirildi, ancak bunun webhook gizli anahtarlarını silip silmediği okunamadı. Sildiyse, yeni bir anahtar oluşturana kadar bu akışlara gelen istekler reddedilir.",
     "alreadyEnabled": "Zaten etkin",
     "notEnabled": "Etkin değil",
     "notDraft": "Yalnızca hiç yayımlanmamış bir taslak silinebilir",
@@ -380,8 +381,13 @@
     "draftDeleted": "Taslak silindi"
   },
   "disable": {
-    "title": "Akışı devre dışı bırak",
-    "message": "Devre dışı bırakmak yeni çalıştırmaları durdurur ve devam edenleri iptal eder. Akışı daha sonra yeniden etkinleştirebilirsiniz."
+    "title_one": "Akışı devre dışı bırak",
+    "title_other": "{{count}} akışı devre dışı bırak",
+    "message_one": "Devre dışı bırakmak yeni çalıştırmaları durdurur ve devam edenleri iptal eder. Akışı daha sonra yeniden etkinleştirebilirsiniz.",
+    "message_other": "Devre dışı bırakmak bu akışların yeni çalıştırmalarını durdurur ve devam edenleri iptal eder. Akışları daha sonra yeniden etkinleştirebilirsiniz.",
+    "leftOut_one": "Seçilen akışlardan {{count}} tanesi etkin olmadığı için dışarıda bırakılıyor.",
+    "leftOut_other": "Seçilen akışlardan {{count}} tanesi etkin olmadığı için dışarıda bırakılıyor.",
+    "none": "Seçilen akışların hiçbiri etkin değil, bu nedenle devre dışı bırakılacak bir şey yok."
   },
   "webhook": {
     "title": "Webhook",
@@ -839,7 +845,9 @@
     "owner": {
       "title": "Sahip",
       "organization": "Yalnızca bu kuruluş",
-      "partner": "Tüm kuruluşlar"
+      "oneOrganization": "Tek bir kuruluş",
+      "partner": "Tüm kuruluşlar",
+      "unset": "Kaydetmeden önce bu akışın tek bir kuruluş için mi yoksa tümü için mi olduğunu seçin."
     },
     "enabledReadOnly": "Bu akış etkin olduğundan düzenlenemez. Değişiklik yapmak için devre dışı bırakın, ardından yeniden etkinleştirin.",
     "disableAndEdit": "Devre dışı bırak ve düzenle",
@@ -983,6 +991,7 @@
     "shadowLine": "Bu akış bir işi gölge modunda izliyor. Buradan değil, işin Geçiş düğmesinden canlıya alınır.",
     "triggersInvalid": "Kaydetmeden önce yukarıda işaretlenen tetikleyicileri düzeltin.",
     "targetUnset": "Kaydetmeden önce Cihazlar bölümünde cihazları seçin.",
+    "orgUnset": "Kaydetmeden önce bu akışın ait olduğu kuruluşu seçin.",
     "validation": {
       "name": "Akışa bir ad verin (en fazla 120 karakter).",
       "steps": "Bir akışta en az bir eylem olmalı ve sınırı aşmamalıdır.",

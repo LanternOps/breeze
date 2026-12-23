@@ -546,15 +546,21 @@ describe('TicketWorkbench assignee picker', () => {
     expect(screen.getByRole('option', { name: 'MSP staff' })).toBeInTheDocument();
   });
 
-  it('/users failure on assigned ticket: degraded unassign button works', async () => {
+  it('/users failure on assigned ticket: the name is only a name, and More offers Unassign (F8)', async () => {
     mockTicketApiWithUsers({ 'tk-1': makeTicket({ assignedTo: 'u-9', assigneeName: 'Alice' }) }, 'fail');
     render(<TicketWorkbench ticketId="tk-1" />);
 
-    const unassignBtn = await screen.findByTestId('ticket-workbench-unassign');
-    expect(unassignBtn).toBeInTheDocument();
+    const name = await screen.findByTestId('ticket-workbench-assignee-name');
+    expect(name).toHaveTextContent('Alice');
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
+    fireEvent.click(name);
+    expect(name.closest('button')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/assign'))).toBe(false);
 
-    fireEvent.click(unassignBtn);
+    fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+    const unassign = await screen.findByTestId('ticket-workbench-unassign');
+    expect(unassign).toHaveTextContent('Unassign Alice');
+    fireEvent.click(unassign);
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -571,6 +577,8 @@ describe('TicketWorkbench assignee picker', () => {
     const span = await screen.findByTestId('ticket-workbench-unassigned');
     expect(span).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+    expect(await screen.findByTestId('ticket-workbench-move-org')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-unassign')).toBeNull();
   });
 });
@@ -1809,7 +1817,7 @@ describe('TicketWorkbench host-supplied assignees prop', () => {
     mockTicketApi({ 'tk-1': makeTicket({ assignedTo: 'u-9', assigneeName: 'Alice' }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={null} />);
 
-    await screen.findByTestId('ticket-workbench-unassign');
+    await screen.findByTestId('ticket-workbench-assignee-name');
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/users')).toHaveLength(0);
   });
@@ -3357,6 +3365,29 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     expect(navigateTo).not.toHaveBeenCalled();
     expect(screen.getByTestId('ticket-invoice-set-rate').getAttribute('href')).toBe('/timesheet');
     expect(screen.getByTestId('ticket-invoice-open-draft').getAttribute('href')).toBe('/billing/invoices/inv-1');
+  });
+
+  it('on 409 ALL_MISSING_RATE leads from each entry to the week and technician it stands on (F4)', async () => {
+    const ticket = makeTicket({ id: 'tk-1' });
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if ((!init?.method || init.method === 'GET') && url === '/tickets/tk-1') return makeJsonResponse({ data: ticket });
+      if (init?.method === 'POST' && url === '/tickets/tk-1/invoice') {
+        return makeJsonResponse({
+          error: '1 billable time entry has no hourly rate in USD',
+          code: 'ALL_MISSING_RATE',
+          details: { missingRate: [{ timeEntryId: 'te-9', ticketId: 'tk-1', description: 'Unrated work', hours: '0.25', day: '2026-06-10', technicianId: 'u-4' }] },
+        }, false, 409);
+      }
+      return otherwise(url);
+    });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    await clickCreateInvoice();
+    await screen.findByTestId('ticket-invoice-missing-rate-te-9');
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4');
+    expect(screen.queryByTestId('ticket-invoice-set-rate')).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 
   it('on 409 ALL_MISSING_RATE lists the entries with the set-rate link and no draft link', async () => {

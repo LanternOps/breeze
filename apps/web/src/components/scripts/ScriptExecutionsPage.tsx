@@ -36,6 +36,9 @@ type ScriptWithDetails = Script & {
 // is `running` or `cancelling` the list can go stale (a stop resolving, or a
 // run simply finishing) with nothing else on this page to re-trigger a fetch.
 const POLL_INTERVAL_MS = 2000;
+// While every unfinished run waits for its device (offline, or not picked up
+// yet) nothing changes soon, so the list is only looked at now and then.
+const WAITING_POLL_INTERVAL_MS = 30_000;
 
 export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageProps) {
   const { t } = useTranslation('scripts');
@@ -78,10 +81,17 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
     }
   }, [scriptId, stableT]);
 
+  // Reads can overlap (the poll, a Stop, a tab that comes back) and answer in another order.
+  // `failed` is the one whose error is on screen (0 is none): it goes when a newer one answers.
+  const listSeq = useRef({ asked: 0, shown: 0, failed: 0 });
+  // The list on screen is from an older read than the newest one: the polling goes on.
+  const [listBehind, setListBehind] = useState(false);
   const fetchExecutions = useCallback(async () => {
+    const mine = ++listSeq.current.asked;
     try {
       setLoading(true);
       setError(undefined);
+      listSeq.current.failed = 0;
       const response = await fetchWithAuth(`/scripts/${scriptId}/executions`);
       if (!response.ok) {
         if (response.status === 401) {
@@ -92,6 +102,13 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
       }
       const data = await response.json();
       const list = asList(data, 'executions') as ScriptExecution[];
+      if (mine < listSeq.current.shown) return;
+      listSeq.current.shown = mine;
+      setListBehind(mine !== listSeq.current.asked);
+      if (listSeq.current.failed > 0 && listSeq.current.failed < mine) {
+        listSeq.current.failed = 0;
+        setError(undefined);
+      }
       setExecutions(list);
       // #4767 review: the details modal holds its own snapshot
       // (selectedExecution), so without this a Stop/Force-stop clicked from
@@ -104,6 +121,8 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
         return updated ? { ...prev, ...updated } : prev;
       });
     } catch (err) {
+      if (mine < listSeq.current.shown) return;
+      listSeq.current.failed = mine;
       setError(err instanceof Error ? err.message : stableT('scriptExecutionsPage.errors.generic'));
     } finally {
       setLoading(false);
@@ -142,13 +161,32 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
       || executions.some((execution) => execution.status === 'running' || execution.status === 'cancelling'),
     [executions, selectedUnfinished],
   );
+  const hasWaitingExecutions = useMemo(
+    () => executions.some((execution) => execution.status === 'queued' || execution.status === 'pending'),
+    [executions],
+  );
+  const pollInterval = hasActiveExecutions || (listBehind && !hasWaitingExecutions)
+    ? POLL_INTERVAL_MS
+    : hasWaitingExecutions ? WAITING_POLL_INTERVAL_MS : null;
+  // Nobody reads a hidden tab: it asks nothing, and reads at once when it is back.
   useEffect(() => {
-    if (!hasActiveExecutions) return;
-    const timer = setInterval(() => {
-      fetchExecutions();
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [hasActiveExecutions, fetchExecutions]);
+    if (pollInterval === null) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const start = () => {
+      clearInterval(timer);
+      timer = document.hidden ? undefined : setInterval(() => void fetchExecutions(), pollInterval);
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) void fetchExecutions();
+      start();
+    };
+    start();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [pollInterval, fetchExecutions]);
 
   const handleCancel = useCallback(async (execution: ScriptExecution, graceSeconds: number) => {
     try {

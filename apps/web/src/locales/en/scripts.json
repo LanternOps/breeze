@@ -155,7 +155,8 @@
       "title": "Scope",
       "allOrganizations": "All organizations",
       "partnerWide": "(partner-wide automation)",
-      "organizationOnly": "This organization only"
+      "organizationOnly": "This organization only",
+      "orgUnset": "Choose the organization this job belongs to before saving."
     },
     "fields": {
       "name": "Automation name",
@@ -424,6 +425,13 @@
       "on-demand": "On demand",
       "webhooks": "Webhooks",
       "event-rules": "Alert workflows"
+    },
+    "run": {
+      "started": "Run of “{{name}}” started.",
+      "starting": "Starting…",
+      "view": "View run",
+      "noAnswer": "No answer came back for the run of “{{name}}”. It may have started: check its run history before you run it again.",
+      "viewHistory": "View run history"
     }
   },
   "executionDetails": {
@@ -1235,6 +1243,7 @@
       "description": "Import scripts into your organization",
       "searchPlaceholder": "Search system scripts...",
       "empty": "No system scripts available",
+      "loadFailed": "The script library could not be loaded",
       "noMatches": "No scripts match your search",
       "imported": "Imported",
       "import": "Import",
@@ -1250,6 +1259,8 @@
     "clearSelection": "Clear selection",
     "exportSelected": "Export {{count}} selected",
     "exportEmpty": "No scripts available to export.",
+    "incomplete": "This list is not complete: it shows {{shown}} scripts, and there are more. “Select all” takes only the scripts shown.",
+    "loadFailed": "The scripts could not be loaded",
     "exportFailed": "Failed to export scripts",
     "importTitle": "Import script bundle",
     "importDescription": "Upload a bundle (.json) or loose script files (.ps1, .sh, .py, .bat).",
@@ -1346,6 +1357,14 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",
     "reviewSummaryLabel": "Reviewer summary",
+    "noReview": "No AI review of this script is recorded.",
+    "dangerousPatterns": "Dangerous patterns found in the script",
+    "scanHits": "Why the security scan rejected the script",
+    "runs": "Runs",
+    "noRuns": "This script has not run on a device you can see.",
+    "noDevices": "No target device that you can see.",
+    "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
+    "deviceUnnamed": "Device without a name",
     "riskLow": "Low",
     "riskMedium": "Medium",
     "riskHigh": "High",
