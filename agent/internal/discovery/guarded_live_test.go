@@ -3,11 +3,14 @@ package discovery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +29,14 @@ import (
 //
 // With BREEZE_GUARD_SNMP_TARGET (an IPv4 address) and BREEZE_GUARD_SNMP_COMMUNITY
 // the normal run also asks that one device with SNMP; "change-snmp" needs both.
+//
+// BREEZE_GUARD_COPIES (1 to 64) runs that many SNMP passes side by side against the
+// one device, each with a session of its own; "change" has none, so it takes no
+// copies.
+//
+// At its end every run prints, in UTC, each report of the system, each hold of the
+// sending and its end, and the last send of each kind. It fails if a send began
+// after a report and before the next good proof.
 //
 // It logs counts, interface names, times and the outcome, never an address, a MAC,
 // a host name or the community.
@@ -58,7 +69,22 @@ func TestLive_GuardedScan(t *testing.T) {
 		t.Fatal("BREEZE_GUARD_SUBNET must be a subnet such as 192.168.1.0/24")
 	}
 
-	sess, err := netguard.Begin(context.Background(), []netguard.ExpectedGateway{{NetworkID: "live", GatewayID: "live", Address: gateway, MAC: mac}})
+	copies := 1
+	if v := os.Getenv("BREEZE_GUARD_COPIES"); v != "" {
+		if copies, err = strconv.Atoi(v); err != nil || copies < 1 || copies > 64 {
+			t.Fatal("BREEZE_GUARD_COPIES must be a number from 1 to 64")
+		}
+		if copies > 1 && (!withSNMP || expect == "change" || expect == "mismatch") {
+			t.Fatal("BREEZE_GUARD_COPIES needs the SNMP variables, and a normal run or change-snmp")
+		}
+	}
+
+	log := newGuardLog()
+	begin := func(session int) (*netguard.Session, error) {
+		return netguard.Begin(netguard.WithObserver(context.Background(), log.observer(session)),
+			[]netguard.ExpectedGateway{{NetworkID: "live", GatewayID: "live", Address: gateway, MAC: mac}})
+	}
+	sess, err := begin(1)
 	if expect == "mismatch" {
 		var mismatch *netguard.MismatchError
 		if err == nil {
@@ -76,70 +102,110 @@ func TestLive_GuardedScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("outcome: the gateway was not proven: %T", err)
 	}
-	defer sess.Close()
+	sessions := []*netguard.Session{sess}
+	defer func() {
+		for _, s := range sessions {
+			s.Close()
+		}
+		log.print(t)
+	}()
 	b := sess.Binding()
 	t.Logf("proven on interface %q", b.InterfaceName)
+	for len(sessions) < copies {
+		s, err := begin(len(sessions) + 1)
+		if err != nil {
+			t.Fatalf("outcome: the gateway was not proven for session %d: %T", len(sessions)+1, err)
+		}
+		sessions = append(sessions, s)
+	}
 	config := ScanConfig{Subnets: []string{subnet}, Methods: []string{"arp", "ping", "port_scan"}, PortRanges: []string{"22", "80", "443"},
 		Timeout: time.Second, Concurrency: 64, ResolveHostnames: true, Bind: &b}
 
 	// The SNMP pass asks the one device only.
-	snmpPass := func() ([]DiscoveredHost, int, error) {
+	snmpPass := func(s *netguard.Session) ([]DiscoveredHost, int, error) {
+		b := s.Binding()
 		scanner := NewScanner(ScanConfig{Subnets: []string{snmpTarget}, Methods: []string{"snmp"}, SNMPCredentials: []SNMPCredential{{Version: "v2c", Community: community}},
 			Timeout: time.Second, Concurrency: 1, Bind: &b})
-		hosts, err := scanner.CredentialedPassContext(sess.Context(), nil)
+		hosts, err := scanner.CredentialedPassContext(s.Context(), nil)
 		if err != nil {
 			return hosts, 0, err
 		}
-		return hosts, len(scanner.CollectPhysicalFor(sess.Context(), hosts, []string{SectionLLDP, SectionFDB}, "default")), nil
+		return hosts, len(scanner.CollectPhysicalFor(s.Context(), hosts, []string{SectionLLDP, SectionFDB}, "default")), nil
 	}
 
 	if expect == "change" || expect == "change-snmp" {
 		config.PortRanges = []string{"1-1024"}
 		scanner := NewScanner(config)
-		run := func() ([]DiscoveredHost, error) { return scanner.ScanContext(sess.Context()) }
+		run := func(s *netguard.Session) ([]DiscoveredHost, error) { return scanner.ScanContext(s.Context()) }
 		if expect == "change-snmp" {
-			run = func() ([]DiscoveredHost, error) {
+			run = func(s *netguard.Session) ([]DiscoveredHost, error) {
 				time.Sleep(200 * time.Millisecond) // a device that answers is not flooded
-				hosts, _, err := snmpPass()
+				hosts, _, err := snmpPass(s)
 				return hosts, err
 			}
 		}
-		ended := make(chan time.Time, 1)
-		context.AfterFunc(sess.Context(), func() { ended <- time.Now() })
-		t.Logf("move the port to the other network now (%s UTC)", time.Now().UTC().Format(clock))
-		for start := time.Now(); time.Since(start) < 5*time.Minute; {
-			hosts, err := run()
-			if err == nil {
-				continue // it was through before the network changed: again
-			}
-			if !errors.Is(err, netguard.ErrNetworkChanged) || hosts != nil {
-				t.Fatalf("outcome: want ErrNetworkChanged and no hosts, got %T and %d hosts", err, len(hosts))
-			}
-			t.Logf("outcome: network changed, no hosts returned; the session ended at %s UTC: %s", (<-ended).UTC().Format(clock), endedBecause(err))
-			return
+		t.Logf("move the port to the other network now (%s UTC)", utc(time.Now()))
+		outcomes := make([]string, len(sessions))
+		var wg sync.WaitGroup
+		for i, s := range sessions {
+			ended := make(chan time.Time, 1)
+			context.AfterFunc(s.Context(), func() {
+				at := time.Now()
+				log.note(at, "session %d: the end", i+1)
+				ended <- at
+			})
+			wg.Go(func() {
+				for start := time.Now(); time.Since(start) < 5*time.Minute; {
+					hosts, err := run(s)
+					switch {
+					case err == nil: // it was through before the network changed: again
+						continue
+					case !errors.Is(err, netguard.ErrNetworkChanged) || hosts != nil:
+						t.Errorf("outcome: session %d: want ErrNetworkChanged and no hosts, got %T and %d hosts", i+1, err, len(hosts))
+					default:
+						outcomes[i] = fmt.Sprintf("the session ended at %s UTC: %s", utc(<-ended), endedBecause(err))
+					}
+					return
+				}
+				t.Errorf("outcome: session %d: no change seen within 5 minutes", i+1)
+			})
 		}
-		t.Fatal("outcome: no change seen within 5 minutes")
+		wg.Wait()
+		for i, o := range outcomes {
+			if o != "" {
+				t.Logf("outcome: session %d: network changed, no hosts returned; %s", i+1, o)
+			}
+		}
+		return
 	}
 
 	hosts, err := NewScanner(config).ScanContext(sess.Context())
 	if err != nil {
 		t.Fatalf("outcome: the scan failed: %T", err)
 	}
-	if err := sess.Reprove(context.Background()); err != nil {
-		t.Fatalf("outcome: the gateway was not proven again: %T", err)
-	}
 	if withSNMP {
-		answered, collected, err := snmpPass()
-		if err != nil {
-			t.Fatalf("outcome: the SNMP pass failed: %T", err)
+		var wg sync.WaitGroup
+		for i, s := range sessions {
+			wg.Go(func() {
+				if err := s.Reprove(context.Background()); err != nil {
+					t.Errorf("outcome: session %d: the gateway was not proven again: %T", i+1, err)
+					return
+				}
+				answered, collected, err := snmpPass(s)
+				if err != nil {
+					t.Errorf("outcome: session %d: the SNMP pass failed: %T", i+1, err)
+					return
+				}
+				t.Logf("SNMP pass of session %d: %d of 1 device answered, %d collected", i+1, len(answered), collected)
+				if len(answered) != 1 {
+					t.Error("no SNMP answer: the run does not show that the bound interface carried it")
+				}
+			})
 		}
-		if err := sess.Reprove(context.Background()); err != nil {
-			t.Fatalf("outcome: the gateway was not proven after the SNMP pass: %T", err)
-		}
-		t.Logf("SNMP pass: %d of 1 device answered, %d collected", len(answered), collected)
-		if len(answered) != 1 {
-			t.Error("no SNMP answer: the run does not show that the bound interface carried it")
-		}
+		wg.Wait()
+	}
+	if err := sess.Reprove(context.Background()); err != nil {
+		t.Fatalf("outcome: the gateway was not proven at the end: %T", err)
 	}
 	count := func(match func(DiscoveredHost) bool) (n int) {
 		for _, h := range hosts {
@@ -160,12 +226,10 @@ func TestLive_GuardedScan(t *testing.T) {
 	}
 }
 
-const clock = "15:04:05.000"
-
 // endedBecause names the reason without the error's own text, which may hold an
 // address.
 func endedBecause(err error) string {
-	for _, known := range []string{"the link of the interface went down", "another gateway answers", "the change watcher ended", "too large to read", "could not be read"} {
+	for _, known := range []string{"the link of the interface went down", "another gateway answers", "the change watcher ended", "the network does not settle", "too large to read", "could not be read"} {
 		if strings.Contains(err.Error(), known) {
 			return known
 		}
