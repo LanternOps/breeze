@@ -575,12 +575,14 @@ describe('sealed invite grants', () => {
   it('removes a refused value only while the key still holds the value that was judged', async () => {
     routeState.redis = new Map([[tokenKey, routeState.user.id], [userKey, hashInviteToken(token)]]);
     // The sealing step replaces the value after it was read and before it is removed.
-    inviteSealing.onRead = () => { routeState.redis.set(tokenKey, sealedFor(token)); };
+    // Sealed once: the grant carries its time, so a second seal can differ by a second.
+    const replacement = sealedFor(token);
+    inviteSealing.onRead = () => { routeState.redis.set(tokenKey, replacement); };
 
     const response = await accept();
 
     expect(response.status).toBe(400);
-    expect(routeState.redis.get(tokenKey)).toBe(sealedFor(token));
+    expect(routeState.redis.get(tokenKey)).toBe(replacement);
   });
 
   it('refuses an invite sealed for another token and moved under this one, even before the sealing step has finished', async () => {
