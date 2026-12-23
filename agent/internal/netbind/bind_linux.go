@@ -1,13 +1,15 @@
 //go:build linux
 
-package networkdiagnostic
+package netbind
 
 import (
 	"net"
 	"syscall"
 )
 
-func bindInterface(index uint32, _ bool) func(string, string, syscall.RawConn) error {
+// Control returns a dialer or listener hook that binds the socket to the
+// interface with this index before it is used.
+func Control(index uint32, _ bool) func(string, string, syscall.RawConn) error {
 	return func(_, _ string, raw syscall.RawConn) error {
 		iface, e := net.InterfaceByIndex(int(index))
 		if e != nil {

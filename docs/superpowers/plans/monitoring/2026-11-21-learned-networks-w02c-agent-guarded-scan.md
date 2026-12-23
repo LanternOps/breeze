@@ -49,6 +49,42 @@ review-focus item 3.
   (`routes/agents/commands.ts:143-146`, `routes/agentWs.ts:845-848`). Refusal bodies follow this rule.
 - Values pinned in Tasks 5 and 9: `ProveTimeout` 3 s, `MaxObserved` 8, `expectedGatewaysMax` 64 (index
   plan call 9), watcher restart backoff 1 s, at most 3 watcher starts per process on Windows.
+- **A proof has an age (round 2, decided).** No request with credentials is sent when the last proof is
+  older than `CredentialProofAge` (5 s), no other probe when it is older than `ProbeProofAge` (15 s). A
+  new proof runs first and sending waits for it; an SNMP repeat counts as a request. All workers share one
+  proof. A failed proof is repeated once, still without sending; then the session ends with
+  `network_changed`. Another gateway's answer ends it at once. A TCP probe takes its own timeout off the
+  15 s, because the system repeats an unanswered SYN. What is left: a change without a link event is
+  noticed up to 5 s (credentials) or 15 s (other probes) late, and the right MAC proves the gateway's
+  address, not the place.
+- **A report stops the sending until the gateway has answered again (round 3).** The watcher counts each
+  report of the system in an atomic number before anything else happens: on Windows inside the callback of
+  the notification, on Linux and macOS right after the read of the message. A sender compares that number,
+  without a lock, with the one its proof began at. After a report it waits for a recheck that knew of it
+  and then for a new proof; a proof during which another report comes in does not count. A TCP connect that
+  waits is closed at once, and tried again after the proof for the time that is left. When there was no
+  moment to send in for 15 s, the session ends with "the network does not settle". On Linux a sender also
+  looks at the kernel's own count of link changes, because the kernel may send its report of a lost link
+  late. On macOS neighbour entries are routing messages, which a scan and a proof make themselves:
+  messages with `RTF_LLINFO` or `RTF_WASCLONED` are no report, and neither are lookups; everything else,
+  and what cannot be read, is.
+- **Between the last look and the packet.** `Binding.MaySend` is the last look, directly before the write;
+  for a TCP connect it runs once the socket is open and held to the interface, before Go binds the source
+  address and connects. What remains: a packet that the system already has cannot be taken back, such as
+  one that waits for a neighbour entry or in the driver; a thread that loses its processor between the
+  look and the write sends when it runs again; and a new link that is up before the system reports the
+  old one lost is not seen in time. A change that no report tells of is seen by the age of the proof (5 s
+  and 15 s), as before. Windows can also repeat its own ARP request for a target of the scan for up to a
+  second after the end (seen in the lab, 2 of 5 runs). Accepted: it names an address and carries no probe
+  and no credential. "Nothing after the end" in a lab run therefore means nothing but such a repeat.
+- **What it costs.** A report, also one of another interface, costs one recheck (at once, or up to 50 ms
+  after the last one, plus the read) and one proof. A /24 where nothing answers, with ARP, ping, 8 ports and two SNMP credentials: the 3
+  fixed proofs, 2 more in the host scan (38 s) and 2 more in the SNMP pass (16 s), on a simulated clock
+  (`TestBoundScan_ProofsOfASlash24`). The physical collection adds at most one per 5 s while it sends. On
+  Windows each proof deletes the gateway's neighbour entry for a moment: accepted at this rate.
+- **The link counts.** The bound interface must be running at every read, and on Linux its
+  `carrier_changes` must be the one from before the proof: a pulled cable leaves the address and the route.
+- **A guarded scan takes 65,536 addresses at most**, refused before anything is sent.
 - Fixtures: index values only. Interfaces `Ethernet` (index 4) and `Wi-Fi` (index 7); local addresses
   `192.168.1.57/24`, `192.168.1.58/24`, `10.1.2.57/24`. Each commit step stages exactly the task's Files.
 
@@ -649,20 +685,21 @@ func TestNetworkDiscoveryResultKeysUnchanged(t *testing.T) { /* unguarded, stubb
 comment line above naming this wave). Create `agent/internal/discovery/guarded_live_test.go`.
 
 - [ ] **Step 1: Write the live test.** `TestLive_GuardedScan` skips unless `BREEZE_GUARD_LIVE=1`; reads
-  `BREEZE_GUARD_GATEWAY`, `_GATEWAY_MAC`, `_SUBNET` and optional `_EXPECT=mismatch|change`. It runs
+  `BREEZE_GUARD_GATEWAY`, `_GATEWAY_MAC`, `_SUBNET` and optional `_EXPECT=mismatch|change|change-snmp`,
+  `_SNMP_TARGET` and `_SNMP_COMMUNITY`. It runs
   `Begin`, `ScanContext` (ping, port_scan `22,80,443`, hostnames), `Reprove`, logging only counts, the
   interface name and the outcome. `mismatch` expects `*MismatchError`; `change` scans ports `1-1024`,
-  logs "toggle the bound link now" and expects `ErrNetworkChanged` within 120 s.
+  logs "move the port to the other network now" and expects `ErrNetworkChanged` within 5 minutes; `change-snmp` does the same in the SNMP pass.
 - [ ] **Step 2: Run it on Windows, macOS and Linux** as Administrator or root against a real router, built
   as release builds are (Linux and Windows `CGO_ENABLED=0`; macOS once with `0`, once with `1`):
 
 ```bash
-cd agent && BREEZE_GUARD_LIVE=1 BREEZE_GUARD_GATEWAY=<gw> BREEZE_GUARD_GATEWAY_MAC=<mac> BREEZE_GUARD_SUBNET=<lan>/24 \
+cd agent && sudo BREEZE_GUARD_LIVE=1 BREEZE_GUARD_GATEWAY=<gw> BREEZE_GUARD_GATEWAY_MAC=<mac> BREEZE_GUARD_SUBNET=<lan>/24 \
   go test -count=1 -v -run TestLive_GuardedScan ./internal/discovery/
 # again with BREEZE_GUARD_EXPECT=mismatch and a wrong MAC, then BREEZE_GUARD_EXPECT=change
 ```
 
-  On the Windows lab VM also run `go test ./internal/netbind ./internal/netguard ./internal/discovery`.
+  On the Windows lab VM also run `go test ./internal/netbind ./internal/netguard ./internal/discovery`; CI runs them too.
 - [ ] **Step 3: Capture during the first run, on both interfaces** (`tcpdump -ni`, `pktmon` on Windows),
   counting packets from this host by kind: ICMP echo, TCP SYN into the subnet, UDP 161, UDP 53, ARP
   requests. Pass needs both: on the bound interface every kind the run used is **nonzero** and carries the
@@ -689,6 +726,8 @@ cd agent && BREEZE_GUARD_LIVE=1 BREEZE_GUARD_GATEWAY=<gw> BREEZE_GUARD_GATEWAY_M
 - [ ] Each Contract note is folded into the index in this PR or answered by the W02a and W02b owners.
 
 ## Contract notes
+
+All of them are folded into the index (C3, C7, D1, D4, D5) by this wave's PR.
 
 1. **`Binding.Dialer` cannot dial UDP.** Go rejects a `*net.TCPAddr` local address on a UDP dial
    ("mismatched local address type", `net/dial.go:352`). D4 gains `UDPDialer`, `Resolver`, the field

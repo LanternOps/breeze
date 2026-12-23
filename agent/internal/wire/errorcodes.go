@@ -108,6 +108,17 @@ const (
 	// state retries it.
 	ErrCodeIsolationBusy CommandErrorCode = "isolation_busy"
 
+	// Network guard (learned networks, #12369). Both are refusals of a guarded
+	// command, and neither comes with anything the command found.
+
+	// ErrCodeNetworkMismatch: no gateway the command names answered on this
+	// device. Nothing was scanned.
+	ErrCodeNetworkMismatch CommandErrorCode = "network_mismatch"
+	// ErrCodeNetworkChanged: the agent could not confirm that it stayed behind
+	// the gateway it had proven, or could not check at all; the cause is in
+	// the error text. What was found is discarded.
+	ErrCodeNetworkChanged CommandErrorCode = "network_changed"
+
 	// ErrCodeVerificationQueueExpired: a backup_verify or backup_test_restore
 	// waited on the agent's verification lane until less of its budget was
 	// left than a useful run needs, so it was failed without being started
@@ -146,5 +157,7 @@ var AllCommandErrorCodes = []CommandErrorCode{
 	ErrCodeIsolationStaleGeneration,
 	ErrCodeIsolationInvalidSpec,
 	ErrCodeIsolationBusy,
+	ErrCodeNetworkMismatch,
+	ErrCodeNetworkChanged,
 	ErrCodeVerificationQueueExpired,
 }
