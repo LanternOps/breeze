@@ -1,11 +1,13 @@
 package snmppoll
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gosnmp/gosnmp"
@@ -53,11 +55,24 @@ type SNMPClientConfig struct {
 	Timeout        time.Duration
 	Retries        int
 	MaxRepetitions uint32
+
+	// The three fields below bind the client to one network (#12374). Unset,
+	// the system chooses the interface and the source address.
+
+	// LocalAddr is the source, "a.b.c.d:port"; port 0 takes any.
+	LocalAddr string
+	// Control runs on the socket before it is used (net.Dialer.Control).
+	Control func(network, address string, c syscall.RawConn) error
+	// Context ends the client: once it is done nothing more is sent, and a
+	// request that waits for its answer returns.
+	Context context.Context
 }
 
 // SNMPClient wraps gosnmp with helper methods.
 type SNMPClient struct {
 	client *gosnmp.GoSNMP
+	// release detaches the client from its config's Context; nil without one.
+	release func() bool
 }
 
 // NewClient creates and connects an SNMP client for v1, v2c or v3.
@@ -79,6 +94,10 @@ func NewClient(config SNMPClientConfig) (*SNMPClient, error) {
 		Timeout:        config.Timeout,
 		Retries:        config.Retries,
 		MaxRepetitions: config.MaxRepetitions,
+		// Never UseUnconnectedUDPSocket: gosnmp skips Control on that path.
+		LocalAddr: config.LocalAddr,
+		Control:   config.Control,
+		Context:   config.Context,
 	}
 
 	gs.Logger = gosnmp.NewLogger(snmpDebugLogger{})
@@ -105,13 +124,21 @@ func NewClient(config SNMPClientConfig) (*SNMPClient, error) {
 		return nil, fmt.Errorf("SNMP connect failed: %w", err)
 	}
 
-	return &SNMPClient{client: gs}, nil
+	c := &SNMPClient{client: gs}
+	if config.Context != nil {
+		conn := gs.Conn // gosnmp looks at the context only between requests
+		c.release = context.AfterFunc(config.Context, func() { _ = conn.Close() })
+	}
+	return c, nil
 }
 
 // Close releases the underlying connection.
 func (c *SNMPClient) Close() {
 	if c == nil || c.client == nil || c.client.Conn == nil {
 		return
+	}
+	if c.release != nil {
+		c.release()
 	}
 	_ = c.client.Conn.Close()
 }
