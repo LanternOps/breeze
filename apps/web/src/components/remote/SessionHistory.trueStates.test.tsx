@@ -1,0 +1,187 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import SessionHistory from './SessionHistory';
+import { fetchWithAuth } from '@/stores/auth';
+
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+
+const claims = vi.hoisted(() => ({ scope: 'organization' as string | null }));
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authScope')>()),
+  useJwtClaims: () => ({ status: 'resolved', claims }),
+  getJwtClaims: () => claims,
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+
+const row = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  deviceId: `device-${id}`,
+  userId: 'user-1',
+  type: 'terminal',
+  status: 'disconnected',
+  startedAt: '2026-02-08T10:00:00.000Z',
+  durationSeconds: 60,
+  createdAt: '2026-02-08T10:00:00.000Z',
+  device: { hostname: `host-${id}`, osType: 'linux' },
+  user: { name: 'Alex', email: 'alex@example.com' },
+  ...over,
+});
+const answer = (rows: unknown[], total = rows.length, stats: Record<string, unknown> = {}) =>
+  new Response(JSON.stringify({
+    data: rows,
+    pagination: { page: 1, limit: 25, total },
+    stats: { totalSessions: total, totalDurationSeconds: 7200, avgDurationSeconds: 90, totalBytesTransferred: 2048, ...stats },
+  }));
+const lastQuery = () => new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://x').searchParams;
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  claims.scope = 'organization';
+});
+afterEach(() => vi.useRealTimers());
+
+describe('SessionHistory when the sessions cannot be read', () => {
+  it.each([
+    ['a refused read', () => Promise.resolve(new Response(JSON.stringify({ error: 'The database is busy.' }), { status: 500 }))],
+    ['a lost connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('%s: an error with Retry, no totals and no "no sessions"', async (_name, respond) => {
+    fetchMock.mockImplementationOnce(respond as never);
+    render(<SessionHistory />);
+    await screen.findByTestId('session-history-error');
+    expect(screen.queryByText('No Sessions')).toBeNull();
+    expect(screen.queryByTestId('session-stats')).toBeNull();
+
+    fetchMock.mockResolvedValueOnce(answer([row('a')]));
+    fireEvent.click(screen.getByTestId('session-history-error-retry'));
+    expect(await screen.findByText('host-a')).toBeInTheDocument();
+    expect(screen.getByTestId('session-stats')).toBeInTheDocument();
+  });
+
+  it('a refusal says so and offers no Retry', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Access denied' }), { status: 403 }));
+    render(<SessionHistory />);
+    expect(await screen.findByTestId('session-history-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('session-history-error-retry')).toBeNull();
+  });
+});
+
+describe('SessionHistory totals and filters cover every session', () => {
+  it('shows the totals of the server, not of the rows on the page', async () => {
+    fetchMock.mockResolvedValue(answer([row('a')], 340));
+    render(<SessionHistory />);
+    const stats = await screen.findByTestId('session-stats');
+    expect(stats).toHaveTextContent('340');
+    expect(stats).toHaveTextContent('2h 0m');
+    expect(stats).toHaveTextContent('1m 30s');
+    expect(stats).toHaveTextContent('2.0 KB');
+  });
+
+  it('asks the server for the next page', async () => {
+    fetchMock.mockResolvedValueOnce(answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    fetchMock.mockResolvedValueOnce(answer([row('b')], 60));
+    fireEvent.click(screen.getByTestId('session-history-pager-next'));
+    expect(await screen.findByText('host-b')).toBeInTheDocument();
+    expect(lastQuery().get('page')).toBe('2');
+    expect(screen.queryByText('host-a')).toBeNull();
+  });
+
+  it('sends the search and the type, from page 1', async () => {
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    fireEvent.click(screen.getByTestId('session-history-pager-next'));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('2'));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' desk ' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Session type' }), { target: { value: 'desktop' } });
+    await waitFor(() => expect(lastQuery().get('search')).toBe('desk'));
+    expect(lastQuery().get('type')).toBe('desktop');
+    expect(lastQuery().get('page')).toBe('1');
+  });
+
+  it('a late answer to an older filter does not replace the newer one', async () => {
+    const slow = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(slow.promise);
+    render(<SessionHistory />);
+    fetchMock.mockResolvedValueOnce(answer([row('new')]));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Session type' }), { target: { value: 'desktop' } });
+    await screen.findByText('host-new');
+    slow.resolve(answer([row('old')]));
+    await Promise.resolve();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(screen.queryByText('host-old')).toBeNull();
+    expect(screen.getByText('host-new')).toBeInTheDocument();
+  });
+
+  it('tells "nothing matches" from "no sessions"', async () => {
+    fetchMock.mockImplementation(async () => answer([]));
+    render(<SessionHistory />);
+    await screen.findByText('No Sessions');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Session type' }), { target: { value: 'desktop' } });
+    fireEvent.click(await screen.findByTestId('session-history-no-match-clear-filters'));
+    await screen.findByText('No Sessions');
+    expect(lastQuery().get('type')).toBeNull();
+  });
+});
+
+describe('SessionHistory says whose sessions it lists', () => {
+  it('your own ended sessions, without a user filter', async () => {
+    fetchMock.mockResolvedValue(answer([row('a')]));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    expect(screen.getByText('Your own remote sessions that have ended')).toBeInTheDocument();
+    expect(screen.queryByText(/audit log/i)).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'User' })).toBeNull();
+  });
+
+  it('for a platform account, the ended sessions of all users with a user filter that stays', async () => {
+    claims.scope = 'system';
+    fetchMock.mockImplementation(async () => answer([row('a'), row('b', { userId: 'user-2', user: { name: 'Kim', email: 'kim@example.com' } })]));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    expect(screen.getByText('Ended remote sessions of all users')).toBeInTheDocument();
+    fetchMock.mockImplementation(async () => answer([row('b', { userId: 'user-2', user: { name: 'Kim', email: 'kim@example.com' } })]));
+    fireEvent.change(screen.getByRole('combobox', { name: 'User' }), { target: { value: 'user-2' } });
+    await waitFor(() => expect(lastQuery().get('userId')).toBe('user-2'));
+    await screen.findByText('host-b');
+    expect(within(screen.getByRole('combobox', { name: 'User' })).getByRole('option', { name: 'Alex' })).toBeInTheDocument();
+  });
+});
+
+describe('SessionHistory dates are those of the viewer', () => {
+  // The suite runs in the zone the runner has, so the days are built from local parts.
+  const at = (days: number, hour: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    date.setHours(hour, 5, 0, 0);
+    return date.toISOString();
+  };
+
+  it('"Today" and "Yesterday" are the local days', async () => {
+    fetchMock.mockResolvedValue(answer([row('t', { startedAt: at(0, 0) }), row('y', { startedAt: at(-1, 23) }), row('b', { startedAt: at(-2, 23) })]));
+    render(<SessionHistory />);
+    expect((await screen.findByText('host-t')).closest('tr')).toHaveTextContent('Today');
+    expect(screen.getByText('host-y').closest('tr')).toHaveTextContent('Yesterday');
+    expect(screen.getByText('host-b').closest('tr')).not.toHaveTextContent(/Today|Yesterday/);
+  });
+
+  it('the day filters ask for local midnight', async () => {
+    fetchMock.mockImplementation(async () => answer([row('a')]));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const before = new Date(midnight);
+    before.setDate(before.getDate() - 1);
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Date range' }), { target: { value: 'today' } });
+    await waitFor(() => expect(lastQuery().get('startDate')).toBe(midnight.toISOString()));
+    expect(lastQuery().get('endDate')).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Date range' }), { target: { value: 'yesterday' } });
+    await waitFor(() => expect(lastQuery().get('startDate')).toBe(before.toISOString()));
+    expect(new Date(lastQuery().get('endDate')!).getTime()).toBe(midnight.getTime() - 1);
+  });
+});

@@ -1,3 +1,4 @@
+import { isPrivateRefusal } from './snapshotCoverage';
 import { BackupErrorDetail } from './BackupErrorDetail';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -190,6 +191,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   // The operator's pick. The EFFECTIVE selection (`snapshotId` below) is
   // derived: only a snapshot of the chosen device counts (#9627).
   const [pickedSnapshotId, setPickedSnapshotId] = useState(initialSnapshotId ?? '');
+  const [privatePoint, setPrivatePoint] = useState<string>();
   // Source device the operator chose in step 1; null until they pick one.
   const [chosenDeviceKey, setChosenDeviceKey] = useState<string | null>(null);
   const [requestedType, setRestoreType] = useState<RestoreType>(
@@ -308,6 +310,27 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
   const carriedSnapshotMissing = Boolean(initialSnapshotId)
     && !loading
     && !snapshots.some((snap) => snap.id === initialSnapshotId);
+  // A carried link can be missing for many reasons. Only the detail endpoint
+  // can distinguish an incomplete backup from a deleted or expired point.
+  useEffect(() => {
+    if (!initialSnapshotId || !carriedSnapshotMissing || chosenDeviceKey !== null || privatePoint || error) return;
+    const controller = new AbortController();
+    void fetchWithAuth(`/backup/snapshots/${encodeURIComponent(initialSnapshotId)}`, {signal: controller.signal})
+      .then(isPrivateRefusal).then(refused => {
+        if (refused && !controller.signal.aborted) setPrivatePoint(initialSnapshotId);
+      }).catch(() => { /* Keep the existing unavailable notice. */ });
+    return () => controller.abort();
+  }, [initialSnapshotId, carriedSnapshotMissing, chosenDeviceKey, privatePoint, error]);
+
+  const removePrivatePoint = useCallback((id: string) => {
+    setPrivatePoint(id);
+    setRestoreError(undefined);
+    setSnapshots(points => points.filter(point => point.id !== id));
+    setSelectedFiles(new Set());
+    setChosenDeviceKey(null);
+    setStep(0);
+  }, []);
+
   const impliedDeviceKey = useMemo(() => {
     if (initialSnapshotId) {
       const carried = snapshots.find((snap) => snap.id === initialSnapshotId);
@@ -315,7 +338,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
     }
     return deviceGroups.length === 1 ? deviceGroups[0].key : null;
   }, [deviceGroups, initialSnapshotId, snapshots]);
-  const deviceKey = chosenDeviceKey ?? impliedDeviceKey;
+  const deviceKey = chosenDeviceKey ?? (privatePoint ? null : impliedDeviceKey);
 
   // Within the chosen device: the operator's pick, else that device's newest.
   // A pick from another device (or a carried id no longer listed) never
@@ -359,6 +382,10 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
       setFilesLoading(true);
       const response = await fetchWithAuth(browseUrl(snapshotId, dir, cursor));
       if (!response.ok) {
+        if (await isPrivateRefusal(response)) {
+          if (epoch === browseEpoch.current) removePrivatePoint(snapshotId);
+          return;
+        }
         throw new Error('Failed to browse snapshot contents');
       }
       const payload = await response.json();
@@ -381,7 +408,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
     } finally {
       if (epoch === browseEpoch.current) setFilesLoading(false);
     }
-  }, [snapshotId, reportIndexView]);
+  }, [snapshotId, reportIndexView, removePrivatePoint]);
 
   useEffect(() => {
     browseEpoch.current += 1;
@@ -534,6 +561,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
           }),
         errorFallback: 'Failed to start restore',
         friendly: code => {
+          if (code === 'private_checkpoint') return t('parts.private');
           if (code === 'checkpoint_selective_only') return t('seedRestore.selective');
           if (code === 'checkpoint_not_ready') return t('seedRestore.notReady');
           return undefined;
@@ -576,12 +604,16 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
       if (err instanceof ActionError && err.status === 401) return false;
       // The confirmation prompt handles a step-up request.
       if (isUnattestedRestoreStepUp(err)) throw err;
+      if (err instanceof ActionError && err.code === 'private_checkpoint') {
+        removePrivatePoint(snapshotId);
+        return false;
+      }
       setRestoreError(err instanceof Error ? err.message : 'Failed to start restore');
       return false;
     } finally {
       setRestoring(false);
     }
-  }, [alternateIsRoot, alternatePath, begin, destination, end, fetchRestoreHistory, lose, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t]);
+  }, [alternateIsRoot, alternatePath, begin, destination, end, fetchRestoreHistory, lose, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t, removePrivatePoint]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {
@@ -660,6 +692,11 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
         </div>
       )}
       {unattestedStepUp.prompt}
+      {privatePoint && chosenDeviceKey === null && (
+        <div role="alert" data-testid="restore-refusal" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
+          {t('parts.private')}
+        </div>
+      )}
       {unanswered && !restoring && (
         <RestoreStartUnknown
           start={unanswered}
@@ -722,7 +759,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
               snapshotId={snapshotId}
               onSnapshotChange={setPickedSnapshotId}
               formatBytes={formatBytes}
-              carriedSnapshotMissing={carriedSnapshotMissing && chosenDeviceKey === null}
+              carriedSnapshotMissing={carriedSnapshotMissing && chosenDeviceKey === null && !privatePoint}
               secondFactorMissing={secondFactorMissing}
             />
           )}

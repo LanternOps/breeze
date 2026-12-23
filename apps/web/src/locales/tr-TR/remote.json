@@ -187,6 +187,8 @@
       "critical": "Kritik",
       "error": "Hata",
       "information": "Bilgi",
+      "unknown": "Bilinmiyor",
+      "verbose": "Ayrıntılı",
       "warning": "Uyarı"
     },
     "logTitle": "{{name}} Günlük",
@@ -212,7 +214,22 @@
       "minutesAgo": "{{count}}m önce"
     },
     "eventCount_one": "{{count}} etkinliği",
-    "eventCount_other": "{{count}} etkinlikler"
+    "eventCount_other": "{{count}} etkinlikler",
+    "detailsFailed": "Bu olayın ayrıntıları okunamadı",
+    "detailsFromList": "Aşağıda listede zaten bulunanlar gösteriliyor.",
+    "coverage": {
+      "all": "Cihazda eşleşen daha eski olay yok.",
+      "filterIgnored": "Bu cihazdaki aracı filtreyi kullanmadı. Eşleşen başka olaylar olabilir. Görmek için aracıyı güncelleyin.",
+      "loaded_one": "{{count}} olay yüklendi.",
+      "loaded_other": "{{count}} olay yüklendi.",
+      "loadedSince_one": "{{count}} olay yüklendi, başlangıç: {{date}}.",
+      "loadedSince_other": "{{count}} olay yüklendi, başlangıç: {{date}}.",
+      "loadOlder": "Daha eski olayları yükle",
+      "more": "Cihazda daha eski olaylar var.",
+      "olderFailed": "Daha eski olaylar yüklenemedi",
+      "search_one": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme.",
+      "search_other": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme."
+    }
   },
   "fileActivityPanel": {
     "actions": {
@@ -266,11 +283,19 @@
       "delete": "Silinemedi",
       "download": "İndirilemedi",
       "downloadTooLarge": "İndirilemeyecek kadar büyük ({{size}}). Dosya tarayıcısı en fazla {{max}} boyutunda dosya aktarır.",
+      "folderExists": "Taşınmadı: hedef klasörde aynı adlı bir klasör zaten var.",
+      "intoItself": "Bir klasör kendi içine kopyalanamaz veya taşınamaz.",
       "loadDirectory": "Dizin yüklenemedi",
       "move": "Taşınamadı",
       "readFile": "Dosya okunamadı",
+      "readTarget": "Hedef klasör okunamadı. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
+      "replacesParent": "Bu işlem, seçilen bir öğenin bulunduğu klasörün yerini alır.",
+      "sameFolder": "Seçilen öğeler zaten bu klasörde.",
+      "targetTooLarge": "Hedef klasör, cihazın listeleyebileceğinden fazla öğe içeriyor; bu nedenle orada hangi adların bulunduğu bilinmiyor. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
       "upload": "Yükleme başarısız oldu",
-      "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin."
+      "uploadNotNow": "Bu klasör hazır değil. Hiçbir şey yüklenmedi. İçeriği gösterildiğinde yeniden deneyin.",
+      "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin.",
+      "uploadUnknown": "Dosyanın yazılıp yazılmadığı bilinmiyor; dosya hâlâ yazılabilir. Yeniden denemeden önce klasörü kontrol edin."
     },
     "folderPath": "Klasör yolu",
     "freeOf": "{{free}} ücretsiz {{total}}",
@@ -294,7 +319,16 @@
     "transfers": "Transferler",
     "trash": "Çöp Kutusu",
     "selectedCount_one": "{{count}} seçildi",
-    "selectedCount_other": "{{count}} seçildi"
+    "selectedCount_other": "{{count}} seçildi",
+    "outcome": {
+      "copyFailed": "{{total}} öğeden {{failed}} tanesi kopyalanamadı.",
+      "moveFailed": "{{total}} öğeden {{failed}} tanesi taşınamadı.",
+      "deleteFailed": "{{total}} öğeden {{failed}} tanesi silinemedi.",
+      "unverified": "İşlemin {{total}} öğeden {{unverified}} tanesinde yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce klasörü kontrol edin.",
+      "linksLeftOut": "Bağlantılar kopyalanmaz. Atlanan: {{links}}."
+    },
+    "truncated_one": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Burada görünmeyen bir dosya yine de var olabilir.",
+    "truncated_other": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor ve belirli bir seçim sırası yok. Burada görünmeyen bir dosya yine de var olabilir."
   },
   "folderPickerDialog": {
     "errors": {
@@ -302,8 +336,9 @@
     },
     "goUp": "Yukarı Çık",
     "noSubdirectories": "Alt Dizin Yok",
+    "selectedFolder": "Seçilen Klasör",
     "selectFolder": "Klasör Seçin",
-    "selectedFolder": "Seçilen Klasör"
+    "truncated": "Bu klasörde cihazın listelediğinden fazlası var; bu yüzden burada bazı alt klasörler eksik olabilir."
   },
   "processManager": {
     "autoRefresh": "Otomatik Yenileme",
@@ -332,13 +367,6 @@
     "processes": "Süreçler",
     "searchPlaceholder": "Ada veya PID'ye göre ara...",
     "showing": "{{total}} işlemlerden {{shown}} gösteriliyor",
-    "status": {
-      "idle": "Boşta",
-      "running": "Koşuyor",
-      "sleeping": "Uyuyor",
-      "stopped": "Durduruldu",
-      "zombie": "Zombi"
-    },
     "title": "Süreç Yöneticisi",
     "totalCpu": "Toplam CPU",
     "pid": "PID",
@@ -374,7 +402,8 @@
       "connected": "Bağlandı",
       "connecting": "Bağlanılıyor...",
       "disconnected": "Bağlantı Kesildi",
-      "failed": "Başarısız"
+      "failed": "Başarısız",
+      "unread": "Durum okunamadı"
     },
     "target": "Hedef",
     "title": "Ağ Proxy'si",
@@ -410,17 +439,19 @@
       "deleteValue": "Kayıt defteri değeri silinemedi",
       "deleteValueDetail": "Kayıt değeri silinemedi: {{message}}",
       "invalidFormat": "Geçersiz değer biçimi",
-      "invalidNumber": "Geçersiz sayı değeri",
       "keyNameBackslash": "Anahtar adı ters eğik çizgi içeremez",
       "keyNameRequired": "Anahtar adı gereklidir",
       "keyProvider": "Kayıt defteri anahtar sağlayıcısı yapılandırılmamış",
+      "listEntries": "Her satıra bir girdi yazın; boş satır ve girdinin başında ya da sonunda boşluk olmasın.",
       "loadKeys": "Kayıt defteri anahtarları yüklenemedi",
       "loadKeysDetail": "Kayıt defteri anahtarları yüklenemedi: {{message}}",
       "loadValues": "Kayıt defteri değerleri yüklenemedi",
       "loadValuesDetail": "Kayıt defteri değerleri yüklenemedi: {{message}}",
+      "numberRange": "{{bits}} bite sığan, işaretsiz bir tam sayı girin.",
       "saveValue": "Kayıt defteri değeri kaydedilemedi",
       "saveValueDetail": "Kayıt değeri kaydedilemedi: {{message}}",
       "valueNameRequired": "Değer adı gereklidir",
+      "valueNameTaken": "Bu anahtarda \"{{name}}\" adlı bir değer zaten var.",
       "valueProvider": "Kayıt defteri değer sağlayıcısı yapılandırılmamış"
     },
     "hexadecimal": "Onaltılı",
@@ -440,7 +471,15 @@
     "valueName": "Değer Adı",
     "valueNotSet": "Değer Ayarlanmadı",
     "valueCount_one": "{{count}} değeri",
-    "valueCount_other": "{{count}} değerleri"
+    "valueCount_other": "{{count}} değerleri",
+    "notExact": "Tam olarak okunamadı",
+    "notExactReason": "Bu değer tam olarak okunamadı, bu yüzden burada düzenlenemez. Kaydedilmesi değeri değiştirir.",
+    "lineBreaksReason": "Bu değer, bu iletişim kutusunun koruyamadığı satır sonları veya boş satırlar içeriyor; bu yüzden burada düzenlenemez. Kaydetmek değeri değiştirir.",
+    "keysTruncated_one": "Cihaz yalnızca {{count}} anahtar listeledi. Daha fazlası var.",
+    "keysTruncated_other": "Cihaz yalnızca ilk {{count}} anahtarı listeledi. Daha fazlası var.",
+    "valuesTruncated_one": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
+    "valuesTruncated_other": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
+    "listNotExactReason": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı; bu nedenle liste burada düzenlenemez. Kaydetmek girdileri silebilir. Ajan güncellemesi gerekebilir."
   },
   "remoteDeviceLauncherPage": {
     "action": "Eylem",
@@ -531,10 +570,13 @@
   "remoteToolsPage": {
     "agentRestartingDescription": "Breeze aracısı yeniden başlatılıyor. Cihaz otomatik olarak yeniden bağlanacaktır...",
     "agentRestartingTitle": "Temsilci Yeniden Başlatılıyor",
+    "deviceRegion": "Cihaz",
     "errors": {
+      "actionUnverified": "İşlemin yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",
       "createRegistryKey": "Kayıt defteri anahtarı oluşturulamadı",
       "deleteRegistryKey": "Kayıt defteri anahtarı silinemedi",
       "deleteRegistryValue": "Kayıt defteri değeri silinemedi",
+      "device": "Bu cihaz okunamadı",
       "disableTask": "Görev devre dışı bırakılamadı",
       "enableTask": "Görev etkinleştirilemedi",
       "eventDetails": "Olay ayrıntıları alınamadı",
@@ -543,9 +585,16 @@
       "fetchServices": "Hizmetler getirilemedi",
       "fetchTasks": "Görevler getirilemedi",
       "killProcess": "İşlem sonlandırılamadı",
+      "otherTask": "Cihaz başka bir görev için yanıt verdi. Listeyi yenileyip yeniden deneyin.",
       "processDetails": "İşlem ayrıntıları alınamadı",
       "queryEvents": "Etkinlikler sorgulanamadı",
+      "registryKeyExists": "Burada bu adla bir anahtar zaten var. Hiçbir şey değiştirilmedi.",
       "registryKeys": "Kayıt defteri anahtarları yüklenemedi",
+      "registryListNotExact": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı. Hiçbir girdi kaybolmasın diye hiçbir şey kaydedilmedi.",
+      "registryUnverified": "Değişikliğin yapılıp yapılmadığı bilinmiyor; değişiklik hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",
+      "registryValueChanged": "Cihazdaki değer, siz açtıktan sonra değişti. Hiçbir şey kaydedilmedi ve anahtar yeniden okundu.",
+      "registryValueChangedDelete": "Cihazdaki değer artık gördüğünüz değer değil. Hiçbir şey silinmedi ve anahtar yeniden okundu.",
+      "registryValueExists": "Cihazda bu anahtarda bu adla bir değer zaten var. Hiçbir şey kaydedilmedi ve anahtar yeniden okundu.",
       "registryValues": "Kayıt defteri değerleri yüklenemedi",
       "restartService": "Hizmet yeniden başlatılamadı",
       "runTask": "Görev çalıştırılamadı",
@@ -585,7 +634,6 @@
     "matching": "eşleşen \"{{query}}\"",
     "nextRun": "Sonraki Çalıştırma",
     "noActions": "Yapılandırılan eylem yok",
-    "noConditions": "Hiçbir koşul yapılandırılmadı",
     "noDescription": "Açıklama yok",
     "noHistory": "Geçmiş mevcut değil",
     "noTasksAvailable": "Zamanlanmış görev yok",
@@ -593,10 +641,8 @@
     "noneInFolder": "Bu klasörde zamanlanmış görev yok",
     "notLoaded": "Bu cihaz için hiçbir zamanlanmış görev yüklenmedi",
     "programScript": "Program/komut dosyası",
-    "runAs": "Farklı Çalıştır",
     "runNow": "Şimdi Çalıştır",
     "searchPlaceholder": "Görevleri arayın...",
-    "startIn": "Başla",
     "startProgram": "Program başlat",
     "status": {
       "disabled": "Devre Dışı",
@@ -607,34 +653,28 @@
     },
     "tabs": {
       "actions": "Eylemler",
-      "conditions": "Koşullar",
       "general": "Genel",
       "history": "Geçmiş",
-      "settings": "Ayarlar",
       "triggers": "Tetikleyiciler"
     },
     "taskCount": "Görev Sayısı",
     "title": "Zamanlanmış Görevler",
-    "idleConditions": "Boşta Kalma Koşulları",
-    "powerConditions": "Güç Koşulları",
-    "networkConditions": "Ağ Koşulları",
-    "generalSettings": "Genel Ayarlar",
-    "restartOnFailure": "Arıza Durumunda Yeniden Başlatma",
-    "waitForIdle": "Boşta kalmayı bekleyin: {{value}}",
-    "waitTimeout": "Bekleme zaman aşımı: {{value}}",
-    "stopOnIdleEnd": "Boşta uçta dur: {{value}}",
-    "restartOnIdle": "Boştayken yeniden başlat: {{value}}",
-    "startOnAcOnly": "Yalnızca AC'de başlatın: {{value}}",
-    "stopOnBattery": "Pil varsa dur: {{value}}",
-    "requiredNetwork": "Gerekli: {{name}}",
-    "allowOnDemand": "Görevin talep üzerine çalıştırılmasına izin ver",
-    "runOnlyIfNetwork": "Yalnızca ağ mevcutsa çalıştır",
-    "executionTimeLimit": "Yürütme süresi sınırı: {{value}}",
-    "multipleInstances": "Birden fazla örnek varsa: {{value}}",
-    "restartCount": "Yeniden başlatma sayısı: {{count}}",
-    "restartInterval": "Yeniden başlatma aralığı: {{value}}",
     "taskCount_one": "{{count}} görev",
-    "taskCount_other": "{{count}} görevler"
+    "taskCount_other": "{{count}} görevler",
+    "result": {
+      "success": "Başarılı",
+      "incorrectFunction": "Hatalı işlev (0x1)",
+      "running": "Şu anda çalışıyor",
+      "disabled": "Görev devre dışı",
+      "notRunYet": "Henüz çalışmadı",
+      "neverRun": "Hiç çalışmadı",
+      "endedByUser": "Bir kullanıcı tarafından sonlandırıldı",
+      "error": "Hata ({{code}})"
+    },
+    "notScheduled": "Zamanlanmadı",
+    "detailsFailed": "Bu görev okunamadı",
+    "historyFailed": "Geçmiş okunamadı",
+    "listCut": "Cihaz yalnızca ilk {{limit}} görevini listeler. Klasörler ve arama yalnızca listelenen {{count}} görevi kapsar."
   },
   "servicesManager": {
     "account": "Hesap",
@@ -654,7 +694,6 @@
     "changeStartupType": "Başlangıç Türünü Değiştir",
     "confirmAction": "Eylemi Onayla",
     "dependencies": "Bağımlılıklar",
-    "dependentServices": "Bağımlı Hizmetler",
     "displayName": "Görünen Ad",
     "executablePath": "Yürütülebilir Yol",
     "loading": "Yükleniyor",
@@ -672,12 +711,25 @@
     "startup": "Başlatma",
     "status": {
       "running": "Çalışıyor",
-      "stopped": "Durduruldu"
+      "stopped": "Durduruldu",
+      "paused": "Duraklatıldı",
+      "starting": "Başlatılıyor",
+      "stopping": "Durduruluyor",
+      "failed": "Başarısız",
+      "unknown": "Bilinmiyor"
     },
     "stopService": "Hizmeti Durdur\n__BREEZE_TOKEN_2__ üzerindeki __BREEZE_TOKEN_1__ hizmetlerinden ",
     "summary": "{{device}} üzerindeki {{total}} hizmetten {{shown}} tanesi",
     "title": "Hizmetler",
-    "monitorThis": "Bunu izle"
+    "monitorThis": "Bunu izle",
+    "startupTypes": {
+      "automatic": "Otomatik",
+      "automaticDelayed": "Otomatik (gecikmeli)",
+      "disabled": "Devre dışı",
+      "manual": "El ile",
+      "masked": "Maskelenmiş",
+      "unknown": "Bilinmiyor"
+    }
   },
   "sessionHistory": {
     "columns": {
@@ -698,9 +750,7 @@
       "dateFilterLabel": "Tarih aralığı"
     },
     "noSessions": "Oturum Yok",
-    "page": "Sayfa {{current}} / {{total}}",
-    "searchPlaceholder": "Cihaza veya kullanıcıya göre ara...",
-    "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
+    "searchPlaceholder": "Cihaz adına göre ara...",
     "stats": {
       "averageDuration": "Ortalama Süre",
       "dataTransferred": "Aktarılan Veriler",
@@ -715,7 +765,7 @@
       "pending": "Beklemede",
       "teardownPending": "Sonlandırılıyor (cihaz bekleniyor)"
     },
-    "subtitle": "Uzaktan erişim denetim günlüğü",
+    "subtitle": "Sona ermiş kendi uzak oturumlarınız",
     "title": "Oturum Geçmişi",
     "todayAt": "Bugün {{time}}",
     "types": {
@@ -739,6 +789,10 @@
       "accessRevoked": "Erişim iptal edildi",
       "maxDuration": "Maksimum oturum süresine ulaşıldı",
       "deviceRemoved": "Cihaz kaldırıldı veya yeniden yüklendi"
+    },
+    "subtitleAllUsers": "Tüm kullanıcıların sona ermiş uzak oturumları",
+    "errors": {
+      "load": "Oturumlar yüklenemedi"
     }
   },
   "sessionHistoryPage": {
@@ -764,7 +818,7 @@
       "sessionInformation": "Oturum Bilgileri",
       "timeline": "Zaman Çizelgesi"
     },
-    "subtitle": "Uzaktan erişim oturumlarını görüntüleyin ve denetleyin",
+    "subtitle": "Sona ermiş uzak oturumlara göz atın",
     "teardownPending": "Cihaz onayı bekleniyor",
     "title": "Oturum Geçmişi",
     "viewDevice": "Cihazı Görüntüle",
@@ -788,14 +842,16 @@
       "load": "yüklenemedi",
       "purge": "Temizlenemedi",
       "restore": "Geri yüklenemedi",
-      "unverified": "Doğrulanamadı"
+      "unverified": "Değişikliğin yapılıp yapılmadığı bilinmiyor; değişiklik hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin."
     },
     "itemCount": "Öğe Sayısı",
     "loading": "Yükleniyor",
     "permanentlyDelete": "Kalıcı Olarak Sil",
     "restoreSelected": "Seçileni Geri Yükle ({{count}})",
     "itemCount_one": "{{count}} öğe çöp kutusunda",
-    "itemCount_other": "{{count}} öğe çöp kutusunda"
+    "itemCount_other": "{{count}} öğe çöp kutusunda",
+    "truncated_one": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler.",
+    "truncated_other": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler."
   },
   "vncViewer": {
     "connect": "Bağlan",
@@ -840,7 +896,14 @@
       "invalidTicket": "Geçersiz tünel bileti yanıtı",
       "obtainTicket": "VNC tünel bileti alınamadı"
     },
-    "sessionTitle": "Oturum Başlığı"
+    "sessionTitle": "Oturum Başlığı",
+    "ended": {
+      "password": "Cihaz parolayı reddetti",
+      "refused": "Cihaz bağlantıyı reddetti",
+      "lost": "Cihazla bağlantı koptu",
+      "passwordHint": "Yeniden denemek, parolayı tekrar yazabileceğiniz yeni bir oturum açar.",
+      "hint": "Yeniden denemek yeni bir oturum açar."
+    }
   },
   "quickSupport": {
     "title": "Hızlı Destek",
@@ -886,7 +949,8 @@
       "ready": "Bağlanmaya hazır",
       "active": "Oturum devam ediyor",
       "ended": "Oturum sona erdi",
-      "expired": "Oturumun süresi doldu"
+      "expired": "Oturumun süresi doldu",
+      "stale": "Durum yenilenemedi. Bu, bilinen son durumdur; Breeze denemeye devam ediyor."
     },
     "connect": {
       "waitingForDevice": "Cihaz kaydediliyor. Çevrimiçi olduğu anda bağlan düğmesi görünür."
@@ -899,6 +963,7 @@
     },
     "errors": {
       "create": "Destek oturumu oluşturulamadı",
+      "detail": "Bu destek oturumu yüklenemedi",
       "list": "En son destek oturumları yüklenemedi",
       "notFound": "Bu destek oturumu artık mevcut değil."
     },
@@ -908,7 +973,9 @@
       "columnCreated": "Başlatıldı",
       "columnEnded": "Bitti",
       "unlabeled": "Etiketlenmemiş oturum",
-      "openSession": "Oturum ayrıntısını aç"
+      "openSession": "Oturum ayrıntısını aç",
+      "cut": "Yalnızca en yeni {{shown}} oturum listeleniyor.",
+      "more": "Daha fazla göster"
     }
   },
   "activeSessionsBanner": {
@@ -1000,5 +1067,14 @@
       "copyFailed": "Bağlantı kopyalanamadı. Adres çubuğundan kopyalayın.",
       "backToDevice": "Cihaza dön"
     }
+  },
+  "replaceNamesDialog": {
+    "heading_one": "Hedef klasörde {{count}} ad zaten var",
+    "heading_other": "Hedef klasörde {{count}} ad zaten var",
+    "explanationCopy": "Değiştirilen dosyalar geri getirilemez. Klasörler birleştirilebilir; bu durumda içlerindeki aynı adlı dosyalar da değiştirilir.",
+    "explanationMove": "Değiştirilen dosyalar geri getirilemez. Bir klasör, aynı adlı mevcut bir klasörün üzerine taşınmaz.",
+    "explanationUpload": "Değiştirilen dosyalar geri getirilemez.",
+    "replace": "Değiştir",
+    "skip": "Bunları Atla"
   }
 }

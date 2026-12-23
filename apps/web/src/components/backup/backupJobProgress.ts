@@ -224,8 +224,21 @@ const seedCodes = new Set([
   'deferred_for_reboot',
 ]);
 
-export function translateSeedLog(log: string | null | undefined, t: TFunction<'backup'>): string | null {
+const autoRefusals = new Set([
+  'dispatch_unconfirmed', 'stamp_mismatch', 'echo_mismatch', 'parent_mismatch', 'unexpected_coverage',
+  'incomplete_result', 'reservation_mismatch', 'device_changed', 'attestation_mismatch', 'base_unavailable',
+  'newer_backup', 'series_changed', 'entry_mismatch',
+]);
+
+export function translateSeedLog(log: string | null | undefined, t: TFunction<'backup'>, autoRefusal?: string | null): string | null {
+  // The server sends the reason on the last line. Keep any earlier scan warnings.
+  if (autoRefusal) {
+    if (!autoRefusals.has(autoRefusal)) return log ?? null;
+    const prefix = log?.trimEnd() ?? '';
+    return prefix.slice(0, prefix.lastIndexOf('\n') + 1) + t(/* i18n-dynamic */ `backup:autoRefusal.${autoRefusal}`);
+  }
   return log?.replace(/^[a-z_]+$/gm, code =>
-    seedCodes.has(code) ? t(/* i18n-dynamic */ `backup:seedJobs.${code}`) : code
+    seedCodes.has(code) ? t(/* i18n-dynamic */ `backup:seedJobs.${code}`)
+      : autoRefusals.has(code) ? t(/* i18n-dynamic */ `backup:autoRefusal.${code}`) : code
   ) ?? null;
 }
