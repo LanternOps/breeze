@@ -898,7 +898,11 @@
     "truncated_other": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos. Esvaziar a lixeira exclui todos.",
     "purgeLeft_one": "Não foi possível excluir permanentemente {{count}} item.",
     "purgeLeft_other": "Não foi possível excluir permanentemente {{count}} itens.",
-    "purgeUnnamed": "O dispositivo não informa o nome de mais {{count}}."
+    "purgeUnnamed": "O dispositivo não informa o nome de mais {{count}}.",
+    "restoreFailed_one": "Não foi possível restaurar {{count}} item.",
+    "restoreFailed_other": "Não foi possível restaurar {{count}} itens.",
+    "restoreUnconfirmed_one": "O dispositivo não confirmou {{count}} item.",
+    "restoreUnconfirmed_other": "O dispositivo não confirmou {{count}} itens."
   },
   "vncViewer": {
     "connect": "Conectar",

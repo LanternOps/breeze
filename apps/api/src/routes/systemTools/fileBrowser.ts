@@ -771,9 +771,10 @@ fileBrowserRoutes.post(
 
     try {
       const data = JSON.parse(result.stdout || '{}');
+      if (typeof data.purged !== 'number') throw new Error('no purge count in the answer');
       // The device goes on past an item it cannot remove: "<trash id>: <reason>" for each.
       const errors = (Array.isArray(data.errors) ? data.errors : []).filter((entry: unknown) => typeof entry === 'string');
-      return c.json({ success: true, purged: data.purged || 0, ...(errors.length > 0 ? { errors } : {}) });
+      return c.json({ success: true, purged: data.purged, ...(errors.length > 0 ? { errors } : {}) });
     } catch (parseErr) {
       console.error(`[fileBrowser] failed to parse purge response for device ${deviceId}:`, parseErr instanceof Error ? parseErr.message : parseErr);
       return c.json({ success: true, warning: 'Could not confirm purge count from agent' });

@@ -776,6 +776,24 @@ describe('QuickSupportPage End', () => {
     await waitFor(() => expect(screen.queryByTestId('quick-support-end-dialog')).toBeNull());
   });
 
+  it('also asks when the status could not be refreshed: somebody may have joined', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      window.location.hash = `#${SESSION_ID}`;
+      installFetch({ detail: [view({ status: 'pending' })] });
+      render(<QuickSupportPage />);
+      await screen.findByTestId('quick-support-status');
+      fetchMock.mockImplementation(async () => { throw new TypeError('Failed to fetch'); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      await screen.findByTestId('quick-support-status-stale');
+      fireEvent.click(screen.getByTestId('quick-support-end'));
+      expect(await screen.findByTestId('quick-support-end-dialog')).toBeInTheDocument();
+      expect(endCalls()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ends nothing when the question is dismissed', async () => {
     window.location.hash = `#${SESSION_ID}`;
     installFetch({ detail: [view({ status: 'active' })] });

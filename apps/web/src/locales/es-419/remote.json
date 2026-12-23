@@ -898,7 +898,11 @@
     "truncated_other": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos. Al vaciar la papelera se eliminan todos.",
     "purgeLeft_one": "No se pudo eliminar definitivamente {{count}} elemento.",
     "purgeLeft_other": "No se pudieron eliminar definitivamente {{count}} elementos.",
-    "purgeUnnamed": "El dispositivo no indica el nombre de {{count}} más."
+    "purgeUnnamed": "El dispositivo no indica el nombre de {{count}} más.",
+    "restoreFailed_one": "No se pudo restaurar {{count}} elemento.",
+    "restoreFailed_other": "No se pudieron restaurar {{count}} elementos.",
+    "restoreUnconfirmed_one": "El dispositivo no confirmó {{count}} elemento.",
+    "restoreUnconfirmed_other": "El dispositivo no confirmó {{count}} elementos."
   },
   "vncViewer": {
     "connect": "Conectar",

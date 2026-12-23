@@ -27,7 +27,7 @@ describe('headings of the remote pages', () => {
   it.each(Object.keys(files))('%s names what the heading is about', (path) => {
     const texts = HEADINGS.map((key) => key.split('.').reduce<unknown>((at, part) => (at as Record<string, unknown>)[part], files[path]));
     expect(texts.filter((text) => SELF_NAMED.test(String(text)))).toEqual([]);
-    expect(texts).toHaveLength(HEADINGS.length);
+    expect(texts.filter((text) => typeof text !== 'string' || !text.trim())).toEqual([]);
   });
 });
 

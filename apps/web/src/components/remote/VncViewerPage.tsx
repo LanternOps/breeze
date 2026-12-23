@@ -56,6 +56,10 @@ export default function VncViewerPage({ tunnelId }: Props) {
   const deviceId = typeof tunnel.data?.deviceId === 'string' ? tunnel.data.deviceId : null;
   if (deviceId) moveDeviceIdRef.current = deviceId;
   const backHref = deviceId ? entityHref('device', deviceId) : '/remote';
+  // Read when it is needed, never a dependency of a callback: the viewer opens
+  // its connection anew when `onDisconnect` changes, and a ticket works once.
+  const backHrefRef = useRef(backHref);
+  backHrefRef.current = backHref;
 
   // `t` must NOT be an effect dependency. react-i18next hands back a NEW `t`
   // identity on `languageChanged`, and `scheduleStoredLocaleAfterHydration()`
@@ -130,8 +134,8 @@ export default function VncViewerPage({ tunnelId }: Props) {
     if (leftRef.current) return;
     leftRef.current = true;
     void release();
-    window.location.href = backHref;
-  }, [release, cancelMove, backHref]);
+    window.location.href = backHrefRef.current;
+  }, [release, cancelMove]);
 
   // Opens a NEW tunnel for the same device and goes to its page. Throws with the
   // server's reason; does nothing more once `token` was cancelled.

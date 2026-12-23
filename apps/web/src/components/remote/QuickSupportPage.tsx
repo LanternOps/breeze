@@ -873,7 +873,8 @@ export default function QuickSupportPage() {
                   data-testid="quick-support-end"
                   disabled={ending}
                   onClick={() => {
-                    if (selectedSession && LIVE_STATUSES.has(currentStatus)) setEndAsk(selectedSession);
+                    // A status that could not be refreshed may be live by now.
+                    if (selectedSession && (LIVE_STATUSES.has(currentStatus) || detailError)) setEndAsk(selectedSession);
                     else void handleEnd(selectedId);
                   }}
                   className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm text-red-600 transition hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950"

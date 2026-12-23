@@ -98,7 +98,7 @@ describe('TrashView restore outcomes', () => {
     fireEvent.click(checkboxes[0]);
     fireEvent.click(screen.getByText(/Restore Selected/));
 
-    const banner = await screen.findByText(/2 unverified — refresh to verify/i);
+    const banner = await screen.findByText(/2 items were not confirmed by the device/);
     expect(banner.className).toMatch(/amber/);
   });
 
@@ -118,8 +118,8 @@ describe('TrashView restore outcomes', () => {
     fireEvent.click(screen.getByText(/Restore Selected/));
 
     await waitFor(() => {
-      expect(screen.getByText(/1 failed/)).toBeInTheDocument();
-      expect(screen.getByText(/1 unverified/)).toBeInTheDocument();
+      expect(screen.getByText(/1 item could not be restored/)).toBeInTheDocument();
+      expect(screen.getByText(/1 item was not confirmed by the device/)).toBeInTheDocument();
     });
   });
 
@@ -141,7 +141,7 @@ describe('TrashView restore outcomes', () => {
 
     await waitFor(() => {
       expect(screen.queryByText(/failed/i)).toBeNull();
-      expect(screen.queryByText(/unverified/i)).toBeNull();
+      expect(screen.queryByText(/not confirmed/)).toBeNull();
     });
   });
 
@@ -152,7 +152,7 @@ describe('TrashView restore outcomes', () => {
     fireEvent.click(await screen.findByText('Empty Trash'));
     const buttons = await screen.findAllByRole('button', { name: /Empty Trash/ });
     fireEvent.click(buttons.at(-1)!);
-    await waitFor(() => expect(mockPurgeTrash).toHaveBeenCalledWith('dev-1', 'all', expect.any(String)));
+    await waitFor(() => expect(mockPurgeTrash).toHaveBeenCalledWith('dev-1', 'all', expect.any(String), expect.any(String)));
   });
 });
 
@@ -239,6 +239,24 @@ describe('TrashView says what the device could not do', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('/tmp/one.txt: in use');
     expect(alert).toHaveTextContent('99-old.log: in use');
+  });
+
+  it('emptying the trash counts what is still in it when the device names only a part', async () => {
+    mockPurgeTrash.mockResolvedValue({ success: true, purged: 7, errors: ['trash-1: in use'] });
+    await open();
+    await purge(/^Empty Trash/);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('2 items could not be deleted permanently.');
+    expect(alert).toHaveTextContent('The device does not name 1 more.');
+  });
+
+  it('says that the outcome is not known when the device did not report a count', async () => {
+    mockPurgeTrash.mockResolvedValue({ success: true, warning: 'Could not confirm purge count from agent' });
+    await open();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await purge(/^Delete Permanently/);
+    expect(await screen.findByText(/not known whether the change was made/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says nothing of the kind when all went', async () => {

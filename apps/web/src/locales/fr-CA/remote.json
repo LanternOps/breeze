@@ -898,7 +898,11 @@
     "truncated_other": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés. Vider la corbeille les supprime tous.",
     "purgeLeft_one": "{{count}} élément n'a pas pu être supprimé définitivement.",
     "purgeLeft_other": "{{count}} éléments n'ont pas pu être supprimés définitivement.",
-    "purgeUnnamed": "L'appareil n'en nomme pas {{count}} de plus."
+    "purgeUnnamed": "L'appareil n'en nomme pas {{count}} de plus.",
+    "restoreFailed_one": "{{count}} élément n’a pas pu être restauré.",
+    "restoreFailed_other": "{{count}} éléments n’ont pas pu être restaurés.",
+    "restoreUnconfirmed_one": "L’appareil n’a pas confirmé {{count}} élément.",
+    "restoreUnconfirmed_other": "L’appareil n’a pas confirmé {{count}} éléments."
   },
   "vncViewer": {
     "connect": "Se connecter",
@@ -1016,8 +1020,8 @@
       "success": "Séance de soutien terminée",
       "error": "Impossible de mettre fin à la séance de soutien",
       "alreadyEnded": "Cette séance de soutien était déjà terminée",
-      "confirmTitle": "Mettre fin à cette session en cours?",
-      "confirmMessage": "La personne que vous aidez est déconnectée immédiatement. Pour continuer, il vous faut une nouvelle session et un nouveau code."
+      "confirmTitle": "Mettre fin à cette séance en cours?",
+      "confirmMessage": "La personne que vous aidez est déconnectée immédiatement. Pour continuer, il vous faut une nouvelle séance et un nouveau code."
     },
     "errors": {
       "create": "Impossible de créer la séance de soutien",

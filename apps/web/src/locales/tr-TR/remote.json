@@ -898,7 +898,11 @@
     "truncated_other": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler.",
     "purgeLeft_one": "{{count}} öğe kalıcı olarak silinemedi.",
     "purgeLeft_other": "{{count}} öğe kalıcı olarak silinemedi.",
-    "purgeUnnamed": "Cihaz {{count}} öğenin daha adını bildirmiyor."
+    "purgeUnnamed": "Cihaz {{count}} öğenin daha adını bildirmiyor.",
+    "restoreFailed_one": "{{count}} öğe geri yüklenemedi.",
+    "restoreFailed_other": "{{count}} öğe geri yüklenemedi.",
+    "restoreUnconfirmed_one": "Cihaz {{count}} öğeyi doğrulamadı.",
+    "restoreUnconfirmed_other": "Cihaz {{count}} öğeyi doğrulamadı."
   },
   "vncViewer": {
     "connect": "Bağlan",

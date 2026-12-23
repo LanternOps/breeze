@@ -28,11 +28,11 @@ export type TrashList = {
   truncated: boolean;
 };
 
-export async function listTrash(deviceId: string): Promise<TrashList> {
+export async function listTrash(deviceId: string, failed = 'Failed to list trash'): Promise<TrashList> {
   const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/trash`);
   if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Failed to list trash' }));
-    throw new Error(json.error || 'Failed to list trash');
+    const json = await response.json().catch(() => ({ error: failed }));
+    throw new Error(json.error || failed);
   }
   const json = await response.json();
   return { items: json.data || [], truncated: json.truncated === true };
@@ -72,27 +72,34 @@ export async function restoreFromTrash(
   deviceId: string,
   trashIds: string[],
   unknown: string,
+  failed = 'Restore failed',
 ): Promise<{ results: FileOpResult[] }> {
   const response = await sendWrite(`/system-tools/devices/${deviceId}/files/trash/restore`, {
     method: 'POST',
     body: JSON.stringify({ trashIds }),
   }, unknown);
-  if (!response.ok) throw await writeError(response, 'Restore failed', unknown);
+  if (!response.ok) throw await writeError(response, failed, unknown);
   return response.json();
 }
 
 export type PurgeAnswer = {
   success: boolean;
   purged?: number;
+  /** The device did not say how many it removed. */
+  warning?: string;
   /** "<trash id>: <reason>" for items the device could not remove; it names only the first ones. */
   errors?: string[];
 };
 
-/** What a purge left behind: each item by the path it was deleted from, and how many the device did not name. */
+/**
+ * What a purge left behind: each item by the path it was deleted from, and how many the device did not name.
+ * `remaining` is how many items the trash still holds, read after everything was to go.
+ */
 export function purgeLeftovers(
   answer: PurgeAnswer,
   asked: string[] | 'all',
   items: TrashItem[],
+  remaining: number | null,
 ): { count: number; named: string[]; unnamed: number } {
   // An id can hold ": " itself, so the longest one that fits is meant.
   const byLength = [...items].sort((a, b) => b.trashId.length - a.trashId.length);
@@ -100,7 +107,10 @@ export function purgeLeftovers(
     const item = byLength.find(({ trashId }) => entry.startsWith(`${trashId}: `));
     return item ? `${item.originalPath}${entry.slice(item.trashId.length)}` : entry;
   });
-  const missing = asked === 'all' || answer.purged === undefined ? 0 : asked.length - answer.purged;
+  // Something put into the trash meanwhile is no leftover: the list counts only when the device named one.
+  const missing = asked === 'all'
+    ? (named.length > 0 ? remaining ?? 0 : 0)
+    : asked.length - (answer.purged ?? asked.length);
   const count = Math.max(named.length, missing);
   return { count, named, unnamed: count - named.length };
 }
@@ -109,12 +119,13 @@ export async function purgeTrash(
   deviceId: string,
   trashIds: string[] | 'all',
   unknown: string,
+  failed = 'Purge failed',
 ): Promise<PurgeAnswer> {
   const response = await sendWrite(`/system-tools/devices/${deviceId}/files/trash/purge`, {
     method: 'POST',
     body: JSON.stringify(trashIds === 'all' ? { purgeAll: true } : { trashIds }),
   }, unknown);
-  if (!response.ok) throw await writeError(response, 'Purge failed', unknown);
+  if (!response.ok) throw await writeError(response, failed, unknown);
   return response.json();
 }
 
@@ -147,23 +158,14 @@ export async function uploadFile(
 
 export type BulkOutcome = {
   result: 'success' | 'failure' | 'unverified';
-  summary?: string;
+  failed: number;
+  unverified: number;
 };
 
 export function summarizeBulkResults(results: FileOpResult[]): BulkOutcome {
-  const failures = results.filter((r) => r.status === 'failure' && !r.unverified);
-  const unverified = results.filter((r) => r.unverified);
-  if (failures.length === 0 && unverified.length === 0) {
-    return { result: 'success' };
-  }
-  const parts: string[] = [];
-  if (failures.length > 0) parts.push(`${failures.length} failed`);
-  if (unverified.length > 0) parts.push(`${unverified.length} unverified`);
-  const summary = unverified.length > 0
-    ? `${parts.join(', ')} — refresh to verify`
-    : parts.join(', ');
-  const result: BulkOutcome['result'] = failures.length > 0 ? 'failure' : 'unverified';
-  return { result, summary };
+  const failed = results.filter((r) => r.status === 'failure' && !r.unverified).length;
+  const unverified = results.filter((r) => r.unverified).length;
+  return { result: failed > 0 ? 'failure' : unverified > 0 ? 'unverified' : 'success', failed, unverified };
 }
 
 /** "name: reason" for each item that failed or whose outcome is not known. */

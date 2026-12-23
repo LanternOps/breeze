@@ -67,21 +67,24 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   >(null);
   const [confirmAction, setConfirmAction] = useState<'purge' | 'empty' | null>(null);
 
-  const fetchTrash = useCallback(async () => {
+  /** Answers how many items the trash holds, or null when it could not be read. */
+  const fetchTrash = useCallback(async (): Promise<number | null> => {
     setLoading(true);
     setError(null);
     setWarning(null);
     try {
-      const data = await listTrash(deviceId);
+      const data = await listTrash(deviceId, stableT('trashView.errors.load'));
       setItems(data.items);
       setTruncated(data.truncated);
       setSelected(new Set());
+      return data.items.length;
     } catch (err) {
       const message =
         err instanceof Error ? err.message : stableT('trashView.errors.load');
       setError(message);
       setItems([]);
       setTruncated(false);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -131,8 +134,8 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     setError(null);
     setWarning(null);
     try {
-      const response = await restoreFromTrash(deviceId, ids, t('trashView.errors.unverified'));
-      const { result, summary } = summarizeBulkResults(response.results);
+      const response = await restoreFromTrash(deviceId, ids, t('trashView.errors.unverified'), t('trashView.errors.restore'));
+      const { result, failed, unverified } = summarizeBulkResults(response.results);
       const reasons = bulkReasons(
         response.results,
         ({ trashId = '' }) => getPathBaseName(pathOf.get(trashId) ?? trashId),
@@ -140,11 +143,13 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
       ).join('\n');
       await fetchTrash();
       onRestore({ paths, result, error: reasons || undefined });
-      if (result === 'failure') {
-        setError([summary ?? t('trashView.errors.restore'), reasons].filter(Boolean).join('\n'));
-      } else if (result === 'unverified') {
-        setWarning([[summary, t('trashView.errors.unverified')].filter(Boolean).join('. '), reasons].filter(Boolean).join('\n'));
-      }
+      const told = [
+        failed > 0 && t('trashView.restoreFailed', { count: failed }),
+        unverified > 0 && t('trashView.restoreUnconfirmed', { count: unverified }),
+        unverified > 0 && t('trashView.errors.unverified'),
+      ].filter(Boolean).join(' ');
+      if (result === 'failure') setError(`${told}\n${reasons}`);
+      else if (result === 'unverified') setWarning(`${told}\n${reasons}`);
     } catch (err) {
       if (await wasUnverified(err)) {
         onRestore({ paths, result: 'unverified', error: (err as Error).message });
@@ -178,9 +183,13 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     setWarning(null);
     try {
       const asked = action === 'purge' ? Array.from(selected) : 'all';
-      const answer = await purgeTrash(deviceId, asked, t('trashView.errors.unverified'));
-      const left = purgeLeftovers(answer, asked, items);
-      await fetchTrash();
+      const answer = await purgeTrash(deviceId, asked, t('trashView.errors.unverified'), action === 'purge' ? t('trashView.errors.purge') : t('trashView.errors.empty'));
+      const remaining = await fetchTrash();
+      if (answer.warning) {
+        setWarning(t('trashView.errors.unverified'));
+        return;
+      }
+      const left = purgeLeftovers(answer, asked, items, remaining);
       if (left.count > 0) {
         setError([
           t('trashView.purgeLeft', { count: left.count }),

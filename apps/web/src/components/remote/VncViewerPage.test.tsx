@@ -218,6 +218,27 @@ describe('VncViewerPage says which device it is', () => {
     expect(tunnelDeleteCount()).toBe(1);
   });
 
+  it('a device that is known late leaves the open session alone', async () => {
+    let answer!: () => void;
+    serveDevice();
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (url === `/tunnels/${TUNNEL_ID}` && !opts?.method) await new Promise<void>((resolve) => { answer = resolve; });
+      return before(url, opts);
+    });
+    const disconnect = vi.spyOn(MockRfb.prototype, 'disconnect');
+    renderPage();
+    await waitForRfb(1);
+    act(() => MockRfb.instances[0]!.dispatch('connect'));
+    await act(async () => answer());
+    await screen.findByRole('link', { name: 'Reception' });
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(MockRfb.instances).toHaveLength(1);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    await userEvent.click(screen.getAllByRole('button', { name: /disconnect/i })[0]!);
+    expect(navigations).toEqual(['/devices/device-1']);
+  });
+
   it('Disconnect does not wait for a device that is not known', async () => {
     renderPage();
     await waitForRfb(1);

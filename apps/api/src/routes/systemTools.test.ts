@@ -1902,6 +1902,13 @@ describe('system tools routes', () => {
       expect(await res.json()).toEqual({ success: true, purged: 1, errors });
     });
 
+    it('does not claim that nothing went when the device sent no count', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: '' });
+      const body = await (await purge({ trashIds: ['trash-1'] })).json();
+      expect(body).toEqual({ success: true, warning: expect.any(String) });
+    });
+
     it.each([[undefined], [[]], ['no list'], [[7, null]]])('leaves the errors out when the device sends %j', async (errors) => {
       mockDeviceSelect();
       mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ purged: 1, errors }) });
