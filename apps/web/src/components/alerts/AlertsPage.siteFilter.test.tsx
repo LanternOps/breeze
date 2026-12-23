@@ -3,23 +3,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 
 import AlertsPage from './AlertsPage';
-import { fetchWithAuth } from '../../stores/auth';
+import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { parseAlertsHash } from './alertsHash';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { applyOrgSwitch, orgSwitchKeptHash } from '@/lib/orgSwitch';
 
 // #14520: `/alerts#status=active,acknowledged&site=<id>` lists the open alerts
 // one site owns. The page reads nothing until the site resolves under its own
 // organization; an unreadable site shows the chip's state and no rows, and the
 // site key is never dropped in favour of the unfiltered list.
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) =>
-    select({ user: { canManagePartnerWide: true } }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft') }));
-vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 
 const ORGS = [
   { id: 'org-1', name: 'Org One' },
@@ -88,6 +90,13 @@ const siteRow = {
 };
 const otherRow = { ...siteRow, id: 'alert-other', title: 'Alert at another site' };
 
+const OPEN_AT_SITE = {
+  filter: { operator: 'AND', conditions: [{ field: 'status', operator: 'in', value: ['active', 'acknowledged'] }] },
+  search: '',
+  unreadable: false,
+  site: SITE,
+};
+
 type Route = (url: string) => Response | Promise<Response> | undefined;
 function routeFetch(site: Response | (() => Promise<Response>), extra?: Route) {
   fetchMock.mockImplementation((input) => {
@@ -133,14 +142,12 @@ describe('AlertsPage — every hash status (#14520)', () => {
     expect(query(listRequests().at(-1)!).get('status')).toBe('active,acknowledged');
   });
 
-  it('shows both statuses in the status filter rather than "All Status"', async () => {
+  it('shows both statuses on the chip', async () => {
     setUrl('/alerts#status=active,acknowledged');
     routeFetch(respond(siteBody));
     render(<AlertsPage />);
     await screen.findByText('Alert at another site');
-    fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
-    const select = screen.getByLabelText('Status') as HTMLSelectElement;
-    expect(select.selectedOptions[0]?.textContent).toBe('Active, Acknowledged');
+    expect(screen.getByTestId('alert-filter-chip-status')).toHaveTextContent('Active, Acknowledged');
   });
 });
 
@@ -192,8 +199,9 @@ describe('AlertsPage — a site in the hash (#14520)', () => {
     expect(applyOrgSwitchMock).toHaveBeenCalledWith(
       'org-1',
       'Switched to Org One',
-      `/alerts#status=active,acknowledged&site=${SITE}`,
+      expect.stringMatching(/^\/alerts#/),
     );
+    expect(parseAlertsHash(String(applyOrgSwitchMock.mock.calls[0]![2]).slice('/alerts'.length))).toEqual(OPEN_AT_SITE);
     expect(callsAtSwitch).toEqual([`/orgs/sites/${SITE}`]);
     for (const url of listRequests()) expect(query(url).get('siteId')).toBe(SITE);
   });
@@ -218,7 +226,8 @@ describe('AlertsPage — a site in the hash (#14520)', () => {
       expect(screen.queryByText('Alert at another site')).not.toBeInTheDocument();
       expect(screen.queryByText('All clear')).not.toBeInTheDocument();
       // The site key stays: the page never turns into the unfiltered list.
-      expect(window.location.hash).toBe(`#status=active,acknowledged&site=${SITE}`);
+      expect(parseAlertsHash(window.location.hash)).toEqual(OPEN_AT_SITE);
+      expect(window.location.hash).toContain(`site=${SITE}`);
       errSpy.mockRestore();
     });
 
@@ -248,7 +257,55 @@ describe('AlertsPage — a site in the hash (#14520)', () => {
       for (const url of [...listRequests(), ...summaryRequests()]) expect(query(url).get('siteId')).toBe(SITE);
       expect(screen.queryByText('Disk full on site device')).not.toBeInTheDocument();
       expect(screen.queryByText('Alert at another site')).not.toBeInTheDocument();
-      expect(window.location.hash).toBe(`#status=active,acknowledged&site=${SITE}`);
+      expect(parseAlertsHash(window.location.hash)).toEqual(OPEN_AT_SITE);
+      expect(window.location.hash).toContain(`site=${SITE}`);
+    });
+  });
+
+  describe('a refused list and the filter bar (#14888)', () => {
+    const at = (...conditions: FilterCondition[]) => `#filters=${encodeListFilter({ operator: 'AND', conditions })}&site=${SITE}`;
+    const HOST: FilterCondition = { field: 'device.hostname', operator: 'contains', value: 'web' };
+    const HIGH: FilterCondition = { field: 'severity', operator: 'equals', value: 'high' };
+    const refuse = (when: (params: URLSearchParams) => boolean) =>
+      routeFetch(respond(siteBody), (url) => (url.startsWith('/alerts?') && when(query(url)) ? respond({ error: 'x' }, 403) : undefined));
+    beforeEach(() => useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never }));
+    afterEach(() => useAuthStore.setState({ user: null }));
+
+    it.each([
+      ['a device rule', HOST, 'alert-device-filter-error'],
+      ['a device', { field: 'deviceId', operator: 'equals', value: SITE_B } as FilterCondition, 'alert-list-fetch-error'],
+    ])('a refusal of a request that names %s is not about the site', async (_name, condition, shown) => {
+      setUrl(`/alerts${at(condition)}`);
+      refuse(() => true);
+      render(<AlertsPage />);
+      expect(await screen.findByTestId(shown)).toBeInTheDocument();
+      expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved');
+      expect(screen.getByTestId('alert-filter')).toBeInTheDocument();
+    });
+
+    it('the bar stays when the site is refused, and a changed filter is read again', async () => {
+      setUrl(`/alerts${at(HIGH)}`);
+      refuse((params) => params.has('severity'));
+      render(<AlertsPage />);
+      await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'forbidden'));
+      expect(screen.queryByText('Disk full on site device')).toBeNull();
+      fireEvent.click(screen.getByTestId('alert-filter-chip-severity-remove'));
+      expect(await screen.findByText('Disk full on site device')).toBeInTheDocument();
+      expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved');
+    });
+
+    it('what is typed stays while the site is read', async () => {
+      let answer!: (r: Response) => void;
+      setUrl(`/alerts${at(HIGH)}`);
+      routeFetch(() => new Promise((resolve) => { answer = resolve; }));
+      render(<AlertsPage />);
+      const box = await screen.findByTestId('alert-filter-search');
+      fireEvent.change(box, { target: { value: 'dis' } });
+      expect(listRequests()).toEqual([]);
+      await act(async () => answer(respond(siteBody)));
+      expect(await screen.findByText('Disk full on site device')).toBeInTheDocument();
+      expect(screen.getByTestId('alert-filter-search')).toBe(box);
+      expect(box).toHaveValue('dis');
     });
   });
 
@@ -377,7 +434,8 @@ describe('AlertsPage — a site in the hash (#14520)', () => {
     render(<AlertsPage />);
     await screen.findByText('Disk full on site device');
     fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
-    expect(navigateToMock).toHaveBeenCalledWith('/alerts#status=active,acknowledged');
+    const [to] = navigateToMock.mock.calls[0]!;
+    expect(parseAlertsHash(String(to).slice('/alerts'.length))).toEqual({ ...OPEN_AT_SITE, site: null });
   });
 
   it('a site key wins over ?orgId=: no switch to the param organization, and the param is dropped', async () => {
@@ -387,8 +445,81 @@ describe('AlertsPage — a site in the hash (#14520)', () => {
     await screen.findByText('Disk full on site device');
     expect(applyOrgSwitchMock).not.toHaveBeenCalled();
     expect(window.location.search).toBe('');
-    expect(window.location.hash).toBe(`#status=active,acknowledged&site=${SITE}`);
+    expect(parseAlertsHash(window.location.hash)).toEqual(OPEN_AT_SITE);
+      expect(window.location.hash).toContain(`site=${SITE}`);
     for (const url of listRequests()) expect(query(url).get('siteId')).toBe(SITE);
+  });
+
+  it.each(['#status=active,acknowledged', '#status=active,acknowledged&severity=critical'])('keeps site beside the translated filter: %s', async (hash) => {
+    setUrl(`/alerts${hash}&site=${SITE}`);
+    routeFetch(respond(siteBody));
+    render(<AlertsPage />);
+    await screen.findByText('Disk full on site device');
+    expect(parseAlertsHash(window.location.hash)).toEqual(parseAlertsHash(`${hash}&site=${SITE}`));
+    expect(window.location.hash).toContain('filters=');
+    expect(listRequests()).toHaveLength(1);
+    expect(query(listRequests()[0]!).get('siteId')).toBe(SITE);
+  });
+
+  it('Clear keeps the site chip', async () => {
+    setUrl(`/alerts#status=active,acknowledged&site=${SITE}`);
+    routeFetch(respond(siteBody));
+    render(<AlertsPage />);
+    await screen.findByText('Disk full on site device');
+    fireEvent.click(screen.getByTestId('alert-filter-clear'));
+    await waitFor(() => expect(query(listRequests().at(-1)!).has('status')).toBe(false));
+    expect(window.location.hash).toBe(`#site=${SITE}`);
+    expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: North Office');
+    for (const url of listRequests()) expect(query(url).get('siteId')).toBe(SITE);
+  });
+
+  it('nothing is read until the site resolves, also when the filter cannot be read', async () => {
+    setUrl(`/alerts#status=bogus&site=${SITE}`);
+    routeFetch(respond(siteBody));
+    render(<AlertsPage />);
+    expect(await screen.findByTestId('alerts-filter-unreadable')).toBeInTheDocument();
+    expect(listRequests()).toEqual([]);
+    expect(summaryRequests()).toEqual([]);
+    fireEvent.click(screen.getByTestId('alerts-filter-unreadable-clear'));
+    await screen.findByText('Disk full on site device');
+    for (const url of listRequests()) expect(query(url).get('siteId')).toBe(SITE);
+  });
+
+  describe('an organization switch from the header', () => {
+    const GROUP = { field: 'device.groupId', operator: 'equals', value: SITE_B };
+    const kept = async (hash: string) => {
+      setUrl(`/alerts${hash}`);
+      routeFetch(respond(siteBody));
+      const view = render(<AlertsPage />);
+      await act(async () => {});
+      const next = orgSwitchKeptHash();
+      view.unmount();
+      return next === null ? null : parseAlertsHash(next);
+    };
+
+    it('it keeps the alert conditions and drops deviceId, device and group conditions', async () => {
+      const filter = { operator: 'AND', conditions: [
+        { field: 'severity', operator: 'equals', value: 'high' }, { field: 'deviceId', operator: 'equals', value: SITE_B }, GROUP,
+      ] } as FilterConditionGroup;
+      const high = parseAlertsHash('#severity=high');
+      // With and without a site in the hash.
+      expect(await kept(`#filters=${encodeListFilter(filter)}`)).toEqual(high);
+      expect(await kept(`#filters=${encodeListFilter(filter)}&site=${SITE}`)).toEqual({ ...high, site: SITE });
+      expect(await kept(`#filters=${encodeListFilter({ operator: 'AND', conditions: [GROUP] } as FilterConditionGroup)}`)).toBeNull();
+    });
+  });
+
+  it('a linked alert is not read before the organization is known, also when the filter cannot be read', async () => {
+    const ALERT = 'c1c1c1c1-0000-4000-8000-000000000001';
+    setOrgStore({ currentOrgId: null, organizationsLoaded: false });
+    setUrl(`/alerts#${ALERT}&status=bogus`);
+    routeFetch(respond(siteBody));
+    render(<AlertsPage />);
+    await screen.findByTestId('alerts-filter-unreadable');
+    const reads = () => fetchMock.mock.calls.filter(([u]) => String(u) === `/alerts/${ALERT}`).length;
+    expect(reads()).toBe(0);
+    act(() => setOrgStore({ currentOrgId: 'org-1', organizationsLoaded: true }));
+    await waitFor(() => expect(reads()).toBe(1));
   });
 
   it('with no site in the hash, no siteId is sent', async () => {

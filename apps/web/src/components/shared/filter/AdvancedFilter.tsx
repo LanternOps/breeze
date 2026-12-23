@@ -40,8 +40,8 @@ export interface AdvancedFilterProps {
   unreadableFilter?: string;
   lookup: FieldLookup;
   supports?: FilterSupports;
-  /** Two choices on one field as one row; applied here too, so the rows show what the filter holds. */
-  normalize(group: FilterConditionGroup): FilterConditionGroup | null;
+  /** Joins a new choice with the one before it on a field that holds one value; applied here too, so the rows show what the filter holds. */
+  normalize(before: FilterConditionGroup | null, group: FilterConditionGroup): FilterConditionGroup | null;
   onChange(next: FilterConditionGroup | null): void;
   conditionEditor?: ConditionEditorSlot;
   /** Drawn under the rows for the applied filter; null while the list holds it or a condition has no usable value, so nothing is counted for rows that are not shown. */
@@ -96,12 +96,12 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
       <ConditionGroup
         value={rows}
         onChange={(next) => {
-          const shown = normalize(next) ?? next;
+          const shown = normalize(start, next) ?? next;
           setRows(shown);
           // Merged again without the rows still being built: those keep two choices on their field apart.
           const applicable = (group: FilterConditionGroup) => {
             const complete = completeOnly(group, lookup);
-            return complete && normalize(complete);
+            return complete && normalize(start, complete);
           };
           const complete = applicable(shown);
           const text = JSON.stringify(complete);

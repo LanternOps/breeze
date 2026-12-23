@@ -155,29 +155,37 @@
       "pending": "In sospeso"
     }
   },
+  "alertFilters": {
+    "category": "Avviso",
+    "ofDevice": "Dispositivo: {{name}}",
+    "search": "Cerca avvisi",
+    "searchIs": "Ricerca: {{text}}",
+    "searchTooLong": "Il testo di ricerca è troppo lungo. Usa al massimo {{max}} caratteri.",
+    "fields": {
+      "aiNoise": "Rumore segnalato dall’IA"
+    },
+    "aiNoiseHidden": "nascosto",
+    "deviceIs": "Il dispositivo è {{name}}",
+    "defaultStatus": "Gli avvisi ignorati sono nascosti. Filtra per Stato per vederli.",
+    "saveAsGroup": "Salva le condizioni dei dispositivi come gruppo",
+    "saveAsGroupTitle": "Salva le condizioni dei dispositivi di questo filtro come gruppo di dispositivi",
+    "sitesFailed": "Impossibile caricare i siti",
+    "devicePicker": {
+      "search": "Cerca dispositivi",
+      "none": "Nessun dispositivo corrisponde",
+      "failed": "Impossibile caricare i dispositivi"
+    },
+    "refused": {
+      "nested": "Le condizioni sull’avviso possono essere unite solo con E, fuori da un gruppo",
+      "twice": "L’elenco accetta una sola condizione su questo campo",
+      "tooLong": "Le condizioni dei dispositivi sono troppo lunghe per essere inviate. Rimuovine alcune o salvale come gruppo.",
+      "devicesRead": "Non hai l’autorizzazione per filtrare per dispositivo",
+      "timeRange": "Questo intervallo di tempo non può essere usato",
+      "notHere": "L’elenco degli avvisi non può essere filtrato in base a questo"
+    }
+  },
   "alertList": {
-    "searchAlerts": "Cerca avvisi...",
-    "filters": "Filtri",
     "of": "di",
-    "allStatus": "Tutti gli stati",
-    "active": "Attivo",
-    "acknowledged": "Confermato",
-    "resolved": "Risolto",
-    "suppressed": "Soppresso",
-    "dismissed": "Ignorato",
-    "allSeverity": "Tutte le gravità",
-    "critical": "Critica",
-    "high": "Alta",
-    "medium": "Media",
-    "low": "Bassa",
-    "info": "Info",
-    "allDevices": "Tutti i dispositivi",
-    "allTime": "Tutto il periodo",
-    "lastHour": "Ultima ora",
-    "last24h": "Ultime 24 h",
-    "last7Days": "Ultimi 7 giorni",
-    "last30Days": "Ultimi 30 giorni",
-    "clearAll": "Cancella tutto",
     "selected": "selezionati",
     "bulkActions": "Azioni in blocco",
     "acknowledge": "Conferma",
@@ -229,11 +237,7 @@
       "resolved": "Risolto",
       "suppressed": "Soppresso",
       "dismissed": "Ignorato"
-    },
-    "filterStatusLabel": "Filtro stato",
-    "filterSeverityLabel": "Filtro gravità",
-    "filterDeviceLabel": "Filtro dispositivo",
-    "filterDateRangeLabel": "Filtro intervallo di date"
+    }
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Caricamento regola avviso...",

@@ -27,8 +27,8 @@ describe('SiteOverviewTab: open alerts jump-off (#14520)', () => {
     render(<SiteOverviewTab site={site} />);
     const entry = screen.getByTestId('record-jump-off-alerts');
     const href = entry.getAttribute('href')!;
-    expect(href).toBe(`/alerts#status=active,acknowledged&site=${SITE_ID}`);
-    expect(parseAlertsHash(href.slice(href.indexOf('#'))).site).toBe(SITE_ID);
+    expect(href.startsWith('/alerts#filters=')).toBe(true);
+    expect(parseAlertsHash(href.slice(href.indexOf('#')))).toEqual(parseAlertsHash(`#status=active,acknowledged&site=${SITE_ID}`));
     expect(entry).toHaveTextContent('Open alerts');
   });
 

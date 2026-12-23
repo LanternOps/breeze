@@ -23,6 +23,31 @@ function fromBase64Url(s: string): string {
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
+const DEVICE_CUSTOM = 'device.custom.';
+
+/** `entry` with each field mapped, in step with `like`, a tree of the same shape. */
+function mapFields(entry: unknown, like: unknown, field: (own: string, other: string) => string): unknown {
+  if (typeof entry !== 'object' || entry === null) return entry;
+  const [e, l] = [entry, (like ?? {})] as Array<Record<string, unknown>>;
+  if (Array.isArray(e!.conditions)) {
+    const others = Array.isArray(l!.conditions) ? l!.conditions : [];
+    return { ...e, conditions: e!.conditions.map((c, i) => mapFields(c, others[i], field)) };
+  }
+  return typeof e!.field === 'string' ? { ...e, field: field(e!.field, String(l!.field ?? '')) } : entry;
+}
+
+/**
+ * A filter group as the shared schema reads it, or null. A list of other
+ * objects holds its device conditions under `device.`, and the schema knows a
+ * custom field only without that prefix (`custom.rack_no`): such a field is
+ * validated as the device field it names and kept as it was written.
+ */
+function readGroup(value: unknown): FilterConditionGroup | null {
+  const bare = mapFields(value, value, (own) => (own.startsWith(DEVICE_CUSTOM) ? own.slice('device.'.length) : own));
+  const parsed = filterConditionGroupSchema.safeParse(bare);
+  return parsed.success ? (mapFields(parsed.data, value, (_own, written) => written) as FilterConditionGroup) : null;
+}
+
 export function encodeListFilter(group: FilterConditionGroup | null): string {
   if (!group || !Array.isArray(group.conditions) || group.conditions.length === 0) return '';
   return toBase64Url(JSON.stringify(group));
@@ -40,7 +65,7 @@ export function encodeListFilter(group: FilterConditionGroup | null): string {
  * at all) stays in here too, so the filter reads back as unreadable.
  */
 export function linkableFilter(group: FilterConditionGroup | null): FilterConditionGroup | null {
-  if (!group || filterConditionGroupSchema.safeParse(group).success) return group;
+  if (!group || readGroup(group) !== null) return group;
   const conditions = group.conditions.flatMap((entry): FilterConditionGroup['conditions'] => {
     if (Array.isArray((entry as Partial<FilterConditionGroup> | null)?.conditions)) {
       const kept = linkableFilter(entry as FilterConditionGroup);
@@ -65,14 +90,13 @@ export function unreadableValue(group: FilterConditionGroup | null): string | nu
 
 /** Whether a link can hold the condition. */
 export const isLinkable = (condition: FilterCondition): boolean =>
-  filterConditionGroupSchema.safeParse({ operator: 'AND', conditions: [condition] }).success;
+  readGroup({ operator: 'AND', conditions: [condition] }) !== null;
 
 /** Null for no value and for one that cannot be read; `parseListHash` tells the two apart. */
 export function decodeListFilter(raw: string): FilterConditionGroup | null {
   if (!raw) return null;
   try {
-    const parsed = filterConditionGroupSchema.safeParse(JSON.parse(fromBase64Url(raw)));
-    return parsed.success ? (parsed.data as FilterConditionGroup) : null;
+    return readGroup(JSON.parse(fromBase64Url(raw)));
   } catch {
     return null;
   }
@@ -123,5 +147,5 @@ export function readDamagedFilter(raw: string): DamagedFilter {
   };
   if (!Array.isArray((value as Partial<FilterConditionGroup> | null)?.conditions)) return { rest: null, parts };
   const rest = read(value) as FilterConditionGroup | null;
-  return { rest: rest && filterConditionGroupSchema.safeParse(rest).success ? rest : null, parts };
+  return { rest: rest && readGroup(rest) !== null ? rest : null, parts };
 }
