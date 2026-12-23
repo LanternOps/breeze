@@ -234,7 +234,7 @@ func (c switchingGPU) CaptureTexture() (uintptr, error) {
 	}
 	return fakeGPU{c.fakeDXGI}.CaptureTexture()
 }
-func (switchingGPU) ReleaseTexture()          {}
+func (c switchingGPU) ReleaseTexture()        { fakeGPU{c.fakeDXGI}.ReleaseTexture() }
 func (switchingGPU) GetD3D11Device() uintptr  { return 1 }
 func (switchingGPU) GetD3D11Context() uintptr { return 1 }
 

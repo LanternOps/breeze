@@ -100,6 +100,7 @@ type fakeScreen struct {
 	tight     bool
 	noRepaint bool // DXGI: a desktop without windows, a repaint changes nothing
 	slow      time.Duration
+	acquired  bool // a texture was delivered and not released
 	dead      bool
 	busy      bool
 	closed    int
@@ -174,12 +175,16 @@ func (c fakeGPU) CaptureTexture() (uintptr, error) {
 		return 0, nil
 	}
 	c.mu.Lock()
-	slow, px := c.slow, c.px
+	slow, px, bad := c.slow, c.px, c.acquired
+	c.acquired = true
 	c.mu.Unlock()
+	if bad {
+		return 0, errors.New("previous DXGI frame not released")
+	}
 	time.Sleep(slow)
 	return uintptr(px), nil
 }
-func (c fakeGPU) ReleaseTexture()          {}
+func (c fakeGPU) ReleaseTexture()          { c.set(func() { c.acquired = false }) }
 func (c fakeGPU) GetD3D11Device() uintptr  { return uintptr(c.px) }
 func (c fakeGPU) GetD3D11Context() uintptr { return uintptr(c.px) }
 
@@ -365,6 +370,11 @@ func (r *freshRig) start() {
 func (r *freshRig) stop() {
 	close(r.s.done)
 	<-r.loop
+	r.screen.set(func() {
+		if r.screen.acquired {
+			r.t.Error("a texture was not released")
+		}
+	})
 	r.s.doCleanup()
 }
 
