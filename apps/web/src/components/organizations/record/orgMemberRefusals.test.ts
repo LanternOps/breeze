@@ -4,20 +4,20 @@ import { describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
 import { REFUSAL_TEXTS, classifyOrgMemberRefusal, orgMemberFriendly } from './orgMemberRefusals';
 
-const API = resolve(__dirname, '../../../../../api/src');
-/** The sources that answer for `/orgs/:orgId/users`. A line break inside a call does not split a text. */
+/** The sources that answer for `/orgs/:orgId/users`. A line break inside a call does not split a text.
+ *  A path here also needs the web rule in .github/scripts/classify-pr-paths.sh. */
 const SOURCE = [
-  'routes/orgUsers.ts',
-  'routes/users.ts',
-  'routes/userMembers/invite.ts',
-  'routes/userMembers/manage.ts',
-  'routes/userMembers/shared.ts',
-  'services/membershipOutsideScope.ts',
-  'services/roleAssignment.ts',
-  'middleware/fullPartnerMembership.ts',
-  'middleware/auth.ts',
+  '../../../../../api/src/routes/orgUsers.ts',
+  '../../../../../api/src/routes/users.ts',
+  '../../../../../api/src/routes/userMembers/invite.ts',
+  '../../../../../api/src/routes/userMembers/manage.ts',
+  '../../../../../api/src/routes/userMembers/shared.ts',
+  '../../../../../api/src/services/membershipOutsideScope.ts',
+  '../../../../../api/src/services/roleAssignment.ts',
+  '../../../../../api/src/middleware/fullPartnerMembership.ts',
+  '../../../../../api/src/middleware/auth.ts',
 ]
-  .map((path) => readFileSync(resolve(API, path), 'utf8'))
+  .map((path) => readFileSync(resolve(__dirname, path), 'utf8'))
   .join('\n');
 
 describe('the contract with the API source', () => {
