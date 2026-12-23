@@ -11,6 +11,7 @@ import type { DeviceRow } from '@/lib/deviceList/types';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import { showToast } from '../shared/Toast';
+import { useRemovedDeviceSkip } from '../devices/useRemovedDeviceSkip';
 import { useScriptRun, type ScriptTarget } from '../devices/useScriptRun';
 import { DeviceListView, type DeviceMatchingHandler, type DeviceRowsHandler } from '../devices/list/DeviceListView';
 import {
@@ -213,19 +214,24 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     }),
     [openRemoval, protectedTitle, t],
   );
-  // Run script, as on the Devices page. The list hands over only devices it can run on.
+  // Run script, as on the Devices page: a removed device among the ticked ones is skipped, after a question.
   const [scriptBusy, setScriptBusy] = useState(false);
+  const scriptScope = JSON.stringify([softwareName, vendorOrNull, currentOrgId, siteId ?? null]);
   const scriptRun = useScriptRun({
-    scopeKey: JSON.stringify([softwareName, vendorOrNull, currentOrgId, siteId ?? null]),
+    scopeKey: scriptScope,
     busy: scriptBusy,
     setBusy: setScriptBusy,
   });
   const { open: openScriptRun } = scriptRun;
+  const removedSkip = useRemovedDeviceSkip<DeviceRow>({
+    scopeKey: scriptScope,
+    onProceed: (_action, rows) => openScriptRun(rows.map(toScriptTarget)),
+  });
   const handlers: Record<string, DeviceRowsHandler> = {
     // Deploy software hands the selection to the deploy wizard through the
     // registry; the handler only has to exist.
     'deploy-software': () => undefined,
-    'run-script': (rows) => openScriptRun(rows.map(toScriptTarget)),
+    'run-script': (rows) => removedSkip.start('run-script', rows),
   };
   const handleMatching: DeviceMatchingHandler = (id, targets) => {
     if (id === 'software-remove') openRemoval(targets.knownRows, targets.deviceIds);
@@ -345,6 +351,7 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
           testId="software-app-devices-list"
         />
       </div>
+      {removedSkip.dialog}
       {scriptRun.dialogs}
       <SoftwareRemovalDialog
         open={removal !== null}

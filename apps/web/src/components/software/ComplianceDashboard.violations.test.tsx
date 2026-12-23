@@ -18,6 +18,12 @@ vi.mock('../../stores/orgStore', () => {
 const perms = vi.hoisted(() => ({ can: (_resource: string, _action: string): boolean => true }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: perms.can }) }));
 
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shared/Toast')>()),
+  showToast: (toast: unknown) => showToast(toast),
+}));
+
 import ComplianceDashboard from './ComplianceDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -37,10 +43,12 @@ let stored: unknown[];
 let overview: { total: number; compliant: number; violations: number; unknown: number };
 let active: { data: unknown[]; pagination: { total: number } };
 let inactive: () => Response;
+let onePolicy: (id: string) => Response | Promise<Response>;
 let violationsAnswer: (limit: number) => Response | Promise<Response>;
 
 beforeEach(() => {
   fetchMock.mockReset();
+  showToast.mockReset();
   perms.can = () => true;
   window.history.replaceState(null, '', '/software-policies');
   stored = Array.from({ length: 3 }, (_, i) => violation(i));
@@ -48,6 +56,7 @@ beforeEach(() => {
   active = { data: [policy('pol-1', 'No Games')], pagination: { total: 1 } };
   inactive = () => json({ data: [policy('pol-off', 'Stopped Policy', { isActive: false })], pagination: { total: 1 } });
   violationsAnswer = (limit) => json({ data: stored.slice(0, limit), total: Math.min(limit, stored.length) });
+  onePolicy = (id) => json({ data: [...active.data, policy('pol-off', 'Stopped Policy', { isActive: false })].find((p) => (p as { id: string }).id === id) });
   fetchMock.mockImplementation(async (url: string) => {
     if (url.startsWith('/software-policies/compliance/overview')) return json(overview);
     if (url.startsWith('/software-policies/violations')) return violationsAnswer(Number(new URLSearchParams(url.split('?')[1]).get('limit')));
@@ -57,7 +66,8 @@ beforeEach(() => {
       const limit = Number(new URLSearchParams(url.split('?')[1]).get('limit'));
       return json({ ...active, data: active.data.slice(0, limit) });
     }
-    if (url === '/software-policies/pol-1') return json({ data: policy('pol-1', 'No Games') });
+    const one = /^\/software-policies\/(pol-[a-z0-9]+)$/.exec(url);
+    if (one) return onePolicy(one[1]!);
     return json({ data: [] });
   });
 });
@@ -187,6 +197,122 @@ describe('Recent violations: the policy and the applications of a row', () => {
   });
 });
 
+describe('Recent violations: opening a policy', () => {
+  const answers = new Map<string, (response: Response) => void>();
+  const button = (rowId: string, name: string) => within(screen.getByTestId(rowId)).getByRole('button', { name });
+  const nameField = () => screen.getByDisplayValue(/^(No Games|No Torrents)/);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  beforeEach(() => {
+    answers.clear();
+    active = { data: [policy('pol-1', 'No Games'), policy('pol-2', 'No Torrents')], pagination: { total: 2 } };
+    stored = [violation(1, 'pol-1'), violation(2, 'pol-2')];
+    onePolicy = (id) => new Promise((resolve) => { answers.set(id, resolve); });
+  });
+  const answer = async (id: string, name: string) => {
+    answers.get(id)!(json({ data: policy(id, name) }));
+    await settle();
+  };
+
+  it('opens only the policy that was pressed last, and shows which one is loading', async () => {
+    render(<ComplianceDashboard />);
+    await screen.findByTestId('violation-row-pol-2-d2');
+    fireEvent.click(button('violation-row-pol-1-d1', 'No Games'));
+    expect(button('violation-row-pol-1-d1', 'No Games')).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(button('violation-row-pol-2-d2', 'No Torrents'));
+    expect(button('violation-row-pol-1-d1', 'No Games')).toHaveAttribute('aria-busy', 'false');
+    expect(button('violation-row-pol-2-d2', 'No Torrents')).toHaveAttribute('aria-busy', 'true');
+    await answer('pol-2', 'No Torrents');
+    expect(nameField()).toHaveValue('No Torrents');
+    fireEvent.change(nameField(), { target: { value: 'No Torrents at all' } });
+    await answer('pol-1', 'No Games');
+    expect(nameField()).toHaveValue('No Torrents at all');
+  });
+
+  it('does not open a form after it was closed, or over another one', async () => {
+    render(<ComplianceDashboard />);
+    await screen.findByTestId('violation-row-pol-2-d2');
+    fireEvent.click(button('violation-row-pol-1-d1', 'No Games'));
+    fireEvent.click(button('violation-row-pol-2-d2', 'No Torrents'));
+    await answer('pol-2', 'No Torrents');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await answer('pol-1', 'No Games');
+    expect(screen.queryByText('Edit Software Policy')).toBeNull();
+
+    fireEvent.click(button('violation-row-pol-1-d1', 'No Games'));
+    fireEvent.click(screen.getAllByTitle('Deactivate')[1]!);
+    await answer('pol-1', 'No Games');
+    expect(screen.queryByText('Edit Software Policy')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(button('violation-row-pol-1-d1', 'No Games'));
+    fireEvent.click(screen.getByTestId('policy-remediate-pol-2'));
+    await answer('pol-1', 'No Games');
+    expect(screen.queryByText('Edit Software Policy')).toBeNull();
+  });
+
+  it('gives no open button for a policy that a configuration policy manages', async () => {
+    active = { data: [policy('pol-1', 'No Games', { managedByLinkId: 'link-1' })], pagination: { total: 1 } };
+    stored = [violation(1, 'pol-1')];
+    render(<ComplianceDashboard />);
+    const row = await screen.findByTestId('violation-row-pol-1-d1');
+    expect(row).toHaveTextContent('No Games');
+    expect(within(row).queryByRole('button')).toBeNull();
+  });
+
+  describe('of a policy whose name the reads did not reach', () => {
+    beforeEach(() => {
+      inactive = () => json({ data: [policy('pol-off', 'Stopped Policy', { isActive: false })], pagination: { total: 300 } });
+      stored = [violation(1, 'pol-far')];
+    });
+    const pressIt = async () => {
+      render(<ComplianceDashboard />);
+      await waitFor(() => expect(screen.getByTestId('violation-row-pol-far-d1')).toHaveTextContent('Name not loaded'));
+      expect(screen.queryByText('This policy cannot be shown.')).toBeNull();
+      fireEvent.click(button('violation-row-pol-far-d1', 'Name not loaded'));
+    };
+
+    it('reads it by its id and opens it', async () => {
+      onePolicy = (id) => json({ data: policy(id, 'No Torrents Far') });
+      await pressIt();
+      expect(await screen.findByText('Edit Software Policy')).toBeInTheDocument();
+      expect(nameField()).toHaveValue('No Torrents Far');
+      expect(screen.getByTestId('violation-row-pol-far-d1')).toHaveTextContent('No Torrents Far');
+    });
+
+    it('says that it cannot be shown when the server does not have it for this person', async () => {
+      onePolicy = () => json({ error: 'Policy not found' }, 404);
+      await pressIt();
+      await waitFor(() => expect(screen.getByTestId('violation-row-pol-far-d1')).toHaveTextContent('This policy cannot be shown.'));
+      expect(screen.queryByText('Edit Software Policy')).toBeNull();
+    });
+
+    it('opens no empty form when the read fails, and can be pressed again', async () => {
+      onePolicy = () => json({}, 500);
+      await pressIt();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'The policy could not be read.' }));
+      expect(screen.queryByText('Edit Software Policy')).toBeNull();
+      expect(button('violation-row-pol-far-d1', 'Name not loaded')).toHaveAttribute('aria-busy', 'false');
+    });
+
+    it('names one that a configuration policy manages, and does not open it', async () => {
+      onePolicy = (id) => json({ data: policy(id, 'Generated', { managedByLinkId: 'link-1' }) });
+      await pressIt();
+      await waitFor(() => expect(screen.getByTestId('violation-row-pol-far-d1')).toHaveTextContent('Generated'));
+      expect(screen.queryByText('Edit Software Policy')).toBeNull();
+      expect(within(screen.getByTestId('violation-row-pol-far-d1')).queryByRole('button')).toBeNull();
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
+    });
+
+    it('is text for a person who may not open policies', async () => {
+      perms.can = () => false;
+      render(<ComplianceDashboard />);
+      await waitFor(() => expect(screen.getByTestId('violation-row-pol-far-d1')).toHaveTextContent('Name not loaded'));
+      expect(within(screen.getByTestId('violation-row-pol-far-d1')).queryByRole('button')).toBeNull();
+    });
+  });
+});
+
 describe('The four numbers', () => {
   const target = (id: string) => screen.getByTestId(id);
 
@@ -214,5 +340,25 @@ describe('The four numbers', () => {
     expect(screen.queryByRole('button', { name: /Show the active policies/ })).toBeNull();
     fireEvent.click(screen.getByTestId('violations-load-more'));
     expect(await screen.findByRole('button', { name: 'Show the devices with violations: 30' })).toBeInTheDocument();
+  });
+
+  it('leaves the number of violations text after a failed read', async () => {
+    render(<ComplianceDashboard />);
+    await screen.findByRole('button', { name: 'Show the devices with violations: 3' });
+    violationsAnswer = () => json({}, 500);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByTestId('violations-error');
+    // The rows of the earlier read stay, as rows of an earlier read.
+    expect(rows()).toHaveLength(3);
+    await waitFor(() => expect(target('software-policy-count')).toHaveTextContent('1'));
+    expect(screen.queryByRole('button', { name: /Show the devices with violations/ })).toBeNull();
+  });
+
+  it.each([2, 4])('leaves the number of violations text when it is %d and the rows are of 3 devices', async (violations) => {
+    overview = { ...overview, violations };
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(await screen.findByRole('button', { name: /Show the active policies/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show the devices with violations/ })).toBeNull();
   });
 });

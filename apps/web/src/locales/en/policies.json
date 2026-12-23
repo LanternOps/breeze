@@ -1934,7 +1934,7 @@
       "selectAtLeastOnePackage": "Select at least one package",
       "failedToImportPackage": "Failed to add package",
       "installMethods": "Install methods",
-      "addedPackage": "Added {{name}}",
+      "addedPackage": "Added {{name}}. The library now shows the search for it.",
       "installerType": "Installer type",
       "autoDetectFromUrl": "Auto-detect from URL",
       "autoDetectedType": "Auto-detect ({{type}})",
@@ -2008,6 +2008,8 @@
       "violationsFailed": "The violations could not be read.",
       "violationsFromEarlierRead": "The entries below are from an earlier read.",
       "policyNotShown": "This policy cannot be shown.",
+      "policyNameNotLoaded": "Name not loaded",
+      "policyReadFailed": "The policy could not be read.",
       "policyNamesFailed": "The names of some policies could not be read.",
       "violationApplications": "Applications: {{names}}",
       "showAllApplications": "Show all applications: {{total}}",
@@ -2167,6 +2169,7 @@
       "managerUnavailableSummary_one": "{{count}} device is missing its package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) there; until then every package-manager deployment to it will fail.",
       "managerUnavailableSummary_other": "{{count}} devices are missing their package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) on them; until then every package-manager deployment to them will fail.",
       "countedOnThisPage": "Counted on this page only.",
+      "managerUnavailableNoneOnPage": "No device on this page is missing its package manager. The other pages are not counted.",
       "deviceOutputTail": "Device output (last lines)"
     },
     "deploymentWizard": {

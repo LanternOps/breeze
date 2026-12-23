@@ -1934,7 +1934,7 @@
       "selectAtLeastOnePackage": "Selecione pelo menos um pacote",
       "failedToImportPackage": "Falha ao adicionar o pacote",
       "installMethods": "Métodos de instalação",
-      "addedPackage": "{{name}} adicionado",
+      "addedPackage": "{{name}} adicionado. A biblioteca mostra agora a busca por esse nome.",
       "installerType": "Tipo de instalador",
       "autoDetectFromUrl": "Detectar automaticamente pela URL",
       "autoDetectedType": "Detecção automática ({{type}})",
@@ -2008,6 +2008,8 @@
       "violationsFailed": "Não foi possível ler as violações.",
       "violationsFromEarlierRead": "As entradas abaixo são de uma leitura anterior.",
       "policyNotShown": "Esta política não pode ser mostrada.",
+      "policyNameNotLoaded": "Nome não carregado",
+      "policyReadFailed": "Não foi possível ler a política.",
       "policyNamesFailed": "Não foi possível ler os nomes de algumas políticas.",
       "violationApplications": "Aplicativos: {{names}}",
       "showAllApplications": "Mostrar todos os aplicativos: {{total}}",
@@ -2167,6 +2169,7 @@
       "managerUnavailableSummary_one": "Falta o gerenciador de pacotes em {{count}} dispositivo. É uma configuração única do dispositivo: instale o winget (Windows) ou o Homebrew (macOS) nele; até lá, toda implantação por gerenciador de pacotes vai falhar.",
       "managerUnavailableSummary_other": "Falta o gerenciador de pacotes em {{count}} dispositivos. É uma configuração única dos dispositivos: instale o winget (Windows) ou o Homebrew (macOS) neles; até lá, toda implantação por gerenciador de pacotes vai falhar.",
       "countedOnThisPage": "Contagem somente desta página.",
+      "managerUnavailableNoneOnPage": "Nenhum dispositivo desta página está sem o gerenciador de pacotes. As outras páginas não são contadas.",
       "deviceOutputTail": "Saída do dispositivo (últimas linhas)"
     },
     "deploymentWizard": {

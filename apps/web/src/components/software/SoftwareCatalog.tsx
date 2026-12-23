@@ -16,6 +16,7 @@ import { Dialog } from "../shared/Dialog";
 import { ScopeBadge } from "../shared/ScopeBadge";
 import { FilterSelect } from "../shared/FilterSelect";
 import { ListPager } from "../shared/list/ListPager";
+import { useKnownTotal } from "../shared/list/useKnownTotal";
 import { EmptyState, ErrorState, LoadingState, NoMatchState, StateRegion, readBody, useRead } from "../shared/states";
 import DeploymentWizard from "./DeploymentWizard";
 import DeploymentList from "./DeploymentList";
@@ -405,6 +406,8 @@ export default function SoftwareCatalog() {
     `/software/catalog?${new URLSearchParams({ page: String(page), limit: String(pageSize), ...filters })}`,
     readLibrary,
   );
+  // The pager stays while a page is read and after that failed.
+  const libraryTotal = useKnownTotal(JSON.stringify(filters), library.data?.total ?? null);
   const facts = useRead(LIBRARY_FACTS_URL, readLibrary);
   const { reload: reloadLibrary } = library;
   const { reload: reloadFacts } = facts;
@@ -934,13 +937,14 @@ export default function SoftwareCatalog() {
         </div>
       )}
       </StateRegion>
-      {library.data && (library.data.total > pageSize || page > 1 || pageSize !== LIBRARY_PAGE_SIZE) && (
+      {libraryTotal !== null && (libraryTotal > pageSize || page > 1 || pageSize !== LIBRARY_PAGE_SIZE) && (
         <ListPager
           page={page}
           pageSize={pageSize}
           pageSizes={LIBRARY_PAGE_SIZES}
-          total={library.data.total}
-          pageRowCount={library.data.items.length}
+          total={libraryTotal}
+          pageRowCount={library.data?.items.length ?? 0}
+          busy={library.data === null && !library.error}
           onPageChange={(next) => setChosenPage({ key: pageKey, page: next })}
           onPageSizeChange={setPageSize}
           testId="software-library-pager"

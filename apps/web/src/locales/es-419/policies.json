@@ -1934,7 +1934,7 @@
       "selectAtLeastOnePackage": "Selecciona al menos un paquete",
       "failedToImportPackage": "No se pudo agregar el paquete",
       "installMethods": "Métodos de instalación",
-      "addedPackage": "Se agregó {{name}}",
+      "addedPackage": "Se agregó {{name}}. La biblioteca muestra ahora su búsqueda.",
       "installerType": "Tipo de instalador",
       "autoDetectFromUrl": "Detectar automáticamente desde la URL",
       "autoDetectedType": "Detección automática ({{type}})",
@@ -2008,6 +2008,8 @@
       "violationsFailed": "No se pudieron leer las violaciones.",
       "violationsFromEarlierRead": "Las entradas de abajo son de una lectura anterior.",
       "policyNotShown": "Esta política no se puede mostrar.",
+      "policyNameNotLoaded": "Nombre no cargado",
+      "policyReadFailed": "No se pudo leer la política.",
       "policyNamesFailed": "No se pudieron leer los nombres de algunas políticas.",
       "violationApplications": "Aplicaciones: {{names}}",
       "showAllApplications": "Mostrar todas las aplicaciones: {{total}}",
@@ -2167,6 +2169,7 @@
       "managerUnavailableSummary_one": "A {{count}} dispositivo le falta su gestor de paquetes. Es una tarea de configuración única del dispositivo: instala winget (Windows) o Homebrew (macOS) allí; hasta entonces, todas las implementaciones con gestor de paquetes fallarán.",
       "managerUnavailableSummary_other": "A {{count}} dispositivos les falta su gestor de paquetes. Es una tarea de configuración única del dispositivo: instala winget (Windows) o Homebrew (macOS) en ellos; hasta entonces, todas las implementaciones con gestor de paquetes fallarán.",
       "countedOnThisPage": "Contados solo en esta página.",
+      "managerUnavailableNoneOnPage": "A ningún dispositivo de esta página le falta su gestor de paquetes. Las demás páginas no se cuentan.",
       "deviceOutputTail": "Salida del dispositivo (últimas líneas)"
     },
     "deploymentWizard": {

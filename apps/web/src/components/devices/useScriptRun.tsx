@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { scopeConfirmMessage } from '@/lib/scopeConfirmMessage';
-import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 import { useOrgStore } from '@/stores/orgStore';
 import { executeScript } from '../../services/deviceActions';
 import { admissionReasonsSummary } from '../scripts/admissionReason';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import type { Device } from './deviceTypes';
+import { toastUnknownScriptOutcome } from './scriptOutcomeToast';
 import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from './ScriptPickerModal';
 
 /** A device a script is to run on. One that no page showed has only its id. */
@@ -48,6 +48,15 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
   const [pending, setPending] = useState<PendingRun | null>(null);
   const sending = useRef(false);
 
+  const { permissions, can } = usePermissions();
+  // Not while the permissions are read again: then the server decides.
+  const forbidden = permissions !== undefined && !can('scripts', 'execute');
+  useEffect(() => {
+    if (!forbidden) return;
+    setPicking(null);
+    setPending(null);
+  }, [forbidden]);
+
   const [shownScope, setShownScope] = useState(scopeKey);
   useEffect(() => {
     if (shownScope === scopeKey) return;
@@ -56,7 +65,7 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
     setPending(null);
   }, [scopeKey, shownScope]);
   // Nothing of the earlier scope is drawn, also not until the effect ran.
-  const inScope = shownScope === scopeKey;
+  const inScope = shownScope === scopeKey && !forbidden;
 
   const os = useMemo(() => {
     // A device the list resolved but never showed has no OS here (#13860).
@@ -117,18 +126,7 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
         showToast({ type: 'success', message: t('devicesPage.toasts.scriptQueuedMany', { script: script.name, count: admitted.length }) });
       }
     } catch (err) {
-      if (err instanceof UnknownOutcomeError) {
-        showToast({
-          type: 'warning',
-          message: err.message,
-          duration: 0,
-          action: {
-            label: t('devicesPage.toasts.openScriptRuns'),
-            onClick: () => void navigateTo(`/scripts/${script.id}/executions`),
-          },
-        });
-        return;
-      }
+      if (toastUnknownScriptOutcome(err, script.id, t)) return;
       showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.scriptQueueFailed') });
     } finally {
       sending.current = false;

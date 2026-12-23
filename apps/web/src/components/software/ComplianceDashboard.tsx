@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Layers,
   AlertTriangle,
+  Loader2,
   Pencil,
   Plus,
   Power,
@@ -166,9 +167,13 @@ async function readPolicyPage(url: string, signal: AbortSignal): Promise<PolicyP
   return toPolicyPage(body);
 }
 
-async function readPolicyNames(urls: string, signal: AbortSignal): Promise<Policy[]> {
+type PolicyNames = { rows: Policy[]; complete: boolean };
+async function readPolicyNames(urls: string, signal: AbortSignal): Promise<PolicyNames> {
   const pages = await Promise.all(urls.split(" ").map((url) => readPolicyPage(url, signal)));
-  return pages.flatMap((page) => page.rows);
+  return {
+    rows: pages.flatMap((page) => page.rows),
+    complete: pages.every((page) => page.total <= page.rows.length),
+  };
 }
 
 export default function ComplianceDashboard({
@@ -222,7 +227,12 @@ export default function ComplianceDashboard({
     namesMissing ? [INACTIVE_NAMES_URL, ...(activeListed ? [] : [ACTIVE_NAMES_URL])].join(" ") : null,
     readPolicyNames,
   );
-  const namedPolicies = new Map([...(morePolicies.data ?? []), ...knownPolicies].map((policy) => [policy.id, policy]));
+  // Policies that were read by their id; null for one the server does not show this person.
+  const [readById, setReadById] = useState<ReadonlyMap<string, Policy | null>>(new Map());
+  const namedPolicies = new Map(
+    [...[...readById.values()].filter((policy) => policy !== null), ...(morePolicies.data?.rows ?? []), ...knownPolicies]
+      .map((policy) => [policy.id, policy]),
+  );
   // A number opens a list only when that list shows exactly what it counts.
   const violatingDevices = new Set((violations.rows ?? []).map((row) => row.device.id)).size;
   const canShowViolations =
@@ -348,6 +358,8 @@ export default function ComplianceDashboard({
   };
   const refresh = useCallback(async () => {
     setLoading(true);
+    // One that could not be shown is asked for again.
+    setReadById((earlier) => new Map([...earlier].filter(([, policy]) => policy !== null)));
     reloadInactive();
     setError(null);
     void readViolations();
@@ -427,38 +439,76 @@ export default function ComplianceDashboard({
     setSelectedPolicy(null);
     setModalMode("create");
   };
-  const handleEdit = async (policy: Policy) => {
+  // Only the newest press opens something: an answer that comes after another
+  // press, or after a form or question was opened or closed, opens nothing.
+  const newestPress = useRef(0);
+  // The button whose policy is being read.
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const remember = (id: string, policy: Policy | null) =>
+    setReadById((earlier) => new Map(earlier).set(id, policy));
+
+  const handleEdit = async (policy: Policy, key: string) => {
+    if (modalModeRef.current !== "closed") return;
+    const press = ++newestPress.current;
+    setOpeningKey(key);
+    let latest = policy;
+    let failure: string | null = null;
     try {
       const res = await fetchWithAuth(`/software-policies/${policy.id}`);
       if (res.ok) {
         const data = await res.json();
-        setSelectedPolicy(data.data ?? policy);
+        latest = data.data ?? policy;
       } else {
         console.warn(
           `[ComplianceDashboard] Failed to load policy ${policy.id}: ${res.status}`,
         );
-        showToast({
-          type: "error",
-          message: i18n.t(
-            "policies:software.complianceDashboard.couldNotLoadLatestPolicyDetailsShowing",
-          ),
-        });
-        setSelectedPolicy(policy);
+        failure = i18n.t(
+          "policies:software.complianceDashboard.couldNotLoadLatestPolicyDetailsShowing",
+        );
       }
     } catch (err) {
       console.warn(
         "[ComplianceDashboard] Error fetching policy for edit:",
         err,
       );
-      showToast({
-        type: "error",
-        message: i18n.t(
-          "policies:software.complianceDashboard.couldNotLoadPolicyDetailsShowingCached",
-        ),
-      });
-      setSelectedPolicy(policy);
+      failure = i18n.t(
+        "policies:software.complianceDashboard.couldNotLoadPolicyDetailsShowingCached",
+      );
     }
+    if (press !== newestPress.current) return;
+    setOpeningKey(null);
+    if (failure) showToast({ type: "error", message: failure });
+    setSelectedPolicy(latest);
     setModalMode("edit");
+  };
+  // A policy of a violation whose name no read reached: only its id is known,
+  // so nothing opens until the server has answered.
+  const handleOpenUnread = async (id: string, key: string) => {
+    if (modalModeRef.current !== "closed") return;
+    const press = ++newestPress.current;
+    setOpeningKey(key);
+    try {
+      const res = await fetchWithAuth(`/software-policies/${id}`);
+      const policy = res.status === 404 ? null : (await readBody<{ data?: Policy | null } | null>(res))?.data;
+      if (policy === undefined) throw new Error("software policy: malformed response");
+      remember(id, policy);
+      if (press !== newestPress.current || policy === null) return;
+      if (policy.managedByLinkId) {
+        showToast({
+          type: "info",
+          message: i18n.t("policies:software.complianceDashboard.managedByConfigPolicyHint"),
+        });
+        return;
+      }
+      setSelectedPolicy(policy);
+      setModalMode("edit");
+    } catch (err) {
+      // Null: the session ended, and the redirect to the login page takes over.
+      if (loadErrorFromThrown(err) === null || press !== newestPress.current) return;
+      showToast({ type: "error", message: i18n.t("policies:software.complianceDashboard.policyReadFailed") });
+    } finally {
+      if (press === newestPress.current) setOpeningKey(null);
+    }
   };
   // Arming refusals are coded 403s: MFA_REQUIRED from requireMfa(), and
   // DEVICES_EXECUTE_REQUIRED from the server's assertMayArmInstall permission
@@ -638,6 +688,8 @@ export default function ComplianceDashboard({
   // row can be older than what would take effect.
   const askToSwitchOn = async (policy: Policy) => {
     if (readingToSwitchOn !== null) return;
+    const press = ++newestPress.current;
+    setOpeningKey(null);
     setReadingToSwitchOn(policy.id);
     try {
       const body = await readBody<{ data?: Policy | null } | null>(
@@ -654,7 +706,7 @@ export default function ComplianceDashboard({
         return;
       }
       // A form or question that was opened during the read stays the only one.
-      if (modalModeRef.current === "closed") setSwitchOnPolicy(latest);
+      if (press === newestPress.current && modalModeRef.current === "closed") setSwitchOnPolicy(latest);
     } catch (err) {
       // Null: the session ended, and the redirect to the login page takes over.
       if (loadErrorFromThrown(err) === null) return;
@@ -741,6 +793,11 @@ export default function ComplianceDashboard({
   // preview + confirmation (#3616, incident #3381) rather than POSTing
   // directly; the dialog confirms with exactly the previewed device ids.
   const [remediatePolicy, setRemediatePolicy] = useState<Policy | null>(null);
+  // Whatever opens or closes, a policy that is still being read stays closed.
+  useEffect(() => {
+    newestPress.current += 1;
+    setOpeningKey(null);
+  }, [modalMode, remediatePolicy, switchOnPolicy]);
   const closeModal = () => {
     setModalMode("closed");
     setSelectedPolicy(null);
@@ -1143,11 +1200,16 @@ export default function ComplianceDashboard({
                         <>
                       <button
                         type="button"
-                        onClick={() => handleEdit(policy)}
+                        onClick={() => void handleEdit(policy, `table:${policy.id}`)}
+                        aria-busy={openingKey === `table:${policy.id}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
                         title={i18n.t("common:actions.edit")}
                       >
-                        <Pencil className="h-4 w-4" />
+                        {openingKey === `table:${policy.id}` ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Pencil className="h-4 w-4" />
+                        )}
                       </button>
                       {policy.isActive && (
                       <button
@@ -1199,11 +1261,13 @@ export default function ComplianceDashboard({
         policyOf={(id) => namedPolicies.get(id)}
         policiesRead={!namesMissing || morePolicies.data !== null}
         onRetryPolicies={morePolicies.error ? morePolicies.reload : undefined}
+        notShown={(id) => readById.get(id) === null || morePolicies.data?.complete === true}
+        openingKey={openingKey}
         onOpenPolicy={
           can("devices", "read")
-            ? (id) => {
+            ? (id, key) => {
                 const policy = namedPolicies.get(id);
-                if (policy) void handleEdit(policy);
+                void (policy ? handleEdit(policy, key) : handleOpenUnread(id, key));
               }
             : undefined
         }

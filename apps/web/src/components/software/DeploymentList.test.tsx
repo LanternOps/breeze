@@ -314,6 +314,47 @@ describe("DeploymentList", () => {
       expect(await screen.findByText("Chrome Rollout")).toBeInTheDocument();
     });
 
+    it("keeps the pager and its focus while a page loads, and goes back after a page that failed", async () => {
+      let answer: ((value: Response) => void) | undefined;
+      fetchMock.mockImplementation((url: string) => url.includes("page=2")
+        ? new Promise((resolve) => { answer = resolve; })
+        : Promise.resolve(jsonResponse(listPayload([DEP_COMPLETED], 45))));
+      render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      const next = screen.getByTestId("deployment-page-next");
+      next.focus();
+      fireEvent.click(next);
+      expect(screen.queryByText("Firefox Patch")).not.toBeInTheDocument();
+      expect(screen.getByTestId("deployment-page-next")).toBe(next);
+      expect(next).toHaveFocus();
+      expect(next).not.toBeDisabled();
+      expect(next).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(next);
+      expect(listReads()).toHaveLength(2);
+
+      answer!(jsonResponse({}, false));
+      await screen.findByTestId("deployment-list-error");
+      expect(next).toHaveFocus();
+      fireEvent.click(screen.getByTestId("deployment-page-prev"));
+      expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
+    });
+
+    it("keeps the focus on Next at the last page, and has no pager of another filter", async () => {
+      fetchMock.mockImplementation((url: string) => url.includes("status=")
+        ? new Promise(() => {})
+        : Promise.resolve(jsonResponse(listPayload([DEP_COMPLETED], 25))));
+      render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      const next = screen.getByTestId("deployment-page-next");
+      next.focus();
+      fireEvent.click(next);
+      await screen.findByText("Firefox Patch");
+      expect(next).toHaveFocus();
+      expect(next).toHaveAttribute("aria-disabled", "true");
+      choose("deployment-status-filter", "failed");
+      expect(screen.queryByTestId("deployment-page-next")).not.toBeInTheDocument();
+    });
+
     it("goes to the last page when the list became shorter than the page on screen", async () => {
       let total = 21;
       answers((params) => ({ data: params.get("page") === "2" && total < 21 ? [] : [DEP_COMPLETED], pagination: { total } }));

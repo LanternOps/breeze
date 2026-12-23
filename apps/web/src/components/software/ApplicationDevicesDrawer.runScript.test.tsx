@@ -24,12 +24,13 @@ import ApplicationDevicesDrawer from './ApplicationDevicesDrawer';
 // request of the Devices list (#14905).
 const LIST = 'software-app-devices-list';
 const SCRIPT = { id: 'script-1', name: 'Collect logs', language: 'bash', category: 'General', osTypes: ['linux', 'windows', 'macos'], runAs: 'system' };
-const row = (n: number) => summary(n, { projections: { software: { installed: true, versions: ['1.0'], lastSeen: null } } });
+const row = (n: number, over: Parameters<typeof summary>[1] = {}) => summary(n, { ...over, projections: { software: { installed: true, versions: ['1.0'], lastSeen: null } } });
 const allow = (...permissions: Array<[string, string]>) =>
   useAuthStore.setState({
     user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: permissions.map(([resource, action]) => ({ resource, action })) },
   } as never);
 
+let shownRows: ReturnType<typeof row>[];
 let answer: (ids: string[]) => Response | Promise<Response>;
 let server: ReturnType<typeof serveDeviceList>;
 const admitted = (ids: string[]) =>
@@ -43,8 +44,9 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/software#inventory');
   useOrgStore.setState({ currentOrgId: null } as never);
   allow(['*', '*']);
+  shownRows = [row(1), row(2)];
   answer = admitted;
-  server = serveDeviceList(listFetch, () => ({ rows: [row(1), row(2)], total: 300 }), (url, body) => {
+  server = serveDeviceList(listFetch, () => ({ rows: shownRows, total: 300 }), (url, body) => {
     if (url.startsWith('/scripts/script-1/execute')) return answer((body as { deviceIds: string[] }).deviceIds) as never;
     if (url.startsWith('/scripts')) return json({ data: [SCRIPT] });
     if (url === '/devices/query/targets') {
@@ -115,6 +117,44 @@ describe('ApplicationDevicesDrawer: Run script', () => {
     expect(sent()[0]!.body).toMatchObject({ deviceIds: [uuid(1), uuid(2), uuid(250)] });
   });
 
+  it('skips a removed device: hint, question and request have the same number', async () => {
+    shownRows = [row(1), row(2), row(3, { status: 'decommissioned' })];
+    render(drawer());
+    await screen.findAllByText('host-1');
+    [1, 2, 3].forEach(tick);
+    const run = await screen.findByTestId(`${LIST}-bulk-action-run-script`);
+    expect(run).toHaveAttribute('title', expect.stringContaining('1 of 3 selected will be skipped'));
+    fireEvent.click(run);
+    // The question of the Devices page comes first.
+    expect(await screen.findByText(/1 of 3 selected devices are removed and will be skipped.*Continue with the remaining 2 devices\?/i)).toBeInTheDocument();
+    expect(screen.queryByText('Collect logs')).toBeNull();
+    fireEvent.click(screen.getByTestId('confirm-decommissioned-skip'));
+    fireEvent.click(await screen.findByText('Collect logs'));
+    expect(await screen.findByText(/Run Collect logs on 2 devices/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('confirm-fleet-action'));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]!.body).toMatchObject({ deviceIds: [uuid(1), uuid(2)] });
+  });
+
+  it('sends nothing when the removed device is not accepted as skipped, or the organization changes under that question', async () => {
+    shownRows = [row(1), row(3, { status: 'decommissioned' })];
+    render(drawer());
+    await screen.findAllByText('host-1');
+    [1, 3].forEach(tick);
+    const run = await screen.findByTestId(`${LIST}-bulk-action-run-script`);
+    fireEvent.click(run);
+    await screen.findByTestId('confirm-decommissioned-skip');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('confirm-decommissioned-skip')).toBeNull());
+    expect(screen.queryByText('Collect logs')).toBeNull();
+    fireEvent.click(run);
+    await screen.findByTestId('confirm-decommissioned-skip');
+    act(() => useOrgStore.setState({ currentOrgId: uuid(77) } as never));
+    await waitFor(() => expect(screen.queryByTestId('confirm-decommissioned-skip')).toBeNull());
+    expect(screen.queryByText('Collect logs')).toBeNull();
+    expect(sent()).toEqual([]);
+  });
+
   it('is offered only with scripts:execute', async () => {
     allow(['devices', 'read'], ['devices', 'execute']);
     render(drawer());
@@ -133,6 +173,26 @@ describe('ApplicationDevicesDrawer: Run script', () => {
     await askFor(1);
     change(rerender);
     await waitFor(() => expect(screen.queryByTestId('confirm-fleet-action')).toBeNull());
+    expect(screen.queryByText('Collect logs')).toBeNull();
+    expect(sent()).toEqual([]);
+  });
+
+  it.each([
+    ['application', (rerender: (ui: React.ReactElement) => void) => rerender(drawer({ softwareName: 'Firefox' }))],
+    ['site', (rerender: (ui: React.ReactElement) => void) => rerender(drawer({ siteId: uuid(55) }))],
+    ['organization', () => act(() => useOrgStore.setState({ currentOrgId: uuid(77) } as never))],
+  ])('closes the open script picker when the %s changes', async (_what, change) => {
+    const { rerender } = render(drawer());
+    await screen.findAllByText('host-1');
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
+    await screen.findByText('Collect logs');
+    change(rerender);
+    await waitFor(() => expect(screen.queryByText('Collect logs')).toBeNull());
+    // It stays closed also when the earlier one is back.
+    rerender(drawer());
+    act(() => useOrgStore.setState({ currentOrgId: null } as never));
+    await screen.findAllByText('host-1');
     expect(screen.queryByText('Collect logs')).toBeNull();
     expect(sent()).toEqual([]);
   });

@@ -9,6 +9,7 @@ import { DEVICE_BULK_ACTIONS, DEVICE_STANDARD_BULK_ACTION_IDS } from '@breeze/sh
 import { type Device } from './deviceTypes';
 import DeviceCard from './DeviceCard';
 import { useScriptRun } from './useScriptRun';
+import { useRemovedDeviceSkip } from './useRemovedDeviceSkip';
 import SendMessageDialog from '../endpointMessages/SendMessageDialog';
 import RemoveDeviceDialog from './RemoveDeviceDialog';
 import { BulkPurgeDialog } from './BulkPurgeDialog';
@@ -56,7 +57,7 @@ import { fetchManualAssetForEdit } from './list/manualAssetForEdit';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ForcePermanentDeleteDialog, { permanentDeleteRequest, uninstallNotConfirmedState, type UninstallState } from './ForcePermanentDeleteDialog';
-import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock, isCommandQueueable } from './bulkActionGating';
+import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock } from './bulkActionGating';
 import {
   LOCK_OFFLINE_WAIT_MINUTES,
   lockSkipCountsFromResult,
@@ -502,8 +503,6 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // and runs on reconnect. The dialog reports what is being dropped so the user
   // confirms the reduced target set rather than having part of their selection
   // silently discarded.
-  type PendingDecommissionedSkip = { action: string; devices: Device[]; skippedCount: number; totalCount: number };
-  const [pendingDecommissionedSkip, setPendingDecommissionedSkip] = useState<PendingDecommissionedSkip | null>(null);
   // #9032: bulk agent commands that fire immediately (reboot/shutdown/lock/
   // wake/maintenance-off) ask once, naming verb, online/queued split and org(s).
   // #13204: `skipBitLockerSuspend` is the confirm's "Don't suspend BitLocker
@@ -616,11 +615,14 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     busy: actionInProgress,
     setBusy: setActionInProgress,
   });
+  const removedSkip = useRemovedDeviceSkip<Device>({
+    scopeKey: orgScopeKey,
+    onProceed: (action, targets) => proceedBulkAction(action, targets),
+  });
   useEffect(() => {
     listV2MatchingIds.current = new Set();
     setPendingBulkRemove(null);
     setPendingBulkPurge(null);
-    setPendingDecommissionedSkip(null);
     setMaintenanceDialogDevices(null);
     setVmHostPickerDevices(null);
   }, [orgScopeKey]);
@@ -1362,27 +1364,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // includes them (or the #2251 "show" hint) puts them back in reach of a
     // select-all, which is how they land in a mixed batch.
     if (DECOMMISSION_BLOCKED_BULK_ACTIONS.has(action)) {
-      const eligibleDevices = selectedDevices.filter(d => isCommandQueueable(d.status));
-      const skippedDecommissionedCount = selectedDevices.length - eligibleDevices.length;
-
-      if (eligibleDevices.length === 0) {
-        showToast({
-          type: 'error',
-          message: t('devicesPage.toasts.bulkAllDecommissioned', { count: selectedDevices.length }),
-        });
-        return;
-      }
-      if (skippedDecommissionedCount > 0) {
-        setPendingDecommissionedSkip({
-          action,
-          devices: eligibleDevices,
-          skippedCount: skippedDecommissionedCount,
-          totalCount: selectedDevices.length,
-        });
-        return;
-      }
+      await removedSkip.start(action, selectedDevices);
+      return;
     }
+    await proceedBulkAction(action, selectedDevices);
+  };
 
+  // The devices are vetted. #9032: the skip question names neither verb nor
+  // orgs, so the confirm-required commands still get their own confirm.
+  const proceedBulkAction = async (action: string, selectedDevices: Device[]) => {
     if (CONFIRM_REQUIRED_BULK_COMMANDS.has(action)) {
       setPendingBulkCommand({ action, devices: selectedDevices });
       return;
@@ -2514,43 +2504,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           offline device is removed immediately (an immediate `DELETE`, not a
           queued command) — see DECOMMISSION_BLOCKED_BULK_ACTIONS in
           bulkActionGating.ts. */}
-      {pendingDecommissionedSkip && (
-        <ConfirmDialog
-          open={true}
-          onClose={() => setPendingDecommissionedSkip(null)}
-          // Double-click safety lives in the shared components now (#3705), not
-          // in this call site. ConfirmDialog holds a synchronous ref latch, so
-          // the fleet cannot reboot twice even if the dialog stayed mounted;
-          // and Dialog swallows the tail of the gesture after its portal is
-          // torn out, so the second press cannot hit-test through to a device
-          // row underneath. Previously only the unmount protected this, and it
-          // protected only the first of those two failures.
-          // (The set-state/dispatch ORDER below is not load-bearing either:
-          // React batches both.) The click-through half is pinned in
-          // DevicesPage.test.tsx; the latch half in ConfirmDialog.test.tsx,
-          // which can hold the dialog mounted the way this call site does not.
-          onConfirm={() => {
-            const p = pendingDecommissionedSkip;
-            setPendingDecommissionedSkip(null);
-            // #9032: the skip dialog names neither verb nor orgs, so the
-            // confirm-required commands still get their own confirm.
-            if (CONFIRM_REQUIRED_BULK_COMMANDS.has(p.action)) {
-              setPendingBulkCommand({ action: p.action, devices: p.devices });
-              return;
-            }
-            void runBulkAction(p.action, p.devices);
-          }}
-          title={t('devicesPage.confirmDecommissionedSkip.title')}
-          variant="warning"
-          confirmLabel={t('common:actions.confirm')}
-          confirmTestId="confirm-decommissioned-skip"
-          message={t('devicesPage.confirmDecommissionedSkip.message', {
-            skipped: pendingDecommissionedSkip.skippedCount,
-            total: pendingDecommissionedSkip.totalCount,
-            count: pendingDecommissionedSkip.devices.length,
-          })}
-        />
-      )}
+      {removedSkip.dialog}
 
       {forceDelete && (
         <ForcePermanentDeleteDialog

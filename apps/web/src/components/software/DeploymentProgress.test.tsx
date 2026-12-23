@@ -785,10 +785,10 @@ describe("DeploymentProgress — more devices than one page (#14905)", () => {
   const fleet = (): Device[] => Array.from({ length: 450 }, (_, i) => ({ id: `r${i}`, status: i % 100 === 99 ? "failed" : "completed" }));
 
   /** Answers as the route does: status, limit, offset and the total of that filter. */
-  function serve(devices: () => Device[], status = "in_progress", intercept?: (params: URLSearchParams) => Promise<Response> | undefined) {
+  function serve(devices: () => Device[], status = "in_progress", intercept?: (params: URLSearchParams) => Promise<Response> | undefined, counts: Parameters<typeof detailPayload>[1] = { completed: 446, failed: 4, total: 450 }) {
     fetchMock.mockImplementation((url: string) => {
       const [path, search] = url.split("?");
-      if (!path!.endsWith("/results")) return Promise.resolve(jsonResponse(detailPayload(status, { completed: 446, failed: 4, total: 450 })));
+      if (!path!.endsWith("/results")) return Promise.resolve(jsonResponse(detailPayload(status, counts)));
       const params = new URLSearchParams(search);
       const caught = intercept?.(params);
       if (caught) return caught;
@@ -949,6 +949,25 @@ describe("DeploymentProgress — more devices than one page (#14905)", () => {
     serve(() => fleet().map((device) => ({ ...device, errorMessage: device.id === "r1" ? RESULT_MANAGER_UNAVAILABLE.errorMessage : undefined })), "completed_with_errors");
     render(<DeploymentProgress deploymentId={DEP_ID} />);
     expect(await screen.findByTestId("deployment-manager-unavailable-summary")).toHaveTextContent("Counted on this page only.");
+  });
+
+  it("says what it looked at when no device of this page lacks a package manager but others can", async () => {
+    serve(() => fleet().map((device) => ({ ...device, errorMessage: device.id === "r399" ? RESULT_MANAGER_UNAVAILABLE.errorMessage : undefined })), "completed_with_errors");
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    expect(await screen.findByTestId("deployment-manager-unavailable-summary"))
+      .toHaveTextContent("No device on this page is missing its package manager. The other pages are not counted.");
+    // One page with every failed device: nothing is left out, so nothing is said.
+    serve(() => fleet(), "completed_with_errors");
+    fireEvent.change(screen.getByTestId("deployment-results-status-filter"), { target: { value: "failed" } });
+    await waitFor(() => expect(rowIds()).toHaveLength(4));
+    expect(screen.queryByTestId("deployment-manager-unavailable-summary")).not.toBeInTheDocument();
+  });
+
+  it("says nothing of package managers while the server has no failed device", async () => {
+    serve(fleet, "in_progress", undefined, { completed: 450, failed: 0, total: 450 });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    await waitFor(() => expect(rowIds()).toHaveLength(200));
+    expect(screen.queryByTestId("deployment-manager-unavailable-summary")).not.toBeInTheDocument();
   });
 
   it("starts another deployment at its first page without a status", async () => {

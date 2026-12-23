@@ -17,6 +17,7 @@ import {
   type FleetRequestRow,
 } from "../../lib/api/softwareDeploymentRequests";
 import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode";
+import { useKnownTotal } from "../shared/list/useKnownTotal";
 import { cancelDeployment } from "./cancelDeployment";
 import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
 
@@ -196,11 +197,21 @@ export default function DeploymentList({
   const rowCount = list.data ? (fleetView ? list.data.fleet : list.data.deployments).length : 0;
   const total = list.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // The pager stays while a page is read and after that failed: with the last total of this filter.
+  const pagerTotal = useKnownTotal(`${fleetView}:${JSON.stringify(query)}`, list.data?.total ?? null);
+  const pagerPages = Math.ceil((pagerTotal ?? 0) / PAGE_SIZE);
   // The list became shorter than the page on screen: that is no empty list.
   const pastEnd = list.data !== null && page > totalPages;
   useEffect(() => {
     if (pastEnd) setPage(totalPages);
   }, [pastEnd, totalPages]);
+
+  const turning = (list.data === null && !list.error) || pastEnd;
+  // Not `disabled`: the pressed button would lose the focus.
+  const pagerButton = (off: boolean, next: number) => ({
+    "aria-disabled": off || turning,
+    onClick: () => { if (!off && !turning) setPage(next); },
+  });
 
   const seenToken = useRef(refreshToken);
   useEffect(() => {
@@ -596,32 +607,28 @@ export default function DeploymentList({
         )}
         </StateRegion>
 
-        {list.data && total > PAGE_SIZE && (
+        {pagerPages > 1 && (
           <div className="mt-4 flex items-center justify-between text-sm">
             <span className="text-muted-foreground">
               {i18n.t("policies:software.deploymentList.pageOf", {
                 page,
-                pages: totalPages,
+                pages: pagerPages,
               })}
             </span>
             <div className="flex gap-2">
               <button
                 type="button"
                 data-testid="deployment-page-prev"
-                disabled={page <= 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-                className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                {...pagerButton(page <= 1, page - 1)}
+                className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {i18n.t("common:actions.back")}
               </button>
               <button
                 type="button"
                 data-testid="deployment-page-next"
-                disabled={page >= totalPages}
-                onClick={() =>
-                  setPage((current) => Math.min(totalPages, current + 1))
-                }
-                className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                {...pagerButton(page >= pagerPages, page + 1)}
+                className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {i18n.t("common:actions.next")}
               </button>

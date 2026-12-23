@@ -395,6 +395,8 @@ function DeploymentProgressView({
   const managerUnavailableCount = (results ?? []).filter((r) =>
     isManagerUnavailable(r.errorMessage),
   ).length;
+  // With more pages the count covers this one only: say so, also when it is zero.
+  const morePages = results !== null && !pastEnd && total !== null && total > results.length;
   const percent =
     counts.total > 0 ? Math.round((finished / counts.total) * 100) : 0;
   const cancellable =
@@ -580,18 +582,22 @@ function DeploymentProgressView({
           </FilterSelect>
         </div>
 
-        {managerUnavailableCount > 0 && (
+        {(managerUnavailableCount > 0 || (morePages && counts.failed > 0)) && (
           <div
-            className="mt-4 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800"
+            className={cn(
+              "mt-4 flex items-start gap-2 rounded-md border p-3 text-sm",
+              managerUnavailableCount > 0
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-800"
+                : "text-muted-foreground",
+            )}
             data-testid="deployment-manager-unavailable-summary"
           >
             <Wrench className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              {t(
-                "policies:software.deploymentProgress.managerUnavailableSummary",
-                { count: managerUnavailableCount },
-              )}
-              {results && total !== null && total > results.length && (
+              {managerUnavailableCount > 0
+                ? t("policies:software.deploymentProgress.managerUnavailableSummary", { count: managerUnavailableCount })
+                : t("policies:software.deploymentProgress.managerUnavailableNoneOnPage")}
+              {managerUnavailableCount > 0 && morePages && (
                 <> {t("policies:software.deploymentProgress.countedOnThisPage")}</>
               )}
             </p>
@@ -787,6 +793,7 @@ function DeploymentProgressView({
             pageSize={view.pageSize}
             total={total}
             pageRowCount={results?.length ?? 0}
+            busy={false}
             onPageChange={(page) => setView((current) => (current.page === page ? current : { ...current, page }))}
             onPageSizeChange={(pageSize) => setView({ ...view, page: 1, pageSize })}
             testId="deployment-results-pager"

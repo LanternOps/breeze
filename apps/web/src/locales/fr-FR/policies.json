@@ -1934,7 +1934,7 @@
       "selectAtLeastOnePackage": "Sélectionnez au moins un paquet",
       "failedToImportPackage": "Échec de l’ajout du paquet",
       "installMethods": "Méthodes d’installation",
-      "addedPackage": "{{name}} ajouté",
+      "addedPackage": "{{name}} ajouté. La bibliothèque affiche maintenant la recherche de ce nom.",
       "installerType": "Type d'installateur",
       "autoDetectFromUrl": "Détecter automatiquement depuis l'URL",
       "autoDetectedType": "Détection automatique ({{type}})",
@@ -2008,6 +2008,8 @@
       "violationsFailed": "Impossible de lire les violations.",
       "violationsFromEarlierRead": "Les entrées ci-dessous proviennent d’une lecture précédente.",
       "policyNotShown": "Cette politique ne peut pas être affichée.",
+      "policyNameNotLoaded": "Nom non chargé",
+      "policyReadFailed": "La politique n’a pas pu être lue.",
       "policyNamesFailed": "Impossible de lire les noms de certaines politiques.",
       "violationApplications": "Applications : {{names}}",
       "showAllApplications": "Afficher toutes les applications : {{total}}",
@@ -2167,6 +2169,7 @@
       "managerUnavailableSummary_one": "Le gestionnaire de paquets est absent sur {{count}} appareil. Il s'agit d'une configuration ponctuelle : installez-y winget (Windows) ou Homebrew (macOS) ; d'ici là, tout déploiement par gestionnaire de paquets échouera.",
       "managerUnavailableSummary_other": "Le gestionnaire de paquets est absent sur {{count}} appareils. Il s'agit d'une configuration ponctuelle : installez-y winget (Windows) ou Homebrew (macOS) ; d'ici là, tout déploiement par gestionnaire de paquets échouera.",
       "countedOnThisPage": "Compté sur cette page uniquement.",
+      "managerUnavailableNoneOnPage": "Aucun appareil de cette page n’est sans gestionnaire de paquets. Les autres pages ne sont pas comptées.",
       "deviceOutputTail": "Sortie de l’appareil (dernières lignes)"
     },
     "deploymentWizard": {

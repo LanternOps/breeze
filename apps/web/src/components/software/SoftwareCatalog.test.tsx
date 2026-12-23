@@ -314,6 +314,36 @@ describe('SoftwareCatalog finds everything in the library (#14905)', () => {
     await waitFor(() => expect(cards()).toEqual(LIBRARY.slice(100).map((item) => item.id)));
   });
 
+  it('keeps the pager and its focus while a page loads, and goes back after a page that failed', async () => {
+    let answer: ((value: Response) => void) | undefined;
+    fetchMock.mockImplementation((url: string) => url.includes('page=2')
+      ? new Promise((resolve) => { answer = resolve; })
+      : Promise.resolve(jsonResponse(isCatalogRead(url) ? catalogAnswer(url, LIBRARY) : { data: null })));
+    render(<SoftwareCatalog />);
+    const next = await screen.findByTestId('software-library-pager-next');
+    next.focus();
+    fireEvent.click(next);
+    expect(cards()).toEqual([]);
+    expect(screen.getByTestId('software-library-pager-next')).toBe(next);
+    expect(next).toHaveFocus();
+    expect(next).not.toBeDisabled();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(next);
+    expect(listReads()).toHaveLength(2);
+
+    answer!(jsonResponse({}, false));
+    await screen.findByTestId('software-library-error');
+    expect(next).toHaveFocus();
+    fireEvent.click(screen.getByTestId('software-library-pager-prev'));
+    await waitFor(() => expect(cards()).toHaveLength(50));
+
+    // The pager of one search is not that of the next.
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    search('Package 1');
+    await waitFor(() => expect(listReads().at(-1)).toMatchObject({ search: 'Package 1' }));
+    expect(screen.queryByTestId('software-library-pager-next')).not.toBeInTheDocument();
+  });
+
   it('searches the whole library on the server, from page 1, once typing pauses', async () => {
     serveCatalog(() => LIBRARY);
     render(<SoftwareCatalog />);

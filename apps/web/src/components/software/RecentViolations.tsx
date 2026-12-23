@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type Ref } from "react";
+import { Loader2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { asList } from "@/lib/asList";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -249,19 +250,35 @@ function Applications({ names }: { names: string[] }) {
 
 type NamedPolicy = { name: string; managedByLinkId?: string | null };
 
-function PolicyOfViolation({ policy, read, onOpen }: { policy?: NamedPolicy; read: boolean; onOpen?: () => void }) {
+function PolicyOfViolation({ policy, read, notShown, opening, onOpen }: {
+  policy?: NamedPolicy;
+  read: boolean;
+  notShown: boolean;
+  opening: boolean;
+  onOpen?: () => void;
+}) {
   if (!policy && !read) return null;
+  const notThere = !policy && notShown;
+  const label = policy
+    ? policy.name
+    : notShown
+      ? i18n.t("policies:software.complianceDashboard.policyNotShown")
+      : i18n.t("policies:software.complianceDashboard.policyNameNotLoaded");
   return (
     <p className="text-xs text-muted-foreground">
-      {!policy ? (
-        i18n.t("policies:software.complianceDashboard.policyNotShown")
-      ) : // A policy made by a configuration policy is not opened here (see the table of policies).
-      onOpen && !policy.managedByLinkId ? (
-        <button type="button" onClick={onOpen} className="text-left font-medium text-primary hover:underline">
-          {policy.name}
+      {/* A policy made by a configuration policy is not opened here (see the table of policies). */}
+      {onOpen && !notThere && !policy?.managedByLinkId ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-busy={opening}
+          className="inline-flex items-center gap-1 text-left font-medium text-primary hover:underline"
+        >
+          {label}
+          {opening && <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />}
         </button>
       ) : (
-        <span className="font-medium text-foreground">{policy.name}</span>
+        <span className={policy ? "font-medium text-foreground" : undefined}>{label}</span>
       )}
     </p>
   );
@@ -274,12 +291,16 @@ type Props = {
   policiesRead: boolean;
   /** Set when that read failed. */
   onRetryPolicies?: () => void;
+  /** True for a policy without a name that is known not to be there for this person; else its name was only not read. */
+  notShown: (policyId: string) => boolean;
+  /** The key of the button whose policy is being read. */
+  openingKey: string | null;
   /** Absent for a person who may not open policies. */
-  onOpenPolicy?: (policyId: string) => void;
+  onOpenPolicy?: (policyId: string, key: string) => void;
   headingRef?: Ref<HTMLHeadingElement>;
 };
 
-export default function RecentViolations({ violations, policyOf, policiesRead, onRetryPolicies, onOpenPolicy, headingRef }: Props) {
+export default function RecentViolations({ violations, policyOf, policiesRead, onRetryPolicies, notShown, openingKey, onOpenPolicy, headingRef }: Props) {
   const { rows, limit, loading, failed, complete, read, loadMore } = violations;
   const atLimit = limit >= MAX_VIOLATIONS;
   return (
@@ -340,7 +361,9 @@ export default function RecentViolations({ violations, policyOf, policiesRead, o
                 <PolicyOfViolation
                   policy={policyOf(row.compliance.policyId)}
                   read={policiesRead}
-                  onOpen={onOpenPolicy && (() => onOpenPolicy(row.compliance.policyId))}
+                  notShown={notShown(row.compliance.policyId)}
+                  opening={openingKey === `${row.compliance.policyId}:${row.device.id}`}
+                  onOpen={onOpenPolicy && (() => onOpenPolicy(row.compliance.policyId, `${row.compliance.policyId}:${row.device.id}`))}
                 />
                 <Applications names={applicationsOf(row)} />
                 {groupViolationsByType(row.compliance.violations).length > 0 && (

@@ -1934,7 +1934,7 @@
       "selectAtLeastOnePackage": "En az bir paket seçin",
       "failedToImportPackage": "Paket eklenemedi",
       "installMethods": "Yükleme yöntemleri",
-      "addedPackage": "{{name}} eklendi",
+      "addedPackage": "{{name}} eklendi. Kitaplık şimdi bu adın aramasını gösteriyor.",
       "installerType": "Yükleyici türü",
       "autoDetectFromUrl": "URL'den otomatik algıla",
       "autoDetectedType": "Otomatik algıla ({{type}})",
@@ -2008,6 +2008,8 @@
       "violationsFailed": "İhlaller okunamadı.",
       "violationsFromEarlierRead": "Aşağıdaki kayıtlar önceki bir okumadan.",
       "policyNotShown": "Bu politika gösterilemiyor.",
+      "policyNameNotLoaded": "Ad yüklenmedi",
+      "policyReadFailed": "Politika okunamadı.",
       "policyNamesFailed": "Bazı politikaların adları okunamadı.",
       "violationApplications": "Uygulamalar: {{names}}",
       "showAllApplications": "Tüm uygulamaları göster: {{total}}",
@@ -2167,6 +2169,7 @@
       "managerUnavailableSummary_one": "{{count}} cihazda paket yöneticisi eksik. Bu, tek seferlik bir cihaz kurulum işidir — o cihaza winget (Windows) veya Homebrew (macOS) yükleyin; o zamana kadar cihaza yapılan her paket yöneticisi dağıtımı başarısız olacaktır.",
       "managerUnavailableSummary_other": "{{count}} cihazda paket yöneticisi eksik. Bu, tek seferlik bir cihaz kurulum işidir — o cihazlara winget (Windows) veya Homebrew (macOS) yükleyin; o zamana kadar bu cihazlara yapılan her paket yöneticisi dağıtımı başarısız olacaktır.",
       "countedOnThisPage": "Yalnızca bu sayfada sayıldı.",
+      "managerUnavailableNoneOnPage": "Bu sayfadaki hiçbir cihazın paket yöneticisi eksik değil. Diğer sayfalar sayılmadı.",
       "deviceOutputTail": "Cihaz çıktısı (son satırlar)"
     },
     "deploymentWizard": {
