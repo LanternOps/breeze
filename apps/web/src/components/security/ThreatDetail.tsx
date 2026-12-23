@@ -77,7 +77,7 @@ const readRelated = async (
     const res = await fetchWithAuth(
       `/security/threats/${encodeURIComponent(threat.deviceId)}?limit=100`,
       // Not the selected organization: that one can leave this device's threats out.
-      threat.orgId ? { orgIdOverride: threat.orgId } : {},
+      { orgIdOverride: threat.orgId },
     );
     throwIfNotOk(res);
     const payload = await res.json();
