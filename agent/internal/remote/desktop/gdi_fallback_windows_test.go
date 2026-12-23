@@ -45,7 +45,7 @@ func fallbackTestCapturer(t *testing.T, d *fakeDisplay) *dxgiCapturer {
 			return ms, nil
 		},
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
