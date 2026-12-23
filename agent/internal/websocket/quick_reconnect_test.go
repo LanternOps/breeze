@@ -124,7 +124,9 @@ func TestQuickWaits(t *testing.T) {
 			if wait = w.afterDialFailure(errNoRoute); wait != tt.next {
 				break
 			}
-			quick++
+			if quick++; quick > 20 {
+				t.Fatalf("rnd %v: the quick tries do not end", tt.rnd)
+			}
 		}
 		// Every try that still fits into 10 s after the loss is quick.
 		if end := clk.Now().Sub(start); end > 10*time.Second || end+tt.next <= 10*time.Second {

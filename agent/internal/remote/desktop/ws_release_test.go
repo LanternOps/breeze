@@ -118,7 +118,14 @@ func TestReleaseHeldInputDoesNotWaitForOthers(t *testing.T) {
 	<-stuck.entered
 
 	m.mu.Lock()
-	live := m.HasLiveSession()
+	answer := make(chan bool, 1)
+	go func() { answer <- m.HasLiveSession() }()
+	var live bool
+	select {
+	case live = <-answer:
+	case <-time.After(time.Second):
+		t.Error("HasLiveSession waits for a start or stop in progress")
+	}
 	done := make(chan struct{})
 	go func() { defer close(done); m.ReleaseHeldInput("test") }()
 	deadline := time.Now().Add(time.Second)
