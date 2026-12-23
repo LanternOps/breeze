@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Copy, Headphones, Link2, Plus, RefreshCw, X } from 'lucide-react';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { EntityLink } from '@/components/shared/EntityLink';
 import {
   ErrorState,
   LoadingState,
@@ -92,6 +94,22 @@ const TERMINAL_STATUSES: ReadonlySet<SupportSessionStatus> = new Set<SupportSess
   'expired',
 ]);
 
+/** A person's device is connected, or connecting right now: ending it cuts them off. */
+const LIVE_STATUSES: ReadonlySet<SupportSessionStatus> = new Set<SupportSessionStatus>([
+  'claimed',
+  'ready',
+  'active',
+]);
+
+/** `SupportSessionEndReason` of the API. A reason that is not here is not shown. */
+const END_REASON_KEYS: Readonly<Record<string, string>> = {
+  tech: 'sessionHistory.endReasons.operatorEnded',
+  // The server infers this one from a device that stayed offline.
+  end_user: 'quickSupport.endReasons.endUser',
+  expired: 'quickSupport.endReasons.expired',
+  error: 'quickSupport.endReasons.error',
+};
+
 const POLL_INTERVAL_MS = 3000;
 
 /**
@@ -123,7 +141,8 @@ export default function QuickSupportPage() {
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
   const stableT = useStableT(t);
-  const { organizations } = useOrgStore();
+  const { organizations, currentOrgId } = useOrgStore();
+  const ownUserId = useAuthStore((state) => state.user?.id);
 
   const [sessions, setSessions] = useState<SupportSessionView[]>([]);
   const [listLoaded, setListLoaded] = useState(false);
@@ -137,6 +156,8 @@ export default function QuickSupportPage() {
   const [attributionLabel, setAttributionLabel] = useState('');
   const [creating, setCreating] = useState(false);
   const [ending, setEnding] = useState(false);
+  // The live session the question "end it?" is about.
+  const [endAsk, setEndAsk] = useState<SupportSessionView | null>(null);
   const [reissuing, setReissuing] = useState(false);
   // Bumped by "New code": a reaper-expired session is pending again, and its
   // poller had stopped on the terminal status, so it must start over.
@@ -409,6 +430,15 @@ export default function QuickSupportPage() {
     [loadSessions, t],
   );
 
+  // The form starts from the organization in the header, never from the last session's.
+  const openForm = () => {
+    setAttributedOrgId(organizations.some((org) => org.id === currentOrgId) ? (currentOrgId ?? '') : '');
+    setDialogOpen(true);
+  };
+
+  const orgNameOf = (session: SupportSessionView): string | undefined =>
+    organizations.find((org) => org.id === session.attributedOrgId)?.name;
+
   const statusLabel = (status: SupportSessionStatus): string => {
     switch (status) {
       case 'pending':
@@ -493,8 +523,37 @@ export default function QuickSupportPage() {
     selectedSession?.deviceId && selectedSession.deviceOnline && !isTerminal,
   );
 
+  const endReasonKey =
+    isTerminal && selectedSession?.endedReason && Object.hasOwn(END_REASON_KEYS, selectedSession.endedReason)
+      ? END_REASON_KEYS[selectedSession.endedReason]
+      : undefined;
+
   return (
     <div className="space-y-6">
+      {endAsk && (
+        <ConfirmDialog
+          open
+          onClose={() => setEndAsk(null)}
+          onConfirm={() => void handleEnd(endAsk.id).then(() => setEndAsk(null))}
+          title={t('quickSupport.end.confirmTitle')}
+          message={
+            <>
+              <span className="block font-medium text-foreground">
+                {[
+                  endAsk.attributionLabel || t('quickSupport.list.unlabeled'),
+                  orgNameOf(endAsk),
+                  formatDateTime(endAsk.createdAt),
+                ].filter(Boolean).join(' · ')}
+              </span>
+              <span className="mt-2 block">{t('quickSupport.end.confirmMessage')}</span>
+            </>
+          }
+          confirmLabel={t('quickSupport.end.button')}
+          isLoading={ending}
+          confirmTestId="quick-support-end-confirm"
+          dialogTestId="quick-support-end-dialog"
+        />
+      )}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">{t('quickSupport.title')}</h1>
@@ -503,7 +562,7 @@ export default function QuickSupportPage() {
         <button
           type="button"
           data-testid="quick-support-new"
-          onClick={() => setDialogOpen(true)}
+          onClick={openForm}
           className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
         >
           <Plus className="h-4 w-4" />
@@ -745,12 +804,36 @@ export default function QuickSupportPage() {
                 </dt>
                 <dd className="mt-0.5">{formatDateTime(selectedSession.createdAt)}</dd>
               </div>
+              {selectedSession.createdByUserId && (
+                <div>
+                  <dt className="text-xs text-muted-foreground">{t('quickSupport.detail.startedBy')}</dt>
+                  <dd className="mt-0.5" data-testid="quick-support-started-by">
+                    {selectedSession.createdByUserId === ownUserId
+                      ? t('quickSupport.detail.you')
+                      : t('quickSupport.detail.anotherUser')}
+                  </dd>
+                </div>
+              )}
+              {selectedSession.attributedOrgId && orgNameOf(selectedSession) && (
+                <div>
+                  <dt className="text-xs text-muted-foreground">{t('common:labels.organization')}</dt>
+                  <dd className="mt-0.5">
+                    <EntityLink kind="org" id={selectedSession.attributedOrgId} name={orgNameOf(selectedSession)!} />
+                  </dd>
+                </div>
+              )}
               {selectedSession.endedAt && (
                 <div>
                   <dt className="text-xs text-muted-foreground">
                     {t('quickSupport.list.columnEnded')}
                   </dt>
                   <dd className="mt-0.5">{formatDateTime(selectedSession.endedAt)}</dd>
+                </div>
+              )}
+              {endReasonKey && (
+                <div>
+                  <dt className="text-xs text-muted-foreground">{t('quickSupport.detail.endReason')}</dt>
+                  <dd className="mt-0.5" data-testid="quick-support-end-reason">{t(/* i18n-dynamic */ endReasonKey)}</dd>
                 </div>
               )}
             </dl>
@@ -789,7 +872,10 @@ export default function QuickSupportPage() {
                   type="button"
                   data-testid="quick-support-end"
                   disabled={ending}
-                  onClick={() => handleEnd(selectedId)}
+                  onClick={() => {
+                    if (selectedSession && LIVE_STATUSES.has(currentStatus)) setEndAsk(selectedSession);
+                    else void handleEnd(selectedId);
+                  }}
                   className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm text-red-600 transition hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950"
                 >
                   <X className="h-4 w-4" />

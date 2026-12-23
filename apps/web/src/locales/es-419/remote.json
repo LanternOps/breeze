@@ -923,8 +923,8 @@
     "newSession": "Nueva sesión de soporte",
     "form": {
       "title": "Iniciar una sesión de soporte",
-      "attributionOrg": "Atribuir a un cliente (opcional)",
-      "attributionOrgHint": "Solo para informes: esto no otorga ni cambia el acceso a los datos de ese cliente.",
+      "attributionOrg": "Organización (opcional)",
+      "attributionOrgHint": "Solo para informes: no concede ni cambia el acceso a los datos de esa organización.",
       "attributionOrgNone": "Sin atribuir",
       "attributionLabel": "Etiqueta de referencia (opcional)",
       "attributionLabelPlaceholder": "¿Para quién o para qué es esta sesión?",
@@ -952,7 +952,11 @@
       "heading": "Detalle de la sesión",
       "noCode": "No se muestra ningún código para esta sesión. Genere un código nuevo si la persona todavía necesita uno.",
       "attribution": "Referencia",
-      "close": "Cerrar el detalle de la sesión"
+      "close": "Cerrar el detalle de la sesión",
+      "startedBy": "Iniciada por",
+      "you": "Tú",
+      "anotherUser": "Otro usuario",
+      "endReason": "Motivo del fin"
     },
     "status": {
       "heading": "Avance de la sesión",
@@ -971,7 +975,9 @@
       "button": "Finalizar sesión",
       "success": "Sesión de soporte finalizada",
       "error": "No se pudo finalizar la sesión de soporte",
-      "alreadyEnded": "Esa sesión de soporte ya había finalizado"
+      "alreadyEnded": "Esa sesión de soporte ya había finalizado",
+      "confirmTitle": "¿Finalizar esta sesión en curso?",
+      "confirmMessage": "La persona a la que ayudas se desconecta de inmediato. Para continuar, necesitas una sesión y un código nuevos."
     },
     "errors": {
       "create": "No se pudo crear la sesión de soporte",
@@ -988,6 +994,11 @@
       "openSession": "Abrir el detalle de la sesión",
       "cut": "Solo se muestran las {{shown}} sesiones más recientes.",
       "more": "Mostrar más"
+    },
+    "endReasons": {
+      "expired": "Se agotó el tiempo",
+      "error": "El cliente nunca terminó de conectarse",
+      "endUser": "El usuario cerró el cliente o el dispositivo se desconectó"
     }
   },
   "activeSessionsBanner": {

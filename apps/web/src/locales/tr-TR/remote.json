@@ -923,8 +923,8 @@
     "newSession": "Yeni destek oturumu",
     "form": {
       "title": "Bir destek oturumu başlatın",
-      "attributionOrg": "Müşteriye atıf (isteğe bağlı)",
-      "attributionOrgHint": "Yalnızca raporlama — bu, söz konusu müşterinin verilerine erişim izni vermez veya bu erişimi değiştirmez.",
+      "attributionOrg": "Organizasyon (isteğe bağlı)",
+      "attributionOrgHint": "Yalnızca raporlama içindir; bu organizasyonun verilerine erişim vermez veya erişimi değiştirmez.",
       "attributionOrgNone": "İlişkilendirilmemiş",
       "attributionLabel": "Referans etiketi (isteğe bağlı)",
       "attributionLabelPlaceholder": "Bu oturum kim veya ne için?",
@@ -952,7 +952,11 @@
       "heading": "Oturum ayrıntısı",
       "noCode": "Bu oturum için kod gösterilmiyor. Kişinin hâlâ koda ihtiyacı varsa yeni bir kod oluşturun.",
       "attribution": "Referans",
-      "close": "Oturum ayrıntısını kapat"
+      "close": "Oturum ayrıntısını kapat",
+      "startedBy": "Başlatan",
+      "you": "Siz",
+      "anotherUser": "Başka bir kullanıcı",
+      "endReason": "Bitiş nedeni"
     },
     "status": {
       "heading": "Oturum ilerlemesi",
@@ -971,7 +975,9 @@
       "button": "Oturumu sonlandır",
       "success": "Destek oturumu sona erdi",
       "error": "Destek oturumu sonlandırılamadı",
-      "alreadyEnded": "Bu destek oturumu zaten sona ermişti"
+      "alreadyEnded": "Bu destek oturumu zaten sona ermişti",
+      "confirmTitle": "Bu canlı oturum sonlandırılsın mı?",
+      "confirmMessage": "Yardım ettiğiniz kişinin bağlantısı hemen kesilir. Devam etmek için yeni bir oturum ve yeni bir kod gerekir."
     },
     "errors": {
       "create": "Destek oturumu oluşturulamadı",
@@ -988,6 +994,11 @@
       "openSession": "Oturum ayrıntısını aç",
       "cut": "Yalnızca en yeni {{shown}} oturum listeleniyor.",
       "more": "Daha fazla göster"
+    },
+    "endReasons": {
+      "expired": "Süre doldu",
+      "error": "İstemci bağlantıyı hiç tamamlamadı",
+      "endUser": "Kullanıcı istemciyi kapattı veya cihaz çevrimdışı oldu"
     }
   },
   "activeSessionsBanner": {

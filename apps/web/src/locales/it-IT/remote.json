@@ -923,8 +923,8 @@
     "newSession": "Nuova sessione di supporto",
     "form": {
       "title": "Avvia una sessione di supporto",
-      "attributionOrg": "Attribuisci a un cliente (facoltativo)",
-      "attributionOrgHint": "Solo a fini di rendicontazione: non concede né modifica l'accesso ai dati di quel cliente.",
+      "attributionOrg": "Organizzazione (facoltativa)",
+      "attributionOrgHint": "Solo per i report: non concede né modifica l’accesso ai dati di questa organizzazione.",
       "attributionOrgNone": "Non attribuita",
       "attributionLabel": "Etichetta di riferimento (facoltativa)",
       "attributionLabelPlaceholder": "A chi o a cosa serve questa sessione?",
@@ -952,7 +952,11 @@
       "heading": "Dettaglio della sessione",
       "noCode": "Per questa sessione non viene mostrato alcun codice. Genera un nuovo codice se la persona ne ha ancora bisogno.",
       "attribution": "Riferimento",
-      "close": "Chiudi il dettaglio della sessione"
+      "close": "Chiudi il dettaglio della sessione",
+      "startedBy": "Avviata da",
+      "you": "Tu",
+      "anotherUser": "Un altro utente",
+      "endReason": "Motivo della fine"
     },
     "status": {
       "heading": "Avanzamento della sessione",
@@ -971,7 +975,9 @@
       "button": "Termina sessione",
       "success": "Sessione di supporto terminata",
       "error": "Impossibile terminare la sessione di supporto",
-      "alreadyEnded": "Questa sessione di supporto era già terminata"
+      "alreadyEnded": "Questa sessione di supporto era già terminata",
+      "confirmTitle": "Terminare questa sessione in corso?",
+      "confirmMessage": "La persona che stai aiutando viene disconnessa subito. Per continuare servono una nuova sessione e un nuovo codice."
     },
     "errors": {
       "create": "Impossibile creare la sessione di supporto",
@@ -988,6 +994,11 @@
       "openSession": "Apri il dettaglio della sessione",
       "cut": "Sono elencate solo le {{shown}} sessioni più recenti.",
       "more": "Mostra altre"
+    },
+    "endReasons": {
+      "expired": "Il tempo è scaduto",
+      "error": "Il client non ha mai completato la connessione",
+      "endUser": "L’utente ha chiuso il client oppure il dispositivo è andato offline"
     }
   },
   "activeSessionsBanner": {

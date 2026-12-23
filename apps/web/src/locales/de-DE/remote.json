@@ -923,8 +923,8 @@
     "newSession": "Neue Supportsitzung",
     "form": {
       "title": "Supportsitzung starten",
-      "attributionOrg": "Kunden zuordnen (optional)",
-      "attributionOrgHint": "Nur für Auswertungen — der Zugriff auf die Daten dieses Kunden ändert sich dadurch nicht.",
+      "attributionOrg": "Organisation (optional)",
+      "attributionOrgHint": "Nur für Berichte – dadurch wird kein Zugriff auf die Daten dieser Organisation gewährt oder geändert.",
       "attributionOrgNone": "Nicht zugeordnet",
       "attributionLabel": "Bezeichnung (optional)",
       "attributionLabelPlaceholder": "Für wen oder wofür ist diese Sitzung?",
@@ -952,7 +952,11 @@
       "heading": "Sitzungsdetails",
       "noCode": "Für diese Sitzung wird kein Code angezeigt. Erstellen Sie einen neuen Code, wenn die Person noch einen braucht.",
       "attribution": "Referenz",
-      "close": "Sitzungsdetails schließen"
+      "close": "Sitzungsdetails schließen",
+      "startedBy": "Gestartet von",
+      "you": "Sie",
+      "anotherUser": "Ein anderer Benutzer",
+      "endReason": "Grund für das Ende"
     },
     "status": {
       "heading": "Sitzungsfortschritt",
@@ -971,7 +975,9 @@
       "button": "Sitzung beenden",
       "success": "Supportsitzung beendet",
       "error": "Supportsitzung konnte nicht beendet werden",
-      "alreadyEnded": "Diese Supportsitzung war bereits beendet"
+      "alreadyEnded": "Diese Supportsitzung war bereits beendet",
+      "confirmTitle": "Diese laufende Sitzung beenden?",
+      "confirmMessage": "Die Verbindung zu der Person, der Sie helfen, wird sofort getrennt. Um fortzufahren, brauchen Sie eine neue Sitzung und einen neuen Code."
     },
     "errors": {
       "create": "Supportsitzung konnte nicht erstellt werden",
@@ -988,6 +994,11 @@
       "openSession": "Sitzungsdetails öffnen",
       "cut": "Nur die neuesten {{shown}} Sitzungen sind aufgeführt.",
       "more": "Mehr anzeigen"
+    },
+    "endReasons": {
+      "expired": "Die Zeit ist abgelaufen",
+      "error": "Der Client hat die Verbindung nie vollständig hergestellt",
+      "endUser": "Der Benutzer hat den Client geschlossen oder das Gerät ist offline gegangen"
     }
   },
   "activeSessionsBanner": {

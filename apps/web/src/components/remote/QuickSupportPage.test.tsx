@@ -164,7 +164,7 @@ describe('QuickSupportPage', () => {
     render(<QuickSupportPage />);
 
     fireEvent.click(screen.getByTestId('quick-support-new'));
-    fireEvent.change(screen.getByLabelText('Attribute to customer (optional)'), {
+    fireEvent.change(screen.getByLabelText('Organization (optional)'), {
       target: { value: 'org-1' },
     });
     // The org picker must not read as a tenancy control.
@@ -827,7 +827,7 @@ describe('QuickSupportPage says who started a session and why it ended', () => {
 
   it.each([
     ['tech', 'Ended by a technician'],
-    ['end_user', 'Ended by the user'],
+    ['end_user', 'The user closed the client, or the device went offline'],
     ['expired', 'The time ran out'],
     ['error', 'The client never finished connecting'],
   ])('reason %s', async (endedReason, text) => {

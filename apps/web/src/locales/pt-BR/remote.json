@@ -923,8 +923,8 @@
     "newSession": "Nova sessão de suporte",
     "form": {
       "title": "Iniciar uma sessão de suporte",
-      "attributionOrg": "Atribuir a um cliente (opcional)",
-      "attributionOrgHint": "Somente para relatórios: isso não concede nem altera o acesso aos dados desse cliente.",
+      "attributionOrg": "Organização (opcional)",
+      "attributionOrgHint": "Somente para relatórios: isso não concede nem altera o acesso aos dados dessa organização.",
       "attributionOrgNone": "Sem atribuição",
       "attributionLabel": "Rótulo de referência (opcional)",
       "attributionLabelPlaceholder": "Para quem ou para que serve esta sessão?",
@@ -952,7 +952,11 @@
       "heading": "Detalhes da sessão",
       "noCode": "Nenhum código é exibido para esta sessão. Gere um novo código se a pessoa ainda precisar de um.",
       "attribution": "Referência",
-      "close": "Fechar os detalhes da sessão"
+      "close": "Fechar os detalhes da sessão",
+      "startedBy": "Iniciada por",
+      "you": "Você",
+      "anotherUser": "Outro usuário",
+      "endReason": "Motivo do término"
     },
     "status": {
       "heading": "Andamento da sessão",
@@ -971,7 +975,9 @@
       "button": "Encerrar sessão",
       "success": "Sessão de suporte encerrada",
       "error": "Não foi possível encerrar a sessão de suporte",
-      "alreadyEnded": "Essa sessão de suporte já havia sido encerrada"
+      "alreadyEnded": "Essa sessão de suporte já havia sido encerrada",
+      "confirmTitle": "Encerrar esta sessão em andamento?",
+      "confirmMessage": "A pessoa que você está ajudando é desconectada imediatamente. Para continuar, você precisa de uma nova sessão e um novo código."
     },
     "errors": {
       "create": "Não foi possível criar a sessão de suporte",
@@ -988,6 +994,11 @@
       "openSession": "Abrir os detalhes da sessão",
       "cut": "Apenas as {{shown}} sessões mais recentes são listadas.",
       "more": "Mostrar mais"
+    },
+    "endReasons": {
+      "expired": "O tempo se esgotou",
+      "error": "O cliente nunca concluiu a conexão",
+      "endUser": "O usuário fechou o cliente ou o dispositivo ficou offline"
     }
   },
   "activeSessionsBanner": {

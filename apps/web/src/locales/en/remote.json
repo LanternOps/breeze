@@ -923,8 +923,8 @@
     "newSession": "New support session",
     "form": {
       "title": "Start a support session",
-      "attributionOrg": "Attribute to customer (optional)",
-      "attributionOrgHint": "Reporting only — this does not grant or change access to that customer's data.",
+      "attributionOrg": "Organization (optional)",
+      "attributionOrgHint": "Reporting only — this does not grant or change access to that organization's data.",
       "attributionOrgNone": "Not attributed",
       "attributionLabel": "Reference label (optional)",
       "attributionLabelPlaceholder": "Who or what is this session for?",
@@ -952,7 +952,11 @@
       "heading": "Session detail",
       "noCode": "No code is shown for this session. Generate a new code if the person still needs one.",
       "attribution": "Reference",
-      "close": "Close session detail"
+      "close": "Close session detail",
+      "startedBy": "Started by",
+      "you": "You",
+      "anotherUser": "Another user",
+      "endReason": "Why it ended"
     },
     "status": {
       "heading": "Session progress",
@@ -971,7 +975,9 @@
       "button": "End session",
       "success": "Support session ended",
       "error": "Could not end the support session",
-      "alreadyEnded": "That support session had already ended"
+      "alreadyEnded": "That support session had already ended",
+      "confirmTitle": "End this live session?",
+      "confirmMessage": "The person you are helping is cut off at once. To go on, you need a new session and a new code."
     },
     "errors": {
       "create": "Could not create the support session",
@@ -988,6 +994,11 @@
       "openSession": "Open session detail",
       "cut": "Only the newest {{shown}} sessions are listed.",
       "more": "Show more"
+    },
+    "endReasons": {
+      "expired": "The time ran out",
+      "error": "The client never finished connecting",
+      "endUser": "The user closed the client, or the device went offline"
     }
   },
   "activeSessionsBanner": {
