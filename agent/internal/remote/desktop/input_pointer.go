@@ -44,6 +44,20 @@ const (
 // sign above bit 31.
 func winSignedMetric(r uintptr) int { return int(int32(uint32(r))) }
 
+// winAbsoluteCoord converts screen position v on one axis to the normalized
+// coordinate MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK takes, for a
+// virtual screen that starts at origin and is size pixels long (size > 0).
+//
+// Windows turns the value back into a pixel with value*size/65536, rounded
+// down, so the value is rounded up here: rounded down, many pixels arrive one
+// too low, which at the edge between two displays is the wrong display
+// (#15188). A position outside the virtual screen is clamped to its nearest
+// edge, so the result stays within 0 to 65535.
+func winAbsoluteCoord(v, origin, size int) int32 {
+	offset := int64(min(max(v-origin, 0), size-1))
+	return int32((offset*65536 + int64(size) - 1) / int64(size))
+}
+
 // winMouseButton is the dwFlags for press and release plus the mouseData an
 // X button needs (zero for the others).
 type winMouseButton struct {
