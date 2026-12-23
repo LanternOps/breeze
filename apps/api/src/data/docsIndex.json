@@ -14859,6 +14859,7 @@
       "Inheritance and overrides",
       "Alert lifecycle",
       "Where to set it",
+      "Match event-log monitors by Windows event ID",
       "Clears when",
       "Recipe: a UPS on battery",
       "Upgrading from before v0.126.0",
@@ -14909,6 +14910,11 @@
         "heading": "Where to set it",
         "anchor": "where-to-set-it",
         "text": "Each setting resolves in this order, and the first level with a value wins:\n\n1. **The monitor**, in the editor's **Alert lifecycle** section. Each field offers\n   Inherit, and shows which default it overrides when you set a value.\n2. **The organization**, in the **Lifecycle defaults** card on **Alerts → Monitors**,\n   with that organization selected.\n3. **The partner**, in the same card at partner scope.\n4. **The built-in default** in the table above.\n\nA partner-wide monitor resolves against each device's organization, so two\norganizations can get different values from one monitor.\n\nAn alert keeps the values it opened with. Changing a setting affects the next\nepisode, not one already open. The alert's page shows what it is using, for\nexample _Re-arms on new evidence · cooldown 5 min (partner default)_. The brackets\nname where the cooldown came from. Alerts opened before this line existed do not\nshow it."
+      },
+      {
+        "heading": "Match event-log monitors by Windows event ID",
+        "anchor": "match-event-log-monitors-by-windows-event-id",
+        "text": "An event-log monitor can count only events with certain Windows event IDs. Enter\nthem in **Windows event IDs** as a comma-separated list, for example `4625, 4740`.\nThe list takes up to 50 IDs, each from 0 to 65535. Leave it empty to count every\nevent that matches the other fields. The ID is combined with category, level,\nsource and message: an event must match all of them.\n\nOnly Windows events carry an event ID. macOS and Linux events never match a\nmonitor that lists IDs. The agent still collects only the events its collection\npolicy allows (for example, the Security log keeps a fixed set of audit IDs), so an\nID that is not collected cannot raise an alert."
       },
       {
         "heading": "Clears when",
