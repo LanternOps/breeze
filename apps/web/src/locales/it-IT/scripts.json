@@ -1360,6 +1360,11 @@
     "noReview": "Per questo script non è registrata alcuna revisione IA.",
     "dangerousPatterns": "Modelli pericolosi trovati nello script",
     "scanHits": "Perché la scansione di sicurezza ha rifiutato lo script",
+    "runs": "Esecuzioni",
+    "noRuns": "Questo script non è stato eseguito su nessun dispositivo che puoi vedere.",
+    "noDevices": "Nessun dispositivo di destinazione che puoi vedere.",
+    "visibleDevicesOnly": "Qui e in Esecuzioni sono elencati solo i dispositivi di destinazione che puoi vedere. Potrebbero essercene altri.",
+    "deviceUnnamed": "Dispositivo senza nome",
     "riskLow": "Basso",
     "riskMedium": "Medio",
     "riskHigh": "Alto",
@@ -1379,11 +1384,6 @@
       "verified": "Verificato",
       "verification_failed": "Verifica non riuscita",
       "promoted": "Salvato nella libreria"
-    },
-    "runs": "Esecuzioni",
-    "noRuns": "Questo script non è stato eseguito su nessun dispositivo che puoi vedere.",
-    "noDevices": "Nessun dispositivo di destinazione che puoi vedere.",
-    "visibleDevicesOnly": "Qui e in Esecuzioni sono elencati solo i dispositivi di destinazione che puoi vedere. Potrebbero essercene altri.",
-    "deviceUnnamed": "Dispositivo senza nome"
+    }
   }
 }

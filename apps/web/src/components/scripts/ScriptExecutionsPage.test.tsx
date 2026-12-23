@@ -599,6 +599,7 @@ describe('ScriptExecutionsPage: the list updates by itself', () => {
       await answers[0]!('completed');
       expect(shown()).toMatch(/Completed/);
       await answers[1]!('fails');
+      expect(screen.getByText('Failed to fetch executions')).toBeInTheDocument();
       const before = listCalls();
       await pass(2_100);
       expect(listCalls()).toBe(before + 1);
@@ -606,6 +607,18 @@ describe('ScriptExecutionsPage: the list updates by itself', () => {
       const done = listCalls();
       await pass(60_000);
       expect(listCalls()).toBe(done);
+    });
+
+    it('the failure of an older one does not stay on screen beside the list of a newer one', async () => {
+      status = 'running';
+      await open();
+      holdLists();
+      await pass(4_100);
+      await answers[0]!('fails');
+      expect(screen.getByText('Failed to fetch executions')).toBeInTheDocument();
+      await answers[1]!('completed');
+      expect(shown()).toMatch(/Completed/);
+      expect(screen.queryByText('Failed to fetch executions')).toBeNull();
     });
   });
 

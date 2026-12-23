@@ -1360,6 +1360,11 @@
     "noReview": "Für dieses Skript ist keine KI-Prüfung erfasst.",
     "dangerousPatterns": "Im Skript gefundene gefährliche Muster",
     "scanHits": "Warum der Sicherheitsscan das Skript abgelehnt hat",
+    "runs": "Läufe",
+    "noRuns": "Dieses Skript wurde auf keinem für Sie sichtbaren Gerät ausgeführt.",
+    "noDevices": "Kein für Sie sichtbares Zielgerät.",
+    "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
+    "deviceUnnamed": "Gerät ohne Namen",
     "riskLow": "Niedrig",
     "riskMedium": "Mittel",
     "riskHigh": "Hoch",
@@ -1379,11 +1384,6 @@
       "verified": "Verifiziert",
       "verification_failed": "Verifizierung fehlgeschlagen",
       "promoted": "In der Bibliothek gespeichert"
-    },
-    "runs": "Läufe",
-    "noRuns": "Dieses Skript wurde auf keinem für Sie sichtbaren Gerät ausgeführt.",
-    "noDevices": "Kein für Sie sichtbares Zielgerät.",
-    "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
-    "deviceUnnamed": "Gerät ohne Namen"
+    }
   }
 }

@@ -1360,6 +1360,11 @@
     "noReview": "Bu komut dosyası için kayıtlı bir yapay zekâ incelemesi yok.",
     "dangerousPatterns": "Komut dosyasında bulunan tehlikeli kalıplar",
     "scanHits": "Güvenlik taraması komut dosyasını neden reddetti",
+    "runs": "Çalıştırmalar",
+    "noRuns": "Bu komut dosyası, görebildiğiniz hiçbir cihazda çalışmadı.",
+    "noDevices": "Görebildiğiniz hedef cihaz yok.",
+    "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
+    "deviceUnnamed": "Adı olmayan cihaz",
     "riskLow": "Düşük",
     "riskMedium": "Orta",
     "riskHigh": "Yüksek",
@@ -1379,11 +1384,6 @@
       "verified": "Doğrulandı",
       "verification_failed": "Doğrulama başarısız",
       "promoted": "Kütüphaneye kaydedildi"
-    },
-    "runs": "Çalıştırmalar",
-    "noRuns": "Bu komut dosyası, görebildiğiniz hiçbir cihazda çalışmadı.",
-    "noDevices": "Görebildiğiniz hedef cihaz yok.",
-    "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
-    "deviceUnnamed": "Adı olmayan cihaz"
+    }
   }
 }

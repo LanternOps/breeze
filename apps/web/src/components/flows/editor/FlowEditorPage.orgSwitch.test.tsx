@@ -101,22 +101,28 @@ describe('a new flow opened for one organization, and the header goes to another
     expect(created()[0]).not.toHaveProperty('ownerScope');
   });
 
-  it('keeps the devices that were picked, and reads devices and groups for its own organization', async () => {
+  it('keeps the devices that were picked', async () => {
     render(<FlowEditorPage />);
     await fill();
     fireEvent.click(screen.getByTestId('flow-form-target-pick-manual'));
     fireEvent.click(await screen.findByLabelText(/PC-01/));
     await header(B);
-    net.fetchWithAuth.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: /device groups/i }));
-    await waitFor(() => expect(net.fetchWithAuth).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: /select devices/i }));
-    for (const org of [...reads('/devices/options'), ...reads('/device-groups')]) expect(org).toBe(A);
-    fireEvent.click(await screen.findByLabelText(/PC-01/));
+    expect(screen.getByLabelText(/PC-01/)).toBeChecked();
     save();
     await waitFor(() => expect(created()).toHaveLength(1));
     expect(created()[0].orgId).toBe(A);
     expect(created()[0].document.steps[0].input.target).toMatchObject({ type: 'devices', deviceIds: [DEVICE] });
+  });
+
+  it('reads devices and groups for its own organization', async () => {
+    render(<FlowEditorPage />);
+    await fill();
+    await header(B);
+    expect([...reads('/devices/options'), ...reads('/device-groups')]).toEqual([]);
+    fireEvent.click(screen.getByTestId('flow-form-target-pick-manual'));
+    await screen.findByLabelText(/PC-01/);
+    expect(new Set(reads('/devices/options'))).toEqual(new Set([A]));
+    expect(new Set(reads('/device-groups'))).toEqual(new Set([A]));
   });
 
   it('changes when the person changes it in the form: devices and scripts of the other are dropped', async () => {

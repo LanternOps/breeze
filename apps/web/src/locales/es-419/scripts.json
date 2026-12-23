@@ -1360,6 +1360,11 @@
     "noReview": "No hay ninguna revisión de IA registrada para este script.",
     "dangerousPatterns": "Patrones peligrosos encontrados en el script",
     "scanHits": "Por qué el análisis de seguridad rechazó el script",
+    "runs": "Ejecuciones",
+    "noRuns": "Este script no se ha ejecutado en ningún dispositivo que puedas ver.",
+    "noDevices": "Ningún dispositivo objetivo que puedas ver.",
+    "visibleDevicesOnly": "Aquí y en Ejecuciones solo aparecen los dispositivos objetivo que puedes ver. Puede haber otros.",
+    "deviceUnnamed": "Dispositivo sin nombre",
     "riskLow": "Bajo",
     "riskMedium": "Medio",
     "riskHigh": "Alto",
@@ -1379,11 +1384,6 @@
       "verified": "Verificado",
       "verification_failed": "Falló la verificación",
       "promoted": "Guardado en la biblioteca"
-    },
-    "runs": "Ejecuciones",
-    "noRuns": "Este script no se ha ejecutado en ningún dispositivo que puedas ver.",
-    "noDevices": "Ningún dispositivo objetivo que puedas ver.",
-    "visibleDevicesOnly": "Aquí y en Ejecuciones solo aparecen los dispositivos objetivo que puedes ver. Puede haber otros.",
-    "deviceUnnamed": "Dispositivo sin nombre"
+    }
   }
 }

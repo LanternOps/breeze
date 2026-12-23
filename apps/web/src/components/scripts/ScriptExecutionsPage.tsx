@@ -82,7 +82,8 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   }, [scriptId, stableT]);
 
   // Reads can overlap (the poll, a Stop, a tab that comes back) and answer in another order.
-  const listSeq = useRef({ asked: 0, shown: 0 });
+  // `failed` is the one whose error is on screen (0 is none): it goes when a newer one answers.
+  const listSeq = useRef({ asked: 0, shown: 0, failed: 0 });
   // The list on screen is from an older read than the newest one: the polling goes on.
   const [listBehind, setListBehind] = useState(false);
   const fetchExecutions = useCallback(async () => {
@@ -90,6 +91,7 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
     try {
       setLoading(true);
       setError(undefined);
+      listSeq.current.failed = 0;
       const response = await fetchWithAuth(`/scripts/${scriptId}/executions`);
       if (!response.ok) {
         if (response.status === 401) {
@@ -103,6 +105,10 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
       if (mine < listSeq.current.shown) return;
       listSeq.current.shown = mine;
       setListBehind(mine !== listSeq.current.asked);
+      if (listSeq.current.failed > 0 && listSeq.current.failed < mine) {
+        listSeq.current.failed = 0;
+        setError(undefined);
+      }
       setExecutions(list);
       // #4767 review: the details modal holds its own snapshot
       // (selectedExecution), so without this a Stop/Force-stop clicked from
@@ -116,6 +122,7 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
       });
     } catch (err) {
       if (mine < listSeq.current.shown) return;
+      listSeq.current.failed = mine;
       setError(err instanceof Error ? err.message : stableT('scriptExecutionsPage.errors.generic'));
     } finally {
       setLoading(false);

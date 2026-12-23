@@ -1360,6 +1360,11 @@
     "noReview": "No AI review of this script is recorded.",
     "dangerousPatterns": "Dangerous patterns found in the script",
     "scanHits": "Why the security scan rejected the script",
+    "runs": "Runs",
+    "noRuns": "This script has not run on a device you can see.",
+    "noDevices": "No target device that you can see.",
+    "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
+    "deviceUnnamed": "Device without a name",
     "riskLow": "Low",
     "riskMedium": "Medium",
     "riskHigh": "High",
@@ -1379,11 +1384,6 @@
       "verified": "Verified",
       "verification_failed": "Verification failed",
       "promoted": "Saved to library"
-    },
-    "runs": "Runs",
-    "noRuns": "This script has not run on a device you can see.",
-    "noDevices": "No target device that you can see.",
-    "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
-    "deviceUnnamed": "Device without a name"
+    }
   }
 }

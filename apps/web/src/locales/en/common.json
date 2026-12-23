@@ -3071,6 +3071,10 @@
   "inheritChoice": {
     "inherit": "Inherit — {{value}} ({{source}})"
   },
+  "newRecordOrg": {
+    "elsewhere": "This is saved for {{organization}}, also while the header shows something else. To change that, choose another organization here.",
+    "listsFailed": "Not everything this form offers could be read for {{organization}}, so it cannot be saved now."
+  },
   "fixMemoryPage": {
     "title": "Fix memory",
     "subtitle": "Fixes your team has run, and how often they actually stayed fixed.",
@@ -3316,9 +3320,5 @@
       "blocked": "{{action}} did not run: {{reason}}"
     },
     "siteObject": "site"
-  },
-  "newRecordOrg": {
-    "elsewhere": "This is saved for {{organization}}, also while the header shows something else. To change that, choose another organization here.",
-    "listsFailed": "Not everything this form offers could be read for {{organization}}, so it cannot be saved now."
   }
 }
