@@ -2821,6 +2821,8 @@
       "permanentlyDeleted": "{{hostname}} eliminato definitivamente",
       "restored": "Ripristinato",
       "scriptQueueFailed": "Impossibile accodare lo script",
+      "scriptOutcomeNotKnown": "Il server non ha risposto, quindi non si sa se lo script è stato accodato. L’elenco delle esecuzioni dello script lo mostra.",
+      "openScriptRuns": "Apri l’elenco delle esecuzioni",
       "scriptQueuedMany": "Script \"{{script}}\" accodato per {{count}} dispositivi",
       "scriptQueuedOne": "Script \"{{script}}\" accodato per {{hostname}}",
       "selectDeviceForScript": "Seleziona almeno un dispositivo per eseguire uno script",

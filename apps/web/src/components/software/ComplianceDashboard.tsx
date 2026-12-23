@@ -38,6 +38,7 @@ import { FilterSelect } from "../shared/FilterSelect";
 import { EntityLink } from "../shared/EntityLink";
 import { ErrorState, LoadingState, loadErrorFromThrown, readBody, useRead } from "../shared/states";
 import { writeHashKeys } from "@/lib/hashParams";
+import { scrollWithinNearest } from "@/lib/scrollWithin";
 import {
   COVERAGE_STATES,
   coverageReasonLabel,
@@ -215,8 +216,9 @@ export default function ComplianceDashboard({
     violations.complete && !violations.loading && !violations.failed && overview.violations > 0 && violatingDevices === overview.violations;
   const canShowActivePolicies = activePolicies.total > 0 && activePolicies.total === activePolicies.rows.length;
   const goTo = (heading: HTMLHeadingElement | null) => {
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    scrollWithinNearest(heading, { block: "start", behavior: "smooth" });
   };
   const [modalMode, setModalMode] = useState<ModalMode>("closed");
   const [selectedPolicy, setSelectedPolicy] = useState<Policy | null>(null);

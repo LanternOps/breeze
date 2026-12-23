@@ -2821,6 +2821,8 @@
       "permanentlyDeleted": "{{hostname}} excluído permanentemente",
       "restored": "Restaurado",
       "scriptQueueFailed": "Falha ao enfileirar o script",
+      "scriptOutcomeNotKnown": "O servidor não respondeu, por isso não se sabe se o script foi colocado na fila. A lista de execuções do script mostra isso.",
+      "openScriptRuns": "Abrir a lista de execuções",
       "scriptQueuedMany": "Script \"{{script}}\" enfileirado para {{count}} dispositivos",
       "scriptQueuedOne": "Script \"{{script}}\" enfileirado para {{hostname}}",
       "selectDeviceForScript": "Selecione pelo menos um dispositivo para executar um script",

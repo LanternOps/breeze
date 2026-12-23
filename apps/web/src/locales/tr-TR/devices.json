@@ -2821,6 +2821,8 @@
       "permanentlyDeleted": "{{hostname}} kalıcı olarak silindi",
       "restored": "Yenilendi",
       "scriptQueueFailed": "Betik kuyruğa alınamadı",
+      "scriptOutcomeNotKnown": "Sunucu yanıt vermedi, bu nedenle betiğin kuyruğa alınıp alınmadığı bilinmiyor. Betiğin çalıştırma listesi bunu gösterir.",
+      "openScriptRuns": "Çalıştırma listesini aç",
       "scriptQueuedMany": "\"{{script}}\" betiği {{count}} cihaz için kuyruğa alındı",
       "scriptQueuedOne": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı",
       "selectDeviceForScript": "Betik çalıştırmak için en az bir cihaz seçin",
