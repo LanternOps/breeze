@@ -1894,6 +1894,20 @@ describe('system tools routes', () => {
       expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({ details: { purgeAll: true } });
     });
 
+    it('passes on which items the device could not remove', async () => {
+      mockDeviceSelect();
+      const errors = ['trash-2: access is denied'];
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ purged: 1, errors }) });
+      const res = await purge({ trashIds: ['trash-1', 'trash-2'] });
+      expect(await res.json()).toEqual({ success: true, purged: 1, errors });
+    });
+
+    it.each([[undefined], [[]], ['no list'], [[7, null]]])('leaves the errors out when the device sends %j', async (errors) => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ purged: 1, errors }) });
+      expect(await (await purge({ trashIds: ['trash-1'] })).json()).toEqual({ success: true, purged: 1 });
+    });
+
     it('is unverified when it ran into the time limit', async () => {
       mockDeviceSelect();
       mockExecuteCommand.mockResolvedValue({ status: 'timeout', error: 'Command timed out after 30000ms' });

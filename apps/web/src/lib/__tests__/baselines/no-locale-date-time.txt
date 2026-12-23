@@ -28,7 +28,6 @@ components/psa/PsaTicketList.tsx
 components/remote/EventViewer.tsx
 components/remote/FileManager.tsx
 components/remote/ProcessManager.tsx
-components/remote/TrashView.tsx
 components/restorePoints/RestorePointBadge.tsx
 components/scripts/ScriptVersionHistory.tsx
 components/sensitiveData/FindingsTab.tsx

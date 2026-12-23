@@ -328,7 +328,8 @@
       "linksLeftOut": "Los enlaces no se copian. Omitidos: {{links}}."
     },
     "truncated_one": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Un archivo que falta aquí puede existir de todos modos.",
-    "truncated_other": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos, sin un criterio de selección. Un archivo que falta aquí puede existir de todos modos."
+    "truncated_other": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos, sin un criterio de selección. Un archivo que falta aquí puede existir de todos modos.",
+    "selectAll": "Seleccionar todo"
   },
   "folderPickerDialog": {
     "errors": {
@@ -851,7 +852,10 @@
     "itemCount_one": "elemento {{count}} en la papelera",
     "itemCount_other": "{{count}} elementos en la papelera",
     "truncated_one": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Al vaciar la papelera se eliminan todos.",
-    "truncated_other": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos. Al vaciar la papelera se eliminan todos."
+    "truncated_other": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos. Al vaciar la papelera se eliminan todos.",
+    "purgeLeft_one": "No se pudo eliminar definitivamente {{count}} elemento.",
+    "purgeLeft_other": "No se pudieron eliminar definitivamente {{count}} elementos.",
+    "purgeUnnamed": "El dispositivo no indica el nombre de {{count}} más."
   },
   "vncViewer": {
     "connect": "Conectar",

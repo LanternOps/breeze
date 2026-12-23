@@ -40,6 +40,7 @@ import {
   isUnverifiedWrite,
   uploadFile,
   summarizeBulkResults,
+  bulkReasons,
   UnverifiedOperationError,
   type FileOpResult,
 } from './fileOperations';
@@ -744,8 +745,7 @@ export default function FileManager({
         const message = result === 'unverified'
           ? unconfirmed
           : problems.some((item) => item.unverified) ? `${failed} ${unconfirmed}` : failed;
-        const reasons = problems.map((item) =>
-          `${getPathBaseName(item.sourcePath ?? item.path ?? '')}: ${item.error ?? fallback}`);
+        const reasons = bulkReasons(results, (item) => getPathBaseName(item.sourcePath ?? item.path ?? ''), fallback);
         showToast({ type: 'error', message, detail: reasons[0] });
         addActivity(action, paths, result, reasons.join('\n'), note);
         setShowActivity(true);
@@ -1289,7 +1289,11 @@ export default function FileManager({
       {/* File List + Activity sidebar */}
       <div className="flex flex-1 min-h-0">
       {showTrash ? (
-        <TrashView deviceId={deviceId} onRestore={() => { refreshDirectory(currentPath); addActivity('restore', [], 'success'); }} />
+        <TrashView deviceId={deviceId} onRestore={({ paths, result, error: reason }) => {
+          refreshDirectory(currentPath);
+          addActivity('restore', paths, result, reason);
+          if (result !== 'success') setShowActivity(true);
+        }} />
       ) : (
         <div
           className={cn(

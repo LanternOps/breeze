@@ -328,7 +328,8 @@
       "linksLeftOut": "Bağlantılar kopyalanmaz. Atlanan: {{links}}."
     },
     "truncated_one": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Burada görünmeyen bir dosya yine de var olabilir.",
-    "truncated_other": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor ve belirli bir seçim sırası yok. Burada görünmeyen bir dosya yine de var olabilir."
+    "truncated_other": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor ve belirli bir seçim sırası yok. Burada görünmeyen bir dosya yine de var olabilir.",
+    "selectAll": "Tümünü seç"
   },
   "folderPickerDialog": {
     "errors": {
@@ -851,7 +852,10 @@
     "itemCount_one": "{{count}} öğe çöp kutusunda",
     "itemCount_other": "{{count}} öğe çöp kutusunda",
     "truncated_one": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler.",
-    "truncated_other": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler."
+    "truncated_other": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler.",
+    "purgeLeft_one": "{{count}} öğe kalıcı olarak silinemedi.",
+    "purgeLeft_other": "{{count}} öğe kalıcı olarak silinemedi.",
+    "purgeUnnamed": "Cihaz {{count}} öğenin daha adını bildirmiyor."
   },
   "vncViewer": {
     "connect": "Bağlan",

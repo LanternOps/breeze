@@ -81,11 +81,35 @@ export async function restoreFromTrash(
   return response.json();
 }
 
+export type PurgeAnswer = {
+  success: boolean;
+  purged?: number;
+  /** "<trash id>: <reason>" for items the device could not remove; it names only the first ones. */
+  errors?: string[];
+};
+
+/** What a purge left behind: each item by the path it was deleted from, and how many the device did not name. */
+export function purgeLeftovers(
+  answer: PurgeAnswer,
+  asked: string[] | 'all',
+  items: TrashItem[],
+): { count: number; named: string[]; unnamed: number } {
+  // An id can hold ": " itself, so the longest one that fits is meant.
+  const byLength = [...items].sort((a, b) => b.trashId.length - a.trashId.length);
+  const named = (answer.errors ?? []).map((entry) => {
+    const item = byLength.find(({ trashId }) => entry.startsWith(`${trashId}: `));
+    return item ? `${item.originalPath}${entry.slice(item.trashId.length)}` : entry;
+  });
+  const missing = asked === 'all' || answer.purged === undefined ? 0 : asked.length - answer.purged;
+  const count = Math.max(named.length, missing);
+  return { count, named, unnamed: count - named.length };
+}
+
 export async function purgeTrash(
   deviceId: string,
   trashIds: string[] | 'all',
   unknown: string,
-): Promise<{ success: boolean; purged?: number }> {
+): Promise<PurgeAnswer> {
   const response = await sendWrite(`/system-tools/devices/${deviceId}/files/trash/purge`, {
     method: 'POST',
     body: JSON.stringify(trashIds === 'all' ? { purgeAll: true } : { trashIds }),
@@ -140,4 +164,11 @@ export function summarizeBulkResults(results: FileOpResult[]): BulkOutcome {
     : parts.join(', ');
   const result: BulkOutcome['result'] = failures.length > 0 ? 'failure' : 'unverified';
   return { result, summary };
+}
+
+/** "name: reason" for each item that failed or whose outcome is not known. */
+export function bulkReasons(results: FileOpResult[], nameOf: (result: FileOpResult) => string, fallback: string): string[] {
+  return results
+    .filter((r) => r.status === 'failure' || r.unverified)
+    .map((r) => `${nameOf(r)}: ${r.error ?? fallback}`);
 }

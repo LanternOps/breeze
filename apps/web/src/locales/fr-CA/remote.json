@@ -328,7 +328,8 @@
       "linksLeftOut": "Les liens ne sont pas copiés. Omis : {{links}}."
     },
     "truncated_one": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. Un fichier absent ici peut quand même exister.",
-    "truncated_other": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés, sans ordre de sélection. Un fichier absent ici peut quand même exister."
+    "truncated_other": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés, sans ordre de sélection. Un fichier absent ici peut quand même exister.",
+    "selectAll": "Tout sélectionner"
   },
   "folderPickerDialog": {
     "errors": {
@@ -851,7 +852,10 @@
     "itemCount_one": "{{count}} élément dans la poubelle",
     "itemCount_other": "{{count}} éléments dans les poubelles",
     "truncated_one": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. Vider la corbeille les supprime tous.",
-    "truncated_other": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés. Vider la corbeille les supprime tous."
+    "truncated_other": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés. Vider la corbeille les supprime tous.",
+    "purgeLeft_one": "{{count}} élément n'a pas pu être supprimé définitivement.",
+    "purgeLeft_other": "{{count}} éléments n'ont pas pu être supprimés définitivement.",
+    "purgeUnnamed": "L'appareil n'en nomme pas {{count}} de plus."
   },
   "vncViewer": {
     "connect": "Se connecter",

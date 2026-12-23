@@ -665,3 +665,18 @@ describe('FileManager and a backslash in a name', () => {
     expect(posted().body).toEqual({ items: [{ sourcePath: source, destPath: '/srv/Target/logs\\old.txt' }] });
   });
 });
+
+describe('FileManager records a restore as what it was', () => {
+  it('a restore that failed for one item: failed, with the item and the reason, and the list opens', async () => {
+    const trash = [{ ...file('/srv/a.txt'), trashId: 't-1', originalPath: '/srv/a.txt', deletedAt: '2026-04-11T10:00:00Z', isDirectory: false, sizeBytes: 1 }];
+    open('/srv', { path: '/srv', data: trash }, () => answer({ results: [{ trashId: 't-1', status: 'failure', error: 'destination exists' }] }));
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select a.txt' }));
+    fireEvent.click(screen.getByText(/Restore Selected/));
+    expect(await screen.findByText('File Activity')).toBeInTheDocument();
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.queryByText('Success')).toBeNull();
+    expect(screen.getAllByTitle('a.txt: destination exists').map((el) => el.textContent)).toContain('a.txt: destination exists');
+  });
+});

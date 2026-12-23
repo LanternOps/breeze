@@ -328,7 +328,8 @@
       "linksLeftOut": "Links are not copied. Left out: {{links}}."
     },
     "truncated_one": "This folder holds more than the device listed. Only {{count}} item is shown. A file that is missing here may still exist.",
-    "truncated_other": "This folder holds more than the device listed. Only {{count}} items are shown, in no particular order. A file that is missing here may still exist."
+    "truncated_other": "This folder holds more than the device listed. Only {{count}} items are shown, in no particular order. A file that is missing here may still exist.",
+    "selectAll": "Select all"
   },
   "folderPickerDialog": {
     "errors": {
@@ -851,7 +852,10 @@
     "itemCount_one": "{{count}} item in trash",
     "itemCount_other": "{{count}} items in trash",
     "truncated_one": "The trash holds more than the device listed. Only {{count}} item is shown. Empty Trash deletes all of them.",
-    "truncated_other": "The trash holds more than the device listed. Only {{count}} items are shown. Empty Trash deletes all of them."
+    "truncated_other": "The trash holds more than the device listed. Only {{count}} items are shown. Empty Trash deletes all of them.",
+    "purgeLeft_one": "{{count}} item could not be deleted permanently.",
+    "purgeLeft_other": "{{count}} items could not be deleted permanently.",
+    "purgeUnnamed": "The device does not name {{count}} more."
   },
   "vncViewer": {
     "connect": "Connect",

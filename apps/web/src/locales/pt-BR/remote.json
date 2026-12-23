@@ -328,7 +328,8 @@
       "linksLeftOut": "Links não são copiados. Omitidos: {{links}}."
     },
     "truncated_one": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. Um arquivo ausente aqui ainda pode existir.",
-    "truncated_other": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos, sem critério de seleção. Um arquivo ausente aqui ainda pode existir."
+    "truncated_other": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos, sem critério de seleção. Um arquivo ausente aqui ainda pode existir.",
+    "selectAll": "Selecionar tudo"
   },
   "folderPickerDialog": {
     "errors": {
@@ -851,7 +852,10 @@
     "itemCount_one": "{{count}} item na lixeira",
     "itemCount_other": "{{count}} itens na lixeira",
     "truncated_one": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. Esvaziar a lixeira exclui todos.",
-    "truncated_other": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos. Esvaziar a lixeira exclui todos."
+    "truncated_other": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos. Esvaziar a lixeira exclui todos.",
+    "purgeLeft_one": "Não foi possível excluir permanentemente {{count}} item.",
+    "purgeLeft_other": "Não foi possível excluir permanentemente {{count}} itens.",
+    "purgeUnnamed": "O dispositivo não informa o nome de mais {{count}}."
   },
   "vncViewer": {
     "connect": "Conectar",

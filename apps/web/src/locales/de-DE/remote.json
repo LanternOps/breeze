@@ -328,7 +328,8 @@
       "linksLeftOut": "Verknüpfungen werden nicht kopiert. Ausgelassen: {{links}}."
     },
     "truncated_one": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
-    "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in beliebiger Auswahl. Eine hier fehlende Datei kann trotzdem vorhanden sein."
+    "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in beliebiger Auswahl. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
+    "selectAll": "Alle auswählen"
   },
   "folderPickerDialog": {
     "errors": {
@@ -851,7 +852,10 @@
     "itemCount_one": "{{count}} Element im Papierkorb",
     "itemCount_other": "{{count}} Elemente im Papierkorb",
     "truncated_one": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Beim Leeren des Papierkorbs werden alle gelöscht.",
-    "truncated_other": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt. Beim Leeren des Papierkorbs werden alle gelöscht."
+    "truncated_other": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt. Beim Leeren des Papierkorbs werden alle gelöscht.",
+    "purgeLeft_one": "{{count}} Element konnte nicht endgültig gelöscht werden.",
+    "purgeLeft_other": "{{count}} Elemente konnten nicht endgültig gelöscht werden.",
+    "purgeUnnamed": "{{count}} weitere nennt das Gerät nicht."
   },
   "vncViewer": {
     "connect": "Verbinden",

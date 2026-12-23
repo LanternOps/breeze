@@ -155,3 +155,98 @@ describe('TrashView restore outcomes', () => {
     await waitFor(() => expect(mockPurgeTrash).toHaveBeenCalledWith('dev-1', 'all', expect.any(String)));
   });
 });
+
+describe('TrashView says what the device could not do', () => {
+  const [one, two] = twoItems;
+  beforeEach(() => {
+    mockListTrash.mockReset().mockResolvedValue({ items: twoItems, truncated: false });
+    mockRestoreFromTrash.mockReset();
+    mockPurgeTrash.mockReset();
+  });
+
+  const open = async (onRestore = vi.fn()) => {
+    render(<TrashView deviceId="dev-1" onRestore={onRestore} />);
+    await screen.findByText(one!.originalPath);
+    return onRestore;
+  };
+  const restoreAll = () => {
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    fireEvent.click(screen.getByText(/Restore Selected/));
+  };
+
+  it.each([
+    ['all of it done', [{ trashId: one!.trashId, status: 'success' }, { trashId: two!.trashId, status: 'success' }],
+      { result: 'success', error: undefined }],
+    ['a part failed', [{ trashId: one!.trashId, status: 'success' }, { trashId: two!.trashId, status: 'failure', error: 'destination exists' }],
+      { result: 'failure', error: 'two.txt: destination exists' }],
+    ['a part unknown', [{ trashId: one!.trashId, status: 'success' }, { trashId: two!.trashId, status: 'failure', unverified: true, error: 'timed out' }],
+      { result: 'unverified', error: 'two.txt: timed out' }],
+  ])('a restore with %s is told as what it was', async (_case, results, outcome) => {
+    mockRestoreFromTrash.mockResolvedValue({ results });
+    const onRestore = await open();
+    restoreAll();
+    await waitFor(() => expect(onRestore).toHaveBeenCalledTimes(1));
+    expect(onRestore).toHaveBeenCalledWith({ paths: [one!.originalPath, two!.originalPath], ...outcome });
+    if (outcome.error) expect(await screen.findByText(new RegExp(outcome.error))).toBeInTheDocument();
+  });
+
+  it.each([
+    ['refused', new Error('The device is offline.'), 'failure'],
+    ['not answered', new UnverifiedOperationError('not known'), 'unverified'],
+  ])('a restore that was %s is told too', async (_case, error, result) => {
+    mockRestoreFromTrash.mockRejectedValue(error);
+    const onRestore = await open();
+    restoreAll();
+    await waitFor(() => expect(onRestore).toHaveBeenCalledWith({
+      paths: [one!.originalPath, two!.originalPath], result, error: error.message,
+    }));
+  });
+
+  const purge = async (label: RegExp) => {
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getAllByRole('button').at(-1)!);
+  };
+
+  it('names what could not be deleted for good, with the reason of the device', async () => {
+    mockPurgeTrash.mockResolvedValue({ success: true, purged: 1, errors: ['trash-2: access is denied'] });
+    await open();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await purge(/^Delete Permanently/);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('1 item could not be deleted permanently.');
+    expect(alert).toHaveTextContent('/tmp/two.txt: access is denied');
+    expect(alert).not.toHaveTextContent('one.txt');
+  });
+
+  it('counts those the device does not name, and tells a name with a colon apart', async () => {
+    const colon = { ...two!, trashId: 'trash-2: b', originalPath: '/tmp/2: b' };
+    mockListTrash.mockResolvedValue({ items: [one, two, colon], truncated: false });
+    mockPurgeTrash.mockResolvedValue({ success: true, purged: 0, errors: ['trash-2: b: busy'] });
+    await open();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await purge(/^Delete Permanently/);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('3 items could not be deleted permanently.');
+    expect(alert).toHaveTextContent('/tmp/2: b: busy');
+    expect(alert).toHaveTextContent('The device does not name 2 more.');
+  });
+
+  it('emptying the trash names what is left, also what was not in the list', async () => {
+    mockPurgeTrash.mockResolvedValue({ success: true, purged: 7, errors: ['trash-1: in use', '99-old.log: in use'] });
+    await open();
+    await purge(/^Empty Trash/);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('/tmp/one.txt: in use');
+    expect(alert).toHaveTextContent('99-old.log: in use');
+  });
+
+  it('says nothing of the kind when all went', async () => {
+    mockPurgeTrash.mockResolvedValue({ success: true, purged: 2 });
+    await open();
+    await purge(/^Empty Trash/);
+    await waitFor(() => expect(mockListTrash).toHaveBeenCalledTimes(2));
+    await screen.findByText(one!.originalPath);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

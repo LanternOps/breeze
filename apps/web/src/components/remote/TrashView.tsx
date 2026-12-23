@@ -12,32 +12,34 @@ import {
   listTrash,
   restoreFromTrash,
   purgeTrash,
+  purgeLeftovers,
   summarizeBulkResults,
+  bulkReasons,
   UnverifiedOperationError,
+  type BulkOutcome,
   type TrashItem,
 } from './fileOperations';
+import { getPathBaseName } from './filePathUtils';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { formatNumber } from '@/lib/i18n/format';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 type TrashViewProps = {
   deviceId: string;
-  onRestore: () => void; // callback to refresh file list after restore
+  /** A restore was asked for and this is how it ended. The files on the device may have changed. */
+  onRestore: (outcome: RestoreOutcome) => void;
 };
 
-function formatDate(dateString: string): string {
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-  return date.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+export type RestoreOutcome = {
+  /** Where the items were deleted from. */
+  paths: string[];
+  result: BulkOutcome['result'];
+  /** "name: reason" per item that was not restored, or why the whole restore was not done. */
+  error?: string;
+};
 
 function formatSize(bytes?: number): string {
   if (bytes === undefined || bytes === null) return '-';
@@ -121,6 +123,9 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   const handleRestore = useCallback(async () => {
     const ids = Array.from(selected);
     if (ids.length === 0) return;
+    // Taken now: the trash is read again before the outcome is told.
+    const pathOf = new Map(items.map((item) => [item.trashId, item.originalPath]));
+    const paths = ids.map((id) => pathOf.get(id) ?? id);
 
     setActionLoading('restore');
     setError(null);
@@ -128,21 +133,30 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     try {
       const response = await restoreFromTrash(deviceId, ids, t('trashView.errors.unverified'));
       const { result, summary } = summarizeBulkResults(response.results);
+      const reasons = bulkReasons(
+        response.results,
+        ({ trashId = '' }) => getPathBaseName(pathOf.get(trashId) ?? trashId),
+        t('trashView.errors.restore'),
+      ).join('\n');
       await fetchTrash();
-      onRestore();
+      onRestore({ paths, result, error: reasons || undefined });
       if (result === 'failure') {
-        setError(summary ?? t('trashView.errors.restore'));
+        setError([summary ?? t('trashView.errors.restore'), reasons].filter(Boolean).join('\n'));
       } else if (result === 'unverified') {
-        setWarning([summary, t('trashView.errors.unverified')].filter(Boolean).join('. '));
+        setWarning([[summary, t('trashView.errors.unverified')].filter(Boolean).join('. '), reasons].filter(Boolean).join('\n'));
       }
     } catch (err) {
-      if (await wasUnverified(err)) return;
+      if (await wasUnverified(err)) {
+        onRestore({ paths, result: 'unverified', error: (err as Error).message });
+        return;
+      }
       const message = err instanceof Error ? err.message : t('trashView.errors.restore');
       setError(message);
+      onRestore({ paths, result: 'failure', error: message });
     } finally {
       setActionLoading(null);
     }
-  }, [deviceId, selected, fetchTrash, wasUnverified, onRestore, t]);
+  }, [deviceId, selected, items, fetchTrash, wasUnverified, onRestore, t]);
 
   const handlePurgeSelected = useCallback(() => {
     const ids = Array.from(selected);
@@ -163,13 +177,17 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     setError(null);
     setWarning(null);
     try {
-      if (action === 'purge') {
-        const ids = Array.from(selected);
-        await purgeTrash(deviceId, ids, t('trashView.errors.unverified'));
-      } else {
-        await purgeTrash(deviceId, 'all', t('trashView.errors.unverified'));
-      }
+      const asked = action === 'purge' ? Array.from(selected) : 'all';
+      const answer = await purgeTrash(deviceId, asked, t('trashView.errors.unverified'));
+      const left = purgeLeftovers(answer, asked, items);
       await fetchTrash();
+      if (left.count > 0) {
+        setError([
+          t('trashView.purgeLeft', { count: left.count }),
+          ...left.named,
+          ...(left.unnamed > 0 ? [t('trashView.purgeUnnamed', { count: left.unnamed })] : []),
+        ].join('\n'));
+      }
     } catch (err) {
       if (await wasUnverified(err)) return;
       const message =
@@ -178,7 +196,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     } finally {
       setActionLoading(null);
     }
-  }, [confirmAction, deviceId, selected, fetchTrash, wasUnverified, t]);
+  }, [confirmAction, deviceId, selected, items, fetchTrash, wasUnverified, t]);
 
   const allSelected = items.length > 0 && selected.size === items.length;
   const someSelected = selected.size > 0 && selected.size < items.length;
@@ -186,7 +204,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   // Unverified outcomes. Shown whatever the list looks like: after a change that
   // may still happen, the list often cannot be read either.
   const warningBanner = warning && (
-    <div role="status" className="w-full border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
+    <div role="status" className="w-full whitespace-pre-line border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
       {warning}
     </div>
   );
@@ -208,7 +226,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
       {warningBanner}
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
         <AlertTriangle className="h-8 w-8 text-red-400" />
-        <p className="mt-3 text-sm text-red-400">{error}</p>
+        <p role="alert" className="mt-3 whitespace-pre-line text-sm text-red-400">{error}</p>
         <button
           type="button"
           onClick={fetchTrash}
@@ -313,7 +331,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
 
       {/* Error banner (inline, when items still visible) */}
       {error && (
-        <div className="border-b border-red-800 bg-red-900/30 px-4 py-2 text-xs text-red-400">
+        <div role="alert" className="max-h-40 overflow-auto whitespace-pre-line border-b border-red-800 bg-red-900/30 px-4 py-2 text-xs text-red-400">
           {error}
         </div>
       )}
@@ -333,6 +351,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
               <th className="w-10 px-4 py-3">
                 <input
                   type="checkbox"
+                  aria-label={t('fileManager.selectAll')}
                   checked={allSelected}
                   ref={(el) => {
                     if (el) el.indeterminate = someSelected;
@@ -364,6 +383,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
                   <td className="px-4 py-2">
                     <input
                       type="checkbox"
+                      aria-label={t('common:list.selection.selectRow', { name: getPathBaseName(item.originalPath) })}
                       checked={isSelected}
                       onChange={() => toggleItem(item.trashId)}
                       onClick={(e) => e.stopPropagation()}
@@ -386,7 +406,9 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
                     {item.isDirectory ? '-' : formatSize(item.sizeBytes)}
                   </td>
                   <td className="px-4 py-2 text-sm text-gray-400">
-                    {formatDate(item.deletedAt)}
+                    {formatDateTime(item.deletedAt, {
+                      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+                    })}
                   </td>
                   <td className="px-4 py-2 text-sm text-gray-400">
                     {item.deletedBy || '-'}
