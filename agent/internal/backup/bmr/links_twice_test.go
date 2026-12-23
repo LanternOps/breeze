@@ -302,6 +302,7 @@ func TestRecoveryLinks_ALinkToAJunctionOpens(t *testing.T) {
 	if os.PathSeparator != '\\' {
 		t.Skip("junctions need Windows")
 	}
+	withRecoverHost(t, "windows")
 	link, junction := filepath.Join(root, "link"), filepath.Join(root, "J")
 	res := recoverLinks(t, false, nil, []backup.SnapshotJunction{{SourcePath: junction, Target: filepath.Join(root, "v1")}},
 		linkFile{path: link, link: "J"}, linkFile{path: filepath.Join(root, "v1", "a"), content: "a"})
