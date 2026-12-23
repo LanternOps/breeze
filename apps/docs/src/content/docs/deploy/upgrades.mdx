@@ -784,7 +784,7 @@ No setting to change. These agent changes apply once an agent is updated, also w
 - A command result is kept on disk until the server confirms it has it, for up to 7 days (at most 256 results or 64 MiB; beyond that, output and older results are dropped).
 - If the agent cannot record a command, for example because the disk is full or failing, it still runs it, possibly after a delay of up to about 10 seconds. It refuses the command (`acceptance_not_recorded`) only where the server offers command reconcile. A server that does not offer it never causes a refusal, except on a connection on which its welcome message never reaches the agent.
 
-The server upgrade adds one index, in `2027-02-28-170000-device-commands-latest-wins-idx.sql`:
+For this feature, the server upgrade also adds a nullable column to `device_commands` (no action needed) and one index, in `2027-02-28-170000-device-commands-latest-wins-idx.sql`:
 
 | Change | Required action |
 |---|---|

@@ -17,7 +17,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 When a connection drops, the server cannot tell whether a command it had just handed over arrived. Without reconcile the command stays **sent** until its timeout.
 
-With reconcile on, the server asks the agent what became of such commands after it reconnects. It also asks a connected agent about a command that has been quiet for two minutes, which covers a lost heartbeat response. The agent answers from the record it keeps on disk, and nothing runs because of the question.
+With reconcile on, the server asks the agent what became of such commands after it reconnects. It also asks a connected agent about a command that has been quiet for two minutes, which covers a lost heartbeat response. The agent answers from the record it keeps on disk, and nothing runs because of the question. The server asks only about the command types listed under the table. Every other type is not asked about and ends at its timeout, as without reconcile.
 
 | The agent answers that it | What the server does |
 |---|---|
@@ -29,8 +29,7 @@ With reconcile on, the server asks the agent what became of such commands after 
 For a command the agent never accepted:
 
 - **Sent once more**, within the original timeout: inventory, audit policy, security status, reliability and hardware collection, process and service listings, and the log level, automatic update, browser policy and peripheral policy settings. A setting is not sent again if a newer one has replaced it.
-- **Failed at once** as `not_received`: restarts and shutdowns, including scheduled and safe mode restarts. A late restart could interrupt someone. A scheduled restart that belongs to a patch job is excepted and follows the patch job's own handling.
-- **Left alone:** every other type.
+- **Failed at once** as `not_received`: restarts and shutdowns, including scheduled and safe mode restarts, but not **force restart**, which is left to end at its timeout. A late restart could interrupt someone. A scheduled restart that belongs to a patch job is excepted and follows the patch job's own handling.
 
 ## What it does not do
 
@@ -42,7 +41,7 @@ For a command the agent never accepted:
 
 - **Agents:** the first agent release that contains command reconcile, or later. Older agents are never asked, and their commands end at their timeout as before. There is no minimum version to configure.
 - **Servers:** every API process, including a separate [worker](/deploy/worker-split/), must run the same release and the same values of `COMMAND_RECONCILE` and `COMMAND_RECONCILE_ORG_IDS`.
-- **Redis:** when the switch is not `off`, the server records each delivery in Redis. A command whose delivery cannot be recorded is not pushed to the agent right away.
+- **Redis:** when the switch is not `off`, the server records each delivery in Redis. It does this before it hands a command over, by WebSocket or heartbeat. A command whose delivery cannot be recorded is not handed over. It stays queued until recording works again or its delivery deadline passes.
 
 ## Turning it on
 
@@ -89,14 +88,15 @@ These are part of the API's Prometheus metrics. See [Monitoring Stack](/monitori
 | `breeze_command_reconcile_outcomes_total` | `outcome`, below | What the server did about a command the agent never accepted |
 | `breeze_command_reconcile_deferrals_total` | `reason`: `over_budget`, `lease_moved`, `lease_unavailable`, `failed` | Questions put off. A later one takes the commands up if the connection lasts. |
 | `breeze_command_reconcile_frames_dropped_total` | `reason` | Messages from agents that were not acted on |
-| `breeze_command_reconcile_resolution_seconds` | | Histogram: time from the agent's greeting after a reconnect to a re-send or an early failure |
+| `breeze_command_reconcile_resolution_seconds` | | Histogram: time from the agent's greeting on a connection to a re-send or an early failure, so a command found by the two-minute check includes how long the connection had been up |
 
 `outcome` values:
 
 - `resent`: sent again. `unconfirmed`: sent again, but the write failed partway, so it may not have arrived.
 - `not_received`: failed at once.
 - `check_failed`: the server could not check whether the command may still be delivered. It tries again.
-- `not_believed`, `evidence_unavailable`, `over_budget`, `not_eligible`, `changed`, `not_written`: nothing was sent, and the command ends at its timeout.
+- `not_believed`, `evidence_unavailable`, `over_budget`, `not_eligible`, `not_written`: nothing was sent, and the command ends at its timeout.
+- `changed`: something else happened to the command first, such as a result or a cancel. Nothing was sent.
 
 Each re-send and each early failure also writes an audit log entry, `device_command.redelivered` or `device_command.not_received`.
 
