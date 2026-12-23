@@ -2264,7 +2264,8 @@
         "noVersion": "Kurulabilecek bir sürümü yok.",
         "oneOrganization": "Tek bir kuruluşa ait; filo dağıtımı ise yalnızca iş ortağı hesabınızdaki paketleri kurar.",
         "pickOne": "Dağıtılacak paketi listeden seçin."
-      }
+      },
+      "windowTargetNote": "Dağıtım, bu sihirbazda seçilen cihazlara gider; pencerenin yalnızca saatleri kullanılır."
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",

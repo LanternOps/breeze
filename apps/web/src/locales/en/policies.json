@@ -2264,7 +2264,8 @@
         "noVersion": "It has no version that can be installed.",
         "oneOrganization": "It belongs to one organization, and a fleet deployment installs only packages of your partner account.",
         "pickOne": "Pick the package to deploy from the list."
-      }
+      },
+      "windowTargetNote": "The deployment goes to the devices chosen in this wizard; only the times of the window are used."
     },
     "detectionRulesEditor": {
       "detectionRules": "Detection Rules",

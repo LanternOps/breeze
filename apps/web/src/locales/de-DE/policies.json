@@ -2264,7 +2264,8 @@
         "noVersion": "Es hat keine Version, die installiert werden kann.",
         "oneOrganization": "Es gehört zu einer einzelnen Organisation, und eine Flottenbereitstellung installiert nur Pakete Ihres Partnerkontos.",
         "pickOne": "Wählen Sie das bereitzustellende Paket in der Liste aus."
-      }
+      },
+      "windowTargetNote": "Die Bereitstellung geht an die in diesem Assistenten ausgewählten Geräte; vom Wartungsfenster werden nur die Zeiten verwendet."
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",

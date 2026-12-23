@@ -2264,7 +2264,8 @@
         "noVersion": "Ele não tem nenhuma versão que possa ser instalada.",
         "oneOrganization": "Ele pertence a uma única organização, e uma implantação de frota instala apenas pacotes da sua conta de parceiro.",
         "pickOne": "Escolha na lista o pacote a ser implantado."
-      }
+      },
+      "windowTargetNote": "A implantação vai para os dispositivos escolhidos neste assistente; da janela são usados apenas os horários."
     },
     "detectionRulesEditor": {
       "detectionRules": "Regras de detecção",

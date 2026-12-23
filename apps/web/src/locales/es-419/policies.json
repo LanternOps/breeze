@@ -2264,7 +2264,8 @@
         "noVersion": "No tiene ninguna versión que se pueda instalar.",
         "oneOrganization": "Pertenece a una sola organización, y una implementación de flota solo instala paquetes de su cuenta de socio.",
         "pickOne": "Elija en la lista el paquete que desea implementar."
-      }
+      },
+      "windowTargetNote": "La implementación se dirige a los dispositivos elegidos en este asistente; de la ventana solo se usan los horarios."
     },
     "detectionRulesEditor": {
       "detectionRules": "Reglas de detección",

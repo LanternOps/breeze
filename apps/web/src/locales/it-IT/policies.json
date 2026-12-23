@@ -2264,7 +2264,8 @@
         "noVersion": "Non ha alcuna versione installabile.",
         "oneOrganization": "Appartiene a una sola organizzazione e una distribuzione di flotta installa solo pacchetti del tuo account partner.",
         "pickOne": "Scegli dall'elenco il pacchetto da distribuire."
-      }
+      },
+      "windowTargetNote": "La distribuzione è destinata ai dispositivi scelti in questa procedura guidata; della finestra vengono usati solo gli orari."
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",
