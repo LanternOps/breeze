@@ -67,6 +67,10 @@ func (r *ReconcileConn) Session() string { return r.session }
 // StoreID is the store that the hello named.
 func (r *ReconcileConn) StoreID() string { return r.storeID }
 
+// OwesHello: the hello said that the store cannot write, and none has said since
+// that it can.
+func (r *ReconcileConn) OwesHello() bool { return r.owesHello.Load() }
+
 // Ended closes when nothing is read from the connection any more.
 func (r *ReconcileConn) Ended() <-chan struct{} { return r.ended }
 

@@ -185,8 +185,7 @@ func TestHelloAgainOnceTheStoreCanWrite(t *testing.T) {
 	wantStates(t, api.ask(t, newRequest(deliveryTestType, uuid.NewString())), neverAccepted)
 
 	p.store.degraded.Store(true) // a relapse is not announced, nor is the end of it
-	time.Sleep(50 * time.Millisecond)
-	p.store.degraded.Store(false)
+	awaitCond(t, "the store to write again", func() bool { return !p.store.Degraded() })
 	time.Sleep(50 * time.Millisecond)
 	if n := len(api.hellos(t, 0)); n != 2 || api.connections() != 1 {
 		t.Fatalf("%d hellos on %d connections, want two on one", n, api.connections())
@@ -197,7 +196,7 @@ func TestHelloAgainOnceTheStoreCanWrite(t *testing.T) {
 // Until it is, the agent does not vouch for it either.
 func TestNoSecondHelloBeforeTheStoreIsTrustedAgain(t *testing.T) {
 	p, api, _ := degradedAgent(t, func(call, _ string) error {
-		if call == "Recover" {
+		if call == "Recover" || call == "Renew" {
 			return errors.New("no space left on device")
 		}
 		return nil
@@ -259,7 +258,7 @@ func TestWaitForTheStoreEndsWithItsConnection(t *testing.T) {
 		go func() {
 			defer close(over)
 			close(waiting)
-			p.helloOnceRecovered(conn)
+			p.tendStore(p.commandJournal.store, conn)
 		}()
 	}
 	go ws.Start()
@@ -278,28 +277,48 @@ func TestWaitForTheStoreEndsWithItsConnection(t *testing.T) {
 	}
 }
 
-// A disk that does not answer holds up one try, however often the agent connects.
+// A disk that does not answer holds up one try, however often the agent connects
+// and whatever it hears of commands.
 func TestTriesOfAHangingDiskDoNotPileUp(t *testing.T) {
-	release := make(chan struct{})
-	var tries atomic.Int32
-	p, api, ws := degradedAgent(t, func(call, _ string) error {
-		if call == "Recover" {
-			tries.Add(1)
-			<-release
-		}
-		return nil
-	})
-	defer func() { awaitCond(t, "the try to end", func() bool { return !p.reconciles.recovering.Load() }) }()
-	defer close(release)
-	awaitCond(t, "the first try", func() bool { return tries.Load() == 1 })
-	for conn := 1; conn <= 3; conn++ {
-		ws.ForceReconnect()
-		api.awaitHello(t, conn)
-		time.Sleep(30 * time.Millisecond)
+	for name, failed := range map[string]func(p *intakeAgentProcess){
+		"a write failed":     func(p *intakeAgentProcess) { p.store.degraded.Store(true) },
+		"no session is left": func(p *intakeAgentProcess) { p.commandJournal.store.noteStall() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, api := idleAgent(t)
+			guard := p.commandJournal.store
+			release := make(chan struct{})
+			var tries atomic.Int32
+			p.store.hook(func(call, _ string) error {
+				if call == "Recover" || call == "Renew" {
+					tries.Add(1)
+					<-release
+				}
+				return nil
+			}, nil)
+			defer p.awaitTry(t)
+			defer close(release)
+			failed(p)
+			awaitCond(t, "the first try", func() bool { return tries.Load() == 1 })
+			for range 3 {
+				before := api.connections()
+				p.wsClient.ForceReconnect()
+				awaitCond(t, "a connection", func() bool { return api.connections() > before })
+				guard.noteIntake(cmdstore.Run, nil)
+				time.Sleep(30 * time.Millisecond)
+			}
+			if n := tries.Load(); n != 1 {
+				t.Fatalf("%d tries wait for the disk", n)
+			}
+		})
 	}
-	if n := tries.Load(); n != 1 {
-		t.Fatalf("%d tries wait for the disk", n)
-	}
+}
+
+// awaitTry returns once no try to write is under way.
+func (p *intakeAgentProcess) awaitTry(t *testing.T) {
+	t.Helper()
+	guard := p.commandJournal.store
+	awaitCond(t, "the try to end", func() bool { guard.mu.Lock(); defer guard.mu.Unlock(); return !guard.trying })
 }
 
 // --- the answer, beside the shared cases (reconcile_cases_test.go) ---

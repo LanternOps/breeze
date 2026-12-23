@@ -1094,3 +1094,82 @@ func TestFinishWithoutRoomIsRemembered(t *testing.T) {
 	}
 	wantState(t, s, id, StateFinished)
 }
+
+// Renew is what makes a store trustworthy that may lack a command it was handed
+// under its session (#15086). So whatever step fails or is the last one of the
+// process: a store that says it is renewed has no old session, neither now nor
+// after a restart; one that does not is the old one as a whole. No line is lost.
+func TestRenewThatFailsOrIsCutOffAtAnyStep(t *testing.T) {
+	d := installDisk(t)
+	type died struct{}
+	renewed := func(t *testing.T, step int, dies bool) (points int) {
+		root, c := t.TempDir(), newClocks()
+		s, _ := mustOpen(t, root, testAgent, c.options())
+		running, done := newID(), newID()
+		accept(t, s, running, "x")
+		accept(t, s, done, "x")
+		must(t, failure(s.Finish(done)))
+		old := s.Identity()
+
+		point := ""
+		d.fail = func(p, path string) error {
+			points++
+			if points != step {
+				return nil
+			}
+			point = p + " " + filepath.Base(path)
+			if dies {
+				panic(died{})
+			}
+			return errDiskFull
+		}
+		var err error
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					if _, ok := r.(died); !ok {
+						panic(r)
+					}
+					err = errors.New("the process died")
+				}
+			}()
+			err = s.Renew()
+		}()
+		d.fail = nil
+		if now := s.Identity(); err == nil {
+			wantUnrelated(t, now, old)
+			if s.Degraded() {
+				t.Errorf("%s: renewed, and degraded", point)
+			}
+		} else if !sameIdentity(now, old) {
+			t.Errorf("%s: %v, and another identity: %+v", point, err, now)
+		} else if !dies && !s.Degraded() {
+			t.Errorf("%s: %v, and not degraded", point, err)
+		}
+		wantState(t, s, running, StateAccepted)
+
+		abandon(s)
+		s, report := mustOpen(t, root, testAgent, c.options())
+		if report != (OpenReport{}) {
+			t.Errorf("%s: report %+v", point, report)
+		}
+		wantState(t, s, running, StateAccepted)
+		wantState(t, s, done, StateFinished)
+		switch now := s.Identity(); {
+		case err == nil || now.StoreID != old.StoreID:
+			wantUnrelated(t, now, old)
+		case !slices.Contains(now.Lineage, old.SessionID):
+			t.Errorf("%s: the old store has lost its session", point)
+		}
+		must(t, s.Close())
+		return points
+	}
+	steps := renewed(t, 0, false)
+	if steps < 10 {
+		t.Fatalf("setup: only %d steps", steps)
+	}
+	for step := 1; step <= steps; step++ {
+		renewed(t, step, false)
+		renewed(t, step, true)
+	}
+}

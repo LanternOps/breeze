@@ -1,7 +1,6 @@
 package heartbeat
 
 import (
-	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -404,7 +403,7 @@ func (h *Heartbeat) admit(cmd *Command) (decided admission) {
 	// delivery.
 	known := make(chan struct{})
 	defer close(known)
-	start, unrecorded := time.Now(), false
+	start := time.Now()
 	guard := h.commandJournal.guard()
 	decision, err := h.commandJournal.Intake(delivery, cancelled, func() time.Duration {
 		must, undecided := h.mustBeRecorded(delivery)
@@ -422,10 +421,6 @@ func (h *Heartbeat) admit(cmd *Command) (decided admission) {
 		switch decision {
 		case cmdstore.Run, cmdstore.RunRedelivery:
 			h.adopt(delivery)
-		case cmdstore.NotDurable, cmdstore.IgnoreDisowned:
-			if unrecorded {
-				guard.cannotVouchFor(delivery.session)
-			}
 		}
 	})
 	if decision == cmdstore.DuplicateRunning && h.handled.recordedHere(id) {
@@ -445,11 +440,6 @@ func (h *Heartbeat) admit(cmd *Command) (decided admission) {
 	}
 	recorded := decision != cmdstore.NotDurable
 	refused := !recorded && guard != nil && h.refusable(delivery, start.Add(guard.recordWait), cancelled)
-	// Whether this delivery runs the command or another one did.
-	unrecorded = !recorded && !refused
-	if unrecorded && errors.Is(err, cmdstore.ErrNotDurable) {
-		guard.cannotVouchFor(cmd.session)
-	}
 	var as handledCommand
 	if refused {
 		as = handledCommand{over: true, refusal: acceptanceNotRecordedError}
@@ -760,8 +750,15 @@ const sessionAnnounceDelay = time.Second
 
 // announceSession makes the websocket reconnect if the server was told another
 // session than the current one. Heartbeats name the current one anyway.
+//
+// A reconnect only to name a session waits while a remote session goes over the
+// connection; tendStore asks again. One to withdraw a session does not: until then
+// every command that the store cannot record is refused.
 func (h *Heartbeat) announceSession() {
 	time.AfterFunc(sessionAnnounceDelay, func() {
+		if h.commandJournal.Session() != "" && h.relaysRemoteSession() {
+			return
+		}
 		h.mu.Lock()
 		ws := h.wsClient
 		h.mu.Unlock()
@@ -769,4 +766,14 @@ func (h *Heartbeat) announceSession() {
 			ws.ReconnectIfSessionChanged()
 		}
 	})
+}
+
+// relaysRemoteSession reports whether a terminal, a tunnel or a desktop stream
+// goes over the websocket. The server ends a tunnel if data comes for it while the
+// agent is away, and what is typed into the others is lost. A WebRTC desktop has a
+// connection of its own.
+func (h *Heartbeat) relaysRemoteSession() bool {
+	return h.terminalMgr != nil && h.terminalMgr.GetSessionCount() > 0 ||
+		h.tunnelMgr != nil && h.tunnelMgr.ActiveCount() > 0 ||
+		h.wsDesktopMgr != nil && h.wsDesktopMgr.ActiveCount() > 0
 }
