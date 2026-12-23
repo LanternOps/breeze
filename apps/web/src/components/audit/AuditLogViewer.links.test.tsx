@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
@@ -11,6 +11,8 @@ vi.mock('./AuditFilters', () => ({
     <button type="button" onClick={() => onApply({ actions: [], resources: [], search: 'abc' })}>search</button>
   ),
 }));
+let scope = 'partner';
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope, orgId: null, partnerId: null }) }));
 const allowed = new Set<string>();
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => allowed.has(`${r}:${a}`) }),
@@ -37,6 +39,7 @@ async function renderSearch(row: unknown) {
 }
 
 beforeEach(() => {
+  scope = 'partner';
   allowed.clear();
   for (const grant of ['users:read', 'devices:read']) allowed.add(grant);
 });
@@ -53,6 +56,17 @@ describe('AuditLogViewer — links', () => {
     await renderSearch(entry());
     expect(screen.getByText('edge-01')).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('links an organization for a partner, and not for a person of one organization, who has no such page', async () => {
+    allowed.add('organizations:read');
+    const org = entry({ action: 'organization.update', resource: { type: 'organization', id: DEVICE, name: 'Acme Dental' } });
+    await renderSearch(org);
+    expect(screen.getByRole('link', { name: 'Acme Dental' })).toHaveAttribute('href', expect.stringContaining(`/organizations/${DEVICE}`));
+    cleanup();
+    scope = 'organization';
+    await renderSearch(org);
+    expect(screen.queryByRole('link', { name: 'Acme Dental' })).toBeNull();
   });
 
   it.each([

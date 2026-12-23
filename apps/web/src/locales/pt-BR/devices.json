@@ -1388,7 +1388,7 @@
     "failedToMoveDevice": "Falha ao mover o dispositivo",
     "move": {
       "done": "{{device}} foi movido de {{source}} para {{target}}.",
-      "notKnown": "Nenhuma resposta chegou, então não se sabe se {{device}} foi movido de {{source}} para {{target}}. Os grupos foram lidos de novo.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se {{device}} foi movido de {{source}} para {{target}}. Os grupos estão sendo lidos de novo.",
       "inBoth": "{{device}} agora está em {{target}} e continua em {{source}}: {{reason}}"
     },
     "loadingGroupMembership": "Carregando os membros do grupo...",
@@ -5569,6 +5569,7 @@
     "description": "Descrição (opcional)",
     "members": {
       "loading": "Carregando dispositivos…",
+      "chooseOrganization": "Escolha primeiro uma organização para ver seus dispositivos.",
       "loadFailed": "Não foi possível carregar os dispositivos",
       "listed_one": "{{shown}} de {{count}} dispositivo na lista",
       "listed_other": "{{shown}} de {{count}} dispositivos na lista",

@@ -8275,7 +8275,7 @@
     "loading": "Caricamento dei contatti…",
     "deleteTitle": "Eliminare il contatto?",
     "confirmDelete": "Eliminare {{name}}? L’operazione non è reversibile.",
-    "deleteNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{name}} è stato eliminato. L’elenco è stato riletto.",
+    "deleteNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{name}} è stato eliminato. L’elenco viene riletto.",
     "actions": {
       "add": "Aggiungi contatto",
       "import": "Importa CSV",

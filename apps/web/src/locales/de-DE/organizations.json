@@ -102,7 +102,7 @@
     "archived": {
       "banner": "Diese Organisation ist archiviert und schreibgeschützt. Stellen Sie sie wieder her, um Änderungen vorzunehmen.",
       "restored": "{{orgName}} wurde wiederhergestellt.",
-      "restoreNotKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{orgName}} wiederhergestellt wurde. Der Datensatz wurde neu gelesen.",
+      "restoreNotKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{orgName}} wiederhergestellt wurde. Der Datensatz wird neu gelesen.",
       "restoreError": "Diese Organisation konnte nicht wiederhergestellt werden."
     },
     "lifecycle": {
@@ -590,9 +590,9 @@
         "hidden": "„{{title}}“ ist für {{orgName}} im Portal nicht mehr sichtbar."
       },
       "notKnown": {
-        "show": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ jetzt im Portal sichtbar ist. Die Liste wurde neu gelesen.",
-        "hide": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ im Portal ausgeblendet ist. Die Liste wurde neu gelesen.",
-        "delete": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ gelöscht wurde. Die Liste wurde neu gelesen."
+        "show": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ jetzt im Portal sichtbar ist. Die Liste wird neu gelesen.",
+        "hide": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ im Portal ausgeblendet ist. Die Liste wird neu gelesen.",
+        "delete": "Es kam keine Antwort. Daher ist nicht bekannt, ob „{{title}}“ gelöscht wurde. Die Liste wird neu gelesen."
       },
       "edit": "Bearbeiten",
       "save": "Speichern",

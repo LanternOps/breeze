@@ -48,6 +48,11 @@ export async function moveGroupDevice(device: Named, source: Named, target: Name
       return "unclear";
     }
     if (!added) return "refused";
+    // It left the first group meanwhile, which is what the second step is for.
+    if (err instanceof ActionError && err.status === 404) {
+      showToast({ type: "success", message: i18n.t("devices:deviceGroupsPage.move.done", names) });
+      return "moved";
+    }
     if (!(err instanceof ActionError && err.status === 401)) {
       const reason = err instanceof Error ? err.message : errorFallback;
       showToast({ type: "error", message: i18n.t("devices:deviceGroupsPage.move.inBoth", { ...names, reason }) });

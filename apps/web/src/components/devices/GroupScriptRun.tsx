@@ -161,7 +161,11 @@ export function useGroupScriptRun({
     let unknown = false;
     try {
       const targets = await readTargets(groups);
-      if (token.current !== mine || orgScopeKey(getOrgScope()) !== asked.scopeKey) return;
+      if (token.current !== mine) return;
+      if (orgScopeKey(getOrgScope()) !== asked.scopeKey) {
+        setError(t("deviceGroupsPage.failedToRunScriptOnGroups"));
+        return;
+      }
       if (!sameDevices(asked.targets.deviceIds, targets.deviceIds)) {
         setRun({ ...asked, targets, changed: true });
         return;

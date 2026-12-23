@@ -681,7 +681,11 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
               <select
                 data-testid="group-form-owner-org"
                 value={fleet.orgId}
-                onChange={(event) => fleet.setOrgId(event.target.value)}
+                onChange={(event) => {
+                  fleet.setOrgId(event.target.value);
+                  // The ticked devices belong to the organization that was chosen before.
+                  setForm((prev) => ({ ...prev, deviceIds: [] }));
+                }}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               >
                 <option value="" disabled>{t("common:layout.org.noSelection")}</option>
@@ -801,6 +805,10 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                     testId="group-membership-error"
                   />
                 </div>
+              ) : mode === "create" && !formOrgId ? (
+                <p data-testid="group-members-choose-org" className="mt-3 text-xs text-muted-foreground">
+                  {t("deviceGroupForm.members.chooseOrganization")}
+                </p>
               ) : !membershipUnavailable && (
                 <GroupMemberChooser
                   selectedIds={form.deviceIds}

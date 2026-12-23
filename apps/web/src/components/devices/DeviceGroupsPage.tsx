@@ -327,10 +327,12 @@ export default function DeviceGroupsPage() {
   const reloadGroupsQuietly = useCallback(async () => {
     try {
       const response = await fetchWithAuth("/device-groups?includeMemberships=true&ownerScope=all");
-      if (!response.ok) return;
+      if (!response.ok) return false;
       setGroups(asList<DeviceGroup>(await response.json(), "groups").map(normalizeGroup));
+      return true;
     } catch {
       // The list on screen stays; the next full load shows any error.
+      return false;
     }
   }, []);
   const { refresh: refreshGroup, watch: watchGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
@@ -617,7 +619,8 @@ export default function DeviceGroupsPage() {
         );
         return;
       }
-      await reloadGroupsQuietly();
+      // The groups on screen may be wrong now, so a failed read has to show.
+      if (!(await reloadGroupsQuietly())) await fetchGroups();
     } finally {
       movingRef.current = false;
       setMoving(false);
@@ -699,7 +702,10 @@ export default function DeviceGroupsPage() {
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
+          {error}{" "}
+          <button type="button" onClick={() => void fetchGroups()} className="font-medium underline">
+            {t("deviceGroupsPage.tryAgain")}
+          </button>
         </div>
       )}
 

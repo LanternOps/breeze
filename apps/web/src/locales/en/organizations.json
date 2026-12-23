@@ -102,7 +102,7 @@
     "archived": {
       "banner": "This organization is archived and read only. Restore it to make changes.",
       "restored": "{{orgName}} was restored.",
-      "restoreNotKnown": "No answer came back, so it is not known whether {{orgName}} was restored. The record was read again.",
+      "restoreNotKnown": "No answer came back, so it is not known whether {{orgName}} was restored. The record is being read again.",
       "restoreError": "Could not restore this organization."
     },
     "lifecycle": {
@@ -590,9 +590,9 @@
         "hidden": "“{{title}}” is no longer visible to {{orgName}} in the portal."
       },
       "notKnown": {
-        "show": "No answer came back, so it is not known whether “{{title}}” is now visible in the portal. The list was read again.",
-        "hide": "No answer came back, so it is not known whether “{{title}}” is hidden from the portal. The list was read again.",
-        "delete": "No answer came back, so it is not known whether “{{title}}” was deleted. The list was read again."
+        "show": "No answer came back, so it is not known whether “{{title}}” is now visible in the portal. The list is being read again.",
+        "hide": "No answer came back, so it is not known whether “{{title}}” is hidden from the portal. The list is being read again.",
+        "delete": "No answer came back, so it is not known whether “{{title}}” was deleted. The list is being read again."
       },
       "edit": "Edit",
       "save": "Save",

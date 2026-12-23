@@ -1388,7 +1388,7 @@
     "failedToMoveDevice": "Impossibile spostare il dispositivo",
     "move": {
       "done": "{{device}} spostato da {{source}} a {{target}}.",
-      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{device}} è stato spostato da {{source}} a {{target}}. I gruppi sono stati riletti.",
+      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{device}} è stato spostato da {{source}} a {{target}}. I gruppi vengono riletti.",
       "inBoth": "{{device}} ora è in {{target}} ed è ancora in {{source}}: {{reason}}"
     },
     "loadingGroupMembership": "Caricamento dei membri del gruppo...",
@@ -5569,6 +5569,7 @@
     "description": "Descrizione (facoltativa)",
     "members": {
       "loading": "Caricamento dei dispositivi…",
+      "chooseOrganization": "Scegli prima un’organizzazione per vedere i suoi dispositivi.",
       "loadFailed": "Impossibile caricare i dispositivi",
       "listed_one": "{{shown}} di {{count}} dispositivo in elenco",
       "listed_other": "{{shown}} di {{count}} dispositivi in elenco",

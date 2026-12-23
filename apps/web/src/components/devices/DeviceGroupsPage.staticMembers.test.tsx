@@ -236,6 +236,31 @@ describe('moving a device between groups', () => {
     await waitFor(() => expect(mockFetch.mock.calls.filter(([url]) => String(url).startsWith('/device-groups?'))).toHaveLength(2));
   });
 
+  it('shows the error with Retry when the groups cannot be read again after a move without an answer', async () => {
+    let lost = false;
+    serve = (url, init) => {
+      if (init?.method === 'POST') { lost = true; throw new TypeError('Failed to fetch'); }
+      return lost && url.startsWith('/device-groups?') ? json({ error: 'Groups are down' }, 500) : undefined;
+    };
+    await drag();
+    expect(await screen.findByText('Failed to fetch device groups')).toBeInTheDocument();
+    lost = false;
+    const reads = () => mockFetch.mock.calls.filter(([url]) => String(url).startsWith('/device-groups?')).length;
+    const before = reads();
+    await act(async () => { screen.getByRole('button', { name: /retry|try again/i }).click(); });
+    expect(reads()).toBe(before + 1);
+    expect(screen.queryByText('Failed to fetch device groups')).not.toBeInTheDocument();
+  });
+
+  it('counts a device that already left the first group as moved', async () => {
+    serve = (_url, init) => init?.method === 'POST' ? json({ data: {} })
+      : init?.method === 'DELETE' ? json({ error: 'Device is not a member of this group' }, 404) : undefined;
+    await drag();
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    expect(mockToast).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId('group-member-g2-d1')).toBeInTheDocument();
+  });
+
   it('sends one move for two quick drops', async () => {
     serve = (_url, init) => init?.method ? json({ data: {} }) : undefined;
     const { drop, dataTransfer } = await drag();

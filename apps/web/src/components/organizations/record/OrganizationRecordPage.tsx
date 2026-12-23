@@ -283,6 +283,13 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       .fetchOrganizations()
       .catch((err: unknown) => console.warn(`[OrganizationRecordPage] org store refresh failed after ${after}`, err));
 
+  /** The merge removes this organization. The store would select its first one instead, which is another customer. */
+  const leaveMergedOrg = () => {
+    const store = useOrgStore.getState();
+    if (store.currentOrgId === orgId) store.selectAllOrgs();
+    void refreshStore('merge');
+  };
+
   const handleRestore = async () => {
     if (restoringRef.current) return;
     restoringRef.current = true;
@@ -303,6 +310,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       if (unknown) {
         showToast({ type: 'warning', message: t('orgRecord.archived.restoreNotKnown', { orgName }) });
         await source.reload({ silent: true });
+        await refreshStore('restore');
       } else {
         handleActionError(err, t('orgRecord.archived.restoreError'));
       }
@@ -432,9 +440,9 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
           loserOrg={modal.org}
           orgs={allOrgs}
           onClose={() => setModal(null)}
-          onMerged={() => void refreshStore('merge')}
+          onMerged={leaveMergedOrg}
           // It goes on on the server, so the list may have changed as well.
-          onProgressUnknown={() => void refreshStore('merge')}
+          onProgressUnknown={leaveMergedOrg}
           onDoneClose={() => {
             setModal(null);
             void navigateTo(ORGS_HREF);

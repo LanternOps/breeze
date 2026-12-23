@@ -1388,7 +1388,7 @@
     "failedToMoveDevice": "Failed to move device",
     "move": {
       "done": "{{device}} moved from {{source}} to {{target}}.",
-      "notKnown": "No answer came back, so it is not known whether {{device}} was moved from {{source}} to {{target}}. The groups were read again.",
+      "notKnown": "No answer came back, so it is not known whether {{device}} was moved from {{source}} to {{target}}. The groups are being read again.",
       "inBoth": "{{device}} is now in {{target}} and still in {{source}}: {{reason}}"
     },
     "loadingGroupMembership": "Loading group membership...",
@@ -5569,6 +5569,7 @@
     "description": "Description (optional)",
     "members": {
       "loading": "Loading devices…",
+      "chooseOrganization": "Choose an organization first to see its devices.",
       "loadFailed": "The devices could not be loaded",
       "listed_one": "{{shown}} of {{count}} device listed",
       "listed_other": "{{shown}} of {{count}} devices listed",

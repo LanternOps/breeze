@@ -536,6 +536,32 @@ describe('OrganizationRecordPage — merge and restore', () => {
     await screen.findByTestId('org-merge-done');
     expect(merged).toBe(true);
     await waitFor(() => expect(storeFetch).toHaveBeenCalledTimes(1));
+    // The header showed another organization, which stays.
+    expect(useOrgStore.getState().currentOrgId).toBe(OTHER_ORG);
+  });
+
+  it('goes to all organizations, not to another customer, when the header showed the one that is gone', async () => {
+    seedStore([{ id: RECORD_ORG, name: 'Acme Dental' }, { id: OTHER_ORG, name: 'Beta Legal' }], RECORD_ORG);
+    let atRefresh: unknown;
+    useOrgStore.setState({
+      fetchOrganizations: async () => { atRefresh = { ...useOrgStore.getState() }; },
+    });
+    routeFetch({
+      '/merge-preview': () => json({ tables: [], totalMovableRows: 0, verdict: 'ok', warnings: [], blockers: [] }),
+      '/merge-runs/': () => json({ state: 'completed', result: { tables: {}, warnings: [], mergeEventId: 'm1' } }),
+      [`/${RECORD_ORG}/merge`]: () => json({ jobId: 'job-1' }, 202),
+      '/summary': () => json(SUMMARY_BODY),
+      [`/orgs/organizations/${RECORD_ORG}`]: () => json(ORG_BODY),
+    });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByTestId('org-record-more'));
+    await userEvent.click(await screen.findByTestId('org-record-merge'));
+    await userEvent.selectOptions(await screen.findByTestId('org-merge-survivor-select'), OTHER_ORG);
+    await userEvent.type(await screen.findByTestId('org-merge-confirm-input'), ORG_BODY.name);
+    atRefresh = undefined;
+    await userEvent.click(screen.getByTestId('org-merge-submit'));
+    await screen.findByTestId('org-merge-done');
+    await waitFor(() => expect(atRefresh).toMatchObject({ currentOrgId: null, allOrgs: true }));
   });
 
   const archivedWith = (restore: () => Response) =>
@@ -563,9 +589,13 @@ describe('OrganizationRecordPage — merge and restore', () => {
     const button = await screen.findByTestId('org-record-restore');
     const reads = () => requestedUrls.filter((u) => new URL(u, 'http://localhost').pathname.endsWith(`/orgs/organizations/${RECORD_ORG}`)).length;
     const before = reads();
+    const storeFetch = vi.fn().mockResolvedValue(undefined);
+    useOrgStore.setState({ fetchOrganizations: storeFetch });
     await userEvent.click(button);
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // It may have worked, and then the switcher lists the organization again.
+    await waitFor(() => expect(storeFetch).toHaveBeenCalledTimes(1));
     expect(requestedUrls.filter((u) => u.includes('/restore'))).toHaveLength(1);
   });
 });

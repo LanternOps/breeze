@@ -86,6 +86,27 @@ describe('DeviceGroupFormDialog static device picker (#14316)', () => {
     expect(new URL(urls('/devices/options')[0]!, 'http://x').searchParams.get('orgId')).toBe('org-1');
   });
 
+  it('offers devices only once the owner organization is chosen, and drops the ticks of another one', async () => {
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true,
+      organizations: ['org-1', 'org-2'].map((id) => ({ id, partnerId: 'partner-1', name: `Customer ${id}` }) as never),
+    });
+    answer = (url) => url.startsWith('/devices/options') && url.includes('orgId=org-2') ? options([DEVICES[2]!]) : undefined;
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await userEvent.click(screen.getByRole('button', { name: /^Static$/i }));
+    await settle();
+    expect(screen.getByTestId('group-members-choose-org')).toBeInTheDocument();
+    expect(urls('/devices/options')).toHaveLength(0);
+
+    await userEvent.selectOptions(screen.getByTestId('group-form-owner-org'), 'org-1');
+    await userEvent.click(await screen.findByText('srv-files'));
+    expect(screen.getByText(/^1 selected$/i)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByTestId('group-form-owner-org'), 'org-2');
+    await waitFor(() => expect(screen.queryByText('srv-files')).not.toBeInTheDocument());
+    expect(screen.getByText(/^0 selected$/i)).toBeInTheDocument();
+  });
+
   it('searches names, hostnames and tags on the server', async () => {
     answer = (url) => url === '/devices/query' ? matches([DEVICES[0]!]) : undefined;
     await openStaticPicker();

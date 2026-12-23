@@ -102,7 +102,7 @@
     "archived": {
       "banner": "Esta organização está arquivada e é somente leitura. Restaure-a para fazer alterações.",
       "restored": "{{orgName}} foi restaurada.",
-      "restoreNotKnown": "Nenhuma resposta chegou, então não se sabe se {{orgName}} foi restaurada. O registro foi lido de novo.",
+      "restoreNotKnown": "Nenhuma resposta chegou, então não se sabe se {{orgName}} foi restaurada. O registro está sendo lido de novo.",
       "restoreError": "Não foi possível restaurar esta organização."
     },
     "lifecycle": {
@@ -590,9 +590,9 @@
         "hidden": "“{{title}}” não está mais visível para {{orgName}} no portal."
       },
       "notKnown": {
-        "show": "Nenhuma resposta chegou, então não se sabe se “{{title}}” agora está visível no portal. A lista foi lida de novo.",
-        "hide": "Nenhuma resposta chegou, então não se sabe se “{{title}}” está oculto no portal. A lista foi lida de novo.",
-        "delete": "Nenhuma resposta chegou, então não se sabe se “{{title}}” foi excluído. A lista foi lida de novo."
+        "show": "Nenhuma resposta chegou, então não se sabe se “{{title}}” agora está visível no portal. A lista está sendo lida de novo.",
+        "hide": "Nenhuma resposta chegou, então não se sabe se “{{title}}” está oculto no portal. A lista está sendo lida de novo.",
+        "delete": "Nenhuma resposta chegou, então não se sabe se “{{title}}” foi excluído. A lista está sendo lida de novo."
       },
       "edit": "Editar",
       "save": "Salvar",

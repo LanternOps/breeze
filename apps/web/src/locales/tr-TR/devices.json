@@ -1388,7 +1388,7 @@
     "failedToMoveDevice": "Cihaz taşınamadı",
     "move": {
       "done": "{{device}}, {{source}} grubundan {{target}} grubuna taşındı.",
-      "notKnown": "Yanıt gelmedi, bu nedenle {{device}} cihazının {{source}} grubundan {{target}} grubuna taşınıp taşınmadığı bilinmiyor. Gruplar yeniden okundu.",
+      "notKnown": "Yanıt gelmedi, bu nedenle {{device}} cihazının {{source}} grubundan {{target}} grubuna taşınıp taşınmadığı bilinmiyor. Gruplar yeniden okunuyor.",
       "inBoth": "{{device}} artık {{target}} grubunda ve hâlâ {{source}} grubunda: {{reason}}"
     },
     "loadingGroupMembership": "Grup üyeliği yükleniyor...",
@@ -5569,6 +5569,7 @@
     "description": "Açıklama (isteğe bağlı)",
     "members": {
       "loading": "Cihazlar yükleniyor…",
+      "chooseOrganization": "Cihazlarını görmek için önce bir kuruluş seçin.",
       "loadFailed": "Cihazlar yüklenemedi",
       "listed_one": "{{count}} cihazdan {{shown}} tanesi listelendi",
       "listed_other": "{{count}} cihazdan {{shown}} tanesi listelendi",

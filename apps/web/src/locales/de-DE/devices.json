@@ -1388,7 +1388,7 @@
     "failedToMoveDevice": "Gerät konnte nicht verschoben werden",
     "move": {
       "done": "{{device}} wurde von {{source}} nach {{target}} verschoben.",
-      "notKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{device}} von {{source}} nach {{target}} verschoben wurde. Die Gruppen wurden neu gelesen.",
+      "notKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{device}} von {{source}} nach {{target}} verschoben wurde. Die Gruppen werden neu gelesen.",
       "inBoth": "{{device}} ist jetzt in {{target}} und noch in {{source}}: {{reason}}"
     },
     "loadingGroupMembership": "Gruppenmitgliedschaft wird geladen...",
@@ -5569,6 +5569,7 @@
     "description": "Beschreibung (optional)",
     "members": {
       "loading": "Geräte werden geladen…",
+      "chooseOrganization": "Wählen Sie zuerst eine Organisation aus, um ihre Geräte zu sehen.",
       "loadFailed": "Die Geräte konnten nicht geladen werden",
       "listed_one": "{{shown}} von {{count}} Gerät aufgelistet",
       "listed_other": "{{shown}} von {{count}} Geräten aufgelistet",

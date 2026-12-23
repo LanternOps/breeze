@@ -1,5 +1,6 @@
 import type { EntityKind } from '../shared/EntityLink';
 import { isOrgIdForHash } from '../devices/orgIdShape';
+import { getJwtClaims } from '@/lib/authScope';
 import type { usePermissions } from '@/lib/permissions';
 
 /** The resource types that have a page of their own, and the grant that opens it. */
@@ -23,6 +24,8 @@ export function auditResourceLink(
 ): { kind: EntityKind; id: string } | null {
   const page = Object.hasOwn(RESOURCE_PAGES, entry.resourceType) ? RESOURCE_PAGES[entry.resourceType] : undefined;
   if (!page || !entry.resourceId || !isOrgIdForHash(entry.resourceId)) return null;
+  // The organization page answers nobody who signed in to one organization.
+  if (page.kind === 'org' && getJwtClaims().scope === 'organization') return null;
   if (/[._](delete|deleted|remove|removed|purge|purged)$/.test(entry.action)) return null;
   return can(page.resource, 'read') ? { kind: page.kind, id: entry.resourceId } : null;
 }

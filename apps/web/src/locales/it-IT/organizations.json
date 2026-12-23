@@ -102,7 +102,7 @@
     "archived": {
       "banner": "Questa organizzazione è archiviata ed è di sola lettura. Ripristinala per apportare modifiche.",
       "restored": "{{orgName}} è stata ripristinata.",
-      "restoreNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{orgName}} è stata ripristinata. La scheda è stata riletta.",
+      "restoreNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{orgName}} è stata ripristinata. La scheda viene riletta.",
       "restoreError": "Impossibile ripristinare questa organizzazione."
     },
     "lifecycle": {
@@ -590,9 +590,9 @@
         "hidden": "“{{title}}” non è più visibile a {{orgName}} nel portale."
       },
       "notKnown": {
-        "show": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” ora è visibile nel portale. L’elenco è stato riletto.",
-        "hide": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” è nascosto dal portale. L’elenco è stato riletto.",
-        "delete": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” è stato eliminato. L’elenco è stato riletto."
+        "show": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” ora è visibile nel portale. L’elenco viene riletto.",
+        "hide": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” è nascosto dal portale. L’elenco viene riletto.",
+        "delete": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” è stato eliminato. L’elenco viene riletto."
       },
       "edit": "Modifica",
       "save": "Salva",

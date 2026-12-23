@@ -8275,7 +8275,7 @@
     "loading": "Carregando contatos…",
     "deleteTitle": "Excluir o contato?",
     "confirmDelete": "Excluir {{name}}? Isso não pode ser desfeito.",
-    "deleteNotKnown": "Nenhuma resposta chegou, então não se sabe se {{name}} foi excluído. A lista foi lida de novo.",
+    "deleteNotKnown": "Nenhuma resposta chegou, então não se sabe se {{name}} foi excluído. A lista está sendo lida de novo.",
     "actions": {
       "add": "Adicionar contato",
       "import": "Importar CSV",

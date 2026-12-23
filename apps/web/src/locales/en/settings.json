@@ -8366,7 +8366,7 @@
     "loading": "Loading contacts…",
     "deleteTitle": "Delete contact?",
     "confirmDelete": "Delete {{name}}? This cannot be undone.",
-    "deleteNotKnown": "No answer came back, so it is not known whether {{name}} was deleted. The list was read again.",
+    "deleteNotKnown": "No answer came back, so it is not known whether {{name}} was deleted. The list is being read again.",
     "actions": {
       "add": "Add contact",
       "import": "Import CSV",

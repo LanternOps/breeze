@@ -102,7 +102,7 @@
     "archived": {
       "banner": "Bu kuruluş arşivlendi ve salt okunur. Değişiklik yapmak için geri yükleyin.",
       "restored": "{{orgName}} geri yüklendi.",
-      "restoreNotKnown": "Yanıt gelmedi, bu nedenle {{orgName}} kuruluşunun geri yüklenip yüklenmediği bilinmiyor. Kayıt yeniden okundu.",
+      "restoreNotKnown": "Yanıt gelmedi, bu nedenle {{orgName}} kuruluşunun geri yüklenip yüklenmediği bilinmiyor. Kayıt yeniden okunuyor.",
       "restoreError": "Bu kuruluş geri yüklenemedi."
     },
     "lifecycle": {
@@ -590,9 +590,9 @@
         "hidden": "“{{title}}” artık portalda {{orgName}} için görünür değil."
       },
       "notKnown": {
-        "show": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin artık portalda görünür olup olmadığı bilinmiyor. Liste yeniden okundu.",
-        "hide": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin portalda gizlenip gizlenmediği bilinmiyor. Liste yeniden okundu.",
-        "delete": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin silinip silinmediği bilinmiyor. Liste yeniden okundu."
+        "show": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin artık portalda görünür olup olmadığı bilinmiyor. Liste yeniden okunuyor.",
+        "hide": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin portalda gizlenip gizlenmediği bilinmiyor. Liste yeniden okunuyor.",
+        "delete": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin silinip silinmediği bilinmiyor. Liste yeniden okunuyor."
       },
       "edit": "Düzenle",
       "save": "Kaydet",
