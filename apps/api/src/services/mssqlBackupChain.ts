@@ -287,9 +287,9 @@ export async function reconcileMssqlBackupChain(params: {
   } else if (isMismatch) {
     state = MISMATCH;
   } else {
-    // A differential that fits does not repair a broken chain: what broke it is
-    // still in its history. Another full backup under the chain does.
-    state = !isNewFull && previous.health === 'broken' && full.id === pointer ? unchanged : HEALTHY;
+    // A broken chain is only repaired by another full backup under it: with the
+    // same one, what broke the chain is still in its history.
+    state = previous.health === 'broken' && full.id === pointer ? unchanged : HEALTHY;
   }
 
   // A late result does not replace what is known of the latest backup. What an

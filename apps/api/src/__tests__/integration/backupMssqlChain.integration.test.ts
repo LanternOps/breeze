@@ -265,6 +265,15 @@ describe.runIf(!!process.env.DATABASE_URL)('SQL Server backup chain', () => {
     expect(metadata.lastBackupType).toBe('differential');
   });
 
+  it('does not heal a broken chain when an earlier full arrives late', async () => {
+    const full = await backup({ type: 'full', finished: 30, checkpoint: 900 });
+    await backup({ type: 'differential', finished: 40, base: 501 });
+    await backup({ type: 'differential', finished: 50, base: 900 });
+    expect((await chain()).state).toEqual(mismatch(full.id));
+    await backup({ type: 'full', finished: 10, uploaded: 60, checkpoint: 500 });
+    expect((await chain()).state).toEqual(mismatch(full.id));
+  });
+
   it('reopens a chain that was closed without being broken, so its full is protected again', async () => {
     const full = await backup({ type: 'full', finished: 10, checkpoint: 500 });
     // What the install boundary does to an active chain.
@@ -337,6 +346,13 @@ describe.runIf(!!process.env.DATABASE_URL)('SQL Server backup chain', () => {
     expect((await chain()).state).toEqual(mismatch(full.id));
   });
 
+  it('keeps holding a late full when the result of the current one is applied again', async () => {
+    const current = await backup({ type: 'full', finished: 30, checkpoint: 900 });
+    const late = await backup({ type: 'full', finished: 10, uploaded: 60, checkpoint: 500 });
+    await send('full', 31, report({ type: 'full', finished: 30, checkpoint: 900 }), current);
+    expect(await keptByRetention()).toEqual(ids(current, late));
+  });
+
   it('goes on with a late full when the newer one was deleted', async () => {
     const newer = await backup({ type: 'full', finished: 30, checkpoint: 900 });
     const late = await backup({ type: 'full', finished: 10, uploaded: 60, checkpoint: 500 });
@@ -397,6 +413,16 @@ describe.runIf(!!process.env.DATABASE_URL)('SQL Server backup chain', () => {
     await backup({ type: 'differential', finished: 30, base: 501 });
     await backup({ type: 'log', finished: 40, base: 500 });
     expect((await chain()).state).toEqual(mismatch(full.id));
+  });
+
+  it('leaves health and reason to the next differential when the full is gone', async () => {
+    const full = await backup({ type: 'full', finished: 10, checkpoint: 500 });
+    await backup({ type: 'differential', finished: 20, base: 501 });
+    await withSystemDbAccessContext(() => db.delete(backupSnapshots).where(eq(backupSnapshots.id, full.id)));
+    await backup({ type: 'log', finished: 30, base: 500 });
+    expect((await chain()).state).toMatchObject({ full: null, health: 'broken', continuity: 'database_backup_lsn_mismatch' });
+    await backup({ type: 'differential', finished: 40, base: 500 });
+    expect((await chain()).state).toEqual({ active: false, full: null, health: 'broken', continuity: 'missing_full_backup' });
   });
 
   it('judges a late full by the last differential, whatever log came after that', async () => {
