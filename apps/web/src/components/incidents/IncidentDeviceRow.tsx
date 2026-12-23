@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { usePermissions } from '@/lib/permissions';
+import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import { cn } from '@/lib/utils';
 import { DeviceMenuOnDemand } from '../devices/DeviceMenu';
 import type { Device } from '../devices/deviceTypes';
@@ -29,14 +30,16 @@ export function IncidentDeviceRow({ deviceId, facts, onConnect }: {
   const { t } = useTranslation(['devices', 'common']);
   const { can } = usePermissions();
   const reasonId = useId();
-  // What the menu read about the device is newer than the list it was read
-  // beside, not than a later one. `null`: the device is gone.
-  const [answer, setAnswer] = useState<{ beside: typeof facts; device: Device | null } | null>(null);
-  const device = answer && answer.beside === facts ? answer.device : undefined;
+  // What the menu read about the device; `null`: it is gone. Of this and the
+  // list's answer the one that was asked for last holds, whichever came first.
+  const [own, setOwn] = useState<{ device: Device | null; asked: number } | null>(null);
+  const device = own && own.asked > (facts?.asked ?? 0) ? own.device : undefined;
   const status = device === undefined ? facts?.status ?? null : device?.status ?? null;
-  const name = facts?.name ?? null;
-  // A device the list request left out is not this person's to act on.
-  const here = Boolean(facts) && device !== null;
+  const name = (device && deviceLabelWithHostname(device.displayName, device.hostname)) || (facts?.name ?? null);
+  // A device the list request left out is not this person's to act on, unless
+  // its own read brought it: one just removed can be restored until the next read.
+  const gone = device === null || (device === undefined && facts?.left === true);
+  const here = Boolean(facts) && !gone;
   const reason = status === null ? undefined : deviceLiveSessionReason(status, t);
 
   return (
@@ -44,6 +47,11 @@ export function IncidentDeviceRow({ deviceId, facts, onConnect }: {
       <span className="min-w-0 flex-1 truncate">
         <IncidentDeviceLink deviceId={deviceId} name={facts === undefined ? undefined : name} />
       </span>
+      {gone && (
+        <span className="shrink-0 text-xs text-muted-foreground" data-testid={`incident-device-gone-${deviceId}`}>
+          {t('common:longTail.incidents.IncidentDetailPage.affectedDevices.gone')}
+        </span>
+      )}
       {status !== null && (
         <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid={`incident-device-status-${deviceId}`} data-status={status}>
           <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', DOT_CLASS[status] ?? 'bg-warning')} />
@@ -54,7 +62,7 @@ export function IncidentDeviceRow({ deviceId, facts, onConnect }: {
         <>
           <button
             type="button"
-            onClick={() => { if (!reason) onConnect({ id: deviceId, hostname: name }); }}
+            onClick={() => { if (!reason) onConnect({ id: deviceId, displayName: name }); }}
             aria-disabled={reason ? true : undefined}
             aria-describedby={reason ? reasonId : undefined}
             title={reason}
@@ -72,7 +80,7 @@ export function IncidentDeviceRow({ deviceId, facts, onConnect }: {
           name={name ?? deviceId.slice(0, 8)}
           testId={`incident-device-menu-${deviceId}`}
           leaveOut={OWN_SECTION}
-          onRead={(read) => setAnswer({ beside: facts, device: read })}
+          onRead={(read, asked) => setOwn({ device: read, asked })}
         />
       )}
     </li>

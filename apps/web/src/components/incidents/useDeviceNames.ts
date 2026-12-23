@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
-import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
+import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
+import { nextDeviceRead } from '../devices/deviceRecordRead';
 
 /** Ids travel in the address, so one request holds a limited number of them. */
 const IDS_PER_REQUEST = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface DeviceFacts {
+  /** The display name with the hostname beside it, else the hostname. */
   name: string | null;
   /** `devices.status`, as it was when the names were read. */
   status: string | null;
+  /** The request answered and left the device out: it was removed, or is not this person's to see. */
+  left?: true;
+  /** The number of the request (`nextDeviceRead`), to compare with the device's own read. */
+  asked: number;
 }
 
 async function readFacts(ids: string[], orgId: string | null): Promise<Map<string, DeviceFacts>> {
   const facts = new Map<string, DeviceFacts>();
+  const asked = nextDeviceRead();
   const response = await fetchWithAuth(`/devices/options?limit=1&includeIds=${ids.join(',')}`, {
     orgIdOverride: orgId,
   });
@@ -21,16 +28,17 @@ async function readFacts(ids: string[], orgId: string | null): Promise<Map<strin
   const rows: unknown = (await response.json())?.data;
   if (!Array.isArray(rows)) throw new Error('unexpected answer');
   for (const row of rows as Array<{ id: string; hostname?: string | null; displayName?: string | null; status?: string | null }>) {
-    facts.set(row.id, { name: deviceDisplayLabel(row.displayName, row.hostname) || null, status: row.status ?? null });
+    facts.set(row.id, { name: deviceLabelWithHostname(row.displayName, row.hostname) || null, status: row.status ?? null, asked });
   }
+  for (const id of ids) if (!facts.has(id)) facts.set(id, { name: null, status: null, left: true, asked });
   return facts;
 }
 
 /**
  * The names and states of devices an incident answer knows only by id. An id is asked for
  * once, and again with the next read when its lookup failed. `undefined`: not
- * answered yet. `null`: nothing to be had (the lookup failed, or it left the
- * device out).
+ * answered yet. `null`: the lookup failed. A device that it left out has `left`,
+ * and keeps the name it had.
  *
  * `orgId`: the organization that holds the devices, whichever one is selected;
  * `null` asks in every organization the caller can see.
@@ -62,7 +70,10 @@ export function useDeviceFacts(
       setFacts((current) => {
         if (turn !== turnRef.current.turn) return current;
         const next = new Map(current);
-        batch.forEach((id) => next.set(id, found.get(id) ?? null));
+        batch.forEach((id) => {
+          const answer = found.get(id) ?? null;
+          next.set(id, answer?.left ? { ...answer, name: current.get(id)?.name ?? null } : answer);
+        });
         return next;
       });
     // The endpoint refuses a whole request for one malformed id.

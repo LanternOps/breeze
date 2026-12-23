@@ -127,6 +127,17 @@ describe('AttachArtifactToTicket', () => {
     }]);
   });
 
+  it('opens empty after Cancel', async () => {
+    const view = await form();
+    fireEvent.click(view.getByTestId('attach-artifact-cancel-a1'));
+    fireEvent.click(view.getByTestId('attach-artifact-open-a1'));
+    expect(view.queryByTestId('attach-artifact-ticket-a1-picked')).toBeNull();
+    expect(view.getByTestId('attach-artifact-ticket-a1-search')).toHaveValue('');
+    view.submit();
+    expect(view.getByRole('alert')).toBeInTheDocument();
+    expect(writes()).toEqual([]);
+  });
+
   it('fails visibly if staging succeeds without a usable attachment id', async () => {
     answers = [response({ data: {} })];
     (await form()).submit();

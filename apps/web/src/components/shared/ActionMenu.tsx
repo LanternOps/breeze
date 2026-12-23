@@ -49,6 +49,8 @@ export interface ActionMenuProps {
   trigger?: ReactNode;
   /** Open from the start: the press that asked for the menu came before its items were known. */
   defaultOpen?: boolean;
+  /** Told of every opening and closing, but not of `defaultOpen`. */
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -77,7 +79,10 @@ export interface ActionMenuProps {
  */
 const MENU_GAP_PX = 4;
 
-export function ActionMenu({ label, items, testId, triggerClassName, triggerTabIndex, trigger, defaultOpen = false }: ActionMenuProps) {
+/** Closes the menu that is open. A press without a mouse button (a screen reader, a script) reaches no other menu. */
+let closeOpenMenu: (() => void) | null = null;
+
+export function ActionMenu({ label, items, testId, triggerClassName, triggerTabIndex, trigger, defaultOpen = false, onOpenChange }: ActionMenuProps) {
   const [open, setOpen] = useState(defaultOpen);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -90,6 +95,23 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
 
   const close = useCallback(() => setOpen(false), []);
   const { listRef, onKeyDown: onMenuKeyDown } = useMenuKeyboard(open, close);
+
+  const report = useRef(onOpenChange);
+  report.current = onOpenChange;
+  const reported = useRef(open);
+  useEffect(() => {
+    if (reported.current === open) return;
+    reported.current = open;
+    report.current?.(open);
+  }, [open]);
+
+  // One menu at a time.
+  useEffect(() => {
+    if (!open) return;
+    closeOpenMenu?.();
+    closeOpenMenu = close;
+    return () => { if (closeOpenMenu === close) closeOpenMenu = null; };
+  }, [open, close]);
 
   useEffect(() => {
     if (!open) return;

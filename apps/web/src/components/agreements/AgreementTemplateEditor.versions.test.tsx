@@ -96,6 +96,13 @@ describe('older versions of an agreement template', () => {
     expect(await screen.findByText('Text of two')).toBeInTheDocument();
   });
 
+  it('takes only its own part of the address away when it is closed', async () => {
+    window.location.hash = '#other=1&version=v1';
+    await editor();
+    fireEvent.click(await screen.findByTestId('template-version-close'));
+    expect(window.location.hash).toBe('#other=1');
+  });
+
   it('says so when the linked version is not one of this template', async () => {
     window.location.hash = '#version=gone';
     await editor();

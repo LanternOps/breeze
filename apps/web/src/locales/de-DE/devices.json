@@ -481,7 +481,7 @@
       },
       "installHomebrew": {
         "title": "Homebrew installieren",
-        "message": "Installiert Homebrew als der aktuell angemeldete Benutzer mit einer fest gepinnten, per Prüfsumme verifizierten Kopie des offiziellen Installationsprogramms. Erfordert eine Konsolensitzung mit Administratorrechten und eine aktive oder kennwortlose sudo-Berechtigung; andernfalls schlägt die Installation fehl und der Fehler wird zurückgemeldet.",
+        "message": "Installiert Homebrew auf {{hostname}} als der aktuell angemeldete Benutzer mit einer fest gepinnten, per Prüfsumme verifizierten Kopie des offiziellen Installationsprogramms. Erfordert eine Konsolensitzung mit Administratorrechten und eine aktive oder kennwortlose sudo-Berechtigung; andernfalls schlägt die Installation fehl und der Fehler wird zurückgemeldet.",
         "confirm": "Homebrew installieren"
       },
       "restartAgent": {
@@ -5728,6 +5728,9 @@
     "notFoundDetail": "Gerät nicht gefunden. Möglicherweise wurde es gelöscht, oder der Link ist veraltet.",
     "remoteToolsPolicy": "Remote-Tools durch Richtlinie deaktiviert",
     "remoteToolsPolicyNamed": "Remote-Tools durch Richtlinie „{{name}}“ deaktiviert",
+    "checkingState": "Der aktuelle Zustand des Geräts wird gelesen…",
+    "notPossibleNow": "Der aktuelle Zustand des Geräts lässt das nicht mehr zu.",
+    "notStarted": "{{action}} wurde für {{hostname}} nicht gestartet, weil Sie währenddessen etwas anderes ausgewählt haben.",
     "actionBusy": "Eine andere Aktion wird noch gesendet. Versuchen Sie es gleich noch einmal.",
     "removalPending": "Dieses Gerät wird bereits entfernt. Mit „Rückgängig“ können Sie das stoppen."
   }

@@ -44,6 +44,7 @@ export default function AttachArtifactToTicket({
   const close = () => {
     setOpen(false);
     setAsked(false);
+    setTicket(null);
   };
 
   const submit = async () => {
@@ -86,7 +87,6 @@ export default function AttachArtifactToTicket({
       });
       pending.current.delete(id);
       close();
-      setTicket(null);
     } catch (err) {
       // 401 is handled by the redirect above; any other ActionError has already
       // been toasted by runAction. Anything else is a programming fault and

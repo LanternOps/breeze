@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatTimeAgo } from '@/lib/formatTime';
+import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import ConnectDesktopButton from '../remote/ConnectDesktopButton';
 import DeviceMenu from '../devices/DeviceMenu';
 import type { TicketEndpoint } from './useTicketEndpoint';
@@ -27,7 +28,8 @@ export default function TicketEndpointLine({ deviceId, deviceHostname, endpoint,
   const { t: tDevices } = useTranslation('devices');
   const device = endpoint.state.kind === 'ready' ? endpoint.state.device : null;
   const record = endpoint.state.kind === 'ready' ? endpoint.state.record : undefined;
-  const name = device?.displayName ?? device?.hostname ?? deviceHostname ?? deviceId;
+  const { refreshDevice } = endpoint;
+  const name = deviceLabelWithHostname(device?.displayName, device?.hostname ?? deviceHostname, deviceId);
   const status = device?.status && KNOWN_STATUSES.has(device.status) ? device.status : null;
   const online = status === 'online';
   const lastSeen = device?.lastSeenAt && !Number.isNaN(new Date(device.lastSeenAt).getTime()) ? device.lastSeenAt : null;
@@ -85,8 +87,8 @@ export default function TicketEndpointLine({ deviceId, deviceHostname, endpoint,
           noDefaultTool={device.noDefaultRemoteTool}
         />
       )}
-      {record && endpoint.refreshDevice && (
-        <DeviceMenu key={record.id} device={record} reload={endpoint.refreshDevice} name={name} testId="ticket-endpoint-line-menu" />
+      {record && refreshDevice && (
+        <DeviceMenu key={record.id} device={record} reload={() => refreshDevice()} look={() => refreshDevice('look')} name={name} testId="ticket-endpoint-line-menu" />
       )}
     </div>
   );

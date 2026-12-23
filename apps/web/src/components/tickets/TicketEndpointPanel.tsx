@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { usePermissions } from '../../lib/permissions';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import ConnectDesktopButton from '../remote/ConnectDesktopButton';
 import { formatIdle } from '../devices/DeviceUserIdleStat';
 import DeviceMenu from '../devices/DeviceMenu';
@@ -83,7 +84,7 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
   }
 
   const device = state.kind === 'ready' ? state.device : null;
-  const hostname = device?.displayName ?? device?.hostname ?? deviceHostname ?? deviceId;
+  const name = deviceLabelWithHostname(device?.displayName, device?.hostname ?? deviceHostname, deviceId);
   const live = canReadDevice && state.kind !== 'denied';
   const status = device?.status && KNOWN_STATUSES.has(device.status) ? device.status : device ? 'unknown' : null;
   const online = status === 'online';
@@ -103,9 +104,9 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
         href={`/devices/${deviceId}`}
         className="line-clamp-2 break-words text-sm font-medium text-foreground underline-offset-4 hover:underline"
         data-testid="ticket-workbench-device-link"
-        title={hostname}
+        title={name}
       >
-        {hostname}
+        {name}
       </a>
       {linkTrust && onConfirmDevice && (
         <TicketDeviceLinkTrust ticket={linkTrust} readOnly={readOnly} onConfirm={onConfirmDevice} />
@@ -141,7 +142,7 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
             />
           )}
           {record && refreshDevice && (
-            <DeviceMenu key={record.id} device={record} reload={refreshDevice} name={hostname} testId="ticket-device-menu" />
+            <DeviceMenu key={record.id} device={record} reload={() => refreshDevice()} look={() => refreshDevice('look')} name={name} testId="ticket-device-menu" />
           )}
           </div>
         </div>

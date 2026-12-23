@@ -481,7 +481,7 @@
       },
       "installHomebrew": {
         "title": "Instalar o Homebrew",
-        "message": "Instala o Homebrew como o usuário conectado no momento, usando uma cópia fixada e verificada por checksum do instalador oficial. Requer uma sessão de console com privilégios de administrador e uma credencial sudo ativa ou sem senha; caso contrário, a instalação falha e o erro é informado de volta.",
+        "message": "Instala o Homebrew em {{hostname}} como o usuário conectado no momento, usando uma cópia fixada e verificada por checksum do instalador oficial. Requer uma sessão de console com privilégios de administrador e uma credencial sudo ativa ou sem senha; caso contrário, a instalação falha e o erro é informado de volta.",
         "confirm": "Instalar o Homebrew"
       },
       "restartAgent": {
@@ -5728,6 +5728,9 @@
     "notFoundDetail": "Dispositivo não encontrado. Ele pode ter sido excluído ou o link está desatualizado.",
     "remoteToolsPolicy": "Ferramentas remotas desativadas por uma política",
     "remoteToolsPolicyNamed": "Ferramentas remotas desativadas pela política \"{{name}}\"",
+    "checkingState": "Lendo o estado atual do dispositivo…",
+    "notPossibleNow": "O estado atual do dispositivo não permite mais esta ação.",
+    "notStarted": "{{action}} não foi iniciado em {{hostname}} porque você passou para outra coisa enquanto o estado era lido.",
     "actionBusy": "Outra ação ainda está sendo enviada. Tente novamente em instantes.",
     "removalPending": "Este dispositivo já está sendo removido. Use \"Desfazer\" para interromper."
   }

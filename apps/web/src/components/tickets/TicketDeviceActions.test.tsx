@@ -124,7 +124,8 @@ describe('the device of a ticket', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /reboot/i }));
     await waitFor(() => expect(calls('POST')).toEqual([['/devices/dev-1/commands', { type: 'reboot' }]]));
     await waitFor(() => expect(screen.getByTestId('ticket-endpoint-status')).toHaveTextContent('Offline'));
-    expect(reads('/devices/dev-1')).toBe(2);
+    // At the start, when the menu opened, and after the action.
+    expect(reads('/devices/dev-1')).toBe(3);
   });
 
   it('offers no command without its permission', async () => {
@@ -134,6 +135,13 @@ describe('the device of a ticket', () => {
     expect(ids).not.toContain('reboot');
     expect(ids).not.toContain('isolation');
     expect(ids).not.toContain('refresh-inventory');
+  });
+
+  it('has no menu for somebody who may do nothing with it', async () => {
+    for (const p of ['devices:execute', 'devices:write', 'devices:delete', 'devices:recover_agent', 'scripts:execute', 'remote:access', 'endpoint_messages:send', 'tickets:write', 'organizations:write', 'software:write', 'software:execute']) denied.add(p);
+    await show();
+    expect(screen.queryByTestId('ticket-device-menu')).toBeNull();
+    expect(screen.queryByTestId('ticket-endpoint-line-menu')).toBeNull();
   });
 
   it('stays on the ticket after a removal', async () => {
@@ -146,19 +154,18 @@ describe('the device of a ticket', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
     } finally { vi.useRealTimers(); }
     expect(calls('DELETE')).toHaveLength(1);
-    await waitFor(() => expect(reads('/devices/dev-1')).toBe(2));
+    await waitFor(() => expect(reads('/devices/dev-1')).toBe(3));
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
   it('keeps the newest answer about the device', async () => {
-    answers['POST /devices/dev-1/commands'] = () => ({ data: { id: 'c1' }, delivery: 'delivered' });
     await show();
     const late: Array<(v: unknown) => void> = [];
     answers['GET /devices/dev-1'] = () => new Promise((resolve) => { late.push(resolve); });
-    for (const n of [1, 2]) {
-      pick(await openMenu(), 'refresh-inventory');
-      await waitFor(() => expect(late).toHaveLength(n));
-    }
+    fireEvent.keyDown(await openMenu(), { key: 'Escape' });
+    await waitFor(() => expect(late).toHaveLength(1));
+    await openMenu();
+    await waitFor(() => expect(late).toHaveLength(2));
     await act(async () => { late[1]!({ ...DEVICE, status: 'maintenance' }); });
     expect(screen.getByTestId('ticket-endpoint-status')).toHaveTextContent('Maintenance');
     await act(async () => { late[0]!({ ...DEVICE, status: 'offline' }); });
@@ -182,6 +189,161 @@ describe('the device of a ticket', () => {
   it('has the same menu beside the narrow line', async () => {
     await show();
     expect(actionIds(await openMenu('ticket-endpoint-line-menu'))).toContain('reboot');
+  });
+});
+
+describe('the device as it is now', () => {
+  const held = () => {
+    let give!: (value: unknown) => void;
+    answers['GET /devices/dev-1'] = () => new Promise((resolve) => { give = resolve; });
+    return (value: unknown) => act(async () => { give(value); });
+  };
+  const item = (menu: HTMLElement, id: string) => menu.querySelector(`[data-device-action="${id}"]`);
+  const MENUS = ['ticket-device-menu', 'ticket-endpoint-line-menu'];
+
+  it.each(MENUS)('is read again when %s opens, and an action it does not allow is off', async (testId) => {
+    await show();
+    const give = held();
+    const menu = await openMenu(testId);
+    await waitFor(() => expect(reads('/devices/dev-1')).toBe(2));
+    expect(screen.getByTestId('ticket-endpoint-status')).toHaveTextContent('Online');
+    expect(item(menu, 'shutdown')).not.toHaveAttribute('aria-disabled');
+    await give({ ...DEVICE, status: 'offline' });
+    expect(item(menu, 'shutdown')).toHaveAttribute('aria-disabled', 'true');
+    expect(item(menu, 'shutdown')).toHaveTextContent(/offline/i);
+    expect(screen.getByTestId('ticket-endpoint-status')).toHaveTextContent('Offline');
+  });
+
+  it.each([['shutdown', /shut ?down/i], ['reboot', /reboot/i]])('says in the question that %s is not possible any more', async (id, button) => {
+    await show();
+    const give = held();
+    pick(await openMenu(), id);
+    const dialog = await screen.findByRole('dialog');
+    const confirm = () => within(dialog).getByRole('button', { name: button });
+    expect(confirm()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(confirm());
+    await give({ ...DEVICE, status: 'offline' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/offline/i);
+    expect(confirm()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(confirm());
+    expect(calls('POST')).toEqual([]);
+  });
+
+  it('asks the question as before when the state allows it', async () => {
+    answers['POST /devices/dev-1/commands'] = () => ({ data: { id: 'c1' }, delivery: 'delivered' });
+    await show();
+    const give = held();
+    pick(await openMenu(), 'shutdown');
+    const dialog = await screen.findByRole('dialog');
+    await give(DEVICE);
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: /shut ?down/i }));
+    await waitFor(() => expect(calls('POST')).toEqual([['/devices/dev-1/commands', { type: 'shutdown' }]]));
+  });
+
+  it('takes Remove back when the device was removed meanwhile', async () => {
+    await show();
+    const give = held();
+    pick(await openMenu(), 'decommission');
+    await give({ ...DEVICE, status: 'decommissioned' });
+    expect(screen.getByTestId('device-actions-remove-confirm')).toHaveAttribute('aria-disabled', 'true');
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('takes Force reboot back when the device went offline meanwhile', async () => {
+    await show();
+    const give = held();
+    pick(await openMenu(), 'force-reboot');
+    fireEvent.change(await screen.findByTestId('force-reboot-hostname'), { target: { value: 'ws-01' } });
+    expect(screen.getByTestId('force-reboot-confirm')).toBeDisabled();
+    await give({ ...DEVICE, status: 'offline' });
+    expect(screen.getByTestId('force-reboot-confirm')).toBeDisabled();
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent(/offline/i);
+  });
+
+  it('sends an action without a question only when the new state allows it', async () => {
+    answers['POST /devices/dev-1/commands'] = () => ({ data: { id: 'c1' }, delivery: 'delivered' });
+    await show();
+    let give = held();
+    pick(await openMenu(), 'refresh-inventory');
+    expect(calls('POST')).toEqual([]);
+    await give({ ...DEVICE, status: 'offline' });
+    expect(calls('POST')).toEqual([]);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/offline/i) }));
+    give = held();
+    fireEvent.click(screen.getByTestId('ticket-device-menu'));
+    await give(DEVICE);
+    pick(await screen.findByRole('menu'), 'refresh-inventory');
+    await waitFor(() => expect(calls('POST')).toEqual([['/devices/dev-1/commands', { type: 'refresh_inventory' }]]));
+  });
+
+  it('opens no dialog over what the person turned to meanwhile', async () => {
+    await show();
+    const give = held();
+    pick(await openMenu(), 'run-script');
+    fireEvent.mouseDown(screen.getByTestId('ticket-workbench-device-link'), { detail: 1 });
+    await give(DEVICE);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+  });
+
+  it('keeps the panel and says so when the read fails', async () => {
+    await show();
+    answers['GET /devices/dev-1'] = () => Response.json({ error: 'down' }, { status: 500 });
+    const menu = await openMenu();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Front desk (ws-01)') })));
+    expect(screen.getByTestId('ticket-endpoint-status')).toHaveTextContent('Online');
+    expect(screen.queryByTestId('ticket-endpoint-failed')).toBeNull();
+    pick(menu, 'shutdown');
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: /shut ?down/i })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('is named with its hostname in the panel, the line, the menus and the questions', async () => {
+    answers['GET /devices/dev-1'] = () => ({ ...DEVICE, osType: 'macos' });
+    await show();
+    expect(screen.getByTestId('ticket-workbench-device-link')).toHaveTextContent('Front desk (ws-01)');
+    expect(screen.getByTestId('ticket-endpoint-line-open')).toHaveTextContent('Front desk (ws-01)');
+    for (const testId of MENUS) expect(screen.getByTestId(testId)).toHaveAccessibleName(/Front desk \(ws-01\)/);
+    for (const id of ['reboot', 'shutdown', 'force-reboot', 'clear-sessions', 'restart-agent', 'install-homebrew', 'decommission', 'maintenance-on', 'run-script']) {
+      pick(await openMenu(), id);
+      expect(await screen.findByRole('dialog'), id).toHaveTextContent('Front desk (ws-01)');
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+  });
+
+  it('runs scripts of its own organization', async () => {
+    await show();
+    pick(await openMenu(), 'run-script');
+    await waitFor(() => expect(calls('GET').some(([url]) => String(url).startsWith('/scripts'))).toBe(true));
+    const url = String(calls('GET').find(([u]) => String(u).startsWith('/scripts'))![0]);
+    expect(new URL(url, 'http://x').searchParams.get('orgId')).toBe('org-1');
+  });
+
+  it('is read again after a force reboot and after an isolation', async () => {
+    answers['POST /devices/dev-1/force-reboot'] = () => ({ success: true, data: { id: 'c1' } });
+    answers['GET /devices/dev-1/network-isolation'] = () => ({ episodes: [], startEligibility: { allowed: true } });
+    answers['POST /devices/dev-1/network-isolation'] = () => ({ data: { id: 'i1' } });
+    await show();
+    pick(await openMenu(), 'force-reboot');
+    await waitFor(() => expect(reads('/devices/dev-1')).toBe(2));
+    fireEvent.change(await screen.findByTestId('force-reboot-hostname'), { target: { value: 'ws-01' } });
+    await waitFor(() => expect(screen.getByTestId('force-reboot-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('force-reboot-confirm'));
+    await waitFor(() => expect(calls('POST')).toHaveLength(1));
+    await waitFor(() => expect(reads('/devices/dev-1')).toBe(3));
+
+    const menu = await openMenu();
+    await waitFor(() => expect(item(menu, 'isolation')).not.toHaveAttribute('aria-disabled'));
+    await waitFor(() => expect(reads('/devices/dev-1')).toBe(4));
+    pick(menu, 'isolation');
+    const form = await screen.findByTestId('isolation-dialog');
+    expect(form).toHaveTextContent('Front desk (ws-01)');
+    fireEvent.change(within(form).getByTestId('isolation-reason'), { target: { value: 'Malware' } });
+    fireEvent.change(within(form).getByTestId('isolation-incident-title'), { target: { value: 'Malware' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(calls('POST')).toHaveLength(2));
+    await waitFor(() => expect(reads('/devices/dev-1')).toBe(5));
   });
 });
 
@@ -252,6 +414,45 @@ describe('the alerts of a ticket', () => {
     fireEvent.click(await screen.findByTestId('ticket-alert-ack-a1'));
     await waitFor(() => expect(screen.getByTestId('ticket-alert-a1')).toHaveTextContent('Acknowledged'));
     await waitFor(() => expect(reads('/tickets/t-a')).toBe(2));
+  });
+
+  // The ticket before stays drawn until the next one is read.
+  it('hands the next ticket nothing when an acknowledge answers while it is read', async () => {
+    const ticket = (id: string, alert: string) => ({ data: {
+      id, internalNumber: id, subject: id, status: 'open', priority: 'normal', source: 'portal', orgId: 'org-1', orgName: 'Acme', deviceId: null, deviceHostname: null,
+      assignedTo: null, tags: [], createdAt: '2026-06-01T10:00:00Z', updatedAt: '2026-06-01T10:00:00Z', comments: [], alertLinks: [link(alert)],
+    } });
+    let accept!: (v: unknown) => void;
+    let giveB!: (v: unknown) => void;
+    answers['GET /tickets/t-a'] = () => ticket('t-a', 'a1');
+    answers['GET /tickets/t-b'] = () => new Promise((resolve) => { giveB = resolve; });
+    answers['POST /alerts/a1/acknowledge'] = () => new Promise((resolve) => { accept = resolve; });
+    const onTicketPatched = vi.fn();
+    const { rerender } = render(<TicketWorkbench ticketId="t-a" onTicketPatched={onTicketPatched} />);
+    fireEvent.click(await screen.findByTestId('ticket-alert-ack-a1'));
+    await waitFor(() => expect(accept).toBeDefined());
+    rerender(<TicketWorkbench ticketId="t-b" onTicketPatched={onTicketPatched} />);
+    await waitFor(() => expect(giveB).toBeDefined());
+    await act(async () => { accept({ id: 'a1', status: 'acknowledged' }); });
+    expect(onTicketPatched).not.toHaveBeenCalled();
+    expect(reads('/tickets/t-b')).toBe(1);
+    await act(async () => { giveB(ticket('t-b', 'b1')); });
+    expect(await screen.findByTestId('ticket-alert-b1')).toHaveTextContent('Active');
+    expect(screen.queryByTestId('ticket-alert-a1')).toBeNull();
+  });
+
+  it('changes only the linked alert that was acknowledged', async () => {
+    answers['POST /alerts/a1/acknowledge'] = () => ({ id: 'a1', status: 'acknowledged' });
+    await show([link('a1'), link('a2'), link('a3', { alertStatus: 'resolved' })] as never);
+    fireEvent.click(screen.getByTestId('ticket-alert-ack-a1'));
+    await waitFor(() => expect(screen.getByTestId('ticket-alert-a1')).toHaveTextContent('Acknowledged'));
+    expect(screen.getByTestId('ticket-alert-status-a2')).toHaveTextContent('Active');
+    expect(screen.getByTestId('ticket-alert-status-a3')).toHaveTextContent('Resolved');
+  });
+
+  it.each(['suppressed', 'dismissed', 'resolved'])('offers nothing for a %s alert', async (alertStatus) => {
+    await show([link('a2', { alertStatus })] as never);
+    expect(within(screen.getByTestId('ticket-alert-a2')).queryByRole('button')).toBeNull();
   });
 
   it('resolves through the dialog of the alerts list', async () => {

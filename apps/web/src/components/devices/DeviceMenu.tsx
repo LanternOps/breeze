@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
@@ -7,8 +7,9 @@ import { showToast } from "../shared/Toast";
 import { loadErrorFromThrown, readBody } from "../shared/states";
 import DeviceActions, { useMayActOnDevices } from "./DeviceActions";
 import type { Device } from "./deviceTypes";
-import { toRecordDevice } from "./deviceRecordRead";
+import { nextDeviceRead, toRecordDevice } from "./deviceRecordRead";
 import type { DeviceRegistryActionId } from "./list/deviceActions";
+import { watchForNextStep, type NextStepWatch } from "./nextStep";
 import { useDeviceRecordActions } from "./useDeviceRecordActions";
 
 /**
@@ -32,13 +33,16 @@ interface MenuProps {
 /**
  * The menu of the device record for a device that a ticket or an incident
  * shows: the same registry, questions and requests. After an action the host
- * reads the device again.
+ * reads the device again, and also (`look`) each time the menu opens: the page
+ * may have been open for hours. What is known stays on screen meanwhile.
  */
-export default function DeviceMenu({ device, reload, name, testId, leaveOut, defaultOpen, onOpenChange }: MenuProps & {
+export default function DeviceMenu({ device, reload, look, name, testId, leaveOut, defaultOpen }: MenuProps & {
   device: Device;
   reload: () => unknown;
+  /** Settles once its answer is on screen, or could not be had. */
+  look: () => Promise<unknown>;
+  /** Its device has just been read. */
   defaultOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
 }): JSX.Element {
   const { t } = useTranslation("common");
   const { handleAction, dialogs } = useDeviceRecordActions({
@@ -48,6 +52,13 @@ export default function DeviceMenu({ device, reload, name, testId, leaveOut, def
     onRemoved: () => void reload(),
     onActed: () => void reload(),
   });
+  const [checking, setChecking] = useState(false);
+  const newestLook = useRef(0);
+  const lookAgain = () => {
+    const turn = ++newestLook.current;
+    setChecking(true);
+    void look().finally(() => { if (turn === newestLook.current) setChecking(false); });
+  };
   return (
     <>
       <DeviceActions
@@ -60,7 +71,8 @@ export default function DeviceMenu({ device, reload, name, testId, leaveOut, def
           triggerClassName: TRIGGER,
           leaveOut: leaveOut ? [...NEEDS_THE_RECORD, ...leaveOut] : NEEDS_THE_RECORD,
           defaultOpen,
-          onOpenChange,
+          checking,
+          onOpenChange: (open) => { if (open) lookAgain(); },
         }}
       />
       {dialogs}
@@ -70,13 +82,15 @@ export default function DeviceMenu({ device, reload, name, testId, leaveOut, def
 
 /**
  * The same menu in a list that knows its devices by name only: the device is
- * read when somebody opens its menu, and again after an action. `onRead` hands
- * every answer to the row; `null` means that the device is no longer there.
+ * read when somebody opens its menu, and again after an action. It opens when
+ * the answer comes, unless the person went on to something else: then it is
+ * only ready. `onRead` hands every answer to the row, with the number of its
+ * request; `null` means that the device is no longer there.
  * A person who may run none of its actions gets no menu.
  */
 export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
   deviceId: string;
-  onRead: (device: Device | null) => void;
+  onRead: (device: Device | null, asked: number) => void;
 }): JSX.Element | null {
   const { t } = useTranslation(["common", "remote", "devices"]);
   const mayAct = useMayActOnDevices(menu.leaveOut ? [...NEEDS_THE_RECORD, ...menu.leaveOut] : NEEDS_THE_RECORD);
@@ -84,18 +98,36 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
   const [opening, setOpening] = useState(false);
   // Only the newest read may land, and none after the row is gone.
   const newest = useRef(0);
-  useEffect(() => () => { newest.current += 1; }, []);
+  const press = useRef<NextStepWatch | null>(null);
+  useEffect(() => () => {
+    newest.current += 1;
+    press.current?.stop();
+  }, []);
+  const [openNow, setOpenNow] = useState(false);
+  // The button is drawn anew once the device is known: it keeps the focus it had.
+  const place = useRef<HTMLDivElement>(null);
+  const hadFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (device && hadFocus.current) place.current?.querySelector("button")?.focus();
+    hadFocus.current = false;
+  }, [device]);
   const report = useRef(onRead);
   report.current = onRead;
 
   const read = useCallback(async (first: boolean) => {
     const turn = ++newest.current;
     if (first) setOpening(true);
+    const asked = nextDeviceRead();
     try {
       const answer = toRecordDevice(await readBody(await fetchWithAuth(`/devices/${deviceId}`)));
       if (turn !== newest.current) return;
+      if (first) {
+        const wentOn = press.current?.wentOn() ?? false;
+        setOpenNow(!wentOn);
+        hadFocus.current = wentOn && Boolean(place.current?.contains(document.activeElement));
+      }
       setDevice(answer);
-      report.current(answer);
+      report.current(answer, asked);
     } catch (err) {
       if (turn !== newest.current) return;
       const failure = loadErrorFromThrown(err);
@@ -103,7 +135,7 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
       if (!failure) return;
       if (!first && failure.kind === "notFound") {
         setDevice(null);
-        report.current(null);
+        report.current(null, asked);
         return;
       }
       console.error("[DeviceMenu] the device could not be read", deviceId, err);
@@ -112,37 +144,40 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
         message: t("remote:sessionHistory.connectAgain.readFailed", { device: menu.name }),
       });
     } finally {
+      if (first) press.current?.stop();
       if (turn === newest.current) setOpening(false);
     }
   }, [deviceId, menu.name, t]);
 
   if (device) {
     return (
-      <DeviceMenu
-        {...menu}
-        device={device}
-        reload={() => read(false)}
-        defaultOpen
-        // Opened again later, the state it was read in may have passed.
-        onOpenChange={(open) => { if (open) void read(false); }}
-      />
+      <div ref={place} className="contents">
+        <DeviceMenu {...menu} device={device} reload={() => read(false)} look={() => read(false)} defaultOpen={openNow} />
+      </div>
     );
   }
   if (!mayAct) return null;
   const label = t("common:list.row.menuLabel", { name: menu.name });
   return (
-    <button
-      type="button"
-      className={TRIGGER}
-      aria-haspopup="menu"
-      aria-expanded={false}
-      aria-label={label}
-      aria-busy={opening || undefined}
-      title={label}
-      data-testid={menu.testId}
-      onClick={() => { if (!opening) void read(true); }}
-    >
-      <MoreHorizontal className={opening ? "h-4 w-4 animate-pulse" : "h-4 w-4"} aria-hidden="true" />
-    </button>
+    <div ref={place} className="contents">
+      <button
+        type="button"
+        className={TRIGGER}
+        aria-haspopup="menu"
+        aria-expanded={false}
+        aria-label={label}
+        aria-busy={opening || undefined}
+        title={label}
+        data-testid={menu.testId}
+        onClick={(event) => {
+          // Pressed again after something else: it is wanted again. One read answers both.
+          press.current?.stop();
+          press.current = watchForNextStep(event.currentTarget);
+          if (!opening) void read(true);
+        }}
+      >
+        <MoreHorizontal className={opening ? "h-4 w-4 animate-pulse" : "h-4 w-4"} aria-hidden="true" />
+      </button>
+    </div>
   );
 }

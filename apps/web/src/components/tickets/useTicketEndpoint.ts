@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { asList } from '@/lib/asList';
+import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import type { Device } from '../devices/deviceTypes';
 import { toRecordDevice } from '../devices/deviceRecordRead';
 import { showToast } from '../shared/Toast';
@@ -44,8 +45,8 @@ export interface TicketEndpoint {
   /** null until read; `value` null = nobody signed in. */
   session: { value: ActiveSession | null; failed: boolean } | null;
   alerts: ActiveAlert[] | 'failed' | null;
-  /** Reads the device again, in place. */
-  refreshDevice?: () => Promise<void>;
+  /** Reads the device again, in place: after an action, or (`look`) because its state is needed now. */
+  refreshDevice?: (why?: 'look') => Promise<void>;
   /** Reads the active alerts again, in place. */
   refreshAlerts?: () => Promise<void>;
   /** Shows the status an alert was given here until the next read. */
@@ -89,7 +90,7 @@ function toDevice(raw: Record<string, unknown>): EndpointDevice | null {
  * device id would otherwise still paint the previous ticket's device.
  */
 export function useTicketEndpoint(deviceId: string | null, enabled: boolean): TicketEndpoint {
-  const { t } = useTranslation('devices');
+  const { t } = useTranslation(['devices', 'remote']);
   const [device, setDevice] = useState<{ forId: string; state: DeviceState } | null>(null);
   const [session, setSession] = useState<{ forId: string; value: { value: ActiveSession | null; failed: boolean } } | null>(null);
   const [alerts, setAlerts] = useState<{ forId: string; value: ActiveAlert[] | 'failed' } | null>(null);
@@ -102,14 +103,21 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
   shownId.current = deviceId;
   const alertsTurn = useRef(0);
 
-  const readDevice = useCallback(async (again: boolean) => {
+  // What the device was called when it was last read, for a message about it.
+  const nameRef = useRef('');
+  const readDevice = useCallback(async (again: false | 'acted' | 'look') => {
     if (!deviceId || !enabled || shownId.current !== deviceId) return;
     const turn = ++deviceTurn.current;
     const settle = (next: DeviceState) => { if (turn === deviceTurn.current) setDevice({ forId: deviceId, state: next }); };
     // The state on screen was true a moment ago: it stays, and the person is told.
     const fail = () => {
       if (!again) settle({ kind: 'failed' });
-      else if (turn === deviceTurn.current) showToast({ type: 'warning', message: t('deviceDetailPage.refreshAfterEditFailed') });
+      else if (turn === deviceTurn.current) showToast({
+        type: 'warning',
+        message: again === 'look'
+          ? t('remote:sessionHistory.connectAgain.readFailed', { device: nameRef.current })
+          : t('devices:deviceDetailPage.refreshAfterEditFailed'),
+      });
     };
     try {
       const res = await fetchWithAuth(`/devices/${deviceId}`);
@@ -118,6 +126,7 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
       if (!res.ok) { fail(); return; }
       const raw = (await res.json()) as Record<string, unknown>;
       const read = toDevice(raw);
+      if (read && turn === deviceTurn.current) nameRef.current = deviceLabelWithHostname(read.displayName, read.hostname, read.id);
       if (read) settle({ kind: 'ready', device: read, record: toRecordDevice(raw) });
       else fail();
     } catch {
@@ -192,7 +201,7 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
     state,
     session: readyId && session?.forId === readyId ? session.value : null,
     alerts: readyId && alerts?.forId === readyId ? alerts.value : null,
-    refreshDevice: useCallback(() => readDevice(true), [readDevice]),
+    refreshDevice: useCallback((why?: 'look') => readDevice(why ?? 'acted'), [readDevice]),
     refreshAlerts: readAlerts,
     patchAlert,
   };

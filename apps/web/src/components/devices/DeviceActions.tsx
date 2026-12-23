@@ -34,6 +34,8 @@ import { isInMaintenance } from "../../lib/maintenanceResource";
 import { useCanMoveDeviceOrg } from "@/lib/moveOrgCapability";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { deviceLabelWithHostname } from "@/lib/deviceDisplayLabel";
+import { watchForNextStep, type NextStepWatch } from "./nextStep";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
@@ -118,6 +120,17 @@ const PAGE_ACTIONS: Partial<Record<DeviceRegistryActionId, string>> = {
   "reboot-safe-mode": "reboot_safe_mode",
   "refresh-inventory": "refresh",
 };
+/** The menu entry behind a question asked here, where its name differs. */
+const ASKED_ENTRY: Partial<Record<ModalType, DeviceRegistryActionId>> = {
+  reboot_safe_mode: "reboot-safe-mode",
+  maintenance: "maintenance-off",
+};
+/** Actions whose question is asked here and waits for the device's state itself. */
+const ASKS_HERE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceRegistryActionId>([
+  "reboot", "reboot-safe-mode", "shutdown", "maintenance-off", "decommission", "clear-sessions", "install-homebrew",
+  "restart-agent", "force-reboot",
+]);
+
 const RECORD_HANDLERS = {
   ...DEVICE_MENU_HANDLERS,
   ...Object.fromEntries(DEVICE_RECORD_ONLY_ACTION_IDS.map((id) => [id, async () => {}])),
@@ -182,6 +195,8 @@ export interface DeviceMenuOnly {
   /** Entries that need the record's own page, or that the place offers beside the menu. */
   leaveOut?: readonly DeviceRegistryActionId[];
   defaultOpen?: boolean;
+  /** The device is being read again: nothing is sent before its state is known. */
+  checking?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
 
@@ -214,31 +229,26 @@ function getModalConfig(
   device: Device,
   t: DeviceTranslation,
 ): ModalConfigEntry {
+  const hostname = deviceLabelWithHostname(device.displayName, device.hostname);
   switch (type) {
     case "reboot":
       return {
         title: t("deviceActions.confirm.reboot.title"),
-        message: t("deviceActions.confirm.reboot.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.reboot.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.reboot.confirm"),
         variant: "warning",
       };
     case "reboot_safe_mode":
       return {
         title: t("deviceActions.confirm.rebootSafeMode.title"),
-        message: t("deviceActions.confirm.rebootSafeMode.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.rebootSafeMode.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.rebootSafeMode.confirm"),
         variant: "warning",
       };
     case "shutdown":
       return {
         title: t("deviceActions.confirm.shutdown.title"),
-        message: t("deviceActions.confirm.shutdown.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.shutdown.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.shutdown.confirm"),
         variant: "destructive",
       };
@@ -252,16 +262,14 @@ function getModalConfig(
     case "maintenance":
       return {
         title: t("deviceActions.confirm.exitMaintenance.title"),
-        message: t("deviceActions.confirm.exitMaintenance.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.exitMaintenance.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.exitMaintenance.confirm"),
         variant: "warning",
       };
     case "install-homebrew":
       return {
         title: t("deviceActions.confirm.installHomebrew.title"),
-        message: t("deviceActions.confirm.installHomebrew.message"),
+        message: t("deviceActions.confirm.installHomebrew.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.installHomebrew.confirm"),
         variant: "warning",
       };
@@ -270,18 +278,14 @@ function getModalConfig(
       // tech knows before confirming whether anything is there to take it.
       return {
         title: t("deviceActions.confirm.restartAgent.title"),
-        message: `${t("deviceActions.confirm.restartAgent.message", {
-          hostname: device.hostname,
-        })} ${watchdogStateSentence(device, t)}`,
+        message: `${t("deviceActions.confirm.restartAgent.message", { hostname })} ${watchdogStateSentence(device, t)}`,
         confirmLabel: t("deviceActions.confirm.restartAgent.confirm"),
         variant: "warning",
       };
     case "clear-sessions":
       return {
         title: t("deviceActions.confirm.clearSessions.title"),
-        message: t("deviceActions.confirm.clearSessions.message", {
-          hostname: device.hostname,
-        }),
+        message: t("deviceActions.confirm.clearSessions.message", { hostname }),
         confirmLabel: t("deviceActions.confirm.clearSessions.confirm"),
         variant: "warning",
       };
@@ -339,7 +343,6 @@ function DeviceRecordActions({
   const onMenuOpenChange = (open: boolean) => {
     setMenuOpen(open);
     if (open) setMenuWanted(true);
-    menuOnly?.onOpenChange?.(open);
   };
   const leftOut = (id: DeviceRegistryActionId) => menuOnly?.leaveOut?.includes(id) ?? false;
   const [modalType, setModalType] = useState<ModalType>("none");
@@ -364,7 +367,7 @@ function DeviceRecordActions({
     remoteAccessPolicy: device.remoteAccessPolicy,
     vendorUpdates: vendorLane && { lane: vendorLane, closed: vendorLaneClosed, observe: vendorObserve },
   };
-  const isolationMenu = useIsolationMenu(device, can("devices", "execute") && !leftOut("isolation"), menuOpen);
+  const isolationMenu = useIsolationMenu(device, can("devices", "execute") && !leftOut("isolation"), menuOpen, onActed);
   const entries = deviceMenuEntries(actions, { ...deviceMenuFacts(device), record: facts }, "record")
     // The server's refusals of Start chat are stated in its dialog; who may start one is this page's to ask (#14316).
     .filter(({ id }) => (id !== START_CHAT_ACTION_ID || canStartChat) && (id !== "reboot-safe-mode" || device.os === "windows"))
@@ -374,6 +377,23 @@ function DeviceRecordActions({
     // See "Left online-only on purpose" above.
     .map((entry) => (POWER_IDS.includes(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry));
   const record = new Map(entries.map((entry) => [entry.id, entry]));
+  const deviceName = deviceLabelWithHostname(device.displayName, device.hostname);
+  const checking = menuOnly?.checking ?? false;
+  /** Why the device's present state does not allow an action, if it does not. */
+  const refusal = (id: DeviceRegistryActionId): string | undefined => {
+    const entry = record.get(id);
+    return entry ? entry.disabledReason : t("deviceRecord.notPossibleNow");
+  };
+  // Beside another record the state may have changed under an open question.
+  const asked: DeviceRegistryActionId | null = forceRebootOpen ? "force-reboot"
+    : modalType === "none" ? null : ASKED_ENTRY[modalType] ?? (modalType as DeviceRegistryActionId);
+  const askedRefusal = menuOnly && asked && !loading ? refusal(asked) : undefined;
+  const askedBlocked = askedRefusal !== undefined || (asked !== null && checking);
+  const askedNote = askedRefusal !== undefined ? (
+    <p role="alert" className="mt-3 text-sm text-warning-ink">{askedRefusal}</p>
+  ) : askedBlocked ? (
+    <p role="status" className="mt-3 text-sm text-muted-foreground">{t("deviceRecord.checkingState")}</p>
+  ) : null;
   // #13116: Run Script is a queued command, gated like the list row menu and
   // grid card: disabled only when the API would refuse it (decommissioned).
   // Not online but queueable means the run waits for the next check-in, and
@@ -439,7 +459,25 @@ function DeviceRecordActions({
     }
   };
 
+  // An action without a question of its own here waits until the device is read.
+  const [waiting, setWaiting] = useState<{ id: DeviceRegistryActionId; label: string; press: NextStepWatch } | null>(null);
+  useEffect(() => () => waiting?.press.stop(), [waiting]);
+  useEffect(() => {
+    if (!waiting || checking) return;
+    const { id, label, press } = waiting;
+    const reason = refusal(id);
+    setWaiting(null);
+    if (reason !== undefined) showToast({ type: "warning", message: `${label}: ${reason}` });
+    else if (press.wentOn()) showToast({ type: "warning", message: t("deviceRecord.notStarted", { action: label, hostname: deviceName }) });
+    else choose(id);
+    // Runs once the read is over, with the entries of that render.
+  }, [waiting, checking]);
+
   const choose = (id: DeviceRegistryActionId) => {
+    if (checking && !ASKS_HERE.has(id)) {
+      setWaiting({ id, label: record.get(id)?.label ?? "", press: watchForNextStep(document.activeElement) });
+      return;
+    }
     // Owned here, not by the page: each dialog collects its own answers and sends the request (#8729, #11065).
     if (id === "force-reboot") setForceRebootOpen(true);
     else if (id === "vendor-updates") setVendorUpdatesOpen(true);
@@ -475,12 +513,14 @@ function DeviceRecordActions({
   const forceRebootDialog = forceRebootOpen && (
     <ForceRebootDialog
       open
-      device={{ id: device.id, hostname: device.hostname, os: device.os }}
+      device={{ id: device.id, hostname: device.hostname, name: deviceName, os: device.os }}
+      blocked={askedBlocked}
+      note={askedNote}
       onClose={() => setForceRebootOpen(false)}
       onCompleted={() => {
         showToast({
           type: "success",
-          message: t("deviceActions.forceRebootQueued", { hostname: device.hostname }),
+          message: t("deviceActions.forceRebootQueued", { hostname: deviceName }),
         });
         onActed?.();
       }}
@@ -490,7 +530,7 @@ function DeviceRecordActions({
   const runVendorUpdatesDialog = vendorUpdatesOpen && vendorLane && (
     <RunVendorUpdatesDialog
       open
-      device={{ id: device.id, hostname: device.hostname }}
+      device={{ id: device.id, hostname: deviceName }}
       lane={vendorLane}
       onClose={() => setVendorUpdatesOpen(false)}
       onCompleted={() => {
@@ -534,12 +574,13 @@ function DeviceRecordActions({
   };
   const powerItems = deviceMenuItems(entries.filter(({ id }) => POWER_IDS.includes(id)), choose);
   const moreMenu = (connect?: ConnectDesktopItem) => (
-    <MenuSlot busy={loading} onOpenChange={onMenuOpenChange}>
+    <MenuSlot busy={loading || waiting !== null} onOpenChange={onMenuOpenChange}>
       <ActionMenu
         // The name of the button is the word on it, which a phone shows.
         label={menuOnly?.label ?? (isPhone ? t("common:labels.actions") : t("deviceActions.moreActions"))}
         testId={menuOnly?.testId ?? "device-actions-menu"}
         defaultOpen={menuOnly?.defaultOpen}
+        onOpenChange={menuOnly?.onOpenChange}
         items={deviceMenuItems(entries.filter(({ id }) => !inHeader(id)), choose, {
           isolation: isolationMenu.item ? { ...isolationMenu.item, onSelect: isolationMenu.item.open } : undefined,
           "connect-desktop": connect && { ...connect, onSelect: connect.start },
@@ -732,10 +773,12 @@ function DeviceRecordActions({
       {modalType === "decommission" ? (
         <RemoveDeviceDialog
           open
-          targets={[{ hostname: device.hostname, status: device.status }]}
+          targets={[{ hostname: deviceName, status: device.status }]}
           onClose={closeModal}
           onConfirm={(choice) => void handleConfirm(choice)}
           isLoading={loading}
+          confirmDisabled={askedBlocked}
+          note={askedNote}
           confirmTestId="device-actions-remove-confirm"
         />
       ) : modalCfg && (
@@ -748,8 +791,9 @@ function DeviceRecordActions({
           confirmLabel={modalCfg.confirmLabel}
           variant={modalCfg.variant}
           isLoading={loading}
+          confirmDisabled={askedBlocked}
         >
-          {restartBitLockerBox}
+          {restartBitLockerBox || askedNote ? <>{restartBitLockerBox}{askedNote}</> : null}
         </ConfirmDialog>
       )}
     </>

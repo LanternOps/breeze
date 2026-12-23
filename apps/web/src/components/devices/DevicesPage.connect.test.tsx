@@ -173,14 +173,34 @@ describe('Connect in a row of the device list', () => {
     expect(JSON.parse(String((calls((p) => p.endsWith('/remote-access-launch'))[0]![1] as RequestInit).body))).toEqual({ providerId: 'rustdesk' });
   });
 
-  it('says in words why no session is possible, and starts none', async () => {
-    device = { ...NO_TOOL, isHeadless: true };
+  // As long as a device that can have a session needs to start one.
+  const settled = () => act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+  it.each([
+    ['has no display', { isHeadless: true }, /no display|headless/i],
+    ['is barred by a policy', { remoteAccessPolicy: { webrtcDesktop: false, vncRelay: false, remoteTools: true, policyName: 'Kiosk' } }, /policy/i],
+  ])('says in words why a device that %s gets no session, and starts none', async (_why, patch, text) => {
+    device = { ...NO_TOOL, ...patch };
     render(list());
     fireEvent.click(await connectOf(1));
     const dialog = within(await screen.findByRole('dialog'));
-    const reason = await dialog.findByText(/no display|headless/i);
+    const reason = await dialog.findByText(text);
     expect(reason).not.toHaveClass('sr-only');
+    await settled();
     expect(sessions()).toEqual([]);
+    expect(calls((path) => path.startsWith('/remote/') || path.endsWith('/remote-access-launch'))).toEqual([]);
+  });
+
+  it('keeps the connection being prepared when another row is pressed', async () => {
+    rows = [summary(1), summary(2)];
+    render(list());
+    const [first, second] = [await connectOf(1), await connectOf(2)];
+    fireEvent.click(first);
+    fireEvent.click(second);
+    await waitFor(() => expect(sessions()).toHaveLength(1));
+    await settled();
+    expect(screen.getByRole('dialog')).toHaveTextContent('pc-1');
+    expect(sessions().map(([, init]) => JSON.parse(String((init as RequestInit).body)).deviceId)).toEqual([id(1)]);
+    expect(calls((path) => path === `/devices/${id(2)}`)).toEqual([]);
   });
 
   it('is disabled with the reason on an offline device', async () => {

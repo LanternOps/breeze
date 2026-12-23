@@ -4,6 +4,17 @@ import { hardwareIdentityOrNull } from "./hardwareIdentity";
 import { pickLanIp } from "./pickLanIp";
 import { hasNoDefaultTool } from "../remote/connectMenuModel";
 
+let reads = 0;
+/**
+ * A number for a request that reads a device's state, taken as it is sent. Of
+ * two answers about one device the one with the higher number is the newer,
+ * whichever came first.
+ */
+export function nextDeviceRead(): number {
+  reads += 1;
+  return reads;
+}
+
 /**
  * The answer of `GET /devices/:id` as the `Device` that the record's actions
  * and dialogs work on. An explicit whitelist: a field left out here is silently

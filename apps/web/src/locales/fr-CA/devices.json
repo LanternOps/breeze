@@ -481,7 +481,7 @@
       },
       "installHomebrew": {
         "title": "Installer Homebrew",
-        "message": "Installe Homebrew sous le compte de l’utilisateur actuellement connecté, à partir d’une copie figée et vérifiée par somme de contrôle de l’installateur officiel. Nécessite une session console avec des droits d’administrateur et une autorisation sudo active ou sans mot de passe; sinon, l’installation échoue et l’erreur est rapportée.",
+        "message": "Installe Homebrew sur {{hostname}} sous le compte de l’utilisateur actuellement connecté, à partir d’une copie figée et vérifiée par somme de contrôle de l’installateur officiel. Nécessite une session console avec des droits d’administrateur et une autorisation sudo active ou sans mot de passe; sinon, l’installation échoue et l’erreur est rapportée.",
         "confirm": "Installer Homebrew"
       },
       "restartAgent": {
@@ -5728,6 +5728,9 @@
     "notFoundDetail": "Appareil introuvable. Il a peut-être été supprimé, ou le lien n’est plus à jour.",
     "remoteToolsPolicy": "Outils à distance désactivés par une politique",
     "remoteToolsPolicyNamed": "Outils à distance désactivés par la politique « {{name}} »",
+    "checkingState": "Lecture de l’état actuel de l’appareil…",
+    "notPossibleNow": "L’état actuel de l’appareil ne le permet plus.",
+    "notStarted": "{{action}} n’a pas été lancé pour {{hostname}}, car vous êtes passé à autre chose pendant la lecture de son état.",
     "actionBusy": "Une autre action est encore en cours d'envoi. Réessayez dans un instant.",
     "removalPending": "Cet appareil est déjà en cours de retrait. Utilisez « Annuler » pour l’arrêter."
   }
