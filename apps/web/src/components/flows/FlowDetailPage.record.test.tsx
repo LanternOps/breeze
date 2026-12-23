@@ -361,6 +361,8 @@ describe('header', () => {
     expect(screen.getByTestId('flow-slug').textContent).toBe('nightly_offline');
     expect(screen.getByTestId('flow-status')).toHaveTextContent('Draft');
     expect(within(screen.getByRole('navigation')).getByRole('link')).toHaveAttribute('href', '/flows');
+    expect(screen.getByTestId('flow-back')).toBe(within(screen.getByRole('navigation')).getByRole('link'));
+    expect(within(screen.getByTestId('flow-tabs')).getAllByRole('tab')).not.toHaveLength(0);
   });
 
   it('a partner-wide flow shows its badge and no organization', async () => {
@@ -380,6 +382,8 @@ describe('header', () => {
     const ids = ['flow-moved-from', 'flow-shadowing-notice', 'flow-paused-reason', 'flow-refusal-banner'];
     const drawn = [...screen.getByTestId('flow-banners').querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'));
     expect(drawn.filter((id) => ids.includes(id!))).toEqual(ids);
+    // Each stands in a box of the header's own, which keeps the space between them.
+    for (const id of ids) expect(screen.getByTestId(id).parentElement!.parentElement).toBe(screen.getByTestId('flow-banners'));
   });
 
   it('a notice stays the same element when one above it goes away', async () => {

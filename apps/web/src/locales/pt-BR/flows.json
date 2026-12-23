@@ -204,7 +204,6 @@
     "eventScope": "Fluxos por evento reagem aos eventos da plataforma, seja qual for a causa, inclusive ações de pessoas, de outros fluxos ou de automações. Confira o filtro do gatilho antes de ativar.",
     "missingPermissions": "Faltam a você permissões de que as etapas deste fluxo precisam:",
     "eventNotDurable": "A entrega de eventos não é durável neste servidor, então fluxos por evento não podem ser ativados no momento.",
-    "forEachConcurrency": "Etapas repetidas para cada item processam um item por vez.",
     "confirm": "Ativar fluxo",
     "tier3Heading": "Etapas que precisam de aprovação",
     "noTier3": "Nenhuma etapa deste fluxo precisa de aprovação.",

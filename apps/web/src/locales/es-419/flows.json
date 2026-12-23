@@ -204,7 +204,6 @@
     "eventScope": "Los flujos por evento reaccionan a los eventos de la plataforma sin importar qué los causó, incluidas acciones de personas, de otros flujos o de automatizaciones. Revise el filtro del disparador antes de habilitar.",
     "missingPermissions": "Le faltan permisos que necesitan los pasos de este flujo:",
     "eventNotDurable": "La entrega de eventos no es duradera en este servidor, por lo que los flujos por evento no se pueden habilitar por ahora.",
-    "forEachConcurrency": "Los pasos que se repiten para cada elemento procesan un elemento a la vez.",
     "confirm": "Habilitar flujo",
     "tier3Heading": "Pasos que requieren aprobación",
     "noTier3": "Ningún paso de este flujo requiere aprobación.",

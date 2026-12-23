@@ -204,7 +204,6 @@
     "eventScope": "Les flux par événement réagissent aux événements de la plateforme, quelle qu'en soit la cause : actions de personnes, d'autres flux ou d'automatisations. Vérifiez le filtre du déclencheur avant d'activer.",
     "missingPermissions": "Il vous manque des autorisations dont les étapes de ce flux ont besoin :",
     "eventNotDurable": "La remise des événements n'est pas durable sur ce serveur : les flux par événement ne peuvent pas être activés pour le moment.",
-    "forEachConcurrency": "Les étapes répétées pour chaque élément traitent un élément à la fois.",
     "confirm": "Activer le flux",
     "tier3Heading": "Étapes qui nécessitent une approbation",
     "noTier3": "Aucune étape de ce flux ne nécessite d’approbation.",

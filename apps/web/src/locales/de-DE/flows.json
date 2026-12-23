@@ -204,7 +204,6 @@
     "eventScope": "Ereignisabläufe reagieren auf Plattformereignisse, ganz gleich, was sie ausgelöst hat, auch Aktionen von Personen, anderen Abläufen oder Automatisierungen. Prüfen Sie den Auslöserfilter, bevor Sie aktivieren.",
     "missingPermissions": "Ihnen fehlen Berechtigungen, die die Schritte dieses Ablaufs brauchen:",
     "eventNotDurable": "Die Ereigniszustellung ist auf diesem Server nicht dauerhaft, daher können Ereignisabläufe derzeit nicht aktiviert werden.",
-    "forEachConcurrency": "Schritte, die für jedes Element wiederholt werden, verarbeiten immer nur ein Element gleichzeitig.",
     "confirm": "Ablauf aktivieren",
     "tier3Heading": "Schritte, die eine Genehmigung benötigen",
     "noTier3": "Kein Schritt dieses Flows benötigt eine Genehmigung.",

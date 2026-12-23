@@ -209,6 +209,7 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
           })
         }
         tabs={tabs}
+        tabStripTestId="flow-tabs"
         resolveTab={tabOfHash}
       />
 
