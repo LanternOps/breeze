@@ -79,7 +79,7 @@ func handleNetworkDiscovery(h *Heartbeat, cmd Command) tools.CommandResult {
 		}
 	}
 	if v2 && h != nil && jobID != "" && len(physical) > 0 {
-		postAdjacencyV2(h, dispatch, jobID, cmd.ID, physical)
+		postAdjacencyV2(h, dispatch, jobID, cmd.ID, physical, nil)
 	}
 	adjacency, truncated := boundLegacyAdjacency(legacy)
 	result := map[string]any{
@@ -96,7 +96,8 @@ func handleNetworkDiscovery(h *Heartbeat, cmd Command) tools.CommandResult {
 }
 
 // postAdjacencyV2 sends one report per target before the dispatch deadline.
-func postAdjacencyV2(h *Heartbeat, dispatch discovery.AdjacencyDispatch, jobID, commandID string, physical []discovery.TargetPhysical) {
+// verified is the proof of a guarded scan, and nil on any other.
+func postAdjacencyV2(h *Heartbeat, dispatch discovery.AdjacencyDispatch, jobID, commandID string, physical []discovery.TargetPhysical, verified map[string]any) {
 	path := h.adjacencyStatePath
 	if path == "" {
 		path = filepath.Join(config.GetDataDir(), "topology-adjacency-state.json")
@@ -104,7 +105,7 @@ func postAdjacencyV2(h *Heartbeat, dispatch discovery.AdjacencyDispatch, jobID, 
 	ctx, cancel := context.WithDeadline(context.Background(), dispatch.Deadline)
 	defer cancel()
 	transport := &discovery.AdjacencyTransport{
-		Dispatch: dispatch, ParentJobID: jobID, ParentCommandID: commandID, State: discovery.OpenAdjacencyState(path),
+		Dispatch: dispatch, ParentJobID: jobID, ParentCommandID: commandID, VerifiedNetwork: verified, State: discovery.OpenAdjacencyState(path),
 		Poster: &discovery.HTTPAdjacencyPoster{Client: h.httpClient(), Authorization: h.authHeader(), Retry: h.retryCfg,
 			URL: fmt.Sprintf("%s/api/v1/agents/%s/topology/adjacency", h.serverURL(), h.config.AgentID)},
 	}

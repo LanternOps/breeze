@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -357,5 +360,37 @@ func TestAdjacencyStateMalformedAndBounded(t *testing.T) {
 	}
 	if st := s.Target("10.0.0.0"); st.ProducerEpoch != "" {
 		t.Fatal("oldest target not evicted")
+	}
+}
+
+var fixtureVerified = map[string]any{"networkId": "n-1", "gatewayId": "g-1", "gatewayAddress": "192.168.1.1", "gatewayMac": "a4:2b:b0:11:22:9c", "interfaceName": "Ethernet"}
+
+func postOneRaw(t *testing.T, verified map[string]any) []byte {
+	t.Helper()
+	f := &fakeServer{}
+	srv := httptest.NewServer(http.HandlerFunc(f.handler))
+	defer srv.Close()
+	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+	tr, _ := newTestTransport(t, srv, &now)
+	tr.VerifiedNetwork = verified
+	if out := tr.Send(context.Background(), []TargetPhysical{testTarget("192.168.1.20", 1)}); len(out) != 1 || !out[0].Accepted || len(f.posts) != 1 {
+		t.Fatalf("%+v", out)
+	}
+	return f.posts[0].raw
+}
+
+func TestAdjacencyTransport_VerifiedNetworkOnlyWhenSet(t *testing.T) {
+	var body map[string]any
+	if err := json.Unmarshal(postOneRaw(t, nil), &body); err != nil {
+		t.Fatal(err)
+	}
+	if keys := slices.Sorted(maps.Keys(body)); !slices.Equal(keys, []string{"parentJobId", "report"}) {
+		t.Fatal(keys)
+	}
+	if err := json.Unmarshal(postOneRaw(t, fixtureVerified), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(body["verifiedNetwork"], fixtureVerified) {
+		t.Fatal(body["verifiedNetwork"])
 	}
 }
