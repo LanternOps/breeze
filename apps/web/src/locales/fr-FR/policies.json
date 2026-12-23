@@ -128,11 +128,7 @@
         "executeCommand": "Exécuter la commande",
         "deploySoftware": "Déployer un logiciel",
         "stop": "Arrêter",
-        "haltExecutionOnFirstFailure": "Arrêtez l’exécution au premier échec.",
         "continue": "Continuer",
-        "skipFailedStepAndContinue": "Ignorer l’étape en échec et continuer.",
-        "notify": "Prévenez",
-        "continueAndSendANotification": "Continuez et envoyez une notification.",
         "every5Min": "Toutes les 5 minutes",
         "everyHour": "Toutes les heures",
         "every6Hours": "Toutes les 6 heures",
@@ -216,7 +212,12 @@
         "errEventDuplicate": "Chaque événement ne peut être utilisé que par un seul déclencheur.",
         "errEventUnsupported": "Cet événement n’est plus proposé. Choisissez un autre événement.",
         "errTriggerInvalid": "Ce déclencheur n’est pas valide.",
-        "errQuietPeriod": "Saisissez un nombre entier de minutes entre {{min}} et {{max}}."
+        "errQuietPeriod": "Saisissez un nombre entier de minutes entre {{min}} et {{max}}.",
+        "stopHelp": "Si une étape ne peut pas être lancée sur un appareil, les étapes restantes ne s’exécutent pas sur cet appareil.",
+        "continueHelp": "Si une étape ne peut pas être lancée sur un appareil, les étapes restantes s’exécutent quand même sur cet appareil.",
+        "stopAndNotify": "Arrêter et notifier",
+        "stopAndNotifyHelp": "Si une étape ne peut pas être lancée sur un appareil, les étapes restantes ne s’exécutent pas sur cet appareil et les canaux des étapes « Envoyer une notification » de cette automatisation sont avertis. Sans une telle étape, personne n’est averti.",
+        "failedStepMeaning": "Seule une étape qui ne peut pas être lancée ou envoyée compte comme un échec ; une étape ignorée à cause d’une fenêtre de maintenance, d’un système non pris en charge ou d’une version déjà à jour ne compte pas, et ce qu’une étape fait ensuite sur l’appareil n’arrête rien et n’avertit personne."
       },
       "backupTab": {
         "daily": "Quotidien",
@@ -538,7 +539,13 @@
             "inconclusive": "Le fournisseur de stockage n’a pas pu être joint pour vérifier l’ancienne clé. Réessayez plus tard.",
             "refusedForListing": "L’ancienne clé a été refusée pour le listage, mais elle fonctionne peut-être encore pour les envois. Désactivez-la auprès de votre fournisseur de stockage, puis vérifiez à nouveau, ou confirmez que vous l’avez désactivée."
           }
-        }
+        },
+        "lockDestinationsReading": "Lecture des destinations de sauvegarde en cours. D’ici là, on ne sait pas si le fournisseur prend en charge le verrouillage choisi.",
+        "lockDestinationsUnread": "On ne sait pas si le fournisseur prend en charge le verrouillage choisi. Le verrouillage reste tel qu’il est enregistré.",
+        "lockDestinationsDenied": "Vous n’êtes pas autorisé à lire les destinations de sauvegarde, on ne sait donc pas si le fournisseur prend en charge le verrouillage choisi. Le verrouillage reste tel qu’il est enregistré.",
+        "providerLockOnceRead": "On saura si le WORM imposé par le fournisseur peut être choisi une fois les destinations de sauvegarde lues.",
+        "destinationsNotReadNotSaved": "Les destinations de sauvegarde n’étaient pas lues au moment de l’enregistrement, la destination et le verrouillage choisis n’ont donc pas pu être vérifiés. Enregistrez de nouveau une fois qu’elles sont lues.",
+        "lockPerOrganization": "La destination par défaut de chaque organisation détermine si son fournisseur prend en charge le verrouillage choisi. Cela n’est pas vérifié ici."
       },
       "complianceTab": {
         "requiredSoftware": "Logiciels requis",
@@ -608,7 +615,13 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "aucun",
-        "notAvailableYetOnlyReports": "Pas encore disponible, signale seulement."
+        "notAvailableYetOnlyReports": "Pas encore disponible, signale seulement.",
+        "anyVersion": "N’importe quelle version",
+        "ruleValueRequired": "Saisissez une valeur. Sans elle, cette règle échoue sur tous les appareils.",
+        "ruleVersionRequired": "Saisissez une version ou choisissez « N’importe quelle version ».",
+        "ruleNumberRequired": "Saisissez un nombre. Sans lui, cette règle échoue sur tous les appareils.",
+        "rulesIncomplete": "Il manque une donnée nécessaire à une règle de « {{name}} », qui ne pourrait qu’échouer. Remplissez les champs marqués.",
+        "ruleSetIncomplete": "Incomplet"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Supprimer définitivement les appareils retirés",
@@ -752,7 +765,8 @@
         "search": "Rechercher...",
         "noneAvailable": "Aucune disponible",
         "noMatches": "Pas de matchs",
-        "failedToLoadHttp": "Impossible de charger (HTTP {{status}})"
+        "failedToLoadHttp": "Impossible de charger (HTTP {{status}})",
+        "partial": "Affiche {{shown}} sur {{total}}. La recherche ne porte que sur ces éléments."
       },
       "maintenanceTab": {
         "once": "Une fois",
@@ -956,7 +970,8 @@
         "selectAPolicy": "Choisissez une stratégie...",
         "clearSelection": "Effacer la sélection",
         "allOrgs": "Toutes les orgs",
-        "currentChoiceKept": "Le choix actuel est conservé."
+        "currentChoiceKept": "Le choix actuel est conservé.",
+        "partial": "Affiche {{shown}} stratégies sur {{total}}. Les autres ne peuvent pas être choisies ici."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -970,7 +985,8 @@
         "allCategories": "Toutes les catégories",
         "scriptSAvailable": "Script(s) disponible",
         "noScriptsAvailable": "Aucun script disponible",
-        "noScriptsMatchYourSearch": "Aucun script ne correspond à votre recherche"
+        "noScriptsMatchYourSearch": "Aucun script ne correspond à votre recherche",
+        "partial": "Affiche les {{shown}} premiers scripts. Les autres ne peuvent pas être choisis ici."
       },
       "remoteAccessTab": {
         "desktopAccess": "Accès au bureau",
@@ -1429,6 +1445,10 @@
       "duplicate": {
         "title": "Les appareils de cette politique alerteront deux fois",
         "body": "Ces conditions existent à la fois comme moniteur attaché et comme règle ou surveillance héritée : {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Choix enregistré, absent de cette liste",
+        "nameNotRead": "Choix enregistré, son nom n’a pas pu être lu"
       }
     },
     "featureNames": {
@@ -1967,7 +1987,6 @@
       "failedToScheduleComplianceCheck": "Impossible de programmer un contrôle de conformité",
       "loadingSoftwarePolicyCompliance": "Chargement de la conformité des politiques logicielles...",
       "createPolicy": "Créer une politique",
-      "policies": "Politiques",
       "devicesChecked": "Appareils vérifiés",
       "compliant": "Conformes",
       "violations": "Infractions",
@@ -2034,7 +2053,21 @@
       "uninstallStatusInProgress": "Désinstallation en cours…",
       "uninstallStatusCompleted": "Désinstallée",
       "uninstallStatusFailed": "Échec de la désinstallation",
-      "uninstallStatusGaveUp": "Abandon après 5 tentatives"
+      "uninstallStatusGaveUp": "Abandon après 5 tentatives",
+      "activePolicies": "Politiques actives",
+      "policyStatusLabel": "Politiques affichées",
+      "statusActive": "Actives",
+      "statusInactive": "Inactives",
+      "statusAll": "Toutes",
+      "inactiveFailed": "Impossible de charger les politiques inactives",
+      "noInactivePolicies": "Aucune politique inactive.",
+      "policyRowsNote": "Affichage de {{shown}} politiques sur {{total}}. Celles dont la modification est la plus ancienne ne figurent pas ici.",
+      "switchOn": "Activer",
+      "switchOnTitle": "Activer {{name}} ?",
+      "switchOnMessage": "La politique s’applique de nouveau, et la conformité de ses appareils est vérifiée.",
+      "policySwitchedOn": "{{name}} est de nouveau active",
+      "failedToSwitchOnPolicy": "Impossible d’activer la politique",
+      "policySwitchedOnNoCheck": "{{name}} est de nouveau active, mais la vérification de ses appareils n’a pas été planifiée. Lancez la vérification depuis la liste."
     },
     "deploymentList": {
       "running": "En cours",
@@ -2113,8 +2146,6 @@
       "exitCode": "Code de sortie",
       "retryStarted": "Nouvelle tentative lancée",
       "failedToRetryDeployment": "Échec de la nouvelle tentative du déploiement",
-      "failedToCancelDeployment": "Échec de l’annulation du déploiement",
-      "deploymentCancelled": "Déploiement annulé",
       "failedToLoadDeployment": "Échec du chargement du déploiement",
       "loadingDeployment": "Chargement du déploiement…",
       "devicesFinished": "{{finished}} appareils sur {{total}} terminés",
@@ -2155,10 +2186,8 @@
       "hierarchy": "Hiérarchie",
       "advanced": "Avancé",
       "organizationTargets": "Objectifs de l’organisation",
-      "selectGroupsOrDevicesForDeployment": "Sélectionnez des groupes ou des appareils à déployer.",
       "noTargetsAvailable": "Aucune cible disponible.",
       "selectedTargets": "Cibles sélectionnées",
-      "tipSelectingAGroupAutomaticallyIncludesAll": "Conseil : Sélectionner un groupe inclut automatiquement tous les appareils qui en font partie.",
       "deploymentSchedule": "Calendrier de déploiement",
       "scheduledDateTime": "Date/heure prévues",
       "reinstallEvenIfAlreadyPresent": "Réinstaller même si elle est déjà présente",
@@ -2212,9 +2241,6 @@
       "osLinux": "Linux",
       "osUnknown": "SE inconnu",
       "deployingTo": "Déploiement vers",
-      "customer": "Client",
-      "allTargetsBelongToThisCustomer": "Toutes les cibles sélectionnées appartiennent à ce client.",
-      "allOrgsSelectCustomer": "Vous consultez toutes les organisations. Choisissez un client dans le sélecteur d'organisation pour cibler ce déploiement.",
       "savedWithNotes": "Enregistré. Remarques du serveur : {{notes}}",
       "startsWhenCreated": "Démarre dès la création du déploiement.",
       "startsAt": "Démarre le {{time}}.",
@@ -2254,6 +2280,32 @@
         "someSites": "pour certains sites",
         "someGroups": "pour certains groupes",
         "someDevices": "pour certains appareils"
+      },
+      "askedPackage": {
+        "title": "« {{name}} » n’a pas été sélectionné",
+        "titleNoName": "Le paquet que vous avez choisi n’a pas été sélectionné",
+        "notFound": "Il ne figure pas dans le catalogue de logiciels.",
+        "unread": "Il n’a pas pu être chargé ; on ne sait donc pas s’il peut être installé.",
+        "versionsUnread": "Ses versions n’ont pas pu être chargées ; on ne sait donc pas s’il peut être installé.",
+        "noVersion": "Il n’a aucune version pouvant être installée.",
+        "oneOrganization": "Il appartient à une seule organisation, et un déploiement de flotte n’installe que les paquets de votre compte partenaire.",
+        "pickOne": "Choisissez dans la liste le paquet à déployer.",
+        "titleTakenOut": "« {{name}} » n’est plus sélectionné"
+      },
+      "windowTargetNote": "Le déploiement vise les appareils choisis dans cet assistant ; seuls les horaires de la fenêtre sont utilisés.",
+      "organization": "Organisation",
+      "allTargetsBelongToThisOrganization": "Toutes les cibles sélectionnées appartiennent à cette organisation.",
+      "allOrgsSelectOrganization": "Vous consultez toutes les organisations. Choisissez une organisation dans le sélecteur d'organisation pour cibler ce déploiement.",
+      "selectDevicesForDeployment": "Sélectionnez les appareils visés par le déploiement.",
+      "tipGroupsInAdvanced": "Conseil : pour déployer vers un groupe, choisissez Avancé.",
+      "chosen": {
+        "reading": "Lecture des noms…",
+        "allOf": "Toutes ces conditions doivent être remplies :",
+        "failed": "Impossible de lire les noms.",
+        "unnamedDevices_one": "Impossible de lire le nom de {{count}} appareil.",
+        "unnamedDevices_other": "Impossible de lire les noms de {{count}} appareils.",
+        "unnamedGroups_one": "Impossible de lire le nom de {{count}} groupe.",
+        "unnamedGroups_other": "Impossible de lire les noms de {{count}} groupes."
       }
     },
     "detectionRulesEditor": {
@@ -2823,6 +2875,35 @@
       "summaryFailed": "Impossible de lire la progression de la suppression.",
       "replacesWaiting_one": "Sur {{count}} appareil, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
       "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas."
+    },
+    "cancelDeployment": {
+      "title": "Annuler {{name}} ?",
+      "waiting_one": "{{count}} appareil n’a pas encore de résultat. Il sera affiché comme annulé, et une installation qui ne lui a pas été envoyée ne le sera pas.",
+      "waiting_other": "{{count}} appareils n’ont pas encore de résultat. Ils seront affichés comme annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",
+      "started": "Une installation déjà envoyée à un appareil, ou déjà commencée sur celui-ci, n’est pas arrêtée : elle va jusqu’au bout et son résultat n’est pas enregistré ici.",
+      "confirm": "Annuler le déploiement",
+      "keep": "Conserver le déploiement",
+      "nothingEnded": "Rien n’a été annulé : le déploiement était déjà terminé.",
+      "nothingAllStarted": "Rien n’a été annulé : toutes les installations restantes ont déjà commencé.",
+      "notKnown": "Le serveur n’a pas répondu ; on ne sait donc pas si le déploiement a été annulé. Son état est relu."
+    },
+    "switchOnPolicy": {
+      "forAll": "Elle s’applique aux appareils de toutes les organisations de votre partenaire auxquels une politique de configuration l’attribue, sauf si une autre stratégie logicielle l’emporte.",
+      "forOrganization": "Elle s’applique aux appareils de {{name}} auxquels une politique de configuration l’attribue, sauf si une autre stratégie logicielle l’emporte.",
+      "forItsOrganization": "Elle s’applique aux appareils de son organisation auxquels une politique de configuration l’attribue, sauf si une autre stratégie logicielle l’emporte.",
+      "uninstallsListed": "Elle désinstalle automatiquement les logiciels de sa liste.",
+      "uninstallsNotListed": "Elle désinstalle automatiquement tous les logiciels qui ne figurent pas sur sa liste.",
+      "uninstallsMarked": "Elle désinstalle automatiquement les logiciels marqués « Désinstaller si détectée » sur sa liste.",
+      "installs": "Elle installe automatiquement les logiciels manquants de sa liste qui sont liés à un paquet.",
+      "onlyReports": "Elle ne fait que signaler : elle ne désinstalle et n’installe rien automatiquement.",
+      "startsAtOnce": "Cela commence dès la première vérification, juste après l’activation.",
+      "startsAfter_one": "Cela commence {{count}} heure après qu’une vérification a trouvé pour la première fois quelque chose à modifier. Si une vérification antérieure l’a déjà trouvé, cela peut être plus tôt.",
+      "startsAfter_other": "Cela commence {{count}} heures après qu’une vérification a trouvé pour la première fois quelque chose à modifier. Si une vérification antérieure l’a déjà trouvé, cela peut être plus tôt.",
+      "alreadyActive": "{{name}} est déjà active.",
+      "couldNotRead": "{{name}} n’a pas pu être relue et n’a donc pas été activée. Réessayez.",
+      "versionLimits": "Une version hors des limites de sa liste est considérée comme absente de la liste.",
+      "approvesRequests": "Elle approuve automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste.",
+      "deniesRequests": "Elle refuse automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste."
     }
   },
   "policyRecord": {

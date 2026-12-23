@@ -75,9 +75,11 @@ The **Move to Flows** column on the **Jobs** page shows how each Job would move:
    Actions are dispatched in order, but an action does not wait for the previous one to finish. A script that is queued, delivered or still running does not hold back the next action, so a later action can start before an earlier script has completed. Add multiple actions by clicking **Add Action** again. Each action is numbered and can be removed individually.
 
 7. **Set the failure policy.** Choose what happens if an action fails:
-   - **Stop Execution** -- abort immediately.
-   - **Continue** -- proceed with remaining actions.
-   - **Notify & Continue** -- send a failure notification to a selected channel and continue. At least one channel is required.
+   - **Stop Execution** -- if an action cannot be started on a device, the remaining actions do not run on that device.
+   - **Continue** -- if an action cannot be started on a device, the remaining actions still run on that device.
+   - **Stop & Notify** -- if an action cannot be started on a device, the remaining actions do not run on that device, and the selected channel is told. At least one channel is required.
+
+   Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody.
 
 8. **Save.** Click **Create Automation** to save and enable the automation.
 
@@ -225,9 +227,13 @@ A slot that could not run because a check failed (for example, no target device'
 
 | Policy | Behavior |
 |--------|----------|
-| `stop` | Abort the run immediately; remaining actions are not executed |
-| `continue` | Execute all remaining actions regardless of failures |
-| `notify` | Same as `continue`, but also send a failure notification after the run completes |
+| `stop` | If an action cannot be started on a device, the remaining actions do not run on that device. Other devices go on |
+| `continue` | If an action cannot be started on a device, the remaining actions still run on that device |
+| `notify` | Same as `stop`, and a failure notification is sent for that device when the action fails |
+
+Only an action that cannot be started or sent counts as failed; that includes a script or command set to `whenOffline: skip` on an offline device. An action that is skipped for a device (a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
+
+In an automation of a configuration policy, `notify` (**Stop and notify**) writes to the channels of that automation's own Send Notification steps. Without such a step, nobody is notified.
 
 ---
 
@@ -660,7 +666,7 @@ The `eventType` field is case-sensitive — `alert.triggered` and `Alert.Trigger
 Verify the URL is `/automations/webhooks/:id` where `:id` is the automation's UUID, and that the automation is enabled. A `401` does not say why the delivery was refused: the API log line `[automation-webhook] delivery refused before verification` gives the reason (for example `not_found`, `disabled`, `stale_timestamp` or `bad_signature`). Check that the sender signs `<timestamp>.<raw-body>` with the automation's secret and that its clock is within five minutes of the server's.
 
 **Run status is `partial`.**
-Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue` or `notify`, later actions may have still executed on devices that had earlier failures — review logs per `actionIndex` separately.
+Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue`, later actions may have still executed on devices that had earlier failures; with `stop` or `notify` they were skipped on those devices — review logs per `actionIndex` separately.
 
 **Script/command action failing.**
 The script referenced by `scriptId` must exist in the library and be accessible to the automation's organization. For `run_script` and `execute_command` actions, an offline target device is not an automatic failure: by default (`whenOffline: queue`) the run is queued and delivered on the device's next successful heartbeat, up to a 7-day deadline. Set `whenOffline: skip` on the action if you want an offline device to produce an immediate failure entry in the run logs instead.

@@ -397,6 +397,12 @@
       "allRingsMessage": "Ihre Freigaben für den gesamten Partner und in jedem Update-Ring werden aufgehoben. Sie werden erst nach einer erneuten Freigabe installiert.",
       "ringMessage": "Die Ablehnung gilt im Ring {{ring}}. Freigaben in anderen Ringen werden nicht aufgehoben, die manuelle Installation ist jedoch in allen Ringen bis zu einer erneuten Freigabe gesperrt.",
       "partnerMessage": "Die Ablehnung gilt für den Partner insgesamt. Frühere Freigaben in einzelnen Ringen werden nicht aufgehoben, aber von dieser neueren Entscheidung überstimmt, bis ein Ring erneut freigibt."
+    },
+    "bulkApprove": {
+      "title_one": "{{count}} Patch freigeben?",
+      "title_other": "{{count}} Patches freigeben?",
+      "ringMessage": "Die Freigabe gilt für die Geräte im Ring {{ring}}, in allen Organisationen. Sie erlaubt außerdem die manuelle Installation auf jedem Gerät Ihres Partners, auch wenn ein anderer Ring den Patch abgelehnt hat.",
+      "partnerMessage": "Die Freigabe gilt für alle Organisationen Ihres Partners. Sie ersetzt auch eine frühere Ablehnung in einem einzelnen Ring."
     }
   },
   "patchesPage": {
@@ -446,13 +452,19 @@
       "approveUnknown": "Freigabestatus unbekannt — die Serverantwort konnte nicht gelesen werden. Aktualisieren Sie, um zu prüfen, welche Patches freigegeben wurden.",
       "approveAbortedWithFailures": "{{message}} ({{count}} Patches wurden zuvor außerdem vom Server abgelehnt.)",
       "checkRingLinks": "Richtlinien, die diesen Ring verwenden, konnten nicht geprüft werden – es wurde nichts gelöscht",
-      "declineResult": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}."
+      "declineResult": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}.",
+      "declineStopped": "Nicht gesendet: {{notSent}}. Abgebrochen, weil der Server mehrmals in Folge nicht geantwortet hat.",
+      "declineNotKnown": "Keine Antwort, daher nicht bekannt: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Updatering gespeichert",
       "ringCreated": "Updatering erstellt",
       "ringDeleted": "Updatering gelöscht",
-      "chooseDevicesForInstall": "Wählen Sie die Geräte für diese Installation aus."
+      "chooseDevicesForInstall": "Wählen Sie die Geräte für diese Installation aus.",
+      "bulkApproved_one": "{{count}} Patch freigegeben",
+      "bulkApproved_other": "{{count}} Patches freigegeben",
+      "bulkDeclined_one": "{{count}} Patch abgelehnt",
+      "bulkDeclined_other": "{{count}} Patches abgelehnt"
     },
     "scan": {
       "confirmTitle": "Patch-Scan bestätigen",

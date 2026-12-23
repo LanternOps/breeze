@@ -143,7 +143,7 @@ it.each([
   read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: new Date(), baseSnapshotDbId: 'prior',
     storageIdentity: 'storage', nextOrdinal: 1, epoch: 0, consecutiveFailures: 0}]).mockResolvedValueOnce([{
     snapshot: {coverageKind: null, integrityStatus: 'attested', snapshotId: 'provider', parentSnapshotId: parent ? 'prior' : null},
-    job: {id: 'job', deviceId: 'device', baseSnapshotId: 'base', seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'reconcile',
+    job: {id: 'job', status: 'completed', deviceId: 'device', baseSnapshotId: 'base', seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'reconcile',
       seedResult: {ordinaryComplete: true}},
     attestation: {status, verificationMode: 'server_fetched', jobId: 'job', deviceId: 'device',
       storageIdentity: 'storage', parentProviderSnapshotId: parent, providerSnapshotId: 'provider'},
@@ -170,7 +170,7 @@ it.each([0, 1])('closes on a late verified ordinary retry after its pending slot
     storageIdentity: 'storage', nextOrdinal: epoch + 1, epoch}]).mockResolvedValueOnce([{
     originalParent: 'prior',
     snapshot: {coverageKind: null, integrityStatus: 'attested', snapshotId: 'provider', parentSnapshotId: 'prior', seedOrdinal: 1},
-    job: {id: 'job', deviceId: 'device', baseSnapshotId: 'base', seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'reconcile',
+    job: {id: 'job', status: 'completed', deviceId: 'device', baseSnapshotId: 'base', seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'reconcile',
       seedResult: {ordinaryComplete: true}},
     attestation: {status: 'verified', verificationMode: 'server_fetched', jobId: 'job', deviceId: 'device',
       storageIdentity: 'storage', parentProviderSnapshotId: 'base', providerSnapshotId: 'provider'},
@@ -200,3 +200,22 @@ it('leaves a series open if the bucket changed while the manifest was being veri
     baseSnapshotDbId: 'new', storageIdentity: 's3::::next', closeReason: 'selection_complete',
   }));
 });
+
+it.each([['partial', 'verified'], ['partial', 'undecided'], ['completed', 'undecided']])(
+  'counts an ordinary %s retry against the series only when it is incomplete (%s)', async (status, verdict) => {
+    read.mockReset();
+    write.mockClear();
+    read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: verdict === 'verified' ? new Date() : new Date(0),
+      consecutiveFailures: 0, reconcileAttempts: 1, nextOrdinal: 1, epoch: 0, storageIdentity: 'storage', baseSnapshotDbId: 'base'}])
+      .mockResolvedValueOnce([{
+        snapshot: {coverageKind: null, parentSnapshotId: 'base', integrityStatus: 'attested', snapshotId: 'provider'},
+        job: {id: 'job', status, deviceId: 'device', baseSnapshotId: 'provider-base', seedSliceKind: 'reconcile', seedResult: {ordinaryComplete: true}},
+        attestation: {status: verdict === 'verified' ? 'verified' : 'pending', attemptCount: 0, verificationMode: 'server_fetched',
+          jobId: 'job', deviceId: 'device', storageIdentity: 'storage', parentProviderSnapshotId: 'provider-base', providerSnapshotId: 'provider'},
+      }]);
+    await settlePendingSeedSnapshot('series');
+    expect(write).toHaveBeenCalledExactlyOnceWith(backupSeedSeries, expect.objectContaining({pendingSnapshotDbId: null, nextEligibleAt: expect.any(Date)}));
+    const fields = write.mock.calls[0]![1];
+    expect(fields.reconcileAttempts).toBe(status === 'partial' ? 2 : undefined);
+    expect(fields).not.toHaveProperty('closedAt');
+  });

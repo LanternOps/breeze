@@ -2005,7 +2005,9 @@
     },
     "messages": {
       "triggerScanFailed": "Impossibile attivare la scansione",
-      "triggerScanQueued": "Scansione in coda per {{name}}"
+      "triggerScanQueued": "Scansione in coda per {{name}}",
+      "scanNoneEligible": "Nessuna scansione avviata per {{name}}: nessun dispositivo è idoneo per questa baseline.",
+      "scanUnknown": "La risposta non dice se è stata messa in coda una scansione per {{name}}."
     },
     "table": {
       "name": "Nome",
@@ -2374,7 +2376,12 @@
       "createApprovalFailed": "Impossibile creare la richiesta di approvazione",
       "processDecisionFailed": "Impossibile elaborare la decisione",
       "applyFailed": "Impossibile applicare la baseline",
-      "genericError": "Si è verificato un errore"
+      "genericError": "Si è verificato un errore",
+      "approved": "La richiesta è approvata.",
+      "rejected": "La richiesta è rifiutata.",
+      "executed": "Dispositivi a cui è stato chiesto di applicare la baseline: {{asked}}. Esclusi: {{leftOut}}. Non riusciti: {{failed}}.",
+      "executedNone": "A nessun dispositivo è stato chiesto di applicare la baseline. Esclusi: {{leftOut}}. Non riusciti: {{failed}}.",
+      "executedUnknown": "Il server ha accettato la richiesta, ma la risposta non dice quanti dispositivi sono stati interpellati."
     },
     "steps": {
       "select": "1. Seleziona dispositivi",
@@ -2890,5 +2897,9 @@
     "secretHidden": "nascosto (segreto)",
     "variableWithheld": "impostato dalla variabile del tenant",
     "stale": "Questa richiesta non corrisponde più al suggerimento, al suo script o a un valore letto. Approvarla non ne consentirà l’avvio; chiedi una nuova richiesta."
+  },
+  "cisHardeningListCap": {
+    "notice": "Vengono mostrate {{shown}} righe su {{total}}.",
+    "searchHint": "La ricerca e l’ordine riguardano solo queste righe."
   }
 }

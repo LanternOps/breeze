@@ -104,6 +104,7 @@
     "remoteProxyTunnel": "Network Proxy",
     "remoteQuickSupport": "Quick Support",
     "remoteSessions": "Session History",
+    "remoteDesktopDevice": "Remote Desktop",
     "remoteTerminalDevice": "Remote Terminal",
     "remoteTerminal": "Start Terminal Session",
     "remoteTools": "Remote Tools",
@@ -363,6 +364,9 @@
   "remoteToolsPage": {
     "loading": "Loading Remote Tools...",
     "loadingHint": "Select a device to access remote management tools"
+  },
+  "remoteDesktopPage": {
+    "loading": "Loading Remote Desktop..."
   },
   "remoteTerminalPage": {
     "loading": "Loading Remote Terminal...",

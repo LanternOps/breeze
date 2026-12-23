@@ -214,7 +214,7 @@ func TestCommandIsNotRefusedOnOnePathAndRunOnTheOther(t *testing.T) {
 		var once atomic.Bool
 		p.store.hook(nil, func(call, got string) {
 			if call == "Intake" && got == id && once.CompareAndSwap(false, true) {
-				go func() { answer <- deliver(id) }()
+				p.background(func() { answer <- deliver(id) })
 			}
 		})
 		p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: p.store.Identity().SessionID}})
@@ -224,10 +224,10 @@ func TestCommandIsNotRefusedOnOnePathAndRunOnTheOther(t *testing.T) {
 	// And at any other moment.
 	for i := range 100 {
 		id, answer := uuid.NewString(), make(chan websocket.CommandResult, 1)
-		go func() {
+		p.background(func() {
 			time.Sleep(time.Duration(i%15) * time.Millisecond)
 			answer <- deliver(id)
-		}()
+		})
 		p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: p.store.Identity().SessionID}})
 		check(id, <-answer)
 	}
@@ -354,7 +354,7 @@ func TestStalledStoreStillKnowsItsCommands(t *testing.T) {
 					session = next.commandJournal.Session()
 				}
 				release := stalled(t, next)
-				within(t, hangs, "a duplicate", func() {
+				next.within(t, hangs, "a duplicate", func() {
 					if res := next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}); res.Status != "duplicate" {
 						t.Errorf("answered %+v, want nothing", res)
 					}
@@ -444,7 +444,7 @@ func TestStopRightAfterAWorkerTookTheCommand(t *testing.T) {
 	p.commandJournal.disk.Lock() // the worker waits here, about to start the command
 	id := uuid.NewString()
 	answer := make(chan websocket.CommandResult, 1)
-	go func() { answer <- p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType}) }()
+	p.background(func() { answer <- p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType}) })
 	awaitCond(t, "a worker to take the command", func() bool { n, _ := p.inFlightCommandStats(time.Now()); return n == 1 })
 	close(p.stopChan)
 	if res := <-answer; res.Error != shuttingDownError {
@@ -594,7 +594,7 @@ func TestDuplicateOfARefusedCommandDoesNotHoldUpTheIntakeQueue(t *testing.T) {
 	release, stored := stallDisk(t, p.resultOutbox, uuid.NewString())
 	later := uuid.NewString()
 	// Held up, each of the two beats would take polledIntakeWait.
-	within(t, 2*polledIntakeWait, "the heartbeat", func() {
+	p.within(t, 2*polledIntakeWait, "the heartbeat", func() {
 		p.takePolled([]Command{{ID: refused, Type: deliveryTestType}})
 		p.takePolled([]Command{{ID: later, Type: deliveryTestType}})
 	})
@@ -638,7 +638,7 @@ func TestRecordThatLandsAsItsDeliveryGivesUp(t *testing.T) {
 	cmd := Command{ID: uuid.NewString(), Type: deliveryTestType}
 	p.resultOutbox.mu.Lock() // the delivery is held here: it looks for a stored result next
 	decision := make(chan admission, 1)
-	go func() { decision <- p.admit(&cmd) }()
+	p.background(func() { decision <- p.admit(&cmd) })
 	awaitCond(t, "the delivery to give up", p.commandJournal.store.isStalled)
 	release()
 	awaitCond(t, "the record", func() bool { _, ok := p.store.Lookup(cmd.ID); return ok })
@@ -710,7 +710,7 @@ func TestRecordOfASecondCopyIsClosedWhileTheFirstIsRefused(t *testing.T) {
 
 	cmd := websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}
 	answered := make(chan websocket.CommandResult, 1)
-	go func() { answered <- p.HandleCommand(cmd) }()
+	p.background(func() { answered <- p.HandleCommand(cmd) })
 	<-refusing
 	second := p.HandleCommand(cmd)
 	close(goOn)
