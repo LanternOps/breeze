@@ -5,6 +5,7 @@
  * off" all look like a broken clipboard.
  */
 import type { ClipboardSyncState, ClipboardTransfer, PushFailure } from './clipboardSync';
+import { formatViewerString, type PlainStringKey, type ViewerStrings } from './strings/types';
 
 /** How long the chip shows "Copied 2.1 KB from remote" after a transfer. */
 export const RECENT_TRANSFER_MS = 4_000;
@@ -54,31 +55,29 @@ export interface ClipboardChipView {
   held: HeldBadgeView | null;
 }
 
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+export function formatBytes(n: number, strings: ViewerStrings): string {
+  if (n < 1024) return formatViewerString(strings.sizeBytes, { value: n });
+  if (n < 1024 * 1024) return formatViewerString(strings.sizeKilobytes, { value: (n / 1024).toFixed(1) });
+  return formatViewerString(strings.sizeMegabytes, { value: (n / (1024 * 1024)).toFixed(1) });
 }
 
 const HIDDEN: ClipboardChipView = {
   visible: false, tone: 'off', label: '', lines: [], title: '', recent: null, canCopyRemote: false, canSend: false, held: null,
 };
 
-const HELD_ITEM: HeldBadgeView = {
-  text: 'Remote clipboard changed',
-  title: 'The remote clipboard changed while you were not using this session, so it was not copied to this computer. Click to copy it here.',
-  canPull: true,
-};
+function heldItem(strings: ViewerStrings): HeldBadgeView {
+  return { text: strings.clipboardRemoteChanged, title: strings.clipboardHeldTitle, canPull: true };
+}
 
-const HELD_UNSUPPORTED: HeldBadgeView = {
-  text: 'Remote clipboard changed',
-  title: 'The remote clipboard now holds something that cannot be copied to this computer (such as a file). Pasting on the remote pastes it; copy text or an image here to replace it.',
-  canPull: false,
-};
+function heldUnsupported(strings: ViewerStrings): HeldBadgeView {
+  return { text: strings.clipboardRemoteChanged, title: strings.clipboardHeldUnsupportedTitle, canPull: false };
+}
 
-function directionLines(p: ClipboardDirectionPolicy): string[] {
-  const word = (on: boolean) => (on ? 'On' : 'Disabled by policy');
-  return [`Remote → local: ${word(p.hostToViewer)}`, `Local → remote: ${word(p.viewerToHost)}`];
+function directionLines(p: ClipboardDirectionPolicy, strings: ViewerStrings): string[] {
+  return [
+    p.hostToViewer ? strings.clipboardRemoteToLocalOn : strings.clipboardRemoteToLocalOff,
+    p.viewerToHost ? strings.clipboardLocalToRemoteOn : strings.clipboardLocalToRemoteOff,
+  ];
 }
 
 function toneFor(p: ClipboardDirectionPolicy): ClipboardChipView['tone'] {
@@ -87,16 +86,26 @@ function toneFor(p: ClipboardDirectionPolicy): ClipboardChipView['tone'] {
   return 'off';
 }
 
-function transferWords(t: ClipboardTransfer, now: number): { recent: string | null; line: string } {
-  const size = formatBytes(t.bytes);
+function transferWords(
+  t: ClipboardTransfer,
+  now: number,
+  strings: ViewerStrings,
+): { recent: string | null; line: string } {
+  const size = formatBytes(t.bytes, strings);
   const fromRemote = t.direction === 'from-remote';
+  const last = t.type === 'image'
+    ? (fromRemote ? strings.clipboardLastImageFromRemote : strings.clipboardLastImageToRemote)
+    : (fromRemote ? strings.clipboardLastTextFromRemote : strings.clipboardLastTextToRemote);
   return {
-    recent: now - t.at < RECENT_TRANSFER_MS ? (fromRemote ? `Copied ${size} from remote` : `Sent ${size} to remote`) : null,
-    line: `Last: ${size} ${t.type} ${fromRemote ? 'from' : 'to'} remote`,
+    recent: now - t.at < RECENT_TRANSFER_MS
+      ? formatViewerString(fromRemote ? strings.clipboardCopied : strings.clipboardSent, { size })
+      : null,
+    line: formatViewerString(last, { size }),
   };
 }
 
 function build(
+  strings: ViewerStrings,
   tone: ClipboardChipView['tone'],
   lines: string[],
   notes: string[],
@@ -105,12 +114,12 @@ function build(
   actions: { canCopyRemote: boolean; canSend: boolean },
   held: HeldBadgeView | null = null,
 ): ClipboardChipView {
-  const t = lastTransfer ? transferWords(lastTransfer, now) : null;
+  const t = lastTransfer ? transferWords(lastTransfer, now, strings) : null;
   const allLines = t ? [...lines, t.line] : lines;
   return {
     visible: true,
     tone,
-    label: tone === 'off' ? 'Clipboard off' : 'Clipboard',
+    label: tone === 'off' ? strings.clipboardOff : strings.clipboard,
     lines: allLines,
     title: [...notes, ...allLines].join('\n'),
     recent: t?.recent ?? null,
@@ -119,60 +128,61 @@ function build(
   };
 }
 
-export function clipboardChipView(input: ClipboardChipInput, now: number): ClipboardChipView {
+export function clipboardChipView(input: ClipboardChipInput, now: number, strings: ViewerStrings): ClipboardChipView {
   switch (input.kind) {
     case 'hidden':
       return HIDDEN;
     case 'unavailable':
-      return build('off', [], [input.reason], null, now, { canCopyRemote: false, canSend: false });
+      return build(strings, 'off', [], [input.reason], null, now, { canCopyRemote: false, canSend: false });
     case 'vnc': {
       if (!input.policy) {
-        return build('off', [], [
-          'Clipboard off on VNC: the server did not report a clipboard policy for this session.',
+        return build(strings, 'off', [], [
+          strings.clipboardVncNoPolicy,
         ], input.lastTransfer, now, { canCopyRemote: false, canSend: false });
       }
       const canCopyRemote = input.policy.hostToViewer && input.remoteItemAvailable;
-      return build(toneFor(input.policy), directionLines(input.policy), ['Text only on VNC.'], input.lastTransfer, now, {
+      return build(strings, toneFor(input.policy), directionLines(input.policy, strings), [strings.clipboardVncTextOnly], input.lastTransfer, now, {
         canCopyRemote,
         canSend: input.policy.viewerToHost,
-      }, canCopyRemote && input.remoteHeld ? HELD_ITEM : null);
+      }, canCopyRemote && input.remoteHeld ? heldItem(strings) : null);
     }
     case 'webrtc': {
       const { state } = input;
       if (!state.open) {
-        return build('off', [], ['The clipboard channel is closed.'], state.lastTransfer, now, {
+        return build(strings, 'off', [], [strings.clipboardChannelClosed], state.lastTransfer, now, {
           canCopyRemote: false, canSend: false,
         });
       }
       if (!state.status) {
-        return build('unknown', [], [
-          'The agent did not report clipboard status (older agent): text only, policy unknown.',
-        ], state.lastTransfer, now, { canCopyRemote: state.remoteItemAvailable, canSend: true }, heldBadge(state));
+        return build(strings, 'unknown', [], [
+          strings.clipboardOlderAgent,
+        ], state.lastTransfer, now, { canCopyRemote: state.remoteItemAvailable, canSend: true }, heldBadge(state, strings));
       }
-      return build(toneFor(state.status), directionLines(state.status), [], state.lastTransfer, now, {
+      return build(strings, toneFor(state.status), directionLines(state.status, strings), [], state.lastTransfer, now, {
         canCopyRemote: state.status.hostToViewer && state.remoteItemAvailable,
         canSend: state.status.viewerToHost,
-      }, heldBadge(state));
+      }, heldBadge(state, strings));
     }
   }
 }
 
-function heldBadge(state: ClipboardSyncState): HeldBadgeView | null {
-  if (state.remoteHeld === 'item') return state.remoteItemAvailable ? HELD_ITEM : null;
-  if (state.remoteHeld === 'unsupported') return HELD_UNSUPPORTED;
+function heldBadge(state: ClipboardSyncState, strings: ViewerStrings): HeldBadgeView | null {
+  if (state.remoteHeld === 'item') return state.remoteItemAvailable ? heldItem(strings) : null;
+  if (state.remoteHeld === 'unsupported') return heldUnsupported(strings);
   return null;
 }
 
-const FAILURE_DETAIL: Record<PushFailure, string> = {
-  'too-large': 'your clipboard is larger than the remote accepts.',
-  'send-failed': 'your clipboard could not be sent to the remote (the connection may have dropped).',
-  'no-ack': 'the remote did not confirm it received your clipboard.',
-  closed: 'the clipboard connection closed before your clipboard arrived.',
-  disabled: 'sending your clipboard to the remote is disabled by policy.',
-  unreadable: 'your clipboard is empty or holds something that can\'t be sent to the remote (such as a file). Copy text or an image and paste again.',
+const FAILURE_DETAIL: Record<PushFailure, PlainStringKey> = {
+  'too-large': 'clipboardFailureTooLarge',
+  'send-failed': 'clipboardFailureSend',
+  'no-ack': 'clipboardFailureNotConfirmed',
+  closed: 'clipboardFailureClosed',
+  disabled: 'clipboardFailureDisabled',
+  unreadable: 'clipboardFailureUnreadable',
 };
 
 /** Toolbar notice for a paste or send that did not reach the remote. */
-export function clipboardFailureMessage(reason: PushFailure, action: 'paste' | 'send'): string {
-  return `${action === 'paste' ? 'Nothing pasted' : 'Clipboard not sent'} — ${FAILURE_DETAIL[reason]}`;
+export function clipboardFailureMessage(reason: PushFailure, action: 'paste' | 'send', strings: ViewerStrings): string {
+  const detail = strings[FAILURE_DETAIL[reason]];
+  return formatViewerString(action === 'paste' ? strings.clipboardNotPasted : strings.clipboardNotSent, { detail });
 }

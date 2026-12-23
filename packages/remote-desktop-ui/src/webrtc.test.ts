@@ -5,7 +5,6 @@ import {
   createWebRTCSession,
   WebRTCUnsupportedError,
   RelayRequiredError,
-  RELAY_REQUIRED_MESSAGE,
   type AuthenticatedConnectionParams,
 } from './webrtc';
 import { connectWebRTC, type WebRTCDeps } from './transports/webrtc';
@@ -406,7 +405,7 @@ describe('createWebRTCSession — isolated device relay policy', () => {
     const configs = stubPeer();
     await expect(createWebRTCSession(params, document.createElement('video'))).rejects.toBe(afterConstruction);
     expect(configs).toEqual([{ iceServers: turnServers, iceTransportPolicy: 'relay' }]);
-    expect(RELAY_REQUIRED_MESSAGE).toBe(relayMessage);
+    expect(new RelayRequiredError().message).toBe(relayMessage);
   });
 
   it('never retries STUN when the relay configuration is rejected', async () => {

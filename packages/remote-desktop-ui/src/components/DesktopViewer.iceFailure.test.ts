@@ -47,8 +47,9 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
     const stop = body.slice(body.indexOf('stop:'));
     expect(stop).toContain('stopReconnect()');
     expect(stop).toContain("setStatus('error')");
-    expect(stop).toContain('setErrorMessage(decision.message)');
-    expect(stop).toContain('onError(decision.message)');
+    expect(stop).toContain('const message = iceFailureMessage(decision.cause, strings);');
+    expect(stop).toContain('setErrorMessage(message, ');
+    expect(stop).toContain('onError(message)');
     // Released before close(), or onClosed would overwrite the error card
     // with 'disconnected'.
     expect(stop.indexOf('webrtcRef.current = null')).toBeGreaterThan(-1);
@@ -63,7 +64,7 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
     expect(stop.slice(step)).toContain('lastUserTransportChoiceAtRef.current');
     const handoff = stop.slice(stop.indexOf("'handoff_to_vnc'"));
     const handoffBranch = handoff.slice(0, handoff.indexOf('return;'));
-    expect(handoffBranch).toContain("switchTransportRef.current('vnc', 'auto', decision)");
+    expect(handoffBranch).toContain("switchTransportRef.current('vnc', 'auto', { message, docsUrl: decision.docsUrl })");
     // Recorded once VNC takes over, so its poll cannot hand straight back.
     const takeover = callbackBody('switchTransport');
     expect(takeover).toContain('if (gaveUp) iceBudgetRef.current.handedOffToVnc()');
@@ -97,7 +98,7 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
     expect(reset).toBeGreaterThan(switchBody.indexOf('if (!auth) return;'));
     expect(switchBody.slice(switchBody.lastIndexOf('if (', userChoice), userChoice)).toContain("reason === 'user'");
     const card = source.slice(source.indexOf("{status === 'error' && ("));
-    const retry = card.slice(0, card.search(/^\s+Retry$/m));
+    const retry = card.slice(0, card.indexOf('{strings.retry}'));
     expect(retry).toContain('iceBudgetRef.current.resetFailures()');
     // Exactly those two resets; the reconnect loop never resets (that was the loop).
     expect(source.match(/iceBudgetRef\.current\.resetFailures\(\)/g)).toHaveLength(2);
@@ -108,16 +109,16 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
 
   it('offers the docs link for the failure cause on the error card, and clears it on Retry', () => {
     const stop = callbackBody('handlePeerFailed').slice(callbackBody('handlePeerFailed').indexOf('stop:'));
-    expect(stop).toContain('setErrorDocs({ message: decision.message, url: decision.docsUrl })');
-    // The link belongs to that message only: any other error text (21 other
-    // setErrorMessage calls) hides it without having to clear it.
-    expect(source).toContain('errorDocs && errorDocs.message === errorMessage ? errorDocs.url : null');
+    expect(stop).toContain('setErrorMessage(message, { docsUrl: decision.docsUrl })');
+    // The link belongs to that message only: any other setErrorMessage call
+    // replaces both, without having to clear the link.
+    expect(source).toContain('setShownError(message === null ? null : { message, ...about })');
     const card = source.slice(source.indexOf("{status === 'error' && ("));
     const cardEnd = card.indexOf("{status === 'disconnected' && (");
     const errorCard = card.slice(0, cardEnd);
     expect(errorCard).toContain('errorDocsUrl &&');
-    const retry = errorCard.slice(0, errorCard.search(/^\s+Retry$/m));
-    expect(retry).toContain('setErrorDocs(null)');
+    const retry = errorCard.slice(0, errorCard.indexOf('{strings.retry}'));
+    expect(retry).toContain('setErrorMessage(null)');
     // Opened by the host (the shell plugin: host/tauriHost.test.ts), not by
     // navigating the viewer window.
     expect(errorCard).toContain('host.openExternal(errorDocsUrl)');

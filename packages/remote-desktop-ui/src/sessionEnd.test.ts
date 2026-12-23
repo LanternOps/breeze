@@ -7,7 +7,7 @@ import {
   sessionEndedCardMessage,
   sessionEndingText,
 } from './sessionEnd';
-import { SESSION_ENDED_DEFAULT_MESSAGE } from './webrtc';
+import { ENGLISH } from './strings/types';
 
 // #10421: the agent ends a session on purpose (idle timeout, max duration,
 // revoked lease) and says why on the control channel just before it closes the
@@ -47,64 +47,64 @@ describe('parseSessionEndingMessage', () => {
 
 describe('sessionEndingText', () => {
   it('names the idle timeout and its length', () => {
-    expect(sessionEndingText({ reason: 'idle_timeout_exceeded', idleTimeoutMinutes: 5 })).toBe(
+    expect(sessionEndingText({ reason: 'idle_timeout_exceeded', idleTimeoutMinutes: 5 }, ENGLISH)).toBe(
       'The session ended after 5 minutes of inactivity.',
     );
-    expect(sessionEndingText({ reason: 'idle_timeout_exceeded', idleTimeoutMinutes: 1 })).toBe(
+    expect(sessionEndingText({ reason: 'idle_timeout_exceeded', idleTimeoutMinutes: 1 }, ENGLISH)).toBe(
       'The session ended after 1 minute of inactivity.',
     );
-    expect(sessionEndingText({ reason: 'idle_timeout_exceeded' })).toBe(
+    expect(sessionEndingText({ reason: 'idle_timeout_exceeded' }, ENGLISH)).toBe(
       'The session ended after a period of inactivity.',
     );
   });
 
   it('names the maximum session length', () => {
-    expect(sessionEndingText({ reason: 'max_session_duration_exceeded', maxDurationMinutes: 120 })).toBe(
+    expect(sessionEndingText({ reason: 'max_session_duration_exceeded', maxDurationMinutes: 120 }, ENGLISH)).toBe(
       'The session reached its maximum length of 2 hours.',
     );
-    expect(sessionEndingText({ reason: 'max_session_duration_exceeded', maxDurationMinutes: 60 })).toBe(
+    expect(sessionEndingText({ reason: 'max_session_duration_exceeded', maxDurationMinutes: 60 }, ENGLISH)).toBe(
       'The session reached its maximum length of 1 hour.',
     );
-    expect(sessionEndingText({ reason: 'max_session_duration_exceeded', maxDurationMinutes: 90 })).toBe(
+    expect(sessionEndingText({ reason: 'max_session_duration_exceeded', maxDurationMinutes: 90 }, ENGLISH)).toBe(
       'The session reached its maximum length of 90 minutes.',
     );
-    expect(sessionEndingText({ reason: 'max_session_duration_exceeded' })).toBe(
+    expect(sessionEndingText({ reason: 'max_session_duration_exceeded' }, ENGLISH)).toBe(
       'The session reached its maximum length.',
     );
   });
 
   it('explains a revocation by its server reason', () => {
-    expect(sessionEndingText({ reason: 'revoked', detail: 'session_ended' })).toBe(
+    expect(sessionEndingText({ reason: 'revoked', detail: 'session_ended' }, ENGLISH)).toBe(
       'The session was ended from the Breeze dashboard.',
     );
-    expect(sessionEndingText({ reason: 'revoked', detail: 'permissions_changed' })).toBe(
+    expect(sessionEndingText({ reason: 'revoked', detail: 'permissions_changed' }, ENGLISH)).toBe(
       'Your remote access permissions changed, so the session was ended.',
     );
-    expect(sessionEndingText({ reason: 'revoked', detail: 'something_new' })).toBe(
+    expect(sessionEndingText({ reason: 'revoked', detail: 'something_new' }, ENGLISH)).toBe(
       'Your access to this session was revoked.',
     );
-    expect(sessionEndingText({ reason: 'revoked' })).toBe('Your access to this session was revoked.');
+    expect(sessionEndingText({ reason: 'revoked' }, ENGLISH)).toBe('Your access to this session was revoked.');
   });
 
   it('explains a lost lease as lost contact with the server', () => {
     const lost = 'The device lost contact with the Breeze server, so the session ended.';
-    expect(sessionEndingText({ reason: 'lease_expired' })).toBe(lost);
-    expect(sessionEndingText({ reason: 'lease_unavailable_at_start' })).toBe(lost);
+    expect(sessionEndingText({ reason: 'lease_expired' }, ENGLISH)).toBe(lost);
+    expect(sessionEndingText({ reason: 'lease_unavailable_at_start' }, ENGLISH)).toBe(lost);
   });
 
   it('falls back to the generic ended text for an unknown reason', () => {
-    expect(sessionEndingText({ reason: 'from_the_future' })).toBe(SESSION_ENDED_DEFAULT_MESSAGE);
+    expect(sessionEndingText({ reason: 'from_the_future' }, ENGLISH)).toBe('This remote session has ended.');
   });
 });
 
 describe('serverEndReasonText', () => {
   it('humanizes the API revocation code stored on the session row', () => {
-    expect(serverEndReasonText('revoked:session_ended')).toBe('The session was ended from the Breeze dashboard.');
-    expect(serverEndReasonText('revoked:hard_deadline')).toBe('The session reached its maximum length.');
+    expect(serverEndReasonText('revoked:session_ended', ENGLISH)).toBe('The session was ended from the Breeze dashboard.');
+    expect(serverEndReasonText('revoked:hard_deadline', ENGLISH)).toBe('The session reached its maximum length.');
   });
 
   it('passes free-text reasons through unchanged', () => {
-    expect(serverEndReasonText('Session timed out: exceeded maximum session duration')).toBe(
+    expect(serverEndReasonText('Session timed out: exceeded maximum session duration', ENGLISH)).toBe(
       'Session timed out: exceeded maximum session duration',
     );
   });
@@ -112,7 +112,7 @@ describe('serverEndReasonText', () => {
 
 describe('sessionEndedCardMessage', () => {
   it('appends the relaunch hint', () => {
-    expect(sessionEndedCardMessage('The session ended after 5 minutes of inactivity.')).toBe(
+    expect(sessionEndedCardMessage('The session ended after 5 minutes of inactivity.', ENGLISH)).toBe(
       'The session ended after 5 minutes of inactivity. Relaunch it from the Breeze dashboard.',
     );
   });
@@ -120,12 +120,12 @@ describe('sessionEndedCardMessage', () => {
 
 describe('errorCardFor', () => {
   it('offers no Retry for an ended session: the viewer token cannot reconnect it', () => {
-    expect(errorCardFor('session_ended')).toEqual({ title: 'Session ended', showRetry: false });
+    expect(errorCardFor('session_ended')).toEqual({ title: 'sessionEndedTitle', showRetry: false });
   });
 
   it('keeps Retry for a transient connection error', () => {
-    expect(errorCardFor('error')).toEqual({ title: 'Connection Error', showRetry: true });
-    expect(errorCardFor('error', false)).toEqual({ title: 'Connection Error', showRetry: false });
+    expect(errorCardFor('error')).toEqual({ title: 'errorTitle', showRetry: true });
+    expect(errorCardFor('error', false)).toEqual({ title: 'errorTitle', showRetry: false });
   });
 });
 

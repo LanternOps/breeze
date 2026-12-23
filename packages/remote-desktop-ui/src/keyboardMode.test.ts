@@ -34,7 +34,7 @@ describe('keyboardModeSupport', () => {
   it('agent without keyCodes: Physical disabled with a reason', () => {
     const s = keyboardModeSupport({ ...full, keyCodes: false });
     expect(s.physical).toBe(false);
-    expect(s.physicalUnavailableReason).toMatch(/agent/i);
+    expect(s.physicalUnavailableReason).toBe('physicalKeysNeedNewerAgent');
     expect(s.composition).toBe(true);
   });
 
@@ -47,14 +47,14 @@ describe('keyboardModeSupport', () => {
     expect(s.composition).toBe(false);
     expect(s.applies).toBe(true);
     expect(s.physical).toBe(false);
-    expect(s.physicalUnavailableReason).toMatch(/WebRTC/);
+    expect(s.physicalUnavailableReason).toBe('physicalKeysNeedWebRTC');
   });
 
   it('VNC: the mode does not apply at all (no code, no typeText)', () => {
     const s = keyboardModeSupport({ ...full, transport: 'vnc' });
     expect(s.applies).toBe(false);
     expect(s.physical).toBe(false);
-    expect(s.physicalUnavailableReason).toMatch(/VNC/);
+    expect(s.physicalUnavailableReason).toBe('physicalKeysNotOnVnc');
     expect(s.composition).toBe(false);
   });
 
