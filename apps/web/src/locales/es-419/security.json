@@ -2005,7 +2005,8 @@
     },
     "messages": {
       "triggerScanFailed": "No se pudo activar el escaneo",
-      "triggerScanQueued": "Escaneo en cola para {{name}}"
+      "triggerScanQueued": "Escaneo en cola para {{name}}",
+      "scanNoneEligible": "No se inició ningún escaneo para {{name}}: ningún dispositivo es apto para esta línea base."
     },
     "table": {
       "name": "Nombre",
@@ -2895,5 +2896,9 @@
     "secretHidden": "oculto (secreto)",
     "variableWithheld": "definido por su variable del inquilino",
     "stale": "Esta solicitud ya no coincide con la sugerencia, su script o un valor que lee. Aprobarla no permitirá que se ejecute; pida una nueva solicitud."
+  },
+  "cisHardeningListCap": {
+    "notice": "Se muestran {{shown}} de {{total}} filas.",
+    "searchHint": "La búsqueda y el orden abarcan solo estas filas."
   }
 }

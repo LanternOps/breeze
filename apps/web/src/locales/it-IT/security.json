@@ -2005,7 +2005,8 @@
     },
     "messages": {
       "triggerScanFailed": "Impossibile attivare la scansione",
-      "triggerScanQueued": "Scansione in coda per {{name}}"
+      "triggerScanQueued": "Scansione in coda per {{name}}",
+      "scanNoneEligible": "Nessuna scansione avviata per {{name}}: nessun dispositivo è idoneo per questa baseline."
     },
     "table": {
       "name": "Nome",
@@ -2895,5 +2896,9 @@
     "secretHidden": "nascosto (segreto)",
     "variableWithheld": "impostato dalla variabile del tenant",
     "stale": "Questa richiesta non corrisponde più al suggerimento, al suo script o a un valore letto. Approvarla non ne consentirà l’avvio; chiedi una nuova richiesta."
+  },
+  "cisHardeningListCap": {
+    "notice": "Vengono mostrate {{shown}} righe su {{total}}.",
+    "searchHint": "La ricerca e l’ordine riguardano solo queste righe."
   }
 }

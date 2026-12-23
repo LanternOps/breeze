@@ -2005,7 +2005,8 @@
     },
     "messages": {
       "triggerScanFailed": "Falha ao acionar verificação",
-      "triggerScanQueued": "Verificação na fila para {{name}}"
+      "triggerScanQueued": "Verificação na fila para {{name}}",
+      "scanNoneEligible": "Nenhuma verificação foi iniciada para {{name}}: nenhum dispositivo é elegível para esta linha de base."
     },
     "table": {
       "name": "Nome",
@@ -2895,5 +2896,9 @@
     "secretHidden": "oculto (segredo)",
     "variableWithheld": "definido pela variável do locatário",
     "stale": "Esta solicitação não corresponde mais à sugestão, ao script ou a um valor que ele lê. Aprová-la não permitirá que seja executada; peça uma nova solicitação."
+  },
+  "cisHardeningListCap": {
+    "notice": "Mostrando {{shown}} de {{total}} linhas.",
+    "searchHint": "A pesquisa e a ordem abrangem apenas estas linhas."
   }
 }

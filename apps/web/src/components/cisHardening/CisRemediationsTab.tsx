@@ -9,6 +9,7 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError } from '@/lib/runAction';
+import CisListCap, { listTotal } from './CisListCap';
 import HelpTooltip from '../shared/HelpTooltip';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
@@ -105,6 +106,8 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
   const [decisionNote, setDecisionNote] = useState('');
   const [deciding, setDeciding] = useState(false);
   const [remediations, setRemediations] = useState<Remediation[]>([]);
+  // Rows on the server for this read; set with the rows, so the two always match.
+  const [total, setTotal] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [statusFilter, setStatusFilter] = useState('all');
@@ -131,6 +134,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
 
       const payload = await response.json();
       setRemediations(Array.isArray(payload.data) ? payload.data : []);
+      setTotal(listTotal(payload));
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setError(friendlyFetchError(err));
@@ -240,6 +244,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
         </FilterSelect>
       </div>
 
+      {!loading && <CisListCap shown={remediations.length} total={total} />}
       <div className="mt-4 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">

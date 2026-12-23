@@ -2005,7 +2005,8 @@
     },
     "messages": {
       "triggerScanFailed": "Der Scan konnte nicht ausgelöst werden",
-      "triggerScanQueued": "Scan für {{name}} in die Warteschlange gestellt"
+      "triggerScanQueued": "Scan für {{name}} in die Warteschlange gestellt",
+      "scanNoneEligible": "Für {{name}} wurde kein Scan gestartet: Kein Gerät kommt für diese Baseline infrage."
     },
     "table": {
       "name": "Name",
@@ -2895,5 +2896,9 @@
     "secretHidden": "verborgen (Geheimnis)",
     "variableWithheld": "durch die Mandantenvariable gesetzt",
     "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Eine Genehmigung lässt sie nicht ausführen; fordern Sie eine neue Anfrage an."
+  },
+  "cisHardeningListCap": {
+    "notice": "Es werden {{shown}} von {{total}} Zeilen angezeigt.",
+    "searchHint": "Suche und Reihenfolge erfassen nur diese Zeilen."
   }
 }

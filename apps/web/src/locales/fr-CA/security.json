@@ -2005,7 +2005,8 @@
     },
     "messages": {
       "triggerScanFailed": "Impossible de déclencher le scan",
-      "triggerScanQueued": "Scan mis en file d’attente pour {{name}}"
+      "triggerScanQueued": "Scan mis en file d’attente pour {{name}}",
+      "scanNoneEligible": "Aucun scan n’a été lancé pour {{name}} : aucun appareil n’est admissible pour cette référence."
     },
     "table": {
       "name": "Nom",
@@ -2895,5 +2896,9 @@
     "secretHidden": "masqué (secret)",
     "variableWithheld": "défini par sa variable du locataire",
     "stale": "Cette demande ne correspond plus à la suggestion, à son script ou à une valeur qu’il lit. L’approuver ne permettra pas de la lancer; demandez une nouvelle demande."
+  },
+  "cisHardeningListCap": {
+    "notice": "Affichage de {{shown}} lignes sur {{total}}.",
+    "searchHint": "La recherche et le tri ne portent que sur ces lignes."
   }
 }
