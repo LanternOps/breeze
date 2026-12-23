@@ -38,15 +38,15 @@ func TestRestoreFiles_AppliesWinAttrsAfterModeAndMtime(t *testing.T) {
 	var order []string
 	var gotPath string
 	var gotAttrs uint32
-	origChmod, origChtimes, origAttrs := chmodFile, chtimesFile, applyWinAttrsFile
-	chmodFile = func(string, os.FileMode) error { order = append(order, "chmod"); return nil }
-	chtimesFile = func(string, time.Time, time.Time) error { order = append(order, "chtimes"); return nil }
+	origChmod, origChtimes, origAttrs := chmodRestored, chtimesRestored, applyWinAttrsFile
+	chmodRestored = func(*os.File, string, os.FileMode) error { order = append(order, "chmod"); return nil }
+	chtimesRestored = func(*os.File, string, time.Time) error { order = append(order, "chtimes"); return nil }
 	applyWinAttrsFile = func(p string, attrs uint32) error {
 		order = append(order, "winattrs")
 		gotPath, gotAttrs = p, attrs
 		return nil
 	}
-	defer func() { chmodFile, chtimesFile, applyWinAttrsFile = origChmod, origChtimes, origAttrs }()
+	defer func() { chmodRestored, chtimesRestored, applyWinAttrsFile = origChmod, origChtimes, origAttrs }()
 
 	restored, _, warnings, failed, err := restoreFilesPlanned(context.Background(), manifest, RecoveryConfig{}, provider)
 	if err != nil || restored != 1 || failed != 0 {

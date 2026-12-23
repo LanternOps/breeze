@@ -1394,6 +1394,7 @@ func restoreFiles(
 		}
 
 		var dlErr error
+		var written os.FileInfo
 		if statErr == nil && info.Mode()&os.ModeSymlink != 0 {
 			var fidelity []string
 			fidelity, dlErr = stager.replaceLink(file, targetPath)
@@ -1401,7 +1402,7 @@ func restoreFiles(
 				addFidelityFailure("%s for %s", msg, origPath)
 			}
 		} else {
-			dlErr = provider.Download(file.BackupPath, targetPath)
+			written, dlErr = downloadTo(provider, file.BackupPath, targetPath)
 		}
 		if dlErr != nil && !errors.Is(dlErr, ErrRecoverySessionLost) {
 			// D19b: a destination that already exists with the owner-write
@@ -1417,7 +1418,7 @@ func restoreFiles(
 			// here and retry the whole download once.
 			if restored, clearErr := clearReadOnly(targetPath); clearErr == nil && restored {
 				slog.Debug("bmr: cleared read-only attribute on restore target before retrying download", "target", targetPath)
-				dlErr = provider.Download(file.BackupPath, targetPath)
+				written, dlErr = downloadTo(provider, file.BackupPath, targetPath)
 			}
 		}
 		if dlErr != nil {
@@ -1444,7 +1445,10 @@ func restoreFiles(
 			return filesRestored, bytesRestored, warnings, failedFiles, nil
 		}
 
-		applyRestoredFileMetadata(targetPath, origPath, file, addFidelityFailure)
+		if err := applyRestoredFileMetadata(targetPath, origPath, file, written, addFidelityFailure); err != nil {
+			addRefusal("restore failed for %s: %s", origPath, err.Error())
+			continue
+		}
 		noteReplacedLink()
 		links.restored(file, targetPath)
 
@@ -1521,16 +1525,30 @@ func isLocalFailure(err error, targetPath string) bool {
 // fail an otherwise-good restore, but IS surfaced (addFidelityFailure) so
 // the caller knows fidelity was partial. Mode==0 / a zero ModTime means
 // "unknown" (pre-fidelity manifest) → leave the OS default (O20).
-func applyRestoredFileMetadata(targetPath, origPath string, file manifestFile, addFidelityFailure func(format string, args ...any)) {
+//
+// They go to the file that was written (written, if known). An error means
+// that something else stands at targetPath now.
+func applyRestoredFileMetadata(targetPath, origPath string, file manifestFile, written os.FileInfo, addFidelityFailure func(format string, args ...any)) error {
+	if file.Mode == 0 && file.ModTime.IsZero() && file.WinAttrs == 0 {
+		return nil
+	}
+	f, err := pinRestored(targetPath, written)
+	if errors.Is(err, errTargetReplaced) {
+		return err
+	} else if err != nil {
+		addFidelityFailure("could not reapply mode and times to %s: %s", origPath, err.Error())
+		return nil
+	}
+	defer func() { _ = f.Close() }() // Read-only.
 	if file.Mode != 0 {
-		if chmodErr := chmodFile(targetPath, os.FileMode(file.Mode).Perm()); chmodErr != nil {
+		if chmodErr := chmodRestored(f, targetPath, os.FileMode(file.Mode).Perm()); chmodErr != nil {
 			addFidelityFailure("could not reapply mode %o to %s: %s", os.FileMode(file.Mode).Perm(), origPath, chmodErr.Error())
 			slog.Warn("bmr: failed to reapply file mode on restore",
 				"target", targetPath, "mode", file.Mode, "error", chmodErr.Error())
 		}
 	}
 	if !file.ModTime.IsZero() {
-		if chtimesErr := chtimesFile(targetPath, file.ModTime, file.ModTime); chtimesErr != nil {
+		if chtimesErr := chtimesRestored(f, targetPath, file.ModTime); chtimesErr != nil {
 			addFidelityFailure("could not reapply mtime to %s: %s", origPath, chtimesErr.Error())
 			slog.Warn("bmr: failed to reapply mtime on restore",
 				"target", targetPath, "error", chtimesErr.Error())
@@ -1545,6 +1563,18 @@ func applyRestoredFileMetadata(targetPath, origPath string, file manifestFile, a
 		slog.Warn("bmr: failed to reapply windows file attributes on restore",
 			"target", targetPath, "winAttrs", file.WinAttrs, "error", winErr.Error())
 	}
+	return nil
+}
+
+// downloadTo downloads an object to targetPath. written is the file it went
+// to, nil if the provider does not tell.
+func downloadTo(provider providers.BackupProvider, backupPath, targetPath string) (written os.FileInfo, err error) {
+	if p, ok := provider.(interface {
+		downloadFile(remotePath, localPath string) (os.FileInfo, error)
+	}); ok {
+		return p.downloadFile(backupPath, targetPath)
+	}
+	return nil, provider.Download(backupPath, targetPath)
 }
 
 // ensureNoSymlinkAncestor walks every path component strictly below base up
