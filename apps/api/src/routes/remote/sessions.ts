@@ -2,8 +2,9 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { ERROR_CODES } from '@breeze/shared';
 import { jsonError } from '../../lib/jsonError';
+import { escapeLike } from '../../utils/sql';
 import { z } from 'zod';
-import { and, eq, sql, desc, gte, lte, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, sql, desc, gte, lte, ilike, inArray, or, type SQL } from 'drizzle-orm';
 import { db, withSystemDbAccessContext, withDbTransaction } from '../../db';
 import {
   remoteSessions,
@@ -557,13 +558,23 @@ sessionRoutes.get(
   }
 );
 
-// GET /remote/sessions/history - Session history with duration stats
+/** Empty means no date, as before; other text that is no date is refused, not ignored. */
+const readableDate = z.string().refine((value) => value === '' || !Number.isNaN(Date.parse(value)), 'Invalid date').optional();
+const sessionHistoryQuerySchema = sessionHistorySchema.extend({
+  startDate: readableDate,
+  endDate: readableDate,
+  /** Part of the device's hostname or display name. */
+  search: z.string().trim().max(200).optional(),
+});
+
+// GET /remote/sessions/history - Session history with duration stats.
+// `stats` and `pagination.total` cover every session that matches, not the page.
 sessionRoutes.get(
   '/sessions/history',
   requireScope('organization', 'partner', 'system'),
   // Populates c.get('permissions') so the allowedSiteIds site narrowing below runs (dead under requireScope alone — #1051 detector).
   requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action),
-  zValidator('query', sessionHistorySchema),
+  zValidator('query', sessionHistoryQuerySchema),
   async (c) => {
     const auth = c.get('auth');
     const perms = c.get('permissions') as UserPermissions | undefined;
@@ -641,6 +652,11 @@ sessionRoutes.get(
       conditions.push(lte(remoteSessions.createdAt, new Date(query.endDate)));
     }
 
+    if (query.search) {
+      const pattern = `%${escapeLike(query.search)}%`;
+      conditions.push(or(ilike(devices.hostname, pattern), ilike(devices.displayName, pattern))!);
+    }
+
     // Only include completed sessions in history
     conditions.push(
       inArray(remoteSessions.status, ['disconnected', 'failed'])
@@ -653,7 +669,9 @@ sessionRoutes.get(
       .select({
         count: sql<number>`count(*)`,
         totalDuration: sql<number>`COALESCE(SUM(${remoteSessions.durationSeconds}), 0)`,
-        avgDuration: sql<number>`COALESCE(AVG(${remoteSessions.durationSeconds}), 0)`
+        avgDuration: sql<number>`COALESCE(AVG(${remoteSessions.durationSeconds}), 0)`,
+        // Null when no session reported its bytes: that is not zero bytes.
+        totalBytes: sql<string | null>`SUM(${remoteSessions.bytesTransferred})`
       })
       .from(remoteSessions)
       .innerJoin(devices, eq(remoteSessions.deviceId, devices.id))
@@ -662,6 +680,7 @@ sessionRoutes.get(
     const total = Number(countResult[0]?.count ?? 0);
     const totalDurationSeconds = Number(countResult[0]?.totalDuration ?? 0);
     const avgDurationSeconds = Number(countResult[0]?.avgDuration ?? 0);
+    const totalBytes = countResult[0]?.totalBytes ?? null;
 
     // Get sessions with device and user info
     const sessionsList = await db
@@ -725,7 +744,8 @@ sessionRoutes.get(
       stats: {
         totalSessions: total,
         totalDurationSeconds,
-        avgDurationSeconds: Math.round(avgDurationSeconds)
+        avgDurationSeconds: Math.round(avgDurationSeconds),
+        totalBytesTransferred: totalBytes === null ? null : Number(totalBytes)
       }
     });
   }

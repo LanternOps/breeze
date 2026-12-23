@@ -53,7 +53,7 @@ import { recordDispatchedExpectation } from '../services/agentWorkExpectation';
 import { attachWorkerObservability } from './workerObservability';
 import { recordBackupWriteDispatch } from '../services/backupMetrics';
 import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../services/backupStorageWriteDelivery';
-import { prepareSeedDispatch, stampSeedDispatch, supersedeSeed, type SeedBlock } from '../services/backupSeedBlock';
+import { openSeriesParentSql, prepareSeedDispatch, stampSeedDispatch, supersedeSeed, type SeedBlock } from '../services/backupSeedBlock';
 import { AUTO_SLICE_ENABLED, checkSeedDelivery, progressiveSeedingEnabledForOrg } from '../services/backupProgressiveSeedingFlag';
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
@@ -1414,7 +1414,23 @@ async function stampDispatchPinAndIdentity(params: {
       // child's own manifest in the mark-and-sweep root set, so letting
       // the parent ROW expire on schedule is safe.
       // An automatic epoch-zero retry still owns the exact complete base below.
-      plan?.ownsExpiredBase ? undefined : or(isNull(backupSnapshots.expiresAt), gt(backupSnapshots.expiresAt, dispatchedAt)),
+      plan?.ownsExpiredBase ? undefined : or(
+        isNull(backupSnapshots.expiresAt), gt(backupSnapshots.expiresAt, dispatchedAt),
+        params.dispatch && mode === 'file' && params.provider === 's3' && !seriesId && (!plan || plan.ordinaryRetry)
+          ? openSeriesParentSql(params.dispatch.orgId, params.jobId) : undefined,
+        // A layout edit can reuse the old series' protected complete origin.
+        // Never extend the exception to other expired snapshots.
+        plan?.restart ? or(
+          plan.restart.epoch === 0 && plan.restart.baseSnapshotDbId
+            ? eq(backupSnapshots.id, plan.restart.baseSnapshotDbId) : undefined,
+          sql`exists (select 1 from backup_jobs pin
+            where pin.org_id = ${backupSnapshots.orgId} and pin.device_id = ${backupSnapshots.deviceId}
+              and pin.config_id = ${backupSnapshots.configId} and pin.storage_identity = ${backupSnapshots.storageIdentity}
+              and pin.base_snapshot_id = ${backupSnapshots.snapshotId}
+              and pin.status = 'checkpointed' and pin.seed_ordinal = 1
+              and coalesce(pin.seed_result->>'protectedSeriesId', pin.seed_series_id::text) = ${plan.restart.id})`,
+        ) : undefined,
+      ),
       seriesId && !plan?.priorCompleteBase
         ? and(
             series?.base ? eq(backupSnapshots.id, series.base) : sql`false`,

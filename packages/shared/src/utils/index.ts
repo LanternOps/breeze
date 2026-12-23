@@ -84,6 +84,7 @@ export * from './discoverySubnetLimit';
 export * from './networkProxyOptIn';
 export * from './forceReboot';
 export * from './deviceLock';
+export * from './deviceFileName';
 export * from './restartBitLocker';
 export * from './networkIsolation';
 export * from './businessTime';

@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import { and, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isDeepStrictEqual } from 'node:util';
@@ -237,7 +238,11 @@ function normalizeDbBackupJobRow(row: {
   };
 }
 
+type VerificationSnapshot = BackupSnapshot & { privateCheckpoint?: boolean };
+
 function normalizeDbSnapshotRow(row: {
+  coverageKind?: string | null;
+  metadata?: unknown;
   id: string;
   deviceId: string;
   configId: string | null;
@@ -249,8 +254,9 @@ function normalizeDbSnapshotRow(row: {
   label: string | null;
   location: string | null;
   integrityStatus?: string | null;
-}): BackupSnapshot {
+}): VerificationSnapshot {
   return {
+    privateCheckpoint: isPrivateCheckpoint(row),
     id: row.id,
     deviceId: row.deviceId,
     configId: row.configId,
@@ -522,7 +528,7 @@ export async function persistVerificationToDb(row: BackupVerification): Promise<
   }
 }
 
-async function resolveSnapshot(orgId: string, snapshotId: string): Promise<BackupSnapshot> {
+async function resolveSnapshot(orgId: string, snapshotId: string): Promise<VerificationSnapshot> {
   if (supportsDbOrg(orgId) && isUuid(snapshotId)) {
     try {
       const [row] = await withSystemDbAccessContextIsolated(() => db
@@ -650,7 +656,7 @@ async function resolveSnapshotForBackupJob(
   orgId: string,
   backupJob: BackupJob,
   requireCurrentDbLineage = false,
-): Promise<BackupSnapshot | null> {
+): Promise<VerificationSnapshot | null> {
   if (supportsDbOrg(orgId) && isUuid(backupJob.id)) {
     try {
       const rows = await withSystemDbAccessContextIsolated(() => db
@@ -796,7 +802,7 @@ async function runBackupVerificationInternal(
   verification: BackupVerification;
   readiness: RecoveryReadiness | null;
 }> {
-  let snapshot: BackupSnapshot | null = null;
+  let snapshot: VerificationSnapshot | null = null;
   if (input.snapshotId) {
     snapshot = await resolveSnapshot(input.orgId, input.snapshotId);
     if (snapshot.deviceId !== input.deviceId) {
@@ -835,6 +841,8 @@ async function runBackupVerificationInternal(
     }
     snapshot = resolved;
   }
+
+  if (snapshot?.privateCheckpoint) throw new Error(PRIVATE_CHECKPOINT.error);
 
   if (scheduledSubject && !snapshot) {
     throw new BackupVerificationSnapshotUnavailable('Scheduled verification requires a current internal snapshot');

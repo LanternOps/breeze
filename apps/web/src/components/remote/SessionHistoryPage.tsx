@@ -13,10 +13,6 @@ import { endReasonLabelKey } from './sessionEndReason';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 
-type SessionHistoryPageProps = {
-  limit?: number;
-};
-
 /** The recording link, shown only while the server previews session_recording. `href` is already sanitised. */
 function RecordingSection({ href }: { href: string }) {
   const { t } = useTranslation('remote');
@@ -40,7 +36,7 @@ function RecordingSection({ href }: { href: string }) {
   );
 }
 
-export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
+export default function SessionHistoryPage() {
   const { t } = useTranslation('remote');
   const [selectedSession, setSelectedSession] = useState<RemoteSession | null>(null);
 
@@ -152,7 +148,6 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
       <SessionHistory
         onViewDetails={handleViewDetails}
         onExport={handleExport}
-        limit={limit}
       />
 
       {/* Session Details Modal */}
