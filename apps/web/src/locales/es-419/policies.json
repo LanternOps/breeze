@@ -2269,14 +2269,24 @@
         "versionsUnread": "No se pudieron cargar sus versiones, por lo que no se sabe si se puede instalar.",
         "noVersion": "No tiene ninguna versión que se pueda instalar.",
         "oneOrganization": "Pertenece a una sola organización, y una implementación de flota solo instala paquetes de su cuenta de socio.",
-        "pickOne": "Elija en la lista el paquete que desea implementar."
+        "pickOne": "Elija en la lista el paquete que desea implementar.",
+        "titleTakenOut": "«{{name}}» ya no está seleccionado"
       },
       "windowTargetNote": "La implementación se dirige a los dispositivos elegidos en este asistente; de la ventana solo se usan los horarios.",
       "organization": "Organización",
       "allTargetsBelongToThisOrganization": "Todos los objetivos seleccionados pertenecen a esta organización.",
       "allOrgsSelectOrganization": "Está viendo todas las organizaciones. Elija una organización en el selector de organizaciones para dirigir esta implementación.",
       "selectDevicesForDeployment": "Seleccione dispositivos para la implementación.",
-      "tipGroupsInAdvanced": "Consejo: para implementar en un grupo, elija Avanzado."
+      "tipGroupsInAdvanced": "Consejo: para implementar en un grupo, elija Avanzado.",
+      "chosen": {
+        "reading": "Leyendo los nombres…",
+        "allOf": "Deben cumplirse todas estas condiciones:",
+        "failed": "No se pudieron leer los nombres.",
+        "unnamedDevices_one": "No se pudo leer el nombre de {{count}} dispositivo.",
+        "unnamedDevices_other": "No se pudieron leer los nombres de {{count}} dispositivos.",
+        "unnamedGroups_one": "No se pudo leer el nombre de {{count}} grupo.",
+        "unnamedGroups_other": "No se pudieron leer los nombres de {{count}} grupos."
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Reglas de detección",

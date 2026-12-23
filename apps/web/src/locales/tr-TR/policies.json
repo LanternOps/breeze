@@ -2269,14 +2269,24 @@
         "versionsUnread": "Sürümleri yüklenemediği için kurulup kurulamayacağı bilinmiyor.",
         "noVersion": "Kurulabilecek bir sürümü yok.",
         "oneOrganization": "Tek bir kuruluşa ait; filo dağıtımı ise yalnızca iş ortağı hesabınızdaki paketleri kurar.",
-        "pickOne": "Dağıtılacak paketi listeden seçin."
+        "pickOne": "Dağıtılacak paketi listeden seçin.",
+        "titleTakenOut": "“{{name}}” artık seçili değil"
       },
       "windowTargetNote": "Dağıtım, bu sihirbazda seçilen cihazlara gider; pencerenin yalnızca saatleri kullanılır.",
       "organization": "Kuruluş",
       "allTargetsBelongToThisOrganization": "Seçilen tüm hedefler bu kuruluşa aittir.",
       "allOrgsSelectOrganization": "Tüm kuruluşları görüntülüyorsunuz. Bu dağıtımı hedeflemek için kuruluş değiştiriciden bir kuruluş seçin.",
       "selectDevicesForDeployment": "Dağıtım için cihazları seçin.",
-      "tipGroupsInAdvanced": "İpucu: Bir gruba dağıtmak için Gelişmiş seçeneğini kullanın."
+      "tipGroupsInAdvanced": "İpucu: Bir gruba dağıtmak için Gelişmiş seçeneğini kullanın.",
+      "chosen": {
+        "reading": "Adlar okunuyor…",
+        "allOf": "Şu koşulların tümü sağlanmalıdır:",
+        "failed": "Adlar okunamadı.",
+        "unnamedDevices_one": "{{count}} cihazın adı okunamadı.",
+        "unnamedDevices_other": "{{count}} cihazın adı okunamadı.",
+        "unnamedGroups_one": "{{count}} grubun adı okunamadı.",
+        "unnamedGroups_other": "{{count}} grubun adı okunamadı."
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",

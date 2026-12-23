@@ -2269,14 +2269,24 @@
         "versionsUnread": "Non è stato possibile caricarne le versioni, quindi non si sa se può essere installato.",
         "noVersion": "Non ha alcuna versione installabile.",
         "oneOrganization": "Appartiene a una sola organizzazione e una distribuzione di flotta installa solo pacchetti del tuo account partner.",
-        "pickOne": "Scegli dall'elenco il pacchetto da distribuire."
+        "pickOne": "Scegli dall'elenco il pacchetto da distribuire.",
+        "titleTakenOut": "“{{name}}” non è più selezionato"
       },
       "windowTargetNote": "La distribuzione è destinata ai dispositivi scelti in questa procedura guidata; della finestra vengono usati solo gli orari.",
       "organization": "Organizzazione",
       "allTargetsBelongToThisOrganization": "Tutti i target selezionati appartengono a questa organizzazione.",
       "allOrgsSelectOrganization": "Stai visualizzando tutte le organizzazioni. Scegli un'organizzazione nel selettore delle organizzazioni per indirizzare questa distribuzione.",
       "selectDevicesForDeployment": "Seleziona i dispositivi per la distribuzione.",
-      "tipGroupsInAdvanced": "Suggerimento: per distribuire a un gruppo, scegli Avanzate."
+      "tipGroupsInAdvanced": "Suggerimento: per distribuire a un gruppo, scegli Avanzate.",
+      "chosen": {
+        "reading": "Lettura dei nomi…",
+        "allOf": "Devono essere soddisfatte tutte queste condizioni:",
+        "failed": "Impossibile leggere i nomi.",
+        "unnamedDevices_one": "Impossibile leggere il nome di {{count}} dispositivo.",
+        "unnamedDevices_other": "Impossibile leggere i nomi di {{count}} dispositivi.",
+        "unnamedGroups_one": "Impossibile leggere il nome di {{count}} gruppo.",
+        "unnamedGroups_other": "Impossibile leggere i nomi di {{count}} gruppi."
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",

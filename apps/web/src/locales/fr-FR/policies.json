@@ -2269,14 +2269,24 @@
         "versionsUnread": "Ses versions n’ont pas pu être chargées ; on ne sait donc pas s’il peut être installé.",
         "noVersion": "Il n’a aucune version pouvant être installée.",
         "oneOrganization": "Il appartient à une seule organisation, et un déploiement de flotte n’installe que les paquets de votre compte partenaire.",
-        "pickOne": "Choisissez dans la liste le paquet à déployer."
+        "pickOne": "Choisissez dans la liste le paquet à déployer.",
+        "titleTakenOut": "« {{name}} » n’est plus sélectionné"
       },
       "windowTargetNote": "Le déploiement vise les appareils choisis dans cet assistant ; seuls les horaires de la fenêtre sont utilisés.",
       "organization": "Organisation",
       "allTargetsBelongToThisOrganization": "Toutes les cibles sélectionnées appartiennent à cette organisation.",
       "allOrgsSelectOrganization": "Vous consultez toutes les organisations. Choisissez une organisation dans le sélecteur d'organisation pour cibler ce déploiement.",
       "selectDevicesForDeployment": "Sélectionnez les appareils visés par le déploiement.",
-      "tipGroupsInAdvanced": "Conseil : pour déployer vers un groupe, choisissez Avancé."
+      "tipGroupsInAdvanced": "Conseil : pour déployer vers un groupe, choisissez Avancé.",
+      "chosen": {
+        "reading": "Lecture des noms…",
+        "allOf": "Toutes ces conditions doivent être remplies :",
+        "failed": "Impossible de lire les noms.",
+        "unnamedDevices_one": "Impossible de lire le nom de {{count}} appareil.",
+        "unnamedDevices_other": "Impossible de lire les noms de {{count}} appareils.",
+        "unnamedGroups_one": "Impossible de lire le nom de {{count}} groupe.",
+        "unnamedGroups_other": "Impossible de lire les noms de {{count}} groupes."
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Règles de détection",

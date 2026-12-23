@@ -19,20 +19,25 @@ const REASON_KEYS = {
 
 /**
  * Says which package was asked for and why none is selected, so nobody deploys
- * another one by accident. Shown until the person picks a package.
+ * another one by accident. Shown until the person picks a package. Also said of
+ * a package that was selected and had to be taken out.
  */
 export function AskedPackageNotice({
   name,
   problem,
+  takenOut = false,
   onRetry,
 }: {
   name?: string;
   problem: AskedPackageProblem;
+  takenOut?: boolean;
   onRetry: () => void;
 }) {
   const { t } = useTranslation("policies");
   const title = name
-    ? t("software.deploymentWizard.askedPackage.title", { name })
+    ? takenOut
+      ? t("software.deploymentWizard.askedPackage.titleTakenOut", { name })
+      : t("software.deploymentWizard.askedPackage.title", { name })
     : t("software.deploymentWizard.askedPackage.titleNoName");
   const text = `${t(/* i18n-dynamic */ REASON_KEYS[problem])} ${t("software.deploymentWizard.askedPackage.pickOne")}`;
   if (problem === "unread") {

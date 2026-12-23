@@ -2269,14 +2269,24 @@
         "versionsUnread": "Die Versionen konnten nicht geladen werden. Ob es installiert werden kann, ist daher nicht bekannt.",
         "noVersion": "Es hat keine Version, die installiert werden kann.",
         "oneOrganization": "Es gehört zu einer einzelnen Organisation, und eine Flottenbereitstellung installiert nur Pakete Ihres Partnerkontos.",
-        "pickOne": "Wählen Sie das bereitzustellende Paket in der Liste aus."
+        "pickOne": "Wählen Sie das bereitzustellende Paket in der Liste aus.",
+        "titleTakenOut": "„{{name}}“ ist nicht mehr ausgewählt"
       },
       "windowTargetNote": "Die Bereitstellung geht an die in diesem Assistenten ausgewählten Geräte; vom Wartungsfenster werden nur die Zeiten verwendet.",
       "organization": "Organisation",
       "allTargetsBelongToThisOrganization": "Alle ausgewählten Ziele gehören zu dieser Organisation.",
       "allOrgsSelectOrganization": "Sie sehen alle Organisationen. Wählen Sie im Organisations-Umschalter eine Organisation aus, um diese Bereitstellung zu adressieren.",
       "selectDevicesForDeployment": "Wählen Sie Geräte für die Bereitstellung aus.",
-      "tipGroupsInAdvanced": "Tipp: Um an eine Gruppe bereitzustellen, wählen Sie „Erweitert“."
+      "tipGroupsInAdvanced": "Tipp: Um an eine Gruppe bereitzustellen, wählen Sie „Erweitert“.",
+      "chosen": {
+        "reading": "Die Namen werden gelesen…",
+        "allOf": "Alle diese Bedingungen müssen zutreffen:",
+        "failed": "Die Namen konnten nicht gelesen werden.",
+        "unnamedDevices_one": "Der Name von {{count}} Gerät konnte nicht gelesen werden.",
+        "unnamedDevices_other": "Die Namen von {{count}} Geräten konnten nicht gelesen werden.",
+        "unnamedGroups_one": "Der Name von {{count}} Gruppe konnte nicht gelesen werden.",
+        "unnamedGroups_other": "Die Namen von {{count}} Gruppen konnten nicht gelesen werden."
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",

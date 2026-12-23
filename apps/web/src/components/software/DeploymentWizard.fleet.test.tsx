@@ -132,6 +132,57 @@ describe('DeploymentWizard fleet mode', () => {
     expect(screen.getByText('Select a software package to continue.')).toBeInTheDocument();
   });
 
+  it.each(['the targets step', 'the last step'])('a preselected package accepted with Next is taken out with a notice, not swapped, from %s', async (where) => {
+    h.fleet = { eligible: true, active: false };
+    h.scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
+    fetchMock.mockImplementation((url: string) => Promise.resolve(url === '/software/catalog' ? res({ data: [...CATALOG].reverse() }) : route(url)));
+    const view = render(<DeploymentWizard initialDeviceIds={['d1']} />);
+    await waitFor(() => expect(screen.getAllByText('Org Pkg').length).toBeGreaterThan(1));
+    next();
+    if (where === 'the last step') {
+      fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+      fireEvent.click(screen.getByTestId('pick-groups'));
+      next();
+      next();
+      expect(screen.getByTestId('deployment-create-button')).toBeInTheDocument();
+    }
+    h.fleet = { eligible: true, active: true };
+    h.scope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
+    view.rerender(<DeploymentWizard initialDeviceIds={['d1']} />);
+    const notice = await screen.findByTestId('deployment-asked-package-notice');
+    expect(notice).toHaveTextContent('“Org Pkg” is no longer selected');
+    expect(notice).toHaveTextContent(/belongs to one organization/i);
+    expect(screen.getByText('Select a software package to continue.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Partner Pkg/ }));
+    expect(screen.queryByTestId('deployment-asked-package-notice')).toBeNull();
+  });
+
+  it('a package the wizard preselected and nobody accepted still gives way to one that fits', async () => {
+    h.fleet = { eligible: true, active: false };
+    fetchMock.mockImplementation((url: string) => Promise.resolve(url === '/software/catalog' ? res({ data: [...CATALOG].reverse() }) : route(url)));
+    const view = render(<DeploymentWizard />);
+    await waitFor(() => expect(screen.getAllByText('Org Pkg').length).toBeGreaterThan(1));
+    h.fleet = { eligible: true, active: true };
+    view.rerender(<DeploymentWizard />);
+    await waitFor(() => expect(screen.getAllByText('Partner Pkg').length).toBeGreaterThan(1));
+    expect(screen.queryByTestId('deployment-asked-package-notice')).toBeNull();
+  });
+
+  it('names the chosen partner groups and the forced reinstall in the last step', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(url === '/device-groups?ownerScope=partner' ? res({ data: [{ id: 'g1', name: 'All Laptops' }] }) : route(url)));
+    render(<DeploymentWizard />);
+    await toTargets();
+    fireEvent.click(screen.getByTestId('pick-groups'));
+    next();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Reinstall even if already present/ }));
+    next();
+    expect(await screen.findByText('All Laptops')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/device-groups?ownerScope=partner', expect.objectContaining({ skipOrgIdInjection: true }));
+    expect(screen.getByTestId('deployment-review-force-reinstall')).toBeInTheDocument();
+  });
+
   it('the targets step mounts the selector with partner groups only', async () => {
     render(<DeploymentWizard />);
     await toTargets();

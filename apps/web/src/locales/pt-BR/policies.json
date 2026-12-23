@@ -2269,14 +2269,24 @@
         "versionsUnread": "Não foi possível carregar as versões, portanto não se sabe se ele pode ser instalado.",
         "noVersion": "Ele não tem nenhuma versão que possa ser instalada.",
         "oneOrganization": "Ele pertence a uma única organização, e uma implantação de frota instala apenas pacotes da sua conta de parceiro.",
-        "pickOne": "Escolha na lista o pacote a ser implantado."
+        "pickOne": "Escolha na lista o pacote a ser implantado.",
+        "titleTakenOut": "“{{name}}” não está mais selecionado"
       },
       "windowTargetNote": "A implantação vai para os dispositivos escolhidos neste assistente; da janela são usados apenas os horários.",
       "organization": "Organização",
       "allTargetsBelongToThisOrganization": "Todos os alvos selecionados pertencem a esta organização.",
       "allOrgsSelectOrganization": "Você está vendo todas as organizações. Escolha uma organização no seletor de organizações para direcionar esta implantação.",
       "selectDevicesForDeployment": "Selecione dispositivos para a implantação.",
-      "tipGroupsInAdvanced": "Dica: para implantar em um grupo, escolha Avançado."
+      "tipGroupsInAdvanced": "Dica: para implantar em um grupo, escolha Avançado.",
+      "chosen": {
+        "reading": "Lendo os nomes…",
+        "allOf": "Todas estas condições devem ser atendidas:",
+        "failed": "Não foi possível ler os nomes.",
+        "unnamedDevices_one": "Não foi possível ler o nome de {{count}} dispositivo.",
+        "unnamedDevices_other": "Não foi possível ler os nomes de {{count}} dispositivos.",
+        "unnamedGroups_one": "Não foi possível ler o nome de {{count}} grupo.",
+        "unnamedGroups_other": "Não foi possível ler os nomes de {{count}} grupos."
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Regras de detecção",

@@ -2269,14 +2269,24 @@
         "versionsUnread": "Its versions could not be loaded, so it is not known whether it can be installed.",
         "noVersion": "It has no version that can be installed.",
         "oneOrganization": "It belongs to one organization, and a fleet deployment installs only packages of your partner account.",
-        "pickOne": "Pick the package to deploy from the list."
+        "pickOne": "Pick the package to deploy from the list.",
+        "titleTakenOut": "“{{name}}” is no longer selected"
       },
       "windowTargetNote": "The deployment goes to the devices chosen in this wizard; only the times of the window are used.",
       "organization": "Organization",
       "allTargetsBelongToThisOrganization": "All selected targets belong to this organization.",
       "allOrgsSelectOrganization": "You're viewing all organizations. Pick an organization in the organization switcher to target this deployment.",
       "selectDevicesForDeployment": "Select devices for deployment.",
-      "tipGroupsInAdvanced": "Tip: To deploy to a group, choose Advanced."
+      "tipGroupsInAdvanced": "Tip: To deploy to a group, choose Advanced.",
+      "chosen": {
+        "reading": "Reading the names…",
+        "allOf": "All of these must apply:",
+        "failed": "The names could not be read.",
+        "unnamedDevices_one": "The name of {{count}} device could not be read.",
+        "unnamedDevices_other": "The names of {{count}} devices could not be read.",
+        "unnamedGroups_one": "The name of {{count}} group could not be read.",
+        "unnamedGroups_other": "The names of {{count}} groups could not be read."
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Detection Rules",
