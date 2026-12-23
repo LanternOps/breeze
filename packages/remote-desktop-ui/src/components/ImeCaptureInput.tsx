@@ -9,6 +9,7 @@
 
 import { forwardRef, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { CompositionCapture } from '../compositionCapture';
+import { useViewerStrings } from '../strings/StringsContext';
 
 interface Props {
   capture: CompositionCapture;
@@ -24,6 +25,7 @@ export const ImeCaptureInput = forwardRef<HTMLTextAreaElement, Props>(function I
   { capture, blocked, onKeyDown, onKeyUp, onFocus, onBlur },
   ref,
 ) {
+  const strings = useViewerStrings();
   const localRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export const ImeCaptureInput = forwardRef<HTMLTextAreaElement, Props>(function I
         else if (ref) ref.current = el;
       }}
       data-testid="ime-capture"
-      aria-label="Keyboard input to the remote computer"
+      aria-label={strings.keyboardInputLabel}
       autoComplete="off"
       autoCorrect="off"
       autoCapitalize="off"

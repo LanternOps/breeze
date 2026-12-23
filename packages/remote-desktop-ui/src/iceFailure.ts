@@ -18,6 +18,7 @@
  */
 
 import { shouldAutoHandoffToVnc, type ShouldAutoHandoffInput } from './autoHandoff';
+import type { PlainStringKey, ViewerStrings } from './strings/types';
 
 export type IceCandidateType = 'host' | 'srflx' | 'prflx' | 'relay';
 
@@ -178,54 +179,17 @@ export function classifyIceFailure(summary: IcePathSummary): IceFailureCause {
   return summary.turnOffered === false ? 'no_turn' : 'no_relay';
 }
 
-export function iceFailureMessage(cause: IceFailureCause): string {
-  switch (cause) {
-    // Each message says what this viewer observed, then the likely cause. What
-    // the device sent is not known: a trickled candidate can be lost (#9182).
-    case 'device_network':
-      return (
-        'Remote desktop could not connect. This viewer received only local network addresses ' +
-        "from the device, so this device's network is likely blocking the remote desktop " +
-        'transport: the device probably could not reach the STUN server or the TURN relay. ' +
-        'Check that the device can send outbound UDP, and TCP to the TURN relay, then retry.'
-      );
-    case 'viewer_network':
-      return (
-        'Remote desktop could not connect. This viewer received a non-local address from the ' +
-        "device but gathered only local addresses itself, so this computer's network is likely " +
-        'blocking the remote desktop transport: this computer probably could not reach the STUN ' +
-        'server or the TURN relay. Check that this computer can send outbound UDP, and TCP to ' +
-        'the TURN relay, then retry.'
-      );
-    case 'no_turn':
-      return (
-        'Remote desktop could not connect. This viewer was given no TURN relay, and a direct ' +
-        'connection between this computer and the device did not work, likely because of NAT or ' +
-        'a firewall on one of the networks. Set up the TURN relay on the Breeze server ' +
-        '(TURN_HOST and TURN_SECRET), then retry.'
-      );
-    case 'no_relay':
-      return (
-        'Remote desktop could not connect. A direct connection did not work, and neither this ' +
-        'computer nor the device got an address from the TURN relay. The relay is likely not ' +
-        'running or not reachable: check that it is running and that TCP and UDP 3478 and its ' +
-        'UDP relay port range are open to it, then retry.'
-      );
-    case 'no_path':
-      return (
-        'Remote desktop could not connect. This viewer received non-local addresses from the ' +
-        'device and gathered its own, but no connection between them worked. A firewall between ' +
-        'the two networks is the likely cause. Retry, and check the firewalls on both networks ' +
-        'if it fails again.'
-      );
-    case 'unknown':
-      return (
-        'Remote desktop could not connect. No connection between this computer and the device ' +
-        'worked, and this viewer could not read which network addresses were exchanged. A ' +
-        'firewall is the likely cause. Check that both networks allow outbound UDP, and TCP to ' +
-        'the TURN relay, then retry.'
-      );
-  }
+const ICE_FAILURE_TEXT: Record<IceFailureCause, PlainStringKey> = {
+  device_network: 'iceDeviceNetwork',
+  viewer_network: 'iceViewerNetwork',
+  no_turn: 'iceNoTurn',
+  no_relay: 'iceNoRelay',
+  no_path: 'iceNoPath',
+  unknown: 'iceUnknown',
+};
+
+export function iceFailureMessage(cause: IceFailureCause, strings: ViewerStrings): string {
+  return strings[ICE_FAILURE_TEXT[cause]];
 }
 
 const DOCS_ORIGIN = 'https://docs.breezermm.com';
@@ -251,8 +215,8 @@ export function shouldStopAfterIceFailure(_cause: IceFailureCause, failures: num
 
 export interface NeverConnectedIceDecision {
   stop: boolean;
+  /** What to tell the operator; see {@link iceFailureMessage}. */
   cause: IceFailureCause;
-  message: string;
   /** Docs page for this cause; see {@link iceFailureDocsUrl}. */
   docsUrl: string;
   summary: IcePathSummary;
@@ -260,7 +224,7 @@ export interface NeverConnectedIceDecision {
 
 /**
  * Decide what follows the `failures`-th consecutive failure of a peer that
- * never connected: stop with `message`, or retry. Never rejects: a failed
+ * never connected: stop with `cause`, or retry. Never rejects: a failed
  * read leaves the summary empty, which classifies as `unknown`.
  */
 export async function decideNeverConnectedIceFailure(
@@ -279,7 +243,6 @@ export async function decideNeverConnectedIceFailure(
   return {
     stop: shouldStopAfterIceFailure(cause, failures),
     cause,
-    message: iceFailureMessage(cause),
     docsUrl: iceFailureDocsUrl(cause),
     summary,
   };
@@ -288,7 +251,7 @@ export async function decideNeverConnectedIceFailure(
 export interface PeerFailureEffects {
   /** Re-offer through the reconnect loop. */
   reconnect(): void;
-  /** Stop re-offering; `decision.message` says why. */
+  /** Stop re-offering; `decision.cause` says why. */
   stop(decision: NeverConnectedIceDecision): void;
 }
 

@@ -38,7 +38,7 @@ describe('session ended is terminal (#10421)', () => {
     const fn = source.slice(at, source.indexOf('\n    };', at));
     expect(fn).toContain('enterSessionEnded(message)');
     expect(fn).not.toContain("setStatus('error')");
-    expect(source).toContain("onRevoked: (reason) => endSession(sessionEndingText({ reason: 'revoked', detail: reason }))");
+    expect(source).toContain("onRevoked: (reason) => endSession(sessionEndingText({ reason: 'revoked', detail: reason }, strings))");
   });
 
   it("handles the agent's session_ending control message before the peer drops", () => {
@@ -51,10 +51,10 @@ describe('session ended is terminal (#10421)', () => {
 
   it('offers Retry on the error card only when the card kind allows it', () => {
     const card = source.slice(source.indexOf("{status === 'error' && ("));
-    const retry = card.search(/^\s+Retry$/m);
+    const retry = card.indexOf('{strings.retry}');
     expect(retry).toBeGreaterThan(-1);
     expect(card.slice(0, retry)).toContain('errorCard.showRetry &&');
-    expect(card.slice(0, retry)).toContain('{errorCard.title}');
+    expect(card.slice(0, retry)).toContain('{strings[errorCard.title]}');
     expect(card).not.toContain('>Connection Error<');
   });
 
@@ -149,7 +149,7 @@ describe('agent moved is a terminal session end (#14258)', () => {
     expect(handlers.length, 'WebSocket and VNC handlers').toBe(2);
     for (const h of handlers) {
       expect(h[1]).toContain('if (isStale()) return;');
-      expect(h[1]).toContain('enterSessionEndedRef.current(AGENT_MOVED_TEXT)');
+      expect(h[1]).toContain('enterSessionEndedRef.current(strings.endedAgentMoved)');
       expect(h[1]).not.toContain('startReconnect');
     }
   });

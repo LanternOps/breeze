@@ -1,4 +1,4 @@
-import { SESSION_ENDED_DEFAULT_MESSAGE } from './webrtc';
+import { formatViewerString, type PlainStringKey, type ViewerStrings } from './strings/types';
 
 /**
  * #10421: why a remote session ended, and how the viewer shows it.
@@ -30,7 +30,6 @@ export interface SessionEndingNotice {
  * viewer's token is good for that one session only.
  */
 export const AGENT_MOVED_CLOSE_CODE = 4043;
-export const AGENT_MOVED_TEXT = 'The connection to the device was interrupted and this session ended.';
 
 export interface VncAgentMovedActions {
   /** The session-ended card. */
@@ -55,26 +54,20 @@ export function handleVncAgentMoved(actions: VncAgentMovedActions): boolean {
   return !actions.closeSession();
 }
 
-/** Shown after every session-ended reason. */
-export const RELAUNCH_HINT = 'Relaunch it from the Breeze dashboard.';
-
-const LOST_CONTACT_TEXT = 'The device lost contact with the Breeze server, so the session ended.';
-const REVOKED_FALLBACK_TEXT = 'Your access to this session was revoked.';
-
 // The API's RevocationReason values (apps/api/src/services/remoteRevocationLease.ts).
-// An unknown value falls back to REVOKED_FALLBACK_TEXT, so a new server reason
-// never breaks an older viewer.
-const REVOCATION_TEXT: Record<string, string> = {
-  session_ended: 'The session was ended from the Breeze dashboard.',
-  hard_deadline: 'The session reached its maximum length.',
-  permissions_changed: 'Your remote access permissions changed, so the session was ended.',
-  membership_removed: 'Your access to this organization was removed, so the session was ended.',
-  site_scope_lost: 'You no longer have access to this device\'s site, so the session was ended.',
-  user_inactive: 'Your Breeze account is no longer active, so the session was ended.',
-  mfa_required: 'Your account now requires multi-factor authentication, so the session was ended.',
-  policy_denied: 'A remote access policy no longer allows this session, so it was ended.',
-  org_suspended: 'This organization was suspended, so the session was ended.',
-  partner_suspended: 'This account was suspended, so the session was ended.',
+// An unknown value falls back to `endedRevoked`, so a new server reason never
+// breaks an older viewer.
+const REVOCATION_TEXT: Partial<Record<string, PlainStringKey>> = {
+  session_ended: 'endedFromDashboard',
+  hard_deadline: 'endedMaxLength',
+  permissions_changed: 'endedPermissionsChanged',
+  membership_removed: 'endedMembershipRemoved',
+  site_scope_lost: 'endedSiteScopeLost',
+  user_inactive: 'endedUserInactive',
+  mfa_required: 'endedMfaRequired',
+  policy_denied: 'endedPolicyDenied',
+  org_suspended: 'endedOrgSuspended',
+  partner_suspended: 'endedPartnerSuspended',
 };
 
 function positiveNumber(value: unknown): number | undefined {
@@ -95,36 +88,38 @@ export function parseSessionEndingMessage(msg: unknown): SessionEndingNotice | n
   return notice;
 }
 
-function plural(n: number, unit: string): string {
-  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+function idleText(minutes: number, strings: ViewerStrings): string {
+  return formatViewerString(minutes === 1 ? strings.endedIdleMinutesOne : strings.endedIdleMinutesOther, { count: minutes });
 }
 
-function durationText(minutes: number): string {
-  if (minutes % 60 === 0) return plural(minutes / 60, 'hour');
-  return plural(minutes, 'minute');
+function maxLengthText(minutes: number, strings: ViewerStrings): string {
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return formatViewerString(hours === 1 ? strings.endedMaxLengthHoursOne : strings.endedMaxLengthHoursOther, { count: hours });
+  }
+  return formatViewerString(
+    minutes === 1 ? strings.endedMaxLengthMinutesOne : strings.endedMaxLengthMinutesOther,
+    { count: minutes },
+  );
 }
 
-function revocationText(detail: string | undefined): string {
-  return (detail && REVOCATION_TEXT[detail]) || REVOKED_FALLBACK_TEXT;
+function revocationText(detail: string | undefined, strings: ViewerStrings): string {
+  return strings[(detail && REVOCATION_TEXT[detail]) || 'endedRevoked'];
 }
 
-export function sessionEndingText(notice: SessionEndingNotice): string {
+export function sessionEndingText(notice: SessionEndingNotice, strings: ViewerStrings): string {
   switch (notice.reason) {
     case 'idle_timeout_exceeded':
-      return notice.idleTimeoutMinutes
-        ? `The session ended after ${plural(notice.idleTimeoutMinutes, 'minute')} of inactivity.`
-        : 'The session ended after a period of inactivity.';
+      return notice.idleTimeoutMinutes ? idleText(notice.idleTimeoutMinutes, strings) : strings.endedIdle;
     case 'max_session_duration_exceeded':
-      return notice.maxDurationMinutes
-        ? `The session reached its maximum length of ${durationText(notice.maxDurationMinutes)}.`
-        : 'The session reached its maximum length.';
+      return notice.maxDurationMinutes ? maxLengthText(notice.maxDurationMinutes, strings) : strings.endedMaxLength;
     case 'revoked':
-      return revocationText(notice.detail);
+      return revocationText(notice.detail, strings);
     case 'lease_expired':
     case 'lease_unavailable_at_start':
-      return LOST_CONTACT_TEXT;
+      return strings.endedLostContact;
     default:
-      return SESSION_ENDED_DEFAULT_MESSAGE;
+      return strings.sessionEnded;
   }
 }
 
@@ -133,13 +128,14 @@ export function sessionEndingText(notice: SessionEndingNotice): string {
  * revocation as `revoked:<reason>` (remoteRevocationLease.markRevoked); every
  * other value is already free text and passes through unchanged.
  */
-export function serverEndReasonText(raw: string): string {
+export function serverEndReasonText(raw: string, strings: ViewerStrings): string {
   const match = /^revoked:([a-z_]+)$/.exec(raw.trim());
-  return match ? revocationText(match[1]) : raw;
+  return match ? revocationText(match[1], strings) : raw;
 }
 
-export function sessionEndedCardMessage(reasonText: string): string {
-  return `${reasonText} ${RELAUNCH_HINT}`;
+/** The reason, and how to start a new session. */
+export function sessionEndedCardMessage(reason: string, strings: ViewerStrings): string {
+  return formatViewerString(strings.sessionEndedCard, { reason });
 }
 
 export type ErrorCardKind = 'error' | 'session_ended';
@@ -152,8 +148,8 @@ export type ErrorCardKind = 'error' | 'session_ended';
  *
  * `canRetry`: false when the viewer has nothing to connect to again (#15022).
  */
-export function errorCardFor(kind: ErrorCardKind, canRetry = true): { title: string; showRetry: boolean } {
+export function errorCardFor(kind: ErrorCardKind, canRetry = true): { title: PlainStringKey; showRetry: boolean } {
   return kind === 'session_ended'
-    ? { title: 'Session ended', showRetry: false }
-    : { title: 'Connection Error', showRetry: canRetry };
+    ? { title: 'sessionEndedTitle', showRetry: false }
+    : { title: 'errorTitle', showRetry: canRetry };
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { captureFramePng, screenshotFailureMessage, type CanvasFactory } from './screenshot';
+import { ENGLISH } from './strings/types';
 
 function fakeCanvas(blob: Blob | null = new Blob(['png'], { type: 'image/png' })) {
   const drawImage = vi.fn();
@@ -61,15 +62,15 @@ describe('captureFramePng', () => {
 
 describe('screenshotFailureMessage', () => {
   it('says what failed without echoing internals', () => {
-    expect(screenshotFailureMessage('no-frame')).toMatch(/no picture/i);
-    expect(screenshotFailureMessage('copy')).toMatch(/copied/i);
-    expect(screenshotFailureMessage('save')).toMatch(/saved/i);
+    expect(screenshotFailureMessage('no-frame', ENGLISH)).toMatch(/no picture/i);
+    expect(screenshotFailureMessage('copy', ENGLISH)).toMatch(/copied/i);
+    expect(screenshotFailureMessage('save', ENGLISH)).toMatch(/saved/i);
   });
 
   it('carries the reason when there is one, so a save failure is diagnosable', () => {
-    expect(screenshotFailureMessage('save', 'cannot create file: Permission denied'))
+    expect(screenshotFailureMessage('save', ENGLISH, 'cannot create file: Permission denied'))
       .toBe('Screenshot could not be saved: cannot create file: Permission denied');
-    expect(screenshotFailureMessage('copy', new Error('denied'))).toMatch(/: denied$/);
-    expect(screenshotFailureMessage('save', 'x'.repeat(500)).length).toBeLessThan(220);
+    expect(screenshotFailureMessage('copy', ENGLISH, new Error('denied'))).toMatch(/: denied$/);
+    expect(screenshotFailureMessage('save', ENGLISH, 'x'.repeat(500)).length).toBeLessThan(220);
   });
 });
