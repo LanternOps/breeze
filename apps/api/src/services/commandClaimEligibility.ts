@@ -21,6 +21,7 @@ import {
 import type { PartnerTrustState } from '../db/schema/orgs';
 import { captureException } from './sentry';
 import { callerVerificationEnabled, callerVerificationWorkstationEnabled } from '../config/env';
+import { commandsWithLiveVerification } from './callerVerification/commandEligibility';
 import { DRAIN_CLAIM_TYPE_ALLOWLIST } from './drainClaimAllowlist';
 import { PARKED_DEVICE_CANCEL_REASON } from './unassignedPool/deliveryEligibility';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
@@ -102,6 +103,8 @@ export type ClaimCancelReason =
    * has a floor). Terminal: the device stays on its installed agent.
    */
   | OsFloorHoldReason
+  /** The verification a `caller_verify` row was queued for is not `pending` any more, or is gone. */
+  | 'caller_verification_ended'
   /** The row carries its own absolute expiry and it has passed. */
   | 'expired'
   /** A type that REQUIRES revalidation had none registered — fail closed. */
@@ -850,6 +853,12 @@ export async function partitionClaimable(
       return reading.kind === 'subject' ? [reading.subject.userId] : [];
     }),
   ));
+  // The same for the verifications of the batch's caller_verify rows.
+  let liveVerifications: ReturnType<typeof commandsWithLiveVerification> | undefined;
+  const readLiveVerifications = () => (liveVerifications ??= commandsWithLiveVerification(
+    tx,
+    rows.flatMap((r) => (r.type === 'caller_verify' ? [r.id] : [])),
+  ));
   const requestersOnDevice: NonNullable<CommandRevalidationRow['requestersOnDevice']> = new Map();
   // One trust read per batch, on this transaction, and only if some row is
   // actually gated — never a nested connection per row.
@@ -1106,6 +1115,29 @@ export async function partitionClaimable(
     if (row.type === 'caller_verify' && !(callerVerificationEnabled() && callerVerificationWorkstationEnabled())) {
       held.push({ id: row.id, reason: 'held_feature_disabled' });
       continue;
+    }
+
+    // It is delivered only for a verification that is still pending.
+    if (row.type === 'caller_verify') {
+      let live: boolean;
+      try {
+        live = (await readLiveVerifications()).has(row.id);
+      } catch (e) {
+        // Same fail-closed contract as the checks above; the read had its own savepoint.
+        console.error(
+          '[commandClaimEligibility] caller verification check failed; holding the command rather than delivering or cancelling it',
+          { commandId: row.id, deviceId: device.id, type: row.type, error: e instanceof Error ? e.message : String(e) },
+        );
+        if (shouldReportEligibilityFault(device.id, Date.now())) {
+          captureException(e instanceof Error ? e : new Error(String(e)));
+        }
+        held.push({ id: row.id, reason: 'eligibility_check_failed' });
+        continue;
+      }
+      if (!live) {
+        cancelled.push({ id: row.id, reason: 'caller_verification_ended' });
+        continue;
+      }
     }
 
     const hold = typeHolds[row.type];

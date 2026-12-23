@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import M365CustomerGraphReadCard, { M365_CUSTOMER_GRAPH_READ_CALLBACK_RESULTS } from "./M365CustomerGraphReadCard";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction } from "../../lib/runAction";
+import { showToast } from "../shared/Toast";
 import { navigateToMicrosoftLogin } from "@/lib/navigation";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 
@@ -81,6 +82,8 @@ vi.mock("../../lib/runAction", () => ({
   handleActionError: vi.fn(),
 }));
 
+vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
+
 vi.mock("@/lib/navigation", () => ({ navigateToMicrosoftLogin: vi.fn() }));
 
 vi.mock("@/lib/dateTimeFormat", () => ({
@@ -90,6 +93,7 @@ vi.mock("@/lib/dateTimeFormat", () => ({
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const runActionMock = vi.mocked(runAction);
+const showToastMock = vi.mocked(showToast);
 const navigateToMicrosoftLoginMock = vi.mocked(navigateToMicrosoftLogin);
 const formatDateTimeMock = vi.mocked(formatDateTime);
 
@@ -614,6 +618,26 @@ describe("M365CustomerGraphReadCard", () => {
       `/m365/connections/${CONNECTION_ID}/retest?orgId=${ORG_A}`,
       { method: "POST" },
     );
+  });
+
+  it.each([
+    ["active with nothing outstanding", { connection: connection() }, true],
+    ["degraded", { connection: connection({ status: "degraded", lastErrorCode: "executor_unavailable" }) }, false],
+    ["active on an older manifest", { connection: connection({ lastErrorCode: "manifest_stale" }) }, false],
+    ["an answer without a connection", { success: true }, false],
+  ])("reports a retest that ends %s by its result, not by the request", async (_name, answer, passed) => {
+    fetchWithAuthMock
+      .mockResolvedValueOnce(makeResponse(envelope({ connection: connection() })))
+      .mockResolvedValueOnce(makeResponse(answer))
+      .mockResolvedValue(makeResponse(envelope({ connection: connection() })));
+
+    render(<M365CustomerGraphReadCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retest" }));
+
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(3));
+    expect(state.successMessages).toEqual(passed ? ["Connection retest completed."] : []);
+    if (passed) expect(showToastMock).not.toHaveBeenCalled();
+    else expect(showToastMock).toHaveBeenCalledWith({ type: "warning", message: "Retest finished, but the connection still needs attention." });
   });
 
   it("does not let a deferred Org A retest overwrite Org B or block Org B actions", async () => {

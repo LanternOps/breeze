@@ -14,7 +14,6 @@ type RootIdentity struct {
 	File     bool
 	volume   uint64
 	Recorded bool
-	linkKind byte
 	mounts   map[string]uint64
 }
 
@@ -49,7 +48,7 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: true, linkKind: q.id.file[0]}
+		prior := RootIdentity{File: q.fileRoot, volume: q.id.volume, Recorded: true}
 		if q.rel == "" {
 			checks[q.root] = prior
 			continue
@@ -99,17 +98,19 @@ func RootIdentities(ctx context.Context, dir *os.Root, roots []string, stat func
 }
 
 var ErrVolumeChanged = errors.New("seed directory changed volume")
+var ErrNotDirectory = errors.New("seed directory was replaced")
 
 // Check compares only volume for directories. Recreating a directory on
-// the same volume need not preserve its file ID.
+// the same volume need not preserve its file ID. A selected file or link was
+// never a mounted volume, so whatever replaces it is no gap.
 func (q RootIdentity) Check(path string, info os.FileInfo) error {
-	if info.IsDir() == q.File {
-		return errors.New("seed root changed kind")
+	if q.File {
+		return nil
 	}
-	if q.File && q.linkKind != 0 && (info.Mode()&os.ModeSymlink != 0) != (q.linkKind == rootLink) {
-		return errors.New("seed root changed link kind")
+	if !info.IsDir() {
+		return ErrNotDirectory
 	}
-	if q.File || !q.Recorded {
+	if !q.Recorded {
 		return nil
 	}
 	id, err := observedDirectory(nil, path, info)
@@ -147,10 +148,6 @@ func (log *VolumeLog) Observe(root int, rel, path string, info os.FileInfo, pare
 		q.id = id
 	} else if rel == "" {
 		q.fileRoot = true
-		q.id.file[0] = rootFile
-		if info.Mode()&os.ModeSymlink != 0 {
-			q.id.file[0] = rootLink
-		}
 	} else {
 		return 0, errors.New("directory changed during backup")
 	}

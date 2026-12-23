@@ -50,6 +50,11 @@ export type User = {
 
 type UserListProps = {
   users: User[];
+  /**
+   * Whose users these are: the partner's own staff, also while a customer is
+   * selected, or one organization's. Unset while the session is not read.
+   */
+  owner?: 'partner' | 'organization';
   currentUserId?: string;
   onInvite?: () => void;
   onEdit?: (user: User) => void;
@@ -97,6 +102,7 @@ const mfaStatusLabelKeys: Record<MfaStatus, string> = {
 
 export default function UserList({
   users,
+  owner,
   currentUserId,
   onInvite,
   onEdit,
@@ -146,9 +152,15 @@ export default function UserList({
     <div className="space-y-4 rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">{t('userList.title')}</h2>
+          <h2 className="text-lg font-semibold" data-testid="user-list-title">
+            {owner === 'partner'
+              ? t('userList.partnerTitle')
+              : owner === 'organization' ? t('userList.organizationTitle') : t('userList.title')}
+          </h2>
           <p className="text-sm text-muted-foreground">
-            {t('userList.description')}
+            {owner === 'partner'
+              ? t('userList.partnerDescription')
+              : owner === 'organization' ? t('userList.organizationDescription') : t('userList.description')}
           </p>
         </div>
         <button
