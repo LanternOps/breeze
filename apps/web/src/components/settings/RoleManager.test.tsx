@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RoleManager, { DeleteRoleModal, PermissionMatrix, RoleFormModal, type PermissionCatalog, type Permission, type Role } from './RoleManager';
@@ -410,6 +411,45 @@ describe('PermissionMatrix — renders sparsely from catalog', () => {
     // alerts has read + acknowledge in the catalog. Nothing else.
     const keys = emitted.map((p) => `${p.resource}:${p.action}`).sort();
     expect(keys).toEqual(['alerts:acknowledge', 'alerts:read']);
+  });
+});
+
+describe('RoleFormModal — opening', () => {
+  // React runs passive effects some time after the window is on the page. A form
+  // that is filled there overwrites what was typed in between.
+  it.each(['edit', 'clone'] as const)('%s: keeps what is typed the moment the window is on the page', async (mode) => {
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, status: 200, json: async () => ({ permissions: [], resourceLabels: {}, actionLabels: {} }) } as Response);
+    const role = { id: 'r1', name: 'Child', description: null, scope: 'organization', isSystem: false, userCount: 0, createdAt: '2026-01-01', updatedAt: '2026-01-01', permissions: [] } as unknown as Role;
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const wasActEnv = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false; // as in a browser: nothing flushes the effects for us
+    try {
+      const modal = (isOpen: boolean) => (
+        <RoleFormModal isOpen={isOpen} mode={mode} role={isOpen ? role : null} onSubmit={vi.fn()} onCancel={vi.fn()} />
+      );
+      const typed = new Promise<HTMLInputElement>((resolve) => {
+        new MutationObserver((_, observer) => {
+          const name = document.querySelector<HTMLInputElement>('input[placeholder="e.g., Technician"]');
+          if (!name) return;
+          observer.disconnect();
+          fireEvent.change(name, { target: { value: 'Dup' } });
+          resolve(name);
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      root.render(modal(false));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      root.render(modal(true));
+      const name = await typed;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(name).toHaveValue('Dup');
+    } finally {
+      root.unmount();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      env.IS_REACT_ACT_ENVIRONMENT = wasActEnv;
+      container.remove();
+    }
   });
 });
 

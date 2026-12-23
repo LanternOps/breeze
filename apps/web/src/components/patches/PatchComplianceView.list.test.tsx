@@ -253,6 +253,27 @@ describe('PatchComplianceView quick filters', () => {
     expect(hashFilter()).toEqual({ operator: 'AND', conditions: [condition] });
   });
 
+  it('a link with a status it does not know holds the list: no request for the whole fleet', async () => {
+    window.history.replaceState(null, '', '/patches#compliance&status=bogus');
+    const server = serve();
+    render(<PatchComplianceView ringId={null} />);
+    expect(await screen.findByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    expect(server.queries).toHaveLength(0);
+  });
+
+  it('holds the same way when such a link is followed while the page is open', async () => {
+    const server = serve();
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    const asked = server.queries.length;
+    act(() => {
+      window.history.replaceState(null, '', '/patches#compliance&status=bogus');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(await screen.findByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    expect(server.queries).toHaveLength(asked);
+  });
+
   it('adopts a status link followed while the page is open', async () => {
     const server = serve();
     render(<PatchComplianceView ringId={null} />);

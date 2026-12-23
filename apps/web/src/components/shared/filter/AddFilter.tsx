@@ -4,6 +4,8 @@ import { Plus, Search } from 'lucide-react';
 import type { FilterFieldDefinition } from '@breeze/shared';
 import { useClickOutside } from '../../../hooks/useClickOutside';
 import { fieldCategoryHeading, groupFieldsByCategory } from '../../filters/FieldSelector';
+import type { PartId } from './partId';
+import type { FilterBarGroups } from './types';
 
 export interface AddFilterProps {
   fields: readonly FilterFieldDefinition[];
@@ -11,11 +13,13 @@ export interface AddFilterProps {
   triggerRef?: RefObject<HTMLButtonElement | null>;
   /** In a drawer the fields open in the flow, where a popover would be cut off. */
   inline?: boolean;
-  testId: string;
+  /** The page's own entry under the fields. */
+  create?: FilterBarGroups['create'];
+  idOf: PartId;
 }
 
 /** "Add filter": the fields that may be added, by category, with a search. */
-export function AddFilter({ fields, onSelect, triggerRef, inline = false, testId }: AddFilterProps) {
+export function AddFilter({ fields, onSelect, triggerRef, inline = false, create, idOf }: AddFilterProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -58,7 +62,7 @@ export function AddFilter({ fields, onSelect, triggerRef, inline = false, testId
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
-        data-testid={`${testId}-add`}
+        data-testid={idOf('add')}
         className={`inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed px-2.5 text-xs transition-colors hover:border-solid hover:bg-muted hover:text-foreground ${
           inline ? 'min-h-10' : 'min-h-6'
         } ${open ? 'border-solid bg-muted text-foreground' : 'text-muted-foreground'}`}
@@ -71,7 +75,7 @@ export function AddFilter({ fields, onSelect, triggerRef, inline = false, testId
           role="dialog"
           aria-label={t('filterBar.addFilter')}
           onKeyDown={onKeyDown}
-          data-testid={`${testId}-fields`}
+          data-testid={idOf('fields')}
           className={`rounded-md border bg-popover ${inline ? 'mt-2' : 'absolute right-0 top-full z-30 mt-1 w-80 shadow-lg'}`}
         >
           <div className="flex items-center gap-2 border-b px-3 py-2">
@@ -83,7 +87,7 @@ export function AddFilter({ fields, onSelect, triggerRef, inline = false, testId
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t('filters.searchFields')}
               aria-label={t('filters.searchFields')}
-              data-testid={`${testId}-fields-search`}
+              data-testid={idOf('fields-search')}
               className="min-w-0 flex-1 bg-transparent text-sm outline-hidden"
             />
           </div>
@@ -104,7 +108,7 @@ export function AddFilter({ fields, onSelect, triggerRef, inline = false, testId
                             onSelect(field);
                           }}
                           title={field.description}
-                          data-testid={`${testId}-field-${field.key}`}
+                          data-testid={idOf(`field-${field.key}`)}
                           className={`w-full rounded px-2 py-1 text-left text-sm hover:bg-muted ${inline ? 'min-h-10' : ''}`}
                         >
                           {field.label}
@@ -116,6 +120,22 @@ export function AddFilter({ fields, onSelect, triggerRef, inline = false, testId
               );
             })}
           </div>
+          {create && (
+            <button
+              type="button"
+              disabled={create.unavailable !== undefined}
+              title={create.unavailable}
+              onClick={() => {
+                close();
+                create.onSelect();
+              }}
+              data-testid={idOf('create-group')}
+              className={`flex w-full items-center gap-2 border-t px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent ${inline ? 'min-h-10' : ''}`}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {create.label}
+            </button>
+          )}
         </div>
       )}
     </div>

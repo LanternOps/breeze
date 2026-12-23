@@ -1,6 +1,6 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { fetchWithAuth } from '../../stores/auth';
@@ -806,10 +806,11 @@ export function RoleFormModal({
   // Reset form whenever the modal opens or the target role changes. Previously
   // this used useState(() => {...}), whose initializer runs only on first mount,
   // so opening Edit for a role after the page mounted left every field blank
-  // (issue #801 regression report). useEffect with [isOpen, role, mode] re-runs
+  // (issue #801 regression report). The effect with [isOpen, role, mode] re-runs
   // on each open, repopulating name/description/permissions/parentRoleId from
-  // the freshly fetched role.
-  useEffect(() => {
+  // the freshly fetched role. A layout effect: it is done before the window can
+  // be typed in, so it never overwrites what a person typed.
+  useLayoutEffect(() => {
     if (!isOpen) return;
     setName(mode === 'clone' ? '' : role?.name || '');
     setDescription(initialDescription());

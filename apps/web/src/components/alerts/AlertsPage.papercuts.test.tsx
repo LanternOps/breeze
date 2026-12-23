@@ -56,7 +56,7 @@ describe('AlertsPage papercuts (#9625)', () => {
       return new Promise<Response>((res) => { release = res; });
     });
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByText('High CPU on SRV-01'));
+    fireEvent.click((await screen.findByText('High CPU on SRV-01')).closest('tr')!);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /^acknowledge$/i }));
     await waitFor(() => expect(calls).toBe(2));
@@ -76,10 +76,10 @@ describe('AlertsPage papercuts (#9625)', () => {
     expect(subtitle.getByRole('link', { name: 'Configuration Policies' })).toHaveAttribute('href', '/configuration-policies');
   });
 
-  it('the all-clear "Set up alert rules" CTA goes to /alerts/monitors', async () => {
+  it('the all-clear CTA names the page it opens: "Set up monitors" goes to /alerts/monitors', async () => {
     route([]);
     render(<AlertsPage />);
-    const cta = await screen.findByRole('link', { name: /set up alert rules/i });
+    const cta = await screen.findByRole('link', { name: 'Set up monitors' });
     expect(cta).toHaveAttribute('href', '/alerts/monitors');
   });
 
