@@ -1357,7 +1357,6 @@
   "devices.deviceGroupsPage.runScript",
   "devices.deviceGroupsPage.saveChanges",
   "devices.deviceGroupsPage.selectAPolicy",
-  "devices.deviceGroupsPage.selectAScript",
   "devices.deviceGroupsPage.selectAllGroups",
   "devices.deviceGroupsPage.tryAgain",
   "devices.deviceGroupsPage.viewDevices",

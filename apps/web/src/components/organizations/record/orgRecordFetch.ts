@@ -55,7 +55,15 @@ export interface OrgRecordOrg {
  *  absent, not zeroed — a tile is hidden rather than reporting a false zero. */
 export interface OrgSummary {
   orgId: string;
-  devices?: { total: number; online: number; offline: number };
+  devices?: {
+    total: number;
+    online: number;
+    offline: number;
+    maintenance?: number;
+    quarantined?: number;
+    updating?: number;
+    pending?: number;
+  };
   alerts?: { open: number; critical: number; high: number };
   tickets?: { open: number; awaitingCustomer: number };
   contracts?: { active: number; nextRenewalAt: string | null };

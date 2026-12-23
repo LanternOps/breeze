@@ -145,7 +145,7 @@ describe('partner device groups', () => {
     expect(screen.getByText('This removes the group from every organization and deletes its policy assignments.')).toBeInTheDocument();
     expect(screen.queryByText('Reassign devices (optional)')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Delete group' }));
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/device-groups/partner-group', expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ reassignGroupId: null }) })));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/device-groups/partner-group', { method: 'DELETE' }));
   });
   it('blocks a nested refused filter before sending an edit', async () => {
     serve([{ ...partner, filterConditions: { operator: 'AND', conditions: [{ operator: 'OR', conditions: [{ field: 'orgId', operator: 'equals', value: 'org-1' }] }] } }]);
