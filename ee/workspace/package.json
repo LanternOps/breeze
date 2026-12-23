@@ -26,12 +26,12 @@
   "devDependencies": {
     "@breeze/extension-testkit": "workspace:*",
     "@types/mailparser": "^3.9.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "dotenv": "18.0.10",
     "happy-dom": "^21.0.4",
     "postgres": "3.4.9",
     "tsup": "9.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
   }
