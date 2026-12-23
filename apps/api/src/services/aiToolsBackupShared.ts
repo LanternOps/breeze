@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
 /**
  * AI Backup/DR tools — shared site-aware snapshot loader.
  *
@@ -102,5 +103,6 @@ export async function loadSnapshotWithSiteAccess(
     }
   }
 
+  if (isPrivateCheckpoint(row)) return { error: PRIVATE_CHECKPOINT.error };
   return { snapshot: row };
 }

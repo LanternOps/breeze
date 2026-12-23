@@ -11,6 +11,7 @@ import { fetchWithAuth } from '@/stores/auth';
 // restarted the selected-session poll.
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 vi.mock('@/stores/orgStore', () => ({

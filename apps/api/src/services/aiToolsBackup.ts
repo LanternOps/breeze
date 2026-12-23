@@ -1,3 +1,4 @@
+import { unpromotedPartSql, isPrivateCheckpoint } from './backupSeedProtection';
 /**
  * AI Backup & Disaster Recovery Tools
  *
@@ -463,6 +464,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
         }).from(backupJobs)
           .where(and(
             eq(backupJobs.deviceId, deviceId),
+            sql`not ${unpromotedPartSql()}`,
             inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
             ...(jobOrgCond ? [jobOrgCond] : []),
           ))
@@ -628,6 +630,7 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
         .leftJoin(backupJobs, eq(backupSnapshots.jobId, backupJobs.id))
         .where(and(
           eq(backupSnapshots.deviceId, deviceId),
+          sql`not ${isPrivateCheckpoint()}`,
           ...(snapshotOrgCond ? [snapshotOrgCond] : []),
         ))
         .orderBy(desc(backupSnapshots.timestamp))

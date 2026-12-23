@@ -1,8 +1,9 @@
+import { isPrivateCheckpoint } from '../../services/backupSeedProtection';
 import { Hono } from 'hono';
 import { checkpointRestoreRefusal, type AuditResult } from '@breeze/shared';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { and, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, not } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   backupJobs,
@@ -649,8 +650,10 @@ bmrRoutes.get(
     }
     await expireTokenArtifacts(orgId);
 
+    // Reads backup_snapshots, so both queries below join it.
     const listed = and(
       eq(recoveryTokens.orgId, orgId),
+      not(isPrivateCheckpoint()),
       query.status ? eq(recoveryTokens.status, query.status) : undefined,
       query.deviceId ? eq(recoveryTokens.deviceId, query.deviceId) : undefined,
       query.snapshotId ? eq(recoveryTokens.snapshotId, query.snapshotId) : undefined,
@@ -673,12 +676,17 @@ bmrRoutes.get(
         deviceDisplayName: devices.displayName,
       })
       .from(recoveryTokens)
+      .leftJoin(backupSnapshots, eq(backupSnapshots.id, recoveryTokens.snapshotId))
       .leftJoin(devices, eq(devices.id, recoveryTokens.deviceId))
       .where(listed)
       .orderBy(desc(recoveryTokens.createdAt), desc(recoveryTokens.id))
       .limit(query.limit)
       .offset(query.offset);
-    const [counted] = await db.select({ total: count() }).from(recoveryTokens).where(listed);
+    const [counted] = await db
+      .select({ total: count() })
+      .from(recoveryTokens)
+      .leftJoin(backupSnapshots, eq(backupSnapshots.id, recoveryTokens.snapshotId))
+      .where(listed);
 
     return c.json({
       data: rows.map(toTokenSummary),

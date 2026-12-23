@@ -1,10 +1,12 @@
+import { privateSeriesQuery } from './backupSeedProtection';
 import { seedResultSchema, type SeedResult } from './backupSeedResultSchema';
 import { and, eq, isNotNull, isNull, lt, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
-import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
+import { backupConfigs, backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
 import { retryFields } from './backupSeedContinuation';
 import { deferredSlice } from './backupSeedOutcome';
-import { refuseAutoResult, autoDispatch } from './backupAutoSlice';
+import { asRecord, normalizeStorageIdentity } from './backupStorageIdentity';
+import { refuseAutoResult, autoDispatch, nextSkippedRetry } from './backupAutoSlice';
 import { laterSeriesSql, seedSelectionLock } from './backupSeedBlock';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 
@@ -123,6 +125,17 @@ export async function publishSeedSnapshot(
         seriesId = opened.id;
       }
 
+      const metadata = { ...values.metadata as Record<string, unknown> };
+      delete metadata.privateSeedCheckpoint;
+      if (checkpoint && seriesId) {
+        // At ordinal one the publishing job is still running. For later
+        // slices and restarts the original checkpoint job is durable.
+        const startingWithBase = job.seedOrdinal === 1 && !!job.baseSnapshotId;
+        const [origin] = startingWithBase ? [] : await db.execute<{privateSeries: boolean}>(
+          privateSeriesQuery(seriesId, orgId, deviceId));
+        if (startingWithBase || origin?.privateSeries) metadata.privateSeedCheckpoint = true;
+      }
+
       // Coverage already includes carried files. Never add the base again.
       // Older helpers may report only the slice. A first slice can start
       // from an unrelated ordinary snapshot, so only floor later ordinals.
@@ -143,7 +156,7 @@ export async function publishSeedSnapshot(
         eq(backupJobs.seedBaseEpoch, job.seedBaseEpoch), guard))
         .returning({id: backupJobs.id}).getSQL();
       const insert = db.insert(backupSnapshots).values({
-        ...values, size: covered, seedSeriesId: seriesId, seedOrdinal: job.seedOrdinal, coverageKind: result.seedCoverageKind,
+        ...values, metadata, size: covered, seedSeriesId: seriesId, seedOrdinal: job.seedOrdinal, coverageKind: result.seedCoverageKind,
         captureStartedAt: new Date(result.seedCaptureStartedAt), captureEndedAt: new Date(result.seedCaptureEndedAt),
         cutoffAt: result.seedCutoffAt ? new Date(result.seedCutoffAt) : null,
         parentSnapshotId: base?.id ?? null, integrityStatus: 'unattested',
@@ -205,16 +218,48 @@ function completedSelection(now: Date) {
   return {phase: 'protected', closedAt: now, protectedAt: now, closeReason: 'selection_complete'};
 }
 
+// Deleting the policy link detaches the final part of a series before its
+// check. A mismatch then ends like one inside the series: dropped for
+// retention, and its job no longer a successful backup. Only the private
+// parent still tells that it is part of a later series; the final part of a
+// first backup, and a run that never opened a series, keep their handling.
+// Runs in the verifier's transaction, under its lock on the snapshot.
+export async function dropDetachedFinalPart(snapshotId: string) {
+  const [dropped] = await db.update(backupSnapshots).set({seedDroppedAt: new Date()}).where(and(
+    eq(backupSnapshots.id, snapshotId), eq(backupSnapshots.coverageKind, 'selection_complete'),
+    isNull(backupSnapshots.seedSeriesId), isNull(backupSnapshots.seedPromotedAt), isNull(backupSnapshots.seedDroppedAt),
+    sql`exists (select 1 from backup_snapshots part where part.id = ${backupSnapshots.parentSnapshotId}
+      and part.org_id = ${backupSnapshots.orgId} and part.device_id = ${backupSnapshots.deviceId}
+      and part.coverage_kind = 'seed_checkpoint' and part.metadata->'privateSeedCheckpoint' = 'true'::jsonb)`,
+  )).returning({jobId: backupSnapshots.jobId, orgId: backupSnapshots.orgId});
+  if (dropped) await db.update(backupJobs).set({
+    status: 'failed', errorCount: sql`greatest(1, coalesce(${backupJobs.errorCount}, 0))`,
+    updatedAt: new Date(), errorLog: 'seed_snapshot_dropped',
+  }).where(and(eq(backupJobs.id, dropped.jobId), eq(backupJobs.orgId, dropped.orgId)));
+}
+
 // An ordinary job can run while a later series is on hold. The verifier
 // already holds the snapshot lock. Match the entire selection, including
 // legacy nulls, before releasing the previous restore point.
-export async function closeSeriesForOrdinaryBackup(snapshotId: string) {
+export async function closeSeriesForOrdinaryBackup(snapshotId: string, deviceId: string, storageIdentity: string | null) {
+  if (!storageIdentity) return;
   return withSystemDbAccessContextIsolated(async () => {
     const now = new Date();
+    // A bucket edit keeps the configuration id. Recheck the destination
+    // under lock in case it changed while the verifier read the manifest.
+    // With no series on this device there is no configuration to read.
+    const target = and(eq(backupSeedSeries.deviceId, deviceId),
+      sql`(${backupSeedSeries.closedAt} is null or ${backupSeedSeries.closeReason} = 'selection_changed')`);
+    const [destination] = await db.select({provider: backupConfigs.provider, config: backupConfigs.providerConfig})
+      .from(backupSeedSeries).innerJoin(backupConfigs, eq(backupConfigs.id, backupSeedSeries.configId))
+      .where(and(target,
+        sql`${backupConfigs.id} = (select config_id from backup_snapshots where id = ${snapshotId})`))
+      .limit(1).for('share', {of: backupConfigs});
+    if (!destination || normalizeStorageIdentity(destination.provider, asRecord(destination.config)) !== storageIdentity) return;
     await db.update(backupSeedSeries).set({
-      ...completedSelection(now), updatedAt: now, baseSnapshotDbId: snapshotId,
+      ...completedSelection(now), updatedAt: now, baseSnapshotDbId: snapshotId, storageIdentity,
       pendingSnapshotDbId: null, pendingSince: null, hold: null, holdReason: null,
-    }).where(and(isNull(backupSeedSeries.closedAt), laterSeriesSql(), sql`EXISTS (
+    }).where(and(target, laterSeriesSql(), sql`EXISTS (
       SELECT 1 FROM backup_snapshots s
       JOIN backup_jobs j ON j.id = s.job_id AND j.org_id = s.org_id AND j.device_id = s.device_id
         AND j.config_id = s.config_id AND j.storage_identity = s.storage_identity
@@ -226,7 +271,8 @@ export async function closeSeriesForOrdinaryBackup(snapshotId: string) {
         AND j.status IN ('completed', 'completed_with_errors') AND j.completed_at >= backup_seed_series.created_at
         AND s.id IS DISTINCT FROM backup_seed_series.base_snapshot_db_id
         AND s.org_id = backup_seed_series.org_id AND s.device_id = backup_seed_series.device_id
-        AND s.config_id = backup_seed_series.config_id AND s.storage_identity = backup_seed_series.storage_identity
+        AND s.config_id = backup_seed_series.config_id AND s.storage_identity = ${storageIdentity}
+        AND (backup_seed_series.closed_at IS NULL OR j.completed_at >= backup_seed_series.closed_at)
         AND j.feature_link_id IS NOT DISTINCT FROM backup_seed_series.feature_link_id
         AND j.backup_mode IS NOT DISTINCT FROM backup_seed_series.backup_mode
     )`));
@@ -346,7 +392,8 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
       pending, isNull(backupSeedSeries.closedAt));
     // Losing the job binding is not a verification verdict on an ordinary snapshot.
     if (undecided || orphan?.coverageKind === null) {
-      await db.update(backupSeedSeries).set({pendingSnapshotDbId: null, pendingSince: null, updatedAt: now})
+      const nextEligibleAt = await nextSkippedRetry(series, now);
+      await db.update(backupSeedSeries).set({pendingSnapshotDbId: null, pendingSince: null, nextEligibleAt, updatedAt: now})
         .where(unchanged);
       return;
     }
@@ -384,6 +431,12 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
       await db.update(backupJobs).set({publishLeaseExpiresAt: null}).where(sql`${backupJobs.id} IN (
         SELECT ${backupJobs.id} FROM ${backupJobs} WHERE ${staleLease} FOR UPDATE SKIP LOCKED
       )`);
+    }
+    if (promote && snapshot.coverageKind !== 'seed_checkpoint' && snapshot.fileIndexStatus !== 'complete') {
+      runAfterDbContextCommit('backupSeedPromotion.requestIndex', async () => {
+        const { enqueueSnapshotFileIndexHydration } = await import('../jobs/backupSnapshotFileIndexWorker');
+        await enqueueSnapshotFileIndexHydration(id, 'result_brokered_read');
+      });
     }
     // Result persistence already queues attestation. The verifier settles
     // under its row locks, so wake the normal scheduler only after commit.

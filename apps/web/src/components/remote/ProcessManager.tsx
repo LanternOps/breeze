@@ -16,10 +16,9 @@ import {
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
+import { UnverifiedOperationError } from './fileOperations';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-
-export type ProcessStatus = 'running' | 'sleeping' | 'stopped' | 'zombie' | 'idle';
 
 export type Process = {
   pid: number;
@@ -27,7 +26,6 @@ export type Process = {
   user: string;
   cpuPercent: number;
   memoryMb: number;
-  status: ProcessStatus;
   commandLine: string;
   startTime?: string;
   threads?: number;
@@ -52,24 +50,8 @@ export type ProcessManagerProps = {
   onGetProcess?: (pid: number) => Promise<Process>;
 };
 
-type SortField = 'pid' | 'name' | 'user' | 'cpuPercent' | 'memoryMb' | 'status';
+type SortField = 'pid' | 'name' | 'user' | 'cpuPercent' | 'memoryMb';
 type SortOrder = 'asc' | 'desc';
-
-const statusColors: Record<ProcessStatus, string> = {
-  running: 'bg-success/15 text-success border-success/30',
-  sleeping: 'bg-warning/15 text-warning border-warning/30',
-  stopped: 'bg-muted text-muted-foreground border-border',
-  zombie: 'bg-destructive/15 text-destructive border-destructive/30',
-  idle: 'bg-blue-500/20 text-blue-700 border-blue-500/40'
-};
-
-const statusLabelKeys: Record<ProcessStatus, string> = {
-  running: 'processManager.status.running',
-  sleeping: 'processManager.status.sleeping',
-  stopped: 'processManager.status.stopped',
-  zombie: 'processManager.status.zombie',
-  idle: 'processManager.status.idle'
-};
 
 function formatMemory(mb: number): string {
   if (mb < 1) return formatNumber(mb * 1024, { maximumFractionDigits: 0 }) + ' KB';
@@ -151,9 +133,6 @@ export default function ProcessManager({
         case 'memoryMb':
           comparison = a.memoryMb - b.memoryMb;
           break;
-        case 'status':
-          comparison = a.status.localeCompare(b.status);
-          break;
       }
       return sortOrder === 'asc' ? comparison : -comparison;
     });
@@ -203,6 +182,12 @@ export default function ProcessManager({
       setSelectedPid(null);
       setExpandedPid(null);
     } catch (error) {
+      // The page has said that nobody knows, and read the list again: the
+      // question on screen is about a process that may be gone.
+      if (error instanceof UnverifiedOperationError) {
+        setShowKillModal(false);
+        return;
+      }
       setKillError(error instanceof Error ? error.message : t('processManager.errors.killFailed'));
     } finally {
       setKillingPid(null);
@@ -382,20 +367,13 @@ export default function ProcessManager({
                   {t('processManager.columns.memory')}
                   <SortIndicator field="memoryMb" />
                 </th>
-                <th
-                  className="cursor-pointer px-4 py-3 hover:text-foreground"
-                  onClick={() => handleSort('status')}
-                >
-                  {t('common:labels.status')}
-                  <SortIndicator field="status" />
-                </th>
                 <th className="px-4 py-3">{t('common:labels.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {loading && filteredProcesses.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center">
+                  <td colSpan={7} className="px-4 py-8 text-center">
                     <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
                   </td>
                 </tr>
@@ -405,7 +383,7 @@ export default function ProcessManager({
                 // empty state so a failed fetch can never fall through to
                 // "No Data" (#4935).
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center">
+                  <td colSpan={7} className="px-4 py-8 text-center">
                     <div className="flex flex-col items-center gap-2">
                       <AlertCircle className="h-6 w-6 text-red-500" />
                       <p className="text-sm text-red-500">{loadError}</p>
@@ -421,13 +399,13 @@ export default function ProcessManager({
                 </tr>
               ) : processes.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">
                     {t('processManager.noData')}
                   </td>
                 </tr>
               ) : filteredProcesses.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">
                     {t('processManager.noMatches')}
                   </td>
                 </tr>
@@ -478,16 +456,6 @@ export default function ProcessManager({
                         {formatMemory(proc.memoryMb)}
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
-                            statusColors[proc.status]
-                          )}
-                        >
-                          {t(/* i18n-dynamic */ statusLabelKeys[proc.status])}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
                         <div className="flex items-center gap-1">
                         <a
                           href={`/alerts/monitors/new#kind=process&processName=${encodeURIComponent(proc.name)}`}
@@ -520,7 +488,7 @@ export default function ProcessManager({
                       const isLoading = detailLoading === proc.pid;
                       return (
                       <tr key={proc.pid + '-details'} className="bg-muted/10">
-                        <td colSpan={8} className="px-4 py-4">
+                        <td colSpan={7} className="px-4 py-4">
                           {isLoading ? (
                             <div className="flex items-center gap-2 text-sm text-muted-foreground">
                               <Loader2 className="h-4 w-4 animate-spin" />
