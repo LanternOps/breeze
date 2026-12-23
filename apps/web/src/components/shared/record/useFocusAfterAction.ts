@@ -5,6 +5,9 @@ const MODAL = '[role="dialog"][aria-modal="true"]';
 const GIVE_BACK_MS = 50;
 const inModal = (target: EventTarget | null): boolean => target instanceof Element && target.closest(MODAL) !== null;
 
+/** The record layout's heading while there is no record to name (`RecordState`). */
+const STAND_IN = '[data-stand-in-heading]';
+
 /** Focus for a heading that nothing else can focus: what it lacks goes again when focus leaves. */
 function lendFocus(heading: HTMLElement): void {
   if (!heading.hasAttribute('tabindex')) {
@@ -22,7 +25,8 @@ function lendFocus(heading: HTMLElement): void {
  *
  * It watches past the end of the action: a page's own dialog closes later, and a
  * menu goes when the record has been read again. It ends when the viewer moves
- * on: focus on another control, or a press anywhere outside a dialog.
+ * on: focus on another control, or a press anywhere outside a dialog. A heading
+ * that only stands in for the record's is followed by the one that replaces it.
  */
 export function useFocusAfterAction(root: RefObject<HTMLElement | null>): () => void {
   const stopRef = useRef<(() => void) | null>(null);
@@ -30,7 +34,7 @@ export function useFocusAfterAction(root: RefObject<HTMLElement | null>): () => 
 
   return useCallback(() => {
     stopRef.current?.();
-    const origin = document.activeElement;
+    let origin = document.activeElement;
     let last = origin;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -39,7 +43,8 @@ export function useFocusAfterAction(root: RefObject<HTMLElement | null>): () => 
       const active = document.activeElement;
       if ((active && active !== document.body) || !last || last.isConnected || document.querySelector(MODAL)) return;
       const heading = root.current?.querySelector('h1');
-      stop();
+      if (heading?.matches(STAND_IN)) origin = last = heading;
+      else stop();
       if (heading) lendFocus(heading);
     };
     // Not at once: a dialog that closes gives focus back itself when it can.
