@@ -101,6 +101,9 @@ func (s *hookedStore) Renew() (err error) {
 	if hooked := s.around("Renew", "", func() { err = s.Store.Renew() }); hooked != nil {
 		return hooked
 	}
+	if err == nil {
+		s.degraded.Store(false)
+	}
 	return err
 }
 

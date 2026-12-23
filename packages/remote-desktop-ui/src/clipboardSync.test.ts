@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  ClipboardReadRefusedError,
   ClipboardSync,
   CLIPBOARD_BUFFER_HIGH_WATER,
   LEGACY_MAX_MESSAGE_BYTES,
@@ -410,6 +411,22 @@ describe('ClipboardSync paste transaction', () => {
     const { sync } = setup({ local: { text: null, image: null }, status: null });
     const dispatch = vi.fn();
     expect(await sync.pasteTransaction(dispatch)).toEqual({ result: 'failed', reason: 'unreadable' });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('an empty clipboard is no refusal when only the image read is refused', async () => {
+    const { sync, io } = setup({ local: { text: null } });
+    io.readImagePng.mockRejectedValue(new ClipboardReadRefusedError());
+    expect(await sync.pasteTransaction(() => {})).toEqual({ result: 'failed', reason: 'unreadable' });
+    expect(await sync.sendLocalClipboard()).toEqual({ result: 'empty' });
+  });
+
+  it('stops between two chunks once the content may not be sent any more', async () => {
+    const { channel, sync } = setup({ local: { text: 'large '.repeat(100_000) } });
+    const chunks = () => channel.sent.filter((s) => JSON.parse(s).type === 'chunk').length;
+    const dispatch = vi.fn();
+    expect(await sync.pasteTransaction(dispatch, () => chunks() < 3)).toEqual({ result: 'stopped' });
+    expect(chunks()).toBe(3);
     expect(dispatch).not.toHaveBeenCalled();
   });
 
@@ -860,6 +877,18 @@ describe('ClipboardSync.sendLocalClipboard', () => {
   it('reports empty for an empty clipboard', async () => {
     const { sync } = setup({ local: { text: '' } });
     expect(await sync.sendLocalClipboard()).toEqual({ result: 'empty' });
+  });
+
+  it('reports a refusal of the browser, but not when one kind could be read', async () => {
+    const { channel, sync, io } = setup({ local: { text: null, image: null } });
+    autoAck(channel);
+    io.readText.mockRejectedValue(new ClipboardReadRefusedError());
+    expect(await sync.sendLocalClipboard()).toEqual({ result: 'failed', reason: 'refused' });
+    const dispatch = vi.fn();
+    expect(await sync.pasteTransaction(dispatch)).toEqual({ result: 'failed', reason: 'refused' });
+    expect(dispatch).not.toHaveBeenCalled();
+    io.image = new Uint8Array([1, 2, 3]);
+    expect(await sync.sendLocalClipboard()).toEqual({ result: 'sent', bytes: 3 });
   });
 
   it('reports closed after the channel closed', async () => {

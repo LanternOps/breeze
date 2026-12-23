@@ -94,10 +94,14 @@ export function TimeRows({ rows }: { rows: FleetTimeRow[] }) {
     </div>
   );
 }
+/** Groups the rows of one page of the report; the other pages may hold more devices of the same domain. */
 export default function DomainGroupView({
   result,
+  devicesHref,
 }: {
   result: FleetTimeResult;
+  /** The list of every device of one domain, over all pages. */
+  devicesHref?: (orgId: string, domainDns: string) => string;
 }) {
   const { t } = useTranslation('devices');
   const groups = new Map<
@@ -113,6 +117,15 @@ export default function DomainGroupView({
   }
   return (
     <div className="space-y-4">
+      <p
+        className="text-sm text-muted-foreground"
+        data-testid="time-domain-page-note"
+      >
+        {t('timeFleet.pageNote', {
+          shown: result.data.length,
+          total: result.total,
+        })}
+      </p>
       {[...groups.entries()].map(([key, group]) => {
         const domain = result.domains.find(
           (d) => d.orgId === group.orgId && d.domainDns === group.dns,
@@ -134,6 +147,20 @@ export default function DomainGroupView({
                 {group.dns ?? t('timeFleet.noDomain')} ·{' '}
                 {group.rows[0]!.orgName}
               </h2>
+              <p className="text-xs text-muted-foreground">
+                <span data-testid="time-domain-count">
+                  {t('timeFleet.onThisPage', { shown: group.rows.length })}
+                </span>
+                {group.dns && devicesHref && (
+                  <a
+                    className="ml-3 text-primary underline"
+                    href={devicesHref(group.orgId, group.dns)}
+                    data-testid="time-domain-devices"
+                  >
+                    {t('timeFleet.showDomain')}
+                  </a>
+                )}
+              </p>
               {domain?.pdc && (
                 <p className="text-xs text-muted-foreground">
                   {t('timeFleet.pdcContext')}

@@ -91,3 +91,30 @@ func TestRecoverStaysDegradedIfTheLogCannotBeWritten(t *testing.T) {
 	must(t, s.Recover())
 	accept(t, s, id, "x")
 }
+
+// A store that is not degraded may stand on a disk that has stopped working since.
+// The caller of Renew takes its nil for proof of the opposite, and an error must
+// not have left the store worse than it was.
+func TestRenewAlwaysWrites(t *testing.T) {
+	s, _ := mustOpen(t, t.TempDir(), testAgent, newClocks().options())
+	id := newID()
+	accept(t, s, id, "x")
+	old := s.Identity()
+	full := true
+	watchSyncs(t, func(*os.File) error {
+		if full {
+			return syscall.ENOSPC
+		}
+		return nil
+	})
+	if err := s.Renew(); err == nil || !s.Degraded() || !sameIdentity(s.Identity(), old) || s.usable() != nil {
+		t.Fatalf("on a full disk: %v, degraded %v, identity %+v, usable %v", err, s.Degraded(), s.Identity(), s.usable())
+	}
+	full = false
+	must(t, s.Renew())
+	if s.Degraded() {
+		t.Fatal("renewed, and degraded")
+	}
+	wantUnrelated(t, s.Identity(), old)
+	wantState(t, s, id, StateAccepted)
+}

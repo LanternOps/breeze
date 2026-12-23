@@ -249,6 +249,24 @@ func (c *Client) laneLocked(key string) *streamLane {
 	return lane
 }
 
+// endDesktopInput drops the desktop input that still waits in its lanes, after
+// the connection it came over was lost: its releases may never arrive. It
+// returns the sessions whose input is still being handled, each with a channel
+// that closes when that is through.
+func (c *Client) endDesktopInput() map[string]<-chan struct{} {
+	s := &c.streams
+	underWay := make(map[string]<-chan struct{})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, lane := range s.lanes {
+		if id, ok := strings.CutPrefix(key, desktopLaneKey("")); ok {
+			s.end(lane)
+			underWay[id] = lane.idle
+		}
+	}
+	return underWay
+}
+
 func (c *Client) runLane(lane *streamLane) {
 	defer close(lane.idle)
 	for {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { formatNumber } from '../../../lib/i18n/format';
-import { quickFilterOn } from './filterGroup';
+import { quickFilterOn, type HoldsOne } from './filterGroup';
 import type { PartId } from './partId';
 import type { QuickFilter } from './types';
 
@@ -13,11 +13,13 @@ const SCROLL_BUTTON = 'absolute flex h-6 w-6 items-center justify-center rounded
 export function ChipStrip({
   chips,
   filter,
+  holdsOne,
   onToggle,
   idOf,
 }: {
   chips: readonly QuickFilter[];
   filter: FilterConditionGroup | null;
+  holdsOne: HoldsOne;
   onToggle(chip: QuickFilter): void;
   idOf: PartId;
 }) {
@@ -62,7 +64,7 @@ export function ChipStrip({
         data-testid={idOf('quick')}
       >
         {chips.map((chip) => {
-          const on = quickFilterOn(filter, chip);
+          const on = quickFilterOn(filter, chip, holdsOne);
           return (
             <button
               key={chip.id}

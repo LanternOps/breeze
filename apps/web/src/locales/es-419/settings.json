@@ -5727,6 +5727,9 @@
     "saveTheItemFirstThenAddAProductImage": "Primero guarde el artículo y luego agregue una imagen del producto.",
     "thisItemIsABundle": "Este artículo es un paquete.",
     "groupsOtherCatalogItemsSoldTogether": "Agrupa otros artículos del catálogo vendidos juntos.",
+    "taxable": "Imponible",
+    "taxableHint": "Las líneas nuevas toman este valor. Las líneas de cotizaciones y facturas conservan el suyo; la próxima factura de un contrato toma el nuevo valor del artículo. Las piezas de los tickets siempre se facturan como imponibles.",
+    "taxableBundleHint": "Un paquete agregado a una factura siempre es imponible, sin importar este valor. Las líneas nuevas toman este valor. Las líneas de cotizaciones y facturas conservan el suyo; la próxima factura de un contrato toma el nuevo valor del artículo. Las piezas de los tickets siempre se facturan como imponibles.",
     "itemsIncludedInThisBundle": "Artículos incluidos en este paquete",
     "addComponent": "Agregar componente",
     "loadingComponents": "Cargando componentes.",
@@ -5819,6 +5822,7 @@
     "sKU": "SKU",
     "cost": "Costo",
     "bundle": "Paquete",
+    "notTaxable": "No imponible",
     "loadingComponents": "Cargando componentes.",
     "couldnRsquoTLoadComponents": "No se pudieron cargar los componentes.",
     "retry": "Reintentar",
@@ -8495,12 +8499,14 @@
       "title": "Límite del partner",
       "description": "La configuración más amplia que puede usar cualquier organización de este partner. Las organizaciones individuales solo pueden restringirla.",
       "readOnly": "Solo un administrador del partner con acceso completo a la organización puede cambiar el límite.",
+      "readFailed": "No se pudo leer el límite del partner.",
       "missing": "Su partner aún no ha establecido un límite, por lo que la ejecución sin supervisión no se puede habilitar aquí."
     },
     "orgCard": {
       "title": "Esta organización",
       "description": "Una autorización explícita. La ejecución sin supervisión permanece desactivada hasta que tanto el límite del partner como este interruptor lo permitan.",
-      "noOrgSelected": "Seleccione una organización para administrar su configuración de creación de scripts."
+      "noOrgSelected": "Seleccione una organización para administrar su configuración de creación de scripts.",
+      "notSavedAfterSwitch": "Se cambió de organización antes de guardar la configuración. No se guardó nada."
     },
     "fields": {
       "proposingEnabled": "Permitir que la IA proponga scripts",
@@ -8890,6 +8896,7 @@
     "limitedOrgs": "Solo {{count}} orgs",
     "catchAll": "Coincide con todos los tickets",
     "noActions": "No establece nada",
+    "categoryOff": "Categoría desactivada: {{name}}",
     "enabledLabel": "Activar la regla {{name}}",
     "enabledOn": "Regla activada",
     "enabledOff": "Regla desactivada",
@@ -8966,6 +8973,9 @@
       "noChange": "Sin cambios",
       "unavailableUser": "Usuario no disponible",
       "unavailableStatus": "Estado no disponible",
+      "unavailableCategory": "Categoría no disponible",
+      "categoryOff": "{{name}} (desactivada)",
+      "categoryNotRead": "Categoría guardada; no se pudo leer su nombre",
       "enabled": "Activada",
       "save": "Guardar",
       "saving": "Guardando...",

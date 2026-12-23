@@ -7,6 +7,7 @@ import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { DEVICE_BULK_ACTIONS, DEVICE_STANDARD_BULK_ACTION_IDS } from '@breeze/shared';
+import { useSoftwareNameOptions } from './useSoftwareNameOptions';
 import { type Device } from './deviceTypes';
 import DeviceCard from './DeviceCard';
 import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from './ScriptPickerModal';
@@ -558,42 +559,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // Pinned by DevicesPage.deepLink.test.tsx.
   useOrgIdFromHash(!pinnedOrgId && !hosted);
 
-  // #1459 — distinct software names for the filter picker, fetched server-side
-  // (debounced) as the user types so the picker searches the real inventory
-  // instead of falling back to free-text. Passing a defined array also flips
-  // SoftwareMultiSelect out of its `noBackend` CSV fallback.
-  const [softwareOptions, setSoftwareOptions] = useState<string[]>([]);
-  const softwareSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const softwareSearchAbortRef = useRef<AbortController | null>(null);
-  useEffect(() => () => {
-    if (softwareSearchTimerRef.current) clearTimeout(softwareSearchTimerRef.current);
-    softwareSearchAbortRef.current?.abort();
-  }, []);
-  const handleSoftwareSearch = useCallback((q: string) => {
-    if (softwareSearchTimerRef.current) clearTimeout(softwareSearchTimerRef.current);
-    const term = q.trim();
-    if (!term) {
-      setSoftwareOptions([]);
-      return;
-    }
-    softwareSearchTimerRef.current = setTimeout(async () => {
-      softwareSearchAbortRef.current?.abort();
-      const ctrl = new AbortController();
-      softwareSearchAbortRef.current = ctrl;
-      try {
-        const res = await fetchWithAuth(
-          `/software-inventory/names?q=${encodeURIComponent(term)}`,
-          { signal: ctrl.signal, ...pinnedReadInit }
-        );
-        if (!res.ok) return;
-        const body = await res.json();
-        setSoftwareOptions(Array.isArray(body.data) ? body.data : []);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') return;
-        console.warn('Failed to fetch software names:', err);
-      }
-    }, 250);
-  }, [pinnedReadInit]);
+  const { softwareOptions, onSoftwareSearch: handleSoftwareSearch } = useSoftwareNameOptions(pinnedReadInit);
 
   // Track every in-flight wake watcher so navigating away aborts the
   // long-running poll loop. Without this, each wake fired on this page

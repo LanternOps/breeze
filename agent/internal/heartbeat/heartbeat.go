@@ -1897,6 +1897,12 @@ func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
 		ws.OnReconcileOffered = h.sayHello
 		ws.OnReconcileRequest = h.onReconcileRequest
 		ws.OnConnected = h.replayUnacknowledgedResults
+		// WebSocket desktop sessions get their input over this connection; those
+		// over WebRTC do not, and do not count (#15154).
+		if h.wsDesktopMgr != nil {
+			ws.OnDisconnected = h.onCommandConnectionLost
+			ws.QuickReconnectWanted = h.wsDesktopMgr.HasLiveSession
+		}
 		// Re-persist any command result that writePump popped but failed to
 		// deliver (conn torn down mid-write, or a WriteMessage error) so it
 		// isn't silently lost after SendResult already reported success. The

@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { DeviceGroupMenu } from './DeviceGroupMenu';
+import { useDeviceGroupMenuState } from './useDeviceGroupMenuState';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { i18n } from '@/lib/i18n';
@@ -309,5 +310,30 @@ describe('DeviceGroupMenu', () => {
     serve();
     fireEvent.click(screen.getByTestId('device-group-menu-retry'));
     expect(await screen.findByTestId('device-group-menu-item-g-mine')).toBeInTheDocument();
+  });
+});
+
+describe('on a page with a filter wider than its devices (Alerts, #14888)', () => {
+  function Host({ usesDefaultGroup, onApply }: { usesDefaultGroup?: boolean; onApply: () => void }) {
+    const state = useDeviceGroupMenuState({ value: windowsRule, onApply, usesDefaultGroup });
+    return (
+      <DeviceGroupMenu value={windowsRule} onApply={onApply} state={state} onSaveAsGroup={vi.fn()}
+        saveAsGroupText={{ label: 'Save these devices', title: 'Leaves the rest out' }} />
+    );
+  }
+
+  it.each([[undefined, 1], [false, 0]] as const)('usesDefaultGroup %s: the default is offered %i time(s)', async (usesDefaultGroup, times) => {
+    render(<Host usesDefaultGroup={usesDefaultGroup} onApply={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    await screen.findByTestId('device-group-menu-apply-g-mine');
+    expect(screen.queryAllByTestId('device-group-menu-default-g-mine')).toHaveLength(times);
+  });
+
+  it('says what Save as group saves there', async () => {
+    render(<Host onApply={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    const save = await screen.findByTestId('device-group-menu-save-as-group');
+    expect(save).toHaveTextContent('Save these devices');
+    expect(save).toHaveAttribute('title', 'Leaves the rest out');
   });
 });

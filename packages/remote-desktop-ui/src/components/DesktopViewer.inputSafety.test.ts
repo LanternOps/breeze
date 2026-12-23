@@ -81,7 +81,7 @@ describe('DesktopViewer input safety wiring', () => {
   });
 
   it('pastes through the controller\'s transaction, and no longer through the W1 ack map', () => {
-    expect(source).toMatch(/\.pasteTransaction\(dispatchPaste\)/);
+    expect(source).toMatch(/\.pasteTransaction\(dispatchPaste, maySend\)/);
     expect(source).not.toMatch(/handleCtrlVPaste/);
     expect(source).not.toMatch(/clipboardAckMapRef/);
   });
