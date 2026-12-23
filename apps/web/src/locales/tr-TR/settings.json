@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Destek",
     "connect": "Bağlan"
   },
+  "imapMailbox": {
+    "title": "IMAP posta kutuları",
+    "description": "Kendi sunucunuzda barındırılan bir destek posta kutusunu doğrulayıp kaydedin. Bu sürüm e-postaları içe aktarmaz.",
+    "unavailable": "Sunucu işletmecisi IMAP kurulumunu devre dışı bıraktı.",
+    "loadFailed": "IMAP posta kutuları yüklenemedi.",
+    "verified": "Bağlantı doğrulandı",
+    "add": "IMAP posta kutusu ekle",
+    "edit": "Bağlantıyı düzenle",
+    "address": "Posta kutusu adresi",
+    "host": "IMAP sunucu adı",
+    "username": "IMAP kullanıcı adı",
+    "password": "IMAP uygulama parolası",
+    "folder": "IMAP klasörü",
+    "save": "Test et ve kaydet",
+    "cancel": "İptal",
+    "saved": "IMAP bağlantısı doğrulandı ve kaydedildi.",
+    "saveFailed": "IMAP bağlantısı kaydedilemedi.",
+    "disable": "Posta kutusunu devre dışı bırak",
+    "disableDescription": "Kayıtlı uygulama parolası silinecek. Yeniden bağlanmak için parolayı tekrar girmeniz gerekir.",
+    "disabled": "Posta kutusu devre dışı",
+    "disableFailed": "IMAP posta kutusu devre dışı bırakılamadı."
+  },
   "gmailMailbox": {
     "title": "Google Workspace destek posta kutusu",
     "description": "Müşteri e-postalarının talebe dönüşmesi için bir Google Workspace posta kutusu bağlayın. Alan genelinde yetki devri kullanılır; MX veya yönlendirme değişikliği ve OAuth yönlendirmesi gerekmez.",

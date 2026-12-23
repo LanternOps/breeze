@@ -32,6 +32,7 @@ const { authRef, mocks, IdentityError } = vi.hoisted(() => ({
   mocks: {
     createPendingConnection: vi.fn(),
     createGmailConnection: vi.fn(),
+    connectImapMailbox: vi.fn(),
     getMailboxConnection: vi.fn(),
     markPendingConsentFailed: vi.fn(async () => true),
     setConnectedMailboxStatus: vi.fn(async () => true),
@@ -62,6 +63,7 @@ const { authRef, mocks, IdentityError } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../middleware/auth', () => ({
+  dbAccessContextFromAuth: vi.fn(() => ({ scope: 'partner', accessiblePartnerIds: [PARTNER_ID] })),
   authMiddleware: vi.fn(async (c: any, next: any) => {
     if (!authRef.current) return c.json({ error: 'Not authenticated' }, 401);
     c.set('auth', {
@@ -94,6 +96,10 @@ vi.mock('../../middleware/auth', () => ({
 vi.mock('../../db', () => ({
   runOutsideDbContext: <T>(fn: () => T) => fn(),
   withSystemDbAccessContext: <T>(fn: () => T) => fn(),
+}));
+
+vi.mock('../../services/ticketMailbox/imapConnection', () => ({
+  connectImapMailbox: mocks.connectImapMailbox,
 }));
 
 vi.mock('../../services/ticketMailbox/mailboxToken', () => ({
@@ -1221,6 +1227,52 @@ describe('M365 mailbox lifecycle routes', () => {
       expect(logged).not.toContain(TENANT_ID);
       for (const bit of SECRET_BITS) expect(logged).not.toContain(bit);
     });
+  });
+});
+
+describe('POST /connect/imap', () => {
+  const password = 'example-app-password';
+  const post = (body = { host: 'mail.example', username: 'support', password, mailboxAddress: 'help@example.com' }) =>
+    new Hono().route('/', mailboxRoutes).request('/connect/imap', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('IS_HOSTED', 'false');
+    vi.stubEnv('TICKET_MAILBOX_IMAP_ALLOWED_HOSTS', 'mail.example');
+    vi.stubEnv('APP_ENCRYPTION_KEY_ID', 'test-key');
+    authRef.current = adminAuth();
+    mocks.connectImapMailbox.mockResolvedValue(CONNECTION_ID);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    { mfa: false },
+    { permissions: new Set<PermissionName>(['ticket_mailbox:read']) },
+    { partnerOrgAccess: 'selected' as const },
+  ])('requires MFA, mailbox admin and full partner access (%j)', async (overrides) => {
+    authRef.current = adminAuth(overrides);
+    expect((await post()).status).toBe(403);
+    expect(mocks.connectImapMailbox).not.toHaveBeenCalled();
+  });
+
+  it('does not probe in hosted mode or with an empty allowlist', async () => {
+    vi.stubEnv('IS_HOSTED', 'true');
+    expect((await post()).status).toBe(400);
+    vi.stubEnv('IS_HOSTED', 'false');
+    vi.stubEnv('TICKET_MAILBOX_IMAP_ALLOWED_HOSTS', '');
+    expect((await post()).status).toBe(400);
+    expect(mocks.connectImapMailbox).not.toHaveBeenCalled();
+  });
+
+  it('uses the caller partner, defaults the folder, and never echoes the credential', async () => {
+    const response = await post();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ connectionId: CONNECTION_ID, status: 'connected' });
+    expect(mocks.connectImapMailbox).toHaveBeenCalledWith(expect.objectContaining({
+      partnerId: PARTNER_ID, folder: 'INBOX', password,
+    }), expect.objectContaining({ accessiblePartnerIds: [PARTNER_ID] }));
+    expect(JSON.stringify(mocks.writeRouteAudit.mock.calls)).not.toContain(password);
   });
 });
 

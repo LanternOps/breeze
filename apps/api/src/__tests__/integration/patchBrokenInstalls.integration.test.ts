@@ -9,7 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
-import { deviceBrokenInstalls, deviceCommands } from '../../db/schema';
+import { deviceBrokenInstalls, deviceCommands, devicePatches, patches, thirdPartyPackageCatalog } from '../../db/schema';
+import { replayMigration } from './replayMigration';
 import { ingestPatchOutcomes } from '../../services/patchOutcomes/ingest';
 import {
   applyOutcomesToBrokenInstalls,
@@ -180,5 +181,164 @@ describe('broken installs (#14129 W2a Task 5)', () => {
     await closed(9, 'Old.App');
     const listed = await withDbAccessContext(orgContext(ctx.orgId), () => listBrokenInstallsForDevice(ctx.deviceId));
     expect(listed.map((r) => r.packageId).sort()).toEqual(['Recent.App', 'Zoom.Zoom']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #14618 item 3: the record keeps the app's name from when it opened, because
+// the device's patch row (and its reported title) is pruned about 7 days after
+// the app goes missing, while the record can stay open far longer.
+// ---------------------------------------------------------------------------
+
+const DISPLAY_NAME_MIGRATION = '2027-02-28-200000-broken-install-display-name.sql';
+
+/** A package id no seeded catalog row names. */
+const freshPackage = () => `Acme.T${randomUUID().replace(/-/g, '').slice(0, 10)}`;
+
+/** One install of `packageId` (as patch `patchId`) reported missing, stored and applied as the result handlers do. */
+async function reportMissing(ctx: { orgId: string; deviceId: string }, packageId: string, patchId: string) {
+  const patch = { id: patchId, source: 'third_party', externalId: `winget:${packageId}`, title: packageId };
+  const [command] = await getTestDb().insert(deviceCommands).values({
+    deviceId: ctx.deviceId, type: 'install_patches', payload: { outcomeVerification: 1, patches: [patch] }, status: 'sent',
+  }).returning();
+  const summary = {
+    success: true, outcomeVerification: 1,
+    results: [{
+      id: patchId, externalId: patch.externalId, status: 'installed', provider: 'winget', outcome: 'missing',
+      fromVersion: '1.0', expectedVersion: '2.0', actedVersion: '2.0', toVersion: '', timedOut: false,
+    }],
+  };
+  return withDbAccessContext(orgContext(ctx.orgId), async () => {
+    const stored = await ingestPatchOutcomes({ command: command!, orgId: ctx.orgId, deviceId: ctx.deviceId, stdout: JSON.stringify(summary), executor: db });
+    return applyOutcomesToBrokenInstalls(stored, ctx, db);
+  });
+}
+
+/** A global patch row; its `title` is the first device's report, possibly another tenant's. */
+async function sharedPatch(packageId: string, title: string, curatedCatalogId: string | null = null): Promise<string> {
+  const [row] = await getTestDb().insert(patches).values({
+    source: 'third_party', externalId: `winget:${packageId}`, title, curatedCatalogId,
+  }).returning({ id: patches.id });
+  return row!.id;
+}
+
+async function catalogEntry(packageId: string, friendlyName: string): Promise<string> {
+  const [row] = await getTestDb().insert(thirdPartyPackageCatalog).values({
+    source: 'third_party', packageId, vendor: 'Acme', friendlyName,
+  }).returning({ id: thirdPartyPackageCatalog.id });
+  return row!.id;
+}
+
+/** The device's own patch row, as its last scan reported it. */
+const ownPatchRow = (
+  ctx: { orgId: string; deviceId: string },
+  patchId: string,
+  reported: { title?: string | null; packageId?: string | null },
+) => getTestDb().insert(devicePatches).values({
+  deviceId: ctx.deviceId, orgId: ctx.orgId, patchId, status: 'missing',
+  reportedTitle: reported.title ?? null, reportedPackageId: reported.packageId ?? null,
+});
+
+const displayNameOf = async (deviceId: string) => (await records(deviceId)).map((r) => r.displayName);
+
+describe('broken install display name (#14618 item 3)', () => {
+  runDb('takes the curated catalog name for the package', async () => {
+    const ctx = await seed();
+    const pkg = freshPackage();
+    await catalogEntry(pkg, 'Acme Curated');
+    await reportMissing(ctx, pkg, randomUUID());
+    expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Curated']);
+  });
+
+  runDb('takes the catalog entry the patch is curated by, before a catalog match on the package id', async () => {
+    const ctx = await seed();
+    const pkg = freshPackage();
+    const curated = await catalogEntry(`${pkg}.Curated`, 'Acme Via Patch');
+    await catalogEntry(pkg, 'Acme By Package');
+    const patchId = await sharedPatch(pkg, 'Shared title', curated);
+    await reportMissing(ctx, pkg, patchId);
+    expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Via Patch']);
+  });
+
+  runDb('otherwise takes the device\'s own reported title for the patch', async () => {
+    const ctx = await seed();
+    const pkg = freshPackage();
+    const patchId = await sharedPatch(pkg, 'Shared title');
+    await ownPatchRow(ctx, patchId, { title: 'Acme Tool' });
+    await reportMissing(ctx, pkg, patchId);
+    expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Tool']);
+  });
+
+  runDb('falls back to the device\'s own row for the package when the outcome names another patch', async () => {
+    const ctx = await seed();
+    const pkg = freshPackage();
+    const scanned = await sharedPatch(pkg, 'Shared title');
+    // As the agent reports it: provider-prefixed (formatPatchID), and in another case than the record.
+    await ownPatchRow(ctx, scanned, { title: 'Acme Tool From Scan', packageId: `winget:${pkg.toLowerCase()}` });
+    await reportMissing(ctx, pkg, randomUUID());
+    expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Tool From Scan']);
+  });
+
+  runDb('never takes another tenant\'s title: not the shared patch title, not another org\'s report', async () => {
+    const ctx = await seed();
+    const other = await seed();
+    const pkg = freshPackage();
+    const patchId = await sharedPatch(pkg, 'Title From Another Tenant');
+    await ownPatchRow(other, patchId, { title: 'Other Org Name', packageId: `winget:${pkg}` });
+    // This device has a row for the patch, but its scan reported no title.
+    await ownPatchRow(ctx, patchId, { title: null });
+    await reportMissing(ctx, pkg, patchId);
+    expect(await displayNameOf(ctx.deviceId)).toEqual([null]);
+
+    const listed = await withDbAccessContext(orgContext(ctx.orgId), () => listBrokenInstallsForDevice(ctx.deviceId));
+    expect(listed).toMatchObject([{ packageId: pkg, displayName: null }]);
+  });
+
+  runDb('a blank reported title does not count as a name', async () => {
+    const ctx = await seed();
+    const pkg = freshPackage();
+    const patchId = await sharedPatch(pkg, 'Shared title');
+    await ownPatchRow(ctx, patchId, { title: '   ' });
+    await reportMissing(ctx, pkg, patchId);
+    expect(await displayNameOf(ctx.deviceId)).toEqual([null]);
+  });
+
+  runDb('keeps the name after the device\'s patch row is pruned', async () => {
+    const ctx = await seed();
+    const pkg = freshPackage();
+    const patchId = await sharedPatch(pkg, 'Shared title');
+    await ownPatchRow(ctx, patchId, { title: 'Acme Tool' });
+    await reportMissing(ctx, pkg, patchId);
+    await getTestDb().delete(devicePatches).where(eq(devicePatches.deviceId, ctx.deviceId));
+    const listed = await withDbAccessContext(orgContext(ctx.orgId), () => listBrokenInstallsForDevice(ctx.deviceId));
+    expect(listed).toMatchObject([{ packageId: pkg, displayName: 'Acme Tool' }]);
+  });
+
+  runDb('the migration names records opened before it, by the same rules, and is safe to re-run', async () => {
+    const ctx = await seed();
+    const pkg = freshPackage();
+    const patchId = await sharedPatch(pkg, 'Title From Another Tenant');
+    await ownPatchRow(ctx, patchId, { title: 'Acme Tool' });
+    await reportMissing(ctx, pkg, patchId);
+    // A record from before the column: no name.
+    await getTestDb().update(deviceBrokenInstalls).set({ displayName: null }).where(eq(deviceBrokenInstalls.deviceId, ctx.deviceId));
+
+    await replayMigration(DISPLAY_NAME_MIGRATION);
+    expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Tool']);
+    await replayMigration(DISPLAY_NAME_MIGRATION);
+    expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Tool']);
+  });
+
+  runDb('the migration matches the device\'s provider-prefixed package id, as the agent reports it', async () => {
+    const ctx = await seed();
+    const pkg = freshPackage();
+    // The device's row is for another patch, so only the package-id step can name the record.
+    const scanned = await sharedPatch(pkg, 'Shared title');
+    await ownPatchRow(ctx, scanned, { title: 'Acme Tool From Scan', packageId: `winget:${pkg}` });
+    await reportMissing(ctx, pkg, randomUUID());
+    await getTestDb().update(deviceBrokenInstalls).set({ displayName: null }).where(eq(deviceBrokenInstalls.deviceId, ctx.deviceId));
+
+    await replayMigration(DISPLAY_NAME_MIGRATION);
+    expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Tool From Scan']);
   });
 });

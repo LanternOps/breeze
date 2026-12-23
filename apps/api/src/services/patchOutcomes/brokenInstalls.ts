@@ -3,6 +3,7 @@ import type { BrokenInstallRestoreResult } from '@breeze/shared';
 import { db } from '../../db';
 import { deviceBrokenInstalls } from '../../db/schema';
 import type { PatchFinalizerExecutor } from '../patchJobFinalizer';
+import { brokenInstallDisplayNameSql } from './brokenInstallName';
 import type { StoredOutcome } from './ingest';
 import type { ProviderKey } from './providerKey';
 
@@ -75,6 +76,10 @@ export async function applyOutcomesToBrokenInstalls(
         status: restored ? 'restored' : 'open',
         fromVersion: o.fromVersion,
         failedVersion,
+        // Read now and kept: its sources do not last as long as the record (#14618).
+        displayName: brokenInstallDisplayNameSql({
+          orgId: ctx.orgId, deviceId: ctx.deviceId, patchId: o.patchId, packageId: o.key.packageId,
+        }),
         openedOutcomeId: o.id,
         restoreResult,
         nextVerifyAt: restored ? null : new Date(now.getTime() + FIRST_VERIFY_DELAY_MS),
