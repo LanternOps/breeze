@@ -947,7 +947,9 @@ func (s *Session) captureAndSendFrame(frameDuration time.Duration) {
 	// frames even when UI is static; otherwise video can appear "stuck" until
 	// the next input event changes pixels.
 	if !dxgiActive && !onSecure {
-		if !s.differ.HasChanged(img.Pix) {
+		// An unchanged picture whose input offset is stale still has to reach
+		// followFrameGeometry (#15082).
+		if !s.differ.HasChanged(img.Pix) && !s.fallbackOffsetStale(cap) {
 			captureImagePool.Put(img)
 			// Static screen: bump the capture-alive heartbeat so the no-video
 			// watchdog does not kill a healthy idle session. Linux/X11 has no
@@ -981,7 +983,8 @@ func (s *Session) captureAndSendFrame(frameDuration time.Duration) {
 	// 3. Cursor compositing — skip for DXGI since the viewer renders its own cursor.
 	// This saves a full-frame read+write pass at high resolutions.
 	if !dxgiActive && desiredPF == PixelFormatRGBA {
-		s.cursor.CompositeCursor(img)
+		origin, _ := gdiFallbackOrigin(cap)
+		s.cursor.CompositeCursor(img, origin)
 	}
 
 	// 4. Encode to H264 via MFT (RGBA→NV12→H264 internally)
