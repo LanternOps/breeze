@@ -10,7 +10,7 @@ import { useStateRegion } from '../states/StateRegion';
 import type { NotFoundAnswer, RecordPageBase, RecordStatus } from './types';
 import { completeLoadError } from './useRecordSource';
 
-const isCard = (answer: NotFoundAnswer | null | undefined): answer is { card: ReactNode } =>
+const isCard = (answer: NotFoundAnswer | null | undefined): answer is { card: ReactNode; hasHeading?: boolean } =>
   typeof answer === 'object' && answer !== null && !isValidElement(answer) && 'card' in answer;
 
 /** `undefined` while the page is asked, then what it says (null: nothing). */
@@ -42,6 +42,22 @@ function useNotFoundDetail(
   return answer?.id === id ? answer.detail : undefined;
 }
 
+/**
+ * The page's first-level heading while there is no record to name: the kind of
+ * record, for screen readers only. `StateRegion` passes it over for the state's
+ * own words, and `useFocusAfterAction` goes on from it to the heading after it.
+ */
+function StandInHeading({ object }: { object: string }): JSX.Element {
+  const { i18n } = useTranslation();
+  // `object` is written as it stands inside a sentence.
+  const [first = '', ...rest] = object;
+  return (
+    <h1 className="sr-only" data-stand-in-heading="">
+      {first.toLocaleUpperCase(i18n.language) + rest.join('')}
+    </h1>
+  );
+}
+
 export interface RecordStateProps
   extends Pick<RecordPageBase<never>, 'id' | 'object' | 'home' | 'copy' | 'notFoundDetail' | 'testId'> {
   /** `ready` with no record to show yet is drawn as loading. */
@@ -58,15 +74,21 @@ export interface RecordStateProps
 export function RecordState({ id, object, home, copy, notFoundDetail, status, onRetry, testId }: RecordStateProps): JSX.Element {
   const failure = typeof status === 'object' ? completeLoadError(status) : null;
   const detail = useNotFoundDetail(failure?.kind === 'notFound', id, notFoundDetail);
+  const headed = (content: ReactNode, ownHeading = false) => (
+    <div>
+      {!ownHeading && <StandInHeading object={object} />}
+      {content}
+    </div>
+  );
   if (!failure || (failure.kind === 'notFound' && detail === undefined)) {
-    return (
+    return headed(
       <div data-testid={`${testId}-loading`} aria-busy="true">
         <LoadingState layout="record" testId={`${testId}-skeleton`} />
-      </div>
+      </div>,
     );
   }
-  if (isCard(detail)) return <>{detail.card}</>;
-  return <Failure {...{ failure, object, home, copy, testId, detail, onRetry }} />;
+  if (isCard(detail)) return headed(detail.card, detail.hasHeading);
+  return headed(<Failure {...{ failure, object, home, copy, testId, detail, onRetry }} />);
 }
 
 /**

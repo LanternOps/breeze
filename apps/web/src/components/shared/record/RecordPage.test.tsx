@@ -69,10 +69,11 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('RecordPage: states of its own read', () => {
-  it('loading is a busy region with no title, and the record replaces it', async () => {
+  it('loading is a busy region headed by the kind of record, and the record replaces it', async () => {
     const read = deferred<Thing>();
     render(page(() => read.promise));
     expect(screen.getByTestId('thing-loading')).toHaveAttribute('aria-busy', 'true');
+    expect(title()).toBe('Thing');
     await act(async () => read.resolve(thing('a')));
     expect(title()).toBe('Thing a');
     expect(screen.queryByTestId('thing-loading')).toBeNull();
@@ -97,6 +98,46 @@ describe('RecordPage: states of its own read', () => {
     expect(screen.queryByTestId('thing-not-found')).toBeNull();
     await act(async () => detail.reject(new Error('down')));
     expect(screen.getByTestId('thing-not-found')).toHaveTextContent('It may have been deleted');
+  });
+
+  it.each([
+    ['refused', { kind: 'forbidden' }, 'thing-forbidden'],
+    ['failed', { kind: 'error' }, 'thing-error'],
+    ['timed out', { kind: 'timeout' }, 'thing-error'],
+    ['not found', { kind: 'notFound' }, 'thing-not-found'],
+  ])('a read that was %s keeps the one first-level heading it had while loading', async (_name, failure, testId) => {
+    const read = deferred<Thing>();
+    render(page(() => read.promise));
+    const heading = screen.getByRole('heading', { level: 1 });
+    await act(async () => read.reject(failure));
+    expect(screen.getByTestId(testId)).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toEqual([heading]);
+    expect(heading).toHaveTextContent('Thing');
+  });
+
+  it('a card has the heading beside it, unless it brings its own', async () => {
+    const card = (answer: object) => page(() => Promise.reject({ kind: 'notFound' }), { notFoundDetail: async () => answer as never });
+    const view = render(card({ card: <p data-testid="card" /> }));
+    await screen.findByTestId('card');
+    expect(title()).toBe('Thing');
+    view.unmount();
+    render(card({ card: <h1 data-testid="card">Own</h1>, hasHeading: true }));
+    await screen.findByTestId('card');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(title()).toBe('Own');
+  });
+
+  it('after Retry, focus goes to what the state says and not to the heading that only names the kind', async () => {
+    const load = vi.fn<Load>().mockRejectedValueOnce({ kind: 'error' }).mockImplementationOnce(async () => {
+      await new Promise((done) => setTimeout(done, 5));
+      throw { kind: 'notFound' };
+    });
+    render(page(load));
+    const retry = await screen.findByTestId('thing-error-action');
+    retry.focus();
+    fireEvent.click(retry);
+    await screen.findByTestId('thing-not-found');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
   });
 
   it('a card in place of not found goes with a reload, and is not drawn again before the page is asked again', async () => {
@@ -205,7 +246,7 @@ describe('RecordPage: states of its own read', () => {
     const view = render(at('a'));
     await waitFor(() => expect(title()).toBe('Thing a'));
     view.rerender(at('b'));
-    expect(title()).toBeNull();
+    expect(title()).toBe('Thing');
     await waitFor(() => expect(title()).toBe('Thing b'));
     expect(seen.filter(([asked, drawn]) => asked !== drawn)).toEqual([]);
   });
@@ -244,7 +285,7 @@ describe('RecordPage: reload and setRecord', () => {
     const load = vi.fn<Load>().mockResolvedValueOnce(thing('a')).mockRejectedValueOnce({ kind });
     await open(load);
     await act(() => ctx.reload({ silent: true }));
-    expect(title()).toBeNull();
+    expect(title()).toBe('Thing');
     expect(screen.getByTestId(kind === 'forbidden' ? 'thing-forbidden' : 'thing-not-found')).toBeInTheDocument();
   });
 

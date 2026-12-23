@@ -1024,6 +1024,7 @@ describe('ConfigPolicyDetailPage — record states (#14904)', () => {
     expect(screen.getByTestId('config-policy-record-loading')).toHaveAttribute('aria-busy', 'true');
     expect(await screen.findByTestId('config-policy-record-skeleton')).toBeInTheDocument();
     expect(container.querySelector('.animate-spin')).toBeNull();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
   it.each([
@@ -1039,6 +1040,16 @@ describe('ConfigPolicyDetailPage — record states (#14904)', () => {
     expect(screen.queryByTestId('config-policy-feature-panel')).toBeNull();
     const link = home ? screen.getByTestId(home) : screen.getByRole('link', { name: 'Back to list' });
     expect(link).toHaveAttribute('href', '/configuration-policies');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('Retry on a refused policy reads it again', async () => {
+    let reads = 0;
+    policyReads(() => (reads++ === 0 ? answer(403, { error: 'Server says no' }) : good()));
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    fireEvent.click(await screen.findByTestId('config-policy-record-forbidden-retry'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Policy' })).toBeInTheDocument();
+    expect(reads).toBe(2);
   });
 
   it("a 500 shows the server's message, and Retry opens the policy", async () => {

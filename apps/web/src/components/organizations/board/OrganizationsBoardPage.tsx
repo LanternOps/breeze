@@ -12,6 +12,7 @@ import BulkOrgImport from '@/components/organizations/BulkOrgImport';
 import { Dialog } from '@/components/shared/Dialog';
 import type { ActionMenuItem } from '@/components/shared/ActionMenu';
 import { showToast } from '@/components/shared/Toast';
+import { useFocusAfterAction } from '@/components/shared/record/useFocusAfterAction';
 import { ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
@@ -409,9 +410,12 @@ export default function OrganizationsBoardPage() {
   }, []);
 
   // ---- Row actions ----
+  const rootRef = useRef<HTMLDivElement>(null);
+  const keepFocus = useFocusAfterAction(rootRef);
   const openRecord = (org: Organization) => void navigateTo(`/organizations/${org.id}`);
   const handleWorkHere = (org: Organization) => void applyOrgSwitch(org.id, t('orgRecord.actions.workHereToast', { orgName: org.name }));
   const handleArchive = (org: Organization) => {
+    keepFocus(); // the archived row goes, and its menu button with it
     setTargetOrg(org);
     setModalMode('archive');
   };
@@ -709,7 +713,7 @@ export default function OrganizationsBoardPage() {
   };
 
   return (
-    <div className="space-y-6" data-testid="org-board">
+    <div ref={rootRef} className="space-y-6" data-testid="org-board">
       {/* Header — same anatomy as the Devices page. */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>

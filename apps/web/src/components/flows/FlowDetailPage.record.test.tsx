@@ -121,6 +121,18 @@ describe('states', () => {
     expect(api.getFlow).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    [403, 'flow-forbidden'],
+    [404, 'flow-not-found'],
+    [500, 'flow-error'],
+  ])('a %i has exactly one first-level heading, and so has the loading state before it', async (status, testId) => {
+    api.getFlow.mockRejectedValue(failure(status));
+    render(<FlowDetailPage flowId={ID} />);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    await screen.findByTestId(testId);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Flow');
+  });
+
   it('says that it is loading, also while it is not known yet whether flows are on', () => {
     api.getFlow.mockReturnValue(new Promise(() => {}));
     gate.value = { enabled: false, loaded: false };

@@ -99,7 +99,8 @@ interface FeaturesState {
   reloading: boolean;
   /** Reads `/config` again, also after a read that failed. What is known stands
    *  until the answer is there, so no gate closes meanwhile. A read in flight is
-   *  joined and not raced: there is never an older answer to come after it. */
+   *  joined and not raced, so no older answer comes after it; that read may have
+   *  begun before this call. */
   reload: () => Promise<void>;
 }
 

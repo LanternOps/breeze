@@ -72,6 +72,18 @@ describe('DeviceDetailPage: the first read', () => {
     expect(recentIds()).toEqual([]);
   });
 
+  it.each([
+    [403, 'device-record-forbidden'],
+    [404, 'device-record-not-found'],
+    [500, 'device-record-error'],
+  ])('a %i has exactly one first-level heading, and so has the loading state before it', async (status, testId) => {
+    answer(status);
+    render(<DeviceDetailPage deviceId={ID} />);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    await screen.findByTestId(testId);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Device');
+  });
+
   it('a 200 without a device is not found', async () => {
     answer(200, { data: [{ id: 'asset-1' }], pagination: {} });
     render(<DeviceDetailPage deviceId="network" />);

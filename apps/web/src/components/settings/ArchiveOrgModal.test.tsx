@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ArchiveOrgModal from './ArchiveOrgModal';
@@ -349,15 +350,21 @@ describe('ArchiveOrgModal — focus', () => {
     expect(submit).toHaveFocus();
   });
 
-  it('goes to Close, in a dialog that is now named by its result', async () => {
+  it('goes to the title of the result, so that a second or held Enter closes nothing', async () => {
     routeFetch({});
-    renderModal();
+    const { onDoneClose } = renderModal();
     // The dialog takes focus once, some frames after it opened.
     await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
     const submit = screen.getByTestId('org-archive-submit');
     submit.focus();
-    fireEvent.click(submit);
-    expect(await screen.findByTestId('org-archive-close')).toHaveFocus();
+    const user = userEvent.setup();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Archiving started')).toHaveFocus();
+    await user.keyboard('{Enter>3/}');
+    expect(onDoneClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('org-archive-purge-summary')).toBeInTheDocument();
+    await user.tab();
+    expect(screen.getByTestId('org-archive-close')).toHaveFocus();
     expect(screen.getByRole('dialog', { name: 'Archiving started' })).toBeInTheDocument();
   });
 });

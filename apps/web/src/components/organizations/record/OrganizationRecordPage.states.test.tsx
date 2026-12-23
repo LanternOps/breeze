@@ -70,7 +70,7 @@ const oneHeading = () => {
   expect(all).toHaveLength(1);
   return all[0]!;
 };
-const open = () => render(<OrganizationRecordPage orgId={ORG} />);
+const open = (orgId = ORG) => render(<OrganizationRecordPage orgId={orgId} />);
 
 beforeEach(() => {
   perms.current = [{ resource: '*', action: '*' }];
@@ -118,7 +118,7 @@ describe('focus after an archive or a restore', () => {
     archiveThen(() => json(ARCHIVED));
     const user = await archive();
     expect(await screen.findByTestId('org-record-archived-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('org-archive-close')).toHaveFocus();
+    expect(screen.getByText('Organization archived', { exact: false, selector: '#org-archive-done-title' })).toHaveFocus();
     await user.click(screen.getByTestId('org-archive-close'));
     await waitFor(() => expect(oneHeading()).toHaveFocus());
     expect(oneHeading()).toHaveTextContent('Acme Dental');
@@ -237,7 +237,6 @@ describe('a 404 whose check for readable reports fails', () => {
     ['a 500', () => json({ error: 'Database is away' }, 500), 'Database is away'],
     ['a timeout', () => json({}, 504), 'This took too long to load'],
     ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), 'This could not be loaded'],
-    ['a 404', () => json({}, 404), 'This could not be loaded'],
   ])('%s says so, with a Retry that asks again', async (_name, answer, words) => {
     check(answer);
     open();
@@ -249,6 +248,24 @@ describe('a 404 whose check for readable reports fails', () => {
     expect(await screen.findByTestId('org-record-lifecycle')).toBeInTheDocument();
     expect(screen.queryByTestId('org-record-check-failed')).toBeNull();
     await waitFor(() => expect(oneHeading()).toHaveFocus());
+  });
+
+  it.each([400, 404])('a %i would come again: no Retry, but the way to the list', async (status) => {
+    check(() => json({}, status));
+    open();
+    expect(await screen.findByTestId('org-record-check-failed')).toHaveTextContent('This could not be loaded');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.getByTestId('org-record-check-failed-home')).toHaveAttribute('href', '/organizations');
+    oneHeading();
+  });
+
+  it('an id that is none is not found, and the reports are not asked', async () => {
+    serve((path) => (path.startsWith('/orgs/organizations/undefined') ? json({}, 404) : path === REPORTS ? json({}, 400) : undefined));
+    open('undefined');
+    expect(await screen.findByTestId('org-record-not-found')).toBeInTheDocument();
+    expect(screen.getByTestId('org-record-not-found-home')).toHaveAttribute('href', '/organizations');
+    expect(readsOf(REPORTS)).toHaveLength(0);
+    oneHeading();
   });
 
   it('a 403 has nothing to say: the organization was not found', async () => {

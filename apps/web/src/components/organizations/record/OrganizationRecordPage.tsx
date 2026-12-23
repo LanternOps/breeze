@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import SendMessageDialog from '@/components/endpointMessages/SendMessageDialog';
 import ArchiveOrgModal from '@/components/settings/ArchiveOrgModal';
 import ContactsCard from '@/components/settings/ContactsCard';
@@ -113,16 +114,6 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   // Around everything the page can show: an archive or a restore can end with the header gone.
   const rootRef = useRef<HTMLDivElement>(null);
   const keepFocus = useFocusAfterAction(rootRef);
-  const [inactiveCardShown, setInactiveCardShown] = useState(false);
-  const standInRef = useRef<HTMLHeadingElement>(null);
-  const onInactiveCardShown = useCallback(
-    (shown: boolean) => {
-      // The card's heading takes the place of the stand-in, and focus with it.
-      if (standInRef.current && document.activeElement === standInRef.current) keepFocus();
-      setInactiveCardShown(shown);
-    },
-    [keepFocus],
-  );
 
   const [summary, setSummary] = useState<OrgSummary | null>(null);
   const [summaryFailed, setSummaryFailed] = useState(false);
@@ -207,8 +198,9 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
    * question open, and says so.
    */
   const notFoundDetail = async (): Promise<NotFoundAnswer | null> => {
+    if (!isOrgIdForHash(orgId)) return null; // names no organization
     const known = () => inactiveOrgRow(useOrgStore.getState().organizations, orgId) !== null;
-    const card = { card: <InactiveOrgCard orgId={orgId} orgFetch={orgFetch} onShown={onInactiveCardShown} /> };
+    const card = { card: <InactiveOrgCard orgId={orgId} orgFetch={orgFetch} />, hasHeading: true };
     if (known()) return card;
     const failure = await orgFetch('/reports?limit=1')
       .then(async (res) => (res.ok ? 'readable' : loadErrorFromStatus(res.status, await res.json().catch(() => undefined))))
@@ -220,12 +212,19 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
     if (failure.kind === 'forbidden') return null;
     return {
       card: (
-        <ErrorState
-          testId="org-record-check-failed"
-          kind={failure.kind === 'timeout' ? 'timeout' : 'error'}
-          message={failure.message}
-          onRetry={() => void source.reload()}
-        />
+        <div className="space-y-4">
+          <ErrorState
+            testId="org-record-check-failed"
+            kind={failure.kind === 'timeout' ? 'timeout' : 'error'}
+            message={failure.message}
+            onRetry={failure.retryable ? () => void source.reload() : undefined}
+          />
+          {!failure.retryable && (
+            <a href={ORGS_HREF} className={STATE_BUTTON} data-testid="org-record-check-failed-home">
+              {t('orgRecord.lifecycle.backToList')}
+            </a>
+          )}
+        </div>
       ),
     };
   };
@@ -356,10 +355,6 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
 
   return (
     <div ref={rootRef}>
-      {/* The header and the inactive card have the page's first-level heading; the other states have none. */}
-      {!(source.status === 'ready' && org) && !inactiveCardShown && (
-        <h1 ref={standInRef} className="sr-only">{t('pages:titles.organizationsDetail')}</h1>
-      )}
       <RecordPage<OrgRecordOrg>
         {...source}
         kind="org"

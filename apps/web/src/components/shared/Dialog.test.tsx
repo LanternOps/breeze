@@ -74,4 +74,21 @@ describe('Dialog', () => {
     await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
     expect(screen.getByTestId('second')).toHaveFocus();
   });
+
+  it('keeps Shift+Tab inside when focus is on text before the first control', () => {
+    render(
+      <Dialog open onClose={vi.fn()} title="Example">
+        <p tabIndex={-1} data-testid="result">Done</p>
+        <button type="button" data-testid="first">First</button>
+        <button type="button" data-testid="last">Last</button>
+      </Dialog>,
+    );
+    screen.getByTestId('result').focus();
+    // The browser would go to what stands before the dialog.
+    expect(fireEvent.keyDown(screen.getByTestId('result'), { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(screen.getByTestId('last')).toHaveFocus();
+    // Forward, the browser finds the first control itself.
+    screen.getByTestId('result').focus();
+    expect(fireEvent.keyDown(screen.getByTestId('result'), { key: 'Tab' })).toBe(true);
+  });
 });
