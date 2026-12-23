@@ -584,8 +584,9 @@
       "loadError": "Falha ao carregar o modelo",
       "newVersion": "Nova versão",
       "newVersionConfirm": {
-        "title": "Descartar alterações não salvas?",
-        "message": "Iniciar uma nova versão limpará o editor. Suas alterações não salvas neste rascunho serão perdidas.",
+        "title": "Começar uma nova versão?",
+        "message": "A nova versão começa com um texto vazio. As versões salvas continuam na lista. Para partir do texto na tela, cancele e edite-o: cada salvamento cria uma nova versão.",
+        "unsaved": "O texto não salvo no editor será perdido.",
         "confirm": "Iniciar nova versão"
       },
       "uploadPdf": "Enviar PDF",
@@ -604,6 +605,12 @@
       "publishDirtyHint": "Salve seu rascunho antes de publicar",
       "body": "Corpo",
       "bodyAria": "Corpo do modelo de acordo",
+      "bodySource": {
+        "version": "Este texto parte do texto da versão {{number}}. Salvar cria uma nova versão a partir dele.",
+        "new": "Este é um texto novo. Salvar cria uma nova versão a partir dele.",
+        "empty": "O editor contém um texto vazio. Escreva aqui e salve para criar uma nova versão."
+      },
+      "previewExamples": "Os nomes, datas e valores nesta visualização são exemplos. Um orçamento preenche os próprios.",
       "preview": "Pré-visualização",
       "edit": "Editar",
       "saveDraft": "Salvar rascunho",
@@ -719,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Modelos de acordo",
-      "signed": "Acordos assinados"
+      "signed": "Acordos assinados",
+      "label": "Visualizações de acordos"
     },
     "signedPage": {
       "title": "Acordos assinados",
@@ -762,11 +770,24 @@
       "usage": "Usado em {{quotes}} orçamentos · {{signed}} acordos assinados",
       "usageUnavailable": "Uso indisponível",
       "backToTemplates": "Voltar aos modelos de acordo",
+      "oneOrganization": "Uma organização",
       "archiveConfirm": {
         "title": "Arquivar este modelo de acordo?",
-        "message": "Usado em {{quotes}} orçamentos · {{signed}} acordos assinados. Os orçamentos já fixados nele continuam funcionando, mas não será possível adicionar novas seções de acordo.",
-        "messageUnknownUsage": "Não foi possível verificar onde este modelo é usado. Os orçamentos já fixados nele continuam funcionando, mas não será possível adicionar novas seções de acordo.",
+        "message": "“{{name}}” não pode mais ser adicionado a orçamentos nem enviado para assinatura. Os orçamentos que já o contêm continuam funcionando. No momento, o Breeze não consegue recuperar um modelo arquivado.",
+        "usageReading": "Verificando o que usa este modelo…",
+        "usageUnknown": "Não foi possível verificar onde este modelo é usado.",
         "confirm": "Arquivar modelo"
+      },
+      "publishConfirm": {
+        "title": "Publicar esta versão?",
+        "first": "“{{name}}” poderá então ser adicionado a orçamentos, e os novos orçamentos recebem a versão {{number}}. Uma versão publicada não pode mais ser alterada.",
+        "replaces": "Os novos orçamentos que usam “{{name}}” recebem a versão {{number}} em vez da versão {{current}}. Os orçamentos que já contêm o modelo mantêm a versão que têm. Uma versão publicada não pode mais ser alterada.",
+        "older": "A versão {{number}} de “{{name}}” é anterior à versão em uso: os novos orçamentos continuam usando a versão {{current}}. Uma versão publicada não pode mais ser alterada."
+      },
+      "details": {
+        "title": "Nome e descrição",
+        "success": "Detalhes do modelo salvos",
+        "error": "Falha ao salvar os detalhes do modelo"
       }
     },
     "contractPill": {
@@ -793,6 +814,7 @@
       "signerEmail": "E-mail dessa pessoa (opcional)",
       "signedAt": "Data da assinatura",
       "file": "Cópia assinada (opcional)",
+      "signedCopy": "Cópia assinada",
       "fileHelp": "PDF, PNG ou JPEG, até 10 MB. Com uma cópia assinada anexada, é esse arquivo que fica arquivado.",
       "fileTooLarge": "Esse arquivo tem mais de 10 MB.",
       "fileWrongType": "Anexe um arquivo PDF, PNG ou JPEG.",
@@ -855,11 +877,16 @@
       },
       "deleteDraft": {
         "label": "Excluir rascunho",
+        "confirmTitle": "Excluir este rascunho?",
+        "confirmMessage": "A solicitação de acordo de “{{name}}” é excluída. Ela não foi enviada. Esta ação não pode ser desfeita.",
         "success": "Rascunho excluído.",
         "error": "Não foi possível excluir o rascunho."
       },
       "remind": {
         "label": "Lembrar",
+        "confirmTitle": "Enviar um lembrete?",
+        "confirmMessage": "Estas pessoas recebem agora um e-mail com um link para assinar “{{name}}”:",
+        "confirm": "Enviar lembrete",
         "success_one": "Lembrete enviado a {{count}} destinatário",
         "success_other": "Lembrete enviado a {{count}} destinatários",
         "error": "Não foi possível enviar o lembrete.",

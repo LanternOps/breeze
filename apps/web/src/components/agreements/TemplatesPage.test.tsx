@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 // fetchWithAuth is called directly to load the org picker options.
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
-vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 
@@ -17,6 +18,7 @@ const api = vi.hoisted(() => ({
   listContractTemplates: vi.fn(),
   createContractTemplate: vi.fn(),
   archiveContractTemplate: vi.fn(),
+  getTemplateUsage: vi.fn(),
 }));
 vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../../lib/api/contractTemplates')>();
@@ -82,6 +84,7 @@ describe('TemplatesPage — agreement template library', () => {
     api.listContractTemplates.mockResolvedValue(resp({ data: [PARTNER_TEMPLATE, ORG_TEMPLATE] }));
     api.createContractTemplate.mockResolvedValue(resp({ data: { id: 'new-1' } }));
     api.archiveContractTemplate.mockResolvedValue(resp({ data: { ok: true } }));
+    api.getTemplateUsage.mockResolvedValue(resp({ data: { quoteCount: 3, signedCount: 7 } }));
   });
 
   it('renders a row per template with an "All orgs" badge on partner-owned ones', async () => {
@@ -205,5 +208,64 @@ describe('TemplatesPage — agreement template library', () => {
     await waitFor(() => expect(screen.getByTestId('contract-template-org')).toHaveTextContent('Acme'));
     expect(screen.getByTestId('contract-template-org')).toBeEnabled();
     expect(screen.queryByTestId('contract-template-org-error')).toBeNull();
+  });
+
+  describe('archive asks first (F1)', () => {
+    const ask = async (index = 1) => {
+      const rows = await screen.findAllByTestId('contract-template-row');
+      fireEvent.click(within(rows[index]!).getByTestId('contract-template-archive'));
+      return screen.findByTestId('agreement-template-archive-confirm-dialog');
+    };
+
+    it('names the template, what uses it, and that Breeze cannot bring it back', async () => {
+      render(<TemplatesPage />);
+      const question = await ask();
+      await waitFor(() => expect(question).toHaveTextContent('3 quotes'));
+      expect(question).toHaveTextContent('7 signed agreements');
+      expect(question).toHaveTextContent('Acme SOW');
+      expect(question).toHaveTextContent(/cannot bring .* back/i);
+      expect(api.getTemplateUsage).toHaveBeenCalledWith(ORG_TEMPLATE.id);
+      expect(api.archiveContractTemplate).not.toHaveBeenCalled();
+    });
+
+    it('says that the use could not be read, never "0 quotes"', async () => {
+      api.getTemplateUsage.mockResolvedValue(resp({}, 500));
+      render(<TemplatesPage />);
+      const question = await ask();
+      await waitFor(() => expect(question).toHaveTextContent(/couldn.t check what this template is used by/i));
+      expect(question).not.toHaveTextContent(/0 quotes/);
+      expect(screen.getByTestId('agreement-template-archive-confirm')).toBeEnabled();
+    });
+
+    it('archives the template that the question named, once, and reads the list again', async () => {
+      render(<TemplatesPage />);
+      await ask();
+      const confirm = screen.getByTestId('agreement-template-archive-confirm');
+      await waitFor(() => expect(confirm).toBeEnabled());
+      act(() => { confirm.click(); confirm.click(); });
+      await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
+      expect(api.archiveContractTemplate.mock.calls).toEqual([[ORG_TEMPLATE.id]]);
+    });
+
+    it('says that the result is not known when no answer came, and reads the list again', async () => {
+      api.archiveContractTemplate.mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<TemplatesPage />);
+      await ask();
+      const confirm = screen.getByTestId('agreement-template-archive-confirm');
+      await waitFor(() => expect(confirm).toBeEnabled());
+      fireEvent.click(confirm);
+      await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) }));
+      expect(api.archiveContractTemplate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('closes the create dialog with Escape (F4)', async () => {
+    render(<TemplatesPage />);
+    await screen.findAllByTestId('contract-template-row');
+    fireEvent.click(screen.getByTestId('contract-templates-create-btn'));
+    const dialog = await screen.findByRole('dialog', { name: 'New agreement template' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('contract-template-create-dialog')).toBeNull());
   });
 });

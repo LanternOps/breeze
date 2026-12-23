@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const showToast = vi.hoisted(() => vi.fn());
@@ -105,6 +105,7 @@ describe('AgreementRequestsTable', () => {
     expect(screen.queryByTestId('agreement-request-copy-link-r1')).not.toBeInTheDocument();
     expect(screen.queryByTestId('agreement-request-void-r1')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('agreement-request-delete-r1'));
+    fireEvent.click(await screen.findByTestId('agreement-request-delete-confirm'));
     await waitFor(() => expect(api.deleteAgreementRequest).toHaveBeenCalledWith('r1'));
     await waitFor(() => expect(api.listAgreementRequests).toHaveBeenCalledTimes(2));
   });
@@ -139,6 +140,7 @@ describe('AgreementRequestsTable', () => {
       api.remindAgreementRequest.mockResolvedValue(resp({ data: { request: row({ reminderCount: 1 }), emailed: true, recipients: ['a@acme.test', 'b@acme.test'] } }));
       render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
       fireEvent.click(await screen.findByTestId('agreement-request-remind-r1'));
+      fireEvent.click(await screen.findByTestId('agreement-request-remind-confirm'));
       await waitFor(() => expect(api.remindAgreementRequest).toHaveBeenCalledWith('r1'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Reminder sent to 2 recipients' })));
       await waitFor(() => expect(api.listAgreementRequests).toHaveBeenCalledTimes(2));
@@ -148,6 +150,7 @@ describe('AgreementRequestsTable', () => {
       api.remindAgreementRequest.mockResolvedValue(resp({ data: { request: row(), emailed: false, emailReason: 'send_failed', recipients: ['a@acme.test'] } }));
       render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
       fireEvent.click(await screen.findByTestId('agreement-request-remind-r1'));
+      fireEvent.click(await screen.findByTestId('agreement-request-remind-confirm'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
         type: 'warning', message: expect.stringContaining('email failed to deliver'),
       })));
@@ -158,6 +161,7 @@ describe('AgreementRequestsTable', () => {
       api.remindAgreementRequest.mockResolvedValue(resp({ data: { request: row(), emailed: false, emailReason: 'something_new', recipients: [] } }));
       render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
       fireEvent.click(await screen.findByTestId('agreement-request-remind-r1'));
+      fireEvent.click(await screen.findByTestId('agreement-request-remind-confirm'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
         type: 'warning', message: expect.stringContaining('email failed to deliver'),
       })));
@@ -167,6 +171,7 @@ describe('AgreementRequestsTable', () => {
       api.remindAgreementRequest.mockResolvedValue(resp({ error: 'This agreement is already signed' }, 409));
       render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
       fireEvent.click(await screen.findByTestId('agreement-request-remind-r1'));
+      fireEvent.click(await screen.findByTestId('agreement-request-remind-confirm'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
       expect(api.listAgreementRequests).toHaveBeenCalledTimes(1);
     });
@@ -177,6 +182,7 @@ describe('AgreementRequestsTable', () => {
       render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
       const btn = await screen.findByTestId('agreement-request-remind-r1');
       fireEvent.click(btn);
+      fireEvent.click(await screen.findByTestId('agreement-request-remind-confirm'));
       await waitFor(() => expect(btn).toBeDisabled());
       fireEvent.click(btn);
       expect(api.remindAgreementRequest).toHaveBeenCalledTimes(1);
@@ -242,6 +248,7 @@ describe('AgreementRequestsTable', () => {
     api.deleteAgreementRequest.mockResolvedValue(resp({ error: 'nope' }, 500));
     render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
     fireEvent.click(await screen.findByTestId('agreement-request-delete-r1'));
+    fireEvent.click(await screen.findByTestId('agreement-request-delete-confirm'));
     await waitFor(() => expect(api.deleteAgreementRequest).toHaveBeenCalled());
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(api.listAgreementRequests).toHaveBeenCalledTimes(1);
@@ -260,5 +267,70 @@ describe('AgreementRequestsTable', () => {
     const rows = screen.getAllByTestId('agreement-request-row');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveAttribute('data-request-id', 'closed-1');
+  });
+
+  describe('questions before a draft is deleted or people are mailed (F5, F6)', () => {
+    const draft = (over: Record<string, unknown> = {}) => row({ status: 'draft', sentAt: null, ...over });
+
+    it('names the draft that would be deleted, and deletes nothing before the answer', async () => {
+      api.listAgreementRequests.mockResolvedValue(resp({ data: [draft()] }));
+      render(<AgreementRequestsTable bucket="pending" orgNames={{ 'org-1': 'Acme' }} />);
+      fireEvent.click(await screen.findByTestId('agreement-request-delete-r1'));
+      const question = await screen.findByTestId('agreement-request-delete-question');
+      expect(question).toHaveTextContent(/MSA/);
+      expect(question).toHaveTextContent('Renewal 2027');
+      expect(question).toHaveTextContent('Acme');
+      expect(question).toHaveTextContent(/cannot be undone/i);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(api.deleteAgreementRequest).not.toHaveBeenCalled();
+    });
+
+    it('names every recipient of a reminder, also those the row leaves out', async () => {
+      const people = ['a@acme.test', 'b@acme.test', 'c@acme.test', 'd@acme.test'];
+      api.listAgreementRequests.mockResolvedValue(resp({ data: [row({ recipients: people })] }));
+      render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
+      fireEvent.click(await screen.findByTestId('agreement-request-remind-r1'));
+      const question = await screen.findByTestId('agreement-request-remind-question');
+      for (const p of people) expect(question).toHaveTextContent(p);
+      expect(question).toHaveTextContent(/MSA/);
+      expect(api.remindAgreementRequest).not.toHaveBeenCalled();
+    });
+
+    it('sends one request for two quick presses', async () => {
+      api.remindAgreementRequest.mockResolvedValue(resp({ data: { request: row(), emailed: true, recipients: ['a@acme.test'] } }));
+      render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
+      fireEvent.click(await screen.findByTestId('agreement-request-remind-r1'));
+      const confirm = await screen.findByTestId('agreement-request-remind-confirm');
+      act(() => { confirm.click(); confirm.click(); });
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      expect(api.remindAgreementRequest.mock.calls).toEqual([['r1']]);
+    });
+
+    it('closes the question when the request is no longer one that can be reminded', async () => {
+      const { rerender } = render(<AgreementRequestsTable bucket="pending" orgNames={{}} reloadKey={0} />);
+      fireEvent.click(await screen.findByTestId('agreement-request-remind-r1'));
+      await screen.findByTestId('agreement-request-remind-question');
+      api.listAgreementRequests.mockResolvedValue(resp({ data: [row({ id: 'r2' })] }));
+      rerender(<AgreementRequestsTable bucket="pending" orgNames={{}} reloadKey={1} />);
+      await screen.findByTestId('agreement-request-remind-r2');
+      expect(screen.queryByTestId('agreement-request-remind-question')).toBeNull();
+      expect(api.remindAgreementRequest).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['remind', row(), 'remindAgreementRequest'],
+      ['delete', draft(), 'deleteAgreementRequest'],
+    ] as const)('says that the result of %s is not known when no answer came, reads again, and does not repeat it', async (action, data, call) => {
+      api.listAgreementRequests.mockResolvedValue(resp({ data: [data] }));
+      api[call].mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<AgreementRequestsTable bucket="pending" orgNames={{}} />);
+      fireEvent.click(await screen.findByTestId(`agreement-request-${action}-r1`));
+      fireEvent.click(await screen.findByTestId(`agreement-request-${action}-confirm`));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+      expect(showToast).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(api.listAgreementRequests).toHaveBeenCalledTimes(2));
+      expect(api[call]).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId(`agreement-request-${action}-question`)).toBeNull();
+    });
   });
 });

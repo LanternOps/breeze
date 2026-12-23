@@ -584,8 +584,9 @@
       "loadError": "No se pudo cargar la plantilla",
       "newVersion": "Nueva versión",
       "newVersionConfirm": {
-        "title": "¿Descartar los cambios sin guardar?",
-        "message": "Iniciar una nueva versión vaciará el editor. Se perderán los cambios sin guardar de este borrador.",
+        "title": "¿Empezar una versión nueva?",
+        "message": "La versión nueva empieza con un texto vacío. Las versiones guardadas siguen en la lista. Para partir del texto en pantalla, cancele y edítelo: cada vez que guarda se crea una versión nueva.",
+        "unsaved": "Se perderá el texto sin guardar del editor.",
         "confirm": "Iniciar nueva versión"
       },
       "uploadPdf": "Subir PDF",
@@ -604,6 +605,12 @@
       "publishDirtyHint": "Guarda tu borrador antes de publicar",
       "body": "Cuerpo",
       "bodyAria": "Cuerpo de la plantilla de acuerdo",
+      "bodySource": {
+        "version": "Este texto parte del texto de la versión {{number}}. Al guardar se crea una versión nueva a partir de él.",
+        "new": "Este es un texto nuevo. Al guardar se crea una versión nueva a partir de él.",
+        "empty": "El editor contiene un texto vacío. Escriba aquí y guarde para crear una versión nueva."
+      },
+      "previewExamples": "Los nombres, las fechas y los importes de esta vista previa son ejemplos. Una cotización pone los suyos.",
       "preview": "Vista previa",
       "edit": "Editar",
       "saveDraft": "Guardar borrador",
@@ -719,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Plantillas de acuerdo",
-      "signed": "Acuerdos firmados"
+      "signed": "Acuerdos firmados",
+      "label": "Vistas de acuerdos"
     },
     "signedPage": {
       "title": "Acuerdos firmados",
@@ -762,11 +770,24 @@
       "usage": "Usada en {{quotes}} cotizaciones · {{signed}} acuerdos firmados",
       "usageUnavailable": "Uso no disponible",
       "backToTemplates": "Volver a las plantillas de acuerdo",
+      "oneOrganization": "Una organización",
       "archiveConfirm": {
         "title": "¿Archivar esta plantilla de acuerdo?",
-        "message": "Usada en {{quotes}} cotizaciones · {{signed}} acuerdos firmados. Las cotizaciones ya fijadas a ella siguen funcionando, pero no se podrán agregar nuevas secciones de acuerdo.",
-        "messageUnknownUsage": "No pudimos verificar en qué se usa esta plantilla. Las cotizaciones ya fijadas a ella siguen funcionando, pero no se podrán agregar nuevas secciones de acuerdo.",
+        "message": "«{{name}}» ya no se puede agregar a cotizaciones ni enviar para firma. Las cotizaciones que ya la incluyen siguen funcionando. Por ahora Breeze no puede recuperar una plantilla archivada.",
+        "usageReading": "Comprobando qué usa esta plantilla…",
+        "usageUnknown": "No se pudo comprobar dónde se usa esta plantilla.",
         "confirm": "Archivar plantilla"
+      },
+      "publishConfirm": {
+        "title": "¿Publicar esta versión?",
+        "first": "Después, «{{name}}» se puede agregar a cotizaciones, y las cotizaciones nuevas reciben la versión {{number}}. Una versión publicada ya no se puede cambiar.",
+        "replaces": "Las cotizaciones nuevas que usan «{{name}}» reciben la versión {{number}} en lugar de la versión {{current}}. Las cotizaciones que ya incluyen la plantilla conservan su versión. Una versión publicada ya no se puede cambiar.",
+        "older": "La versión {{number}} de «{{name}}» es anterior a la versión en uso: las cotizaciones nuevas siguen usando la versión {{current}}. Una versión publicada ya no se puede cambiar."
+      },
+      "details": {
+        "title": "Nombre y descripción",
+        "success": "Detalles de la plantilla guardados",
+        "error": "No se pudieron guardar los detalles de la plantilla"
       }
     },
     "contractPill": {
@@ -793,6 +814,7 @@
       "signerEmail": "Su correo electrónico (opcional)",
       "signedAt": "Fecha de firma",
       "file": "Copia firmada (opcional)",
+      "signedCopy": "Copia firmada",
       "fileHelp": "PDF, PNG o JPEG, de hasta 10 MB. Si adjuntas una copia firmada, ese archivo es el que se registra.",
       "fileTooLarge": "Ese archivo supera los 10 MB.",
       "fileWrongType": "Adjunta un archivo PDF, PNG o JPEG.",
@@ -855,11 +877,16 @@
       },
       "deleteDraft": {
         "label": "Eliminar borrador",
+        "confirmTitle": "¿Eliminar este borrador?",
+        "confirmMessage": "Se elimina la solicitud de acuerdo de «{{name}}». No se envió. Esto no se puede deshacer.",
         "success": "Borrador eliminado.",
         "error": "No se pudo eliminar el borrador."
       },
       "remind": {
         "label": "Recordar",
+        "confirmTitle": "¿Enviar un recordatorio?",
+        "confirmMessage": "Estas personas reciben ahora un correo con un enlace para firmar «{{name}}»:",
+        "confirm": "Enviar recordatorio",
         "success_one": "Recordatorio enviado a {{count}} destinatario",
         "success_other": "Recordatorio enviado a {{count}} destinatarios",
         "error": "No se pudo enviar el recordatorio.",

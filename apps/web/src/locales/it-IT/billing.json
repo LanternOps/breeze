@@ -584,8 +584,9 @@
       "loadError": "Impossibile caricare il template",
       "newVersion": "Nuova versione",
       "newVersionConfirm": {
-        "title": "Scartare le modifiche non salvate?",
-        "message": "L'avvio di una nuova versione svuoterà l'editor. Le modifiche non salvate a questa bozza andranno perse.",
+        "title": "Iniziare una nuova versione?",
+        "message": "La nuova versione inizia con un testo vuoto. Le versioni salvate restano nell'elenco. Per partire dal testo sullo schermo, annulla e modificalo: ogni salvataggio crea una nuova versione.",
+        "unsaved": "Il testo non salvato nell'editor andrà perso.",
         "confirm": "Avvia nuova versione"
       },
       "uploadPdf": "Carica PDF",
@@ -604,6 +605,12 @@
       "publishDirtyHint": "Salva la bozza prima di pubblicare",
       "body": "Corpo",
       "bodyAria": "Corpo del modello di accordo",
+      "bodySource": {
+        "version": "Questo testo parte dal testo della versione {{number}}. Il salvataggio ne crea una nuova versione.",
+        "new": "Questo è un nuovo testo. Il salvataggio ne crea una nuova versione.",
+        "empty": "L'editor contiene un testo vuoto. Scrivi qui e salva per creare una nuova versione."
+      },
+      "previewExamples": "I nomi, le date e gli importi in questa anteprima sono esempi. Un preventivo inserisce i propri.",
       "preview": "Anteprima",
       "edit": "Modifica",
       "saveDraft": "Salva bozza",
@@ -719,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Modelli di accordo",
-      "signed": "Accordi firmati"
+      "signed": "Accordi firmati",
+      "label": "Viste degli accordi"
     },
     "signedPage": {
       "title": "Accordi firmati",
@@ -762,11 +770,24 @@
       "usage": "Usato su {{quotes}} preventivi · {{signed}} accordi firmati",
       "usageUnavailable": "Utilizzo non disponibile",
       "backToTemplates": "Torna ai modelli di accordo",
+      "oneOrganization": "Una organizzazione",
       "archiveConfirm": {
         "title": "Archiviare questo modello di accordo?",
-        "message": "Usato su {{quotes}} preventivi · {{signed}} accordi firmati. I preventivi già vincolati continuano a funzionare, ma non sarà possibile aggiungere nuove sezioni di accordo.",
-        "messageUnknownUsage": "Non è stato possibile verificare dove viene usato questo modello. I preventivi già vincolati continuano a funzionare, ma non sarà possibile aggiungere nuove sezioni di accordo.",
+        "message": "“{{name}}” non può più essere aggiunto ai preventivi né inviato per la firma. I preventivi che lo contengono già continuano a funzionare. Al momento Breeze non può ripristinare un modello archiviato.",
+        "usageReading": "Verifica di cosa usa questo modello…",
+        "usageUnknown": "Impossibile verificare dove viene usato questo modello.",
         "confirm": "Archivia modello"
+      },
+      "publishConfirm": {
+        "title": "Pubblicare questa versione?",
+        "first": "“{{name}}” può poi essere aggiunto ai preventivi, e i nuovi preventivi ricevono la versione {{number}}. Una versione pubblicata non può più essere modificata.",
+        "replaces": "I nuovi preventivi che usano “{{name}}” ricevono la versione {{number}} invece della versione {{current}}. I preventivi che contengono già il modello mantengono la loro versione. Una versione pubblicata non può più essere modificata.",
+        "older": "La versione {{number}} di “{{name}}” è precedente a quella in uso: i nuovi preventivi continuano a usare la versione {{current}}. Una versione pubblicata non può più essere modificata."
+      },
+      "details": {
+        "title": "Nome e descrizione",
+        "success": "Dettagli del modello salvati",
+        "error": "Impossibile salvare i dettagli del modello"
       }
     },
     "contractPill": {
@@ -793,6 +814,7 @@
       "signerEmail": "La sua e-mail (facoltativa)",
       "signedAt": "Data di firma",
       "file": "Copia firmata (facoltativa)",
+      "signedCopy": "Copia firmata",
       "fileHelp": "PDF, PNG o JPEG, fino a 10 MB. Se alleghi una copia firmata, viene archiviato quel file.",
       "fileTooLarge": "Il file supera i 10 MB.",
       "fileWrongType": "Allega un file PDF, PNG o JPEG.",
@@ -855,11 +877,16 @@
       },
       "deleteDraft": {
         "label": "Elimina bozza",
+        "confirmTitle": "Eliminare questa bozza?",
+        "confirmMessage": "La richiesta di accordo per “{{name}}” viene eliminata. Non è stata inviata. L'operazione non può essere annullata.",
         "success": "Bozza eliminata.",
         "error": "Impossibile eliminare la bozza."
       },
       "remind": {
         "label": "Sollecita",
+        "confirmTitle": "Inviare un promemoria?",
+        "confirmMessage": "Queste persone ricevono ora un'email con un link per firmare “{{name}}”:",
+        "confirm": "Invia promemoria",
         "success_one": "Sollecito inviato a {{count}} destinatario",
         "success_other": "Sollecito inviato a {{count}} destinatari",
         "error": "Impossibile inviare il sollecito.",

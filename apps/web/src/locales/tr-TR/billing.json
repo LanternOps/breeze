@@ -584,8 +584,9 @@
       "loadError": "Şablon yüklenemedi",
       "newVersion": "Yeni sürüm",
       "newVersionConfirm": {
-        "title": "Kaydedilmemiş değişiklikler silinsin mi?",
-        "message": "Yeni bir sürüm başlatmak düzenleyiciyi temizleyecektir. Bu taslakta yaptığınız kaydedilmemiş düzenlemeler kaybolacak.",
+        "title": "Yeni bir sürüm başlatılsın mı?",
+        "message": "Yeni sürüm boş bir metinle başlar. Kaydedilen sürümler listede kalır. Bunun yerine ekrandaki metinden başlamak için iptal edip metni düzenleyin: her kaydetme yeni bir sürüm oluşturur.",
+        "unsaved": "Düzenleyicideki kaydedilmemiş metin kaybolacak.",
         "confirm": "Yeni sürümü başlat"
       },
       "uploadPdf": "PDF Yükle",
@@ -604,6 +605,12 @@
       "publishDirtyHint": "Taslağınızı yayınlamadan önce kaydedin",
       "body": "Gövde",
       "bodyAria": "Anlaşma şablonu metni",
+      "bodySource": {
+        "version": "Bu metin, {{number}}. sürümün metninden başladı. Kaydetmek ondan yeni bir sürüm oluşturur.",
+        "new": "Bu yeni bir metin. Kaydetmek ondan yeni bir sürüm oluşturur.",
+        "empty": "Düzenleyicide boş bir metin var. Yeni bir sürüm oluşturmak için buraya yazıp kaydedin."
+      },
+      "previewExamples": "Bu önizlemedeki adlar, tarihler ve tutarlar örnektir. Teklif kendi değerlerini yazar.",
       "preview": "Önizleme",
       "edit": "Düzenle",
       "saveDraft": "Taslağı kaydet",
@@ -719,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Anlaşma şablonları",
-      "signed": "İmzalı anlaşmalar"
+      "signed": "İmzalı anlaşmalar",
+      "label": "Anlaşma görünümleri"
     },
     "signedPage": {
       "title": "İmzalı anlaşmalar",
@@ -762,11 +770,24 @@
       "usage": "{{quotes}} fiyat teklifinde · {{signed}} imzalı anlaşmada kullanılıyor",
       "usageUnavailable": "Kullanım bilgisi yok",
       "backToTemplates": "Anlaşma şablonlarına dön",
+      "oneOrganization": "Tek kuruluş",
       "archiveConfirm": {
         "title": "Bu anlaşma şablonu arşivlensin mi?",
-        "message": "{{quotes}} fiyat teklifinde · {{signed}} imzalı anlaşmada kullanılıyor. Şablona daha önce sabitlenmiş teklifler çalışmaya devam eder, ancak yeni anlaşma bölümleri eklenemez.",
-        "messageUnknownUsage": "Bu şablonun nerede kullanıldığı denetlenemedi. Şablona daha önce sabitlenmiş teklifler çalışmaya devam eder, ancak yeni anlaşma bölümleri eklenemez.",
+        "message": "“{{name}}” artık tekliflere eklenemez ve imzaya gönderilemez. Onu zaten içeren teklifler çalışmaya devam eder. Breeze şu anda arşivlenmiş bir şablonu geri getiremez.",
+        "usageReading": "Bu şablonu nelerin kullandığı denetleniyor…",
+        "usageUnknown": "Bu şablonun nerede kullanıldığı denetlenemedi.",
         "confirm": "Şablonu arşivle"
+      },
+      "publishConfirm": {
+        "title": "Bu sürüm yayımlansın mı?",
+        "first": "Ardından “{{name}}” tekliflere eklenebilir ve yeni teklifler {{number}}. sürümü alır. Yayımlanmış bir sürüm artık değiştirilemez.",
+        "replaces": "“{{name}}” kullanan yeni teklifler {{current}}. sürüm yerine {{number}}. sürümü alır. Şablonu zaten içeren teklifler kendi sürümlerini korur. Yayımlanmış bir sürüm artık değiştirilemez.",
+        "older": "“{{name}}” şablonunun {{number}}. sürümü kullanılan sürümden daha eski: yeni teklifler {{current}}. sürümü kullanmaya devam eder. Yayımlanmış bir sürüm artık değiştirilemez."
+      },
+      "details": {
+        "title": "Ad ve açıklama",
+        "success": "Şablon ayrıntıları kaydedildi",
+        "error": "Şablon ayrıntıları kaydedilemedi"
       }
     },
     "contractPill": {
@@ -793,6 +814,7 @@
       "signerEmail": "E-posta adresi (isteğe bağlı)",
       "signedAt": "İmza tarihi",
       "file": "İmzalı kopya (isteğe bağlı)",
+      "signedCopy": "İmzalı kopya",
       "fileHelp": "PDF, PNG veya JPEG, en fazla 10 MB. İmzalı bir kopya eklendiğinde dosyaya kaydedilen o dosya olur.",
       "fileTooLarge": "Bu dosya 10 MB'tan büyük.",
       "fileWrongType": "Bir PDF, PNG veya JPEG dosyası ekleyin.",
@@ -855,11 +877,16 @@
       },
       "deleteDraft": {
         "label": "Taslağı sil",
+        "confirmTitle": "Bu taslak silinsin mi?",
+        "confirmMessage": "“{{name}}” için anlaşma isteği silinir. Gönderilmemişti. Bu geri alınamaz.",
         "success": "Taslak silindi.",
         "error": "Taslak silinemedi."
       },
       "remind": {
         "label": "Hatırlat",
+        "confirmTitle": "Hatırlatma gönderilsin mi?",
+        "confirmMessage": "Bu kişilere şimdi “{{name}}” belgesini imzalama bağlantısı içeren bir e-posta gönderilir:",
+        "confirm": "Hatırlatma gönder",
         "success_one": "Hatırlatma {{count}} alıcıya gönderildi",
         "success_other": "Hatırlatma {{count}} alıcıya gönderildi",
         "error": "Hatırlatma gönderilemedi.",

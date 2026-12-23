@@ -86,6 +86,40 @@ describe('RecordSignedAgreementDialog', () => {
     expect(submit).toBeEnabled();
   });
 
+  it('names what is still missing while the button is off (F9)', async () => {
+    renderDialog();
+    const submit = await screen.findByTestId('agreements-record-submit');
+    await pickTemplate();
+    const hint = screen.getByTestId('agreements-record-missing');
+    expect(hint).toHaveTextContent('Still needed: Reference and Who agreed');
+    expect(submit).toHaveAccessibleDescription(hint.textContent!);
+    fireEvent.change(screen.getByTestId('agreements-record-signed-at'), { target: { value: '' } });
+    expect(hint).toHaveTextContent('Date signed');
+    fireEvent.change(screen.getByTestId('agreements-record-signed-at'), { target: { value: '2026-01-02' } });
+    fill();
+    expect(screen.queryByTestId('agreements-record-missing')).toBeNull();
+    expect(submit).toBeEnabled();
+  });
+
+  it('says that the result is not known when no answer came, and keeps the form (F9)', async () => {
+    requestsApi.recordSignedAgreement.mockRejectedValue(new TypeError('Failed to fetch'));
+    const { onRecorded } = renderDialog();
+    await pickTemplate();
+    fill();
+    fireEvent.click(screen.getByTestId('agreements-record-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(onRecorded).not.toHaveBeenCalled();
+    expect(requestsApi.recordSignedAgreement).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers every contract of the organization, not only the first page (F1)', async () => {
+    const page = (from: number, n: number) => resp({ data: Array.from({ length: n }, (_, i) => ({ id: `ct-${from + i}`, name: `Contract ${from + i}` })) });
+    contractsApi.listContracts.mockImplementation(async (q: { cursor?: string }) => (q.cursor === 'ct-99' ? page(100, 2) : page(0, 100)));
+    renderDialog();
+    expect(await screen.findByRole('option', { name: 'Contract 101' })).toBeInTheDocument();
+  });
+
   it('switches the method to signed_document when a file is attached', async () => {
     renderDialog();
     const method = (await screen.findByTestId('agreements-record-method')) as HTMLSelectElement;

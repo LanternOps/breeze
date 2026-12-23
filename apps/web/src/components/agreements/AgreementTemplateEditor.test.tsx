@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 // Replace the tiptap editor with a plain textarea — this test targets the
@@ -20,6 +23,7 @@ const api = vi.hoisted(() => ({
   getTemplateVersion: vi.fn(),
   getTemplateUsage: vi.fn(),
   archiveContractTemplate: vi.fn(),
+  updateContractTemplate: vi.fn(),
 }));
 vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../../lib/api/contractTemplates')>();
@@ -71,6 +75,8 @@ function activeTemplate(overrides: Record<string, unknown> = {}) {
 describe('AgreementTemplateEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    fetchWithAuth.mockResolvedValue(resp({ id: 'org-1', name: 'Acme Corp' }));
+    api.updateContractTemplate.mockResolvedValue(resp({ data: {} }));
     api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate() }));
     api.publishTemplateVersion.mockResolvedValue(resp({ data: { ...draftVersion, status: 'published' } }));
     api.createTemplateVersion.mockResolvedValue(resp({ data: { ...draftVersion, id: 'ver-2', versionNumber: 2 } }));
@@ -84,6 +90,7 @@ describe('AgreementTemplateEditor', () => {
 
     const publishBtn = await screen.findByTestId('template-version-publish');
     fireEvent.click(publishBtn);
+    fireEvent.click(await screen.findByTestId('template-publish-confirm'));
 
     await waitFor(() => expect(api.publishTemplateVersion).toHaveBeenCalledWith('tpl-1', 'ver-draft'));
   });
@@ -160,6 +167,7 @@ describe('AgreementTemplateEditor', () => {
     fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed text</p>' } });
     fireEvent.click(screen.getByTestId('agreement-template-archive'));
     expect(await screen.findByTestId('agreement-template-archive-unsaved')).toHaveTextContent('will be lost');
+    await waitFor(() => expect(screen.getByTestId('agreement-template-archive-confirm')).toBeEnabled());
     fireEvent.click(screen.getByTestId('agreement-template-archive-confirm'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/agreements/templates'));
     expect(confirm).not.toHaveBeenCalled();
@@ -172,6 +180,7 @@ describe('AgreementTemplateEditor', () => {
     render(<AgreementTemplateEditor templateId="tpl-1" />);
     await screen.findByTestId('template-body-editor');
     fireEvent.click(screen.getByTestId('template-add-version-btn'));
+    fireEvent.click(await screen.findByTestId('template-new-version-confirm'));
     document.dispatchEvent(new Event('astro:before-preparation', { cancelable: true }));
     expect(confirm).not.toHaveBeenCalled();
     confirm.mockRestore();
@@ -344,7 +353,7 @@ describe('AgreementTemplateEditor', () => {
     render(<AgreementTemplateEditor templateId="tpl-1" />);
     fireEvent.click(await screen.findByTestId('agreement-template-archive'));
     const dialog = await screen.findByTestId('agreement-template-archive-confirm-dialog');
-    expect(dialog).toHaveTextContent('3');
+    await waitFor(() => expect(dialog).toHaveTextContent('3 quotes'));
     expect(dialog).toHaveTextContent('7');
     expect(dialog).toHaveTextContent(/keep working/i);
   });
@@ -358,7 +367,7 @@ describe('AgreementTemplateEditor', () => {
     fireEvent.click(await screen.findByTestId('agreement-template-archive'));
     const dialog = await screen.findByTestId('agreement-template-archive-confirm-dialog');
     expect(dialog).not.toHaveTextContent(/0 quotes/i);
-    expect(dialog).toHaveTextContent(/couldn.t check what this template is used by/i);
+    await waitFor(() => expect(dialog).toHaveTextContent(/couldn.t check what this template is used by/i));
     // The warning half of the sentence must survive the fallback.
     expect(dialog).toHaveTextContent(/keep working/i);
   });
@@ -376,5 +385,139 @@ describe('AgreementTemplateEditor', () => {
 
     const actionsContainer = addVersionBtn.closest('[class*="flex-wrap"]');
     expect(actionsContainer).not.toBeNull();
+  });
+
+  describe('Publish asks first (F5)', () => {
+    const published = { ...draftVersion, id: 'ver-1', status: 'published', publishedAt: '2026-01-02T00:00:00Z' };
+    const open = async (versions: unknown[]) => {
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ versions }) }));
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      fireEvent.click(await screen.findByTestId('template-version-publish'));
+      return screen.findByTestId('template-publish-question');
+    };
+
+    it('names the template and the version, and says what changes for new quotes', async () => {
+      const question = await open([{ ...draftVersion, id: 'ver-2', versionNumber: 2 }, published]);
+      expect(question).toHaveTextContent('Acme SOW');
+      expect(question).toHaveTextContent(/new quotes .* version 2/i);
+      expect(question).toHaveTextContent(/instead of version 1/i);
+      expect(question).toHaveTextContent(/keep the version/i);
+      expect(api.publishTemplateVersion).not.toHaveBeenCalled();
+    });
+
+    it('says that new quotes do not change when a newer version is already published', async () => {
+      const question = await open([{ ...published, id: 'ver-3', versionNumber: 3 }, { ...draftVersion, id: 'ver-2', versionNumber: 2 }]);
+      expect(question).toHaveTextContent(/new quotes go on using version 3/i);
+    });
+
+    it('sends one request for two quick presses, and says when the result is not known', async () => {
+      api.publishTemplateVersion.mockRejectedValue(new TypeError('Failed to fetch'));
+      await open([draftVersion]);
+      const confirm = screen.getByTestId('template-publish-confirm');
+      act(() => { confirm.click(); confirm.click(); });
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+      await waitFor(() => expect(api.getContractTemplate).toHaveBeenCalledTimes(2));
+      expect(api.publishTemplateVersion).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('New version (F6)', () => {
+    it('says that it starts empty, also when nothing is unsaved', async () => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      const editor = await screen.findByTestId('template-body-editor');
+      fireEvent.click(screen.getByTestId('template-add-version-btn'));
+      const question = await screen.findByTestId('template-new-version-question');
+      expect(question).toHaveTextContent(/starts with an empty text/i);
+      expect(question).not.toHaveTextContent(/unsaved/i);
+      expect(editor).toHaveValue(draftVersion.bodyHtml);
+    });
+
+    it('says when unsaved text would be lost', async () => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed</p>' } });
+      fireEvent.click(screen.getByTestId('template-add-version-btn'));
+      expect(await screen.findByTestId('template-new-version-question')).toHaveTextContent(/unsaved text .* lost/i);
+    });
+
+    it('says above the editor which version the text comes from', async () => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      expect(await screen.findByTestId('template-body-source')).toHaveTextContent(/text of version 1/i);
+      fireEvent.click(screen.getByTestId('template-add-version-btn'));
+      fireEvent.click(await screen.findByTestId('template-new-version-confirm'));
+      expect(screen.getByTestId('template-body-source')).toHaveTextContent(/empty text/i);
+    });
+  });
+
+  it('says that the values in the preview are examples (F2)', async () => {
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    fireEvent.click(await screen.findByTestId('template-preview-toggle'));
+    expect(screen.getByTestId('template-preview-examples')).toHaveTextContent(/examples/i);
+    expect(screen.getByTestId('template-preview')).toHaveTextContent('Acme Corporation');
+  });
+
+  it('keeps the editor on the page while it reads again, and text typed meanwhile (F7)', async () => {
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    const editor = await screen.findByTestId('template-body-editor');
+    let answer: (r: Response) => void = () => {};
+    api.getContractTemplate.mockImplementation(() => new Promise<Response>((r) => { answer = r; }));
+    fireEvent.change(editor, { target: { value: '<p>Saved</p>' } });
+    fireEvent.click(screen.getByTestId('template-save-draft-btn'));
+    await waitFor(() => expect(api.getContractTemplate).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('template-body-editor')).toBe(editor);
+    fireEvent.change(editor, { target: { value: '<p>Saved and more</p>' } });
+    await act(async () => { answer(resp({ data: activeTemplate({ versions: [{ ...draftVersion, id: 'ver-2', versionNumber: 2, bodyHtml: '<p>Saved</p>' }] }) })); });
+    expect(screen.getByTestId('template-body-editor')).toBe(editor);
+    expect(editor).toHaveValue('<p>Saved and more</p>');
+    expect(screen.getByTestId('template-version-publish')).toBeDisabled();
+  });
+
+  it('says whether the template belongs to one organization or to all (F8)', async () => {
+    const view = render(<AgreementTemplateEditor templateId="tpl-1" />);
+    const owner = await screen.findByTestId('agreement-template-owner');
+    expect(owner).toHaveTextContent('One organization');
+    expect(await within(owner).findByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
+    view.unmount();
+    api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ ownerScope: 'partner', orgId: null, partnerId: 'p-1' }) }));
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    expect(await screen.findByTestId('agreement-template-owner')).toHaveTextContent('All organizations');
+  });
+
+  describe('name and description (F4)', () => {
+    const edit = async () => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      fireEvent.click(await screen.findByTestId('agreement-template-edit-details'));
+      await screen.findByTestId('agreement-template-details-dialog');
+    };
+
+    it('changes both and keeps the text that is being typed', async () => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed</p>' } });
+      fireEvent.click(screen.getByTestId('agreement-template-edit-details'));
+      expect(await screen.findByTestId('agreement-template-details-name')).toHaveValue('Acme SOW');
+      fireEvent.change(screen.getByTestId('agreement-template-details-name'), { target: { value: ' Acme MSA ' } });
+      fireEvent.change(screen.getByTestId('agreement-template-details-description'), { target: { value: 'Main terms' } });
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ name: 'Acme MSA', description: 'Main terms' }) }));
+      fireEvent.click(screen.getByTestId('agreement-template-details-save'));
+      expect(await screen.findByTestId('agreement-template-description')).toHaveTextContent('Main terms');
+      expect(api.updateContractTemplate).toHaveBeenCalledWith('tpl-1', { name: 'Acme MSA', description: 'Main terms' });
+      expect(screen.queryByTestId('agreement-template-details-dialog')).toBeNull();
+      expect(screen.getByTestId('template-body-editor')).toHaveValue('<p>Typed</p>');
+    });
+
+    it('says that the name is missing', async () => {
+      await edit();
+      fireEvent.change(screen.getByTestId('agreement-template-details-name'), { target: { value: '  ' } });
+      expect(screen.getByTestId('agreement-template-details-save')).toBeDisabled();
+      expect(screen.getByTestId('agreement-template-details-save')).toHaveAccessibleDescription('Still needed: Name');
+    });
+
+    it('keeps the dialog and what was typed when the server refuses', async () => {
+      api.updateContractTemplate.mockResolvedValue(resp({ error: 'Not allowed' }, 403));
+      await edit();
+      fireEvent.change(screen.getByTestId('agreement-template-details-name'), { target: { value: 'Other' } });
+      fireEvent.click(screen.getByTestId('agreement-template-details-save'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(screen.getByTestId('agreement-template-details-name')).toHaveValue('Other');
+    });
   });
 });

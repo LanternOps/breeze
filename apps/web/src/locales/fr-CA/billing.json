@@ -584,8 +584,9 @@
       "loadError": "Échec du chargement du modèle",
       "newVersion": "Nouvelle version",
       "newVersionConfirm": {
-        "title": "Ignorer les modifications non enregistrées ?",
-        "message": "Démarrer une nouvelle version videra l'éditeur. Vos modifications non enregistrées de ce brouillon seront perdues.",
+        "title": "Commencer une nouvelle version ?",
+        "message": "La nouvelle version commence avec un texte vide. Les versions enregistrées restent dans la liste. Pour partir du texte à l'écran, annulez et modifiez-le : chaque enregistrement crée une nouvelle version.",
+        "unsaved": "Le texte non enregistré dans l'éditeur sera perdu.",
         "confirm": "Démarrer une nouvelle version"
       },
       "uploadPdf": "Importer un PDF",
@@ -604,6 +605,12 @@
       "publishDirtyHint": "Enregistrez votre brouillon avant de publier",
       "body": "Corps",
       "bodyAria": "Corps du modèle d'entente",
+      "bodySource": {
+        "version": "Ce texte part du texte de la version {{number}}. L'enregistrement en fait une nouvelle version.",
+        "new": "Ceci est un nouveau texte. L'enregistrement en fait une nouvelle version.",
+        "empty": "L'éditeur contient un texte vide. Écrivez ici et enregistrez pour créer une nouvelle version."
+      },
+      "previewExamples": "Les noms, dates et montants de cet aperçu sont des exemples. Un devis y met les siens.",
       "preview": "Aperçu",
       "edit": "Modifier",
       "saveDraft": "Enregistrer le brouillon",
@@ -719,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Modèles d'entente",
-      "signed": "Ententes signées"
+      "signed": "Ententes signées",
+      "label": "Vues des ententes"
     },
     "signedPage": {
       "title": "Ententes signées",
@@ -762,11 +770,24 @@
       "usage": "Utilisé sur {{quotes}} devis · {{signed}} ententes signées",
       "usageUnavailable": "Utilisation non disponible",
       "backToTemplates": "Retour aux modèles d'entente",
+      "oneOrganization": "Une organisation",
       "archiveConfirm": {
         "title": "Archiver ce modèle d'entente ?",
-        "message": "Utilisé sur {{quotes}} devis · {{signed}} ententes signées. Les devis déjà rattachés continuent de fonctionner, mais aucune nouvelle section d’entente ne pourra être ajoutée.",
-        "messageUnknownUsage": "Impossible de vérifier où ce modèle est utilisé. Les devis déjà rattachés continuent de fonctionner, mais aucune nouvelle section d’entente ne pourra être ajoutée.",
+        "message": "« {{name}} » ne peut plus être ajouté aux devis ni envoyé pour signature. Les devis qui le contiennent déjà continuent de fonctionner. Pour le moment, Breeze ne peut pas rétablir un modèle archivé.",
+        "usageReading": "Vérification de l'utilisation de ce modèle…",
+        "usageUnknown": "Impossible de vérifier où ce modèle est utilisé.",
         "confirm": "Archiver le modèle"
+      },
+      "publishConfirm": {
+        "title": "Publier cette version ?",
+        "first": "« {{name}} » peut ensuite être ajouté aux devis, et les nouveaux devis reçoivent la version {{number}}. Une version publiée ne peut plus être modifiée.",
+        "replaces": "Les nouveaux devis qui utilisent « {{name}} » reçoivent la version {{number}} au lieu de la version {{current}}. Les devis qui contiennent déjà le modèle gardent leur version. Une version publiée ne peut plus être modifiée.",
+        "older": "La version {{number}} de « {{name}} » est plus ancienne que la version utilisée : les nouveaux devis continuent d'utiliser la version {{current}}. Une version publiée ne peut plus être modifiée."
+      },
+      "details": {
+        "title": "Nom et description",
+        "success": "Détails du modèle enregistrés",
+        "error": "Échec de l'enregistrement des détails du modèle"
       }
     },
     "contractPill": {
@@ -793,6 +814,7 @@
       "signerEmail": "Son courriel (facultatif)",
       "signedAt": "Date de signature",
       "file": "Copie signée (facultatif)",
+      "signedCopy": "Copie signée",
       "fileHelp": "PDF, PNG ou JPEG, jusqu'à 10 Mo. Si une copie signée est jointe, c'est ce fichier qui est versé au dossier.",
       "fileTooLarge": "Ce fichier dépasse 10 Mo.",
       "fileWrongType": "Joignez un fichier PDF, PNG ou JPEG.",
@@ -855,11 +877,16 @@
       },
       "deleteDraft": {
         "label": "Supprimer le brouillon",
+        "confirmTitle": "Supprimer ce brouillon ?",
+        "confirmMessage": "La demande d'entente pour « {{name}} » est supprimée. Elle n'a pas été envoyée. Cette action est irréversible.",
         "success": "Brouillon supprimé.",
         "error": "Impossible de supprimer le brouillon."
       },
       "remind": {
         "label": "Relancer",
+        "confirmTitle": "Envoyer un rappel ?",
+        "confirmMessage": "Ces personnes reçoivent maintenant un courriel avec un lien pour signer « {{name}} » :",
+        "confirm": "Envoyer le rappel",
         "success_one": "Rappel envoyé à {{count}} destinataire",
         "success_other": "Rappel envoyé à {{count}} destinataires",
         "error": "Impossible d’envoyer le rappel.",

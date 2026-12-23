@@ -3,11 +3,16 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Upload } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { runAction } from '../../lib/runAction';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
+import { fetchWithAuth } from '../../stores/auth';
 import { strippedTagsFrom } from '../../lib/richTextWarnings';
 import { showToast } from '../shared/Toast';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { EntityLink } from '../shared/EntityLink';
+import { ScopeBadge } from '../shared/ScopeBadge';
 import ReadFailed from '../shared/ReadFailed';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -16,6 +21,7 @@ import {
   getContractTemplate,
   getTemplateUsage,
   archiveContractTemplate,
+  updateContractTemplate,
   createTemplateVersion,
   uploadTemplateVersion,
   publishTemplateVersion,
@@ -25,6 +31,8 @@ import {
   type TemplateVersionSummary,
   type TemplateUsage,
 } from '../../lib/api/contractTemplates';
+import ArchiveTemplateDialog from './ArchiveTemplateDialog';
+import TemplateDetailsDialog from './TemplateDetailsDialog';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
@@ -59,7 +67,7 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
   const { t } = useTranslation('billing');
   return (
     <StateRegion label={t('contracts.templateEditor.regionLabel')}>
-      <TemplateEditorBody templateId={templateId} />
+      <TemplateEditorBody key={templateId} templateId={templateId} />
     </StateRegion>
   );
 }
@@ -78,42 +86,39 @@ function TemplateEditorBody({ templateId }: Props) {
   const [busy, setBusy] = useState(false);
   const [newVersionConfirmOpen, setNewVersionConfirmOpen] = useState(false);
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  // The draft that the publish question names; the request takes this id.
+  const [publishAskedFor, setPublishAskedFor] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [ownerName, setOwnerName] = useState<string>();
   const [archivedNow, setArchivedNow] = useState(false);
   // Spec §6 reciprocal link. Decoration: a failed fetch renders NO line at all —
   // a wrong or em-dashed count in a header that also feeds an archive
-  // confirmation is worse than no count.
+  // confirmation is worse than no count. The question itself reads its own.
   const [usage, setUsage] = useState<TemplateUsage | null>(null);
-  // `usage === null` means UNKNOWN — not yet back, or the fetch failed. The
-  // archive confirmation branches on it rather than defaulting to `?? 0`: that
-  // would turn "unknown" into a confident "0 quotes · 0 signed agreements"
-  // about a template that may be in heavy use, and archiveTemplate has no
-  // server-side usage check, so this dialog is the only signal a technician gets.
   // The body value we last seeded from the server. `body !== lastLoaded` means the
   // user has typed un-saved changes — used to guard the re-seed in load() and to
   // block Publish (which would publish the OLD stored draft while silently
   // destroying the typed buffer).
   const lastLoaded = useRef('');
 
-  const load = useCallback(async (opts?: { force?: boolean }) => {
+  // The editor stays on the page while the template is read again, and an earlier
+  // error stays until a read succeeds: until then the versions may be old.
+  const load = useCallback(async () => {
     try {
       setLoading(true);
-      setError(undefined);
       const res = await getContractTemplate(templateId);
       if (res.status === 401) return UNAUTHORIZED();
       if (!res.ok) throw new Error(stableT('contracts.templateEditor.loadError'));
       const payload = (await res.json().catch(() => null)) as { data: ContractTemplateDetail } | null;
       if (!payload) throw new Error(stableT('contracts.templateEditor.loadError'));
+      setError(undefined);
       setDetail(payload.data);
       // Seed the editing buffer from the newest authored version's body — but only
       // when the user hasn't diverged from what we last loaded. publish()/upload()
       // both call load(); an unconditional re-seed would irrecoverably wipe typed,
-      // un-saved contract text. `force` (used right after a successful saveDraft)
-      // re-seeds unconditionally: the server-stored (sanitizer-normalized) body is
-      // now the source of truth, and re-seeding to it clears `dirty`. RichTextEditor
-      // now emits the sanitizer's exact rel, but the sanitizer can still normalize a
-      // body in other ways (entity/whitespace/attribute canonicalization); without
-      // this force-reseed any such residual diff would keep `dirty` true and leave
-      // Publish permanently disabled.
+      // un-saved contract text. After a save `lastLoaded` is the text that was sent, so
+      // the sanitizer-normalized body from the server takes its place and `dirty`
+      // clears, unless the user went on typing meanwhile.
       const latestAuthored = payload.data.versions.find((v) => v.sourceType === 'authored' && v.bodyHtml);
       const seed = latestAuthored?.bodyHtml ?? '';
       // Capture the previously-loaded value BEFORE mutating the ref: the functional
@@ -121,7 +126,7 @@ function TemplateEditorBody({ templateId }: Props) {
       // `lastLoaded.current` directly would read the already-updated `seed`.
       const previouslyLoaded = lastLoaded.current;
       lastLoaded.current = seed;
-      setBody((cur) => (opts?.force || cur === previouslyLoaded ? seed : cur));
+      setBody((cur) => (cur === previouslyLoaded ? seed : cur));
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('contracts.templateEditor.loadError'));
     } finally {
@@ -150,19 +155,54 @@ function TemplateEditorBody({ templateId }: Props) {
     return () => { cancelled = true; };
   }, [templateId]);
 
-  const confirmArchive = async () => {
-    setArchiveConfirmOpen(false);
+  // Whose template it is. The badge says "one organization" also when the name
+  // cannot be read, so a failure needs no message of its own.
+  const ownerOrgId = detail?.orgId ?? null;
+  useEffect(() => {
+    if (!ownerOrgId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetchWithAuth(`/orgs/organizations/${ownerOrgId}`);
+        const org = res.ok ? ((await res.json().catch(() => null)) as { name?: string } | null) : null;
+        if (!cancelled && org?.name) setOwnerName(org.name);
+      } catch {
+        // the badge stays without the name
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [ownerOrgId]);
+
+  const busyRef = useRef(false);
+  /** Runs one change at a time (a second press before the page draws sends
+   *  nothing). Without an answer it says so and reads the template again. */
+  const change = async (failed: string, run: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     try {
+      await run();
+    } catch (err) {
+      if (reportActionError(err, failed)) await load();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const confirmArchive = () => {
+    setArchiveConfirmOpen(false);
+    return change(t('contracts.templatesTab.archiveError'), async () => {
       await runAction({
         request: () => archiveContractTemplate(templateId),
         errorFallback: t('contracts.templatesTab.archiveError'),
         successMessage: t('contracts.templatesTab.archiveSuccess'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       setArchivedNow(true);
-    } catch (err) {
-      handleActionError(err, t('contracts.templatesTab.archiveError'));
-    }
+    });
   };
 
   const archived = detail?.status === 'archived';
@@ -181,16 +221,35 @@ function TemplateEditorBody({ templateId }: Props) {
   const variables = useMemo(() => detectVariables(body), [body]);
   const manualVariables = useMemo(() => variables.filter((v) => v.kind === 'manual'), [variables]);
 
-  // "New version" clears the editor to start a fresh draft. If the buffer has
-  // un-saved edits, confirm first — an unconditional clear silently destroyed
-  // typed contract text despite the tracked `dirty` flag.
-  const startNewVersion = () => {
-    if (dirty) { setNewVersionConfirmOpen(true); return; }
-    setBody('');
-  };
+  // "New version" empties the editor. It always says so first: the text on the
+  // screen leaves it, and what was not saved is lost.
   const confirmNewVersion = () => {
     setBody('');
     setNewVersionConfirmOpen(false);
+  };
+
+  const bodyVersion = detail?.versions.find((v) => v.sourceType === 'authored' && v.bodyHtml);
+  // What the text in the editor is, and what saving does with it.
+  const bodySource = !hasText
+    ? t('contracts.templateEditor.bodySource.empty')
+    : bodyVersion
+      ? t('contracts.templateEditor.bodySource.version', { number: bodyVersion.versionNumber })
+      : t('contracts.templateEditor.bodySource.new');
+
+  // Only a draft that this page still shows can be asked about.
+  const versionToPublish = stale || dirty
+    ? undefined
+    : detail?.versions.find((v) => v.id === publishAskedFor && v.status === 'draft');
+  const inUse = detail?.versions
+    .filter((v) => v.status === 'published')
+    .reduce<TemplateVersionSummary | undefined>((top, v) => (!top || v.versionNumber > top.versionNumber ? v : top), undefined);
+  const publishMessage = (): string => {
+    if (!detail || !versionToPublish) return '';
+    const names = { name: detail.name, number: versionToPublish.versionNumber, current: inUse?.versionNumber };
+    if (!inUse) return t('agreements.templateEditor.publishConfirm.first', names);
+    return versionToPublish.versionNumber > inUse.versionNumber
+      ? t('agreements.templateEditor.publishConfirm.replaces', names)
+      : t('agreements.templateEditor.publishConfirm.older', names);
   };
 
   const insertVariable = (name: string) => {
@@ -204,18 +263,18 @@ function TemplateEditorBody({ templateId }: Props) {
       showToast({ message: t('contracts.templateEditor.emptyBody'), type: 'error' });
       return;
     }
-    setBusy(true);
-    try {
+    await change(t('contracts.templateEditor.saveError'), async () => {
       await runAction({
         request: () => createTemplateVersion(templateId, { bodyHtml: body }),
         errorFallback: t('contracts.templateEditor.saveError'),
+        suppressErrorToast: isUnknownOutcome,
         onUnauthorized: UNAUTHORIZED,
         // The version saves either way, but a plain "Saved" over content the
         // rich-text subset had to discard is exactly the silent loss #3520 is
         // about — and this body becomes an executed legal document. Warn
         // INSTEAD of the success toast so the removal can't be read as clean.
         parseSuccess: (d) => {
-          const tags = strippedTagsFrom(d);
+          const tags = strippedTagsFrom(requireApiAnswer(d));
           showToast(tags.length > 0
             ? { type: 'warning', message: t('contracts.templateEditor.warnings.markupRemoved', { tags: tags.join(', ') }) }
             : { type: 'success', message: t('contracts.templateEditor.saveSuccess') });
@@ -224,58 +283,59 @@ function TemplateEditorBody({ templateId }: Props) {
       });
       // Stored now: also when the read below fails, this text is no longer unsaved.
       lastLoaded.current = body;
-      // Force-reseed from the server-normalized body just saved so `dirty` clears
-      // even when the sanitizer canonicalized the body (entities/whitespace/attrs)
-      // into a form the editor buffer doesn't string-equal.
-      await load({ force: true });
-    } catch (err) {
-      handleActionError(err, t('contracts.templateEditor.saveError'));
-    } finally {
-      setBusy(false);
-    }
+      await load();
+    });
   };
 
   const onUploadFile = async (file: File) => {
-    setBusy(true);
-    try {
+    await change(t('contracts.templateEditor.uploadError'), async () => {
       await runAction({
         request: () => uploadTemplateVersion(templateId, file),
         errorFallback: t('contracts.templateEditor.uploadError'),
         successMessage: t('contracts.templateEditor.uploadSuccess'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       await load();
-    } catch (err) {
-      handleActionError(err, t('contracts.templateEditor.uploadError'));
-    } finally {
-      setBusy(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
+    });
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const publish = async (versionId: string) => {
     if (stale || dirty) return;
-    setBusy(true);
-    try {
+    await change(t('contracts.templateEditor.publishError'), async () => {
       await runAction({
         request: () => publishTemplateVersion(templateId, versionId),
         errorFallback: t('contracts.templateEditor.publishError'),
         successMessage: t('contracts.templateEditor.publishSuccess'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       await load();
-    } catch (err) {
-      handleActionError(err, t('contracts.templateEditor.publishError'));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
+
+  const saveDetails = (details: { name: string; description: string }) =>
+    change(t('agreements.templateEditor.details.error'), async () => {
+      await runAction({
+        request: () => updateContractTemplate(templateId, details),
+        errorFallback: t('agreements.templateEditor.details.error'),
+        successMessage: t('agreements.templateEditor.details.success'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
+        onUnauthorized: UNAUTHORIZED,
+      });
+      setDetailsOpen(false);
+      await load();
+    });
 
   const previewHtml = useMemo(() => {
     return body.replace(/\{\{\s*([a-z][a-z0-9_.]*)\s*\}\}/g, (_m, name: string) => SAMPLE_VALUES[name] ?? `[${name}]`);
   }, [body]);
 
-  if (loading) {
+  if (loading && !detail) {
     return (
       <div className="flex items-center justify-center py-16" data-state-loading="" data-testid="contract-template-editor-loading">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
@@ -307,6 +367,17 @@ function TemplateEditorBody({ templateId }: Props) {
             {t('agreements.templateEditor.backToTemplates')}
           </a>
           <h2 className="text-lg font-semibold">{detail.name}</h2>
+          <span className="inline-flex flex-wrap items-center gap-1.5 text-xs" data-testid="agreement-template-owner">
+            <ScopeBadge
+              orgId={detail.orgId}
+              partnerId={detail.partnerId}
+              isSystem={false}
+              orgName={t('agreements.templateEditor.oneOrganization')}
+            />
+            {detail.orgId === null
+              ? <span className="text-muted-foreground">{t('contracts.templatesTab.createDialog.allOrganizations')}</span>
+              : ownerName && <EntityLink kind="org" id={detail.orgId} name={ownerName} tone="muted" />}
+          </span>
           <StatusPill
             role={archived ? 'neutral' : 'success'}
             label={t(/* i18n-dynamic */ `contracts.templatesTab.status.${detail.status}`)}
@@ -321,7 +392,15 @@ function TemplateEditorBody({ templateId }: Props) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={startNewVersion}
+              onClick={() => setDetailsOpen(true)}
+              data-testid="agreement-template-edit-details"
+              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+            >
+              {t('agreements.templateEditor.details.title')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setNewVersionConfirmOpen(true)}
               data-testid="template-add-version-btn"
               className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
             >
@@ -359,6 +438,8 @@ function TemplateEditorBody({ templateId }: Props) {
           </div>
         )}
       </div>
+
+      {detail.description && <p className="text-sm text-muted-foreground" data-testid="agreement-template-description">{detail.description}</p>}
 
       {archived && (
         <div
@@ -400,7 +481,7 @@ function TemplateEditorBody({ templateId }: Props) {
                   {v.status === 'draft' && !archived && (
                     <button
                       type="button"
-                      onClick={() => void publish(v.id)}
+                      onClick={() => setPublishAskedFor(v.id)}
                       // Block publishing while the body buffer has un-saved edits:
                       // publishing an existing draft would ship the OLD stored
                       // content and the reload would wipe the typed buffer.
@@ -434,6 +515,12 @@ function TemplateEditorBody({ templateId }: Props) {
               {showPreview ? t('contracts.templateEditor.edit') : t('contracts.templateEditor.preview')}
             </button>
           </div>
+          {!archived && !showPreview && (
+            <p className="text-xs text-muted-foreground" data-testid="template-body-source">{bodySource}</p>
+          )}
+          {showPreview && (
+            <p className="text-xs text-muted-foreground" data-testid="template-preview-examples">{t('contracts.templateEditor.previewExamples')}</p>
+          )}
           {showPreview ? (
             <div
               className="prose prose-sm dark:prose-invert max-w-none rounded-md border bg-background p-3"
@@ -514,29 +601,39 @@ function TemplateEditorBody({ templateId }: Props) {
         message={t('contracts.templateEditor.newVersionConfirm.message')}
         confirmLabel={t('contracts.templateEditor.newVersionConfirm.confirm')}
         confirmTestId="template-new-version-confirm"
+        dialogTestId="template-new-version-question"
+      >
+        {losesText && <p className="text-sm text-destructive">{t('contracts.templateEditor.newVersionConfirm.unsaved')}</p>}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={versionToPublish !== undefined}
+        onClose={() => setPublishAskedFor(null)}
+        onConfirm={() => { setPublishAskedFor(null); if (versionToPublish) void publish(versionToPublish.id); }}
+        variant="warning"
+        title={t('agreements.templateEditor.publishConfirm.title')}
+        message={publishMessage()}
+        confirmLabel={t('contracts.templateEditor.publish')}
+        confirmTestId="template-publish-confirm"
+        dialogTestId="template-publish-question"
       />
 
-      {/* dialogTestId, not a wrapper element: Dialog portals into document.body,
-          so a wrapping div around <ConfirmDialog> would render empty. */}
-      <ConfirmDialog
-        open={archiveConfirmOpen}
+      <TemplateDetailsDialog
+        open={detailsOpen}
+        name={detail.name}
+        description={detail.description}
+        saving={busy}
+        onClose={() => setDetailsOpen(false)}
+        onSave={(details) => void saveDetails(details)}
+      />
+
+      <ArchiveTemplateDialog
+        template={archiveConfirmOpen ? { id: templateId, name: detail.name } : null}
         onClose={() => setArchiveConfirmOpen(false)}
         onConfirm={() => void confirmArchive()}
-        title={t('agreements.templateEditor.archiveConfirm.title')}
-        message={
-          usage
-            ? t('agreements.templateEditor.archiveConfirm.message', {
-                quotes: usage.quoteCount,
-                signed: usage.signedCount,
-              })
-            : t('agreements.templateEditor.archiveConfirm.messageUnknownUsage')
-        }
-        confirmLabel={t('agreements.templateEditor.archiveConfirm.confirm')}
-        confirmTestId="agreement-template-archive-confirm"
-        dialogTestId="agreement-template-archive-confirm-dialog"
       >
         {losesText && <p className="text-sm text-destructive" data-testid="agreement-template-archive-unsaved">{t('contracts.templateEditor.archiveUnsaved')}</p>}
-      </ConfirmDialog>
+      </ArchiveTemplateDialog>
     </div>
   );
 }

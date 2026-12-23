@@ -584,8 +584,9 @@
       "loadError": "Vorlage konnte nicht geladen werden",
       "newVersion": "Neue Version",
       "newVersionConfirm": {
-        "title": "Nicht gespeicherte Änderungen verwerfen?",
-        "message": "Wenn Sie eine neue Version beginnen, wird der Editor geleert. Ihre nicht gespeicherten Änderungen an diesem Entwurf gehen verloren.",
+        "title": "Neue Version beginnen?",
+        "message": "Die neue Version beginnt mit einem leeren Text. Gespeicherte Versionen bleiben in der Liste. Um vom Text auf dem Bildschirm auszugehen, brechen Sie ab und bearbeiten Sie ihn: Jedes Speichern erstellt eine neue Version.",
+        "unsaved": "Der nicht gespeicherte Text im Editor geht verloren.",
         "confirm": "Neue Version beginnen"
       },
       "uploadPdf": "PDF hochladen",
@@ -604,6 +605,12 @@
       "publishDirtyHint": "Speichern Sie Ihren Entwurf vor dem Veröffentlichen",
       "body": "Inhalt",
       "bodyAria": "Inhalt der Vereinbarungsvorlage",
+      "bodySource": {
+        "version": "Ausgangspunkt ist der Text von Version {{number}}. Beim Speichern entsteht daraus eine neue Version.",
+        "new": "Dies ist ein neuer Text. Beim Speichern entsteht daraus eine neue Version.",
+        "empty": "Der Editor enthält einen leeren Text. Schreiben und speichern Sie hier, um eine neue Version zu erstellen."
+      },
+      "previewExamples": "Die Namen, Daten und Beträge in dieser Vorschau sind Beispiele. Ein Angebot setzt seine eigenen ein.",
       "preview": "Vorschau",
       "edit": "Bearbeiten",
       "saveDraft": "Entwurf speichern",
@@ -719,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Vereinbarungsvorlagen",
-      "signed": "Unterzeichnete Vereinbarungen"
+      "signed": "Unterzeichnete Vereinbarungen",
+      "label": "Ansichten der Vereinbarungen"
     },
     "signedPage": {
       "title": "Unterzeichnete Vereinbarungen",
@@ -762,11 +770,24 @@
       "usage": "Verwendet in {{quotes}} Angeboten · {{signed}} unterzeichneten Vereinbarungen",
       "usageUnavailable": "Verwendung nicht verfügbar",
       "backToTemplates": "Zurück zu den Vereinbarungsvorlagen",
+      "oneOrganization": "Eine Organisation",
       "archiveConfirm": {
         "title": "Diese Vereinbarungsvorlage archivieren?",
-        "message": "Verwendet in {{quotes}} Angeboten · {{signed}} unterzeichneten Vereinbarungen. Bereits daran gebundene Angebote funktionieren weiter, es lassen sich aber keine neuen Vereinbarungsabschnitte mehr hinzufügen.",
-        "messageUnknownUsage": "Es ließ sich nicht prüfen, wo diese Vorlage verwendet wird. Bereits daran gebundene Angebote funktionieren weiter, es lassen sich aber keine neuen Vereinbarungsabschnitte mehr hinzufügen.",
+        "message": "„{{name}}“ kann nicht mehr in Angebote eingefügt oder zur Unterschrift gesendet werden. Angebote, die sie bereits enthalten, funktionieren weiter. Breeze kann eine archivierte Vorlage derzeit nicht zurückholen.",
+        "usageReading": "Es wird geprüft, was diese Vorlage verwendet …",
+        "usageUnknown": "Es konnte nicht geprüft werden, wo diese Vorlage verwendet wird.",
         "confirm": "Vorlage archivieren"
+      },
+      "publishConfirm": {
+        "title": "Diese Version veröffentlichen?",
+        "first": "„{{name}}“ kann danach in Angebote eingefügt werden, und neue Angebote erhalten Version {{number}}. Eine veröffentlichte Version kann nicht mehr geändert werden.",
+        "replaces": "Neue Angebote mit „{{name}}“ erhalten Version {{number}} statt Version {{current}}. Angebote, die die Vorlage bereits enthalten, behalten ihre Version. Eine veröffentlichte Version kann nicht mehr geändert werden.",
+        "older": "Version {{number}} von „{{name}}“ ist älter als die verwendete Version: Neue Angebote verwenden weiterhin Version {{current}}. Eine veröffentlichte Version kann nicht mehr geändert werden."
+      },
+      "details": {
+        "title": "Name und Beschreibung",
+        "success": "Vorlagendetails gespeichert",
+        "error": "Die Vorlagendetails konnten nicht gespeichert werden"
       }
     },
     "contractPill": {
@@ -793,6 +814,7 @@
       "signerEmail": "E-Mail-Adresse (optional)",
       "signedAt": "Unterzeichnet am",
       "file": "Unterzeichnete Kopie (optional)",
+      "signedCopy": "Unterzeichnete Kopie",
       "fileHelp": "PDF, PNG oder JPEG, bis 10 MB. Ist eine unterzeichnete Kopie angehängt, wird genau diese Datei abgelegt.",
       "fileTooLarge": "Diese Datei ist größer als 10 MB.",
       "fileWrongType": "Hängen Sie eine PDF-, PNG- oder JPEG-Datei an.",
@@ -855,11 +877,16 @@
       },
       "deleteDraft": {
         "label": "Entwurf löschen",
+        "confirmTitle": "Diesen Entwurf löschen?",
+        "confirmMessage": "Die Vereinbarungsanfrage für „{{name}}“ wird gelöscht. Sie wurde nicht gesendet. Dies kann nicht rückgängig gemacht werden.",
         "success": "Entwurf gelöscht.",
         "error": "Der Entwurf konnte nicht gelöscht werden."
       },
       "remind": {
         "label": "Erinnern",
+        "confirmTitle": "Erinnerung senden?",
+        "confirmMessage": "Diese Personen erhalten jetzt eine E-Mail mit einem Link zum Unterzeichnen von „{{name}}“:",
+        "confirm": "Erinnerung senden",
         "success_one": "Erinnerung an {{count}} Empfänger gesendet",
         "success_other": "Erinnerung an {{count}} Empfänger gesendet",
         "error": "Die Erinnerung konnte nicht gesendet werden.",

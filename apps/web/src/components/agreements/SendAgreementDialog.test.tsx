@@ -284,6 +284,29 @@ describe('SendAgreementDialog', () => {
     expect(api.deleteAgreementRequest).not.toHaveBeenCalled();
   });
 
+  it('names what is still missing while a button is off (F9)', async () => {
+    renderDialog({ lockedOrgId: undefined });
+    const create = await screen.findByTestId('agreements-send-create');
+    const hint = screen.getByTestId('agreements-send-missing');
+    expect(hint).toHaveTextContent('Still needed: Organization and Agreement template');
+    expect(create).toHaveAccessibleDescription(hint.textContent!);
+  });
+
+  it('names the values that Send still waits for (F9)', async () => {
+    api.previewAgreementRequest.mockResolvedValue(resp({ data: preview({ unresolved: ['governing_state', 'term'] }) }));
+    renderDialog();
+    await fillAndCreate();
+    const send = await screen.findByTestId('agreements-send-submit');
+    await waitFor(() => expect(send).toHaveAccessibleDescription('Still needed: governing_state and term'));
+  });
+
+  it('offers every contract of the organization, not only the first page (F1)', async () => {
+    const page = (from: number, n: number) => resp({ data: Array.from({ length: n }, (_, i) => ({ id: `ct-${from + i}`, name: `Contract ${from + i}` })) });
+    contractsApi.listContracts.mockImplementation(async (q: { cursor?: string }) => (q.cursor === 'ct-99' ? page(100, 2) : page(0, 100)));
+    renderDialog();
+    expect(await screen.findByRole('option', { name: 'Contract 101' })).toBeInTheDocument();
+  });
+
   it('requires at least one valid recipient before creating a draft', async () => {
     renderDialog();
     await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));

@@ -584,8 +584,9 @@
       "loadError": "Failed to load the template",
       "newVersion": "New version",
       "newVersionConfirm": {
-        "title": "Discard unsaved changes?",
-        "message": "Starting a new version will clear the editor. Your unsaved edits to this draft will be lost.",
+        "title": "Start a new version?",
+        "message": "The new version starts with an empty text. Saved versions stay in the list. To start from the text on the screen instead, cancel and edit it: each save makes a new version.",
+        "unsaved": "The unsaved text in the editor will be lost.",
         "confirm": "Start new version"
       },
       "uploadPdf": "Upload PDF",
@@ -604,6 +605,12 @@
       "publishDirtyHint": "Save your draft before publishing",
       "body": "Body",
       "bodyAria": "Agreement template body",
+      "bodySource": {
+        "version": "This started from the text of version {{number}}. Saving makes a new version from it.",
+        "new": "This is a new text. Saving makes a new version from it.",
+        "empty": "The editor holds an empty text. Write here and save to make a new version."
+      },
+      "previewExamples": "The names, dates and amounts in this preview are examples. A quote fills in its own.",
       "preview": "Preview",
       "edit": "Edit",
       "saveDraft": "Save draft",
@@ -719,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Agreement templates",
-      "signed": "Signed agreements"
+      "signed": "Signed agreements",
+      "label": "Agreement views"
     },
     "signedPage": {
       "title": "Signed agreements",
@@ -762,11 +770,24 @@
       "usage": "Used on {{quotes}} quotes · {{signed}} signed agreements",
       "usageUnavailable": "Usage unavailable",
       "backToTemplates": "Back to agreement templates",
+      "oneOrganization": "One organization",
       "archiveConfirm": {
         "title": "Archive this agreement template?",
-        "message": "Used on {{quotes}} quotes · {{signed}} signed agreements. Quotes already pinned to it keep working, but no new agreement sections can be added.",
-        "messageUnknownUsage": "We couldn't check what this template is used by. Quotes already pinned to it keep working, but no new agreement sections can be added.",
+        "message": "“{{name}}” can no longer be added to quotes or sent for signature. Quotes that already carry it keep working. Breeze cannot bring an archived template back today.",
+        "usageReading": "Checking what uses this template…",
+        "usageUnknown": "We couldn't check what this template is used by.",
         "confirm": "Archive template"
+      },
+      "publishConfirm": {
+        "title": "Publish this version?",
+        "first": "“{{name}}” can then be added to quotes, and new quotes get version {{number}}. A published version can no longer be changed.",
+        "replaces": "New quotes that use “{{name}}” get version {{number}} instead of version {{current}}. Quotes that already carry the template keep the version they have. A published version can no longer be changed.",
+        "older": "Version {{number}} of “{{name}}” is older than the version in use: new quotes go on using version {{current}}. A published version can no longer be changed."
+      },
+      "details": {
+        "title": "Name and description",
+        "success": "Template details saved",
+        "error": "Failed to save the template details"
       }
     },
     "contractPill": {
@@ -793,6 +814,7 @@
       "signerEmail": "Their email (optional)",
       "signedAt": "Date signed",
       "file": "Signed copy (optional)",
+      "signedCopy": "Signed copy",
       "fileHelp": "PDF, PNG or JPEG, up to 10 MB. With a signed copy attached, that file is what gets filed.",
       "fileTooLarge": "That file is larger than 10 MB.",
       "fileWrongType": "Attach a PDF, PNG or JPEG file.",
@@ -855,11 +877,16 @@
       },
       "deleteDraft": {
         "label": "Delete draft",
+        "confirmTitle": "Delete this draft?",
+        "confirmMessage": "The agreement request for “{{name}}” is deleted. It was not sent. This cannot be undone.",
         "success": "Draft deleted.",
         "error": "Couldn’t delete the draft."
       },
       "remind": {
         "label": "Remind",
+        "confirmTitle": "Send a reminder?",
+        "confirmMessage": "These people are emailed now, with a link to sign “{{name}}”:",
+        "confirm": "Send reminder",
         "success_one": "Reminder sent to {{count}} recipient",
         "success_other": "Reminder sent to {{count}} recipients",
         "error": "Couldn’t send the reminder.",

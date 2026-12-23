@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText } from 'lucide-react';
 import { QUOTE_ACCEPT_ON_BEHALF_METHODS } from '@breeze/shared';
@@ -7,14 +7,18 @@ import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { runAction } from '../../lib/runAction';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
+import { listAllContracts } from '../../lib/listAllContracts';
 import { listContractDocuments, contractDocumentPdfPath, linkContractDocument, signedAgreementFilename, type ContractDocument, type SignedAgreementCopy } from '../../lib/api/contractDocuments';
-import { listContracts, type ContractSummary } from '../../lib/api/contracts';
+import type { ContractSummary } from '../../lib/api/contracts';
 import { usePdfDownload } from '../billing/shared/usePdfDownload';
 import { formatDate } from '../billing/invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
+import { Dialog } from '../shared/Dialog';
 import RecordSignedAgreementDialog from './RecordSignedAgreementDialog';
 import SendAgreementDialog from './SendAgreementDialog';
 import AgreementRequestsTable from './AgreementRequestsTable';
@@ -148,7 +152,11 @@ export default function SignedAgreementsPage({
   const [linkError, setLinkError] = useState<string>();
   const [linking, setLinking] = useState(false);
 
+  // Latest wins: a slow answer for an earlier view or filter must not replace the rows of this one.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const superseded = () => seq !== loadSeq.current;
     if (status !== 'signed') { setLoading(false); return; }
     try {
       setLoading(true);
@@ -160,21 +168,25 @@ export default function SignedAgreementsPage({
           ? { contractId: lockedContractId }
           : { orgId: lockedOrgId, linked: unlinkedOnly ? 'unlinked' : 'all' },
       );
+      if (superseded()) return;
       if (res.status === 401) return UNAUTHORIZED();
       if (!res.ok) throw new Error(stableT('contracts.documentsTab.loadError'));
       const body = (await res.json().catch(() => null)) as { data?: ContractDocument[] } | null;
       if (!body) throw new Error(stableT('contracts.documentsTab.loadError'));
+      if (superseded()) return;
       setDocuments(body.data ?? []);
     } catch (err) {
+      if (superseded()) return;
       setError(err instanceof Error ? err.message : stableT('contracts.documentsTab.loadError'));
     } finally {
-      setLoading(false);
+      if (!superseded()) setLoading(false);
     }
   }, [stableT, status, unlinkedOnly, lockedOrgId, lockedContractId]);
 
+  const [signedReload, setSignedReload] = useState(0);
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, signedReload]);
 
   useEffect(() => {
     void (async () => {
@@ -188,7 +200,10 @@ export default function SignedAgreementsPage({
     })();
   }, []);
 
+  const contractsSeq = useRef(0);
   const openLinkDialog = (doc: ContractDocument) => {
+    const seq = ++contractsSeq.current;
+    const current = () => seq === contractsSeq.current;
     setLinkingDoc(doc);
     setSelectedContractId('');
     setLinkError(undefined);
@@ -196,20 +211,14 @@ export default function SignedAgreementsPage({
     setContractsLoading(true);
     void (async () => {
       try {
-        const res = await listContracts({ orgId: doc.orgId });
-        // Match the tab's load() handling: a 401 redirects, a non-OK response is
-        // surfaced as an error — never rendered as an (empty) "no contracts" list.
-        if (res.status === 401) return UNAUTHORIZED();
-        if (!res.ok) {
-          setLinkError(t('contracts.documentsTab.linkDialog.loadContractsError'));
-          return;
-        }
-        const body = (await res.json().catch(() => null)) as { data?: ContractSummary[] } | null;
-        setOrgContracts(body?.data ?? []);
-      } catch {
-        setLinkError(t('contracts.documentsTab.linkDialog.loadContractsError'));
+        const list = await listAllContracts(doc.orgId);
+        if (current()) setOrgContracts(list);
+      } catch (err) {
+        if ((err as { status?: number }).status === 401) return UNAUTHORIZED();
+        // An error is shown as one, never as an (empty) "no contracts" list.
+        if (current()) setLinkError(t('contracts.documentsTab.linkDialog.loadContractsError'));
       } finally {
-        setContractsLoading(false);
+        if (current()) setContractsLoading(false);
       }
     })();
   };
@@ -235,6 +244,7 @@ export default function SignedAgreementsPage({
   };
 
   const confirmLink = async () => {
+    if (linking) return;
     if (!linkingDoc || !selectedContractId) {
       setLinkError(t('contracts.documentsTab.linkDialog.selectContract'));
       return;
@@ -246,12 +256,17 @@ export default function SignedAgreementsPage({
         request: () => linkContractDocument(linkingDoc.id, selectedContractId),
         errorFallback: t('contracts.documentsTab.linkError'),
         successMessage: t('contracts.documentsTab.linkSuccess'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       setLinkingDoc(null);
       await load();
     } catch (err) {
-      handleActionError(err, t('contracts.documentsTab.linkError'));
+      if (reportActionError(err, t('contracts.documentsTab.linkError'))) {
+        setLinkingDoc(null);
+        await load();
+      }
     } finally {
       setLinking(false);
     }
@@ -485,8 +500,14 @@ export default function SignedAgreementsPage({
           lockedContractId={lockedContractId}
           onRecorded={() => {
             setRecordOpen(false);
-            void load();
+            // Show the new agreement: it is on the signed view, and the unlinked
+            // filter would hide one that was filed against a contract.
+            setStatus('signed');
+            setUnlinkedOnly(false);
+            writeHash('signed', false);
+            setSignedReload((n) => n + 1);
           }}
+          onResultUnknown={() => setSignedReload((n) => n + 1)}
         />
       )}
 
@@ -504,71 +525,71 @@ export default function SignedAgreementsPage({
         />
       )}
 
-      {linkingDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div
-            className="w-full max-w-md space-y-4 rounded-lg border bg-background p-5 shadow-lg"
-            data-testid="contract-document-link-dialog"
-          >
-            <h3 className="text-base font-semibold">{t('contracts.documentsTab.linkDialog.title')}</h3>
-
-            <div className="space-y-1">
-              <label htmlFor="link-contract" className="text-sm font-medium">
-                {t('contracts.documentsTab.linkDialog.contractLabel')}
-              </label>
-              {contractsLoading ? (
-                <div className="flex items-center justify-center py-3">
-                  <div className="h-5 w-5 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-                </div>
-              ) : orgContracts.length === 0 ? (
-                // Suppress the "no contracts" copy when the fetch actually failed —
-                // the error is surfaced by the linkError block below instead.
-                linkError ? null : <p className="text-sm text-muted-foreground">{t('contracts.documentsTab.linkDialog.noContracts')}</p>
-              ) : (
-                <select
-                  id="link-contract"
-                  value={selectedContractId}
-                  onChange={(e) => setSelectedContractId(e.target.value)}
-                  data-testid="contract-document-link-select"
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="">{t('contracts.documentsTab.linkDialog.selectContract')}</option>
-                  {orgContracts.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {linkError && (
-              <p className="text-sm text-destructive" data-testid="contract-document-link-error">
-                {linkError}
-              </p>
+      <Dialog
+        open={linkingDoc !== null}
+        onClose={() => { if (!linking) setLinkingDoc(null); }}
+        title={t('contracts.documentsTab.linkDialog.title')}
+        labelledBy="contract-document-link-title"
+        maxWidth="md"
+        className="p-5"
+      >
+        <div className="space-y-4" data-testid="contract-document-link-dialog">
+          <h3 id="contract-document-link-title" className="text-base font-semibold">{t('contracts.documentsTab.linkDialog.title')}</h3>
+          <div className="space-y-1">
+            <label htmlFor="link-contract" className="text-sm font-medium">
+              {t('contracts.documentsTab.linkDialog.contractLabel')}
+            </label>
+            {contractsLoading ? (
+              <div className="flex items-center justify-center py-3">
+                <div className="h-5 w-5 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+              </div>
+            ) : orgContracts.length === 0 ? (
+              // Suppress the "no contracts" copy when the fetch actually failed —
+              // the error is surfaced by the linkError block below instead.
+              linkError ? null : <p className="text-sm text-muted-foreground">{t('contracts.documentsTab.linkDialog.noContracts')}</p>
+            ) : (
+              <select
+                id="link-contract"
+                value={selectedContractId}
+                onChange={(e) => setSelectedContractId(e.target.value)}
+                data-testid="contract-document-link-select"
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              >
+                <option value="">{t('contracts.documentsTab.linkDialog.selectContract')}</option>
+                {orgContracts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
             )}
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setLinkingDoc(null)}
-                className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
-              >
-                {t('contracts.documentsTab.linkDialog.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmLink()}
-                disabled={linking || orgContracts.length === 0}
-                data-testid="contract-document-link-confirm"
-                className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
-              >
-                {linking ? t('contracts.documentsTab.linkDialog.linking') : t('contracts.documentsTab.linkDialog.confirm')}
-              </button>
-            </div>
+          </div>
+          {linkError && (
+            <p className="text-sm text-destructive" data-testid="contract-document-link-error">
+              {linkError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setLinkingDoc(null)}
+              disabled={linking}
+              className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
+            >
+              {t('contracts.documentsTab.linkDialog.cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmLink()}
+              disabled={linking || orgContracts.length === 0}
+              data-testid="contract-document-link-confirm"
+              className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+            >
+              {linking ? t('contracts.documentsTab.linkDialog.linking') : t('contracts.documentsTab.linkDialog.confirm')}
+            </button>
           </div>
         </div>
-      )}
+      </Dialog>
     </div>
   );
 }
