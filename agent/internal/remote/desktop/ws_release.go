@@ -38,7 +38,21 @@ func (m *WsSessionManager) HasLiveSession() bool { return len(m.liveSessions()) 
 // whose input handler hangs is given up after its close timeout; its release
 // then runs as soon as the handler returns.
 func (m *WsSessionManager) ReleaseHeldInput(reason string) (sessions, released int) {
-	live := m.liveSessions()
+	return releaseHeldInputOf(m.liveSessions(), reason)
+}
+
+// ReleaseHeldInputOf is ReleaseHeldInput for one stream. It returns 0 if that
+// stream does not run.
+func (m *WsSessionManager) ReleaseHeldInputOf(id, reason string) (released int) {
+	for _, session := range m.liveSessions() {
+		if session.id == id {
+			_, released = releaseHeldInputOf([]*WsStreamSession{session}, reason)
+		}
+	}
+	return released
+}
+
+func releaseHeldInputOf(live []*WsStreamSession, reason string) (sessions, released int) {
 	var total atomic.Int64
 	var wg sync.WaitGroup
 	for _, session := range live {

@@ -238,13 +238,14 @@ type Client struct {
 	// read without a lock.
 	OnConnected func()
 
-	// OnDisconnected, if set, is called once for each connection that was up,
-	// after it ended and both of its pumps have ended: also when the agent
-	// closed it itself (ForceReconnect), but not for a failed dial, and not
-	// after Stop. inputDone closes once no desktop input of that connection is
-	// being handled any more; none starts after the call. Must not block: it
-	// runs on the reconnect loop. Set once before Start().
-	OnDisconnected func(inputDone <-chan struct{})
+	// OnDisconnected, if set, is called once for each connection that was up, as
+	// soon as nothing more is read from it: also when the agent closed it itself
+	// (ForceReconnect), but not for a failed dial, and not after Stop. The write
+	// pump may still be busy. underWay holds the desktop sessions whose input is
+	// still being handled; the channel closes when that is through. No other
+	// input of that connection starts after the call. Must not block: it runs on
+	// the reconnect loop. Set once before Start().
+	OnDisconnected func(underWay map[string]<-chan struct{})
 
 	// QuickReconnectWanted, if set, says whether something depends on a quick
 	// return of a lost connection (quick_reconnect.go). Asked once for each wait
@@ -784,7 +785,8 @@ func (c *Client) buildWSURL() (string, error) {
 // again. Every path back to dial waits first (#8841): a failed dial waits the
 // jittered exponential step (or the server's Retry-After, if longer), and a
 // connection that ended waits according to who closed it and how — see
-// reconnectBackoff. The step resets only after a connection that lasted past
+// reconnectBackoff, and quickReturn for the shorter waits while a remote desktop
+// session depends on the connection. The step resets only after a connection that lasted past
 // stableConnectionThreshold.
 func (c *Client) reconnectLoop() {
 	backoff := newReconnectBackoff(wsRand)
@@ -844,17 +846,17 @@ func (c *Client) reconnectLoop() {
 			go c.writePump(pumpDone, writerDone)
 			readErr := c.readPump()
 			close(pumpDone)
+			// Before the wait for the write pump, which can hang in a write.
+			underWay := c.endDesktopInput()
+			if c.OnDisconnected != nil && !c.stopped() {
+				c.OnDisconnected(underWay)
+			}
 			<-writerDone
 			c.closeCurrentConn(false)
 			lasted := wsClock.Now().Sub(connStart)
 
 			if c.stopped() {
 				return
-			}
-
-			inputDone := c.endDesktopInput()
-			if c.OnDisconnected != nil {
-				c.OnDisconnected(inputDone)
 			}
 
 			kind, code := classifyDisconnect(readErr, c.localClose.Swap(false))

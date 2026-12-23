@@ -83,7 +83,7 @@ func TestConnectionLostRacesAKeyDownThatIsBeingHandled(t *testing.T) {
 				Type: tools.CmdDesktopInput, Payload: desktopInputPayload(map[string]any{"type": "key_down", "key": key}),
 			})
 		}()
-		h.onCommandConnectionLost(inputDone)
+		h.onCommandConnectionLost(map[string]<-chan struct{}{streamSessionID: inputDone})
 		<-inputDone
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Microsecond) {
 			calls := rec.snapshot()
@@ -108,11 +108,39 @@ func TestConnectionLostReleasesBeforeTheInputIsThrough(t *testing.T) {
 	}
 	press("shift")
 	inputDone := make(chan struct{})
-	h.onCommandConnectionLost(inputDone)
+	h.onCommandConnectionLost(map[string]<-chan struct{}{streamSessionID: inputDone})
 	waitForCalls(t, rec, 5*time.Second, "key_down:shift", "key_up:shift")
 	press("ctrl") // the input that was still under way
 	close(inputDone)
 	waitForCalls(t, rec, 5*time.Second, "key_down:shift", "key_up:shift", "key_down:ctrl", "key_up:ctrl")
+}
+
+// The second release is for the session whose input was under way. What another
+// session holds by then came over the next connection, and stays down.
+func TestConnectionLostLeavesTheNewHoldsOfOtherSessions(t *testing.T) {
+	h := &Heartbeat{wsDesktopMgr: newTestStreamManager()}
+	const otherID = "other-stream"
+	slow := startHeldKeyStream(t, h.wsDesktopMgr, streamSessionID)
+	other := startHeldKeyStream(t, h.wsDesktopMgr, otherID)
+	press := func(id, key string) {
+		t.Helper()
+		if err := h.wsDesktopMgr.HandleInput(id, desktop.InputEvent{Type: "key_down", Key: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	press(streamSessionID, "shift")
+	press(otherID, "shift")
+	through := make(chan struct{})
+	h.onCommandConnectionLost(map[string]<-chan struct{}{streamSessionID: through})
+	waitForCalls(t, slow, 5*time.Second, "key_down:shift", "key_up:shift")
+	waitForCalls(t, other, 5*time.Second, "key_down:shift", "key_up:shift")
+
+	press(otherID, "alt") // over the next connection
+	press(streamSessionID, "ctrl")
+	close(through)
+	waitForCalls(t, slow, 5*time.Second, "key_down:shift", "key_up:shift", "key_down:ctrl", "key_up:ctrl")
+	time.Sleep(20 * time.Millisecond)
+	waitForCalls(t, other, 0, "key_down:shift", "key_up:shift", "key_down:alt")
 }
 
 // The whole way with a real server and the real client: Shift goes down, the
@@ -121,9 +149,14 @@ func TestConnectionLostReleasesBeforeTheInputIsThrough(t *testing.T) {
 func TestDroppedConnectionReleasesKeysAndComesBackQuickly(t *testing.T) {
 	conns := make(chan *gwebsocket.Conn, 4)
 	var dials atomic.Int32
+	redialed := make(chan time.Time, 1)
+	released := make(chan struct{}) // the second dial gets its answer after this
 	upgrader := gwebsocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		dials.Add(1)
+		if dials.Add(1) == 2 {
+			redialed <- time.Now()
+			<-released
+		}
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
 			return
@@ -180,12 +213,15 @@ func TestDroppedConnectionReleasesKeysAndComesBackQuickly(t *testing.T) {
 	waitForCalls(t, rec, 5*time.Second, "key_down:shift")
 	_ = conn.UnderlyingConn().Close()
 	lost := time.Now()
-	waitForCalls(t, rec, 3*time.Second, "key_down:shift", "key_up:shift")
-	if dials.Load() != 1 {
-		t.Error("the release came only after the agent had connected again")
-	}
+	func() { // the release does not need the next connection
+		defer close(released)
+		waitForCalls(t, rec, 3*time.Second, "key_down:shift", "key_up:shift")
+	}()
 
-	conn = accept(3*time.Second - time.Since(lost))
+	conn = accept(5 * time.Second)
+	if took := (<-redialed).Sub(lost); took > 3*time.Second {
+		t.Errorf("the agent came back after %v, want under 3s", took)
+	}
 	if !h.wsDesktopMgr.HasSession(streamSessionID) {
 		t.Fatal("the session ended with the connection")
 	}

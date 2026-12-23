@@ -85,19 +85,7 @@ func TestOnDisconnectedFiresOncePerLoss(t *testing.T) {
 	})
 	c, connected := newWindowTestClient(s.srv.URL)
 	var lost atomic.Int32
-	pumpsEnded := make(chan bool, 16)
-	c.OnDisconnected = func(<-chan struct{}) {
-		lost.Add(1)
-		c.connMu.RLock()
-		writer := c.writerExited
-		c.connMu.RUnlock()
-		select {
-		case <-writer:
-			pumpsEnded <- !c.IsConnected()
-		default:
-			pumpsEnded <- false
-		}
-	}
+	c.OnDisconnected = func(map[string]<-chan struct{}) { lost.Add(1) }
 	done := startLoop(t, c)
 	redial := func() { clk.Advance(clk.NextWait(t)) }
 	check := func(when string, want int32) {
@@ -126,11 +114,50 @@ func TestOnDisconnectedFiresOncePerLoss(t *testing.T) {
 	c.Stop()
 	waitClosed(t, "the loop after Stop", done)
 	check("after Stop", 2)
-	for range 2 {
-		if !<-pumpsEnded {
-			t.Fatal("OnDisconnected ran before the pumps had ended")
+}
+
+// A write that hangs, because the server takes nothing any more, holds up the
+// next connection but not OnDisconnected.
+func TestOnDisconnectedDoesNotWaitForTheWritePump(t *testing.T) {
+	installFakeWSClock(t)
+	s := newScriptedWSServer(t, nil)
+	c, connected := newWindowTestClient(s.srv.URL)
+	writing := make(chan bool, 1)
+	c.OnDisconnected = func(map[string]<-chan struct{}) {
+		c.connMu.RLock()
+		exited := c.writerExited
+		c.connMu.RUnlock()
+		select {
+		case <-exited:
+			writing <- false
+		default:
+			writing <- true
 		}
 	}
+	startLoop(t, c)
+	sc := s.next(t)
+	waitConnected(t, connected)
+	// The server reads nothing, so the frames fill the socket buffers, and then
+	// the queue stops moving.
+	frame := make([]byte, 1<<20)
+	for stuck := false; !stuck; {
+		select {
+		case c.binaryFrameChan <- frame:
+		case <-time.After(300 * time.Millisecond):
+			stuck = true
+		}
+	}
+	_ = sc.WriteControl(websocket.CloseMessage,
+		websocket.FormatCloseMessage(websocket.CloseGoingAway, ""), time.Now().Add(time.Second))
+	select {
+	case still := <-writing:
+		if !still {
+			t.Fatal("the write pump did not hang: the test shows nothing")
+		}
+	case <-time.After(5 * time.Second): // the write gives up after writeWait
+		t.Fatal("OnDisconnected waits for the write pump")
+	}
+	_ = sc.Close()
 }
 
 func inputCommand(session, key string) map[string]any {
@@ -139,9 +166,9 @@ func inputCommand(session, key string) map[string]any {
 	}}
 }
 
-// inputDone closes only when the input that was being handled is through, and
-// what waited behind it is dropped: its key-ups may be lost.
-func TestOnDisconnectedReportsWhenTheInputIsThrough(t *testing.T) {
+// The session whose input is still being handled is named, its channel closes
+// only when that input is through, and what waited behind it is dropped: its key-ups may be lost.
+func TestOnDisconnectedReportsTheInputUnderWay(t *testing.T) {
 	clk := installFakeWSClock(t)
 	s := newScriptedWSServer(t, nil)
 	c, connected := newWindowTestClient(s.srv.URL)
@@ -158,8 +185,8 @@ func TestOnDisconnectedReportsWhenTheInputIsThrough(t *testing.T) {
 		}
 		return CommandResult{Status: "completed"}
 	}
-	inputDone := make(chan (<-chan struct{}), 4)
-	c.OnDisconnected = func(done <-chan struct{}) { inputDone <- done }
+	losses := make(chan map[string]<-chan struct{}, 4)
+	c.OnDisconnected = func(underWay map[string]<-chan struct{}) { losses <- underWay }
 	startLoop(t, c)
 	sc := s.next(t)
 	waitConnected(t, connected)
@@ -180,21 +207,25 @@ func TestOnDisconnectedReportsWhenTheInputIsThrough(t *testing.T) {
 	waitFor("the other session's input", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return slices.Contains(handled, "s2c")
+		return slices.Contains(handled, "s2c") && c.streams.count() == 1
 	})
 	dropTCP(sc)
 
-	done := <-inputDone
+	underWay := <-losses
+	done := underWay["s1"]
+	if done == nil || len(underWay) != 1 {
+		t.Fatalf("under way: %v, want s1 only", underWay)
+	}
 	if n := c.streams.count(); n != 0 {
 		t.Errorf("%d lanes left after the loss", n)
 	}
 	select {
 	case <-done:
-		t.Fatal("inputDone closed while an input was being handled")
+		t.Fatal("reported as through while it was being handled")
 	case <-time.After(20 * time.Millisecond):
 	}
 	close(release)
-	waitClosed(t, "inputDone", done)
+	waitClosed(t, "the input under way", done)
 	mu.Lock()
 	got := slices.Clone(handled)
 	mu.Unlock()
@@ -202,8 +233,8 @@ func TestOnDisconnectedReportsWhenTheInputIsThrough(t *testing.T) {
 		t.Errorf("input that was still waiting was handled after the loss: %v", got)
 	}
 
-	// The next connection's input runs, and with nothing in hand inputDone is
-	// closed when OnDisconnected is called.
+	// The next connection's input runs, and with nothing in hand nothing is
+	// reported.
 	clk.Advance(clk.NextWait(t))
 	sc = s.next(t)
 	waitConnected(t, connected)
@@ -216,10 +247,8 @@ func TestOnDisconnectedReportsWhenTheInputIsThrough(t *testing.T) {
 		return slices.Contains(handled, "s1d") && c.streams.count() == 0
 	})
 	dropTCP(sc)
-	select {
-	case <-<-inputDone:
-	default:
-		t.Fatal("inputDone is open although no input is being handled")
+	if underWay := <-losses; len(underWay) != 0 {
+		t.Fatalf("under way: %v although no input is being handled", underWay)
 	}
 }
 
@@ -232,10 +261,8 @@ func TestALostConnectionLeavesTunnelLanes(t *testing.T) {
 		return CommandResult{Status: "completed"}
 	})
 	c.dispatchCommand(Command{ID: "1", Type: "tunnel_data", Payload: map[string]any{"tunnelId": "t", "data": "x"}})
-	select {
-	case <-c.endDesktopInput():
-	default:
-		t.Error("a tunnel counts as desktop input")
+	if underWay := c.endDesktopInput(); len(underWay) != 0 {
+		t.Errorf("a tunnel counts as desktop input: %v", underWay)
 	}
 	if n := c.streams.count(); n != 1 {
 		t.Errorf("%d lanes, want the tunnel's", n)

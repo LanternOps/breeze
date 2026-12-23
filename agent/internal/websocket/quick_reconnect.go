@@ -33,8 +33,8 @@ type quickReturn struct {
 	logged bool
 }
 
-// lost notes that a connection ended. A connection that did not last does not
-// start a new window: a server that accepts and closes at once gets the quick
+// lost notes that a connection ended. After the first loss, a connection that
+// did not last does not start a new window: a server that accepts and closes at once gets the quick
 // tries of one window, and then the ordinary, growing waits.
 func (q *quickReturn) lost(now time.Time, kind disconnectKind, code int, lasted time.Duration, drained bool) {
 	if q.until.IsZero() || lasted > stableConnectionThreshold {
