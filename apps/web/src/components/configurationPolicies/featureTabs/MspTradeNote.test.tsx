@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'sp-1', name: 'Allowlist' }] }) })),
 }));
 
