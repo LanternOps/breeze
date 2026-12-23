@@ -1,3 +1,4 @@
+import type { InvoiceDetail } from './invoiceTypes';
 import type { ControlMarker } from '@breeze/shared';
 const pendingKeys = {
   skip: 'autopay.reasons.control_pending:skip',
@@ -85,4 +86,25 @@ export function chargeNowFailureKey(body: unknown): string | undefined {
   if (reasonKeys[reason]) return reasonKeys[reason];
   if (outcome === 'deferred' || outcome === 'refused' || code === 'INVALID_STATE') return 'autopay.chargeRefused.generic';
   return undefined;
+}
+
+/** Statuses in which the API lets an invoice be left out of automatic payments. */
+const EXCLUDABLE = new Set(['draft', 'sent', 'partially_paid', 'overdue']);
+
+/**
+ * Why the "Exclude this invoice" box is off, or null when it is on. The API only
+ * answers `canExclude`; the reasons follow the facts it weighs, and what they do
+ * not explain is said in general words.
+ */
+export function excludeBlockedReason(
+  detail: Pick<InvoiceDetail, 'invoice' | 'autopay'>, canWrite: boolean,
+): 'permission' | 'closed' | 'processing' | 'unapplied' | 'pending' | 'other' | null {
+  const { invoice, autopay } = detail;
+  if (!canWrite) return 'permission';
+  if (!autopay || autopay.canExclude) return null;
+  if (!EXCLUDABLE.has(invoice.status)) return 'closed';
+  if (autopay.processing) return 'processing';
+  if (autopay.unapplied) return 'unapplied';
+  if (autopay.reason?.startsWith('control_pending:')) return 'pending';
+  return 'other';
 }

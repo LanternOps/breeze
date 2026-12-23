@@ -198,6 +198,8 @@
     "offline": "Offline",
     "pending": "In sospeso",
     "unknown": "Sconosciuto",
+    "resultUnknown": "Non è arrivata alcuna risposta, quindi il risultato non è noto. La pagina viene riletta: controllala prima di riprovare.",
+    "missingFields": "Ancora da compilare: {{fields}}",
     "processing": "Elaborazione...",
     "copied": "Copiato",
     "resolving": "Risoluzione..."

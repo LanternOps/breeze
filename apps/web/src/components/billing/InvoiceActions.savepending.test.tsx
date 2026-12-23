@@ -66,8 +66,9 @@ describe('InvoiceActions — savePending gating', () => {
     fireEvent.click(screen.getByTestId('invoice-issue'));
     expect(issuePosted()).toBe(false);
 
-    // The editor goes quiescent → the queued Issue fires without a second click.
+    // The editor goes quiescent → the queued Issue asks its question without a second click.
     rerender(<InvoiceActions detail={detail()} variant="header" savePending={false} />);
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     await waitFor(() => expect(issuePosted()).toBe(true));
   });
 
@@ -84,10 +85,11 @@ describe('InvoiceActions — savePending gating', () => {
     expect(issuePosted()).toBe(false);
   });
 
-  it('renders no saving hint and issues immediately when savePending is false', async () => {
+  it('renders no saving hint and asks immediately when savePending is false', async () => {
     render(<InvoiceActions detail={detail()} variant="header" />);
     expect(screen.queryByTestId('invoice-issue-saving-hint')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     await waitFor(() => expect(issuePosted()).toBe(true));
   });
 
@@ -117,6 +119,7 @@ describe('InvoiceActions — savePending gating', () => {
     await act(async () => {});
     await waitFor(() => expect(screen.queryByTestId('invoice-issue-saving-hint')).not.toBeInTheDocument());
     expect(issuePosted()).toBe(false);
+    expect(screen.queryByTestId('invoice-issue-question')).toBeNull();
   });
 
   it('cancels a queued Issue when the failure and quiescence arrive in the SAME render', async () => {
@@ -135,6 +138,7 @@ describe('InvoiceActions — savePending gating', () => {
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     await act(async () => {});
     expect(issuePosted()).toBe(false);
+    expect(screen.queryByTestId('invoice-issue-question')).toBeNull();
   });
 
   it('refuses (does not queue) an Issue click when a field failed to save and stays dirty', async () => {
@@ -178,6 +182,7 @@ describe('InvoiceActions — savePending gating', () => {
     ));
     await act(async () => {});
     expect(issuePosted()).toBe(false);
+    expect(screen.queryByTestId('invoice-issue-question')).toBeNull();
     // The queue is gone (no spinner promising a fire that isn't coming).
     expect(screen.getByTestId('invoice-issue').querySelector('.animate-spin')).toBeNull();
   });

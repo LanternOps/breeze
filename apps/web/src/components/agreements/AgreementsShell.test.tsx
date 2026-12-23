@@ -36,4 +36,9 @@ describe('AgreementsShell', () => {
     render(<AgreementsShell tab="templates"><div data-testid="child" /></AgreementsShell>);
     expect(screen.getByTestId('child')).toBeInTheDocument();
   });
+
+  it('names the tab strip for what it switches, not for one of its tabs (F10)', () => {
+    render(<AgreementsShell tab="signed"><div /></AgreementsShell>);
+    expect(screen.getByRole('navigation', { name: 'Agreement views' })).toBeInTheDocument();
+  });
 });

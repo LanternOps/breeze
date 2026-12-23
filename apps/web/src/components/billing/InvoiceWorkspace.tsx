@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { DocumentWorkspace, type DocumentTab } from './shared/DocumentWorkspace';
 import { StatusPill } from './shared/StatusPill';
+import { EntityLink } from '../shared/EntityLink';
 import AccessDenied from '../shared/AccessDenied';
 import ReadFailed from '../shared/ReadFailed';
 import { MarginToggle, useShowMargin } from './billingUi';
@@ -218,6 +219,12 @@ export default function InvoiceWorkspace({ id }: Props) {
       backLabel={t('invoiceWorkspace.backLabel')}
       title={detail.invoice.invoiceNumber ?? t('invoiceWorkspace.draftTitle')}
       statusPill={statusPill}
+      // A draft names its customer in the editor; an issued invoice names it here.
+      metaSlot={!isDraft && detail.invoice.billToName ? (
+        <p className="text-sm text-muted-foreground" data-testid="invoice-workspace-customer">
+          <EntityLink kind="org" id={detail.invoice.orgId} name={detail.invoice.billToName} tone="muted" />
+        </p>
+      ) : undefined}
       // Primary actions live in the header so Issue / Issue & Send (the
       // money-moment) and Download are reachable from any tab, not buried inside
       // the Editor tab. The Detail tab suppresses its rail copy (actionsInHeader)
