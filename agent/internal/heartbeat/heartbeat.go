@@ -71,7 +71,6 @@ import (
 	"github.com/breeze-rmm/agent/internal/security"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 	"github.com/breeze-rmm/agent/internal/state"
-	"github.com/breeze-rmm/agent/internal/tcc"
 	"github.com/breeze-rmm/agent/internal/terminal"
 	"github.com/breeze-rmm/agent/internal/tpmattest"
 	"github.com/breeze-rmm/agent/internal/tunnel"
@@ -739,7 +738,10 @@ type Heartbeat struct {
 	promptTrayIconState promptAssetFetchState
 	// tccNotices tracks the macOS permission notice per user (#10190 W04),
 	// endedNotices the latest session-ended notice; see notices.go.
-	tccNotices      noticeSlots
+	tccNotices noticeSlots
+	// tccDialogsSince is when each user's Screen Recording or Accessibility
+	// was first reported missing (tccPermissionsToName).
+	tccDialogsSince ownerTimes
 	endedNotices    noticeSlots
 	helperLifecycle helperLifecycleController
 	lifecycleCancel context.CancelFunc
@@ -6426,19 +6428,7 @@ func (h *Heartbeat) sendHeartbeat() {
 
 	// Include TCC permission status for macOS devices
 	if runtime.GOOS == "darwin" && h.sessionBroker != nil {
-		if tccStatus := h.sessionBroker.TCCStatus(); tccStatus != nil {
-			// On macOS 12, the helper's os.Open probe for FDA always returns
-			// false even when FDA is granted, because user-context processes
-			// cannot open the system TCC database. Fall back to a daemon-side
-			// query (running as root) which can read the TCC database directly.
-			if !tccStatus.FullDiskAccess {
-				if tcc.CheckFDA() {
-					log.Debug("FDA helper probe false but daemon check true — overriding")
-					tccStatus.FullDiskAccess = true
-				}
-			}
-			payload.TCCPermissions = tccStatus
-		}
+		payload.TCCPermissions = reportedTCCStatus(h.sessionBroker.TCCStatus())
 		payload.DesktopAccess = h.computeDesktopAccess(sysInfo)
 	} else if runtime.GOOS == "linux" {
 		payload.DesktopAccess = h.computeDesktopAccess(sysInfo)

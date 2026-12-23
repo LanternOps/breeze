@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/macperm"
 	"github.com/breeze-rmm/agent/internal/procspawn"
 	"github.com/breeze-rmm/agent/internal/prompthost"
 	"github.com/breeze-rmm/agent/internal/promptidentity"
@@ -281,36 +282,25 @@ func (h *Heartbeat) tccNoticeLive() bool {
 	return host != nil && host.KindLive(promptkinds.NoticeInfo.Name, promptkinds.NoticeInfo.Version)
 }
 
-// tccMissingPermissions mirrors the helper's missingPermissions.
-func tccMissingPermissions(st ipc.TCCStatus) []string {
-	var missing []string
-	if !st.ScreenRecording {
-		missing = append(missing, promptkinds.PermissionScreenRecording)
-	}
-	if !st.Accessibility {
-		missing = append(missing, promptkinds.PermissionAccessibility)
-	}
-	if !st.FullDiskAccess {
-		missing = append(missing, promptkinds.PermissionFullDiskAccess)
-	}
-	return missing
-}
-
 // handleTCCNotice builds the macOS permission notice from a helper's
 // tcc_status — only for a session the agent told, at its authentication,
 // that it shows the notice (sessionbroker.AgentHandlesTCCNotice); every
-// other helper reminds by itself. Like the helper's own guidance it asks
-// only while Full Disk Access is missing (macOS prompts for the others).
+// other helper reminds by itself. Like the helper's own message it names
+// everything missing (#15070), once macOS's own dialogs have had their time
+// (tccPermissionsToName); Full Disk Access counts as missing when either
+// program lacks it (reportedTCCStatus).
 // An open notice is not re-sent at every report, except one left unanswered
 // for permissionNoticeResendAfter where it has no list to come back from;
-// a new missing set replaces it; a grant withdraws it.
+// a new missing set replaces it; it is withdrawn when nothing is missing.
 func (h *Heartbeat) handleTCCNotice(s *sessionbroker.Session, st ipc.TCCStatus) {
 	if s == nil || !s.AgentHandlesTCCNotice() {
 		return
 	}
 	owner := noticeOwner(s)
 	host := h.promptHost
-	if st.FullDiskAccess {
+	missing := macperm.Missing(*reportedTCCStatus(&st))
+	if len(missing) == 0 {
+		h.tccDialogsSince.clear(owner.Key())
 		if prev := h.tccNotices.swap(owner.Key(), "", time.Time{}); prev != "" && host != nil {
 			if err := host.Close(prev, ipc.PromptCloseWithdrawn); err != nil && !errors.Is(err, prompthost.ErrUnknownPrompt) {
 				log.Warn("permission notice not withdrawn", "promptId", prev, "error", err.Error())
@@ -318,11 +308,18 @@ func (h *Heartbeat) handleTCCNotice(s *sessionbroker.Session, st ipc.TCCStatus) 
 		}
 		return
 	}
-	missing := tccMissingPermissions(st)
-	p := h.notices().MacPermissionNotice(missing)
 	now := time.Now()
+	alreadyNamed := false
 	if host != nil {
 		now = host.Now()
+		alreadyNamed = host.IsOpen(h.notices().MacPermissionNotice(missing).ID)
+	}
+	missing = h.tccPermissionsToName(owner.Key(), missing, now, alreadyNamed)
+	if len(missing) == 0 {
+		return // only macOS's own dialogs, and they are still new
+	}
+	p := h.notices().MacPermissionNotice(missing)
+	if host != nil {
 		if host.IsOpen(p.ID) {
 			if !h.tccNoticeDue(s, p.ID) {
 				return // on screen, in Assist's list, or recently shown: not re-sent every report

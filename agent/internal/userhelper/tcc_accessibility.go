@@ -65,8 +65,9 @@ func accessibilityRequestDue(asked []time.Time, now time.Time) bool {
 }
 
 // maybeRequestAccessibility asks macOS for Accessibility when it can show the
-// dialog and the limits allow it. The caller has just read it as missing. screenRecordingAsked is
-// the last Screen Recording request (zero: none known).
+// dialog and the limits allow it. The caller has just read it as missing.
+// screenRecordingAsked is the last Screen Recording request (zero: none
+// known).
 func maybeRequestAccessibility(markerPath string, screenRecordingAsked, now time.Time) {
 	if accessibilityPromptDone() {
 		return
