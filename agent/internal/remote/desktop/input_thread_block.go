@@ -15,6 +15,8 @@ import (
 //   - BlockInput(FALSE) fails when nothing is blocked, so a failure alone does
 //     not say whether input is blocked. BlockInput(TRUE) does: it succeeds only
 //     when nothing was blocked.
+//   - The code assumes that BlockInput(TRUE) fails on a thread that is not on the
+//     current input desktop, so SyncDesktop(true) always comes before it.
 //   - Ctrl+Alt+Del at the device drops the block for good.
 //   - The block ends with its thread.
 //
@@ -175,6 +177,7 @@ func (t *inputThread) lift() error {
 // release lifts the block on its thread and records only a confirmed result.
 func (w *inputWorker) release() error {
 	if !w.os.BlockInput(false) {
+		w.os.SyncDesktop(true) // TRUE needs the current input desktop
 		if !w.os.BlockInput(true) {
 			if w.holds {
 				return errReleaseUnconfirmed

@@ -32,6 +32,7 @@ func newInputBlockBackend() inputBlockBackend {
 type windowsInputThreadOS struct {
 	lastDesktopSync time.Time
 	currentDesktop  uintptr // opened by SyncDesktop, 0 until the first switch
+	firstDesktop    uintptr // the thread's desktop before that; not ours to close
 }
 
 func (o *windowsInputThreadOS) OnMainThread() bool { return inputThreadID() == mainThreadID }
@@ -64,6 +65,7 @@ func (o *windowsInputThreadOS) SyncDesktop(force bool) {
 	if hDesk == 0 {
 		return
 	}
+	before, _, _ := procGetThreadDesktop.Call(uintptr(inputThreadID()))
 	ret, _, _ := procSetThreadDesktop.Call(hDesk)
 	if ret == 0 {
 		// Already on this desktop, or can't switch: close the handle.
@@ -74,5 +76,20 @@ func (o *windowsInputThreadOS) SyncDesktop(force bool) {
 	o.currentDesktop = hDesk
 	if old != 0 {
 		procCloseDesktop.Call(old)
+	} else {
+		o.firstDesktop = before
 	}
+}
+
+// Close puts the thread back on its first desktop and closes the handle of the
+// current one. When the thread cannot go back, the handle is in use and stays.
+func (o *windowsInputThreadOS) Close() {
+	if o.currentDesktop == 0 || o.firstDesktop == 0 {
+		return
+	}
+	if ret, _, _ := procSetThreadDesktop.Call(o.firstDesktop); ret == 0 {
+		return
+	}
+	procCloseDesktop.Call(o.currentDesktop)
+	o.currentDesktop = 0
 }

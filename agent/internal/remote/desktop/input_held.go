@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"errors"
 	"runtime"
 	"sort"
 	"strings"
@@ -166,13 +165,9 @@ func (h *heldInput) resolveKeyUp(ev InputEvent) InputEvent {
 }
 
 // observe updates the record after the platform handler ran ev. A press that
-// failed is not held on the remote and is not recorded, unless it may still
-// arrive (errInputThreadLost); a release always clears the record, whatever the
-// handler returned.
+// failed is not held on the remote and is not recorded; a release always clears
+// the record, whatever the handler returned.
 func (h *heldInput) observe(ev InputEvent, err error) {
-	if errors.Is(err, errInputThreadLost) {
-		err = nil
-	}
 	switch ev.Type {
 	case "mouse_move", "mouse_click", "mouse_down", "mouse_up", "mouse_scroll":
 		h.lastX, h.lastY = ev.X, ev.Y

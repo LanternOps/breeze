@@ -65,14 +65,18 @@ type inputThreadOS interface {
 	// NormalDesktop reports whether the input desktop is the user's own one.
 	// known is false when it cannot be read.
 	NormalDesktop() (normal, known bool)
-	// BlockInput is user32!BlockInput.
+	// BlockInput is user32!BlockInput. The thread must be on the current input
+	// desktop to set the block, so SyncDesktop(true) comes first.
 	BlockInput(on bool) bool
+	// Close frees what SyncDesktop opened. Only for a thread that is about to
+	// end and does not hold the block.
+	Close()
 }
 
 type inputThreadTiming struct {
 	answer time.Duration // how long a block or release waits for the thread
 	settle time.Duration // extra time for a given-up thread to end
-	inject time.Duration // how long one injection may hold up all the others
+	inject time.Duration // how long one injection may hold up those that wait
 	check  time.Duration // how often the block is checked while it is on
 	sas    time.Duration // shortest pause of the block for Ctrl+Alt+Del
 	sasMax time.Duration // longest wait for Ctrl+Alt+Del to be sent
@@ -100,7 +104,6 @@ const (
 )
 
 var (
-	errInputThreadLost     = errors.New("the input thread did not come back from this input")
 	errInputThreadNoAnswer = errors.New("the input thread did not answer")
 	errInputThreadRetired  = errors.New("the input thread was replaced")
 	errDesktopUnknown      = errors.New("the current input desktop cannot be read")
@@ -220,6 +223,17 @@ func (w *inputWorker) serve(os inputThreadOS) {
 		close(w.exited)
 	}()
 
+	w.loop()
+	// The handle of a desktop cannot be closed while the thread is on it, and
+	// the thread stays on it while it holds the block. A thread that never gets
+	// here keeps its handle; maxLingeringInputThreads bounds those.
+	if !w.holds || os.BlockInput(false) {
+		os.Close()
+	}
+}
+
+// loop runs jobs and checks until the thread is given up.
+func (w *inputWorker) loop() {
 	var ticker *time.Ticker
 	defer func() {
 		if ticker != nil {
@@ -283,6 +297,13 @@ func (t *inputThread) blockOn() bool {
 // returns its error. Jobs of one caller run in call order. fn runs at most
 // once: a job whose thread is given up first goes to the new thread.
 func (t *inputThread) inject(fn func() error) error {
+	_, err := t.injectLate(fn)
+	return err
+}
+
+// injectLate is inject. late reports that the thread was given up while fn ran
+// on it, so that another thread may have set the block meanwhile.
+func (t *inputThread) injectLate(fn func() error) (late bool, err error) {
 	ticker := time.NewTicker(max(t.timing.inject/4, time.Millisecond))
 	defer ticker.Stop()
 	for {
@@ -294,14 +315,17 @@ func (t *inputThread) inject(fn func() error) error {
 			}
 			return fn()
 		}
-		if err := t.injectOn(t.current(), j, ticker.C); !errors.Is(err, errInputThreadRetired) {
-			return err
+		w := t.current()
+		if err := t.injectOn(w, j, ticker.C); !errors.Is(err, errInputThreadRetired) {
+			return w.retired(), err
 		}
 	}
 }
 
 // injectOn returns errInputThreadRetired when w was given up before it ran j,
-// and never will.
+// and never will. A caller that waits for its turn gives a thread up that hangs;
+// once its own injection runs, it waits for the end of it, also on a thread
+// that was given up, so that its next one cannot arrive first.
 func (t *inputThread) injectOn(w *inputWorker, j *inputThreadJob, tick <-chan time.Time) error {
 	for sent := false; !sent; {
 		select {
@@ -313,24 +337,14 @@ func (t *inputThread) injectOn(w *inputWorker, j *inputThreadJob, tick <-chan ti
 			t.retireIfStuck(w)
 		}
 	}
-	for {
-		select {
-		case err := <-j.done:
-			return err
-		case <-w.quit:
-			// j may just have ended; only a job that hangs is given up.
-			select {
-			case err := <-j.done:
-				return err
-			case <-time.After(t.timing.settle):
-			}
-			if j.state.CompareAndSwap(jobWaiting, jobDropped) {
-				return errInputThreadRetired
-			}
-			return errInputThreadLost
-		case <-tick:
-			t.retireIfStuck(w)
+	select {
+	case err := <-j.done:
+		return err
+	case <-w.quit:
+		if j.state.CompareAndSwap(jobWaiting, jobDropped) {
+			return errInputThreadRetired
 		}
+		return <-j.done
 	}
 }
 
