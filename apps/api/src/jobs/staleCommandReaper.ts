@@ -1659,6 +1659,10 @@ const BACKUP_JOB_OWNING_COMMAND_TYPES = new Set<string>([
  * (`result.status = 'timeout'`). Fenced on the command's own device, so a
  * payload naming another device's job touches nothing.
  *
+ * A job with a recent sign of life is left alone: its helper took the backup
+ * and is reporting on it, only the reply to the command was lost. It ends by
+ * the backup reaper's own rules, like any other running backup.
+ *
  * No backup_stop is queued: a command timeout is not evidence the helper is
  * dead (a legacy helper with no queue ack simply never answers), and a late
  * result is still accepted. The backup reaper's own rules stop genuinely
@@ -1670,7 +1674,7 @@ async function failBackupJobForTimedOutCommand(
   errorMsg: string,
 ): Promise<void> {
   const [job] = await db
-    .select({ errorLog: backupJobs.errorLog })
+    .select({ errorLog: backupJobs.errorLog, lastKeepaliveAt: backupJobs.lastKeepaliveAt })
     .from(backupJobs)
     .where(
       and(
@@ -1681,6 +1685,7 @@ async function failBackupJobForTimedOutCommand(
     )
     .limit(1);
   if (!job) return;
+  if (job.lastKeepaliveAt && Date.now() - job.lastKeepaliveAt.getTime() <= BACKUP_STALL_TIMEOUT_MS) return;
 
   const reaped = await reapBackupJobRow(backupJobId, job.errorLog, `Backup command timed out: ${errorMsg}`, { deviceId });
   if (reaped) {

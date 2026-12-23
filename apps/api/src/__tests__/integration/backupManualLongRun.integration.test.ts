@@ -70,7 +70,7 @@ vi.mock('../../services/featureConfigResolver', async (importOriginal) => ({
 import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { aiSessions, backupChains, backupJobs, backupSnapshots, deviceCommands, devices, hypervVms } from '../../db/schema';
 import { resetSignalRecordingWindowForTests } from '../../jobs/backupSignalRecording';
-import { reapStaleBackupJobs } from '../../jobs/staleCommandReaper';
+import { reapStaleBackupJobs, reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
 import { authMiddleware, type AuthContext } from '../../middleware/auth';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { commandsRoutes } from '../../routes/agents/commands';
@@ -420,6 +420,42 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     const job = await readJob(jobId);
     expect(job.status).toBe('failed');
     expect(job.errorLog).toContain('no completion after 24h');
+
+    // It finished after all: recorded, as for any job the reaper gave up.
+    const snapshotId = `snap-${randomUUID()}`;
+    await reply(fx, commandId, kind.result(snapshotId));
+    await expectRecordedOnce(kind, jobId, snapshotId);
+  }, TIMEOUT);
+
+  runDb('keeps running when only the reply to the command was lost', async () => {
+    const { fx, jobId, commandId } = await start(kind);
+    await getTestDb().update(backupJobs).set({ lastKeepaliveAt: null }).where(eq(backupJobs.id, jobId));
+    await getTestDb().update(deviceCommands).set({ status: 'sent', result: null, completedAt: null, executedAt: new Date() })
+      .where(eq(deviceCommands.id, commandId));
+    await progress(fx, commandId, 'starting');
+    await run(fx, jobId, commandId, 3 * HOUR);
+    await withSystemDbAccessContext(() => reapStaleDeviceCommands());
+    const [command] = await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.id, commandId));
+    expect(command!.status).toBe('failed');
+    const job = await readJob(jobId);
+    expect(job.status, job.errorLog ?? '').toBe('running');
+
+    const snapshotId = `snap-${randomUUID()}`;
+    await reply(fx, commandId, kind.result(snapshotId));
+    await expectRecordedOnce(kind, jobId, snapshotId);
+  }, TIMEOUT);
+
+  runDb('is not put back in the queue by a queued reply that arrives after the start', async () => {
+    const { fx, jobId, commandId } = await start(kind);
+    await getTestDb().update(backupJobs).set({ lastKeepaliveAt: null }).where(eq(backupJobs.id, jobId));
+    await getTestDb().update(deviceCommands).set({ status: 'sent', result: null, completedAt: null })
+      .where(eq(deviceCommands.id, commandId));
+    await progress(fx, commandId, 'starting');
+    const started = await readJob(jobId);
+    await reply(fx, commandId, { queued: true });
+    const job = await readJob(jobId);
+    expect(job.status).toBe('running');
+    expect(job.startedAt).toEqual(started.startedAt);
   }, TIMEOUT);
 
   runDb('is held to the no-transfer rule once a byte counter has advanced', async () => {
@@ -596,11 +632,13 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
   }, TIMEOUT);
 });
 
-runDb('a scheduled SQL Server job still falls under the no-transfer rule', async () => {
+// Backups the backup worker dispatches (on a schedule, or by "run now") keep the
+// rules they had: they are created without a kind of their own.
+runDb.each(['scheduled', 'manual'] as const)('a %s SQL Server job of a policy still falls under the no-transfer rule', async (type) => {
   const fx = await seed();
   const [job] = await getTestDb().insert(backupJobs).values({
     orgId: fx.env.organization.id, deviceId: fx.deviceId, configId: config.byDevice.get(fx.deviceId)!,
-    type: 'scheduled', status: 'running', backupMode: 'mssql', backupType: 'database',
+    type, status: 'running', backupMode: 'mssql',
     startedAt: new Date(Date.now() - 3 * HOUR), createdAt: new Date(Date.now() - 3 * HOUR), lastKeepaliveAt: new Date(),
   }).returning({ id: backupJobs.id });
   await reap();

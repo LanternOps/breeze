@@ -599,6 +599,9 @@ export async function applyBackupCommandAck(params: {
   queued: boolean;
 }): Promise<boolean> {
   const job = await findBackupJobOfCommand(params.command);
-  if (!job) return false;
+  if (!job) {
+    console.warn(`[BackupProgress] Device ${params.command.deviceId} acknowledged a backup command that names none of its jobs`);
+    return false;
+  }
   return applyBackupStartedAck({ jobId: job.id, deviceId: job.deviceId, queued: params.queued });
 }
