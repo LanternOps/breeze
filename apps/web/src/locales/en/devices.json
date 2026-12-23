@@ -1732,7 +1732,14 @@
     "purchaseDateSaved": "Purchase date saved",
     "purchaseDateSaveFailed": "Failed to save purchase date",
     "purchaseDateHelp": "Used by the Hardware Lifecycle report to plan replacement.",
-    "purchaseDateVendorHint": "Set from the manufacturer’s ship date. Enter a date to override it."
+    "purchaseDateVendorHint": "Set from the manufacturer’s ship date. Enter a date to override it.",
+    "fieldErrors": {
+      "required": "“{{name}}” is required. Enter a value.",
+      "too_short": "“{{name}}” is too short: the minimum length is {{min}}.",
+      "too_long": "“{{name}}” is too long: the maximum length is {{max}}.",
+      "pattern_mismatch": "“{{name}}” does not match the pattern set for this field: {{pattern}}",
+      "out_of_range": "“{{name}}” is outside the range set for this field."
+    }
   },
   "deviceIpHistoryTab": {
     "true": "true",
@@ -4091,7 +4098,8 @@
       "type-conflict": "Type conflict",
       "key-shadowed": "Key already used on the other scope",
       "org-not-found": "Organization not found",
-      "partner-wide-denied": "You can't create all-organizations fields"
+      "partner-wide-denied": "You can't create all-organizations fields",
+      "invalid-options": "Options cannot be saved"
     },
     "summary": "Created {{created}}, skipped {{skipped}}, failed {{failed}}"
   },

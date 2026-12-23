@@ -8,7 +8,11 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
+
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -26,20 +30,23 @@ const PROXY_TUNNEL = {
   id: 'tun-proxy-1',
   siteId: 'site-1',
   type: 'proxy' as const,
-  target: '10.0.0.5:443',
-  agentName: 'agent-a',
+  targetHost: '10.0.0.5',
+  targetPort: 443,
+  deviceId: 'dev-a',
+  deviceName: 'agent-a',
   startedAt: new Date().toISOString(),
-  bytesTransferred: 0,
+  createdAt: new Date().toISOString(),
 };
 
 const VNC_TUNNEL = {
   id: 'tun-vnc-1',
   siteId: 'site-1',
   type: 'vnc' as const,
-  target: 'agent-b',
-  agentName: 'agent-b',
-  startedAt: new Date().toISOString(),
-  bytesTransferred: 0,
+  targetHost: '127.0.0.1',
+  targetPort: 5900,
+  deviceId: 'dev-b',
+  startedAt: null,
+  createdAt: new Date().toISOString(),
 };
 
 function mockRoutes(tunnels: unknown[]) {
@@ -75,7 +82,7 @@ describe('OrgRemoteAccessSettings — proxy tunnel rows link to the proxy page',
 
     // The vnc row's target is NOT linked.
     expect(screen.queryByTestId('remote-access-tunnel-link-tun-vnc-1')).not.toBeInTheDocument();
-    const vncTargetCell = screen.getByText('agent-b', { selector: 'code' });
+    const vncTargetCell = screen.getByText('127.0.0.1:5900', { selector: 'code' });
     expect(vncTargetCell.closest('a')).toBeNull();
   });
 
@@ -88,6 +95,8 @@ describe('OrgRemoteAccessSettings — proxy tunnel rows link to the proxy page',
     await screen.findByTestId('remote-access-tunnel-link-tun-proxy-1');
 
     fireEvent.click(screen.getByTitle('Close tunnel'));
+    expect(fetchMock).not.toHaveBeenCalledWith('/tunnels/tun-proxy-1', expect.anything());
+    fireEvent.click(await screen.findByTestId('remote-access-confirm'));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/tunnels/tun-proxy-1', expect.objectContaining({ method: 'DELETE' })),
@@ -192,6 +201,7 @@ describe('OrgRemoteAccessSettings — pinned to the org it is given', () => {
       expect(fetchMock.mock.calls.some(([u, i]) => u === '/tunnels/allowlist/rule-1' && i?.method === 'PUT')).toBe(true),
     );
     fireEvent.click(await screen.findByTitle('Delete'));
+    fireEvent.click(await screen.findByTestId('remote-access-confirm'));
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([u, i]) => u === '/tunnels/allowlist/rule-1' && i?.method === 'DELETE')).toBe(true),
     );
@@ -218,6 +228,7 @@ describe('OrgRemoteAccessSettings — pinned to the org it is given', () => {
     fireEvent.click(await screen.findByText('HQ'));
     await screen.findByTestId('remote-access-tunnel-link-tun-proxy-1');
     fireEvent.click(screen.getByTitle('Close tunnel'));
+    fireEvent.click(await screen.findByTestId('remote-access-confirm'));
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([u, i]) => u === '/tunnels/tun-proxy-1' && i?.method === 'DELETE')).toBe(true),
     );
@@ -227,5 +238,124 @@ describe('OrgRemoteAccessSettings — pinned to the org it is given', () => {
       expect({ url, orgIdOverride: (init as { orgIdOverride?: unknown } | undefined)?.orgIdOverride })
         .toEqual({ url, orgIdOverride: 'org-page' });
     }
+  });
+});
+
+describe('OrgRemoteAccessSettings: shows what the server sends', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('names the device of a tunnel as a link, and no amount of data, which is never measured', async () => {
+    mockRoutes([PROXY_TUNNEL, VNC_TUNNEL]);
+    render(<OrgRemoteAccessSettings orgId="org-1" sites={[SITE]} />);
+    fireEvent.click(await screen.findByText('HQ'));
+    expect(await screen.findByRole('link', { name: 'agent-a' })).toHaveAttribute('href', '/devices/dev-a');
+    // An answer without the name still leads to the device.
+    expect(screen.getByRole('link', { name: 'Open device' })).toHaveAttribute('href', '/devices/dev-b');
+    expect(screen.queryByText('Bytes')).toBeNull();
+    expect(screen.queryByText(/NaN/)).toBeNull();
+  });
+
+  it('does not say that no policy is assigned: it links to the policies of the site', async () => {
+    mockRoutes([]);
+    render(<OrgRemoteAccessSettings orgId="org-1" sites={[SITE]} />);
+    fireEvent.click(await screen.findByText('HQ'));
+    expect(await screen.findByTestId('remote-access-site-policies-site-1')).toHaveAttribute('href', '/settings/sites/site-1#policies');
+    expect(screen.queryByText(/No remote access policy/)).toBeNull();
+  });
+
+  it('reads every page of sites and searches them', async () => {
+    const sites = Array.from({ length: 120 }, (_, i) => ({ id: `s-${i}`, name: `Site ${String(i).padStart(3, '0')}` }));
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/orgs/sites')) {
+        const page = Number(new URLSearchParams(url.split('?')[1]).get('page') ?? 1);
+        return Promise.resolve(makeJsonResponse({ data: sites.slice((page - 1) * 100, page * 100), pagination: { total: 120 } }));
+      }
+      return Promise.resolve(makeJsonResponse([]));
+    });
+    render(<OrgRemoteAccessSettings orgId="org-1" />);
+    expect(await screen.findByText('Site 119')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('remote-access-site-search'), { target: { value: '117' } });
+    expect(screen.getByText('Site 117')).toBeInTheDocument();
+    expect(screen.queryByText('Site 001')).toBeNull();
+  });
+
+  it('a failed read of the sites is an error with Retry, not "no sites"', async () => {
+    let fail = true;
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/orgs/sites')) {
+        return Promise.resolve(fail ? makeJsonResponse({}, false) : makeJsonResponse({ data: [SITE], pagination: { total: 1 } }));
+      }
+      return Promise.resolve(makeJsonResponse([]));
+    });
+    render(<OrgRemoteAccessSettings orgId="org-1" />);
+    const retry = await screen.findByTestId('remote-access-sites-error-retry');
+    expect(screen.queryByText(/No sites in this organization/)).toBeNull();
+    fail = false;
+    fireEvent.click(retry);
+    expect(await screen.findByText('HQ')).toBeInTheDocument();
+  });
+
+  it('failed rules and tunnels are errors, not empty lists', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(makeJsonResponse({}, false)));
+    render(<OrgRemoteAccessSettings orgId="org-1" sites={[SITE]} />);
+    fireEvent.click(await screen.findByText('HQ'));
+    expect(await screen.findByTestId('remote-access-rules-error-site-1')).toBeInTheDocument();
+    expect(screen.getByTestId('remote-access-tunnels-error-site-1')).toBeInTheDocument();
+    expect(screen.queryByText('(No active tunnels)')).toBeNull();
+    expect(screen.queryByText('(No allowlist rules)')).toBeNull();
+  });
+});
+
+describe('OrgRemoteAccessSettings: changes say how they ended', () => {
+  const RULE = { id: 'rule-1', siteId: 'site-1', pattern: '10.0.0.0/24:443', description: 'web', source: 'manual', enabled: true };
+
+  const open = async (write: Response) => {
+    fetchMock.mockReset();
+    showToast.mockReset();
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method) return Promise.resolve(write);
+      if (url === '/tunnels?status=active') return Promise.resolve(makeJsonResponse({ tunnels: [PROXY_TUNNEL] }));
+      return Promise.resolve(makeJsonResponse({ rules: [RULE] }));
+    });
+    render(<OrgRemoteAccessSettings orgId="org-1" sites={[SITE]} />);
+    fireEvent.click(await screen.findByText('HQ'));
+    await screen.findByText('10.0.0.0/24:443');
+  };
+  const confirm = async () => fireEvent.click(await screen.findByTestId('remote-access-confirm'));
+  const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method);
+
+  const changes: Array<[string, () => Promise<void>, string]> = [
+    ['adding a rule', async () => {
+      fireEvent.click(screen.getByText('Add Rule'));
+      fireEvent.change(screen.getByPlaceholderText('192.168.1.0/24:5900-5910'), { target: { value: '10.1.0.0/24:22' } });
+      fireEvent.click(screen.getByText('Save'));
+    }, 'Rule added'],
+    ['changing a rule', async () => { fireEvent.click(screen.getByTitle('Disable')); }, 'Rule updated'],
+    ['deleting a rule', async () => { fireEvent.click(screen.getByTitle('Delete')); await confirm(); }, 'Rule deleted'],
+    ['closing a tunnel', async () => { fireEvent.click(screen.getByTitle('Close tunnel')); await confirm(); }, 'Tunnel closed'],
+  ];
+
+  it.each(changes)('%s: a success is a toast', async (_name, change, message) => {
+    await open(makeJsonResponse({ success: true }));
+    await change();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message })));
+  });
+
+  it.each(changes)('%s: a refusal is a toast with the reason, not a success', async (_name, change) => {
+    await open(makeJsonResponse({ success: false, error: 'The reason' }));
+    await change();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The reason' })));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['Delete', '10.0.0.0/24:443'], ['Close tunnel', '10.0.0.5:443']])('%s asks first, names what it ends, and does nothing on Cancel', async (title, target) => {
+    await open(makeJsonResponse({ success: true }));
+    fireEvent.click(screen.getByTitle(title));
+    expect(await screen.findByTestId('remote-access-confirm-dialog')).toHaveTextContent(target);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('remote-access-confirm-dialog')).toBeNull());
+    expect(writes()).toEqual([]);
   });
 });
