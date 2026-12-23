@@ -36,6 +36,27 @@ func TestCaptureScreenshotDoesNotBorrowAnotherMonitor(t *testing.T) {
 	}
 }
 
+// dxgiLikeCapturer stands in for the Windows DXGI capturer, which grabs one
+// display but reports no origin.
+type dxgiLikeCapturer struct{ resizingCapturer }
+
+func (*dxgiLikeCapturer) capturesOwnDisplayOnly() {}
+
+// #15100: a Windows session on one display must not answer for another, or the
+// AI aims at a picture of a display its click does not go to.
+func TestCaptureScreenshotOwnDisplayCapturerDoesNotStandIn(t *testing.T) {
+	m := &SessionManager{sessions: map[string]*Session{"a": {
+		isActive: true,
+		capturer: &dxgiLikeCapturer{resizingCapturer{w: 1280, h: 800}},
+	}}}
+	if _, _, _, err := m.CaptureScreenshot(0); err != nil {
+		t.Fatalf("own display: %v", err)
+	}
+	if _, _, _, err := m.CaptureScreenshot(1); !errors.Is(err, ErrNoActiveSession) {
+		t.Fatalf("other display: err = %v, want ErrNoActiveSession", err)
+	}
+}
+
 // A session starting on a monitor away from (0,0) is not an origin change.
 func TestStartOnOffsetMonitorIsNotAnOriginChange(t *testing.T) {
 	announced := recordAnnouncements(t)
