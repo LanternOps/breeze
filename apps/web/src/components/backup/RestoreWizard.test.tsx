@@ -189,7 +189,7 @@ describe('RestoreWizard', () => {
       if (String(input).startsWith('/backup/snapshots/old')) return makeJsonResponse({code: 'private_checkpoint'}, false, 409);
       return makeJsonResponse({data: []});
     });
-    render(<RestoreWizard initialSnapshotId="old" />);
+    render(<RestoreWizard orgId="org-1" initialSnapshotId="old" />);
     expect(await screen.findByText(/This is only part of a backup.*Choose a complete backup/)).toBeVisible();
     expect(screen.queryByText('Earlier')).toBeNull();
     expect(screen.getByRole('button', {name: /Continue/i})).toBeDisabled();
@@ -198,7 +198,7 @@ describe('RestoreWizard', () => {
   it('explains why the complete restore point is still available', async () => {
     fetchMock.mockImplementation(async input => makeJsonResponse({data: input === '/backup/snapshots'
       ? [{id: 'point', label: 'Complete', seedProtectedSince: '2026-12-18T12:00:00Z'}] : []}));
-    render(<RestoreWizard />);
+    render(<RestoreWizard orgId="org-1" />);
     expect(await screen.findByTestId('restore-point-protected')).toHaveTextContent(
       /Kept past its expiry date since .*2026.*Breeze removes it after a newer complete backup is verified./);
   });
