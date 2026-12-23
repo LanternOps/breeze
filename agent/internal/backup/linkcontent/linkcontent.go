@@ -207,9 +207,10 @@ func (l *Links) OnlyBelow(group, path string) (spelling string, only bool, err e
 	return content[1:], Kind(content[0]) == belowIt, nil
 }
 
-// GiveWay decides that content below it replaces the link at path.
-func (l *Links) GiveWay(group, path string) error {
-	return l.index.Put(exactKey(group, path), string(belowIt))
+// GiveWay decides that content replaces the link at path: a File there, or a
+// Folder with content.
+func (l *Links) GiveWay(group, path string, content Kind) error {
+	return l.index.Put(exactKey(group, path), string(content))
 }
 
 // LeftOut reports whether the link at path gives way to content. Call it
@@ -255,7 +256,7 @@ func (l *Links) Notes(each func(visit func(Noted) error) error) ([]string, error
 	if l == nil {
 		return nil, nil
 	}
-	var file, folder, neither noted
+	var file, folder, neither Examples
 	if err := each(func(n Noted) error {
 		content, _, err := l.index.Get(exactKey(n.Group, n.Path))
 		if err != nil || content == "" {
@@ -264,11 +265,11 @@ func (l *Links) Notes(each func(visit func(Noted) error) error) ([]string, error
 		isFile := Kind(content[0]) == File
 		switch place := n.Now(); {
 		case place == PlainFile && isFile:
-			file.add(n.Display)
+			file.Add(n.Display)
 		case place == PlainFolder && !isFile:
-			folder.add(n.Display)
+			folder.Add(n.Display)
 		default:
-			neither.add(n.Display)
+			neither.Add(n.Display)
 		}
 		return nil
 	}); err != nil {
@@ -276,15 +277,15 @@ func (l *Links) Notes(each func(visit func(Noted) error) error) ([]string, error
 	}
 	var out []string
 	for _, note := range []struct {
-		noted
+		Examples
 		text string
 	}{
 		{file, "the backup also holds the file behind each link under the same path. Breeze restores the file, not the link"},
 		{folder, "the backup holds selected files or folders below each link, so each one is now an ordinary folder with only that content. Anything else the link led to is no longer reachable under that name"},
 		{neither, "the backup also holds content at or below each link's path, but that content could not be restored there"},
 	} {
-		if note.count > 0 {
-			out = append(out, fmt.Sprintf("%d link(s) not recreated: %s: %s", note.count, note.text, note.names()))
+		if note.Count > 0 {
+			out = append(out, fmt.Sprintf("%d link(s) not recreated: %s: %s", note.Count, note.text, note.Examples))
 		}
 	}
 	return out, nil
@@ -296,13 +297,15 @@ const (
 	maxNotePathRunes = 512
 )
 
-type noted struct {
-	count    int
+// Examples counts paths and keeps the first few for a note.
+type Examples struct {
+	Count    int
 	examples []string
 }
 
-func (n *noted) add(path string) {
-	n.count++
+// Add counts a path.
+func (n *Examples) Add(path string) {
+	n.Count++
 	if len(n.examples) >= maxNoteExamples {
 		return
 	}
@@ -312,9 +315,9 @@ func (n *noted) add(path string) {
 	n.examples = append(n.examples, path)
 }
 
-func (n *noted) names() string {
+func (n Examples) String() string {
 	names := strings.Join(n.examples, "; ")
-	if more := n.count - len(n.examples); more > 0 {
+	if more := n.Count - len(n.examples); more > 0 {
 		names += fmt.Sprintf(" (+%d more)", more)
 	}
 	return names

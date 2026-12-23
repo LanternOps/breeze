@@ -102,6 +102,9 @@ func TestRecoveryLinks_WithWindowsLinks(t *testing.T) {
 		"content at and below":        TestRecoveryLinks_ContentStaysAndLinkIsLeftOut,
 		"the recorded link":           TestRecoveryLinks_InPlaceTheRecordedLinkIsFollowed,
 		"a folder link to a file":     TestRecoveryLinks_InPlaceAFolderLinkToAFileGivesWay,
+		"links without content":       TestRecoveryLinks_LinksWithoutContentOpenTheirFolder,
+		"a right link, no content":    TestRecoveryLinks_ARightLinkWithoutContentIsNotTouched,
+		"one place under two names":   TestRecoveryLinks_ARestoredFileIsNotReplacedByALink,
 		"a right link":                TestRecoveryLinks_ARightLinkIsNotTouched,
 	} {
 		t.Run(name, func(t *testing.T) {

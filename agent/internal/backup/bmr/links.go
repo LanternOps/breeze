@@ -1,9 +1,12 @@
 package bmr
 
 import (
+	"fmt"
+	"hash/maphash"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
@@ -35,6 +38,22 @@ type recoveryLinks struct {
 	// leftOutFiles counts the symlink entries of manifest.Files left out:
 	// the certain ones from the start, the others as they are decided.
 	leftOutFiles int
+	// linkNames holds the last name of every symlink, folded. kept maps the
+	// real place of what this recovery restored under such a name, as a
+	// hash to save memory, to the path it was restored at: the backup can
+	// hold one place under two names, as a link and as content. keptToo has
+	// the further paths of one hash, which os.SameFile tells apart.
+	linkNames map[string]struct{}
+	kept      map[uint64]string
+	keptToo   map[uint64][]string
+	seed      maphash.Seed
+	// lastParent is the folder realPlace was asked for last, and where it is.
+	lastParent, lastFolder string
+	// fileLinks holds the links this recovery put in place that open no
+	// folder (Windows).
+	fileLinks []recordedLink
+	// createdFolders are the folders that links lead to and that were missing.
+	createdFolders linkcontent.Examples
 	// asked is the link LeftOut is asking about.
 	asked struct {
 		dest     string
@@ -67,7 +86,8 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	if !hasLinks {
 		return nil, nil
 	}
-	r := &recoveryLinks{plan: plan, fold: recoveryNameFold, standing: map[string]string{}, carriers: map[string]*carrier{}}
+	r := &recoveryLinks{plan: plan, fold: recoveryNameFold, standing: map[string]string{}, carriers: map[string]*carrier{},
+		linkNames: map[string]struct{}{}, kept: map[uint64]string{}, keptToo: map[uint64][]string{}, seed: maphash.MakeSeed()}
 	r.each = func(visit func(recordedLink) error) error {
 		for i := range manifest.Files {
 			f := &manifest.Files[i]
@@ -118,6 +138,7 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	}
 	r.found.Same = r.samePlace
 	if err := r.each(func(l recordedLink) error {
+		r.linkNames[strings.ToLower(filepath.Base(l.dest))] = struct{}{}
 		certain, possible, err := r.found.Lookup(l.Group, l.Path)
 		if err != nil || !certain && !possible {
 			return err
@@ -140,6 +161,90 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 		return nil, err
 	}
 	return r, nil
+}
+
+// restored takes note of an entry that is in place now. A link can have stood
+// there before, put by an earlier recovery that was stopped.
+func (r *recoveryLinks) restored(f manifestFile, dest string) {
+	if r == nil {
+		return
+	}
+	if f.Kind == "symlink" {
+		if !linkOpensFolder(dest) {
+			r.fileLinks = append(r.fileLinks, recordedLink{dest: dest, target: f.LinkTarget})
+		}
+		return
+	}
+	if _, ok := r.linkNames[strings.ToLower(filepath.Base(dest))]; ok {
+		place, ok := r.realPlace(dest)
+		if !ok {
+			return
+		}
+		if first, taken := r.kept[place]; !taken {
+			r.kept[place] = dest
+		} else if first != dest && !slices.Contains(r.keptToo[place], dest) {
+			r.keptToo[place] = append(r.keptToo[place], dest)
+		}
+	}
+}
+
+// restoredAt reports whether something this recovery restored, perhaps under
+// another name, stands at dest.
+func (r *recoveryLinks) restoredAt(dest string) (os.FileInfo, bool) {
+	if len(r.kept) == 0 {
+		return nil, false
+	}
+	place, ok := r.realPlace(dest)
+	if !ok {
+		return nil, false
+	}
+	first, ok := r.kept[place]
+	if !ok {
+		return nil, false
+	}
+	a, err := os.Lstat(dest)
+	if err != nil || a.Mode()&os.ModeSymlink != 0 {
+		return nil, false
+	}
+	for _, name := range append([]string{first}, r.keptToo[place]...) {
+		if b, err := os.Lstat(name); err == nil && os.SameFile(a, b) {
+			return a, true
+		}
+	}
+	return nil, false
+}
+
+// realPlace is the hash of the place that dest names, a link at dest itself
+// not followed.
+func (r *recoveryLinks) realPlace(dest string) (uint64, bool) {
+	dest = filepath.Clean(dest)
+	if parent := filepath.Dir(dest); parent != r.lastParent || r.lastFolder == "" {
+		folder, err := follow(parent, nil)
+		if err != nil {
+			return 0, false
+		}
+		r.lastParent, r.lastFolder = parent, folder
+	}
+	return maphash.String(r.seed, r.key(longNames(filepath.Join(r.lastFolder, filepath.Base(dest))))), true
+}
+
+// keepsContent reports whether the link f gives way to what this recovery
+// restored at its place under another name.
+func (r *recoveryLinks) keepsContent(f manifestFile) bool {
+	e, rt, ok := r.place(f)
+	if !ok {
+		return false
+	}
+	info, restored := r.restoredAt(rt.path)
+	if !restored {
+		return false
+	}
+	kind := linkcontent.File
+	if info.IsDir() {
+		kind = linkcontent.Folder
+	}
+	_ = r.found.GiveWay(e.Group, e.Path, kind) // The index is in memory: no error.
+	return true
 }
 
 // samePlace is linkcontent.Links.Same for the link r.asked describes. It is
@@ -303,6 +408,9 @@ func (r *recoveryLinks) notes() []string {
 			}})
 		})
 	})
+	if r.createdFolders.Count > 0 {
+		notes = append(notes, fmt.Sprintf("%d folder(s) that links lead to did not exist and were created: %s. If a volume belongs there, mount it and run the recovery again", r.createdFolders.Count, r.createdFolders))
+	}
 	return notes
 }
 

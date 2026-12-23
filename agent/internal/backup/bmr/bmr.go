@@ -288,6 +288,7 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	// partial, like a failed file.
 	junctionResult := junctions.install(ctx)
 	junctionPassRan = true
+	links.openFolders()
 	result.FilesRestored += junctionResult.restored
 	result.FailedFiles += junctionResult.failed
 	result.Warnings = append(result.Warnings, junctionResult.warnings...)
@@ -1320,6 +1321,7 @@ func restoreFiles(
 				continue
 			}
 			consecutiveFailures = 0
+			links.restored(file, targetPath)
 			filesRestored++
 			continue
 		}
@@ -1385,6 +1387,7 @@ func restoreFiles(
 				return filesRestored, bytesRestored, warnings, failedFiles, nil
 			}
 			noteReplacedLink()
+			links.restored(file, targetPath)
 			filesRestored++
 			bytesRestored += file.Size
 			continue
@@ -1443,6 +1446,7 @@ func restoreFiles(
 
 		applyRestoredFileMetadata(targetPath, origPath, file, addFidelityFailure)
 		noteReplacedLink()
+		links.restored(file, targetPath)
 
 		filesRestored++
 		bytesRestored += file.Size

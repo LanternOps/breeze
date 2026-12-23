@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
+	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
 )
 
 // carrier is a link that a recovery in place restores before the content
@@ -41,9 +43,9 @@ const (
 	gaveWay                 // the content goes into an ordinary folder
 )
 
-// entries yields the files to recover, without the links left out. A link
-// that only the target volume can decide about comes last, when its content
-// is in place.
+// entries yields the files to recover, without the links left out. The links
+// that carry nothing come last: the content is in place then, so nothing of
+// it is removed for a link, and most links find the folder they lead to.
 func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 	return func(yield func(manifestFile) bool) {
 		if r == nil {
@@ -54,20 +56,13 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 			}
 			return
 		}
-		var undecided []int
+		var last []int
 		offer := func(i int) bool {
-			f := files[i]
-			if f.Kind == "symlink" {
-				certain, possible := r.lookup(f)
-				if possible {
-					undecided = append(undecided, i)
-					return true
-				}
-				if certain && r.leftOut(f) {
-					return true
-				}
+			if files[i].Kind == "symlink" {
+				last = append(last, i)
+				return true
 			}
-			return yield(f)
+			return yield(files[i])
 		}
 		// byLayer holds the entries below carriers, and links the carriers,
 		// by how many carriers stand above them.
@@ -113,9 +108,12 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 				}
 			}
 		}
-		for _, i := range undecided {
-			if r.leftOut(files[i]) {
-				r.leftOutFiles++
+		for _, i := range last {
+			certain, _ := r.lookup(files[i])
+			if r.leftOut(files[i]) || r.keepsContent(files[i]) {
+				if !certain { // Counted from the start.
+					r.leftOutFiles++
+				}
 				continue
 			}
 			if !yield(files[i]) {
@@ -168,7 +166,7 @@ func (r *recoveryLinks) raise(layer int) (last bool) {
 		case n < layer:
 		case r.refused(c.dest):
 			c.state = carries // The link and its content are refused in their turn.
-		case c.create() != nil:
+		case r.create(&c.recordedLink) != nil:
 			r.giveWay(c)
 		case !c.meetsContent():
 			c.state = carries // Another name on this volume.
@@ -222,7 +220,11 @@ func (r *recoveryLinks) refused(dest string) bool {
 // folder, never over a folder with content. A link that is there already is
 // not touched. The backup holds content behind the link, so it leads to a
 // folder, also when that is missing now.
-func (l *recordedLink) create() error {
+func (r *recoveryLinks) create(l *recordedLink) error {
+	if _, restored := r.restoredAt(l.dest); restored {
+		return errors.New("something this recovery restored stands there")
+	}
+	defer func() { r.lastFolder = "" }() // Paths can lead elsewhere now.
 	info, err := os.Lstat(l.dest)
 	if err == nil && l.stands(info) {
 		return nil
@@ -267,7 +269,7 @@ func (c *carrier) meetsContent() bool {
 // refuse the content.
 func (r *recoveryLinks) giveWay(c *carrier) {
 	c.state = gaveWay
-	_ = r.found.GiveWay(c.Group, c.Path) // The index is in memory: no error.
+	_ = r.found.GiveWay(c.Group, c.Path, linkcontent.Folder) // The index is in memory: no error.
 	if info, err := os.Lstat(c.dest); err == nil && isLink(c.dest, info) {
 		// If it cannot be removed, the content is refused or fails there.
 		_ = os.Remove(c.dest)
@@ -297,6 +299,7 @@ func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
 		if info, err = statFn(place); err != nil {
 			return false
 		}
+		r.createdFolders.Add(place)
 	}
 	if !info.IsDir() {
 		c.never = true
@@ -308,19 +311,44 @@ func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
 // remake creates a symlink of the machine anew that leads to a folder but is
 // a link to a file: Windows fixes the kind at its creation. The old one stays
 // until the new one is there.
-func (c *carrier) remake() error {
-	aside, err := integrity.StagingPath(filepath.Dir(c.dest))
+func (l *recordedLink) remake() error {
+	aside, err := integrity.StagingPath(filepath.Dir(l.dest))
 	if err != nil {
 		return err
 	}
-	if err := linkToFolder(c.target, aside); err != nil {
+	if err := linkToFolder(l.target, aside); err != nil {
 		return err
 	}
-	if err := os.Remove(c.dest); err != nil {
+	if err := os.Remove(l.dest); err != nil {
 		_ = os.Remove(aside)
 		return err
 	}
-	return os.Rename(aside, c.dest)
+	if err := os.Rename(aside, l.dest); err != nil {
+		_ = os.Remove(aside)
+		return linkToFolder(l.target, l.dest)
+	}
+	return nil
+}
+
+// openFolders makes the links of this recovery anew that were created as
+// links to a file, but lead to a folder that came back only after them. Call
+// it when the junctions are in place too.
+func (r *recoveryLinks) openFolders() {
+	if r == nil {
+		return
+	}
+	for i := range r.fileLinks {
+		l := &r.fileLinks[i]
+		if place, err := follow(l.dest, nil); err != nil {
+			continue
+		} else if info, err := statFn(place); err != nil || !info.IsDir() {
+			continue
+		}
+		if err := l.remake(); err != nil {
+			slog.Warn("bmr: a link to a folder could not be made anew", "link", l.dest, "error", err.Error())
+		}
+	}
+	r.fileLinks = nil
 }
 
 // linkToFolder creates a symlink that leads to a folder. Windows has two
@@ -357,7 +385,7 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 	}
 	err := mkdirAllFn(filepath.Dir(place), 0o750)
 	if err == nil {
-		err = l.create()
+		err = r.create(l)
 	}
 	if err != nil {
 		if info, statErr := os.Lstat(place); statErr == nil && !isLink(place, info) {
