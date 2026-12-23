@@ -110,6 +110,12 @@ type optionalIdleCatchUp interface {
 	CatchUpIdle() ([]byte, error)
 }
 
+// optionalQualityRefresh is implemented by encoder backends that may encode
+// their last picture again on a static screen to refine it (qualityRefresh).
+type optionalQualityRefresh interface {
+	RefreshesQuality() bool
+}
+
 // optionalOldPictures is implemented by encoder backends that can give out a
 // picture older than the one they are given: they keep their last frame to
 // encode it again, or return each frame with a later one. DropOldPictures
@@ -405,13 +411,13 @@ func (v *VideoEncoder) CatchUpIdle() ([]byte, error) {
 	return nil, nil
 }
 
-// RefreshesQuality reports whether the backend itself encodes the last picture
-// again on a static screen (see qualityRefresh), through CatchUpIdle.
+// RefreshesQuality reports whether the backend itself refines the last picture
+// on a static screen, through CatchUpIdle.
 func (v *VideoEncoder) RefreshesQuality() bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	_, ok := v.backend.(optionalIdleCatchUp)
-	return ok
+	r, ok := v.backend.(optionalQualityRefresh)
+	return ok && r.RefreshesQuality()
 }
 
 // DropOldPictures makes sure that no picture given to the encoder so far comes

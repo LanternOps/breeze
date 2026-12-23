@@ -262,6 +262,14 @@ func (m *mftEncoder) CatchUpIdle() ([]byte, error) {
 	return out, err
 }
 
+// RefreshesQuality implements optionalQualityRefresh: only the synchronous
+// software MFT refines its last picture (see CatchUpIdle).
+func (m *mftEncoder) RefreshesQuality() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.isHW && !m.asyncMode
+}
+
 // resubmitRetainedLocked feeds the retained frame to the synchronous MFT
 // again and returns what it produced. Caller holds m.mu.
 func (m *mftEncoder) resubmitRetainedLocked() ([]byte, error) {

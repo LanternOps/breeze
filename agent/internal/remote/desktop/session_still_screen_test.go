@@ -59,7 +59,7 @@ func TestStillScreenStaysQuietUnderIdlePLIs(t *testing.T) {
 					r.pli(&l)
 					time.Sleep(idlePLI)
 					// The viewer's timer starts again with each frame it gets.
-					for quiet := time.Duration(0); quiet < idlePLI && tc.bitrate >= refineMinBitrate; {
+					for quiet := time.Duration(0); quiet < idlePLI && tc.bitrate >= refineMinBitrate && time.Since(from) < 10*time.Minute; {
 						quiet = time.Since(time.Unix(0, r.s.lastSampleNanos.Load()))
 						time.Sleep(max(idlePLI-quiet, 0))
 					}
@@ -204,6 +204,8 @@ type switchingScreen struct {
 	// shows picture 5, starts over and has no frame.
 	inCapture atomic.Bool
 	onLost    func()
+	// deliver: that capture has the first frame of the new desktop.
+	deliver bool
 }
 
 func (c *switchingScreen) ConsumeDesktopSwitch() bool { return c.switched.Swap(false) }
@@ -212,10 +214,10 @@ func (c *switchingScreen) lost() bool {
 	if !c.inCapture.Swap(false) {
 		return false
 	}
-	c.set(func() { c.px, c.dirty = 5, false })
+	c.set(func() { c.px, c.dirty = 5, c.deliver })
 	c.switched.Store(true)
 	c.onLost()
-	return true
+	return !c.deliver
 }
 func (c *switchingScreen) Capture() (*image.RGBA, error) {
 	if c.lost() {
@@ -240,7 +242,8 @@ func (switchingGPU) GetD3D11Context() uintptr { return 1 }
 // software Media Foundation encoder.
 type refeedH264 struct {
 	*fakeH264
-	left atomic.Int32
+	left      atomic.Int32
+	noRefresh bool
 }
 
 func (e *refeedH264) CatchUpIdle() ([]byte, error) {
@@ -253,6 +256,8 @@ func (e *refeedH264) CatchUpIdle() ([]byte, error) {
 	e.left.Add(-1)
 	return e.encode(px)
 }
+
+func (e *refeedH264) RefreshesQuality() bool { return !e.noRefresh }
 
 func (e *fakeH264) DropOldPictures() {
 	e.mu.Lock()
@@ -282,6 +287,9 @@ func TestNoPictureOfTheDesktopThatWasLeft(t *testing.T) {
 	for kind, wrap := range switchingKinds {
 		for name, change := range map[string]func(c *switchingScreen, ordinary *atomic.Bool){
 			"the capture finds the change": func(c *switchingScreen, _ *atomic.Bool) { c.inCapture.Store(true) },
+			"the capture finds the change and has a frame": func(c *switchingScreen, _ *atomic.Bool) {
+				c.inCapture.Store(true)
+			},
 			"the desktop has no name": func(c *switchingScreen, ordinary *atomic.Bool) {
 				ordinary.Store(false)
 				c.set(func() { c.px, c.dirty = 5, false })
@@ -302,6 +310,12 @@ func TestNoPictureOfTheDesktopThatWasLeft(t *testing.T) {
 						r.setEnc(func(e *fakeH264) { e.gpu = r.kind.gpu })
 						r.start()
 						r.screen.set(func() { r.screen.noRepaint = !repaint })
+						if sw.deliver = strings.Contains(name, "has a frame"); sw.deliver {
+							r.setEnc(func(e *fakeH264) { e.hold = 1 })
+							r.screen.draw(1) // stays inside the encoder
+							time.Sleep(100 * ms)
+							r.sink.take()
+						}
 						r.request()
 						sw.onLost = func() { refeed.left.Store(31) }
 						change(sw, &ordinary)
@@ -382,9 +396,13 @@ func TestAnswersFitTheLine(t *testing.T) {
 // encoder keeps, nor what is still inside it, nor a capture that is under way.
 func TestNoPictureOfTheOldMonitor(t *testing.T) {
 	for name, tune := range map[string]func(r *freshRig, e *refeedH264){
-		"kept by the encoder":   func(_ *freshRig, e *refeedH264) { e.left.Store(31) },
-		"inside the encoder":    func(r *freshRig, _ *refeedH264) { r.setEnc(func(e *fakeH264) { e.hold = 1 }); r.request() },
-		"captured meanwhile":    func(r *freshRig, _ *refeedH264) { r.screen.set(func() { r.screen.slow = 40 * ms }); r.request() },
+		"kept by the encoder": func(_ *freshRig, e *refeedH264) { e.left.Store(31) },
+		"inside the encoder":  func(r *freshRig, _ *refeedH264) { r.setEnc(func(e *fakeH264) { e.hold = 1 }); r.request() },
+		"captured meanwhile": func(r *freshRig, _ *refeedH264) {
+			r.screen.set(func() { r.screen.slow = 40 * ms })
+			r.screen.draw(1)
+			r.request()
+		},
 		"one more, repeatedly":  func(r *freshRig, e *refeedH264) { e.left.Store(31); r.request() },
 		"cached encoded sample": func(r *freshRig, _ *refeedH264) {},
 	} {
@@ -435,15 +453,17 @@ func TestAnswerIsRefined(t *testing.T) {
 	for name, tc := range map[string]struct {
 		bitrate int
 		refeed  bool
+		none    bool // it only pushes held frames out, like the hardware MFT
 		want    int
 	}{
-		"2.5 Mbit/s": {2_500_000, false, 30}, "1 Mbit/s": {1_000_000, false, 30},
-		"below 1 Mbit/s": {999_999, false, 0}, "encoder with its own": {2_500_000, true, 0},
+		"2.5 Mbit/s": {2_500_000, false, false, 30}, "1 Mbit/s": {1_000_000, false, false, 30},
+		"below 1 Mbit/s": {999_999, false, false, 0}, "encoder with its own": {2_500_000, true, false, 0},
+		"encoder that only catches up": {2_500_000, true, true, 30},
 	} {
 		t.Run(name, func(t *testing.T) {
 			eachLoop(t, func(t *testing.T, r *freshRig) {
 				if tc.refeed {
-					r.useRefeed()
+					r.useRefeed().noRefresh = tc.none
 				}
 				r.bitrate(tc.bitrate)
 				r.start()
@@ -488,7 +508,7 @@ func TestRefinementStops(t *testing.T) {
 			r.s.requestFreshFrame(time.Now().Add(time.Second))
 		}, func(got []sentFrame) bool { return len(got) == 31 && got[0].key }},
 		"on a monitor switch": {func(r *freshRig) { r.switchTo(r.kind, 2, 16, 16) },
-			func(got []sentFrame) bool { return pictures(got, 1) == 0 && got[0].key }},
+			func(got []sentFrame) bool { return len(got) > 0 && pictures(got, 1) == 0 && got[0].key }},
 		"on a slower line": {func(r *freshRig) { r.bitrate(500_000) },
 			func(got []sentFrame) bool { return len(got) == 0 }},
 		"when the session is over": {func(r *freshRig) { close(r.s.done); <-r.loop },

@@ -210,7 +210,9 @@ func (e *amfEncoder) AdvanceStallDetection() {
 	defer e.mu.Unlock()
 	// Called from the capture loop during idle periods. If we have pending
 	// nil outputs, check whether we should attempt recovery now.
-	if e.consecutiveNilOutputs >= amfStallThreshold {
+	// Without an encoder component (before the first frame, or after
+	// DropOldPictures) there is nothing to recover.
+	if e.inited && e.consecutiveNilOutputs >= amfStallThreshold {
 		e.attemptStallRecovery()
 	}
 }

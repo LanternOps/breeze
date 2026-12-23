@@ -536,10 +536,9 @@ func (s *Session) noteFreshFrameWritten(h264Data []byte) {
 	}
 }
 
-// keepsDesktop runs when a capture brought no frame, before anything taken
-// earlier is sent again. The capture may just have found that another desktop is
-// on the screen; the switch is then handled first, which drops what is left of
-// the old one. It reports false when that replaced the encoder, and the
+// keepsDesktop runs after each capture, before anything is encoded or sent. The
+// capture may just have found that another desktop is on the screen; the switch
+// is then handled first, which drops what is left of the old one. It reports false when that replaced the encoder, and the
 // iteration has to end. Capture goroutine only.
 func (s *Session) keepsDesktop(enc *VideoEncoder) bool {
 	s.handleDesktopSwitch()
@@ -1298,14 +1297,13 @@ func (s *Session) captureAndSendFrame(frameDuration time.Duration) {
 		return
 	}
 	delivered := img != nil
-	if !delivered {
-		if !s.keepsDesktop(enc) {
-			s.metrics.RecordSkip()
-			return
-		}
-		if fresh {
-			img = s.unchangedPicture(cap)
-		}
+	if !s.keepsDesktop(enc) {
+		captureImagePool.Put(img)
+		s.metrics.RecordSkip()
+		return
+	}
+	if !delivered && fresh {
+		img = s.unchangedPicture(cap)
 	}
 	if img == nil {
 		// DXGI: no new frame available (AccumulatedFrames==0)
@@ -1556,11 +1554,14 @@ func (s *Session) captureAndSendFrameGPU(tp TextureProvider, frameDuration time.
 		slog.Warn("GPU capture error", "session", s.id, "error", err.Error())
 		return false, true, false
 	}
+	if texture != 0 {
+		defer tp.ReleaseTexture()
+	}
+	if !s.keepsDesktop(enc) {
+		s.metrics.RecordSkip()
+		return true, false, false
+	}
 	if texture == 0 {
-		if !s.keepsDesktop(enc) {
-			s.metrics.RecordSkip()
-			return true, false, false
-		}
 		// A frame pushed out by the idle catch-up is still an idle iteration
 		// (sent=false), so it does not reset the loop's idle tracking.
 		if !s.catchUpIdleEncoder(enc, frameDuration) {
@@ -1575,7 +1576,6 @@ func (s *Session) captureAndSendFrameGPU(tp TextureProvider, frameDuration time.
 		s.metrics.RecordSkip()
 		return true, false, false
 	}
-	defer tp.ReleaseTexture()
 	s.metrics.RecordCapture(time.Since(t0))
 	if !s.fresh.fromRepaint(time.Now()) {
 		s.noteScreenChanged()
