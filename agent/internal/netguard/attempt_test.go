@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -476,6 +477,30 @@ func dnsAnswers(t *testing.T, code dnsmessage.RCode, silent bool) (netip.AddrPor
 		}
 	}()
 	return conn.LocalAddr().(*net.UDPAddr).AddrPort(), questions
+}
+
+// What Go gives an exchange depends on the system's settings; the limit does not.
+func TestLookupResolver_ASilentServerGetsALimitedTime(t *testing.T) {
+	silent, _ := dnsAnswers(t, dnsmessage.RCodeSuccess, true)
+	for _, servers := range [][]netip.AddrPort{{silent, silent}, {silent}} {
+		conn, err := loopbackBinding(t).LookupResolver(t.Context(), servers).Dial(t.Context(), "udp", "203.0.113.20:53")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		end := time.Now().Add(serverTime + time.Second)
+		_ = conn.SetDeadline(end)
+		if _, err := conn.Write([]byte("question")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = conn.Read(make([]byte, 512)); !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatal(err)
+		}
+		// The only one there is keeps all the time.
+		if early := time.Until(end) > time.Second/2; early != (len(servers) > 1) {
+			t.Fatal(len(servers), time.Until(end))
+		}
+	}
 }
 
 // A server that fails is left for the next one, by both questions of a lookup.
