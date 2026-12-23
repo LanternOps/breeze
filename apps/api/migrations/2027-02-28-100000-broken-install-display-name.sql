@@ -47,7 +47,8 @@ BEGIN
                   FROM public.device_patches dp
                  WHERE dp.device_id = r.device_id
                    AND dp.org_id = r.org_id
-                   AND lower(dp.reported_package_id) = lower(r.package_id)
+                   -- The agent reports the id provider-prefixed (winget:Zoom.Zoom); the record holds the bare id.
+                   AND lower(dp.reported_package_id) IN (lower(r.package_id), 'winget:' || lower(r.package_id))
                    AND NULLIF(btrim(dp.reported_title), '') IS NOT NULL
                  ORDER BY dp.updated_at DESC NULLS LAST
                  LIMIT 1)

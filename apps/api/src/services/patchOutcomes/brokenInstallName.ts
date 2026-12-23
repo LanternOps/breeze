@@ -14,7 +14,9 @@ import { sql, type SQL } from 'drizzle-orm';
  *  2. the curated catalog's name for the package id (case-insensitive, as the open-record key);
  *  3. this device's own reported title for that patch;
  *  4. this device's own reported title for the package id (its latest row), for an install whose
- *     patch id names no row the device reported.
+ *     patch id names no row the device reported. The agent reports the id provider-prefixed
+ *     (`winget:Zoom.Zoom`, agent/internal/patching/manager.go `formatPatchID`) and it is stored as
+ *     reported, while the record holds the bare id, so both forms match.
  *
  * The catalog is global, curated by Breeze. The device rows are pinned to the device and to its
  * organization, and run under the caller's row security. It never reads `patches.title`: for a
@@ -52,7 +54,7 @@ export function brokenInstallDisplayNameSql(input: {
        FROM device_patches dp
       WHERE dp.device_id = ${deviceId}::uuid
         AND dp.org_id = ${orgId}::uuid
-        AND lower(dp.reported_package_id) = lower(${packageId})
+        AND lower(dp.reported_package_id) IN (lower(${packageId}), 'winget:' || lower(${packageId}))
         AND ${named(sql`dp.reported_title`)} IS NOT NULL
       ORDER BY dp.updated_at DESC NULLS LAST
       LIMIT 1)

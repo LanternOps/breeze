@@ -127,7 +127,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
               <div className="flex items-start gap-3">
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
                 <div className="min-w-0 flex-1 space-y-1">
-                  <p className="text-sm font-medium">
+                  <p className="break-words text-sm font-medium">
                     {record.fromVersion
                       ? t('brokenInstall.title', { name, failedVersion: record.failedVersion ?? '?', fromVersion: record.fromVersion })
                       : t('brokenInstall.titleNoPrevious', { name, failedVersion: record.failedVersion ?? '?' })}

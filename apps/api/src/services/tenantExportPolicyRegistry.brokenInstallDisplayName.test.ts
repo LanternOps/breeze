@@ -37,5 +37,7 @@ describe('device_broken_installs.display_name', () => {
     expect(migration).toContain('found.name IS NOT NULL');
     // Never the shared patch title (another tenant's report for an uncurated package).
     expect(migration).not.toMatch(/\bp\.title\b/);
+    // The device's reported package id carries the agent's provider prefix (`winget:Zoom.Zoom`).
+    expect(migration).toMatch(/lower\(dp\.reported_package_id\) IN \(lower\(r\.package_id\), 'winget:' \|\| lower\(r\.package_id\)\)/);
   });
 });

@@ -273,7 +273,8 @@ describe('broken install display name (#14618 item 3)', () => {
     const ctx = await seed();
     const pkg = freshPackage();
     const scanned = await sharedPatch(pkg, 'Shared title');
-    await ownPatchRow(ctx, scanned, { title: 'Acme Tool From Scan', packageId: pkg.toLowerCase() });
+    // As the agent reports it: provider-prefixed (formatPatchID), and in another case than the record.
+    await ownPatchRow(ctx, scanned, { title: 'Acme Tool From Scan', packageId: `winget:${pkg.toLowerCase()}` });
     await reportMissing(ctx, pkg, randomUUID());
     expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Tool From Scan']);
   });
@@ -283,7 +284,7 @@ describe('broken install display name (#14618 item 3)', () => {
     const other = await seed();
     const pkg = freshPackage();
     const patchId = await sharedPatch(pkg, 'Title From Another Tenant');
-    await ownPatchRow(other, patchId, { title: 'Other Org Name', packageId: pkg });
+    await ownPatchRow(other, patchId, { title: 'Other Org Name', packageId: `winget:${pkg}` });
     // This device has a row for the patch, but its scan reported no title.
     await ownPatchRow(ctx, patchId, { title: null });
     await reportMissing(ctx, pkg, patchId);
@@ -326,5 +327,18 @@ describe('broken install display name (#14618 item 3)', () => {
     expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Tool']);
     await replayMigration(DISPLAY_NAME_MIGRATION);
     expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Tool']);
+  });
+
+  runDb('the migration matches the device\'s provider-prefixed package id, as the agent reports it', async () => {
+    const ctx = await seed();
+    const pkg = freshPackage();
+    // The device's row is for another patch, so only the package-id step can name the record.
+    const scanned = await sharedPatch(pkg, 'Shared title');
+    await ownPatchRow(ctx, scanned, { title: 'Acme Tool From Scan', packageId: `winget:${pkg}` });
+    await reportMissing(ctx, pkg, randomUUID());
+    await getTestDb().update(deviceBrokenInstalls).set({ displayName: null }).where(eq(deviceBrokenInstalls.deviceId, ctx.deviceId));
+
+    await replayMigration(DISPLAY_NAME_MIGRATION);
+    expect(await displayNameOf(ctx.deviceId)).toEqual(['Acme Tool From Scan']);
   });
 });
