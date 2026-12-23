@@ -18,6 +18,7 @@ import { fetchWithAuth } from '../../stores/auth';
 // page load dropped their remote session.
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 // The viewer itself pulls in noVNC; this suite is about the mint effect only.

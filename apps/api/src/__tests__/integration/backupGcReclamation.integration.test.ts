@@ -1321,3 +1321,22 @@ runDb.each(['superseded', 'protected'])('a held predecessor outlives the %s base
   expect((await cleanupExpiredSnapshots(key.orgId)).deleted).toBe(1);
   expect(await remaining()).toEqual(['later']);
 });
+
+runDb('leaves a manifest written before the claiming job unadopted', async () => {
+  const dir = await newDestinationDir();
+  const snapshotId = randomUUID();
+  const {job, orgId, configId} = await withSystemDbAccessContext(async () => {
+    const {orgId, deviceId, configId, identity} = await seedOrgDeviceConfig(randomUUID(), dir);
+    const [job] = await db.insert(backupJobs).values({
+      orgId, deviceId, configId, storageIdentity: identity, snapshotId, status: 'failed', createdAt: new Date(),
+    }).returning();
+    return {job: job!, orgId, configId};
+  });
+  await writeAged(dir, `snapshots/${snapshotId}/manifest.json`, 2 * 3600_000, JSON.stringify({id: snapshotId, files: []}));
+  const result = await reconcileOrphanedBackupSnapshots({orgId, configId, runInDbContext: withSystemDbAccessContext});
+  expect(result.candidates).toMatchObject([{snapshotId, adopted: false, skipReason: 'no-matching-job'}]);
+  await withSystemDbAccessContext(async () => {
+    expect(await db.select().from(backupJobs).where(eq(backupJobs.id, job.id))).toEqual([job]);
+    expect(await db.select().from(backupSnapshots).where(eq(backupSnapshots.jobId, job.id))).toEqual([]);
+  });
+});

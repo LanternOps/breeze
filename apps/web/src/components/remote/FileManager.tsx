@@ -33,18 +33,20 @@ import { cn, leftPxClass, topPxClass, widthPercentClass } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo as navigateToPage } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
-import { buildBreadcrumbs, getParentPath, getPathRoot, isPathRoot, isWindowsPath, joinRemotePath } from './filePathUtils';
+import { showToast } from '../shared/Toast';
+import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isInsideRemoteFolder, wouldReplaceParent,
+  isSameRemoteFolder, isWindowsPath, joinRemotePath, nameComparer, surelyOneName } from './filePathUtils';
 import {
-  copyFiles,
-  moveFiles,
-  deleteFiles,
+  isUnverifiedWrite,
   uploadFile,
   summarizeBulkResults,
   UnverifiedOperationError,
+  type FileOpResult,
 } from './fileOperations';
 import FolderPickerDialog from './FolderPickerDialog';
 import DeleteConfirmDialog from './DeleteConfirmDialog';
 import NewFolderDialog from './NewFolderDialog';
+import ReplaceNamesDialog from './ReplaceNamesDialog';
 import TrashView from './TrashView';
 import FileActivityPanel from './FileActivityPanel';
 import type { FileActivity } from './FileActivityPanel';
@@ -116,6 +118,16 @@ const AGENT_REASON_CODES: ReadonlySet<string> = new Set([
   ERROR_CODES.AGENT_COMMAND_REJECTED,
   ERROR_CODES.AGENT_EXECUTION_FAILED,
 ]);
+
+/** The device may have done the work, and nobody can say: see `isUnverifiedWrite`. */
+const outcomeUnknown = (err: unknown): err is ActionError =>
+  err instanceof ActionError && isUnverifiedWrite(err.status, err.body);
+
+/** The most entries the agent lists. A copy or a move needs all names of its target. */
+const FULL_LISTING_LIMIT = 5000;
+
+/** A Finder alias that leads to a folder is listed as one, and is a file. */
+const isRealFolder = (entry: FileEntry) => entry.type === 'directory' && !entry.isAlias;
 
 function isUnverifiedBody(body: unknown): boolean {
   return typeof body === 'object' && body !== null
@@ -197,6 +209,8 @@ export default function FileManager({
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [directoryLoad, setDirectoryLoad] = useState<'navigate' | 'refresh' | null>(null);
   const loading = directoryLoad !== null;
+  // The folder holds more than the device listed.
+  const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState<{ message: string; path: string } | null>(null);
   const canWriteToCurrentFolder = !loading && error === null && pathInputValue === currentPath;
   const isWindows = osType ? osType.toLowerCase() === 'windows' : isWindowsPath(initialPath);
@@ -205,6 +219,10 @@ export default function FileManager({
   const [isDragging, setIsDragging] = useState(false);
   const [sortBy, setSortBy] = useState<'name' | 'size' | 'modified'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  /** A copy or a move that waits for an answer: `taken` are the items whose name exists in the folder. */
+  const [replaceQuestion, setReplaceQuestion] = useState<{
+    action: 'copy' | 'move' | 'upload'; folder: string; names: string[]; answer: (choice: 'replace' | 'skip') => void;
+  } | null>(null);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [folderPickerMode, setFolderPickerMode] = useState<'copy' | 'move'>('copy');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -213,6 +231,8 @@ export default function FileManager({
   const [showTrash, setShowTrash] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
   const [operationLoading, setOperationLoading] = useState(false);
+  // One target is read, and one question asked, at a time.
+  const canUpload = canWriteToCurrentFolder && !operationLoading;
   const [activities, setActivities] = useState<FileActivity[]>([]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entry: FileEntry } | null>(null);
   const [drives, setDrives] = useState<DriveInfo[]>([]);
@@ -249,6 +269,24 @@ export default function FileManager({
   }, []);
 
   // Fetch directory contents
+  // Why the device did not list a folder.
+  const listingError = async (response: Response): Promise<Error> => {
+    const json = await response.json().catch(() => ({ error: t('fileManager.errors.loadDirectory') }));
+    // The API rides a stable `code` (e.g. DEVICE_OFFLINE, DEVICE_UNREACHABLE
+    // — shared ERROR_CODES, #6317) alongside an English `error` string.
+    // Prefer the localized copy for the code when one exists; fall back to
+    // the server's English string, then the generic fallback.
+    // An agent-side failure keeps the agent's own reason (a folder that
+    // does not exist, a denied path) the same way the mutations do: the
+    // code's translation says the agent could not be reached (#12800).
+    const code: unknown = json?.code;
+    const reason = typeof code === 'string' ? agentReason(code, '', json) : undefined;
+    const translated = typeof code === 'string' && i18n.exists(`errors:${code}`)
+      ? i18n.t(/* i18n-dynamic */ `errors:${code}`)
+      : undefined;
+    return new Error(reason || translated || json.error || t('fileManager.errors.loadDirectory'));
+  };
+
   const fetchDirectory = useCallback(async (path: string, mode: 'navigate' | 'refresh' = 'navigate') => {
     const directory = displayedDirectory.current;
     // A completed write may have started in a folder the user has since left.
@@ -259,28 +297,13 @@ export default function FileManager({
     clearSelection();
 
     try {
-      const params = new URLSearchParams({ path });
-      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${params}`);
-      if (!response.ok) {
-        const json = await response.json().catch(() => ({ error: t('fileManager.errors.loadDirectory') }));
-        // The API rides a stable `code` (e.g. DEVICE_OFFLINE, DEVICE_UNREACHABLE
-        // — shared ERROR_CODES, #6317) alongside an English `error` string.
-        // Prefer the localized copy for the code when one exists; fall back to
-        // the server's English string, then the generic fallback.
-        // An agent-side failure keeps the agent's own reason (a folder that
-        // does not exist, a denied path) the same way the mutations do: the
-        // code's translation says the agent could not be reached (#12800).
-        const code: unknown = json?.code;
-        const reason = typeof code === 'string' ? agentReason(code, '', json) : undefined;
-        const translated = typeof code === 'string' && i18n.exists(`errors:${code}`)
-          ? i18n.t(/* i18n-dynamic */ `errors:${code}`)
-          : undefined;
-        throw new Error(reason || translated || json.error || t('fileManager.errors.loadDirectory'));
-      }
+      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${new URLSearchParams({ path })}`);
+      if (!response.ok) throw await listingError(response);
       const json = await response.json();
       if (requestId !== directoryRequestId.current) return;
       const entriesData = Array.isArray(json.data) ? json.data : [];
       setEntries(entriesData);
+      setTruncated(json.truncated === true);
       clearSelection();
       // Prefer the path the agent actually listed: navigating into a macOS
       // Finder alias lands on the alias's target, and uploads/breadcrumbs must
@@ -297,6 +320,7 @@ export default function FileManager({
       onError?.(message);
       setError({ message, path });
       setEntries([]);
+      setTruncated(false);
       clearSelection();
     } finally {
       if (requestId === directoryRequestId.current) {
@@ -484,12 +508,14 @@ export default function FileManager({
     }
   }, [initiateDownload]);
 
-  // Handle file upload
-  const handleUpload = useCallback(async (files: FileList) => {
-    if (!canWriteToCurrentFolder) return;
+  // Files on their way, or waiting for it: the device does not list them yet.
+  const pendingUploads = useRef(new Map<string, { folder: string; name: string }>());
 
-    for (const file of Array.from(files)) {
-      const transferId = randomUuid();
+  // Writes files to the device. What exists under their names is replaced, so `sendTo` asks first.
+  const uploadFiles = useCallback(async (files: File[], folder: string) => {
+    const queue = files.map((file) => ({ file, transferId: randomUuid() }));
+    for (const { file, transferId } of queue) pendingUploads.current.set(transferId, { folder, name: file.name });
+    for (const { file, transferId } of queue) {
       const controller = new AbortController();
       transferControllersRef.current.set(transferId, controller);
 
@@ -531,7 +557,7 @@ export default function FileManager({
         ));
 
         // Upload file content to agent via system tools API
-        const remotePath = joinRemotePath(currentPath, file.name);
+        const remotePath = joinRemotePath(folder, file.name);
 
         // Large files transit API → DB → WS → agent → disk; allow up to 2 minutes.
         // The watchdog shares the transfer's controller so user cancel and
@@ -541,7 +567,7 @@ export default function FileManager({
           await uploadFile(
             deviceId,
             { path: remotePath, content, encoding: 'base64' },
-            { signal: controller.signal },
+            { signal: controller.signal, unknown: t('fileManager.errors.uploadUnknown') },
           );
         } finally {
           clearTimeout(uploadTimeout);
@@ -575,6 +601,7 @@ export default function FileManager({
               ? { ...item, status: 'unverified', error: timeoutMessage }
               : item
           ));
+          refreshDirectory(currentPath);
           continue;
         }
         const message = error instanceof Error ? error.message : t('fileManager.errors.upload');
@@ -583,32 +610,26 @@ export default function FileManager({
         setTransfers(prev => prev.map(t =>
           t.id === transferId ? { ...t, status, error: message } : t
         ));
+        // The device may have written it: show what is there now.
+        if (status === 'unverified') refreshDirectory(currentPath);
       } finally {
+        pendingUploads.current.delete(transferId);
         transferControllersRef.current.delete(transferId);
         cancelledTransfersRef.current.delete(transferId);
       }
     }
-  }, [deviceId, currentPath, refreshDirectory, canWriteToCurrentFolder]);
+  }, [deviceId, currentPath, refreshDirectory]);
 
   // Handle drag and drop
   const handleDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
-    if (canWriteToCurrentFolder) setIsDragging(true);
-  }, [canWriteToCurrentFolder]);
+    if (canUpload) setIsDragging(true);
+  }, [canUpload]);
 
   const handleDragLeave = useCallback((event: React.DragEvent) => {
     event.preventDefault();
     setIsDragging(false);
   }, []);
-
-  const handleDrop = useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    setIsDragging(false);
-
-    if (event.dataTransfer.files.length > 0) {
-      handleUpload(event.dataTransfer.files);
-    }
-  }, [handleUpload]);
 
   // Cancel an in-flight transfer. This aborts the browser-side request only:
   // there is no device-side cancellation on the single-shot file_read /
@@ -659,7 +680,7 @@ export default function FileManager({
   }, [selectedEntries, initiateDownload]);
 
   // Add activity log entry
-  const addActivity = useCallback((action: FileActivity['action'], paths: string[], result: FileActivity['result'], error?: string) => {
+  const addActivity = useCallback((action: FileActivity['action'], paths: string[], result: FileActivity['result'], error?: string, note?: string) => {
     setActivities(prev => [{
       id: randomUuid(),
       timestamp: new Date().toISOString(),
@@ -667,67 +688,231 @@ export default function FileManager({
       paths,
       result,
       error,
+      note,
     }, ...prev]);
   }, []);
 
-  // Handle copy to destination
-  const handleCopyTo = useCallback(async (destPath: string) => {
-    setShowFolderPicker(false);
+  // Copy, move and delete answer 200 with one result per item: a refused item is
+  // in the results, not in the status. What did not work is said in a toast and,
+  // item by item, in the Activity list, which opens for it.
+  const runBulk = useCallback(async (action: 'copy' | 'move' | 'delete', paths: string[], body: unknown) => {
+    const fallback = {
+      copy: t('fileManager.errors.copy'),
+      move: t('fileManager.errors.move'),
+      delete: t('fileManager.errors.delete'),
+    }[action];
     setOperationLoading(true);
-    const selectedPaths = dialogItems.map(item => item.path);
     try {
-      const items = selectedPaths.map(sourcePath => ({
-        sourcePath,
-        destPath: joinRemotePath(destPath, sourcePath.split('/').pop() || sourcePath.split('\\').pop() || 'file'),
-      }));
-      const response = await copyFiles(deviceId, items);
-      const { result, summary } = summarizeBulkResults(response.results);
-      addActivity('copy', selectedPaths, result, summary);
+      const { results } = await runAction<{ results: FileOpResult[] }>({
+        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/files/${action}`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+        errorFallback: fallback,
+        suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
+        friendly: agentReason,
+        parseSuccess: (data) => {
+          const parsed = data as { results?: unknown };
+          if (!Array.isArray(parsed?.results)) throw new Error('no results');
+          return { results: parsed.results as FileOpResult[] };
+        },
+      });
+      const { result } = summarizeBulkResults(results);
+      const withLinks = results.filter((item) => (item.skippedLinks ?? 0) > 0);
+      const linksLeftOut = (count: number) => t('fileManager.outcome.linksLeftOut', { links: formatNumber(count) });
+      const note = withLinks.map((item) =>
+        `${getPathBaseName(item.sourcePath ?? '')}: ${linksLeftOut(item.skippedLinks!)}`).join('\n') || undefined;
+      if (note) {
+        showToast({ type: 'warning', message: linksLeftOut(withLinks.reduce((sum, item) => sum + item.skippedLinks!, 0)) });
+        setShowActivity(true);
+      }
+      if (result === 'success') {
+        addActivity(action, paths, result, undefined, note);
+      } else {
+        const problems = results.filter((item) => item.status === 'failure' || item.unverified);
+        const counts = {
+          failed: formatNumber(problems.filter((item) => !item.unverified).length),
+          unverified: formatNumber(problems.filter((item) => item.unverified).length),
+          total: formatNumber(results.length),
+        };
+        const failed = {
+          copy: t('fileManager.outcome.copyFailed', counts),
+          move: t('fileManager.outcome.moveFailed', counts),
+          delete: t('fileManager.outcome.deleteFailed', counts),
+        }[action];
+        const unconfirmed = t('fileManager.outcome.unverified', counts);
+        const message = result === 'unverified'
+          ? unconfirmed
+          : problems.some((item) => item.unverified) ? `${failed} ${unconfirmed}` : failed;
+        const reasons = problems.map((item) =>
+          `${getPathBaseName(item.sourcePath ?? item.path ?? '')}: ${item.error ?? fallback}`);
+        showToast({ type: 'error', message, detail: reasons[0] });
+        addActivity(action, paths, result, reasons.join('\n'), note);
+        setShowActivity(true);
+      }
       refreshDirectory(currentPath);
     } catch (err) {
-      addActivity('copy', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.copy'));
+      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      if (outcomeUnknown(err)) {
+        const count = formatNumber(paths.length);
+        const message = t('fileManager.outcome.unverified', { unverified: count, total: count });
+        showToast({ type: 'error', message });
+        addActivity(action, paths, 'unverified', message);
+        setShowActivity(true);
+        refreshDirectory(currentPath);
+        return;
+      }
+      handleActionError(err, fallback);
+      addActivity(action, paths, 'failure', err instanceof ActionError ? err.message : fallback);
+      setShowActivity(true);
     } finally {
       setOperationLoading(false);
     }
-  }, [deviceId, dialogItems, currentPath, refreshDirectory, addActivity]);
+  }, [deviceId, currentPath, refreshDirectory, addActivity, t]);
 
-  // Handle move to destination
-  const handleMoveTo = useCallback(async (destPath: string) => {
-    setShowFolderPicker(false);
+  const intoFolder = (paths: string[], folder: string) => ({
+    items: paths.map((sourcePath) => ({ sourcePath, destPath: joinRemotePath(folder, getPathBaseName(sourcePath)) })),
+  });
+
+  /** Why the items cannot go to `folder`, or null: they are there already, or it lies in one of them. */
+  const targetProblem = (folder: string, paths: string[]): string | null => {
+    if (paths.some((path) => isInsideRemoteFolder(folder, path, osType))) return t('fileManager.errors.intoItself');
+    if (paths.some((path) => isSameRemoteFolder(getParentPath(path), folder, osType))) return t('fileManager.errors.sameFolder');
+    if (paths.some((path) => wouldReplaceParent(path, folder, osType))) return t('fileManager.errors.replacesParent');
+    return null;
+  };
+
+  /**
+   * Sends items to a folder of the device. The device replaces what it finds
+   * under the same name without a word, so the folder is read first and the
+   * names that exist there are asked about. What cannot be known is not sent.
+   */
+  const sendTo = async <T,>(
+    action: 'copy' | 'move' | 'upload',
+    chosenFolder: string,
+    chosen: T[],
+    { nameOf, labelOf = nameOf, problem, isFolder, send }: {
+      /** The name the item gets in the folder. */
+      nameOf: (item: T) => string;
+      /** What the Activity list calls it. */
+      labelOf?: (item: T) => string;
+      problem?: (folder: string) => string | null;
+      /** For a move: the device does not move a folder onto a folder, so those are left out. */
+      isFolder?: (item: T) => boolean;
+      send: (items: T[], folder: string) => void;
+    },
+  ) => {
+    const refuse = (message: string, detail?: string, items = chosen) => {
+      showToast({ type: 'error', message, detail });
+      addActivity(action, items.map(labelOf), 'failure', detail ? `${message}\n${detail}` : message);
+      setShowActivity(true);
+    };
     setOperationLoading(true);
-    const selectedPaths = dialogItems.map(item => item.path);
+    // An upload that ends while the folder is read may be in neither the answer
+    // nor the uploads that are left afterwards.
+    const uploadsBefore = [...pendingUploads.current.values()];
+    let folder = chosenFolder;
+    let present: FileEntry[];
     try {
-      const items = selectedPaths.map(sourcePath => ({
-        sourcePath,
-        destPath: joinRemotePath(destPath, sourcePath.split('/').pop() || sourcePath.split('\\').pop() || 'file'),
-      }));
-      const response = await moveFiles(deviceId, items);
-      const { result, summary } = summarizeBulkResults(response.results);
-      addActivity('move', selectedPaths, result, summary);
-      refreshDirectory(currentPath);
+      const params = new URLSearchParams({ path: chosenFolder, limit: String(FULL_LISTING_LIMIT) });
+      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${params}`);
+      if (!response.ok) throw await listingError(response);
+      const json = await response.json();
+      if (!Array.isArray(json.data)) throw new Error(t('fileManager.errors.loadDirectory'));
+      if (json.truncated === true) {
+        refuse(t('fileManager.errors.targetTooLarge'));
+        return;
+      }
+      // The device may have followed an alias to the real folder.
+      if (typeof json.path === 'string' && json.path) folder = json.path;
+      present = json.data as FileEntry[];
     } catch (err) {
-      addActivity('move', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.move'));
+      console.error('[FileManager] Failed to read the target folder:', err);
+      refuse(t('fileManager.errors.readTarget'), err instanceof Error ? err.message : undefined);
+      return;
     } finally {
       setOperationLoading(false);
     }
-  }, [deviceId, dialogItems, currentPath, refreshDirectory, addActivity]);
+    const found = problem?.(folder);
+    if (found) {
+      refuse(found);
+      return;
+    }
+    const surely = surelyOneName(folder, osType);
+    const folders = new Set(present.filter(isRealFolder).map((entry) => surely(entry.name)));
+    const stays = (item: T) => isFolder?.(item) === true && folders.has(surely(nameOf(item)));
+    const left = chosen.filter(stays);
+    const items = chosen.filter((item) => !stays(item));
+    if (left.length > 0) refuse(t('fileManager.errors.folderExists'), left.map(nameOf).join('\n'), left);
+    if (items.length === 0) return;
+    const comparable = nameComparer(folder, osType);
+    const onTheirWay = [...uploadsBefore, ...pendingUploads.current.values()]
+      .filter((upload) => isSameRemoteFolder(upload.folder, folder, osType))
+      .map((upload) => upload.name);
+    const names = new Set([...present.map((entry) => entry.name), ...onTheirWay].map(comparable));
+    const free: T[] = [];
+    const taken: T[] = [];
+    for (const item of items) {
+      const name = comparable(nameOf(item));
+      (names.has(name) ? taken : free).push(item);
+      // Of two items that get one name, the second would replace the first.
+      names.add(name);
+    }
+    if (taken.length === 0) {
+      send(items, folder);
+      return;
+    }
+    setReplaceQuestion({
+      action,
+      folder,
+      names: taken.map(nameOf),
+      answer: (choice) => {
+        setReplaceQuestion(null);
+        const wanted = choice === 'replace' ? items : free;
+        if (wanted.length > 0) send(wanted, folder);
+      },
+    });
+  };
 
-  // Handle delete confirmation
-  const handleDelete = useCallback(async (permanent: boolean) => {
+  const sendInto = (action: 'copy' | 'move', chosenFolder: string) => {
+    setShowFolderPicker(false);
+    const paths = dialogItems.map((item) => item.path);
+    const folders = new Set(dialogItems.filter(isRealFolder).map((item) => item.path));
+    void sendTo(action, chosenFolder, paths, {
+      nameOf: getPathBaseName,
+      labelOf: (path) => path,
+      problem: (folder) => targetProblem(folder, paths),
+      isFolder: action === 'move' ? (path) => folders.has(path) : undefined,
+      send: (wanted, folder) => void runBulk(action, wanted, intoFolder(wanted, folder)),
+    });
+  };
+
+  const handleUpload = (files: File[]) => {
+    if (files.length === 0) return;
+    if (!canUpload) {
+      showToast({ type: 'error', message: t('fileManager.errors.uploadNotNow') });
+      return;
+    }
+    void sendTo('upload', currentPath, files, {
+      nameOf: (file) => file.name,
+      send: (wanted, folder) => void uploadFiles(wanted, folder),
+    });
+  };
+
+  const handleDrop = (event: React.DragEvent) => {
+    event.preventDefault();
+    setIsDragging(false);
+    handleUpload(Array.from(event.dataTransfer.files));
+  };
+
+  const handleCopyTo = (folder: string) => sendInto('copy', folder);
+  const handleMoveTo = (folder: string) => sendInto('move', folder);
+
+  const handleDelete = (permanent: boolean) => {
     setShowDeleteConfirm(false);
-    setOperationLoading(true);
-    const selectedPaths = dialogItems.map(item => item.path);
-    try {
-      const response = await deleteFiles(deviceId, selectedPaths, permanent);
-      const { result, summary } = summarizeBulkResults(response.results);
-      addActivity('delete', selectedPaths, result, summary);
-      refreshDirectory(currentPath);
-    } catch (err) {
-      addActivity('delete', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.delete'));
-    } finally {
-      setOperationLoading(false);
-    }
-  }, [deviceId, dialogItems, currentPath, refreshDirectory, addActivity]);
+    const paths = dialogItems.map((item) => item.path);
+    void runBulk('delete', paths, { paths, permanent });
+  };
 
   // Create a folder in the current directory
   const handleCreateFolder = useCallback(async (name: string) => {
@@ -742,6 +927,8 @@ export default function FileManager({
         }),
         errorFallback: fallback,
         successMessage: t('fileManager.newFolder.created', { name }),
+        // Told below, in words that say it is not known.
+        suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
         friendly: agentReason,
       });
       addActivity('mkdir', [path], 'success');
@@ -749,9 +936,13 @@ export default function FileManager({
       refreshDirectory(currentPath);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      handleActionError(err, fallback);
-      const message = err instanceof Error ? err.message : fallback;
-      if (err instanceof ActionError && isUnverifiedBody(err.body)) {
+      const unknown = outcomeUnknown(err);
+      const message = unknown
+        ? t('fileManager.outcome.unverified', { unverified: formatNumber(1), total: formatNumber(1) })
+        : err instanceof Error ? err.message : fallback;
+      if (unknown) showToast({ type: 'error', message });
+      else handleActionError(err, fallback);
+      if (unknown) {
         // The folder may exist by now, so the listing is the way to find out.
         addActivity('mkdir', [path], 'unverified', message);
         setShowNewFolder(false);
@@ -856,9 +1047,13 @@ export default function FileManager({
             ref={fileInputRef}
             type="file"
             multiple
-            disabled={!canWriteToCurrentFolder}
+            disabled={!canUpload}
             className="hidden"
-            onChange={(e) => e.target.files && handleUpload(e.target.files)}
+            onChange={(e) => {
+              handleUpload(Array.from(e.target.files ?? []));
+              // Choosing the same file again, after Cancel say, is a new choice.
+              e.target.value = '';
+            }}
           />
 
           {selectedEntries.length > 0 && (
@@ -941,7 +1136,7 @@ export default function FileManager({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={!canWriteToCurrentFolder}
+            disabled={!canUpload}
             className="flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             <Upload className="h-4 w-4" />
@@ -1099,19 +1294,25 @@ export default function FileManager({
         <div
           className={cn(
             'flex-1 overflow-auto',
-            isDragging && canWriteToCurrentFolder && 'ring-2 ring-primary ring-inset'
+            isDragging && canUpload && 'ring-2 ring-primary ring-inset'
           )}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
-          {isDragging && canWriteToCurrentFolder && (
+          {isDragging && canUpload && (
             <div className="absolute inset-0 flex items-center justify-center bg-primary/10 z-10">
               <div className="flex flex-col items-center gap-2 text-primary">
                 <Upload className="h-12 w-12" />
                 <p className="font-medium">{t('fileManager.dropFiles')}</p>
               </div>
             </div>
+          )}
+
+          {truncated && !loading && !error && (
+            <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="folder-truncated">
+              {t('fileManager.truncated', { count: entries.length })}
+            </p>
           )}
 
           <table className="min-w-full divide-y">
@@ -1413,10 +1614,21 @@ export default function FileManager({
         title={folderPickerMode === 'copy' ? t('fileManager.copyTo') : t('fileManager.moveTo')}
         deviceId={deviceId}
         initialPath={currentPath}
+        refuse={(path) => targetProblem(path, dialogItems.map((item) => item.path))}
         itemNames={dialogItems.map(item => item.name)}
         onSelect={folderPickerMode === 'copy' ? handleCopyTo : handleMoveTo}
         onClose={() => setShowFolderPicker(false)}
       />
+      {replaceQuestion && (
+        <ReplaceNamesDialog
+          action={replaceQuestion.action}
+          names={replaceQuestion.names}
+          folder={replaceQuestion.folder}
+          onReplace={() => replaceQuestion.answer('replace')}
+          onSkip={() => replaceQuestion.answer('skip')}
+          onClose={() => setReplaceQuestion(null)}
+        />
+      )}
       <DeleteConfirmDialog
         open={showDeleteConfirm}
         items={dialogItems.map(e => ({ name: e.name, path: e.path, size: e.size, type: e.type }))}

@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
 /**
  * Server side of the local-vault command contract (#8385).
  *
@@ -16,7 +17,7 @@
  * It also names the destination that snapshot was written to (#11858): the
  * helper's own store is not where a policy-managed device's backups live.
  */
-import { and, desc, eq, isNull, or, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, not, type SQL } from 'drizzle-orm';
 
 import { db } from '../db';
 import { backupConfigs, backupSnapshots, localVaults } from '../db/schema';
@@ -92,10 +93,11 @@ export async function resolveVaultSyncSource(
   } else {
     // The vault mirrors file backups (the helper auto-syncs only after
     // backup_run). A NULL type predates the column and is a file backup.
+    conditions.push(not(isPrivateCheckpoint()));
     conditions.push(or(eq(backupSnapshots.backupType, 'file'), isNull(backupSnapshots.backupType))!);
   }
   const [snapshot] = await db
-    .select({ snapshotId: backupSnapshots.snapshotId, configId: backupSnapshots.configId })
+    .select({ privateCheckpoint: isPrivateCheckpoint(), snapshotId: backupSnapshots.snapshotId, configId: backupSnapshots.configId })
     .from(backupSnapshots)
     .where(and(...conditions))
     .orderBy(desc(backupSnapshots.timestamp))
@@ -106,6 +108,7 @@ export async function resolveVaultSyncSource(
       ? { ok: false, status: 404, error: VAULT_SYNC_SNAPSHOT_NOT_FOUND_MESSAGE }
       : { ok: false, status: 400, error: VAULT_SYNC_NO_SNAPSHOT_MESSAGE };
   }
+  if (snapshot.privateCheckpoint) return { ok: false, status: 400, error: PRIVATE_CHECKPOINT.error };
   if (!snapshot.configId) {
     return { ok: true, snapshotId: snapshot.snapshotId, destination: null };
   }

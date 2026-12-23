@@ -124,14 +124,15 @@ func parseEventLogTime(val string) (time.Time, bool) {
 func parseEventLogEntries(output string) []EventLogEntry {
 	var entries []EventLogEntry
 
-	// Basic line-by-line parsing
+	// Basic line-by-line parsing: one property a line, named at its start. A
+	// message may hold the same names further on.
 	lines := strings.Split(output, "\n")
 	var current *EventLogEntry
 
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 
-		if strings.Contains(line, "RecordId") {
+		if strings.HasPrefix(line, `"RecordId"`) {
 			if current != nil {
 				entries = append(entries, *current)
 			}
@@ -141,22 +142,22 @@ func parseEventLogEntries(output string) []EventLogEntry {
 				current.RecordID = id
 			}
 		} else if current != nil {
-			if strings.Contains(line, "LogName") {
+			if strings.HasPrefix(line, `"LogName"`) {
 				current.LogName = extractValue(line)
-			} else if strings.Contains(line, "LevelDisplayName") {
+			} else if strings.HasPrefix(line, `"LevelDisplayName"`) {
 				current.Level = extractValue(line)
-			} else if strings.Contains(line, "TimeCreated") {
+			} else if strings.HasPrefix(line, `"TimeCreated"`) {
 				if t, ok := parseEventLogTime(extractValue(line)); ok {
 					current.TimeCreated = t
 				}
-			} else if strings.Contains(line, "ProviderName") {
+			} else if strings.HasPrefix(line, `"ProviderName"`) {
 				current.Source = extractValue(line)
-			} else if strings.Contains(line, `"Id"`) {
+			} else if strings.HasPrefix(line, `"Id"`) {
 				val := extractValue(line)
 				if id, err := strconv.Atoi(val); err == nil {
 					current.EventID = id
 				}
-			} else if strings.Contains(line, "Message") {
+			} else if strings.HasPrefix(line, `"Message"`) {
 				current.Message = extractValue(line)
 			}
 		}

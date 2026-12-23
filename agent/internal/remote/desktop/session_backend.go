@@ -18,6 +18,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // SessionBackend opens one capture source and its matching input sink as a
@@ -206,6 +208,6 @@ func (m *SessionManager) watchSessionBackend(sessionID string, s *Session, bs Ba
 		return
 	}
 	if m.OnSessionStopped != nil {
-		go m.OnSessionStopped(sessionID, reason)
+		go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, reason)
 	}
 }

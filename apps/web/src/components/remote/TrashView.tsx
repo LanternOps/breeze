@@ -13,6 +13,7 @@ import {
   restoreFromTrash,
   purgeTrash,
   summarizeBulkResults,
+  UnverifiedOperationError,
   type TrashItem,
 } from './fileOperations';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -54,6 +55,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   const { t } = useTranslation('remote');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [items, setItems] = useState<TrashItem[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -69,13 +71,15 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     setWarning(null);
     try {
       const data = await listTrash(deviceId);
-      setItems(data);
+      setItems(data.items);
+      setTruncated(data.truncated);
       setSelected(new Set());
     } catch (err) {
       const message =
         err instanceof Error ? err.message : stableT('trashView.errors.load');
       setError(message);
       setItems([]);
+      setTruncated(false);
     } finally {
       setLoading(false);
     }
@@ -106,6 +110,14 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     });
   }, [items]);
 
+  // The device may have done it: read the trash again, and say so rather than "failed".
+  const wasUnverified = useCallback(async (err: unknown): Promise<boolean> => {
+    if (!(err instanceof UnverifiedOperationError)) return false;
+    await fetchTrash();
+    setWarning(err.message);
+    return true;
+  }, [fetchTrash]);
+
   const handleRestore = useCallback(async () => {
     const ids = Array.from(selected);
     if (ids.length === 0) return;
@@ -114,22 +126,23 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     setError(null);
     setWarning(null);
     try {
-      const response = await restoreFromTrash(deviceId, ids);
+      const response = await restoreFromTrash(deviceId, ids, t('trashView.errors.unverified'));
       const { result, summary } = summarizeBulkResults(response.results);
       await fetchTrash();
       onRestore();
       if (result === 'failure') {
         setError(summary ?? t('trashView.errors.restore'));
       } else if (result === 'unverified') {
-        setWarning(summary ?? t('trashView.errors.unverified'));
+        setWarning([summary, t('trashView.errors.unverified')].filter(Boolean).join('. '));
       }
     } catch (err) {
+      if (await wasUnverified(err)) return;
       const message = err instanceof Error ? err.message : t('trashView.errors.restore');
       setError(message);
     } finally {
       setActionLoading(null);
     }
-  }, [deviceId, selected, fetchTrash, onRestore, t]);
+  }, [deviceId, selected, fetchTrash, wasUnverified, onRestore, t]);
 
   const handlePurgeSelected = useCallback(() => {
     const ids = Array.from(selected);
@@ -147,25 +160,36 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     const action = confirmAction;
     setConfirmAction(null);
     setActionLoading(action);
+    setError(null);
+    setWarning(null);
     try {
       if (action === 'purge') {
         const ids = Array.from(selected);
-        await purgeTrash(deviceId, ids);
+        await purgeTrash(deviceId, ids, t('trashView.errors.unverified'));
       } else {
-        await purgeTrash(deviceId);
+        await purgeTrash(deviceId, 'all', t('trashView.errors.unverified'));
       }
       await fetchTrash();
     } catch (err) {
+      if (await wasUnverified(err)) return;
       const message =
         err instanceof Error ? err.message : action === 'purge' ? t('trashView.errors.purge') : t('trashView.errors.empty');
       setError(message);
     } finally {
       setActionLoading(null);
     }
-  }, [confirmAction, deviceId, selected, fetchTrash, t]);
+  }, [confirmAction, deviceId, selected, fetchTrash, wasUnverified, t]);
 
   const allSelected = items.length > 0 && selected.size === items.length;
   const someSelected = selected.size > 0 && selected.size < items.length;
+
+  // Unverified outcomes. Shown whatever the list looks like: after a change that
+  // may still happen, the list often cannot be read either.
+  const warningBanner = warning && (
+    <div role="status" className="w-full border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
+      {warning}
+    </div>
+  );
 
   // Loading state
   if (loading) {
@@ -180,6 +204,8 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   // Error state
   if (error && items.length === 0) {
     return (
+      <>
+      {warningBanner}
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
         <AlertTriangle className="h-8 w-8 text-red-400" />
         <p className="mt-3 text-sm text-red-400">{error}</p>
@@ -191,12 +217,15 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           {t('common:actions.retry')}
         </button>
       </div>
+      </>
     );
   }
 
   // Empty state
-  if (items.length === 0) {
+  if (items.length === 0 && !truncated) {
     return (
+      <>
+      {warningBanner}
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
         <Trash2 className="h-10 w-10 text-gray-600" />
         <p className="mt-3 text-sm">{t('trashView.empty')}</p>
@@ -209,6 +238,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           {t('common:actions.refresh')}
         </button>
       </div>
+      </>
     );
   }
 
@@ -287,11 +317,12 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           {error}
         </div>
       )}
-      {/* Warning banner — unverified outcomes */}
-      {warning && (
-        <div className="border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
-          {warning}
-        </div>
+      {warningBanner}
+
+      {truncated && (
+        <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="trash-truncated">
+          {t('trashView.truncated', { count: items.length })}
+        </p>
       )}
 
       {/* Trash table */}

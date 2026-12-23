@@ -1,3 +1,5 @@
+import { isPrivateRefusal } from './snapshotCoverage';
+import { ProtectedRestorePoint } from './ProtectedRestorePoint';
 import { SeedRestoreNotice } from './RestoreSnapshotStep';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -61,6 +63,7 @@ type Snapshot = {
   sizeBytes: number | null;
   fileCount: number | null;
   location: string | null;
+  seedProtectedSince?: string | null;
   expiresAt: string | null;
   legalHold: boolean;
   legalHoldReason: string | null;
@@ -179,6 +182,7 @@ export default function SnapshotBrowser() {
     return tone ? t(/* i18n-dynamic */ `snapshotIntegrityBadge.${tone}`) : null;
   };
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [needsSelection, setNeedsSelection] = useState(false);
   const [selectedSnapshotId, setSelectedSnapshotId] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedFolder, setSelectedFolder] = useState(ROOT_DIR);
@@ -248,10 +252,19 @@ export default function SnapshotBrowser() {
   }, [fetchSnapshots]);
 
   useEffect(() => {
-    if (!selectedSnapshotId && snapshots.length > 0) {
+    if (!needsSelection && !selectedSnapshotId && snapshots.length > 0) {
       setSelectedSnapshotId(snapshots[0].id);
     }
-  }, [selectedSnapshotId, snapshots]);
+  }, [selectedSnapshotId, snapshots, needsSelection]);
+
+  const removePrivatePoint = useCallback(() => {
+    setSnapshots(points => points.filter(point => point.id !== selectedSnapshotId));
+    setNeedsSelection(true);
+    setSelectedSnapshotId('');
+    setSearchInput('');
+    setSearchQuery('');
+    setError(t('parts.private'));
+  }, [selectedSnapshotId, t]);
 
   const loadDir = useCallback(async (dir: string, cursor?: string | null) => {
     if (!selectedSnapshotId) return;
@@ -263,6 +276,10 @@ export default function SnapshotBrowser() {
     try {
       const response = await fetchWithAuth(browseUrl(selectedSnapshotId, dir, cursor));
       if (!response.ok) {
+        if (await isPrivateRefusal(response)) {
+          if (epoch === browseEpoch.current) removePrivatePoint();
+          return;
+        }
         if (await isIndexQueryTimeout(response)) {
           if (epoch !== browseEpoch.current) return;
           setDirs((prev) => {
@@ -307,7 +324,7 @@ export default function SnapshotBrowser() {
       console.error('Failed to browse snapshot', err);
       setBrowseProblem({ dir, cursor, kind: 'error' });
     }
-  }, [selectedSnapshotId, reportIndexView]);
+  }, [selectedSnapshotId, reportIndexView, removePrivatePoint]);
 
   // Reset + load the root level whenever the snapshot changes.
   useEffect(() => {
@@ -340,6 +357,10 @@ export default function SnapshotBrowser() {
     try {
       const response = await fetchWithAuth(searchUrl(selectedSnapshotId, searchQuery, cursor));
       if (!response.ok) {
+        if (await isPrivateRefusal(response)) {
+          if (seq === searchSeq.current) removePrivatePoint();
+          return;
+        }
         const timedOut = await isIndexQueryTimeout(response);
         if (seq !== searchSeq.current) return;
         setSearchStatus(timedOut ? 'timeout' : 'error');
@@ -360,7 +381,7 @@ export default function SnapshotBrowser() {
     } finally {
       if (seq === searchSeq.current) setSearchLoadingMore(false);
     }
-  }, [selectedSnapshotId, searchQuery, reportIndexView]);
+  }, [selectedSnapshotId, searchQuery, reportIndexView, removePrivatePoint]);
 
   useEffect(() => {
     if (!searchQuery) {
@@ -669,8 +690,15 @@ export default function SnapshotBrowser() {
               id="snapshot-browser-picker"
               className="max-w-full rounded-md border bg-background px-3 py-2 text-sm"
               value={selectedSnapshotId}
-              onChange={(event) => setSelectedSnapshotId(event.target.value)}
+              onChange={(event) => {
+                if (needsSelection) {
+                  setNeedsSelection(false);
+                  setError(undefined);
+                }
+                setSelectedSnapshotId(event.target.value);
+              }}
             >
+              {needsSelection && <option data-testid="snapshot-pick-again" value="" disabled>{t('restoreWizard.selectASnapshot')}</option>}
               {snapshots.map((snapshot) => (
                 <option key={snapshot.id} value={snapshot.id}>
                   {snapshotOptionLabel(snapshot)}
@@ -738,7 +766,9 @@ export default function SnapshotBrowser() {
                     {t('snapshotBrowser.snapshotTiming')} </div>
                   <div className="mt-2 space-y-1 text-sm text-foreground">
                     <div>{t('snapshotBrowser.created')} {formatDateTime(selectedSnapshot.createdAt)}</div>
-                    <div>{t('snapshotBrowser.expires')} {formatDateTime(selectedSnapshot.expiresAt)}</div>
+                    {selectedSnapshot.seedProtectedSince
+                        ? <ProtectedRestorePoint since={selectedSnapshot.seedProtectedSince} />
+                        : <div>{t('snapshotBrowser.expires')} {formatDateTime(selectedSnapshot.expiresAt)}</div>}
                     <div>{t('snapshotBrowser.immutableUntil')} {formatDateTime(selectedSnapshot.immutableUntil)}</div>
                   </div>
                 </div>
@@ -804,7 +834,8 @@ export default function SnapshotBrowser() {
                 {t('snapshotBrowser.protectionControls')} </div>
               <p className="text-xs text-muted-foreground">
                 {t('snapshotBrowser.theseActionsApplyToTheSelectedSnapshotOnly')} </p>
-              {selectedSnapshot.retentionBlockedReason && (
+              {selectedSnapshot.retentionBlockedReason &&
+                  !(selectedSnapshot.seedProtectedSince && selectedSnapshot.retentionBlockedReason === 'last_restorable') && (
                 <p className="text-xs text-muted-foreground">
                   {t(/* i18n-dynamic */ retentionBlockedMessageKey(selectedSnapshot.retentionBlockedReason))}</p>
               )}
@@ -1153,7 +1184,7 @@ export default function SnapshotBrowser() {
             )}
 
             {browseProblem?.kind === 'error' && browseProblem.dir === selectedFolder && filesError}
-            {visibleFiles.length === 0 && visibleFolders.length === 0 && !dirs[selectedFolder]?.loading && browseProblem === null && (
+            {!needsSelection && visibleFiles.length === 0 && visibleFolders.length === 0 && !dirs[selectedFolder]?.loading && browseProblem === null && (
               <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
                 {snapshots.length === 0
                   ? t('snapshotBrowser.noSnapshotsYetFilesAppearHere')

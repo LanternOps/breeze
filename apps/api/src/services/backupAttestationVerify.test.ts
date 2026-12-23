@@ -986,7 +986,7 @@ describe('manifest format at attestation settlement', () => {
     await settle('verified', undefined, true);
     expect(closeSeriesForOrdinaryBackup).not.toHaveBeenCalled();
     await settle('verified');
-    expect(closeSeriesForOrdinaryBackup).toHaveBeenCalledExactlyOnceWith('snap');
+    expect(closeSeriesForOrdinaryBackup).toHaveBeenCalledExactlyOnceWith('snap', 'device', IDENTITY);
   });
 
   it('preserves single-object settlement and index invalidation', async () => {

@@ -1,3 +1,4 @@
+import { ProtectedRestorePoint } from './ProtectedRestorePoint';
 import { useEffect, useId, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatNumber } from '@/lib/i18n/format';
@@ -146,6 +147,7 @@ export function SeedRestoreNotice({ snapshot, refreshing = false }: { snapshot: 
 }
 
 export type RestoreSnapshot = {
+  seedProtectedSince?: string | null;
   coverageKind?: string | null;
   id: string;
   label: string;
@@ -315,6 +317,7 @@ export default function RestoreSnapshotStep({
                       </span>
                     ) : null}
                   </div>
+                  {snapshot.seedProtectedSince && <ProtectedRestorePoint since={snapshot.seedProtectedSince} />}
                   {snapshot.deviceName ? (
                     <div className="mt-1 text-xs text-muted-foreground">{snapshot.deviceName}</div>
                   ) : null}

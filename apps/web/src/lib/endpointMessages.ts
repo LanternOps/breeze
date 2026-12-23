@@ -165,6 +165,17 @@ export interface EndpointMessageListItem {
   resendOfId: string | null;
   deviceCount: number;
   statusCounts: Partial<Record<EndpointMessageDeliveryStatus, number>>;
+  /** Of the retracted deliveries, those whose device has not confirmed it. */
+  retractOpen: number;
+}
+
+/** What the device answered to a retract; `retracted` alone only says that it was asked. */
+export type EndpointMessageRetractState = 'confirmed' | 'waiting' | 'failed' | 'unknown';
+
+/** Every device let go of the message: none is unconfirmed, and none may still get or show it. */
+export function isRetractComplete(message: Pick<EndpointMessageListItem, 'retractOpen' | 'statusCounts'>): boolean {
+  const { queued = 0, delivered = 0, displayed = 0 } = message.statusCounts;
+  return message.retractOpen + queued + delivered + displayed === 0;
 }
 
 export interface EndpointMessageReceipt {
@@ -187,6 +198,7 @@ export interface EndpointMessageDelivery {
   acknowledgedAt: string | null;
   dismissedAt: string | null;
   retractedAt: string | null;
+  retractState: EndpointMessageRetractState | null;
   receipts: EndpointMessageReceipt[];
 }
 
@@ -205,7 +217,7 @@ export interface EndpointMessageRetractResponse {
   retractedAt: string;
   alreadyRetracted: boolean;
   results: Array<
-    | { deviceId: string; status: 'retracted'; via: 'cancelled' | 'command' | 'expired' }
+    | { deviceId: string; status: 'retracted'; via: 'cancelled' | 'command' | 'expired' | 'not_sent' }
     | { deviceId: string; status: 'failed'; errorCode: string }
   >;
 }

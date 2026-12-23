@@ -48,6 +48,11 @@ vi.mock('../services/commandQueue', () => ({
   }
 }));
 
+vi.mock('../services/sentry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/sentry')>()),
+  captureException: vi.fn(),
+}));
+
 vi.mock('../services/auditService', () => ({
   createAuditLog: vi.fn().mockResolvedValue(undefined),
   // The file-download handler now records a sensitive-read audit, which reaches
@@ -153,7 +158,15 @@ vi.mock('../services/permissions', () => ({
 
 import { db } from '../db';
 import { createAuditLog } from '../services/auditService';
+import { noteBeforeCommand } from '../services/commandPhase';
+import { captureException } from '../services/sentry';
+import { DbPoolAcquireTimeoutError } from '../db/prologueDeadline';
 import { getUserPermissions } from '../services/permissions';
+
+const INTERRUPTED_TEXTS = [
+  'agent restarted while command was running',
+  'command execution interrupted during shutdown',
+];
 
 describe('system tools routes', () => {
   let app: Hono;
@@ -666,6 +679,368 @@ describe('system tools routes', () => {
     expect(createAuditLog).toHaveBeenCalled();
   });
 
+  describe('registry 64-bit numbers and exact values', () => {
+    const TWO_53_PLUS_1 = '9007199254740993';
+    const MAX_U64 = '18446744073709551615';
+    const readValues = async (values: unknown[]) => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ values }) });
+      const res = await app.request(
+        `/system-tools/devices/${deviceId}/registry/values?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE`
+      );
+      expect(res.status).toBe(200);
+      return (await res.json()).data;
+    };
+    const put = async (body: Record<string, unknown>) => {
+      mockDeviceSelect();
+      return app.request(`/system-tools/devices/${deviceId}/registry/value`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE', name: 'Counter', ...body })
+      });
+    };
+    const writes = () => mockExecuteCommand.mock.calls.filter((call) => call[1] === 'REGISTRY_SET');
+
+    beforeEach(() => {
+      mockExecuteCommand.mockReset();
+      vi.mocked(createAuditLog).mockClear();
+    });
+
+    it.each([TWO_53_PLUS_1, MAX_U64, '0'])('reads REG_QWORD %s without losing a digit', async (digits) => {
+      const [value] = await readValues([{ name: 'Counter', type: 'REG_QWORD', data: digits }]);
+      expect(value).toMatchObject({ dataText: digits, exact: true });
+      // `data` never holds a rounded number either.
+      expect(String(value.data)).toBe(digits);
+    });
+
+    it('marks a REG_QWORD the agent sent as an unsafe number as not read exactly', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({
+        status: 'completed',
+        stdout: `{"values":[{"name":"Counter","type":"REG_QWORD","data":${TWO_53_PLUS_1}}]}`
+      });
+      const res = await app.request(
+        `/system-tools/devices/${deviceId}/registry/values?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE`
+      );
+      const [value] = (await res.json()).data;
+      expect(value).toMatchObject({ exact: false, dataText: null, data: '' });
+    });
+
+    it.each([
+      ['a cut string', 'REG_SZ', `${'a'.repeat(4093)}...`],
+      ['cut binary', 'REG_BINARY', `${'AB '.repeat(1364)}A...`],
+      ['a value the agent left out', 'REG_SZ', '<omitted: registry value is 70000 bytes; max readable size is 65536 bytes>'],
+      ['binary the agent left out', 'REG_BINARY', '<omitted: registry value is 70000 bytes; max readable size is 65536 bytes>'],
+      ['a type that cannot be written', 'REG_TYPE_0', '[0 1]'],
+      ['text the agent could not decode', 'REG_SZ', 'a\uFFFDb'],
+      ['a multi-string whose spaces are lost', 'REG_MULTI_SZ', ' a\nb'],
+    ])('marks %s as not read exactly', async (_label, type, data) => {
+      const [value] = await readValues([{ name: 'V', type, data }]);
+      expect(value.exact).toBe(false);
+    });
+
+    it.each([
+      ['cut binary shows only its whole bytes', 'AB CD E...', [0xab, 0xcd]],
+      ['binary that was left out shows no bytes', '<omitted: registry value is 70000 bytes; max readable size is 65536 bytes>', []],
+    ])('%s', async (_label, data, shown) => {
+      const [value] = await readValues([{ name: 'V', type: 'REG_BINARY', data }]);
+      expect(value).toMatchObject({ data: shown, exact: false });
+    });
+
+    it.each([
+      [TWO_53_PLUS_1, TWO_53_PLUS_1],
+      [MAX_U64, MAX_U64],
+      ['0xFFFFFFFFFFFFFFFF', MAX_U64],
+      ['0x20000000000001', TWO_53_PLUS_1],
+      ['0', '0'],
+      [0, '0'],
+      [42, '42'],
+    ])('writes REG_QWORD %s as the digits %s', async (data, sent) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: '{"success":true}' });
+      const res = await put({ type: 'REG_QWORD', data });
+      expect(res.status).toBe(200);
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0]![2]).toMatchObject({ type: 'REG_QWORD', data: sent });
+      expect((await res.json()).data.dataText).toBe(sent);
+    });
+
+    it.each([
+      ['REG_QWORD', '18446744073709551616'],
+      ['REG_QWORD', '0x10000000000000000'],
+      ['REG_QWORD', '-1'],
+      ['REG_QWORD', '1.5'],
+      ['REG_QWORD', '1e3'],
+      ['REG_QWORD', '12abc'],
+      ['REG_QWORD', ''],
+      ['REG_QWORD', 9007199254740992],
+      ['REG_QWORD', 1.5],
+      ['REG_DWORD', '4294967296'],
+      ['REG_DWORD', -1],
+      ['REG_DWORD', 'abc'],
+      ['REG_BINARY', '1g'],
+      ['REG_BINARY', 'ABC'],
+      ['REG_BINARY', [1, 256]],
+    ])('refuses %s %j and sends nothing to the device', async (type, data) => {
+      const res = await put({ type, data });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('invalid_registry_data');
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it('writes only when the device still holds the value the edit started from', async () => {
+      mockExecuteCommand
+        .mockResolvedValueOnce({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', type: 'REG_QWORD', data: TWO_53_PLUS_1 }) })
+        .mockResolvedValueOnce({ status: 'completed', stdout: '{"success":true}' });
+      const res = await put({ type: 'REG_QWORD', data: MAX_U64, expected: { type: 'REG_QWORD', data: TWO_53_PLUS_1 } });
+      expect(res.status).toBe(200);
+      expect(mockExecuteCommand.mock.calls.map((call) => call[1])).toEqual(['REGISTRY_GET', 'REGISTRY_SET']);
+    });
+
+    it.each([
+      ['a neighbouring number', { type: 'REG_QWORD', data: '9007199254740992' }],
+      ['another type', { type: 'REG_SZ', data: TWO_53_PLUS_1 }],
+      ['a value it cannot read exactly', { type: 'REG_QWORD', data: '[1 2]' }],
+    ])('does not write when the device now holds %s', async (_label, current) => {
+      mockExecuteCommand.mockResolvedValueOnce({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', ...current }) });
+      const res = await put({ type: 'REG_QWORD', data: '1', expected: { type: 'REG_QWORD', data: TWO_53_PLUS_1 } });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_value_changed');
+      expect(writes()).toHaveLength(0);
+      expect(createAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'set_registry_value', result: 'failure' }));
+    });
+
+    it('does not write, and does not call the write unverified, when the check itself fails', async () => {
+      mockExecuteCommand.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+      const res = await put({ type: 'REG_QWORD', data: '1', expected: { type: 'REG_QWORD', data: '0' } });
+      expect(res.status).toBe(503);
+      expect((await res.json()).unverified).toBeUndefined();
+      expect(writes()).toHaveLength(0);
+    });
+
+    it.each([
+      ['REG_SZ', 'old text', 'old text'],
+      ['REG_MULTI_SZ', ['a', 'b'], 'a\nb'],
+      ['REG_BINARY', [0, 171], '00 AB'],
+      ['REG_DWORD', 7, '7'],
+    ])('compares %s as the agent writes it', async (type, expected, agentData) => {
+      mockExecuteCommand
+        .mockResolvedValueOnce({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', type, data: agentData, ...(type === 'REG_MULTI_SZ' ? { exact: true } : {}) }) })
+        .mockResolvedValueOnce({ status: 'completed', stdout: '{"success":true}' });
+      const res = await put({ type, data: expected, expected: { type, data: expected } });
+      expect(res.status).toBe(200);
+      expect(writes()).toHaveLength(1);
+    });
+
+    const answer = (value: Record<string, unknown>) => ({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', ...value }) });
+    const MISSING = { status: 'failed', error: 'value not found: The system cannot find the file specified.' };
+    const sent = () => mockExecuteCommand.mock.calls.map((call) => call[1]);
+
+    it.each([
+      ['says it is whole', { exact: true }, true],
+      ['says it is not', { exact: false }, false],
+      ['says nothing, as an older one', {}, false],
+    ])('calls a list exact only when the agent %s', async (_label, report, exact) => {
+      const [value] = await readValues([{ name: 'V', type: 'REG_MULTI_SZ', data: 'a\nb', ...report }]);
+      expect(value).toMatchObject({ data: ['a', 'b'], exact });
+    });
+
+    it.each([
+      ['with what it started from', { expected: { type: 'REG_MULTI_SZ', data: ['a', 'b'] } }],
+      ['without it', {}],
+    ])('does not write over a list the agent did not call whole, %s', async (_label, extra) => {
+      mockExecuteCommand.mockResolvedValueOnce(answer({ type: 'REG_MULTI_SZ', data: 'a\nb' }));
+      const res = await put({ type: 'REG_MULTI_SZ', data: ['a'], ...extra });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_list_not_exact');
+      expect(sent()).toEqual(['REGISTRY_GET']);
+    });
+
+    const SCALARS = [['REG_SZ', 'a', 'a'], ['REG_EXPAND_SZ', '%A%', '%A%'], ['REG_DWORD', '7', 7], ['REG_QWORD', '7', '7']] as const;
+
+    it.each(SCALARS)('%s is not exact when the agent says so, and exact when it says nothing', async (type, data) => {
+      const [no, yes, silent] = await readValues([{ name: 'V', type, data, exact: false }, { name: 'V', type, data, exact: true }, { name: 'V', type, data }]);
+      expect([no.exact, yes.exact, silent.exact]).toEqual([false, true, true]);
+    });
+
+    it.each(SCALARS)('does not write over a %s that the agent did not read exactly', async (type, data, shown) => {
+      mockExecuteCommand.mockResolvedValueOnce(answer({ type, data, exact: false }));
+      const res = await put({ type, data: shown, expected: { type, data: shown } });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_value_not_exact');
+      expect(sent()).toEqual(['REGISTRY_GET']);
+    });
+
+    it('creates a list where there is none', async () => {
+      mockExecuteCommand.mockResolvedValueOnce(MISSING).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+      const res = await put({ type: 'REG_MULTI_SZ', data: ['a', 'b'], expected: null });
+      expect(res.status).toBe(200);
+      expect(sent()).toEqual(['REGISTRY_GET', 'REGISTRY_SET']);
+      expect(writes()[0]![2]).toMatchObject({ data: 'a\nb' });
+    });
+
+    it.each([
+      ['a blank entry', ['a', '', 'b']],
+      ['only a blank entry', ['']],
+      ['an entry of spaces', ['a', '  ']],
+      ['white space in front', [' a']],
+      ['white space behind', ['a\t']],
+      ['a line break', ['a\nb']],
+      ['a carriage return', ['a\rb']],
+      ['a blank line in text', 'a\n\nb'],
+    ])('refuses a list with %s', async (_label, data) => {
+      const res = await put({ type: 'REG_MULTI_SZ', data });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('invalid_registry_data');
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it('refuses a new value whose name exists', async () => {
+      mockExecuteCommand.mockResolvedValueOnce(answer({ type: 'REG_SZ', data: 'here' }));
+      const res = await put({ type: 'REG_SZ', data: 'new', expected: null });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_value_exists');
+      expect(sent()).toEqual(['REGISTRY_GET']);
+    });
+
+    it('writes a new value when the device has none of that name', async () => {
+      mockExecuteCommand.mockResolvedValueOnce(MISSING).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+      expect((await put({ type: 'REG_SZ', data: 'new', expected: null })).status).toBe(200);
+      expect(sent()).toEqual(['REGISTRY_GET', 'REGISTRY_SET']);
+    });
+
+    it.each([
+      ['the key cannot be opened', 'failed to open key: Access is denied.'],
+      ['the value is too large to read', 'registry value exceeds maximum readable size of 65536 bytes'],
+    ])('writes no new value when %s', async (_label, error) => {
+      mockExecuteCommand.mockResolvedValueOnce({ status: 'failed', error });
+      expect((await put({ type: 'REG_SZ', data: 'new', expected: null })).status).toBeGreaterThanOrEqual(400);
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('answers 409 when the value an edit started from is gone', async () => {
+      mockExecuteCommand.mockResolvedValueOnce(MISSING);
+      const res = await put({ type: 'REG_SZ', data: 'new', expected: { type: 'REG_SZ', data: 'old' } });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_value_changed');
+    });
+
+    describe('delete with the value that was shown', () => {
+      const remove = async (body?: string) => {
+        mockDeviceSelect();
+        return app.request(
+          `/system-tools/devices/${deviceId}/registry/value?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE&name=Counter`,
+          { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body }
+        );
+      };
+      const shown = (type: string, data: unknown, exact?: boolean) => JSON.stringify({ expected: { type, data, exact } });
+      const LEFT_OUT = '<omitted: registry value is 70000 bytes; max readable size is 65536 bytes>';
+
+      it.each([
+        ['text', 'REG_SZ', 'a', { type: 'REG_SZ', data: 'a' }],
+        ['a 64-bit number', 'REG_QWORD', MAX_U64, { type: 'REG_QWORD', data: MAX_U64 }],
+        ['a list that is not whole', 'REG_MULTI_SZ', ['a', 'b'], { type: 'REG_MULTI_SZ', data: 'a\nb' }],
+        ['binary', 'REG_BINARY', [0, 171], { type: 'REG_BINARY', data: '00 AB' }],
+      ])('deletes %s the device still holds', async (_label, type, data, held) => {
+        mockExecuteCommand.mockResolvedValueOnce(answer(held)).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+        expect((await remove(shown(type, data))).status).toBe(200);
+        expect(sent()).toEqual(['REGISTRY_GET', 'REGISTRY_DELETE']);
+      });
+
+      it.each([
+        ['other data', { type: 'REG_SZ', data: 'b' }],
+        ['another type', { type: 'REG_EXPAND_SZ', data: 'a' }],
+      ])('deletes nothing when the device holds %s', async (_label, held) => {
+        mockExecuteCommand.mockResolvedValueOnce(answer(held));
+        const res = await remove(shown('REG_SZ', 'a'));
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBe('registry_value_changed');
+        expect(sent()).toEqual(['REGISTRY_GET']);
+        expect(createAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'delete_registry_value', result: 'failure' }));
+      });
+
+      it('answers 409 when the value is already gone', async () => {
+        mockExecuteCommand.mockResolvedValueOnce(MISSING);
+        expect((await remove(shown('REG_SZ', 'a'))).status).toBe(409);
+        expect(sent()).toEqual(['REGISTRY_GET']);
+      });
+
+      it('deletes nothing, and does not call it unverified, when the check gets no answer', async () => {
+        mockExecuteCommand.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+        const res = await remove(shown('REG_SZ', 'a'));
+        expect(res.status).toBe(503);
+        expect((await res.json()).unverified).toBeUndefined();
+        expect(sent()).toEqual(['REGISTRY_GET']);
+      });
+
+      it.each([
+        ['text', 'REG_SZ', LEFT_OUT],
+        ['binary', 'REG_BINARY', []],
+        ['a list', 'REG_MULTI_SZ', [LEFT_OUT]],
+      ])('can still delete %s that was too large to show', async (_label, type, data) => {
+        mockExecuteCommand
+          .mockResolvedValueOnce({ status: 'failed', error: 'registry value exceeds maximum readable size of 65536 bytes' })
+          .mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+        expect((await remove(shown(type, data, false))).status).toBe(200);
+        expect(sent()).toEqual(['REGISTRY_GET', 'REGISTRY_DELETE']);
+      });
+
+      it.each([
+        ['became too large to read', { status: 'failed', error: 'registry value exceeds maximum readable size of 65536 bytes' }],
+        ['can no longer be read whole', answer({ type: 'REG_BINARY', data: '<omitted: registry value is 70000 bytes>' })],
+      ])('deletes nothing when a value that was shown whole %s', async (_label, held) => {
+        mockExecuteCommand.mockResolvedValueOnce(held);
+        expect((await remove(shown('REG_BINARY', [], true))).status).toBe(409);
+        expect(sent()).toEqual(['REGISTRY_GET']);
+      });
+
+      it.each([
+        ['a list that was not whole', 'REG_MULTI_SZ', ['a', 'b']],
+        ['a text that was cut', 'REG_SZ', `${'a'.repeat(4093)}...`],
+      ])('deletes nothing when %s has become too large to read', async (_label, type, data) => {
+        mockExecuteCommand.mockResolvedValueOnce({ status: 'failed', error: 'registry value exceeds maximum readable size of 65536 bytes' });
+        const res = await remove(shown(type, data, false));
+        expect(res.status).toBe(409);
+        expect(sent()).toEqual(['REGISTRY_GET']);
+      });
+
+      it('refuses a body it cannot read, and deletes nothing', async () => {
+        for (const body of ['{', '[]', '{"expected":{"type":"REG_SZ"}}', '{"expected":null}']) {
+          expect((await remove(body)).status, body).toBe(400);
+        }
+        expect(mockExecuteCommand).not.toHaveBeenCalled();
+      });
+
+      it('deletes without a check for a caller that sends no body', async () => {
+        mockExecuteCommand.mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+        expect((await remove()).status).toBe(200);
+        expect(sent()).toEqual(['REGISTRY_DELETE']);
+      });
+    });
+
+    it('says when the agent left keys or values out', async () => {
+      const read = async (what: 'keys' | 'values', payload: Record<string, unknown>) => {
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(payload) });
+        const res = await app.request(`/system-tools/devices/${deviceId}/registry/${what}?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE`);
+        return (await res.json()).truncated;
+      };
+      const value = { name: 'V', type: 'REG_SZ', data: 'a' };
+      expect(await read('keys', { keys: [{ name: 'A' }], truncated: true })).toBe(true);
+      expect(await read('keys', { keys: [{ name: 'A' }] })).toBe(false);
+      expect(await read('values', { values: Array(256).fill(value), truncated: true })).toBe(true);
+      expect(await read('values', { values: [value] })).toBe(false);
+      // Only the text of one value was cut: the list itself is complete.
+      expect(await read('values', { values: [value, { ...value, data: `${'a'.repeat(4093)}...` }], truncated: true })).toBe(false);
+    });
+  });
+
+  it('passes the asked number of entries on to the agent', async () => {
+    mockDeviceSelect();
+    mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ entries: [] }) });
+    await app.request(`/system-tools/devices/${deviceId}/files?path=/data&limit=5000`);
+    expect(mockExecuteCommand.mock.calls.at(-1)![2]).toEqual({ path: '/data', limit: 5000 });
+  });
+
   it('deletes a registry value and logs audit', async () => {
     mockDeviceSelect();
     mockExecuteCommand.mockResolvedValue({
@@ -704,6 +1079,26 @@ describe('system tools routes', () => {
     const body = await res.json();
     expect(body.success).toBe(true);
     expect(createAuditLog).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['says so', { created: false, existed: true }, true],
+    ['created it', { created: true, existed: false }, undefined],
+    ['says nothing, as an older one', { created: true }, undefined],
+  ])('a registry key that is there already: the agent %s', async (_label, stdout, existed) => {
+    mockDeviceSelect();
+    vi.mocked(createAuditLog).mockClear();
+    mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(stdout) });
+    const res = await app.request(`/system-tools/devices/${deviceId}/registry/key`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE\\Breeze' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ success: true, message: expect.stringMatching(existed ? /already exists/ : /created/) });
+    expect(body.existed).toBe(existed);
+    expect(vi.mocked(createAuditLog).mock.calls[0]![0].details).toEqual({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE\\Breeze', existed });
   });
 
   it('deletes a registry key and logs audit', async () => {
@@ -979,6 +1374,134 @@ describe('system tools routes', () => {
     expect(body.data[0].resultCode).toBe(0);
   });
 
+  describe('what the device answered, unchanged', () => {
+    const agentEvent = (over: Record<string, unknown> = {}) => ({
+      recordId: 900,
+      timeCreated: '2026-02-08T10:00:00Z',
+      level: 'Error',
+      source: 'Disk',
+      eventId: 7,
+      message: 'bad block',
+      ...over,
+    });
+    const answerEvents = (events: unknown[]) => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ events, total: events.length, page: 1, limit: 50, totalPages: 1 }) });
+    };
+    const queryEvents = (query: string) => app.request(`/system-tools/devices/${deviceId}/eventlogs/System/events?${query}`);
+    const sentPayload = () => mockExecuteCommand.mock.calls.at(-1)![2] as Record<string, unknown>;
+
+    it('asks the device for every chosen level, the dates, the source and the event id in one query', async () => {
+      answerEvents([agentEvent()]);
+      const res = await queryEvents(
+        'levels=error,information&source=Disk&eventId=7&startTime=2026-02-01T00:00:00.000Z&endTime=2026-02-09T00:00:00.000Z&beforeRecordId=1000&limit=100',
+      );
+      expect(res.status).toBe(200);
+      const payload = sentPayload();
+      expect(payload.query).toBe(
+        "*[System[(Level=2 or Level=0 or Level=4) and Provider[@Name='Disk'] and (EventID=7)"
+        + " and TimeCreated[@SystemTime>='2026-02-01T00:00:00.000Z' and @SystemTime<='2026-02-09T00:00:00.000Z']"
+        + ' and (EventRecordID<1000)]]',
+      );
+      // The agent refuses an XPath query that comes with its own filters.
+      expect(payload).toMatchObject({ level: '', source: '', eventId: 0, limit: 100, page: 1 });
+      expect((await res.json()).meta).toMatchObject({ filterApplied: true, hasMore: false });
+    });
+
+    it('asks for a start time alone, which was accepted and then forgotten', async () => {
+      answerEvents([agentEvent()]);
+      await queryEvents('startTime=2026-02-01T00:00:00.000Z');
+      expect(sentPayload().query).toBe("*[System[TimeCreated[@SystemTime>='2026-02-01T00:00:00.000Z']]]");
+    });
+
+    it('asks for event id 0 alone, which the filter of the agent reads as no filter', async () => {
+      answerEvents([agentEvent({ eventId: 0 })]);
+      await queryEvents('eventId=0');
+      expect(sentPayload()).toMatchObject({ query: '*[System[(EventID=0)]]', eventId: 0 });
+    });
+
+    it('sends a query without the new filters exactly as before', async () => {
+      answerEvents([]);
+      await queryEvents('level=critical&source=Disk&eventId=6008');
+      expect(sentPayload()).toEqual({ logName: 'System', level: 'critical', source: 'Disk', eventId: 6008, page: 1, limit: 50 });
+    });
+
+    it('quotes a source with an apostrophe and refuses one that cannot be quoted', async () => {
+      answerEvents([]);
+      await queryEvents(`levels=error&source=${encodeURIComponent("O'Neil")}`);
+      expect(sentPayload().query).toContain(`Provider[@Name="O'Neil"]`);
+      mockExecuteCommand.mockClear();
+      mockDeviceSelect();
+      const refused = await queryEvents(`levels=error&source=${encodeURIComponent(`a'b"c`)}`);
+      expect(refused.status).toBe(400);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it.each(['levels=error,loud', 'levels=', 'eventId=abc', 'beforeRecordId=-1', 'beforeRecordId=1%20or%201=1'])(
+      'refuses the filter %s instead of dropping it', async (query) => {
+        answerEvents([]);
+        expect((await queryEvents(query)).status).toBe(400);
+        expect(mockExecuteCommand).not.toHaveBeenCalled();
+      });
+
+    it('leaves out events outside the filter and says so when an older agent ignored the query', async () => {
+      answerEvents([agentEvent({ recordId: 1, level: 'Error' }), agentEvent({ recordId: 2, level: 'Warning' })]);
+      const body = await (await queryEvents('levels=error&limit=2')).json();
+      expect(body.data.map((e: { recordId: number }) => e.recordId)).toEqual([1]);
+      // No cursor to go on from, so no "more" that asking again would bring.
+      expect(body.meta).toMatchObject({ filterApplied: false, hasMore: false });
+    });
+
+    it('says when there are more events behind the last one', async () => {
+      answerEvents([agentEvent({ recordId: 2 }), agentEvent({ recordId: 1 })]);
+      expect((await (await queryEvents('levels=error&limit=2')).json()).meta.hasMore).toBe(true);
+    });
+
+    it('passes on a level it cannot read as unknown, with the word the device used', async () => {
+      answerEvents([agentEvent({ level: 'Fehler' }), agentEvent({ level: '' })]);
+      const body = await (await queryEvents('levels=error')).json();
+      expect(body.data[0]).toMatchObject({ level: 'unknown', levelText: 'Fehler' });
+      expect(body.data[1].level).toBe('unknown');
+      expect(body.data[1]).not.toHaveProperty('levelText');
+      expect(body.meta.filterApplied).toBe(true);
+    });
+
+    it('lists up to 500 tasks in one answer and passes on that the list was cut', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ tasks: [], total: 500, truncated: true }) });
+      const res = await app.request(`/system-tools/devices/${deviceId}/tasks?limit=500`);
+      expect(sentPayload().limit).toBe(500);
+      expect((await res.json()).meta).toMatchObject({ total: 500, truncated: true });
+    });
+
+    it.each([
+      ['files?path=/srv', { path: '/srv', entries: [], truncated: true }],
+      ['files/trash', { items: [], truncated: true }],
+    ])('passes on that the list of %s was cut', async (path, payload) => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(payload) });
+      const body = await (await app.request(`/system-tools/devices/${deviceId}/${path}`)).json();
+      expect(body.truncated).toBe(true);
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ ...payload, truncated: undefined }) });
+      expect((await (await app.request(`/system-tools/devices/${deviceId}/${path}`)).json()).truncated).toBe(false);
+    });
+
+    it('does not call a failed or unreadable service stopped, or an unreadable start type manual', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ services: [
+        { name: 'a', status: 'Failed', startupType: 'Automatic' },
+        { name: 'b', status: 'Unknown', startupType: 'Unknown' },
+        { name: 'c', status: 'PausePending', startupType: 'Manual' },
+        { name: 'd' },
+      ] }) });
+      const { data } = await (await app.request(`/system-tools/devices/${deviceId}/services`)).json();
+      expect(data.map((s: { status: string; startType: string }) => [s.status, s.startType])).toEqual([
+        ['failed', 'auto'], ['unknown', 'unknown'], ['unknown', 'manual'], ['unknown', 'unknown'],
+      ]);
+    });
+  });
+
   it('downloads file content via agent command', async () => {
     mockDeviceSelect();
     const encoded = Buffer.from('hello from device', 'utf8').toString('base64');
@@ -1133,6 +1656,48 @@ describe('system tools routes', () => {
       expect(mockExecuteCommand).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['linux', '/srv/data', '/srv/data/copy'],
+      ['linux', '/srv/data/', '/srv//data/./sub/data'],
+      ['linux', '/', '/srv'],
+      ['macos', '/Users/ann/Data', '/users/ANN/DATA/Data'],
+      ['macos', '/Users/ann/Straße', '/Users/ann/strasse/copy'],
+      ['macos', '/Users/ann/caf\u00e9', '/Users/ann/cafe\u0301/copy'],
+      ['windows', 'C:\\Data', 'c:/DATA/Data'],
+      ['windows', 'C:\\', 'C:\\Data'],
+      ['windows', 'C:\\Data', 'C:\\Data. \\copy'],
+      ['windows', 'C:\\Data\\sub', 'C:\\Data.\\Sub \\copy'],
+    ])('on %s refuses %s to %s, which lies inside it, and sends nothing', async (osType, from, to) => {
+      const [result] = await send(osType, [[from, to]]);
+      expect(result).toMatchObject({ sourcePath: from, destPath: to, status: 'failure', code: 'target_inside_source' });
+      expect(result.error).toContain(said);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    // Replacing the folder that holds the source writes over the source.
+    it.each([
+      ['linux', '/x/foo/foo', '/x/foo'],
+      ['linux', '/x/foo/sub/foo/', '/x/./foo'],
+      ['macos', '/Users/ann/Data/data', '/Users/ann/DATA'],
+      ['windows', 'C:\\Data\\Data', 'c:/data'],
+      ['windows', 'C:\\Data. \\sub\\Data', 'C:\\Data'],
+    ])('on %s refuses %s to %s, which holds it, and sends nothing', async (osType, from, to) => {
+      const [result] = await send(osType, [[from, to]]);
+      expect(result).toMatchObject({ sourcePath: from, destPath: to, status: 'failure', code: 'source_inside_target' });
+      expect(result.error).toContain(said);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['linux', '/x/foo2/foo', '/x/foo'],
+      ['linux', '/srv/data.', '/srv/data'],
+      ['linux', '/srv/data', '/srv/data2/copy'],
+      ['linux', '/srv/data', '/srv/DATA/copy'],
+      ['windows', 'C:\\Data\\sub', 'C:\\Data\\other'],
+    ])('on %s sends %s to %s, which is another folder', async (osType, from, to) => {
+      expect((await send(osType, [[from, to]]))[0].status).toBe('success');
+    });
+
     it('runs the other items of the request', async () => {
       const results = await send('linux', [['/srv/a.txt', '/srv/a.txt'], ['/srv/b.txt', '/srv/c.txt']]);
       expect(results.map((r: { status: string }) => r.status)).toEqual(['failure', 'success']);
@@ -1282,6 +1847,249 @@ describe('system tools routes', () => {
       expect(body.success).toBe(true);
       expect(body.purged).toBe(3);
     });
+
+    const purge = (body: unknown) => app.request(`/system-tools/devices/${deviceId}/files/trash/purge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    // An empty list is what the agent takes as "everything".
+    it.each([
+      ['an empty list', { trashIds: [] }],
+      ['nothing said', {}],
+      ['a list and everything', { trashIds: ['trash-1'], purgeAll: true }],
+      ['purgeAll: false', { purgeAll: false }],
+      // The trash folder itself, by a name that only Windows gives it or by any.
+      ...['.', '. ', ' ', '...', ' . '].map((id): [string, unknown] => [`the id "${id}"`, { trashIds: ['trash-1', id] }]),
+    ])('refuses %s and sends nothing', async (_case, body) => {
+      mockDeviceSelect();
+      expect((await purge(body)).status).toBe(400);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it.each(['.', '. ', ' ', '...'])('restore refuses the id "%s" too', async (id) => {
+      mockDeviceSelect();
+      const res = await app.request(`/system-tools/devices/${deviceId}/files/trash/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trashIds: [id] }),
+      });
+      expect(res.status).toBe(400);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it('takes an id with dots and spaces in it', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ purged: 1 }) });
+      expect((await purge({ trashIds: ['1700000000000-my report.txt'] })).status).toBe(200);
+    });
+
+    it('empties the whole trash only when that is said', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ purged: 9 }) });
+      const res = await purge({ purgeAll: true });
+      expect(await res.json()).toMatchObject({ success: true, purged: 9 });
+      expect(mockExecuteCommand.mock.calls[0]!.slice(1, 3)).toEqual(['file_trash_purge', { trashIds: [] }]);
+      expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({ details: { purgeAll: true } });
+    });
+
+    it('is unverified when it ran into the time limit', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'timeout', error: 'Command timed out after 30000ms' });
+      const res = await purge({ trashIds: ['trash-1'] });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'AGENT_TIMEOUT', unverified: true });
+    });
+  });
+
+  it.each([[{ copied: true, skippedLinks: 2 }, 2], [{ copied: true }, undefined], [{ skippedLinks: 'x' }, undefined]])('a folder copy answered with %j', async (stdout, skippedLinks) => {
+    mockDeviceSelect();
+    mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(stdout) });
+    const res = await app.request(`/system-tools/devices/${deviceId}/files/copy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [{ sourcePath: '/srv/a', destPath: '/srv/x/a' }] }),
+    });
+    const [item] = (await res.json()).results;
+    expect(item.status).toBe('success');
+    expect(item.skippedLinks).toBe(skippedLinks);
+    expect((vi.mocked(createAuditLog).mock.calls[0]![0].details as Record<string, unknown>).skippedLinks).toBe(skippedLinks);
+  });
+
+  const poolTimeout = () => new DbPoolAcquireTimeoutError({ contextLabel: 'test', elapsedMs: 5, timeoutMs: 5 });
+  /** What executeCommand throws when it got no connection for writing the command. */
+  const busyBeforeCommand = () => {
+    const err = poolTimeout();
+    noteBeforeCommand(err);
+    return err;
+  };
+
+  describe('a process, service, task or registry action whose answer is lost', () => {
+    const key = 'hive=HKEY_LOCAL_MACHINE&path=SOFTWARE';
+    const json = (method: string, body: unknown) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const taskUrl = `/tasks/${encodeURIComponent('\\Backup')}`;
+    const ACTIONS: Array<[string, string, RequestInit]> = [
+      ['kill process', '/processes/7/kill', { method: 'POST' }],
+      ['start service', '/services/web/start', { method: 'POST' }],
+      ['stop service', '/services/web/stop', { method: 'POST' }],
+      ['restart service', '/services/web/restart', { method: 'POST' }],
+      ['run task', `${taskUrl}/run`, { method: 'POST' }],
+      ['enable task', `${taskUrl}/enable`, { method: 'POST' }],
+      ['disable task', `${taskUrl}/disable`, { method: 'POST' }],
+      ['set value', '/registry/value', json('PUT', { hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE', name: 'V', type: 'REG_SZ', data: 'a' })],
+      ['delete value', `/registry/value?${key}&name=V`, { method: 'DELETE' }],
+      ['create key', '/registry/key', json('POST', { hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE\\B' })],
+      ['delete key', `/registry/key?${key}\\B`, { method: 'DELETE' }],
+    ];
+    const act = (url: string, init: RequestInit) => {
+      mockDeviceSelect();
+      return app.request(`/system-tools/devices/${deviceId}${url}`, init);
+    };
+
+    it.each(ACTIONS)('%s: an exception after it was sent is unverified', async (_label, url, init) => {
+      mockExecuteCommand.mockRejectedValue(new Error('internal detail'));
+      const res = await act(url, init);
+      expect(res.status).toBe(503);
+      const body = await res.json();
+      expect(body).toMatchObject({ unverified: true, code: 'AGENT_EXECUTION_FAILED' });
+      expect(JSON.stringify(body)).not.toContain('internal detail');
+    });
+
+    it.each(ACTIONS)('%s: a busy database before the command was written is a failure', async (_label, url, init) => {
+      mockExecuteCommand.mockRejectedValue(busyBeforeCommand());
+      const res = await act(url, init);
+      const body = await res.json();
+      expect(body.unverified).toBeUndefined();
+      expect(body).toMatchObject({ error: expect.stringMatching(/busy.*Nothing was sent/), code: 'AGENT_EXECUTION_FAILED' });
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it('a busy database after the command was written is unverified', async () => {
+      mockExecuteCommand.mockRejectedValue(poolTimeout());
+      const [, url, init] = ACTIONS[0]!;
+      expect(await (await act(url, init)).json()).toMatchObject({ unverified: true });
+      expect(captureException).toHaveBeenCalledTimes(1);
+    });
+
+    it('another error while the command was written is unverified', async () => {
+      const err = new Error('connection lost');
+      noteBeforeCommand(err);
+      mockExecuteCommand.mockRejectedValue(err);
+      const [, url, init] = ACTIONS[0]!;
+      expect(await (await act(url, init)).json()).toMatchObject({ unverified: true });
+    });
+
+    it.each(ACTIONS)('%s: what was done is told although the audit entry failed', async (_label, url, init) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: '{}' });
+      vi.mocked(createAuditLog).mockRejectedValueOnce(new Error('audit down'));
+      const res = await act(url, init);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true });
+    });
+  });
+
+  // The command may be on its way when something fails here.
+  describe('a file action whose answer is lost', () => {
+    const post = (path: string, body: unknown) => {
+      mockDeviceSelect();
+      return app.request(`/system-tools/devices/${deviceId}/files/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    };
+    const items = [{ sourcePath: '/srv/a.txt', destPath: '/srv/x/a.txt' }];
+
+    it.each([
+      ['copy', { items }],
+      ['move', { items }],
+      ['delete', { paths: ['/srv/a.txt'] }],
+      ['trash/restore', { trashIds: ['trash-1'] }],
+    ])('%s: the item is unverified, and the reason inside is not told', async (path, body) => {
+      mockExecuteCommand.mockRejectedValue(new Error('internal detail'));
+      const res = await post(path, body);
+      expect(res.status).toBe(200);
+      const { results } = await res.json();
+      expect(results).toEqual([expect.objectContaining({ status: 'failure', unverified: true, code: 'AGENT_EXECUTION_FAILED' })]);
+      expect(JSON.stringify(results)).not.toContain('internal detail');
+      expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({
+        result: 'failure', details: { unverified: true }, errorMessage: expect.stringMatching(/^\[unverified\]/),
+      });
+    });
+
+    it.each(INTERRUPTED_TEXTS.flatMap((error) => [
+      ['copy', { items }, error] as const,
+      ['move', { items }, error] as const,
+      ['delete', { paths: ['/srv/a.txt'] }, error] as const,
+      ['delete', { paths: ['/srv/a.txt'], permanent: true }, error] as const,
+      ['trash/restore', { trashIds: ['trash-1'] }, error] as const,
+    ]))('%s of %j is not known when the agent answers "%s"', async (path, body, error) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'failed', exitCode: 1, error, provenance: 'agent_result' });
+      const { results } = await (await post(path, body)).json();
+      expect(results).toEqual([expect.objectContaining({ status: 'failure', unverified: true, code: 'AGENT_TIMEOUT', error: expect.stringContaining('may have completed') })]);
+      expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({
+        result: 'failure', details: { unverified: true }, errorMessage: `[unverified] ${error}`,
+      });
+    });
+
+    it.each(INTERRUPTED_TEXTS.flatMap((error) => [
+      ['upload', { path: '/srv/a.txt', content: 'x' }, error] as const,
+      ['mkdir', { path: '/srv/new' }, error] as const,
+      ['trash/purge', { trashIds: ['trash-1'] }, error] as const,
+      ['trash/purge', { purgeAll: true }, error] as const,
+    ]))('%s of %j is not known when the agent answers "%s"', async (path, body, error) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'failed', exitCode: 1, error, provenance: 'agent_result' });
+      const res = await post(path, body);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ unverified: true, code: 'AGENT_TIMEOUT', error: expect.stringContaining('may have completed') });
+      expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({ result: 'failure', errorMessage: `[unverified] ${error}` });
+    });
+
+    it.each(['files?path=/srv', 'files/drives', 'files/download?path=/srv/a.txt', 'files/trash'])('GET %s can be tried again when the agent was interrupted', async (path) => {
+      for (const error of INTERRUPTED_TEXTS) {
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue({ status: 'failed', exitCode: 1, error, provenance: 'agent_result' });
+        const res = await app.request(`/system-tools/devices/${deviceId}/${path}`);
+        expect(res.status).toBe(503);
+        const json = await res.json();
+        expect(json).toMatchObject({ code: 'DEVICE_UNREACHABLE' });
+        expect(json).not.toHaveProperty('unverified');
+      }
+    });
+
+    it('an item that a busy database kept from being sent has failed, and the next one is still tried', async () => {
+      mockExecuteCommand.mockRejectedValueOnce(busyBeforeCommand()).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+      const { results } = await (await post('copy', { items: [...items, { sourcePath: '/srv/b.txt', destPath: '/srv/x/b.txt' }] })).json();
+      expect(results.map((r: { status: string }) => r.status)).toEqual(['failure', 'success']);
+      expect(results[0].error).toMatch(/Nothing was sent/);
+      expect(results[0].unverified).toBeFalsy();
+    });
+
+    it.each([
+      ['upload', { path: '/srv/a.txt', content: 'x' }],
+      ['mkdir', { path: '/srv/new' }],
+      ['trash/purge', { trashIds: ['trash-1'] }],
+    ])('%s: the answer is unverified', async (path, body) => {
+      mockExecuteCommand.mockRejectedValue(new Error('connection lost'));
+      const res = await post(path, body);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ unverified: true, code: 'AGENT_EXECUTION_FAILED' });
+    });
+
+    it.each([
+      ['upload', { path: '/srv/a.txt', content: 'x' }, { size: 1 }],
+      ['mkdir', { path: '/srv/new' }, { path: '/srv/new' }],
+      ['copy', { items }, {}],
+      ['trash/purge', { trashIds: ['trash-1'] }, { purged: 1 }],
+    ])('%s: what the device did is told although the audit entry failed', async (path, body, stdout) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(stdout) });
+      vi.mocked(createAuditLog).mockRejectedValueOnce(new Error('audit down'));
+      const res = await post(path, body);
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.success ?? json.results[0].status === 'success').toBe(true);
+    });
   });
 
   // Issue #4025. Every systemTools route outside the File Browser tested
@@ -1343,7 +2151,26 @@ describe('system tools routes', () => {
         mutating: true,
         audit: 'set_registry_value',
       },
+      {
+        // The read that precedes a write: nothing was written, so it is not `mutating`.
+        label: 'registry:value:check',
+        path: '/registry/value',
+        init: {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE', name: 'TestValue', type: 'REG_SZ', data: 'Hello', expected: { type: 'REG_SZ', data: 'Old' } }),
+        },
+        mutating: false,
+      },
       { label: 'registry:value:delete', path: `/registry/value?${registryQs}&name=TestValue`, init: { method: 'DELETE' }, mutating: true, audit: 'delete_registry_value' },
+      {
+        // The read before a delete that says which value was shown: nothing was deleted yet.
+        label: 'registry:value:delete:check',
+        path: `/registry/value?${registryQs}&name=TestValue`,
+        init: { method: 'DELETE', body: JSON.stringify({ expected: { type: 'REG_SZ', data: 'x' } }) },
+        mutating: false,
+        audit: 'delete_registry_value',
+      },
       { label: 'registry:key:create', path: '/registry/key', init: jsonPost({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE\\Breeze' }), mutating: true, audit: 'create_registry_key' },
       { label: 'registry:key:delete', path: `/registry/key?${registryQs}\\Breeze`, init: { method: 'DELETE' }, mutating: true, audit: 'delete_registry_key' },
       // eventLogs.ts
@@ -1381,14 +2208,14 @@ describe('system tools routes', () => {
         const src = readFileSync(join(__dirname, 'systemTools', `${name}.ts`), 'utf8');
 
         // Pair each dispatch with the text that FOLLOWS it, up to the next
-        // dispatch. Counting `executeCommand`s and `isCommandFailure`s
+        // dispatch. Counting `executeCommand`s, `executeWrite`s and `isCommandFailure`s
         // separately and comparing the totals would let one route grow a
         // second gate while another loses its only one — the totals still
         // balance and #4025 walks back in. Matching on a bare
         // `isCommandFailure(` reference rather than a full `if (…) {` also
         // keeps this from red-flagging the `!isCommandFailure(result)` idiom
         // fileBrowser.ts uses, which is equally correct.
-        const segments = src.split(/await executeCommand\(/).slice(1);
+        const segments = src.split(/await execute(?:Command|Write)\(/).slice(1);
         dispatchTotal += segments.length;
 
         segments.forEach((segment, index) => {
@@ -1462,6 +2289,48 @@ describe('system tools routes', () => {
         );
       },
     );
+
+    // An agent that stopped with the command running says so itself, once it is
+    // back or as it goes. How far it came, nobody knows: the same as no answer.
+    const interrupted = (error: string) => ({ status: 'failed', exitCode: 1, error, provenance: 'agent_result' });
+
+    it.each(routes.filter((route) => route.mutating).flatMap((route) => INTERRUPTED_TEXTS.map((error) => ({ ...route, error }))))(
+      '$label: "$error" is an outcome that is not known',
+      async ({ path, init, audit, error }) => {
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue(interrupted(error));
+        const res = await app.request(`/system-tools/devices/${deviceId}${path}`, init);
+        expect(res.status).toBe(503);
+        const body = await res.json();
+        expect(body).toMatchObject({ code: ERROR_CODES.AGENT_TIMEOUT, unverified: true });
+        expect(body.error).toContain('may have completed');
+        expect(createAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: audit, result: 'failure', errorMessage: `[unverified] ${error}` }));
+      },
+    );
+
+    it.each(routes.filter((route) => !route.mutating).flatMap((route) => INTERRUPTED_TEXTS.map((error) => ({ ...route, error }))))(
+      '$label: "$error" is a read that can be tried again',
+      async ({ path, init, error }) => {
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue(interrupted(error));
+        const res = await app.request(`/system-tools/devices/${deviceId}${path}`, init);
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ code: ERROR_CODES.DEVICE_UNREACHABLE, error: expect.stringMatching(/not currently reachable.*try again/) });
+      },
+    );
+
+    it('kill_process says in the details of its audit row too that the outcome is not known', async () => {
+      const details = async (result: object) => {
+        vi.mocked(createAuditLog).mockClear();
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue(result);
+        await app.request(`/system-tools/devices/${deviceId}/processes/3456/kill`, { method: 'POST' });
+        return vi.mocked(createAuditLog).mock.calls[0]![0].details as Record<string, unknown>;
+      };
+      for (const error of INTERRUPTED_TEXTS) expect((await details(interrupted(error))).unverified).toBe(true);
+      expect((await details({ status: 'failed', error: 'Access is denied.', provenance: 'agent_result' })).unverified).toBeUndefined();
+      expect((await details({ status: 'completed', stdout: '{}' })).unverified).toBeUndefined();
+    });
 
     it('kill_process no longer contradicts its own audit row', async () => {
       mockDeviceSelect();

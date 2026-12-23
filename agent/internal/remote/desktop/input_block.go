@@ -34,6 +34,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // maxBlockDuration bounds how long a local-input block can stay engaged without
@@ -131,7 +133,7 @@ func (m *InputBlockManager) Engage() (supported bool, err error) {
 	}
 	m.engaged = true
 	m.watchdogStop = make(chan struct{})
-	go m.runWatchdog(m.watchdogStop)
+	go rtcguard.Func1("input block watchdog", m.runWatchdog)(m.watchdogStop)
 
 	slog.Info("Local input blocked on target", "maxDuration", m.maxDuration.String())
 	return true, nil
