@@ -211,7 +211,8 @@ type inputLab struct {
 func newInputLab(t *testing.T, timing inputThreadTiming) *inputLab {
 	t.Helper()
 	win := newFakeWindows()
-	thread := newInputThread(func() inputThreadOS { return &fakeInputOS{f: win} }, timing)
+	thread := newInputThread(func() inputThreadOS { return &fakeInputOS{f: win} })
+	thread.timing = timing
 	mgr := newInputBlockManager(inputThreadBlockBackend{thread})
 	mgr.retryFirst, mgr.retryMax = 10*time.Millisecond, 50*time.Millisecond
 	inputBlockMgrInstance = mgr
@@ -871,7 +872,8 @@ func TestWorkerNeverKeepsTheMainThread(t *testing.T) {
 	thread := newInputThread(func() inputThreadOS {
 		mainTID.CompareAndSwap(0, int64(syscall.Gettid()))
 		return &fakeInputOS{f: win, mainOnce: &onMain}
-	}, testInputTiming)
+	})
+	thread.timing = testInputTiming
 	if err := thread.inject(func() error { workTID.Store(int64(syscall.Gettid())); return nil }); err != nil {
 		t.Fatal(err)
 	}

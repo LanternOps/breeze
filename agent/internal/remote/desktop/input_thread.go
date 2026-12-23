@@ -104,14 +104,14 @@ var (
 	errInputThreadNoAnswer = errors.New("the input thread did not answer")
 	errInputThreadRetired  = errors.New("the input thread was replaced")
 	errDesktopUnknown      = errors.New("the current input desktop cannot be read")
-	errBlockRefused        = errors.New("Windows did not block local input")
+	errBlockRefused        = errors.New("local input was not blocked: Windows refused it")
 	errBlockNotOurs        = errors.New("local input is blocked by something else")
 	errReleaseUnconfirmed  = errors.New("the release of local input was not confirmed")
 	errBlockLost           = errors.New("local input is no longer blocked: Windows did not accept the block again")
 )
 
-func newInputThread(newOS func() inputThreadOS, timing inputThreadTiming) *inputThread {
-	return &inputThread{newOS: newOS, timing: timing, block: inputBlockState{lifted: true}}
+func newInputThread(newOS func() inputThreadOS) *inputThread {
+	return &inputThread{newOS: newOS, timing: defaultInputThreadTiming, block: inputBlockState{lifted: true}}
 }
 
 // inputWorker is one generation of the thread.

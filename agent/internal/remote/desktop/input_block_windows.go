@@ -22,10 +22,7 @@ func inputThreadID() uint32 {
 //
 // BlockInput needs the same or a higher integrity level than the foreground
 // thread; the agent and its helper run as LocalSystem.
-var windowsInputThread = newInputThread(
-	func() inputThreadOS { return &windowsInputThreadOS{} },
-	defaultInputThreadTiming,
-)
+var windowsInputThread = newInputThread(func() inputThreadOS { return &windowsInputThreadOS{} })
 
 func newInputBlockBackend() inputBlockBackend {
 	return inputThreadBlockBackend{windowsInputThread}
