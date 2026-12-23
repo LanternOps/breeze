@@ -2566,38 +2566,6 @@
       ]
     },
     {
-      "pattern": "deploy/docker-compose.multi-api.yml",
-      "docs": [
-        "deploy/several-api-processes.mdx"
-      ]
-    },
-    {
-      "pattern": "docker/render-caddy-api-slots.sh",
-      "docs": [
-        "deploy/several-api-processes.mdx"
-      ]
-    },
-    {
-      "pattern": "apps/api/scripts/api-drain*.ts",
-      "docs": [
-        "deploy/several-api-processes.mdx"
-      ]
-    },
-    {
-      "pattern": "apps/api/src/services/apiProcessDrain*.ts",
-      "docs": [
-        "deploy/several-api-processes.mdx",
-        "deploy/upgrades.mdx"
-      ]
-    },
-    {
-      "pattern": "apps/api/src/routes/servingProbe.ts",
-      "docs": [
-        "deploy/several-api-processes.mdx",
-        "monitoring/health.mdx"
-      ]
-    },
-    {
       "pattern": "agent/internal/agentapp/user_helper_unit_linux.go",
       "docs": [
         "agents/commands.mdx",

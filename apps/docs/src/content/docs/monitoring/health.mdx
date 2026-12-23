@@ -17,7 +17,6 @@ Breeze exposes health check endpoints that let you verify whether the API and it
 | `GET /health` | Basic liveness -- is the API process running? | No |
 | `GET /health/ready` | Full readiness -- database, Redis, and every required queue consumer runnable (alias: `GET /ready`) | No |
 | `GET /ready` | Alias of `/health/ready` (same evaluator, same body) | No |
-| `GET /health/serving` | Does this API process take new requests? `200` with `{"status":"ok"}`, or `503` while it starts, drains or shuts down. Checks nothing outside the process. The proxy uses it with [several API processes](/deploy/several-api-processes/). | No |
 | `GET /health/live` | Kubernetes liveness probe (alias for `/health`) | No |
 | `GET /metrics/scrape` | Prometheus-formatted metrics | Bearer token |
 
