@@ -1,12 +1,14 @@
 package discovery
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net"
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/netguard"
 	"github.com/breeze-rmm/agent/internal/snmppoll"
 	"github.com/gosnmp/gosnmp"
 )
@@ -17,6 +19,11 @@ import (
 // the silent targets stayed silent (issue #6234 — a v3 profile probed as
 // v2c/public was indistinguishable from "device does not speak SNMP").
 func DiscoverSNMP(targets []net.IP, creds []SNMPCredential, timeout time.Duration, workers int) map[string]*SNMPInfo {
+	return discoverSNMPWith(context.Background(), nil, targets, creds, timeout, workers)
+}
+
+// discoverSNMPWith stops when ctx is done; what it returns then is incomplete.
+func discoverSNMPWith(ctx context.Context, b *netguard.Binding, targets []net.IP, creds []SNMPCredential, timeout time.Duration, workers int) map[string]*SNMPInfo {
 	results := make(map[string]*SNMPInfo)
 	if len(targets) == 0 {
 		return results
@@ -42,7 +49,9 @@ func DiscoverSNMP(targets []net.IP, creds []SNMPCredential, timeout time.Duratio
 		go func() {
 			defer wg.Done()
 			for ip := range jobs {
-				info, outcomes := querySNMP(ip.String(), creds, timeout)
+				var info *SNMPInfo
+				var outcomes []snmpProbeOutcome
+				runProbe("discovery.snmpWorker", func() { info, outcomes = querySNMPVia(ctx, b, ip.String(), creds, timeout) })
 				mu.Lock()
 				if info != nil {
 					results[ip.String()] = info
@@ -56,8 +65,13 @@ func DiscoverSNMP(targets []net.IP, creds []SNMPCredential, timeout time.Duratio
 		}()
 	}
 
+produce:
 	for _, target := range targets {
-		jobs <- target
+		select {
+		case jobs <- target:
+		case <-ctx.Done():
+			break produce
+		}
 	}
 	close(jobs)
 
@@ -65,6 +79,10 @@ func DiscoverSNMP(targets []net.IP, creds []SNMPCredential, timeout time.Duratio
 
 	tried := make([]string, 0, len(creds))
 	for _, c := range creds {
+		if b != nil { // a guarded run names no user in a log
+			tried = append(tried, normalizeSNMPVersion(c.Version))
+			continue
+		}
 		tried = append(tried, c.Describe())
 	}
 	attrs := []any{
@@ -96,17 +114,27 @@ var sysOIDs = []string{"1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.2.0", "1.3.6.1.2.1.1.
 // answer. When nothing answers it returns the per-credential outcomes so the
 // caller can say why.
 func querySNMP(target string, creds []SNMPCredential, timeout time.Duration) (*SNMPInfo, []snmpProbeOutcome) {
+	return querySNMPVia(context.Background(), nil, target, creds, timeout)
+}
+
+func querySNMPVia(ctx context.Context, b *netguard.Binding, target string, creds []SNMPCredential, timeout time.Duration) (*SNMPInfo, []snmpProbeOutcome) {
 	var outcomes []snmpProbeOutcome
 	for _, cred := range creds {
+		if ctx.Err() != nil {
+			break
+		}
 		if !cred.usable() {
 			continue
 		}
-		info, err := querySNMPWith(target, cred, timeout)
+		info, err := querySNMPWith(ctx, b, target, cred, timeout)
 		if info != nil {
 			return info, nil
 		}
 		class := classifySNMPProbeError(err)
 		outcomes = append(outcomes, snmpProbeOutcome{credential: cred.Describe(), class: class, err: err})
+		if b != nil {
+			continue // the summary counts it; a guarded run logs no list of hosts
+		}
 		slog.Debug("SNMP probe failed", "target", target, "credential", cred.Describe(), "class", class, "error", err)
 	}
 	return nil, outcomes
@@ -115,8 +143,8 @@ func querySNMP(target string, creds []SNMPCredential, timeout time.Duration) (*S
 // querySNMPWith performs one system-group GET with one credential. It never
 // substitutes a different version or community than the credential names:
 // a v3 credential produces a v3/USM exchange or nothing.
-func querySNMPWith(target string, cred SNMPCredential, timeout time.Duration) (*SNMPInfo, error) {
-	client, err := snmppoll.NewClient(cred.clientConfig(target, timeout))
+func querySNMPWith(ctx context.Context, b *netguard.Binding, target string, cred SNMPCredential, timeout time.Duration) (*SNMPInfo, error) {
+	client, err := openers.newSNMPClient(ctx, b, cred.clientConfig(target, timeout))
 	if err != nil {
 		return nil, err
 	}

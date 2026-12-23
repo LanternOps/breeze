@@ -66,6 +66,8 @@ type SNMPClientConfig struct {
 	// Context ends the client: once it is done nothing more is sent, and a
 	// request that waits for its answer returns.
 	Context context.Context
+	// NoPacketLog keeps the exchange out of the debug log.
+	NoPacketLog bool
 }
 
 // SNMPClient wraps gosnmp with helper methods.
@@ -100,7 +102,9 @@ func NewClient(config SNMPClientConfig) (*SNMPClient, error) {
 		Context:   config.Context,
 	}
 
-	gs.Logger = gosnmp.NewLogger(snmpDebugLogger{})
+	if !config.NoPacketLog {
+		gs.Logger = gosnmp.NewLogger(snmpDebugLogger{})
+	}
 
 	switch config.Version {
 	case Version3:

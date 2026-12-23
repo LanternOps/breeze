@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/netguard"
 	"github.com/breeze-rmm/agent/internal/snmppoll"
 	"github.com/gosnmp/gosnmp"
 )
@@ -478,7 +479,13 @@ type physicalSession interface {
 var openPhysicalSession = openAuthenticatedSNMPSession
 
 func openAuthenticatedSNMPSession(ip string, cred SNMPCredential, timeout time.Duration) (physicalSession, error) {
-	client, err := snmppoll.NewClient(cred.clientConfig(ip, timeout))
+	return openBoundPhysicalSession(context.Background(), ip, cred, timeout, nil)
+}
+
+// openBoundPhysicalSession is openPhysicalSession on the bound interface. The
+// session ends with ctx.
+func openBoundPhysicalSession(ctx context.Context, ip string, cred SNMPCredential, timeout time.Duration, b *netguard.Binding) (physicalSession, error) {
+	client, err := openers.newSNMPClient(ctx, b, cred.clientConfig(ip, timeout))
 	if err != nil {
 		return nil, err
 	}

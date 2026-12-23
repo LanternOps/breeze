@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"context"
 	"log/slog"
 	"math/rand/v2"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
 
+	"github.com/breeze-rmm/agent/internal/netguard"
 	"github.com/breeze-rmm/agent/internal/observability"
 )
 
@@ -26,6 +28,11 @@ type PingResult struct {
 // PingSweep performs an ICMP ping sweep over the target IPs.
 // Returns a slice of PingResult with the responding IP and measured RTT.
 func PingSweep(targets []net.IP, timeout time.Duration, workers int) []PingResult {
+	return pingSweepWith(context.Background(), nil, targets, timeout, workers)
+}
+
+// pingSweepWith stops when ctx is done; what it returns then is incomplete.
+func pingSweepWith(ctx context.Context, b *netguard.Binding, targets []net.IP, timeout time.Duration, workers int) []PingResult {
 	if len(targets) == 0 {
 		return nil
 	}
@@ -38,7 +45,7 @@ func PingSweep(targets []net.IP, timeout time.Duration, workers int) []PingResul
 
 	// Verify we can open an ICMP socket before spawning workers.
 	// Running without root on macOS/Linux will fail here.
-	testConn, err := icmp.ListenPacket("ip4:icmp", "0.0.0.0")
+	testConn, err := openers.listenICMP(ctx, b)
 	if err != nil {
 		slog.Warn("ICMP ping unavailable (requires root/elevated privileges), skipping ping sweep", "error", err)
 		return nil
@@ -54,7 +61,7 @@ func PingSweep(targets []net.IP, timeout time.Duration, workers int) []PingResul
 		go func() {
 			defer wg.Done()
 			defer observability.Recoverer("discovery.pingWorker")
-			conn, err := icmp.ListenPacket("ip4:icmp", "0.0.0.0")
+			conn, err := openers.listenICMP(ctx, b)
 			if err != nil {
 				slog.Error("ICMP listen failed for worker", "error", err)
 				// Drain jobs to prevent deadlock
@@ -63,16 +70,28 @@ func PingSweep(targets []net.IP, timeout time.Duration, workers int) []PingResul
 				return
 			}
 			defer conn.Close()
+			// A cancel ends the wait for an answer.
+			defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 			for ip := range jobs {
-				if rtt, ok := pingWithConn(conn, ip, timeout); ok {
-					results <- PingResult{IP: ip, RTT: rtt}
-				}
+				runProbe("discovery.pingWorker", func() {
+					if ctx.Err() != nil {
+						return
+					}
+					if rtt, ok := pingWithConn(conn, ip, timeout); ok {
+						results <- PingResult{IP: ip, RTT: rtt}
+					}
+				})
 			}
 		}()
 	}
 
+produce:
 	for _, target := range targets {
-		jobs <- target
+		select {
+		case jobs <- target:
+		case <-ctx.Done():
+			break produce
+		}
 	}
 	close(jobs)
 
@@ -88,7 +107,7 @@ func PingSweep(targets []net.IP, timeout time.Duration, workers int) []PingResul
 
 // pingWithConn pings a single target using a shared ICMP connection.
 // Returns the round-trip time and true if the target responded.
-func pingWithConn(conn *icmp.PacketConn, ip net.IP, timeout time.Duration) (time.Duration, bool) {
+func pingWithConn(conn net.PacketConn, ip net.IP, timeout time.Duration) (time.Duration, bool) {
 	ip = ip.To4()
 	if ip == nil {
 		return 0, false

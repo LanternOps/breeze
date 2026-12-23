@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/netguard"
 )
 
 // ScanConfig defines the parameters for a network discovery scan.
@@ -188,7 +190,7 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 
 	for _, host := range hosts {
 		if s.config.ResolveHostnames {
-			if hostname := resolveHostname(host.IP); hostname != "" {
+			if hostname := resolveHostname(context.Background(), nil, host.IP); hostname != "" {
 				host.Hostname = hostname
 			}
 		}
@@ -382,8 +384,8 @@ func addMethod(methods []string, method string) []string {
 	return append(methods, method)
 }
 
-func resolveHostname(ip string) string {
-	addrs, err := net.LookupAddr(ip)
+func resolveHostname(ctx context.Context, b *netguard.Binding, ip string) string {
+	addrs, err := openers.lookupAddr(ctx, b, ip)
 	if err != nil || len(addrs) == 0 {
 		return ""
 	}
