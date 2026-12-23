@@ -1130,7 +1130,7 @@
     "recent": {
       "title": "Recent decisions",
       "empty": "No decided requests yet.",
-      "newest": "The {{count}} newest",
+      "newest": "{{count}} recent decisions, latest first",
       "partFailed": "Some decisions could not be read, so newer ones can be missing here."
     },
     "expires": {

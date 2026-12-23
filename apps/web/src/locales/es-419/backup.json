@@ -237,6 +237,7 @@
     "cancel": "Cancelar",
     "runBackups": "Ejecutar copias de seguridad",
     "overdueShown": "Se muestran {{shown}} de {{total}} dispositivos atrasados.",
+    "overdueListChanged": "La lista de dispositivos atrasados cambió durante la lectura, por lo que puede faltar algún dispositivo.",
     "overdueSeeAll": "Ver todos",
     "overdueAllTitle": "Dispositivos atrasados",
     "runOverdueTitle": "¿Iniciar respaldos en {{count}} dispositivos?",

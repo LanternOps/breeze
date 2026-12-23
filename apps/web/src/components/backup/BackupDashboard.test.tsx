@@ -617,7 +617,7 @@ describe('BackupDashboard usage history chart', () => {
     fireEvent.click(runOverdueButton);
     // F20: like "Run all", it asks first and says how many it starts.
     expect(await screen.findByTestId('backup-run-overdue-dialog')).toHaveTextContent('tries to start a backup now on 3 devices. Devices that are offline');
-    expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST' });
+    expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST', orgIdOverride: 'org-1' });
     fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
 
     const result = await screen.findByTestId('backup-run-overdue-result');
@@ -626,9 +626,9 @@ describe('BackupDashboard usage history chart', () => {
     expect(result).toHaveTextContent('A backup is already running (1) – Beta');
     expect(result).toHaveTextContent('Dispatch failed (1) – Gamma');
 
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST' });
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-2', { method: 'POST' });
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-3', { method: 'POST' });
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST', orgIdOverride: 'org-1' });
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-2', { method: 'POST', orgIdOverride: 'org-1' });
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-3', { method: 'POST', orgIdOverride: 'org-1' });
   });
 
   it('says that the overdue and attention lists are cut (F17)', async () => {

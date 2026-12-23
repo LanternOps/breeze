@@ -1130,7 +1130,7 @@
     "recent": {
       "title": "Son kararlar",
       "empty": "Henüz kararlaştırılan bir istek yok.",
-      "newest": "En yeni {{count}} karar",
+      "newest": "{{count}} yakın tarihli karar, en sonuncusu başta",
       "partFailed": "Bazı kararlar okunamadı; bu yüzden burada daha yeni kararlar eksik olabilir."
     },
     "expires": {

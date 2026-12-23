@@ -237,6 +237,7 @@
     "cancel": "İptal",
     "runBackups": "Yedeklemeleri çalıştır",
     "overdueShown": "Gecikmiş {{total}} cihazdan {{shown}} tanesi gösteriliyor.",
+    "overdueListChanged": "Geciken cihazların listesi okunurken değişti; bu yüzden listede bir cihaz eksik olabilir.",
     "overdueSeeAll": "Tümünü göster",
     "overdueAllTitle": "Geciken cihazlar",
     "runOverdueTitle": "{{count}} cihazda yedekleme başlatılsın mı?",

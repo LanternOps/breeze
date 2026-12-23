@@ -237,6 +237,7 @@
     "cancel": "Annuler",
     "runBackups": "Faire des sauvegardes",
     "overdueShown": "{{shown}} appareils en retard affichés sur {{total}}.",
+    "overdueListChanged": "La liste des appareils en retard a changé pendant sa lecture ; il peut donc y manquer un appareil.",
     "overdueSeeAll": "Tout afficher",
     "overdueAllTitle": "Appareils en retard",
     "runOverdueTitle": "Lancer des sauvegardes sur {{count}} appareils ?",

@@ -237,6 +237,7 @@
     "cancel": "Cancel",
     "runBackups": "Run backups",
     "overdueShown": "Showing {{shown}} of {{total}} overdue devices.",
+    "overdueListChanged": "The list of overdue devices changed while it was read, so a device can be missing from it.",
     "overdueSeeAll": "See all",
     "overdueAllTitle": "Overdue devices",
     "runOverdueTitle": "Start backups on {{count}} devices?",

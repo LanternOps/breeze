@@ -31,6 +31,7 @@ import ActionsEditor, {
   type Script,
   type NotificationChannel,
   type SoftwareCatalogItem,
+  type ActionsEditorProps,
 } from './ActionsEditor';
 import { readWorkflowSelection, writeWorkflowSelection } from './alertWorkflowFilter';
 import { useChannelTypeLabel } from './channelTypeLabel';

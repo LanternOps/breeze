@@ -237,6 +237,7 @@
     "cancel": "Annulla",
     "runBackups": "Esegui backup",
     "overdueShown": "Sono mostrati {{shown}} dispositivi in ritardo su {{total}}.",
+    "overdueListChanged": "L’elenco dei dispositivi in ritardo è cambiato durante la lettura, quindi può mancarne uno.",
     "overdueSeeAll": "Mostra tutti",
     "overdueAllTitle": "Dispositivi in ritardo",
     "runOverdueTitle": "Avviare i backup su {{count}} dispositivi?",

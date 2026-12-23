@@ -14,6 +14,7 @@ import Breadcrumbs from '../layout/Breadcrumbs';
 import { asList } from '@/lib/asList';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { useHashState } from '@/lib/useHashState';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { LIST_PAGE_SIZES, type ListPageSize } from '@breeze/shared';
 import { ErrorState, LoadingState } from '../shared/states';
 import { deviceScriptsHref, scriptExecutionsHref } from '@/lib/deviceScriptsLink';
@@ -83,7 +84,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
       size: next.pageSize === FIRST_RUNS.pageSize ? null : [String(next.pageSize)],
       status: next.status === FIRST_RUNS.status ? null : [next.status],
     }, []);
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash}`);
+    replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
   };
   const path = runsPath(scriptId, view);
   // The page and filter on screen now: an answer for another one is for nobody.

@@ -278,7 +278,7 @@ function BackupDashboardInner() {
     setRunAllPreview(null);
   }, []);
 
-  const overdueRun = useOverdueRun(fetchOverview);
+  const overdueRun = useOverdueRun(fetchOverview, orgId ?? undefined);
 
   const hasData = useMemo(
     () =>
@@ -472,8 +472,6 @@ function BackupDashboardInner() {
 function BackupAllOrganizations() {
   const { t } = useTranslation('backup');
   const { activeTab, ...tabs } = useBackupTab();
-  // A link to a tab still means that tab once an organization is chosen here.
-  useEffect(() => keepHashAcrossOrgSwitch(() => window.location.hash), []);
   return (
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
@@ -494,6 +492,13 @@ function BackupAllOrganizations() {
 // all its fetch effects — ever mounts without an org.
 export default function BackupDashboard() {
   const scope = useOrgScope();
+  // A link to a tab still means that tab once an organization is chosen from the
+  // view of all. Registered here, because the choice changes the view before the
+  // switch asks what to keep. Between two organizations nothing is kept: the hash
+  // can name a snapshot of the first.
+  const cameFromAll = useRef(false);
+  if (scope.status === 'resolved' && scope.scope === 'all') cameFromAll.current = true;
+  useEffect(() => keepHashAcrossOrgSwitch(() => (cameFromAll.current ? window.location.hash : null)), []);
   // The org gate renders OrgRequiredState for scope 'all' (OrgRequiredGate.tsx:40),
   // which would hide the very view all-organizations mode exists to show. The
   // fleet view needs no org — and /backup/dashboard and /backup/usage-history

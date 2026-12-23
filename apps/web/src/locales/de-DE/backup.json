@@ -237,6 +237,7 @@
     "cancel": "Abbrechen",
     "runBackups": "Führen Sie Backups durch",
     "overdueShown": "{{shown}} von {{total}} überfälligen Geräten werden angezeigt.",
+    "overdueListChanged": "Die Liste der überfälligen Geräte hat sich beim Lesen geändert. Es kann deshalb ein Gerät darin fehlen.",
     "overdueSeeAll": "Alle anzeigen",
     "overdueAllTitle": "Überfällige Geräte",
     "runOverdueTitle": "Backups auf {{count}} Geräten starten?",

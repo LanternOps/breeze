@@ -9,8 +9,8 @@ export interface OverduePage {
 }
 
 /** One page of the devices whose backup is overdue. Throws `ListFetchError` on a refusal. */
-export async function fetchOverduePage(page: number, limit: number): Promise<OverduePage> {
-  const response = await fetchWithAuth(`/backup/overdue-devices?limit=${limit}&offset=${(page - 1) * limit}`);
+export async function fetchOverduePage(page: number, limit: number, orgId?: string): Promise<OverduePage> {
+  const response = await fetchWithAuth(`/backup/overdue-devices?limit=${limit}&offset=${(page - 1) * limit}`, { orgIdOverride: orgId });
   if (!response.ok) throw new ListFetchError(response.status, `Overdue devices: ${response.status}`);
   const body = await response.json();
   if (!Array.isArray(body?.data) || typeof body.pagination?.total !== 'number') throw new Error('Overdue devices: not a list');

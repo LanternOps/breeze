@@ -1,12 +1,15 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BackupDashboard from './BackupDashboard';
+import { showToast } from '../shared/Toast';
 import { fetchWithAuth } from '../../stores/auth';
 
 const scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
 vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => scope, getOrgScope: () => scope }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+
+vi.mock('../shared/Toast', async (original) => ({ ...await original<object>(), showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -58,8 +61,8 @@ describe('Run overdue', () => {
     confirm();
     expect(await result()).toHaveTextContent('Overdue devices: 164 started, 0 refused, 0 not known.');
     expect(runs().sort()).toEqual(overdue.map((d) => d.id));
-    // The request of each device is the one it always was.
-    expect(calls('/backup/jobs/run/')[0]).toEqual(['/backup/jobs/run/d001', { method: 'POST' }]);
+    // The request of each device is the one it always was, held to the organization it was asked for.
+    expect(calls('/backup/jobs/run/')[0]).toEqual(['/backup/jobs/run/d001', { method: 'POST', orgIdOverride: 'org-1' }]);
   });
 
   it('starts nothing when the question is dismissed, and can be pressed again', async () => {
@@ -159,6 +162,54 @@ describe('Run overdue', () => {
     const box = await result();
     expect(box).toHaveTextContent('4 more were not in the list and were not started.');
     expect(box).toHaveAttribute('data-tone', 'warning');
+  });
+
+  it('does not call the set complete when it changed under the read, also when the numbers agree', async () => {
+    // One device stops being overdue between the pages of each walk: another slips past the reader.
+    page = (offset, limit) => {
+      const answer = servePage(offset, limit);
+      if (offset === 0) overdue = overdue.slice(1);
+      return answer;
+    };
+    render(<BackupDashboard />);
+    await pressRun();
+    expect(await dialog()).toHaveTextContent('The list of overdue devices changed while it was read');
+    confirm();
+    const box = await result();
+    expect(box).toHaveTextContent('so a device can be missing from it');
+    expect(box).toHaveAttribute('data-tone', 'warning');
+  });
+
+  it('waits when it is asked to slow down, and then starts the device', async () => {
+    overdue = devices(2);
+    let limited = true;
+    run = (id) => {
+      if (id !== 'd002' || !limited) return json({ jobCount: 1 }, 201);
+      limited = false;
+      return new Response(JSON.stringify({ error: 'Too many requests' }), { status: 429, headers: { 'Retry-After': '0' } });
+    };
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    expect(await result()).toHaveTextContent('Overdue devices: 2 started, 0 refused, 0 not known.');
+    expect(runs().filter((id) => id === 'd002')).toHaveLength(2);
+  });
+
+  it('still says how it ended when the page is gone by then', async () => {
+    overdue = devices(1);
+    let answer!: (response: Response) => void;
+    run = () => new Promise<Response>((resolve) => { answer = resolve; });
+    const { unmount } = render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    await waitFor(() => expect(runs()).toHaveLength(1));
+    unmount();
+    await act(async () => { answer(json({ jobCount: 1 }, 201)); });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Overdue devices: 1 started, 0 refused, 0 not known.' }),
+    ));
   });
 
   it('asks nothing when no device is overdue any more', async () => {

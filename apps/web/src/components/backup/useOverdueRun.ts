@@ -1,20 +1,41 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ListFetchError } from '../../lib/fetchAllPages';
 import { readWholeList, type WholeListRead } from '../../lib/readWholeList';
+import { showToast } from '../shared/Toast';
 import { type BackupRunOutcome, groupNotStarted } from './BackupRunResult';
 import { fetchOverduePage, type OverdueRow } from './overdueDevices';
 
 /** How many devices are asked to start at the same time. */
 const AT_A_TIME = 4;
 
-type Start = { outcome: 'started'; jobs: number } | { outcome: 'refused'; reason: string } | { outcome: 'unknown' | 'signed-out' };
+/** How often one device is asked again after "too many requests", and the wait when the answer names none. */
+const SLOW_DOWN_TRIES = 6;
+const SLOW_DOWN_SECONDS = 10;
 
-async function startBackup(id: string): Promise<Start> {
+type Start =
+  | { outcome: 'started'; jobs: number }
+  | { outcome: 'refused'; reason: string }
+  | { outcome: 'unknown' }
+  | { outcome: 'signed-out' };
+
+/** The server turns "too many requests" away before it looks at the device, so asking again starts nothing twice. */
+async function slowDown(response: Response): Promise<void> {
+  const named = Number(response.headers?.get('Retry-After') ?? NaN);
+  const seconds = Number.isFinite(named) && named >= 0 ? Math.min(named, 60) : SLOW_DOWN_SECONDS;
+  await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+}
+
+async function startBackup(id: string, orgId: string | undefined): Promise<Start> {
   let response: Response;
   try {
-    // runaction-exempt: one request per device; the result box reports every outcome together.
-    response = await fetchWithAuth(`/backup/jobs/run/${id}`, { method: 'POST' });
+    for (let tries = 1; ; tries += 1) {
+      // runaction-exempt: one request per device; the result box reports every outcome together.
+      response = await fetchWithAuth(`/backup/jobs/run/${id}`, { method: 'POST', orgIdOverride: orgId });
+      if (response.status !== 429 || tries === SLOW_DOWN_TRIES) break;
+      await slowDown(response);
+    }
   } catch (err) {
     console.error('[BackupDashboard] run overdue:', err);
     return { outcome: 'unknown' };
@@ -31,7 +52,11 @@ async function startBackup(id: string): Promise<Start> {
   return { outcome: 'refused', reason: reason ?? 'request_failed' };
 }
 
-async function startBackups(devices: readonly OverdueRow[]): Promise<BackupRunOutcome | null> {
+type Started = Omit<BackupRunOutcome, 'overdue'> & {
+  overdue: Omit<NonNullable<BackupRunOutcome['overdue']>, 'notRead' | 'changed'>;
+};
+
+async function startBackups(devices: readonly OverdueRow[], orgId: string | undefined): Promise<Started | null> {
   const left = [...devices];
   const refused: Array<{ name: string; reason: string }> = [];
   const unknown: string[] = [];
@@ -40,7 +65,7 @@ async function startBackups(devices: readonly OverdueRow[]): Promise<BackupRunOu
   let signedOut = false;
   const work = async () => {
     for (let next = left.shift(); next && !signedOut; next = left.shift()) {
-      const start = await startBackup(next.id);
+      const start = await startBackup(next.id, orgId);
       if (start.outcome === 'signed-out') signedOut = true;
       else if (start.outcome === 'unknown') unknown.push(next.name);
       else if (start.outcome === 'refused') refused.push({ name: next.name, reason: start.reason });
@@ -55,7 +80,7 @@ async function startBackups(devices: readonly OverdueRow[]): Promise<BackupRunOu
   return {
     started: jobs,
     notStarted: groupNotStarted(refused),
-    overdue: { started, refused: refused.length, unknown, notRead: 0 },
+    overdue: { started, refused: refused.length, unknown },
   };
 }
 
@@ -72,8 +97,18 @@ export interface OverdueRun {
   dismiss: () => void;
 }
 
-/** "Run overdue": reads every overdue device, asks with the number, and starts a backup on each. */
-export function useOverdueRun(refresh: () => Promise<void>): OverdueRun {
+/**
+ * "Run overdue": reads every overdue device, asks with the number, and starts a
+ * backup on each. All requests stay with the organization of the page: they can
+ * go on after the reader has switched to another one.
+ */
+export function useOverdueRun(refresh: () => Promise<void>, orgId: string | undefined): OverdueRun {
+  const { t } = useTranslation('backup');
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   // A ref, because the second of two presses comes before the next render.
   const stage = useRef<'idle' | 'working' | 'asking'>('idle');
   const [busy, setBusy] = useState(false);
@@ -92,13 +127,13 @@ export function useOverdueRun(refresh: () => Promise<void>): OverdueRun {
     setUnread(false);
     setResult(undefined);
     try {
-      const read = await readWholeList<OverdueRow>(fetchOverduePage, { id: (device) => device.id });
+      const read = await readWholeList<OverdueRow>((page, limit) => fetchOverduePage(page, limit, orgId), { id: (device) => device.id });
       if (read && read.rows.length > 0) {
         setQuestion(read);
         enter('asking');
         return;
       }
-      setResult({ started: 0, notStarted: [], overdue: { started: 0, refused: 0, unknown: [], notRead: 0 } });
+      setResult({ started: 0, notStarted: [], overdue: { started: 0, refused: 0, unknown: [], notRead: 0, changed: false } });
       await refresh();
     } catch (err) {
       // On a 401 the auth redirect handles it.
@@ -108,22 +143,32 @@ export function useOverdueRun(refresh: () => Promise<void>): OverdueRun {
       }
     }
     enter('idle');
-  }, [enter, refresh]);
+  }, [enter, orgId, refresh]);
 
   const confirm = useCallback(async () => {
     if (stage.current !== 'asking' || !question) return;
     enter('working');
     setQuestion(null);
     try {
-      const outcome = await startBackups(question.rows);
+      const outcome = await startBackups(question.rows, orgId);
       if (!outcome) return;
-      const notRead = question.end === 'complete' ? 0 : Math.max(0, question.total - question.rows.length);
-      setResult({ ...outcome, overdue: { ...outcome.overdue!, notRead } });
+      const changed = question.end !== 'complete';
+      const notRead = changed ? Math.max(0, question.total - question.rows.length) : 0;
+      if (!mounted.current) {
+        // The page with the result box is gone.
+        const { started, refused, unknown } = outcome.overdue;
+        showToast({
+          type: refused || unknown.length || changed ? 'warning' : 'success',
+          message: t('backupOverviewContent.run.overdueDevices', { started, refused, unknown: unknown.length }),
+        });
+        return;
+      }
+      setResult({ ...outcome, overdue: { ...outcome.overdue, notRead, changed } });
       await refresh();
     } finally {
       enter('idle');
     }
-  }, [enter, question, refresh]);
+  }, [enter, orgId, question, refresh, t]);
 
   const dismiss = useCallback(() => {
     if (stage.current !== 'asking') return;

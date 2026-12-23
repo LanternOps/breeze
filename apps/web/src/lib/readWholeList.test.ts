@@ -51,6 +51,19 @@ describe('readWholeList', () => {
     expect(read!.rows.map(id)).toEqual(rows(1, 150).map(id));
   });
 
+  it('has every row when one moved in each of the two walks: what one missed the other had', async () => {
+    let list = rows(0, 150);
+    const fetchPage = server(() => list);
+    const read = await readWholeList<Row>(async (page, limit) => {
+      const answer = await fetchPage(page, limit);
+      if (page === 1) list = [list[149]!, ...list.slice(0, 149)];
+      return answer;
+    }, { id });
+    expect(fetchPage).toHaveBeenCalledTimes(4);
+    expect(read).toMatchObject({ end: 'complete', total: 150 });
+    expect(new Set(read!.rows.map(id)).size).toBe(150);
+  });
+
   it('says that the list kept changing instead of calling it complete', async () => {
     let total = 150;
     const read = await readWholeList<Row>(server(() => rows(0, 150), () => total++), { id });

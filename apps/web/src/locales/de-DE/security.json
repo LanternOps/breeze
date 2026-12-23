@@ -1130,7 +1130,7 @@
     "recent": {
       "title": "Aktuelle Entscheidungen",
       "empty": "Noch keine entschiedenen Anträge.",
-      "newest": "Die {{count}} neuesten",
+      "newest": "{{count}} aktuelle Entscheidungen, die letzte zuerst",
       "partFailed": "Einige Entscheidungen konnten nicht gelesen werden. Hier können deshalb neuere fehlen."
     },
     "expires": {

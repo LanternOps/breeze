@@ -574,7 +574,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
       >
         {question && question.end !== 'complete' && (
           <p className="text-sm text-muted-foreground">
-            {t('backupOverviewContent.runOverdueIncomplete', { read: question.rows.length, total: question.total })}
+            {question.total > question.rows.length
+              ? t('backupOverviewContent.runOverdueIncomplete', { read: question.rows.length, total: question.total })
+              : t('backupOverviewContent.overdueListChanged')}
           </p>
         )}
       </ConfirmDialog>
