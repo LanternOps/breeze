@@ -80,6 +80,23 @@ func TestHandlerIsToldAboutThePanic(t *testing.T) {
 	}
 }
 
+func TestFunc2IsGuarded(t *testing.T) {
+	bad := Func2("stopped", func(error, string) { panic(errBoom) })
+	if got := panicOf(func() { bad(nil, "") }); got != errBoom {
+		t.Errorf("without a handler: panic value = %v, want the original one", got)
+	}
+	seen := installHandler(t)
+	_ = panicOf(func() { bad(nil, "") })
+	if len(*seen) != 1 || (*seen)[0].where != "stopped" || (*seen)[0].recovered != errBoom {
+		t.Errorf("handler calls = %+v, want one for \"stopped\"", *seen)
+	}
+	got := ""
+	Func2("stopped", func(a, b string) { got = a + b })("a", "b")
+	if got != "ab" {
+		t.Errorf("arguments arrived as %q", got)
+	}
+}
+
 func TestRuntimeErrorStackNamesTheCallback(t *testing.T) {
 	seen := installHandler(t)
 	var m map[string]int

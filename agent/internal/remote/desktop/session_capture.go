@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4/pkg/media"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 const (
@@ -382,7 +384,7 @@ func (s *Session) captureLoopDXGI() captureMode {
 					s.mu.RLock()
 					capturer := s.capturer
 					s.mu.RUnlock()
-					go s.StopWithReason(noVideoStopReason(capturer, s.displayWake))
+					go rtcguard.Func1("session stop", s.StopWithReason)(noVideoStopReason(capturer, s.displayWake))
 					return captureModeStopped
 				}
 				wd.recordAttempt(lastWriteNanos)
@@ -712,7 +714,7 @@ func (s *Session) captureLoopTicker() captureMode {
 					lastNonCaptureStall = now
 					if reason := s.handleNonCaptureStall(kind, action, &stallBudget, lastWriteNanos, now); reason != "" {
 						// Same goroutine rationale as the re-attach budget below.
-						go s.StopWithReason(reason)
+						go rtcguard.Func1("session stop", s.StopWithReason)(reason)
 						return captureModeStopped
 					}
 				}
@@ -724,7 +726,7 @@ func (s *Session) captureLoopTicker() captureMode {
 						s.mu.RLock()
 						capturer := s.capturer
 						s.mu.RUnlock()
-						go s.StopWithReason(noVideoStopReason(capturer, s.displayWake))
+						go rtcguard.Func1("session stop", s.StopWithReason)(noVideoStopReason(capturer, s.displayWake))
 						return captureModeStopped
 					}
 					wd.recordAttempt(lastWriteNanos)
