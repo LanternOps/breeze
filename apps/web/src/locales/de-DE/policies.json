@@ -27,16 +27,23 @@
       "complianceStatus": "Compliance-Status",
       "perDeviceEvaluationOfThisPolicyS": "Auswertung der Compliance-Regeln dieser Richtlinie pro Gerät (wird automatisch neu ausgewertet).",
       "coverageNote": "Die Zahlen sind die letzten Ergebnisse der aktuellen Regeln der Richtlinie. Ein Gerät, für das die Richtlinie nicht mehr gilt, behält hier sein letztes Ergebnis.",
+      "coverageMspOwnRules": "Diese Richtlinie wird vom MSP verwaltet: Die Zahlen umfassen die für Sie sichtbaren Geräte aller Organisationen oder der ausgewählten Organisation. Geräte von Richtlinien, die diese Regeln erben, zählen mit.",
+      "coverageMspInheritedRules": "Diese Richtlinie wird vom MSP verwaltet: Die Zahlen umfassen die für Sie sichtbaren Geräte aller Organisationen oder der ausgewählten Organisation. Die Regeln sind geerbt: Geräte der übergeordneten Richtlinie und der anderen Richtlinien, die sie erben, zählen mit.",
+      "noRulesTitle": "Diese Richtlinie hat keine Compliance-Regeln",
+      "noRulesDescription": "Fügen Sie Regeln in der Funktion „Compliance“ dieser Richtlinie hinzu. Ihre Ergebnisse erscheinen dann hier.",
+      "notEvaluatedTitle": "Noch nichts ausgewertet",
+      "notEvaluatedDescription": "Ergebnisse erscheinen hier nach der nächsten Auswertung der Geräte, für die diese Richtlinie gilt.",
+      "statuses": {
+        "compliant": "Konform",
+        "non_compliant": "Nicht konform",
+        "pending": "Ausstehend",
+        "error": "Fehler"
+      },
       "total": "Insgesamt",
-      "compliant": "Konform",
-      "nonCompliant": "Nicht konform",
       "check": "Überprüfen",
       "lastChecked": "Zuletzt überprüft",
-      "noComplianceResultsYetAssignThisPolicy": "Noch keine Compliance-Ergebnisse. Weisen Sie diese Richtlinie Geräten zu und fügen Sie Compliance-Regeln hinzu. Der Status erscheint nach der nächsten Auswertung.",
-      "summary": "Die Liste zeigt die ersten {{shown}} von {{total}} Ergebnissen. Die Zahlen umfassen alle Ergebnisse.",
       "notCollectedProbeLimit": "Nicht erfasst (Abfragelimit)",
-      "notCollectedProbeLimitHint": "Die Compliance-Abfrageliste dieser Organisation ist voll, daher wird mindestens eine Prüfung hier nicht erfasst. Sie wird erst ausgewertet, gemeldet oder behoben, wenn die Liste wieder Platz hat.",
-      "notAvailableForMspManagedPolicy": "Der Compliance-Status ist hier für eine vom MSP verwaltete Richtlinie nicht verfügbar. Die Ergebnisse eines Geräts für diese Richtlinie finden Sie auf der Registerkarte „Compliance“ des Geräts."
+      "notCollectedProbeLimitHint": "Die Compliance-Abfrageliste dieser Organisation ist voll, daher wird mindestens eine Prüfung hier nicht erfasst. Sie wird erst ausgewertet, gemeldet oder behoben, wenn die Liste wieder Platz hat."
     },
     "configPolicyDetailPage": {
       "archived": "Archiviert",

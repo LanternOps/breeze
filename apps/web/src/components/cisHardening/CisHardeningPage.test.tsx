@@ -216,3 +216,31 @@ describe('CisHardeningPage shows only a score that was measured', () => {
     expect(screen.queryByTestId('cis-summary-average-score')).toBeNull();
   });
 });
+
+describe('CisHardeningPage tabs in the link', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/cis-hardening');
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        summary: { devicesAudited: 3, averageScore: 79, failingDevices: 2, compliantDevices: 1 },
+        pagination: { total: 4 }
+      })
+    } as unknown as Response);
+  });
+
+  it('opens the tab that the link names, and starts another tab without its search', async () => {
+    window.history.replaceState(null, '', '#baselines&q=l1&page=2');
+    render(<CisHardeningPage />);
+    const baselines = await screen.findByTestId('cis-tab-baselines');
+    expect(baselines).toHaveAttribute('aria-current', 'page');
+    // The open tab keeps its search.
+    fireEvent.click(baselines);
+    expect(window.location.hash).toBe('#baselines&q=l1&page=2');
+    fireEvent.click(screen.getByTestId('cis-tab-remediations'));
+    expect(screen.getByTestId('cis-tab-remediations')).toHaveAttribute('aria-current', 'page');
+    expect(window.location.hash).toBe('#remediations');
+  });
+});

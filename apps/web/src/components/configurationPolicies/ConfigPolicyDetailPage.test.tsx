@@ -541,15 +541,19 @@ describe('ConfigPolicyDetailPage — URL hash deep-linking', () => {
     expect(screen.getByTestId('backup-tab-editor')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('config-policy-rail-tab-compliance_status'));
     expect(window.location.hash).toBe('#compliance_status');
-    expect(screen.queryByTestId('compliance-status-unavailable')).toBeNull();
+    expect(screen.getByTestId('compliance-status-tab')).toBeInTheDocument();
   });
 
-  it('Compliance Status of an MSP-managed policy says it is not available', async () => {
-    window.location.hash = '#compliance_status';
+  it('opens Compliance Status of an MSP-managed policy with the filter of the link', async () => {
+    window.location.hash = '#compliance_status&status=error';
     mockPolicy({ orgId: null, partnerId: 'partner-1' });
     render(<ConfigPolicyDetailPage policyId="pol-1" />);
 
-    expect(await screen.findByTestId('compliance-status-unavailable')).toBeInTheDocument();
+    expect(await screen.findByTestId('compliance-status-tab')).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/policies/pol-1/compliance?page=1&limit=50&status=error', expect.anything(),
+    ));
+    expect(window.location.hash).toBe('#compliance_status&status=error');
   });
 
   it('the rail states each feature from this policy and its parent', async () => {

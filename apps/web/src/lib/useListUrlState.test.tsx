@@ -1,18 +1,19 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { ListPageSize } from '@breeze/shared';
 import { useListUrlState } from './useListUrlState';
 
 const TABS = ['one', 'two'] as const;
 const FILTERS = { os: ['windows', 'linux'] } as const;
 
-function Harness() {
-  const list = useListUrlState({ tabs: TABS, filters: FILTERS });
+function Harness({ scope = 'org-1', pageSizes }: { scope?: string | null; pageSizes?: readonly ListPageSize[] }) {
+  const list = useListUrlState({ tabs: TABS, filters: FILTERS, scope, pageSizes });
   return (
     <div>
       <output data-testid="state">
         {JSON.stringify([list.ready, list.search, list.filters.os ?? null, list.page, list.pageSize])}
       </output>
-      <input aria-label="search" value={list.searchText} onChange={(e) => list.setSearchText(e.target.value)} />
+      <input aria-label="search" value={list.search} onChange={(e) => list.setSearch(e.target.value)} />
       <button onClick={() => list.setFilter('os', 'linux')}>linux</button>
       <button onClick={() => list.setPage(4)}>page 4</button>
       <button onClick={() => list.setPageSize(25)}>size 25</button>
@@ -28,7 +29,6 @@ describe('useListUrlState', () => {
   beforeEach(() => {
     window.location.hash = '';
   });
-  afterEach(() => vi.useRealTimers());
 
   it('reads the list state of a link, and ignores values it does not know', () => {
     window.history.replaceState(null, '', '#two&q=front%20desk&os=linux&page=3&size=25');
@@ -54,25 +54,34 @@ describe('useListUrlState', () => {
     expect(state()).toEqual([true, '', 'linux', 1, 25]);
   });
 
-  it('searches once typing pauses, from page 1, and clears at once', async () => {
-    vi.useFakeTimers();
+  it('starts a search at page 1, cuts it to what the routes take, and clears it with the filters', () => {
     render(<Harness />);
+    fireEvent.click(screen.getByText('linux'));
     fireEvent.click(screen.getByText('page 4'));
-    type('al');
-    act(() => void vi.advanceTimersByTime(200));
-    type('alpha ');
-    act(() => void vi.advanceTimersByTime(200));
-    expect(state()[1]).toBe('');
-    act(() => void vi.advanceTimersByTime(100));
-    expect(state()).toEqual([true, 'alpha', null, 1, 50]);
-    // What is typed stays as typed.
-    expect(screen.getByLabelText('search')).toHaveValue('alpha ');
-    expect(window.location.hash).toBe('#q=alpha');
+    type('alpha, b');
+    expect(state()).toEqual([true, 'alpha, b', 'linux', 1, 50]);
+    expect(window.location.hash).toBe('#q=alpha%2C%20b&os=linux');
+    type('x'.repeat(130));
+    expect(state()[1]).toHaveLength(100);
     fireEvent.click(screen.getByText('clear'));
     expect(state()).toEqual([true, '', null, 1, 50]);
-    expect(screen.getByLabelText('search')).toHaveValue('');
-    act(() => void vi.advanceTimersByTime(1000));
     expect(window.location.hash).toBe('');
+  });
+
+  it('goes to page 1 when the organization changes, but not when it becomes known', () => {
+    window.history.replaceState(null, '', '#two&os=linux&page=3');
+    const { rerender } = render(<Harness scope={null} />);
+    rerender(<Harness scope="org-1" />);
+    expect(state()[3]).toBe(3);
+    rerender(<Harness scope="org-2" />);
+    expect(state()).toEqual([true, '', 'linux', 1, 50]);
+    expect(window.location.hash).toBe('#two&os=linux');
+  });
+
+  it('takes only the page sizes that the route has', () => {
+    window.history.replaceState(null, '', '#size=200');
+    render(<Harness pageSizes={[10, 25, 50, 100]} />);
+    expect(state()[4]).toBe(50);
   });
 
   it('follows the link when it changes under the list', async () => {

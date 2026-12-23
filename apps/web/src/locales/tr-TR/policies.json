@@ -27,16 +27,23 @@
       "complianceStatus": "Uyumluluk Durumu",
       "perDeviceEvaluationOfThisPolicyS": "Bu politikanın uyumluluk kurallarına ilişkin cihaz başına değerlendirme (otomatik olarak yeniden değerlendirilir).",
       "coverageNote": "Sayılar, politikanın geçerli kurallarının son sonuçlarıdır. Politikadan çıkan bir cihaz son sonucunu burada korur.",
+      "coverageMspOwnRules": "Bu politika MSP tarafından yönetiliyor: sayılar, tüm kuruluşlarda veya seçili kuruluşta görebildiğiniz cihazları kapsar. Bu kuralları devralan politikaların cihazları da sayılır.",
+      "coverageMspInheritedRules": "Bu politika MSP tarafından yönetiliyor: sayılar, tüm kuruluşlarda veya seçili kuruluşta görebildiğiniz cihazları kapsar. Kurallar devralınmıştır: üst politikanın ve bu kuralları devralan diğer politikaların cihazları da sayılır.",
+      "noRulesTitle": "Bu politikanın uyumluluk kuralı yok",
+      "noRulesDescription": "Bu politikanın Uyumluluk özelliğinde kural ekleyin. Sonuçları burada görünür.",
+      "notEvaluatedTitle": "Henüz hiçbir şey değerlendirilmedi",
+      "notEvaluatedDescription": "Sonuçlar, bu politikanın uygulandığı cihazların bir sonraki değerlendirmesinden sonra burada görünür.",
+      "statuses": {
+        "compliant": "Uyumlu",
+        "non_compliant": "Uyumlu değil",
+        "pending": "Beklemede",
+        "error": "Hata"
+      },
       "total": "Toplam",
-      "compliant": "Uyumlu",
-      "nonCompliant": "Uyumlu değil",
       "check": "Kontrol et",
       "lastChecked": "Son Kontrol Edildi",
-      "noComplianceResultsYetAssignThisPolicy": "Henüz uyumluluk sonucu yok. Bu politikayı cihazlara atayın ve uyumluluk kuralları ekleyin; durum bir sonraki değerlendirmeden sonra görünür.",
-      "summary": "Liste, {{total}} sonuçtan ilk {{shown}} tanesini gösteriyor. Sayılar tüm sonuçları kapsar.",
       "notCollectedProbeLimit": "Toplanmadı (yoklama sınırı)",
-      "notCollectedProbeLimitHint": "Bu kuruluşun uyumluluk yoklama listesi dolu, bu nedenle buradaki en az bir denetim toplanmıyor. Listede yer açılana kadar değerlendirilmez, uyarı oluşturmaz ve düzeltilmez.",
-      "notAvailableForMspManagedPolicy": "MSP tarafından yönetilen bir politika için uyumluluk durumu burada kullanılamıyor. Bir cihazın bu politikaya ait sonuçlarını görmek için cihazın Uyumluluk sekmesini açın."
+      "notCollectedProbeLimitHint": "Bu kuruluşun uyumluluk yoklama listesi dolu, bu nedenle buradaki en az bir denetim toplanmıyor. Listede yer açılana kadar değerlendirilmez, uyarı oluşturmaz ve düzeltilmez."
     },
     "configPolicyDetailPage": {
       "archived": "Arşivlendi",

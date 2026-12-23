@@ -2081,6 +2081,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baseline",
+    "searchPlaceholder": "Cerca nome della baseline...",
     "actions": {
       "newBaseline": "Nuova baseline",
       "edit": "Modifica",
@@ -2178,6 +2179,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediation",
+    "searchPlaceholder": "Cerca controllo, dispositivo o baseline...",
     "tooltip": "Correzioni automatiche per controlli CIS falliti. Ognuna deve essere approvata prima dell'esecuzione sul dispositivo di destinazione.",
     "filters": {
       "allStatuses": "Tutti gli stati",
@@ -2980,9 +2982,5 @@
     "secretHidden": "nascosto (segreto)",
     "variableWithheld": "impostato dalla variabile del tenant",
     "stale": "Questa richiesta non corrisponde più al suggerimento, al suo script o a un valore letto. Approvarla non ne consentirà l’avvio; chiedi una nuova richiesta."
-  },
-  "cisHardeningListCap": {
-    "notice": "Vengono mostrate {{shown}} righe su {{total}}.",
-    "searchHint": "La ricerca e l’ordine riguardano solo queste righe."
   }
 }

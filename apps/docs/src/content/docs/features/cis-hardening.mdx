@@ -17,9 +17,9 @@ Open **CIS Benchmarks** from the Security section of the left sidebar. Summary c
 
 | Tab | What it shows |
 |-----|---------------|
-| **Compliance** | Every scanned device with its latest compliance score, searchable and filterable by OS |
-| **Baselines** | Configured baselines (benchmark, level, OS, schedule), with create/edit and an on-demand **Scan** action per baseline |
-| **Remediations** | A read-only, status-filterable log of remediation requests and their approval/execution state |
+| **Compliance** | Every scanned device with its latest compliance score, the lowest first, searchable by device or baseline and filterable by OS |
+| **Baselines** | Configured baselines (benchmark, level, OS, schedule), searchable by name, with create/edit and an on-demand **Scan** action per baseline |
+| **Remediations** | A log of remediation requests, searchable by check, device or baseline and filterable by status, with their approval/execution state |
 
 <Steps>
 1. From the **Baselines** tab, click **New Baseline**.
@@ -183,6 +183,7 @@ GET /cis/baselines?osType=windows&active=true&limit=50
 | `orgId` | UUID | Filter by organization |
 | `osType` | string | Filter by OS type: `windows`, `macos`, `linux` |
 | `active` | boolean | Filter by active status |
+| `search` | string | Text to find in the baseline name, 1-100 characters, upper and lower case alike |
 | `limit` | integer | Results per page (1-200, default 100) |
 | `offset` | integer | Pagination offset |
 
@@ -245,6 +246,8 @@ GET /cis/compliance?orgId=uuid&baselineId=uuid&minScore=0&maxScore=100&limit=100
 | `osType` | string | Filter by OS type: `windows`, `macos`, `linux` |
 | `minScore` | integer | Minimum compliance score (0-100) |
 | `maxScore` | integer | Maximum compliance score (0-100) |
+| `search` | string | Text to find in the device name and the baseline name, 1-100 characters, upper and lower case alike |
+| `sort` | string | `score` gives the lowest score first; without it, the newest result comes first |
 | `limit` | integer | Results per page (1-500, default 200) |
 | `offset` | integer | Pagination offset |
 
@@ -444,6 +447,7 @@ GET /cis/remediations?status=pending_approval&deviceId=uuid&limit=50
 | `approvalStatus` | string | Filter by approval status: `pending`, `approved`, `rejected` |
 | `deviceId` | UUID | Filter by device |
 | `baselineId` | UUID | Filter by baseline |
+| `search` | string | Text to find in the check ID, the device name and the baseline name, 1-100 characters, upper and lower case alike |
 | `limit` | integer | Results per page (1-200, default 100) |
 | `offset` | integer | Pagination offset |
 

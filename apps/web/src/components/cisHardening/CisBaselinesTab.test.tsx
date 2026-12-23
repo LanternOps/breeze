@@ -6,7 +6,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import type { Baseline } from './types';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn()
 }));
 
 // runAction's feedback channel. Same resolved module the component's
@@ -171,7 +172,7 @@ describe('CisBaselinesTab org scoping', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
     expect(screen.queryByText('No baselines configured.')).not.toBeInTheDocument();
-    expect(screen.getByText('Loading baselines...')).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'Loading baselines...' })).toBeInTheDocument();
   });
 
   // Negative control for the test above: pins the refetch to the org CHANGING,

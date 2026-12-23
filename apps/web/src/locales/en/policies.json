@@ -27,16 +27,23 @@
       "complianceStatus": "Compliance Status",
       "perDeviceEvaluationOfThisPolicyS": "Per-device evaluation of this policy's compliance rules (re-evaluated automatically).",
       "coverageNote": "The numbers are the last results of the policy's current rules. A device that left the policy keeps its last result here.",
+      "coverageMspOwnRules": "This policy is managed by the MSP: the numbers cover the devices you can see in all organizations, or in the selected one. Devices of the policies that inherit these rules count too.",
+      "coverageMspInheritedRules": "This policy is managed by the MSP: the numbers cover the devices you can see in all organizations, or in the selected one. The rules are inherited: devices of the parent policy and of the other policies that inherit them count too.",
+      "noRulesTitle": "This policy has no compliance rules",
+      "noRulesDescription": "Add rules in the Compliance feature of this policy. Their results then appear here.",
+      "notEvaluatedTitle": "Nothing evaluated yet",
+      "notEvaluatedDescription": "Results appear here after the next evaluation of the devices this policy applies to.",
+      "statuses": {
+        "compliant": "Compliant",
+        "non_compliant": "Non-compliant",
+        "pending": "Pending",
+        "error": "Error"
+      },
       "total": "Total",
-      "compliant": "Compliant",
-      "nonCompliant": "Non-compliant",
       "check": "Check",
       "lastChecked": "Last Checked",
-      "noComplianceResultsYetAssignThisPolicy": "No compliance results yet. Assign this policy to devices and add compliance rules; status appears after the next evaluation.",
-      "summary": "The list shows the first {{shown}} of {{total}} results. The numbers cover all of them.",
       "notCollectedProbeLimit": "Not collected (probe limit)",
-      "notCollectedProbeLimitHint": "This organization's compliance probe list is full, so at least one check here is not collected. It is not evaluated, alerted on or remediated until the list has room.",
-      "notAvailableForMspManagedPolicy": "Compliance status is not available here for a policy managed by the MSP. To see a device's results for this policy, open the device's Compliance tab."
+      "notCollectedProbeLimitHint": "This organization's compliance probe list is full, so at least one check here is not collected. It is not evaluated, alerted on or remediated until the list has room."
     },
     "configPolicyDetailPage": {
       "archived": "Archived",
