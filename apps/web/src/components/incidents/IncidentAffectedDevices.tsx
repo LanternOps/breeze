@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/lib/utils';
-import { IncidentDeviceLink } from './IncidentDeviceLink';
-import { useDeviceNames } from './useDeviceNames';
+import { useDeviceConnect } from '../remote/useDeviceConnect';
+import { IncidentDeviceRow } from './IncidentDeviceRow';
+import { useDeviceFacts } from './useDeviceNames';
 
 const FIRST_SHOWN = 10;
 const MORE_STEP = 50;
@@ -23,7 +24,8 @@ export function IncidentAffectedDevices({
   const [limit, setLimit] = useState(FIRST_SHOWN);
   const ids = [...new Set(deviceIds)];
   const shown = ids.slice(0, limit);
-  const nameOf = useDeviceNames(shown, orgId, read);
+  const factsOf = useDeviceFacts(shown, orgId, read);
+  const connect = useDeviceConnect();
 
   return (
     <section
@@ -39,11 +41,9 @@ export function IncidentAffectedDevices({
           {t('longTail.incidents.IncidentDetailPage.affectedDevices.none')}
         </p>
       ) : (
-        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <ul className="mt-2 divide-y text-sm">
           {shown.map((id) => (
-            <li key={id} className="min-w-0 max-w-full">
-              <IncidentDeviceLink deviceId={id} name={nameOf(id)} />
-            </li>
+            <IncidentDeviceRow key={id} deviceId={id} facts={factsOf(id)} onConnect={connect.open} />
           ))}
         </ul>
       )}
@@ -64,6 +64,7 @@ export function IncidentAffectedDevices({
           </button>
         </div>
       )}
+      {connect.dialog}
     </section>
   );
 }

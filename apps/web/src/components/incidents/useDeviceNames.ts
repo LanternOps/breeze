@@ -6,37 +6,42 @@ import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 const IDS_PER_REQUEST = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function readNames(ids: string[], orgId: string | null): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
+export interface DeviceFacts {
+  name: string | null;
+  /** `devices.status`, as it was when the names were read. */
+  status: string | null;
+}
+
+async function readFacts(ids: string[], orgId: string | null): Promise<Map<string, DeviceFacts>> {
+  const facts = new Map<string, DeviceFacts>();
   const response = await fetchWithAuth(`/devices/options?limit=1&includeIds=${ids.join(',')}`, {
     orgIdOverride: orgId,
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const rows: unknown = (await response.json())?.data;
   if (!Array.isArray(rows)) throw new Error('unexpected answer');
-  for (const row of rows as Array<{ id: string; hostname?: string | null; displayName?: string | null }>) {
-    const name = deviceDisplayLabel(row.displayName, row.hostname);
-    if (name) names.set(row.id, name);
+  for (const row of rows as Array<{ id: string; hostname?: string | null; displayName?: string | null; status?: string | null }>) {
+    facts.set(row.id, { name: deviceDisplayLabel(row.displayName, row.hostname) || null, status: row.status ?? null });
   }
-  return names;
+  return facts;
 }
 
 /**
- * The names of devices an incident answer knows only by id. An id is asked for
+ * The names and states of devices an incident answer knows only by id. An id is asked for
  * once, and again with the next read when its lookup failed. `undefined`: not
- * answered yet. `null`: no name to be had (the lookup failed, or it left the
+ * answered yet. `null`: nothing to be had (the lookup failed, or it left the
  * device out).
  *
  * `orgId`: the organization that holds the devices, whichever one is selected;
  * `null` asks in every organization the caller can see.
  * `read`: a value that changes with each read of the list (the answer itself).
  */
-export function useDeviceNames(
+export function useDeviceFacts(
   ids: readonly string[],
   orgId: string | null,
   read?: unknown,
-): (id: string) => string | null | undefined {
-  const [names, setNames] = useState<ReadonlyMap<string, string | null>>(new Map());
+): (id: string) => DeviceFacts | null | undefined {
+  const [facts, setFacts] = useState<ReadonlyMap<string, DeviceFacts | null>>(new Map());
   const askedRef = useRef(new Set<string>());
   const key = [...new Set(ids)].join(',');
 
@@ -44,8 +49,8 @@ export function useDeviceNames(
     const fresh = key.split(',').filter((id) => id && !askedRef.current.has(id));
     if (fresh.length === 0) return;
     fresh.forEach((id) => askedRef.current.add(id));
-    const settle = (batch: string[], found: ReadonlyMap<string, string>) =>
-      setNames((current) => {
+    const settle = (batch: string[], found: ReadonlyMap<string, DeviceFacts>) =>
+      setFacts((current) => {
         const next = new Map(current);
         batch.forEach((id) => next.set(id, found.get(id) ?? null));
         return next;
@@ -56,7 +61,7 @@ export function useDeviceNames(
     const known = fresh.filter((id) => UUID.test(id));
     for (let i = 0; i < known.length; i += IDS_PER_REQUEST) {
       const batch = known.slice(i, i + IDS_PER_REQUEST);
-      void readNames(batch, orgId).then(
+      void readFacts(batch, orgId).then(
         (found) => settle(batch, found),
         (err: unknown) => {
           console.warn('[useDeviceNames] device names could not be read:', err);
@@ -67,5 +72,14 @@ export function useDeviceNames(
     }
   }, [key, orgId, read]);
 
-  return (id) => names.get(id);
+  return (id) => facts.get(id);
+}
+
+/** Only the names: `undefined` while they load, `null` when there is none to be had. */
+export function useDeviceNames(...args: Parameters<typeof useDeviceFacts>): (id: string) => string | null | undefined {
+  const factsOf = useDeviceFacts(...args);
+  return (id) => {
+    const facts = factsOf(id);
+    return facts && facts.name;
+  };
 }

@@ -47,6 +47,8 @@ export interface ActionMenuProps {
   /** Content of the trigger button in place of the default `MoreHorizontal`
    *  icon (e.g. an icon plus a visible label). `label` stays its accessible name. */
   trigger?: ReactNode;
+  /** Open from the start: the press that asked for the menu came before its items were known. */
+  defaultOpen?: boolean;
 }
 
 /**
@@ -75,8 +77,8 @@ export interface ActionMenuProps {
  */
 const MENU_GAP_PX = 4;
 
-export function ActionMenu({ label, items, testId, triggerClassName, triggerTabIndex, trigger }: ActionMenuProps) {
-  const [open, setOpen] = useState(false);
+export function ActionMenu({ label, items, testId, triggerClassName, triggerTabIndex, trigger, defaultOpen = false }: ActionMenuProps) {
+  const [open, setOpen] = useState(defaultOpen);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);

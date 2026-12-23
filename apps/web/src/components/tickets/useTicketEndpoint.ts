@@ -1,7 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { asList } from '@/lib/asList';
+import type { Device } from '../devices/deviceTypes';
+import { toRecordDevice } from '../devices/deviceRecordRead';
+import { showToast } from '../shared/Toast';
 import { hasNoDefaultTool } from '../remote/connectMenuModel';
 import { selectIdleSession, type ActiveSession } from '../devices/DeviceUserIdleStat';
 
@@ -31,7 +35,7 @@ export type ActiveAlert = { id: string; title: string; severity: string };
 
 export type DeviceState =
   | { kind: 'loading' }
-  | { kind: 'ready'; device: EndpointDevice }
+  | { kind: 'ready'; device: EndpointDevice; /** The same answer as the device's own menu reads it. */ record?: Device }
   | { kind: 'denied' } // 403/404: show what the ticket already knows (the hostname)
   | { kind: 'failed' };
 
@@ -40,6 +44,12 @@ export interface TicketEndpoint {
   /** null until read; `value` null = nobody signed in. */
   session: { value: ActiveSession | null; failed: boolean } | null;
   alerts: ActiveAlert[] | 'failed' | null;
+  /** Reads the device again, in place. */
+  refreshDevice?: () => Promise<void>;
+  /** Reads the active alerts again, in place. */
+  refreshAlerts?: () => Promise<void>;
+  /** An alert that is no longer active leaves the list before the next read. */
+  dropAlert?: (alertId: string) => void;
 }
 
 const LOADING: DeviceState = { kind: 'loading' };
@@ -79,27 +89,44 @@ function toDevice(raw: Record<string, unknown>): EndpointDevice | null {
  * device id would otherwise still paint the previous ticket's device.
  */
 export function useTicketEndpoint(deviceId: string | null, enabled: boolean): TicketEndpoint {
+  const { t } = useTranslation('devices');
   const [device, setDevice] = useState<{ forId: string; state: DeviceState } | null>(null);
   const [session, setSession] = useState<{ forId: string; value: { value: ActiveSession | null; failed: boolean } } | null>(null);
   const [alerts, setAlerts] = useState<{ forId: string; value: ActiveAlert[] | 'failed' } | null>(null);
+  // Every read takes a number and only the newest may land. A new device, the
+  // end of the panel and a change made here take one too, so that an answer
+  // from before them is dropped.
+  const deviceTurn = useRef(0);
+  const alertsTurn = useRef(0);
+
+  const readDevice = useCallback(async (again: boolean) => {
+    if (!deviceId || !enabled) return;
+    const turn = ++deviceTurn.current;
+    const settle = (next: DeviceState) => { if (turn === deviceTurn.current) setDevice({ forId: deviceId, state: next }); };
+    // The state on screen was true a moment ago: it stays, and the person is told.
+    const fail = () => {
+      if (!again) settle({ kind: 'failed' });
+      else if (turn === deviceTurn.current) showToast({ type: 'warning', message: t('deviceDetailPage.refreshAfterEditFailed') });
+    };
+    try {
+      const res = await fetchWithAuth(`/devices/${deviceId}`);
+      if (turn !== deviceTurn.current) return;
+      if (res.status === 403 || res.status === 404) { settle({ kind: 'denied' }); return; }
+      if (!res.ok) { fail(); return; }
+      const raw = (await res.json()) as Record<string, unknown>;
+      const read = toDevice(raw);
+      if (read) settle({ kind: 'ready', device: read, record: toRecordDevice(raw) });
+      else fail();
+    } catch {
+      fail();
+    }
+  }, [deviceId, enabled, t]);
+  const readDeviceRef = useRef(readDevice);
+  readDeviceRef.current = readDevice;
 
   useEffect(() => {
-    if (!deviceId || !enabled) return;
-    let cancelled = false;
-    const settle = (next: DeviceState) => { if (!cancelled) setDevice({ forId: deviceId, state: next }); };
-    void (async () => {
-      try {
-        const res = await fetchWithAuth(`/devices/${deviceId}`);
-        if (cancelled) return;
-        if (res.status === 403 || res.status === 404) { settle({ kind: 'denied' }); return; }
-        if (!res.ok) { settle({ kind: 'failed' }); return; }
-        const read = toDevice((await res.json()) as Record<string, unknown>);
-        settle(read ? { kind: 'ready', device: read } : { kind: 'failed' });
-      } catch {
-        settle({ kind: 'failed' });
-      }
-    })();
-    return () => { cancelled = true; };
+    void readDeviceRef.current(false);
+    return () => { deviceTurn.current += 1; };
   }, [deviceId, enabled]);
 
   const state: DeviceState = device && device.forId === deviceId ? device.state : LOADING;
@@ -107,6 +134,30 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
   // Who is signed in and what is alerting: read only once the device itself
   // answered, so a 403 never fans out into two more refusals.
   const readyId = state.kind === 'ready' ? state.device.id : null;
+
+  const readAlerts = useCallback(async () => {
+    if (!readyId) return;
+    const turn = ++alertsTurn.current;
+    try {
+      const res = await fetchWithAuth(`/devices/${readyId}/alerts?status=active&limit=3`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const raw = asList(await res.json(), 'data') as Array<Record<string, unknown>>;
+      const list = raw
+        .filter((a) => typeof a?.id === 'string')
+        .map((a) => ({
+          id: a.id as string,
+          // '' = untitled; the renderer supplies the localized fallback.
+          title: String(a.title || a.message || a.summary || ''),
+          severity: String(a.severity || 'info').toLowerCase(),
+        }));
+      if (turn === alertsTurn.current) setAlerts({ forId: readyId, value: list.slice(0, 3) });
+    } catch {
+      // Never "No active alerts" on a failed read: a false all-clear is the
+      // worst answer on a triage surface.
+      if (turn === alertsTurn.current) setAlerts({ forId: readyId, value: 'failed' });
+    }
+  }, [readyId]);
+
   useEffect(() => {
     if (!readyId) return;
     let cancelled = false;
@@ -117,29 +168,27 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
         if (!cancelled) setSession({ forId: readyId, value: { value: selectIdleSession(body?.data?.activeUsers ?? []), failed: false } });
       })
       .catch(() => { if (!cancelled) setSession({ forId: readyId, value: { value: null, failed: true } }); });
-    void fetchWithAuth(`/devices/${readyId}/alerts?status=active&limit=3`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const raw = asList(await res.json(), 'data') as Array<Record<string, unknown>>;
-        const list = raw
-          .filter((a) => typeof a?.id === 'string')
-          .map((a) => ({
-            id: a.id as string,
-            // '' = untitled; the renderer supplies the localized fallback.
-            title: String(a.title || a.message || a.summary || ''),
-            severity: String(a.severity || 'info').toLowerCase(),
-          }));
-        if (!cancelled) setAlerts({ forId: readyId, value: list.slice(0, 3) });
-      })
-      // Never "No active alerts" on a failed read: a false all-clear is the
-      // worst answer on a triage surface.
-      .catch(() => { if (!cancelled) setAlerts({ forId: readyId, value: 'failed' }); });
-    return () => { cancelled = true; };
-  }, [readyId]);
+    void readAlerts();
+    return () => {
+      cancelled = true;
+      alertsTurn.current += 1;
+    };
+  }, [readyId, readAlerts]);
+
+  const dropAlert = useCallback((alertId: string) => {
+    alertsTurn.current += 1;
+    // The last row waits for the read that follows: only the server may say that there is none.
+    setAlerts((now) => (now && Array.isArray(now.value) && now.value.length > 1
+      ? { ...now, value: now.value.filter((a) => a.id !== alertId) }
+      : now));
+  }, []);
 
   return {
     state,
     session: readyId && session?.forId === readyId ? session.value : null,
     alerts: readyId && alerts?.forId === readyId ? alerts.value : null,
+    refreshDevice: useCallback(() => readDevice(true), [readDevice]),
+    refreshAlerts: readAlerts,
+    dropAlert,
   };
 }

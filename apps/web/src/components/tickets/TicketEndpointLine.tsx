@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatTimeAgo } from '@/lib/formatTime';
 import ConnectDesktopButton from '../remote/ConnectDesktopButton';
+import DeviceMenu from '../devices/DeviceMenu';
 import type { TicketEndpoint } from './useTicketEndpoint';
 
 interface Props {
@@ -19,12 +20,13 @@ const KNOWN_STATUSES = new Set(['online', 'offline', 'maintenance', 'decommissio
 /**
  * Below 1024px the situation column is a tab away; this one line keeps the
  * machine beside the requester's words: up or down, who is signed in, how
- * much is alerting, and Remote in.
+ * much is alerting, Remote in and the device's own menu.
  */
 export default function TicketEndpointLine({ deviceId, deviceHostname, endpoint, canRemote, onOpenDetails }: Props) {
   const { t } = useTranslation('tickets');
   const { t: tDevices } = useTranslation('devices');
   const device = endpoint.state.kind === 'ready' ? endpoint.state.device : null;
+  const record = endpoint.state.kind === 'ready' ? endpoint.state.record : undefined;
   const name = device?.displayName ?? device?.hostname ?? deviceHostname ?? deviceId;
   const status = device?.status && KNOWN_STATUSES.has(device.status) ? device.status : null;
   const online = status === 'online';
@@ -81,6 +83,9 @@ export default function TicketEndpointLine({ deviceId, deviceHostname, endpoint,
           remoteAccessDefaultProviderId={device.remoteAccessDefaultProviderId}
           noDefaultTool={device.noDefaultRemoteTool}
         />
+      )}
+      {record && endpoint.refreshDevice && (
+        <DeviceMenu key={record.id} device={record} reload={endpoint.refreshDevice} name={name} testId="ticket-endpoint-line-menu" />
       )}
     </div>
   );
