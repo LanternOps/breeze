@@ -188,7 +188,7 @@ channelsRoutes.get(
     const visible = channelVisibility(c.get('auth'));
     if ('error' in visible) return c.json({ error: visible.error }, 403);
 
-    const channelId = c.req.param('id');
+    const channelId = c.req.param('id') ?? '';
     // A text that is no id names no channel, and Postgres would refuse it.
     const [channel] = visible.none || !PG_UUID_REGEX.test(channelId)
       ? []
