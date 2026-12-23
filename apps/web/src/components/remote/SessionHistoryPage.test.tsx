@@ -20,7 +20,8 @@ const sessionState = vi.hoisted(() => ({
   } as RemoteSession,
 }));
 
-vi.mock('./SessionHistory', () => ({
+vi.mock('./SessionHistory', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./SessionHistory')>()),
   // Stub the child so tests can drive the page's own callbacks directly: an
   // "Open details" button (recording-URL safe-href tests) and an "Export"
   // button that fires the page's real handleExport (CSV export test).
@@ -29,7 +30,7 @@ vi.mock('./SessionHistory', () => ({
     onExport,
   }: {
     onViewDetails?: (session: RemoteSession) => void;
-    onExport?: () => void;
+    onExport?: (query: URLSearchParams) => void;
   }) => (
     <div>
       <button
@@ -38,7 +39,7 @@ vi.mock('./SessionHistory', () => ({
       >
         Open details
       </button>
-      <button type="button" onClick={() => onExport?.()}>
+      <button type="button" onClick={() => onExport?.(new URLSearchParams({ type: 'terminal', search: 'desk' }))}>
         Export
       </button>
     </div>
@@ -48,8 +49,14 @@ vi.mock('./SessionHistory', () => ({
   normalizeRemoteSession: vi.fn((value: RemoteSession) => value),
 }));
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
+}));
+
+vi.mock('../shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shared/Toast')>()),
+  showToast: vi.fn(),
 }));
 
 vi.mock('@/lib/navigation', () => ({
@@ -65,6 +72,7 @@ vi.mock('@breeze/shared', async (importOriginal) => {
   };
 });
 
+import { showToast } from '../shared/Toast';
 import SessionHistoryPage from './SessionHistoryPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { useFeaturesStore } from '@/stores/featuresStore';
@@ -237,6 +245,76 @@ describe('SessionHistoryPage CSV export', () => {
     expect(csv).toContain('"evil ""quote"""');
     // Header row still present.
     expect(csv.split('\n')[0]).toContain('Device');
+  });
+});
+
+describe('SessionHistoryPage export says what it did', () => {
+  const row = (id: string) => ({ ...sessionState.session, id });
+  const page = (rows: unknown[], total: number) => makeJsonResponse({ data: rows, pagination: { total } });
+  let blobs: Blob[];
+
+  beforeEach(() => {
+    blobs = [];
+    fetchWithAuthMock.mockReset();
+    vi.mocked(showToast).mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: (b: Blob) => { blobs.push(b); return 'blob:x'; } });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const run = () => {
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Export'));
+  };
+
+  it('asks for the sessions the screen shows', async () => {
+    fetchWithAuthMock.mockResolvedValue(page([row('a')], 1));
+    run();
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    const url = new URL(String(fetchWithAuthMock.mock.calls[0][0]), 'http://x');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ type: 'terminal', search: 'desk', limit: '100', page: '1' });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('says that the export failed, and writes no file', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ error: 'Busy' }, false));
+    run();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(blobs).toHaveLength(0);
+  });
+
+  it('says how much the file holds when a later page fails', async () => {
+    fetchWithAuthMock
+      .mockResolvedValueOnce(page([row('a'), row('b')], 5))
+      .mockRejectedValueOnce(new Error('network'));
+    run();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/2.*5/) }));
+    expect(blobs).toHaveLength(1);
+  });
+
+  it('says how much the file holds when the server stops early', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(page([row('a')], 3)).mockResolvedValueOnce(page([], 3));
+    run();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/1.*3/) }));
+  });
+
+  it('writes a session once that moved to the next page meanwhile', async () => {
+    fetchWithAuthMock
+      .mockResolvedValueOnce(page([row('a'), row('b')], 3))
+      .mockResolvedValueOnce(page([row('b'), row('c')], 3));
+    run();
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    expect((await blobs[0].text()).trim().split('\n')).toHaveLength(4);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('SessionHistoryPage details', () => {
+  it('links the device', () => {
+    render(<SessionHistoryPage />);
+    fireEvent.click(screen.getByText('Open details'));
+    expect(screen.getByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/device-1');
   });
 });
 

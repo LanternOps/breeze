@@ -794,6 +794,13 @@
     "subtitleAllUsers": "Tüm kullanıcıların sona ermiş uzak oturumları",
     "errors": {
       "load": "Oturumlar yüklenemedi"
+    },
+    "openDevice": "Cihazı aç",
+    "connectAgain": {
+      "title": "Yeniden bağlan",
+      "readFailed": "{{device}} cihazının güncel durumu okunamadı",
+      "openTerminal": "Terminali aç",
+      "openFiles": "Dosya yöneticisini aç"
     }
   },
   "sessionHistoryPage": {
@@ -823,7 +830,8 @@
     "teardownPending": "Cihaz onayı bekleniyor",
     "title": "Oturum Geçmişi",
     "viewDevice": "Cihazı Görüntüle",
-    "viewRecording": "Kaydı Görüntüle"
+    "viewRecording": "Kaydı Görüntüle",
+    "exportPartial": "Dosya {{total}} oturumdan yalnızca {{shown}} tanesini içeriyor. Tümünü almak için yeniden dışa aktarın."
   },
   "trashView": {
     "columns": {

@@ -794,6 +794,13 @@
     "subtitleAllUsers": "Sessions à distance terminées de tous les utilisateurs",
     "errors": {
       "load": "Les sessions n'ont pas pu être chargées"
+    },
+    "openDevice": "Ouvrir l’appareil",
+    "connectAgain": {
+      "title": "Se reconnecter",
+      "readFailed": "L’état actuel de {{device}} n’a pas pu être lu",
+      "openTerminal": "Ouvrir le terminal",
+      "openFiles": "Ouvrir le gestionnaire de fichiers"
     }
   },
   "sessionHistoryPage": {
@@ -823,7 +830,8 @@
     "teardownPending": "En attente de la confirmation de l’appareil",
     "title": "Historique des sessions",
     "viewDevice": "Dispositif de vue",
-    "viewRecording": "Voir l’enregistrement"
+    "viewRecording": "Voir l’enregistrement",
+    "exportPartial": "Le fichier ne contient que {{shown}} sessions sur {{total}}. Exportez de nouveau pour les obtenir toutes."
   },
   "trashView": {
     "columns": {

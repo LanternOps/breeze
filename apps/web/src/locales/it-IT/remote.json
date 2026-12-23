@@ -794,6 +794,13 @@
     "subtitleAllUsers": "Sessioni remote terminate di tutti gli utenti",
     "errors": {
       "load": "Impossibile caricare le sessioni"
+    },
+    "openDevice": "Apri dispositivo",
+    "connectAgain": {
+      "title": "Connetti di nuovo",
+      "readFailed": "Impossibile leggere lo stato attuale di {{device}}",
+      "openTerminal": "Apri terminale",
+      "openFiles": "Apri gestione file"
     }
   },
   "sessionHistoryPage": {
@@ -823,7 +830,8 @@
     "teardownPending": "In attesa della conferma del dispositivo",
     "title": "Cronologia sessioni",
     "viewDevice": "Visualizza dispositivo",
-    "viewRecording": "Visualizza registrazione"
+    "viewRecording": "Visualizza registrazione",
+    "exportPartial": "Il file contiene solo {{shown}} sessioni su {{total}}. Esporta di nuovo per ottenerle tutte."
   },
   "trashView": {
     "columns": {

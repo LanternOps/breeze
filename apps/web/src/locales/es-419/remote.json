@@ -794,6 +794,13 @@
     "subtitleAllUsers": "Sesiones remotas finalizadas de todos los usuarios",
     "errors": {
       "load": "No se pudieron cargar las sesiones"
+    },
+    "openDevice": "Abrir dispositivo",
+    "connectAgain": {
+      "title": "Conectar de nuevo",
+      "readFailed": "No se pudo leer el estado actual de {{device}}",
+      "openTerminal": "Abrir terminal",
+      "openFiles": "Abrir gestor de archivos"
     }
   },
   "sessionHistoryPage": {
@@ -823,7 +830,8 @@
     "teardownPending": "Esperando confirmación del dispositivo",
     "title": "Historial de sesiones",
     "viewDevice": "Ver dispositivo",
-    "viewRecording": "Ver grabación"
+    "viewRecording": "Ver grabación",
+    "exportPartial": "El archivo contiene solo {{shown}} de {{total}} sesiones. Exporta de nuevo para obtenerlas todas."
   },
   "trashView": {
     "columns": {

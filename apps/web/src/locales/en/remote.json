@@ -794,6 +794,13 @@
     "subtitleAllUsers": "Ended remote sessions of all users",
     "errors": {
       "load": "The sessions could not be loaded"
+    },
+    "openDevice": "Open device",
+    "connectAgain": {
+      "title": "Connect again",
+      "readFailed": "The present state of {{device}} could not be read",
+      "openTerminal": "Open terminal",
+      "openFiles": "Open file manager"
     }
   },
   "sessionHistoryPage": {
@@ -823,7 +830,8 @@
     "teardownPending": "Awaiting device confirmation",
     "title": "Session History",
     "viewDevice": "View Device",
-    "viewRecording": "View Recording"
+    "viewRecording": "View Recording",
+    "exportPartial": "The file holds only {{shown}} of {{total}} sessions. Export again to get them all."
   },
   "trashView": {
     "columns": {

@@ -794,6 +794,13 @@
     "subtitleAllUsers": "Beendete Remotesitzungen aller Benutzer",
     "errors": {
       "load": "Die Sitzungen konnten nicht geladen werden"
+    },
+    "openDevice": "Gerät öffnen",
+    "connectAgain": {
+      "title": "Erneut verbinden",
+      "readFailed": "Der aktuelle Zustand von {{device}} konnte nicht gelesen werden",
+      "openTerminal": "Terminal öffnen",
+      "openFiles": "Dateimanager öffnen"
     }
   },
   "sessionHistoryPage": {
@@ -823,7 +830,8 @@
     "teardownPending": "Bestätigung des Geräts ausstehend",
     "title": "Sitzungsverlauf",
     "viewDevice": "Gerät anzeigen",
-    "viewRecording": "Aufzeichnung ansehen"
+    "viewRecording": "Aufzeichnung ansehen",
+    "exportPartial": "Die Datei enthält nur {{shown}} von {{total}} Sitzungen. Exportieren Sie erneut, um alle zu erhalten."
   },
   "trashView": {
     "columns": {
