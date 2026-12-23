@@ -2232,12 +2232,29 @@
       "windowsFailed": "Bakım pencereleri yüklenemedi.",
       "noWindows": "Bu kuruluşun bir dağıtımın kullanabileceği bakım penceresi yok. Geçmiş bir pencerenin tekrarları ve iş ortağı genelindeki pencereler burada kullanılamaz.",
       "windowNeedsOneOrganization": "Bir bakım penceresi tek bir kuruluşa aittir. Kullanmak için bir kuruluş seçin.",
-      "windowEnded": "Bu bakım penceresi sona erdi. Başka bir pencere seçin.",
+      "windowEnded": "Bu bakım penceresi sona erdi veya sona ermek üzere. Başka bir pencere seçin.",
       "catalogFailed": "Yazılım kataloğu yüklenemedi",
       "packageReadFailed": "Bazı paketlerin sürümleri yüklenemedi, bu nedenle bu paketler seçilemez",
       "versionsFailed": "Sürümler yüklenemedi",
       "atLeastDevices_one": "Şu anda en az {{count}} cihaz",
-      "atLeastDevices_other": "Şu anda en az {{count}} cihaz"
+      "atLeastDevices_other": "Şu anda en az {{count}} cihaz",
+      "deploymentCreatedScheduled": "Dağıtım oluşturuldu. Başlangıç: {{time}}.",
+      "deploymentsCreatedScheduled": "{{count}} dağıtım oluşturuldu. Başlangıç: {{time}}.",
+      "deploymentCreatedWindow": "Dağıtım oluşturuldu. Çalışacağı bakım penceresi: {{window}}.",
+      "deploymentsCreatedWindow": "{{count}} dağıtım oluşturuldu. Çalışacakları bakım penceresi: {{window}}.",
+      "windowTimeZone": "Saatler {{timeZone}} saat diliminde gösterilir.",
+      "windowFor": {
+        "all": "tüm cihazlar için",
+        "sites_one": "{{count}} site için",
+        "sites_other": "{{count}} site için",
+        "groups_one": "{{count}} grup için",
+        "groups_other": "{{count}} grup için",
+        "devices_one": "{{count}} cihaz için",
+        "devices_other": "{{count}} cihaz için",
+        "someSites": "seçili siteler için",
+        "someGroups": "seçili gruplar için",
+        "someDevices": "seçili cihazlar için"
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",
@@ -2698,7 +2715,9 @@
       "submit": {
         "started_one": "{{count}} kuruluşta filo dağıtımı başlatıldı",
         "started_other": "{{count}} kuruluşta filo dağıtımı başlatıldı",
-        "unavailable": "Filo dağıtımları şu anda kullanılamıyor. Hiçbir şey iki kez gönderilmedi; birazdan yeniden deneyin."
+        "unavailable": "Filo dağıtımları şu anda kullanılamıyor. Hiçbir şey iki kez gönderilmedi; birazdan yeniden deneyin.",
+        "scheduled_one": "{{count}} kuruluşta filo dağıtımı oluşturuldu. Başlangıç: {{time}}.",
+        "scheduled_other": "{{count}} kuruluşta filo dağıtımı oluşturuldu. Başlangıç: {{time}}."
       },
       "list": {
         "requestsFound": "filo isteği bulundu",

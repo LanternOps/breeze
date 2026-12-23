@@ -8,6 +8,7 @@ const showToast = vi.fn();
 vi.mock('../../components/shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import PatchesPage from './PatchesPage';
+import { PatchBulkDeclineDialog } from './PatchBulkDeclineDialog';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../devices/list/useDeviceListPreview', () => ({
@@ -42,11 +43,14 @@ const PATCHES = [
 ];
 const RING = { id: 'ring-1', name: 'Pilot', ringOrder: 0, deferralDays: 0, enabled: true, deviceCount: 4 };
 
-type Decline = (id: string) => Response;
+type Decline = (id: string) => Response | Promise<Response>;
 function serve(decline: Decline = (id) => json({ id, status: 'declined' })) {
-  fetchMock.mockImplementation(async (input) => {
+  let rings = [RING];
+  fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
-    if (url === '/update-rings') return json({ data: [RING] });
+    if (url === '/update-rings') return json({ data: rings });
+    if (url === '/update-rings/ring-1/linked-policies') return json({ linkedPolicies: [] });
+    if (url === '/update-rings/ring-1' && init?.method === 'DELETE') { rings = []; return json({ success: true }); }
     if (url.startsWith('/patches?') || url.startsWith('/update-rings/ring-1/patches')) return json({ data: PATCHES });
     if (url.startsWith('/patches/compliance')) return json({ data: { totalDevices: 0, compliantDevices: 0, devices: [] } });
     const declined = /^\/patches\/([^/]+)\/decline$/.exec(url);
@@ -80,7 +84,7 @@ describe('Deploy on approved patches', () => {
     const choice = await screen.findByTestId('patch-install-choice');
     expect(within(choice).getByRole('heading')).toHaveTextContent('Install Alpha Update on…');
     // The bulk install takes devices, not patches: the page says what it really installs.
-    expect(choice).toHaveTextContent(/every approved patch/i);
+    expect(choice).toHaveTextContent(/all the approved patches it is due/i);
     // How many devices need it, with their names on click.
     expect(within(choice).getByTestId('patch-row-p-a-devices')).toHaveTextContent('3');
     expect(screen.getByTestId('patch-tab-compliance')).toHaveAttribute('aria-current', 'page');
@@ -197,6 +201,64 @@ describe('Decline for ticked patches', () => {
     tick('Alpha Update');
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
-    expect(await screen.findByText('Failed to decline 1 patches')).toBeInTheDocument();
+    expect(await screen.findByText('Declined: 0. Failed: 1.')).toBeInTheDocument();
+  });
+
+  it('carries on when one request fails on the network, and says how many worked', async () => {
+    serve((id) => (id === 'p-a' ? Promise.reject(new Error('offline')) : json({ id, status: 'declined' })));
+    await open();
+    tick('Alpha Update');
+    tick('Beta Update');
+    tick('Gamma Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+
+    expect(await screen.findByText('Declined: 2. Failed: 1.')).toBeInTheDocument();
+    expect(declines().map(([id]) => id)).toEqual(['p-a', 'p-b', 'p-c']);
+    // The declined one no longer offers Deploy; the failed one is still approved.
+    expect(desktop().queryByTestId('patch-row-p-b-deploy')).toBeNull();
+    expect(desktop().getByTestId('patch-row-p-a-deploy')).toBeInTheDocument();
+  });
+
+  it('adds the reason of a refusal to the counts', async () => {
+    serve((id) => (id === 'p-a' ? json({ error: 'Not your ring' }, 403) : json({ id, status: 'declined' })));
+    await open();
+    tick('Alpha Update');
+    tick('Beta Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+    expect(await screen.findByText('Declined: 1. Failed: 1. Not your ring')).toBeInTheDocument();
+  });
+
+  it('forgets the selected ring once it is deleted', async () => {
+    serve();
+    await open();
+    fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: 'ring-1' } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/patches?limit=200'));
+    fireEvent.click(screen.getByTestId('patch-tab-rings'));
+    fireEvent.click(await screen.findByLabelText('Delete Pilot'));
+    fireEvent.click(await screen.findByTestId('confirm-delete-ring'));
+    await waitFor(() => expect(screen.queryByLabelText('Delete Pilot')).toBeNull());
+    fireEvent.click(screen.getByTestId('patch-tab-patches'));
+    await screen.findAllByText('Gamma Update');
+    tick('Gamma Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/Declined for the partner as a whole/);
+    fireEvent.click(within(dialog).getByTestId('confirm-bulk-decline'));
+    await waitFor(() => expect(declines()).toEqual([['p-c', {}]]));
+  });
+
+  it('never shows the partner text while a ring id is sent, also when the ring has no known name', () => {
+    const onConfirm = vi.fn();
+    render(
+      <PatchBulkDeclineDialog
+        count={1} approvedCount={0} ring={{ id: 'ring-9', name: null }} isLoading={false} onClose={() => {}} onConfirm={onConfirm}
+      />,
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent(/Declined in the ring/);
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/partner as a whole/);
+    fireEvent.click(screen.getByTestId('confirm-bulk-decline'));
+    expect(onConfirm).toHaveBeenCalledWith({ ringId: 'ring-9' });
   });
 });

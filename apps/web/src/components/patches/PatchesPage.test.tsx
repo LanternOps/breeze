@@ -285,8 +285,7 @@ describe('PatchesPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Decline 1' }));
     fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
 
-    expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
-    expect(screen.queryByText('Failed to decline 1 patches')).toBeNull();
+    expect(await screen.findByText(`Declined: 0. Failed: 1. ${deniedMessage}`)).toBeInTheDocument();
   });
 
   it('fetches the ring-scoped patches with ?limit=200 when a ring is selected', async () => {

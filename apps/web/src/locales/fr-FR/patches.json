@@ -438,7 +438,6 @@
       "approvePatches": "Impossible d’approuver les correctifs",
       "approveCountOne": "Impossible d’approuver {{count}} correctif",
       "approveCountMany": "Impossible d’approuver {{count}} correctifs",
-      "declineCount": "Impossible de refuser {{count}} correctifs",
       "loadDevicesForScan": "Impossible de charger les appareils pour le scan",
       "noDevicesForScan": "Aucun appareil disponible pour la balayage",
       "updateRing": "Impossible de mettre à jour l’anneau",
@@ -446,7 +445,8 @@
       "deleteRing": "Impossible de supprimer l’anneau",
       "approveUnknown": "État d'approbation inconnu — la réponse du serveur n'a pas pu être lue. Actualisez pour confirmer quels correctifs ont été approuvés.",
       "approveAbortedWithFailures": "{{message}} ({{count}} correctifs avaient également été refusés par le serveur auparavant.)",
-      "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau ; rien n’a été supprimé"
+      "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau ; rien n’a été supprimé",
+      "declineResult": "Correctifs refusés : {{declined}}. Échecs : {{failed}}."
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",
@@ -490,7 +490,7 @@
       "headingMany": "Installer {{count}} correctifs sur…",
       "neededBy": "Encore nécessaire pour",
       "howTo": "Sélectionnez les appareils dans la liste ci-dessous, puis cliquez sur « {{action}} ».",
-      "installsAllApproved": "Chaque appareil reçoit tous les correctifs approuvés qui lui manquent, et pas uniquement cette sélection.",
+      "installsAllApproved": "Chaque appareil reçoit tous les correctifs approuvés prévus pour lui, et pas uniquement cette sélection.",
       "listNotNarrowed": "La liste ne peut pas être filtrée par correctif : elle affiche donc aussi des appareils qui n’ont pas besoin de cette sélection.",
       "dismiss": "Oublier les correctifs sélectionnés"
     }

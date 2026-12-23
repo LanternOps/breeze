@@ -438,7 +438,6 @@
       "approvePatches": "Patches konnten nicht freigegeben werden",
       "approveCountOne": "{{count}} Patch konnte nicht freigegeben werden",
       "approveCountMany": "{{count}} Patches konnten nicht freigegeben werden",
-      "declineCount": "{{count}} Patches konnten nicht abgelehnt werden",
       "loadDevicesForScan": "Geräte für den Scan konnten nicht geladen werden",
       "noDevicesForScan": "Keine Geräte zum Scannen verfügbar",
       "updateRing": "Ring konnte nicht aktualisiert werden",
@@ -446,7 +445,8 @@
       "deleteRing": "Ring konnte nicht gelöscht werden",
       "approveUnknown": "Freigabestatus unbekannt — die Serverantwort konnte nicht gelesen werden. Aktualisieren Sie, um zu prüfen, welche Patches freigegeben wurden.",
       "approveAbortedWithFailures": "{{message}} ({{count}} Patches wurden zuvor außerdem vom Server abgelehnt.)",
-      "checkRingLinks": "Richtlinien, die diesen Ring verwenden, konnten nicht geprüft werden – es wurde nichts gelöscht"
+      "checkRingLinks": "Richtlinien, die diesen Ring verwenden, konnten nicht geprüft werden – es wurde nichts gelöscht",
+      "declineResult": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}."
     },
     "toast": {
       "ringSaved": "Updatering gespeichert",
@@ -490,7 +490,7 @@
       "headingMany": "{{count}} Patches installieren auf …",
       "neededBy": "Noch benötigt von",
       "howTo": "Wählen Sie unten in der Liste die Geräte und dann „{{action}}“ aus.",
-      "installsAllApproved": "Jedes Gerät erhält alle freigegebenen Patches, die ihm fehlen, nicht nur diese Auswahl.",
+      "installsAllApproved": "Jedes Gerät erhält alle freigegebenen Patches, die für es anstehen, nicht nur diese Auswahl.",
       "listNotNarrowed": "Die Liste lässt sich nicht nach Patch filtern und zeigt daher auch Geräte, die diese Auswahl nicht benötigen.",
       "dismiss": "Ausgewählte Patches verwerfen"
     }

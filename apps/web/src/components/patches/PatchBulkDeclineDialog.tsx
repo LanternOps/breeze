@@ -2,15 +2,18 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 
+/** The body of the decline request: every ring, one ring, or (empty) the partner-wide decision. */
+export type DeclineScope = { allRings: true } | { ringId?: string };
+
 type Props = {
   count: number;
   /** How many of them are approved now: their approvals are what a decline clears. */
   approvedCount: number;
-  /** The selected update ring, or null for the partner-wide decision. */
-  ringName: string | null;
+  /** The selected update ring, or null for the partner-wide decision. Its name can be unknown. */
+  ring: { id: string; name: string | null } | null;
   isLoading: boolean;
   onClose: () => void;
-  onConfirm: (options: { allRings: boolean }) => void;
+  onConfirm: (scope: DeclineScope) => void;
 };
 
 /**
@@ -21,20 +24,22 @@ type Props = {
  * The newest decision wins (`patchManualDecisions.ts`): a partner-wide decline
  * overrides older ring approvals, and any decline blocks installing by hand.
  */
-export function PatchBulkDeclineDialog({ count, approvedCount, ringName, isLoading, onClose, onConfirm }: Props) {
+export function PatchBulkDeclineDialog({ count, approvedCount, ring, isLoading, onClose, onConfirm }: Props) {
   const { t } = useTranslation('patches');
   const [allRings, setAllRings] = useState(approvedCount > 0);
+  // The text and the request come from this one value.
+  const scope: DeclineScope = allRings ? { allRings: true } : ring ? { ringId: ring.id } : {};
   return (
     <ConfirmDialog
       open
       onClose={onClose}
-      onConfirm={() => onConfirm({ allRings })}
+      onConfirm={() => onConfirm(scope)}
       title={count === 1 ? t('patchList.bulkDecline.titleOne', { count }) : t('patchList.bulkDecline.titleMany', { count })}
       message={
-        allRings
+        'allRings' in scope
           ? t('patchList.bulkDecline.allRingsMessage')
-          : ringName !== null
-            ? t('patchList.bulkDecline.ringMessage', { ring: ringName })
+          : scope.ringId !== undefined
+            ? t('patchList.bulkDecline.ringMessage', { ring: ring?.name ?? t('patchApprovalModal.confirm.selectedRing') })
             : t('patchList.bulkDecline.partnerMessage')
       }
       confirmLabel={t('patchList.actions.declineCount', { count })}

@@ -2232,12 +2232,29 @@
       "windowsFailed": "Impossible de charger les fenêtres de maintenance.",
       "noWindows": "Cette organisation n’a aucune fenêtre de maintenance utilisable par un déploiement. Les répétitions d’une fenêtre passée et les fenêtres de tout le partenaire ne sont pas offertes ici.",
       "windowNeedsOneOrganization": "Une fenêtre de maintenance appartient à une seule organisation. Sélectionnez une organisation pour l’utiliser.",
-      "windowEnded": "Cette fenêtre de maintenance est terminée. Choisissez-en une autre.",
+      "windowEnded": "Cette fenêtre de maintenance est terminée ou sur le point de l’être. Choisissez-en une autre.",
       "catalogFailed": "Impossible de charger le catalogue de logiciels",
       "packageReadFailed": "Les versions de certains paquets n’ont pas pu être chargées; ces paquets ne peuvent donc pas être choisis",
       "versionsFailed": "Impossible de charger les versions",
       "atLeastDevices_one": "Au moins {{count}} appareil actuellement",
-      "atLeastDevices_other": "Au moins {{count}} appareils actuellement"
+      "atLeastDevices_other": "Au moins {{count}} appareils actuellement",
+      "deploymentCreatedScheduled": "Déploiement créé. Il commence le {{time}}.",
+      "deploymentsCreatedScheduled": "{{count}} déploiements créés. Ils commencent le {{time}}.",
+      "deploymentCreatedWindow": "Déploiement créé. Il s’exécute dans la fenêtre de maintenance {{window}}.",
+      "deploymentsCreatedWindow": "{{count}} déploiements créés. Ils s’exécutent dans la fenêtre de maintenance {{window}}.",
+      "windowTimeZone": "Les heures sont affichées dans le fuseau horaire {{timeZone}}.",
+      "windowFor": {
+        "all": "pour tous les appareils",
+        "sites_one": "pour {{count}} site",
+        "sites_other": "pour {{count}} sites",
+        "groups_one": "pour {{count}} groupe",
+        "groups_other": "pour {{count}} groupes",
+        "devices_one": "pour {{count}} appareil",
+        "devices_other": "pour {{count}} appareils",
+        "someSites": "pour des sites sélectionnés",
+        "someGroups": "pour des groupes sélectionnés",
+        "someDevices": "pour des appareils sélectionnés"
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Règles de détection",
@@ -2698,7 +2715,9 @@
       "submit": {
         "started_one": "Déploiement de flotte démarré dans {{count}} organisation",
         "started_other": "Déploiement de flotte démarré dans {{count}} organisations",
-        "unavailable": "Les déploiements de flotte sont indisponibles pour le moment. Rien n'a été envoyé deux fois; réessayez dans un instant."
+        "unavailable": "Les déploiements de flotte sont indisponibles pour le moment. Rien n'a été envoyé deux fois; réessayez dans un instant.",
+        "scheduled_one": "Déploiement de flotte créé dans {{count}} organisation. Il commence le {{time}}.",
+        "scheduled_other": "Déploiement de flotte créé dans {{count}} organisations. Il commence le {{time}}."
       },
       "list": {
         "requestsFound": "demandes de flotte trouvées",

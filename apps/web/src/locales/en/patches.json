@@ -438,7 +438,6 @@
       "approvePatches": "Failed to approve patches",
       "approveCountOne": "Failed to approve {{count}} patch",
       "approveCountMany": "Failed to approve {{count}} patches",
-      "declineCount": "Failed to decline {{count}} patches",
       "loadDevicesForScan": "Failed to load devices for scan",
       "noDevicesForScan": "No devices available for scanning",
       "updateRing": "Failed to update ring",
@@ -446,7 +445,8 @@
       "deleteRing": "Failed to delete ring",
       "approveUnknown": "Approval status unknown — the server response could not be read. Refresh to confirm which patches were approved.",
       "approveAbortedWithFailures": "{{message}} ({{count}} patches were also rejected by the server before this.)",
-      "checkRingLinks": "Failed to check which policies use this ring — nothing was deleted"
+      "checkRingLinks": "Failed to check which policies use this ring — nothing was deleted",
+      "declineResult": "Declined: {{declined}}. Failed: {{failed}}."
     },
     "toast": {
       "ringSaved": "Update ring saved",
@@ -490,7 +490,7 @@
       "headingMany": "Install {{count}} patches on…",
       "neededBy": "Still needed by",
       "howTo": "Select the devices in the list below, then choose “{{action}}”.",
-      "installsAllApproved": "Each device gets every approved patch it is missing, not only this choice.",
+      "installsAllApproved": "Each device gets all the approved patches it is due, not only this choice.",
       "listNotNarrowed": "The list cannot be filtered by patch, so it also shows devices that do not need this choice.",
       "dismiss": "Forget the chosen patches"
     }

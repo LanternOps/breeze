@@ -25,6 +25,7 @@ vi.mock('../filters/DeviceTargetSelector', () => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../shared/ScopeBadge', () => ({ ScopeBadge: () => null }));
 
+import { showToast } from '../shared/Toast';
 import DeploymentWizard from './DeploymentWizard';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -48,6 +49,7 @@ const picker = () => screen.findByTestId('deployment-window-select') as Promise<
 
 beforeEach(() => {
   fetchMock.mockReset();
+  vi.mocked(showToast).mockReset();
   h.fleet = { eligible: false, active: false };
   h.scope = { ready: true, status: 'resolved', scope: 'org', orgId: ORG, org: { id: ORG, name: 'Acme' }, error: null };
 });
@@ -165,7 +167,7 @@ describe('DeploymentWizard maintenance window', () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(SOON.endTime as string) + 1);
     try {
       fireEvent.click(screen.getByTestId('deployment-create-button'));
-      expect(await screen.findByText('This maintenance window has ended. Choose another one.')).toBeInTheDocument();
+      expect(await screen.findByText('This maintenance window has ended or is about to end. Choose another one.')).toBeInTheDocument();
       expect([...(await picker()).options].map((o) => o.value)).toEqual(['', 'w-later']);
       expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
       expect(sentDeployment(fetchMock)).toBeNull();
@@ -196,5 +198,137 @@ describe('DeploymentWizard maintenance window', () => {
     await waitFor(() => expect(screen.queryByTestId('deployment-create-button')).toBeNull());
     expect(screen.getByRole('radio', { name: /Deploy immediately/ })).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  });
+
+  const chooseWindow = async (id: string) => {
+    await waitFor(() => expect(option()).toBeEnabled());
+    fireEvent.click(option());
+    fireEvent.change(await picker(), { target: { value: id } });
+  };
+  const create = () => fireEvent.click(screen.getByTestId('deployment-create-button'));
+  const ENDED = /has ended or is about to end/;
+
+  it('says that the deployment was created and names its window, not that it started', async () => {
+    serveWindows(() => reply({ data: [SOON] }));
+    await openConfigure();
+    await chooseWindow('w-soon');
+    next();
+    create();
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    const { message } = vi.mocked(showToast).mock.calls[0]![0];
+    expect(message).toMatch(/^Deployment created\./);
+    expect(message).toContain('Tuesday night');
+    expect(message).toContain(formatDateTime(SOON.startTime as string));
+    expect(message).not.toMatch(/started/i);
+  });
+
+  it.each([
+    ['another window is chosen', async () => { fireEvent.change(await picker(), { target: { value: 'w-later' } }); }],
+    ['another schedule is chosen', async () => { fireEvent.click(screen.getByRole('radio', { name: /Deploy immediately/ })); }],
+  ])('drops the message about an ended window when %s', async (_name, choose) => {
+    serveWindows(() => reply({ data: [SOON, LATER] }));
+    await openConfigure();
+    await chooseWindow('w-soon');
+    next();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(SOON.endTime as string) + 1);
+    try {
+      create();
+      expect(await screen.findByText(ENDED)).toBeInTheDocument();
+      await waitFor(() => expect(option()).toBeEnabled());
+      await choose();
+      expect(screen.queryByText(ENDED)).toBeNull();
+      next();
+      expect(screen.getByTestId('deployment-create-button')).toBeInTheDocument();
+      expect(screen.queryByText(ENDED)).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  const refuseCreate = (windows: () => unknown[]) =>
+    serveWizard(fetchMock, (url, init) => {
+      if (url.startsWith('/maintenance/windows')) return reply({ data: windows() });
+      if (url === '/software/deployments' && init?.method === 'POST') return reply({ error: 'Refused by the server' }, 400);
+      return undefined;
+    });
+
+  it('reads the windows again when the server refuses the chosen one, and no longer offers it', async () => {
+    let reads = 0;
+    refuseCreate(() => (++reads === 1 ? [SOON, LATER] : [LATER]));
+    await openConfigure();
+    await chooseWindow('w-soon');
+    next();
+    create();
+    await waitFor(() => expect(screen.queryByTestId('deployment-create-button')).toBeNull());
+    expect([...(await picker()).options].map((o) => o.value)).toEqual(['', 'w-later']);
+    expect(screen.getByText('Refused by the server')).toBeInTheDocument();
+  });
+
+  it('stays on the last step when the refusal was about something else', async () => {
+    let reads = 0;
+    refuseCreate(() => { reads += 1; return [SOON]; });
+    await openConfigure();
+    await chooseWindow('w-soon');
+    next();
+    create();
+    await waitFor(() => expect(reads).toBe(2));
+    await screen.findByText('Refused by the server');
+    expect(screen.getByTestId('deployment-create-button')).toBeInTheDocument();
+  });
+
+  it('leaves out a window that ends within 2 minutes', async () => {
+    const minutes = (n: number) => at(n / 60);
+    serveWindows(() => reply({
+      data: [win('w-ending', 'Ending', { startTime: at(-1), endTime: minutes(1.5) }), win('w-long', 'Long enough', { startTime: at(-1), endTime: minutes(4) })],
+    }));
+    await openConfigure();
+    await waitFor(() => expect(option()).toBeEnabled());
+    fireEvent.click(option());
+    expect([...(await picker()).options].map((o) => o.value)).toEqual(['', 'w-long']);
+  });
+
+  it('sends nothing for a window that ends within 2 minutes of Create', async () => {
+    serveWindows(() => reply({ data: [SOON, LATER] }));
+    await openConfigure();
+    await chooseWindow('w-soon');
+    next();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(SOON.endTime as string) - 90_000);
+    try {
+      create();
+      expect(await screen.findByText(ENDED)).toBeInTheDocument();
+      expect(sentDeployment(fetchMock)).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('names the time zone and what each window was made for', async () => {
+    serveWindows(() => reply({
+      data: [
+        win('w-all', 'A', { startTime: at(1), targetType: 'all' }),
+        win('w-site', 'B', { startTime: at(2), targetType: 'site', siteIds: ['s1'] }),
+        win('w-group', 'C', { startTime: at(3), targetType: 'group', groupIds: ['g1', 'g2'] }),
+        win('w-device', 'D', { startTime: at(4), targetType: 'device', deviceIds: ['d1', 'd2', 'd3'] }),
+        win('w-uncounted', 'E', { startTime: at(5), targetType: 'site', siteIds: null }),
+        win('w-unknown', 'F', { startTime: at(6), targetType: 'something' }),
+      ],
+    }));
+    await openConfigure();
+    await waitFor(() => expect(option()).toBeEnabled());
+    fireEvent.click(option());
+    const select = await picker();
+    const covers = [...select.options].slice(1).map((o) => o.textContent!.split(' · ')[1]);
+    expect(covers).toEqual(['for all devices', 'for 1 site', 'for 2 groups', 'for 3 devices', 'for selected sites', undefined]);
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(select).toHaveAccessibleDescription(expect.stringContaining(zone));
+  });
+
+  it('keeps Retry out of the name of the option', async () => {
+    serveWindows(() => reply({ error: 'no' }, 500));
+    await openConfigure();
+    const retry = await screen.findByTestId('deployment-window-retry');
+    expect(retry.closest('label')).toBeNull();
+    expect(option()).not.toHaveAccessibleName(/try again|retry/i);
+    expect(option()).toHaveAccessibleDescription(/could not be loaded/);
   });
 });

@@ -148,4 +148,35 @@ describe('DeploymentWizard failed reads', () => {
     expect(screen.queryByRole('button', { name: /A App/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
+
+  it.each([
+    ['an error', () => reply({ error: 'late' }, 500)],
+    ['another catalog', () => reply({ data: [{ id: 'cat-old', name: 'Old App', vendor: 'V', orgId: ORG }] })],
+  ])('an older read that answers late with %s changes nothing', async (_name, late) => {
+    const catalog: Array<(r: Response) => void> = [];
+    serveWizard(fetchMock, (url) =>
+      url === '/software/catalog' ? new Promise<Response>((resolve) => { catalog.push(resolve); }) : undefined);
+    const { rerender } = render(<DeploymentWizard />);
+    rerender(<DeploymentWizard initialCatalogId="cat-a" />);
+    await waitFor(() => expect(catalog).toHaveLength(2));
+    catalog[1]!(reply({ data: [{ id: 'cat-a', name: 'Alpha App', vendor: 'V', orgId: ORG }] }));
+    await waitFor(() => expect(row('Alpha App')).toBeEnabled());
+    catalog[0]!(late());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(row('Alpha App')).toBeEnabled();
+    expect(screen.queryByText('The software catalog could not be loaded')).toBeNull();
+    expect(screen.queryByText('Old App')).toBeNull();
+  });
+
+  it('an older read that answers first does not end the loading of the newer one', async () => {
+    const catalog: Array<(r: Response) => void> = [];
+    serveWizard(fetchMock, (url) =>
+      url === '/software/catalog' ? new Promise<Response>((resolve) => { catalog.push(resolve); }) : undefined);
+    const { rerender } = render(<DeploymentWizard />);
+    rerender(<DeploymentWizard initialCatalogId="cat-a" />);
+    await waitFor(() => expect(catalog).toHaveLength(2));
+    catalog[0]!(reply({ error: 'late' }, 500));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText('Loading deployment options...')).toBeInTheDocument();
+  });
 });

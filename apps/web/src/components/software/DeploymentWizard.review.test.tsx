@@ -25,6 +25,7 @@ vi.mock('../filters/DeviceTargetSelector', () => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../shared/ScopeBadge', () => ({ ScopeBadge: () => null }));
 
+import { showToast } from '../shared/Toast';
 import DeploymentWizard from './DeploymentWizard';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -34,6 +35,7 @@ const fetchMock = vi.mocked(fetchWithAuth);
 
 beforeEach(() => {
   fetchMock.mockReset();
+  vi.mocked(showToast).mockReset();
   h.fleet = { eligible: false, active: false };
   h.scope = { ready: true, status: 'resolved', scope: 'org', orgId: ORG, org: { id: ORG, name: 'Acme' }, error: null };
 });
@@ -115,5 +117,28 @@ describe('DeploymentWizard review step', () => {
     refuse = false;
     fireEvent.click(screen.getByTestId('deployment-device-count-retry'));
     await waitFor(() => expect(targets).toHaveTextContent('About 1 device right now'));
+  });
+
+  it.each([
+    ['one deployment', { data: { id: 'dep-1' } }, 'Deployment created. It starts at '],
+    ['a deployment split per platform', { data: { id: 'dep-1' }, deployments: [{ id: 'dep-1' }, { id: 'dep-2' }] }, '2 deployments created. They start at '],
+  ])('a scheduled start is told as created, with its time: %s', async (_name, answer, message) => {
+    serveWizard(fetchMock, (url, init) => (url === '/software/deployments' && init?.method === 'POST' ? reply(answer) : undefined));
+    await openConfigure();
+    fireEvent.click(screen.getByRole('radio', { name: /Schedule/ }));
+    fireEvent.change(document.querySelector('input[type="datetime-local"]')!, { target: { value: '2099-05-04T03:00' } });
+    next();
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      message: `${message}${formatDateTime(new Date('2099-05-04T03:00'))}.`, type: 'success',
+    }));
+  });
+
+  it('an immediate deployment is told as started', async () => {
+    serveWizard(fetchMock);
+    await openConfigure();
+    next();
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Deployment started', type: 'success' }));
   });
 });

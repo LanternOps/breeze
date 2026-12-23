@@ -438,7 +438,6 @@
       "approvePatches": "Yamalar onaylanamadı",
       "approveCountOne": "{{count}} yaması onaylanamadı",
       "approveCountMany": "{{count}} yaması onaylanamadı",
-      "declineCount": "{{count}} yaması reddedilemedi",
       "loadDevicesForScan": "Cihazlar tarama için yüklenemedi",
       "noDevicesForScan": "Tarama için uygun cihaz yok",
       "updateRing": "Zil güncellenemedi",
@@ -446,7 +445,8 @@
       "deleteRing": "Zil silinemedi",
       "approveUnknown": "Onay durumu bilinmiyor — sunucu yanıtı okunamadı. Hangi yamaların onaylandığını onaylamak için yenileyin.",
       "approveAbortedWithFailures": "{{message}} ({{count}} yamaları da bundan önce sunucu tarafından reddedilmişti.)",
-      "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi"
+      "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi",
+      "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}."
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",
@@ -490,7 +490,7 @@
       "headingMany": "{{count}} yama şu cihazlara yüklensin…",
       "neededBy": "Hâlâ ihtiyaç duyan",
       "howTo": "Aşağıdaki listeden cihazları, ardından “{{action}}” seçeneğini belirleyin.",
-      "installsAllApproved": "Her cihaz yalnızca bu seçimi değil, eksik olan tüm onaylı yamaları alır.",
+      "installsAllApproved": "Her cihaz yalnızca bu seçimi değil, sırası gelen tüm onaylı yamaları alır.",
       "listNotNarrowed": "Liste yamaya göre filtrelenemediği için bu seçime ihtiyaç duymayan cihazları da gösterir.",
       "dismiss": "Seçilen yamaları bırak"
     }

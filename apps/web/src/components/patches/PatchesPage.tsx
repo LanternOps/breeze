@@ -9,6 +9,7 @@ import PatchList, {
 import PatchDetailsDrawer from './PatchDetailsDrawer';
 import PatchApprovalModal, { type PatchApprovalAction } from './PatchApprovalModal';
 import PatchComplianceView from './PatchComplianceView';
+import type { DeclineScope } from './PatchBulkDeclineDialog';
 import { PatchInstallChoice } from './PatchInstallChoice';
 import { queuePatchScan } from './patchBulkRequests';
 import VendorUpdatesView from './VendorUpdatesView';
@@ -617,7 +618,7 @@ export default function PatchesPage() {
     };
   }, []);
 
-  const handleBulkDecline = async (patchIds: string[], options: { allRings: boolean }) => {
+  const handleBulkDecline = async (patchIds: string[], scope: DeclineScope) => {
     // Same partner-level scope requirement as approve (see handleBulkApprove).
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
@@ -626,17 +627,26 @@ export default function PatchesPage() {
     // #5585: an approved patch can carry a blanket approval AND ring-specific
     // ones, and a scoped decline clears only the scope in view. The confirmation
     // says so and asks which of the two is meant.
-    const body = options.allRings ? { allRings: true } : { ringId: selectedRingId ?? undefined };
     const failed: string[] = [];
     // A 403 carries the API's reason (partner org access is not "all"); keep it
     // so the user sees a permission gap rather than a generic failure count.
     let deniedReason: string | undefined;
     for (const id of patchIds) {
       // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
-      const response = await fetchWithAuth(`/patches/${id}/decline`, {
-        method: 'POST',
-        body: JSON.stringify(body)
-      });
+      let response: Response;
+      try {
+        response = await fetchWithAuth(`/patches/${id}/decline`, {
+          method: 'POST',
+          body: JSON.stringify(scope)
+        });
+      } catch (err) {
+        // The session is over and the page is on its way to /login.
+        if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
+        // One lost request must not keep the rest from being sent.
+        console.error(`[patches] declining ${id} failed`, err);
+        failed.push(id);
+        continue;
+      }
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
         if (response.status === 403 && deniedReason === undefined) {
@@ -656,9 +666,9 @@ export default function PatchesPage() {
         declined.includes(patch.id) ? { ...patch, approvalStatus: 'declined' as PatchApprovalStatus } : patch
       )
     );
-    if (deniedReason !== undefined) throw new Error(deniedReason);
     if (failed.length > 0) {
-      throw new Error(t('patchesPage.errors.declineCount', { count: failed.length }));
+      const counts = t('patchesPage.errors.declineResult', { declined: declined.length, failed: failed.length });
+      throw new Error(deniedReason === undefined ? counts : `${counts} ${deniedReason}`);
     }
   };
 
@@ -813,6 +823,8 @@ export default function PatchesPage() {
         successMessage: t('patchesPage.toast.ringDeleted'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      // Otherwise the page keeps reading and deciding for a ring that is gone.
+      setSelectedRingId((current) => (current === ring.id ? null : current));
       await fetchRings();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -1072,7 +1084,7 @@ export default function PatchesPage() {
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}
             onBulkDecline={handleBulkDecline}
-            ringName={selectedRingId ? (rings.find(r => r.id === selectedRingId)?.name ?? null) : null}
+            ring={selectedRingId ? { id: selectedRingId, name: rings.find(r => r.id === selectedRingId)?.name ?? null } : null}
             approvalDisabledReason={approvalDisabledReason}
             // The ring list (/update-rings/:id/patches) carries no device count.
             loadPatchDevices={selectedRingId ? undefined : loadPatchDevices}

@@ -2232,12 +2232,29 @@
       "windowsFailed": "Não foi possível carregar as janelas de manutenção.",
       "noWindows": "Esta organização não tem nenhuma janela de manutenção que uma implantação possa usar. As repetições de uma janela passada e as janelas de todo o parceiro não estão disponíveis aqui.",
       "windowNeedsOneOrganization": "Uma janela de manutenção pertence a uma única organização. Selecione uma organização para usá-la.",
-      "windowEnded": "Esta janela de manutenção já terminou. Escolha outra.",
+      "windowEnded": "Esta janela de manutenção já terminou ou está prestes a terminar. Escolha outra.",
       "catalogFailed": "Não foi possível carregar o catálogo de software",
       "packageReadFailed": "Não foi possível carregar as versões de alguns pacotes, por isso eles não podem ser escolhidos",
       "versionsFailed": "Não foi possível carregar as versões",
       "atLeastDevices_one": "Pelo menos {{count}} dispositivo no momento",
-      "atLeastDevices_other": "Pelo menos {{count}} dispositivos no momento"
+      "atLeastDevices_other": "Pelo menos {{count}} dispositivos no momento",
+      "deploymentCreatedScheduled": "Implantação criada. Ela começa em {{time}}.",
+      "deploymentsCreatedScheduled": "{{count}} implantações criadas. Elas começam em {{time}}.",
+      "deploymentCreatedWindow": "Implantação criada. Ela é executada na janela de manutenção {{window}}.",
+      "deploymentsCreatedWindow": "{{count}} implantações criadas. Elas são executadas na janela de manutenção {{window}}.",
+      "windowTimeZone": "Os horários são mostrados no fuso horário {{timeZone}}.",
+      "windowFor": {
+        "all": "para todos os dispositivos",
+        "sites_one": "para {{count}} site",
+        "sites_other": "para {{count}} sites",
+        "groups_one": "para {{count}} grupo",
+        "groups_other": "para {{count}} grupos",
+        "devices_one": "para {{count}} dispositivo",
+        "devices_other": "para {{count}} dispositivos",
+        "someSites": "para sites selecionados",
+        "someGroups": "para grupos selecionados",
+        "someDevices": "para dispositivos selecionados"
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Regras de detecção",
@@ -2698,7 +2715,9 @@
       "submit": {
         "started_one": "Implantação de frota iniciada em {{count}} organização",
         "started_other": "Implantação de frota iniciada em {{count}} organizações",
-        "unavailable": "As implantações de frota estão indisponíveis agora. Nada foi enviado duas vezes; tente novamente em instantes."
+        "unavailable": "As implantações de frota estão indisponíveis agora. Nada foi enviado duas vezes; tente novamente em instantes.",
+        "scheduled_one": "Implantação de frota criada em {{count}} organização. Ela começa em {{time}}.",
+        "scheduled_other": "Implantação de frota criada em {{count}} organizações. Ela começa em {{time}}."
       },
       "list": {
         "requestsFound": "solicitações de frota encontradas",

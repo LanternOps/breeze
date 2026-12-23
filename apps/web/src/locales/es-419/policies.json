@@ -2232,12 +2232,29 @@
       "windowsFailed": "No se pudieron cargar las ventanas de mantenimiento.",
       "noWindows": "Esta organización no tiene ninguna ventana de mantenimiento que una implementación pueda usar. Las repeticiones de una ventana pasada y las ventanas de todo el partner no están disponibles aquí.",
       "windowNeedsOneOrganization": "Una ventana de mantenimiento pertenece a una sola organización. Seleccione una organización para usarla.",
-      "windowEnded": "Esta ventana de mantenimiento ya terminó. Elija otra.",
+      "windowEnded": "Esta ventana de mantenimiento ya terminó o está por terminar. Elija otra.",
       "catalogFailed": "No se pudo cargar el catálogo de software",
       "packageReadFailed": "No se pudieron cargar las versiones de algunos paquetes, por lo que no se pueden elegir",
       "versionsFailed": "No se pudieron cargar las versiones",
       "atLeastDevices_one": "Al menos {{count}} dispositivo en este momento",
-      "atLeastDevices_other": "Al menos {{count}} dispositivos en este momento"
+      "atLeastDevices_other": "Al menos {{count}} dispositivos en este momento",
+      "deploymentCreatedScheduled": "Implementación creada. Comienza el {{time}}.",
+      "deploymentsCreatedScheduled": "{{count}} implementaciones creadas. Comienzan el {{time}}.",
+      "deploymentCreatedWindow": "Implementación creada. Se ejecuta en la ventana de mantenimiento {{window}}.",
+      "deploymentsCreatedWindow": "{{count}} implementaciones creadas. Se ejecutan en la ventana de mantenimiento {{window}}.",
+      "windowTimeZone": "Las horas se muestran en la zona horaria {{timeZone}}.",
+      "windowFor": {
+        "all": "para todos los dispositivos",
+        "sites_one": "para {{count}} sitio",
+        "sites_other": "para {{count}} sitios",
+        "groups_one": "para {{count}} grupo",
+        "groups_other": "para {{count}} grupos",
+        "devices_one": "para {{count}} dispositivo",
+        "devices_other": "para {{count}} dispositivos",
+        "someSites": "para sitios seleccionados",
+        "someGroups": "para grupos seleccionados",
+        "someDevices": "para dispositivos seleccionados"
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Reglas de detección",
@@ -2698,7 +2715,9 @@
       "submit": {
         "started_one": "Implementación de flota iniciada en {{count}} organización",
         "started_other": "Implementación de flota iniciada en {{count}} organizaciones",
-        "unavailable": "Las implementaciones de flota no están disponibles por ahora. No se envió nada dos veces; inténtelo de nuevo en un momento."
+        "unavailable": "Las implementaciones de flota no están disponibles por ahora. No se envió nada dos veces; inténtelo de nuevo en un momento.",
+        "scheduled_one": "Implementación de flota creada en {{count}} organización. Comienza el {{time}}.",
+        "scheduled_other": "Implementación de flota creada en {{count}} organizaciones. Comienza el {{time}}."
       },
       "list": {
         "requestsFound": "solicitudes de flota encontradas",

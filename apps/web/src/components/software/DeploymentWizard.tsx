@@ -40,7 +40,7 @@ import FleetDeploymentReview, { type FleetPreviewState } from "./fleetDeployment
 import FleetDeploymentOutcome from "./fleetDeployment/FleetDeploymentOutcome";
 import { fleetErrorMessage, MAX_FLEET_DEPLOYMENT_DEVICES } from "./fleetDeployment/fleetErrorMessage";
 import { useTargetDeviceCount } from "./deploymentWizard/useTargetDeviceCount";
-import { useDeploymentWindows, windowHasEnded } from "./deploymentWizard/useDeploymentWindows";
+import { useDeploymentWindows, windowIsOver } from "./deploymentWizard/useDeploymentWindows";
 import { MaintenanceWindowSelect, MaintenanceWindowStatus } from "./deploymentWizard/MaintenanceWindowPicker";
 import { TargetDeviceCountLine } from "./deploymentWizard/TargetDeviceCountLine";
 type WizardStep = "software" | "targets" | "configure" | "review";
@@ -435,7 +435,11 @@ export default function DeploymentWizard({
     () => new Map(deviceOptions.options.map((device) => [device.id, device.osType])),
     [deviceOptions.options],
   );
+  // Only the newest read counts: an older one that answers late changes nothing.
+  const catalogReadRef = useRef(0);
   const fetchData = useCallback(async () => {
+    const read = ++catalogReadRef.current;
+    const outdated = () => read !== catalogReadRef.current;
     let redirecting = false;
     try {
       setLoading(true);
@@ -445,6 +449,7 @@ export default function DeploymentWizard({
       let normalizedCatalog: SoftwareOption[] = [];
       if (!catalogResponse.ok) {
         const failure = loadErrorFromStatus(catalogResponse.status, await catalogResponse.json().catch(() => null));
+        if (outdated()) return;
         setLoadError(failure);
         // An ended session: the auth redirect takes over, so keep the spinner.
         if (!failure) redirecting = true;
@@ -500,6 +505,7 @@ export default function DeploymentWizard({
             }),
           ),
         ]);
+        if (outdated()) return;
         normalizedCatalog = catalogRows.map((row, index) => {
           const versions = versionResults[index];
           const methods = methodResults[index];
@@ -544,11 +550,12 @@ export default function DeploymentWizard({
         }
       }
     } catch (err) {
+      if (outdated()) return;
       const failure = loadErrorFromThrown(err);
       setLoadError(failure);
       if (!failure) redirecting = true;
     } finally {
-      if (!redirecting) setLoading(false);
+      if (!redirecting && !outdated()) setLoading(false);
     }
   }, [initialCatalogId, fleetActive]);
   useEffect(() => {
@@ -880,10 +887,12 @@ export default function DeploymentWizard({
         friendly: (code, _message, body) =>
           code === ERROR_CODES.FLEET_DEPLOYMENT_TOO_MANY_DEVICES ? fleetErrorMessage(code, body, "") || undefined : undefined,
         parseSuccess: parseFleetResult,
-        successMessage: (created) =>
-          i18n.t("policies:software.fleetDeployment.submit.started", {
-            count: created.organizations.filter((org) => org.outcome !== "not_created").length,
-          }),
+        successMessage: (created) => {
+          const count = created.organizations.filter((org) => org.outcome !== "not_created").length;
+          return scheduleType === "scheduled"
+            ? i18n.t("policies:software.fleetDeployment.submit.scheduled", { count, time: formatDateTime(new Date(scheduledAt)) })
+            : i18n.t("policies:software.fleetDeployment.submit.started", { count });
+        },
       });
       setFleetOutcome({ organizations: result.organizations, warnings: result.warnings, requestId });
       if (result.warnings.length) {
@@ -923,6 +932,28 @@ export default function DeploymentWizard({
       setDeploying(false);
     }
   };
+  /** "Started" is true of an immediate deployment alone; the others wait for their time or window. */
+  const createdMessage = (count: number) => {
+    if (scheduleType === "scheduled") {
+      const time = formatDateTime(new Date(scheduledAt));
+      return count > 1
+        ? i18n.t("policies:software.deploymentWizard.deploymentsCreatedScheduled", { count, time })
+        : i18n.t("policies:software.deploymentWizard.deploymentCreatedScheduled", { time });
+    }
+    if (scheduleType === "maintenance" && selectedWindow) {
+      const window = i18n.t("policies:software.deploymentWizard.windowOption", {
+        name: selectedWindow.name,
+        start: formatDateTime(selectedWindow.startTime),
+        end: formatDateTime(selectedWindow.endTime),
+      });
+      return count > 1
+        ? i18n.t("policies:software.deploymentWizard.deploymentsCreatedWindow", { count, window })
+        : i18n.t("policies:software.deploymentWizard.deploymentCreatedWindow", { window });
+    }
+    return count > 1
+      ? i18n.t("policies:software.deploymentWizard.deploymentsStartedSplit", { count })
+      : i18n.t("policies:software.deploymentWizard.deploymentStarted");
+  };
   const handleDeploy = async () => {
     // Never send an incomplete filter, whichever way the review step was reached.
     const targetMessage = advancedTargetFilterError("save");
@@ -938,7 +969,7 @@ export default function DeploymentWizard({
           ),
         );
       }
-      if (scheduleType === "maintenance" && (!selectedWindow || windowHasEnded(selectedWindow))) {
+      if (scheduleType === "maintenance" && (!selectedWindow || windowIsOver(selectedWindow))) {
         // Back to the schedule (see the effect above) with the windows read again.
         setMaintenanceWindowId("");
         maintenanceWindows.retry();
@@ -1046,13 +1077,7 @@ export default function DeploymentWizard({
       setDeploymentId(result?.id ?? "deployment-created");
       setDeploymentComplete(true);
       showToast({
-        message:
-          splitCount > 1
-            ? i18n.t(
-                "policies:software.deploymentWizard.deploymentsStartedSplit",
-                { count: splitCount },
-              )
-            : i18n.t("policies:software.deploymentWizard.deploymentStarted"),
+        message: createdMessage(splitCount),
         type: "success",
       });
       if (result?.warnings.length) {
@@ -1069,6 +1094,9 @@ export default function DeploymentWizard({
       if (err instanceof ActionError && err.status === 401) return;
       const msg = err instanceof Error ? err.message : "Deployment failed";
       setError(msg);
+      // The refusal can be about the window, so read them again: one that is gone
+      // is no longer offered, and the effect above goes back to the schedule.
+      if (scheduleType === "maintenance" && err instanceof ActionError) maintenanceWindows.reload();
       if (!(err instanceof ActionError))
         showToast({ message: msg, type: "error" });
     } finally {
@@ -1594,31 +1622,40 @@ export default function DeploymentWizard({
           </div>
           <div className="mt-4 space-y-4">
             {scheduleOptions.map((option) => (
-              <label
-                key={option.id}
-                className="flex items-start gap-3 rounded-md border p-4 text-sm"
-              >
-                <input
-                  type="radio"
-                  name="schedule"
-                  value={option.id}
-                  checked={scheduleType === option.id}
-                  disabled={option.id === "maintenance" && maintenanceWindows.state.status !== "ready"}
-                  onChange={() =>
-                    setScheduleType(option.id as typeof scheduleType)
-                  }
-                  className="mt-1 h-4 w-4"
-                />
-                <div>
-                  <p className="font-medium">{option.label}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {option.description}
-                  </p>
-                  {option.id === "maintenance" && (
-                    <MaintenanceWindowStatus state={maintenanceWindows.state} onRetry={maintenanceWindows.retry} />
-                  )}
-                </div>
-              </label>
+              <div key={option.id} className="rounded-md border p-4 text-sm">
+                <label className="flex items-start gap-3">
+                  <input
+                    type="radio"
+                    name="schedule"
+                    value={option.id}
+                    checked={scheduleType === option.id}
+                    disabled={option.id === "maintenance" && maintenanceWindows.state.status !== "ready"}
+                    aria-describedby={option.id === "maintenance" ? "deployment-window-status" : undefined}
+                    onChange={() => {
+                      // An error about the earlier schedule or window no longer applies.
+                      setError(undefined);
+                      setScheduleType(option.id as typeof scheduleType);
+                    }}
+                    className="mt-1 h-4 w-4"
+                  />
+                  <div>
+                    <p className="font-medium">{option.label}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {option.description}
+                    </p>
+                  </div>
+                </label>
+                {/* Outside the label: its Retry button is not part of the option's name. */}
+                {option.id === "maintenance" && (
+                  <div className="pl-7">
+                    <MaintenanceWindowStatus
+                      id="deployment-window-status"
+                      state={maintenanceWindows.state}
+                      onRetry={maintenanceWindows.retry}
+                    />
+                  </div>
+                )}
+              </div>
             ))}
           </div>
           {scheduleType === "scheduled" && (
@@ -1638,7 +1675,10 @@ export default function DeploymentWizard({
             <MaintenanceWindowSelect
               windows={maintenanceWindows.state.windows}
               value={selectedWindow?.id ?? ""}
-              onChange={setMaintenanceWindowId}
+              onChange={(id) => {
+                setError(undefined);
+                setMaintenanceWindowId(id);
+              }}
             />
           )}
           <label

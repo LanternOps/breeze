@@ -24,7 +24,7 @@ import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/Res
 import { FilterSelect } from '../shared/FilterSelect';
 import { formatDateOnly } from '../../lib/dateOnly';
 import { usePatchSelection } from './usePatchSelection';
-import { PatchBulkDeclineDialog } from './PatchBulkDeclineDialog';
+import { PatchBulkDeclineDialog, type DeclineScope } from './PatchBulkDeclineDialog';
 import { PatchDevicesPopover, type LoadPatchDevices } from './PatchDevicesPopover';
 
 export type PatchSeverity = 'critical' | 'important' | 'moderate' | 'low' | 'unrated';
@@ -90,9 +90,9 @@ type PatchListProps = {
   onUnapprove?: (patch: Patch) => void;
   onBulkApprove?: (patchIds: string[]) => Promise<void>;
   /** Runs after the confirmation; `allRings` is the choice made there. */
-  onBulkDecline?: (patchIds: string[], options: { allRings: boolean }) => Promise<void>;
+  onBulkDecline?: (patchIds: string[], scope: DeclineScope) => Promise<void>;
   /** Name of the selected update ring, for the decline confirmation. */
-  ringName?: string | null;
+  ring?: { id: string; name: string | null } | null;
   /** Set when the viewer may read patches but not approve, decline or defer
    *  them (#14047, #14309): bulk approve/decline and row Unapprove render disabled,
    *  with this as the reason in their title. */
@@ -201,7 +201,7 @@ export default function PatchList({
   onUnapprove,
   onBulkApprove,
   onBulkDecline,
-  ringName = null,
+  ring = null,
   approvalDisabledReason,
   initialPageSize = DEFAULT_PAGE_SIZE,
   loading,
@@ -338,12 +338,12 @@ export default function PatchList({
 
   const [declineOpen, setDeclineOpen] = useState(false);
 
-  const handleBulkDecline = useCallback(async (options: { allRings: boolean }) => {
+  const handleBulkDecline = useCallback(async (scope: DeclineScope) => {
     if (!onBulkDecline || selectedDeclinableIds.length === 0) return;
     setBulkLoading(true);
     setBulkError(undefined);
     try {
-      await onBulkDecline(selectedDeclinableIds, options);
+      await onBulkDecline(selectedDeclinableIds, scope);
       clearSelection();
     } catch (err) {
       setBulkError(err instanceof Error ? err.message : t('patchList.errors.declinePatches'));
@@ -745,15 +745,15 @@ export default function PatchList({
         <PatchBulkDeclineDialog
           count={selectedDeclinableIds.length}
           approvedCount={selectedApprovedIds.length}
-          ringName={ringName}
+          ring={ring}
           isLoading={bulkLoading}
           onClose={() => setDeclineOpen(false)}
-          onConfirm={(options) => void handleBulkDecline(options)}
+          onConfirm={(scope) => void handleBulkDecline(scope)}
         />
       )}
 
       {bulkError && (
-        <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
           {bulkError}
         </div>
       )}

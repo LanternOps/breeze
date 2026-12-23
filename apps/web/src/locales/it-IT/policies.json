@@ -2232,12 +2232,29 @@
       "windowsFailed": "Impossibile caricare le finestre di manutenzione.",
       "noWindows": "Questa organizzazione non ha finestre di manutenzione utilizzabili da una distribuzione. Le ripetizioni di una finestra passata e le finestre valide per tutto il partner non sono disponibili qui.",
       "windowNeedsOneOrganization": "Una finestra di manutenzione appartiene a una sola organizzazione. Seleziona un'organizzazione per usarla.",
-      "windowEnded": "Questa finestra di manutenzione è terminata. Scegline un'altra.",
+      "windowEnded": "Questa finestra di manutenzione è terminata o sta per terminare. Scegline un'altra.",
       "catalogFailed": "Impossibile caricare il catalogo software",
       "packageReadFailed": "Impossibile caricare le versioni di alcuni pacchetti, che quindi non possono essere scelti",
       "versionsFailed": "Impossibile caricare le versioni",
       "atLeastDevices_one": "Almeno {{count}} dispositivo al momento",
-      "atLeastDevices_other": "Almeno {{count}} dispositivi al momento"
+      "atLeastDevices_other": "Almeno {{count}} dispositivi al momento",
+      "deploymentCreatedScheduled": "Distribuzione creata. Inizia il {{time}}.",
+      "deploymentsCreatedScheduled": "{{count}} distribuzioni create. Iniziano il {{time}}.",
+      "deploymentCreatedWindow": "Distribuzione creata. Viene eseguita nella finestra di manutenzione {{window}}.",
+      "deploymentsCreatedWindow": "{{count}} distribuzioni create. Vengono eseguite nella finestra di manutenzione {{window}}.",
+      "windowTimeZone": "Gli orari sono indicati nel fuso orario {{timeZone}}.",
+      "windowFor": {
+        "all": "per tutti i dispositivi",
+        "sites_one": "per {{count}} sede",
+        "sites_other": "per {{count}} sedi",
+        "groups_one": "per {{count}} gruppo",
+        "groups_other": "per {{count}} gruppi",
+        "devices_one": "per {{count}} dispositivo",
+        "devices_other": "per {{count}} dispositivi",
+        "someSites": "per sedi selezionate",
+        "someGroups": "per gruppi selezionati",
+        "someDevices": "per dispositivi selezionati"
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",
@@ -2698,7 +2715,9 @@
       "submit": {
         "started_one": "Distribuzione di flotta avviata in {{count}} organizzazione",
         "started_other": "Distribuzione di flotta avviata in {{count}} organizzazioni",
-        "unavailable": "Le distribuzioni di flotta non sono disponibili al momento. Nulla è stato inviato due volte; riprova tra poco."
+        "unavailable": "Le distribuzioni di flotta non sono disponibili al momento. Nulla è stato inviato due volte; riprova tra poco.",
+        "scheduled_one": "Distribuzione di flotta creata in {{count}} organizzazione. Inizia il {{time}}.",
+        "scheduled_other": "Distribuzione di flotta creata in {{count}} organizzazioni. Inizia il {{time}}."
       },
       "list": {
         "requestsFound": "richieste di flotta trovate",

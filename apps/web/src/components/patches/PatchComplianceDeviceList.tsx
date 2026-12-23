@@ -260,6 +260,15 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
     ? t('patchComplianceView.confirm.scanAction')
     : t('patchComplianceView.confirm.installAction');
 
+  // Both confirmations of an install repeat the patches chosen with Deploy.
+  const chosenNote = (action: string) =>
+    action === 'patch-install' && chosenPatchTitles.length > 0 ? (
+      <div data-testid="patch-install-chosen" className="mt-3 max-h-48 space-y-1 overflow-y-auto text-sm text-muted-foreground">
+        <p className="break-words">{t('patchComplianceView.confirm.chosen', { patches: chosenPatchTitles.join(', ') })}</p>
+        <p>{t('patchesPage.installChoice.installsAllApproved')}</p>
+      </div>
+    ) : null;
+
   return (
     <div className="space-y-4">
       <PatchComplianceSummaryBar
@@ -305,6 +314,7 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
           handlers={{}}
           pageActions={pageActions}
           onMatchingTargets={handleMatching}
+          matchingNote={chosenNote}
           onRowsLoaded={handleRowsLoaded}
           refreshKey={listKey}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
@@ -339,12 +349,7 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
                 })
           }
         >
-          {pending.id === 'patch-install' && chosenPatchTitles.length > 0 && (
-            <div data-testid="patch-install-chosen" className="mt-3 max-h-48 space-y-1 overflow-y-auto text-sm text-muted-foreground">
-              <p className="break-words">{t('patchComplianceView.confirm.chosen', { patches: chosenPatchTitles.join(', ') })}</p>
-              <p>{t('patchesPage.installChoice.installsAllApproved')}</p>
-            </div>
-          )}
+          {chosenNote(pending.id)}
         </ConfirmDialog>
       )}
     </div>

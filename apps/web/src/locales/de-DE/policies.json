@@ -2232,12 +2232,29 @@
       "windowsFailed": "Die Wartungsfenster konnten nicht geladen werden.",
       "noWindows": "Diese Organisation hat kein Wartungsfenster, das eine Bereitstellung nutzen kann. Wiederholungen eines vergangenen Fensters und partnerweite Fenster sind hier nicht verfügbar.",
       "windowNeedsOneOrganization": "Ein Wartungsfenster gehört zu einer Organisation. Wählen Sie eine einzelne Organisation aus, um es zu verwenden.",
-      "windowEnded": "Dieses Wartungsfenster ist beendet. Wählen Sie ein anderes aus.",
+      "windowEnded": "Dieses Wartungsfenster ist beendet oder endet gleich. Wählen Sie ein anderes aus.",
       "catalogFailed": "Der Softwarekatalog konnte nicht geladen werden",
       "packageReadFailed": "Die Versionen einiger Pakete konnten nicht geladen werden; diese Pakete sind daher nicht auswählbar",
       "versionsFailed": "Versionen konnten nicht geladen werden",
       "atLeastDevices_one": "Derzeit mindestens {{count}} Gerät",
-      "atLeastDevices_other": "Derzeit mindestens {{count}} Geräte"
+      "atLeastDevices_other": "Derzeit mindestens {{count}} Geräte",
+      "deploymentCreatedScheduled": "Bereitstellung erstellt. Sie beginnt am {{time}}.",
+      "deploymentsCreatedScheduled": "{{count}} Bereitstellungen erstellt. Sie beginnen am {{time}}.",
+      "deploymentCreatedWindow": "Bereitstellung erstellt. Sie läuft im Wartungsfenster {{window}}.",
+      "deploymentsCreatedWindow": "{{count}} Bereitstellungen erstellt. Sie laufen im Wartungsfenster {{window}}.",
+      "windowTimeZone": "Die Zeiten gelten für die Zeitzone {{timeZone}}.",
+      "windowFor": {
+        "all": "für alle Geräte",
+        "sites_one": "für {{count}} Standort",
+        "sites_other": "für {{count}} Standorte",
+        "groups_one": "für {{count}} Gruppe",
+        "groups_other": "für {{count}} Gruppen",
+        "devices_one": "für {{count}} Gerät",
+        "devices_other": "für {{count}} Geräte",
+        "someSites": "für ausgewählte Standorte",
+        "someGroups": "für ausgewählte Gruppen",
+        "someDevices": "für ausgewählte Geräte"
+      }
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",
@@ -2698,7 +2715,9 @@
       "submit": {
         "started_one": "Flottenbereitstellung in {{count}} Organisation gestartet",
         "started_other": "Flottenbereitstellung in {{count}} Organisationen gestartet",
-        "unavailable": "Flottenbereitstellungen sind derzeit nicht verfügbar. Nichts wurde doppelt gesendet; versuchen Sie es gleich erneut."
+        "unavailable": "Flottenbereitstellungen sind derzeit nicht verfügbar. Nichts wurde doppelt gesendet; versuchen Sie es gleich erneut.",
+        "scheduled_one": "Flottenbereitstellung in {{count}} Organisation erstellt. Sie beginnt am {{time}}.",
+        "scheduled_other": "Flottenbereitstellung in {{count}} Organisationen erstellt. Sie beginnt am {{time}}."
       },
       "list": {
         "requestsFound": "Flottenanfragen gefunden",

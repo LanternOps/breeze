@@ -305,7 +305,7 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
     const chosen = await screen.findByTestId('patch-install-chosen');
     expect(chosen).toHaveTextContent('Alpha Update, Beta Update');
-    expect(chosen).toHaveTextContent('Each device gets every approved patch it is missing');
+    expect(chosen).toHaveTextContent('Each device gets all the approved patches it is due');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
     await screen.findByTestId('confirm-fleet-action');
@@ -532,6 +532,20 @@ describe('PatchComplianceView: "select all matching" with Install', () => {
     await waitFor(() => expect(callsTo(server, '/patches/install')).toHaveLength(1));
     expect(callsTo(server, '/patches/install')[0].body).toEqual({ deviceIds: [uuid(1), uuid(77)] });
     expect(await screen.findByTestId('patch-install-result')).toBeInTheDocument();
+  });
+
+  it('repeats the chosen patches in the confirmation for "all matching" with Install, not with Scan', async () => {
+    serve({ total: 300, other: answer({ 'patch-scan': ok, 'patch-install': ok }) });
+    render(<PatchComplianceView ringId={null} chosenPatchTitles={['Alpha Update', 'Beta Update']} />);
+    const install = await selectMatching();
+    await waitFor(() => expect(install).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-patch-scan`));
+    const scanDialog = await screen.findByTestId(`${LIST}-matching-confirm`);
+    expect(within(scanDialog).queryByTestId('patch-install-chosen')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    const dialog = await screen.findByTestId(`${LIST}-matching-confirm`);
+    expect(within(dialog).getByTestId('patch-install-chosen')).toHaveTextContent('Alpha Update, Beta Update');
   });
 
   it('Scan on "all matching" goes to the scan endpoint, never to install', async () => {

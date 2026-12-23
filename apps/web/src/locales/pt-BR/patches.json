@@ -438,7 +438,6 @@
       "approvePatches": "Falha ao aprovar patches",
       "approveCountOne": "Falha ao aprovar {{count}} patch",
       "approveCountMany": "Falha ao aprovar {{count}} patches",
-      "declineCount": "Falha ao recusar {{count}} patches",
       "loadDevicesForScan": "Falha ao carregar dispositivos para verificação",
       "noDevicesForScan": "Nenhum dispositivo disponível para verificação",
       "updateRing": "Falha ao atualizar anel",
@@ -446,7 +445,8 @@
       "deleteRing": "Falha ao excluir anel",
       "approveUnknown": "Status de aprovação desconhecido — não foi possível ler a resposta do servidor. Atualize para confirmar quais patches foram aprovados.",
       "approveAbortedWithFailures": "{{message}} (O servidor também rejeitou {{count}} patches antes disso.)",
-      "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído"
+      "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído",
+      "declineResult": "Recusados: {{declined}}. Com falha: {{failed}}."
     },
     "toast": {
       "ringSaved": "Anel de atualização salvo",
@@ -490,7 +490,7 @@
       "headingMany": "Instalar {{count}} patches em…",
       "neededBy": "Ainda necessário em",
       "howTo": "Selecione os dispositivos na lista abaixo e depois escolha “{{action}}”.",
-      "installsAllApproved": "Cada dispositivo recebe todos os patches aprovados que faltam nele, não apenas esta seleção.",
+      "installsAllApproved": "Cada dispositivo recebe todos os patches aprovados previstos para ele, não apenas esta seleção.",
       "listNotNarrowed": "A lista não pode ser filtrada por patch, por isso também mostra dispositivos que não precisam desta seleção.",
       "dismiss": "Descartar os patches escolhidos"
     }
