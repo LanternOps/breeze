@@ -23,7 +23,7 @@ export type BackupRunOutcome = {
     unknown: string[];
     notSent: number;
     left: number;
-    ended?: 'stopped' | 'signedOut' | 'mfa';
+    ended?: 'stopped' | 'signedOut' | 'sessionPending' | 'mfa';
   };
 };
 /** `leftOut` is absent when the API only counts. */

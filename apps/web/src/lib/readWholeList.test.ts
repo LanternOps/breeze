@@ -118,4 +118,14 @@ describe('readWholeList', () => {
     expect(onPage).toHaveBeenCalledTimes(1);
     expect(fetchPage.mock.calls.length).toBeLessThanOrEqual(2);
   });
+
+  it('keeps what it read when the check of it fails, but does not call it complete', async () => {
+    const good = server(() => rows(0, 150));
+    const read = await readWholeList<Row>(async (page, limit) => {
+      if (limit === 1) throw new Error('boom');
+      return good(page, limit);
+    }, { id });
+    expect(read).toMatchObject({ end: 'changed', total: 150 });
+    expect(read!.rows).toHaveLength(150);
+  });
 });

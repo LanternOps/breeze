@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BackupDashboard from './BackupDashboard';
 import { __resetOverdueRunsForTests } from './overdueRunStore';
+import { runLogoutHooks } from '../../stores/logoutHooks';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -312,7 +313,8 @@ describe('Run overdue', () => {
 
   it.each([
     ['a 401', () => json({ error: 'x' }, 401), 'your session could not be confirmed'],
-    ['a session that cannot be renewed', () => Promise.reject(Object.assign(new Error('x'), { name: 'AuthSessionExpiredError' })), 'your session could not be confirmed'],
+    ['a session that is over', () => Promise.reject(Object.assign(new Error('x'), { name: 'AuthSessionExpiredError' })), 'your session could not be confirmed'],
+    ['a session that cannot be renewed just now', () => Promise.reject(Object.assign(new Error('x'), { name: 'AuthRefreshUnavailableError' })), 'Try again shortly'],
     ['"MFA required"', () => json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403), 'multi-factor authentication'],
   ])('ends at %s, and says once why and how many were started before it', async (_what, answer, why) => {
     overdue = devices(20);
@@ -326,6 +328,91 @@ describe('Run overdue', () => {
     expect(runs()).toHaveLength(4);
     expect(box.textContent!.split(why)).toHaveLength(2);
     expect(box).toHaveTextContent('Overdue devices: 3 started, 0 refused, 0 not known, 17 not sent.');
+  });
+
+  it('ends with the sign-out: nothing goes out for the next person, who sees nothing of it', async () => {
+    overdue = devices(20);
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    await wait(1_000);
+    const sent = runs().length;
+    act(() => runLogoutHooks());
+    await wait(6_000);
+    expect(runs()).toHaveLength(sent);
+    expect(screen.queryByTestId('backup-run-overdue-progress')).toBeNull();
+    expect(screen.queryByTestId('backup-run-overdue-result')).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('can be stopped while it waits after "too many requests"', async () => {
+    overdue = devices(5);
+    run = () => json({ error: 'Too many requests' }, 429);
+    render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    confirm();
+    await wait(3_000);
+    fireEvent.click(screen.getByTestId('backup-run-overdue-stop'));
+    expect(await result()).toHaveTextContent('0 started, 0 refused, 0 not known, 5 not sent.');
+  });
+
+  it('keeps the runs of two organizations together to 5 in a second', async () => {
+    overdue = devices(20);
+    const at: number[] = [];
+    run = () => { at.push(Date.now()); return json({}, 201); };
+    for (const org of ['org-1', 'org-2']) {
+      scope.orgId = org;
+      const { unmount } = render(<BackupDashboard />);
+      await pressRun();
+      await dialog();
+      confirm();
+      unmount();
+    }
+    await wait(10_000);
+    expect(at).toHaveLength(40);
+    for (const from of at) expect(at.filter((t) => t >= from && t < from + 1_000).length).toBeLessThanOrEqual(5);
+    const orgs = calls('/backup/jobs/run/').map(([, init]) => init?.orgIdOverride);
+    expect(orgs.filter((org) => org === 'org-2')).toHaveLength(20);
+  });
+
+  it.each([[2, 2], [3, 0]])('after a late yes and a page that is left: %i devices by then, %i started, and a message', async (now, started) => {
+    overdue = devices(2);
+    const { unmount } = render(<BackupDashboard />);
+    await pressRun();
+    await dialog();
+    await wait(61_000);
+    let late!: () => void;
+    const held = new Promise<void>((resolve) => { late = resolve; });
+    page = async (offset, limit) => { await held; return servePage(offset, limit); };
+    overdue = devices(now);
+    confirm();
+    unmount();
+    await act(async () => { late(); });
+    await wait(1_000);
+    expect(runs()).toHaveLength(started);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining(started ? '2 started' : 'No backup has been started yet'),
+    }));
+  });
+
+  it('does not take the failure of a read that was left for the one of a new press', async () => {
+    let fail!: () => void;
+    page = () => new Promise<Response>((resolve) => { fail = () => resolve(json({}, 500)); });
+    const first = render(<BackupDashboard />);
+    await pressRun();
+    first.unmount();
+    render(<BackupDashboard />);
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    page = async (offset, limit) => { await held; return servePage(offset, limit); };
+    await pressRun();
+    await act(async () => { fail(); });
+    expect(screen.queryByTestId('backup-run-overdue-unread')).toBeNull();
+    await act(async () => { answer(); });
+    expect(await dialog()).toHaveTextContent('164 devices');
   });
 
   it('is not green when a device gave no answer', async () => {
@@ -370,10 +457,17 @@ describe('Run overdue', () => {
     fireEvent.change(await screen.findByLabelText('snapshot search'), { target: { value: 'half a word' } });
     const before = calls('/backup/dashboard').length;
     overdue = [];
+    const normal = fetchMock.getMockImplementation()!;
+    let read!: () => void;
+    const held = new Promise<void>((resolve) => { read = resolve; });
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/backup/dashboard') await held;
+      return normal(input, init);
+    });
     await act(async () => { answer(json({}, 201)); });
     await waitFor(() => expect(calls('/backup/dashboard')).toHaveLength(before + 1));
     expect(screen.getByLabelText('snapshot search')).toHaveValue('half a word');
-    await wait(100);
+    await act(async () => { read(); });
     expect(screen.getByLabelText('snapshot search')).toHaveValue('half a word');
     fireEvent.click(screen.getByRole('button', { name: /Overview/ }));
     expect(await screen.findByText('All devices are on schedule. Nothing overdue.')).toBeInTheDocument();

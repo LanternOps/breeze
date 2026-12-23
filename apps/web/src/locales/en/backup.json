@@ -271,6 +271,7 @@
       "ended": {
         "stopped": "The run was stopped.",
         "signedOut": "The run ended early because your session could not be confirmed. Sign in again to start the rest.",
+        "sessionPending": "The run ended early because your session could not be renewed just now. Try again shortly to start the rest.",
         "mfa": "The run ended early because starting backups needs multi-factor authentication (MFA) in this session."
       },
       "unknown": "{{count}} devices gave no answer, so their backups may have started:",

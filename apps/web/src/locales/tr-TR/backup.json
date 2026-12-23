@@ -271,6 +271,7 @@
       "ended": {
         "stopped": "Çalıştırma durduruldu.",
         "signedOut": "Oturumunuz doğrulanamadığı için çalıştırma erken sona erdi. Kalanları başlatmak için yeniden oturum açın.",
+        "sessionPending": "Oturumunuz şu anda yenilenemediği için çalıştırma erken sona erdi. Kalanları başlatmak için kısa süre sonra yeniden deneyin.",
         "mfa": "Yedekleme başlatmak bu oturumda çok faktörlü kimlik doğrulama (MFA) gerektirdiği için çalıştırma erken sona erdi."
       },
       "unknown": "{{count}} cihaz için yanıt alınamadı; yedeklemeler başlamış olabilir:",

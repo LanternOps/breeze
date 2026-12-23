@@ -7,7 +7,8 @@ export interface WholeListRead<T> {
   total: number;
   /**
    * `complete`: every row is in `rows`. `limit`: the walk stopped at `maxPages`.
-   * `changed`: the list changed under both walks, so a row can be missing.
+   * `changed`: the list changed under both walks, or whether it did could not be
+   * checked, so a row can be missing.
    */
   end: 'complete' | 'limit' | 'changed';
 }
@@ -90,7 +91,14 @@ export async function readWholeList<T>(
     if (cut) return last;
     if (totals.size <= 1 && rows.size === total) {
       ends.delete(rows.size); // nothing was read after the last row
-      const stayed = await endsStayed(fetchPage, ends, (body) => asList<T>(body, ...aliasKeys).map(id)[0]);
+      let stayed: boolean;
+      try {
+        stayed = await endsStayed(fetchPage, ends, (body) => asList<T>(body, ...aliasKeys).map(id)[0]);
+      } catch (err) {
+        // The rows are there; only that they are all of them is not known.
+        console.warn('[readWholeList] could not check the list', err);
+        return wanted() ? last : null;
+      }
       if (!wanted()) return null;
       if (stayed) return { ...last, end: 'complete' };
       slipped = true;

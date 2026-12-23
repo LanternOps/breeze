@@ -154,6 +154,17 @@ describe('ScriptExecutionsPage pages', () => {
       expect(counts()).toHaveLength(counted);
     });
 
+    it('goes on when the read after the last run ended fails', async () => {
+      await start('running');
+      runs.s1![60] = run(61, 'failed');
+      failing = (url) => url.includes('&limit=50');
+      await wait(31_000);
+      expect(screen.queryByText('host-61')).toBeNull();
+      failing = null;
+      await wait(30_000);
+      expect(screen.getByText('host-61')).toBeInTheDocument();
+    });
+
     it('goes on when it cannot learn whether runs are open', async () => {
       await start('completed');
       failing = (url) => /&limit=1(&|$)/.test(url);

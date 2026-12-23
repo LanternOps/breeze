@@ -271,6 +271,7 @@
       "ended": {
         "stopped": "Se detuvo la ejecución.",
         "signedOut": "La ejecución terminó antes de tiempo porque no se pudo confirmar su sesión. Vuelva a iniciar sesión para iniciar el resto.",
+        "sessionPending": "La ejecución terminó antes de tiempo porque en este momento no se pudo renovar su sesión. Vuelva a intentarlo en breve para iniciar el resto.",
         "mfa": "La ejecución terminó antes de tiempo porque iniciar respaldos requiere autenticación multifactor (MFA) en esta sesión."
       },
       "unknown": "No hubo respuesta para {{count}} dispositivos; es posible que sus respaldos se hayan iniciado:",

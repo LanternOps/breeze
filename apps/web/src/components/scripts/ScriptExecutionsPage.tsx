@@ -162,7 +162,8 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const listSeq = useRef({ asked: 0, shown: 0, failed: 0 });
   // The list on screen is from an older read than the newest one: the polling goes on.
   const [listBehind, setListBehind] = useState(false);
-  const fetchExecutions = useCallback(async () => {
+  /** True when the list on screen is the one that this read brought. */
+  const fetchExecutions = useCallback(async (): Promise<boolean> => {
     const mine = ++listSeq.current.asked;
     const asked = pathRef.current;
     try {
@@ -173,13 +174,13 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
-          return;
+          return false;
         }
         throw new Error(stableT('scriptExecutionsPage.errors.fetchExecutions'));
       }
       const data = await response.json();
       const list = asList(data, 'executions') as ScriptExecution[];
-      if (asked !== pathRef.current || mine < listSeq.current.shown) return;
+      if (asked !== pathRef.current || mine < listSeq.current.shown) return false;
       listSeq.current.shown = mine;
       setListBehind(mine !== listSeq.current.asked);
       if (listSeq.current.failed > 0 && listSeq.current.failed < mine) {
@@ -199,10 +200,12 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
         const updated = list.find((e) => e.id === prev.id);
         return updated ? { ...prev, ...updated } : prev;
       });
+      return true;
     } catch (err) {
-      if (asked !== pathRef.current || mine < listSeq.current.shown) return;
+      if (asked !== pathRef.current || mine < listSeq.current.shown) return false;
       listSeq.current.failed = mine;
       setListError(err instanceof Error ? err.message : stableT('scriptExecutionsPage.errors.generic'));
+      return false;
     } finally {
       setLoading(false);
     }
@@ -252,15 +255,21 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const pollInterval = hasActiveExecutions || (listBehind && !hasWaitingExecutions)
     ? POLL_INTERVAL_MS
     : hasWaitingExecutions || (byStatus && othersOpen) ? WAITING_POLL_INTERVAL_MS : null;
+  // Goes up when a run is started here: a count from before knows nothing of it.
+  const startedHere = useRef(0);
   const poll = useCallback(async () => {
-    if (pollInterval !== WAITING_POLL_INTERVAL_MS || !byStatus) return fetchExecutions();
+    if (pollInterval !== WAITING_POLL_INTERVAL_MS || !byStatus) {
+      await fetchExecutions();
+      return;
+    }
+    const startedBefore = startedHere.current;
     const asked = pathRef.current;
     const open = await hasOpenRuns(scriptId);
     // Another page or filter by now: it reads for itself.
     if (asked !== pathRef.current) return;
     // The list is read after the question, so it has the run that ended last.
-    await fetchExecutions();
-    if (asked === pathRef.current) setOthersOpen(open);
+    const read = await fetchExecutions();
+    if (read && asked === pathRef.current && startedBefore === startedHere.current) setOthersOpen(open);
   }, [byStatus, fetchExecutions, pollInterval, scriptId]);
   // Nobody reads a hidden tab: it asks nothing, and reads at once when it is back.
   useEffect(() => {
@@ -388,6 +397,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
     );
     const admittedTargets = admission.targets.filter(target => target.admission === 'admitted');
     if (admittedTargets.length > 0) {
+      startedHere.current += 1;
       setOthersOpen(true);
       await fetchExecutions();
       // #4886 mirror — same post-run navigation as ScriptsPage's library run:

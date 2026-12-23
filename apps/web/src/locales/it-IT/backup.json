@@ -271,6 +271,7 @@
       "ended": {
         "stopped": "L’esecuzione è stata interrotta.",
         "signedOut": "L’esecuzione è terminata in anticipo perché non è stato possibile confermare la sessione. Acceda di nuovo per avviare il resto.",
+        "sessionPending": "L’esecuzione è terminata in anticipo perché al momento non è stato possibile rinnovare la sessione. Riprovi tra poco per avviare il resto.",
         "mfa": "L’esecuzione è terminata in anticipo perché per avviare i backup serve l’autenticazione a più fattori (MFA) in questa sessione."
       },
       "unknown": "Nessuna risposta per {{count}} dispositivi; i backup potrebbero essere stati avviati:",

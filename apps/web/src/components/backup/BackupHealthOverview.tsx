@@ -1,5 +1,5 @@
 // apps/web/src/components/backup/BackupHealthOverview.tsx
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { BackupHealth, BackupHealthRow, BackupHealthSummary } from '@breeze/shared';
@@ -71,8 +71,12 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Which filters the rows on screen are for; only the newest read is shown.
+  const rowsFor = useRef<Filters | null>(null);
+  const latest = useRef(0);
   const load = useCallback(
     async (cursor: string | null, append: boolean) => {
+      const mine = ++latest.current;
       setLoading(true);
       setError(null);
       const params = new URLSearchParams();
@@ -86,7 +90,9 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         const response = await fetchWithAuth(`/backup/health/devices?${params.toString()}`);
         if (!response.ok) throw new Error(`${response.status}`);
         const payload = await response.json();
+        if (mine !== latest.current) return;
         const data = payload?.data ?? {};
+        rowsFor.current = filters;
         setRows((current) => (append ? [...current, ...(data.rows ?? [])] : (data.rows ?? [])));
         setSummary(data.summary ?? null);
         setNextCursor(data.nextCursor ?? null);
@@ -94,11 +100,14 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         setUnmappedDevices(Number(data.unmappedDevices ?? 0));
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
+        if (mine !== latest.current) return;
+        // Rows of other filters would stand under the ones that are chosen.
+        if (rowsFor.current !== filters) setRows([]);
         // An empty table under a failed fetch reads as "nothing needs
         // attention". Say what actually happened instead.
         setError(t('backupHealth.error'));
       } finally {
-        setLoading(false);
+        if (mine === latest.current) setLoading(false);
       }
     },
     [filters, orgId, t],
@@ -219,7 +228,7 @@ export default function BackupHealthOverview({ orgId, readAgain }: {
         {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
       </div>
 
-      {!error && <BackupHealthDeviceTable rows={rows} />}
+      {(!error || rows.length > 0) && <BackupHealthDeviceTable rows={rows} />}
 
       {nextCursor && (
         <div className="flex justify-center">

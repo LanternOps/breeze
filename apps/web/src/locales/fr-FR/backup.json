@@ -271,6 +271,7 @@
       "ended": {
         "stopped": "L’exécution a été arrêtée.",
         "signedOut": "L’exécution s’est terminée plus tôt parce que votre session n’a pas pu être confirmée. Reconnectez-vous pour lancer le reste.",
+        "sessionPending": "L’exécution s’est terminée plus tôt parce que votre session n’a pas pu être renouvelée à ce moment. Réessayez bientôt pour lancer le reste.",
         "mfa": "L’exécution s’est terminée plus tôt parce que le lancement de sauvegardes exige l’authentification multifacteur (MFA) dans cette session."
       },
       "unknown": "Aucune réponse pour {{count}} appareils ; leurs sauvegardes ont peut-être été lancées :",

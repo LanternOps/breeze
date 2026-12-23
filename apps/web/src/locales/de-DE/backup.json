@@ -271,6 +271,7 @@
       "ended": {
         "stopped": "Der Durchlauf wurde angehalten.",
         "signedOut": "Der Durchlauf endete vorzeitig, weil Ihre Sitzung nicht bestätigt werden konnte. Melden Sie sich erneut an, um den Rest zu starten.",
+        "sessionPending": "Der Durchlauf endete vorzeitig, weil Ihre Sitzung gerade nicht erneuert werden konnte. Versuchen Sie es in Kürze erneut, um den Rest zu starten.",
         "mfa": "Der Durchlauf endete vorzeitig, weil zum Starten von Backups in dieser Sitzung eine Multi-Faktor-Authentifizierung (MFA) nötig ist."
       },
       "unknown": "{{count}} Geräte blieben ohne Antwort; die Backups können gestartet sein:",

@@ -271,6 +271,7 @@
       "ended": {
         "stopped": "A execução foi parada.",
         "signedOut": "A execução terminou antes do fim porque não foi possível confirmar a sua sessão. Entre novamente para iniciar o restante.",
+        "sessionPending": "A execução terminou antes do fim porque não foi possível renovar a sua sessão neste momento. Tente novamente em breve para iniciar o restante.",
         "mfa": "A execução terminou antes do fim porque iniciar backups exige autenticação multifator (MFA) nesta sessão."
       },
       "unknown": "Não houve resposta para {{count}} dispositivos; os backups podem ter sido iniciados:",
